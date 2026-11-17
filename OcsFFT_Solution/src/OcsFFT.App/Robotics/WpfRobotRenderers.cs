@@ -87,10 +87,10 @@ namespace Enf.OcsFFT.App.Robotics
             AddLabel(w - 34, cy + 4, "+X", Color.FromRgb(148, 163, 184));
             AddLabel(cx + 6, 10, "+Y", Color.FromRgb(148, 163, 184));
 
-            // Workspace outer & inner rings
+            // Workspace outer & inner rings (detect inner ring by radius drop rather than assuming >= 48 points)
             if (_workspace.Length >= 12)
             {
-                bool hasInner = _workspace.Length >= 48 && Math.Abs(_lengths[0] - _lengths[1]) > 1e-6;
+                bool hasInner = HasSplitWorkspaceRings(_workspace);
                 int half = hasInner ? _workspace.Length / 2 : _workspace.Length;
                 AddRing(_workspace, 0, half, cx, cy, scale, Color.FromArgb(160, 56, 189, 248));
                 if (hasInner)
@@ -200,6 +200,15 @@ namespace Enf.OcsFFT.App.Robotics
             Canvas.SetLeft(tb, x);
             Canvas.SetTop(tb, y);
             _canvas.Children.Add(tb);
+        }
+
+        private static bool HasSplitWorkspaceRings(Point2D[] pts)
+        {
+            if (pts == null || pts.Length < 24 || (pts.Length & 1) != 0) return false;
+            int half = pts.Length / 2;
+            double rOuter = Math.Sqrt(pts[0].X * pts[0].X + pts[0].Y * pts[0].Y);
+            double rInner = Math.Sqrt(pts[half].X * pts[half].X + pts[half].Y * pts[half].Y);
+            return Math.Abs(rOuter - rInner) > 1e-5;
         }
 
         private void AddJointDot(double x, double y, double size, Brush fill)
@@ -327,7 +336,7 @@ namespace Enf.OcsFFT.App.Robotics
             const double armZ = 0.04;
             if (_workspace != null && _workspace.Length >= 12)
             {
-                bool hasInner = _workspace.Length >= 48 && Math.Abs(_lengths[0] - _lengths[1]) > 1e-6;
+                bool hasInner = HasSplitWorkspaceRings3D(_workspace);
                 int half = hasInner ? _workspace.Length / 2 : _workspace.Length;
                 Add3DRing(_workspace, 0, half, 0.004, Color.FromRgb(56, 189, 248));
                 if (hasInner)
@@ -336,11 +345,20 @@ namespace Enf.OcsFFT.App.Robotics
             if (_path != null && _path.Count > 1)
             {
                 int step = Math.Max(1, _path.Count / 64);
+                int lastIdx = 0;
                 for (int i = 0; i + step < _path.Count; i += step)
                 {
                     _sceneGroup.Children.Add(MakeLinkBox(
                         new Point3D(_path[i].X, _path[i].Y, armZ + 0.004),
                         new Point3D(_path[i + step].X, _path[i + step].Y, armZ + 0.004),
+                        0.006, Color.FromRgb(34, 197, 94)));
+                    lastIdx = i + step;
+                }
+                if (lastIdx < _path.Count - 1)
+                {
+                    _sceneGroup.Children.Add(MakeLinkBox(
+                        new Point3D(_path[lastIdx].X, _path[lastIdx].Y, armZ + 0.004),
+                        new Point3D(_path[_path.Count - 1].X, _path[_path.Count - 1].Y, armZ + 0.004),
                         0.006, Color.FromRgb(34, 197, 94)));
                 }
             }
@@ -383,6 +401,31 @@ namespace Enf.OcsFFT.App.Robotics
             return box;
         }
 
+        private static readonly Dictionary<Color, Material> MaterialCache = new Dictionary<Color, Material>();
+
+        private static Material GetFrozenMaterial(Color color)
+        {
+            Material mat;
+            if (!MaterialCache.TryGetValue(color, out mat))
+            {
+                var brush = new SolidColorBrush(color);
+                brush.Freeze();
+                mat = new DiffuseMaterial(brush);
+                mat.Freeze();
+                MaterialCache[color] = mat;
+            }
+            return mat;
+        }
+
+        private static bool HasSplitWorkspaceRings3D(Point2D[] pts)
+        {
+            if (pts == null || pts.Length < 24 || (pts.Length & 1) != 0) return false;
+            int half = pts.Length / 2;
+            double rOuter = Math.Sqrt(pts[0].X * pts[0].X + pts[0].Y * pts[0].Y);
+            double rInner = Math.Sqrt(pts[half].X * pts[half].X + pts[half].Y * pts[half].Y);
+            return Math.Abs(rOuter - rInner) > 1e-5;
+        }
+
         private static GeometryModel3D MakeBox(Point3D center, double sx, double sy, double sz, Color color)
         {
             double hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
@@ -409,7 +452,8 @@ namespace Enf.OcsFFT.App.Robotics
                 3,0,4, 3,4,7
             };
             for (int i = 0; i < tris.Length; i++) mesh.TriangleIndices.Add(tris[i]);
-            return new GeometryModel3D(mesh, new DiffuseMaterial(new SolidColorBrush(color)));
+            mesh.Freeze();
+            return new GeometryModel3D(mesh, GetFrozenMaterial(color));
         }
 
         private void Add3DRing(Point2D[] pts, int offset, int count, double z, Color c)

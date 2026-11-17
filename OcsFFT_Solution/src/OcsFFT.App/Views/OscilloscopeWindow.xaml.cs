@@ -18804,9 +18804,10 @@ namespace Enf.OcsFFT.App.Views
                     // drawn × Vdiv + position.
                     double chVdiv = VdivOf(ch);
                     double chPos = PositionOf(ch);
+                    string chUnit = ChannelUnit(ch);
                     builder.Append("  ·  CH").Append(ch + 1)
-                           .Append(" A ").Append(FormatCursorVolts(hasA ? (double?)(atAValue * chVdiv + chPos) : null))
-                           .Append(" B ").Append(FormatCursorVolts(hasB ? (double?)(atBValue * chVdiv + chPos) : null));
+                           .Append(" A ").Append(FormatCursorVolts(hasA ? (double?)(atAValue * chVdiv + chPos) : null, chUnit))
+                           .Append(" B ").Append(FormatCursorVolts(hasB ? (double?)(atBValue * chVdiv + chPos) : null, chUnit));
                 }
             }
             if (horizontal)
@@ -18825,8 +18826,12 @@ namespace Enf.OcsFFT.App.Views
                 for (int ch = 0; ch < _enable.Length; ch++)
                 {
                     if (_enable[ch].IsChecked != true) continue;
+                    string chUnit = ChannelUnit(ch);
+                    string formattedDv = string.Equals(chUnit, "V", StringComparison.Ordinal)
+                        ? FormatCursorVolts(dDiv * VdivOf(ch))
+                        : FormatCursorVolts(dDiv * VdivOf(ch), chUnit);
                     builder.Append("  ·  ΔV CH").Append(ch + 1).Append(" ")
-                           .Append(FormatCursorVolts(dDiv * VdivOf(ch)));
+                           .Append(formattedDv);
                 }
             }
             CursorReadoutText.Text = builder.ToString();
@@ -18980,11 +18985,13 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private static string FormatCursorVolts(double? volts)
+        private static string FormatCursorVolts(double? volts, string unit = "V")
         {
-            return volts.HasValue
+            if (!volts.HasValue) return "—";
+            string u = Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(unit);
+            return string.Equals(u, "V", StringComparison.Ordinal)
                 ? volts.Value.ToString("F3", CultureInfo.InvariantCulture) + " V"
-                : "—";
+                : Enf.OcsFFT.Core.Units.ChannelUnits.Format(volts.Value, u);
         }
 
         /// <summary>R663: the graticule unit, named. The C/D pair and the
@@ -20076,9 +20083,25 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
-        private void OnAssistantActionRequested(Enf.OcsFFT.Core.Assistant.ProposedAction action)
+        private bool OnAssistantActionRequested(Enf.OcsFFT.Core.Assistant.ProposedAction action)
         {
-            if (action == null || action.RejectedBySafety) return;
+            if (action == null || action.RejectedBySafety) return false;
+            switch (action.Kind)
+            {
+                case Enf.OcsFFT.Core.Assistant.IntentKind.SetChannelVDiv:
+                case Enf.OcsFFT.Core.Assistant.IntentKind.SetSampleRate:
+                case Enf.OcsFFT.Core.Assistant.IntentKind.SetTriggerLevel:
+                case Enf.OcsFFT.Core.Assistant.IntentKind.SetTriggerEdge:
+                case Enf.OcsFFT.Core.Assistant.IntentKind.SetCoupling:
+                case Enf.OcsFFT.Core.Assistant.IntentKind.SetTimeDivision:
+                case Enf.OcsFFT.Core.Assistant.IntentKind.StartRun:
+                case Enf.OcsFFT.Core.Assistant.IntentKind.StopRun:
+                case Enf.OcsFFT.Core.Assistant.IntentKind.AutoSet:
+                case Enf.OcsFFT.Core.Assistant.IntentKind.Measure:
+                    break;
+                default:
+                    return false;
+            }
             Dispatcher.BeginInvoke((Action)(() =>
             {
                 try
@@ -20100,6 +20123,22 @@ namespace Enf.OcsFFT.App.Views
                                 if (diff < bestDiff) { bestDiff = diff; best = i; }
                             }
                             _vdiv[ch].Value = best;
+                        }
+                    }
+                    else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.SetTimeDivision)
+                    {
+                        object valObj;
+                        if (SdivSlider != null && action.Params.TryGetValue("value", out valObj))
+                        {
+                            double target = Convert.ToDouble(valObj, CultureInfo.InvariantCulture);
+                            int best = 0;
+                            double bestDiff = double.MaxValue;
+                            for (int i = 0; i < SdivLadderValues.Length; i++)
+                            {
+                                double diff = Math.Abs(SdivLadderValues[i] - target);
+                                if (diff < bestDiff) { bestDiff = diff; best = i; }
+                            }
+                            SdivSlider.Value = best;
                         }
                     }
                     else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.SetSampleRate)
@@ -20160,11 +20199,30 @@ namespace Enf.OcsFFT.App.Views
                     {
                         OnAutoSet(this, new RoutedEventArgs());
                     }
+                    else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.Measure)
+                    {
+                        int ch = 0;
+                        object chObj;
+                        if (action.Params.TryGetValue("ch", out chObj))
+                            ch = Math.Max(0, Math.Min(_measurements.Length - 1, Convert.ToInt32(chObj, CultureInfo.InvariantCulture) - 1));
+                        if (ConfigHint != null)
+                        {
+                            RunningMeasurements rm = _measurements[ch];
+                            string u = ChannelUnit(ch);
+                            ConfigHint.Text = rm != null && rm.Count > 0
+                                ? ("CH" + (ch + 1) + ": Mean=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(rm.Mean, u)
+                                    + ", Vpp=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(rm.Vpp, u)
+                                    + ", Rms=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(rm.Rms, u))
+                                : ("CH" + (ch + 1) + ": no samples captured yet for measurement.");
+                        }
+                        return;
+                    }
                     if (ConfigHint != null)
                         ConfigHint.Text = "Lab Assistant applied: " + action.Kind + " (" + action.Explanation + ")";
                 }
                 catch { }
             }));
+            return true;
         }
 
         private void OnCrossWindowNavigate(Enf.OcsFFT.Core.Health.NavigationRequest req)

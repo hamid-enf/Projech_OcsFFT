@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / WireDevice.cs
 // ---------------------------------------------------------------------------
 // Epoch 2.3 (R114): the near end of the wire — an IAcquisitionDevice over
@@ -56,13 +56,17 @@ namespace Enf.OcsFFT.Transport
         public DeviceCapabilities Capabilities { get { return _caps; } }
         public DeviceState State { get { lock (_gate) { return _state; } } }
 
-        // ---- honesty accounting (read after Stop; lock-free reads of ints
-        //      are fine — they are only mutated by the pump, read after join) ----
+        // ---- honesty accounting (atomic reads safe during streaming as well
+        //      as after Stop/join — TR-05) ----
+        private int _gapCount;
+        private long _gapSamples;
+        private int _duplicateFramesSkipped;
+
         public int CorruptFrames { get { return _decoder.CorruptFrames; } }
         public long DroppedBytes { get { return _decoder.DroppedBytes; } }
-        public int GapCount { get; private set; }
-        public long GapSamples { get; private set; }
-        public int DuplicateFramesSkipped { get; private set; }
+        public int GapCount { get { return System.Threading.Volatile.Read(ref _gapCount); } }
+        public long GapSamples { get { return System.Threading.Interlocked.Read(ref _gapSamples); } }
+        public int DuplicateFramesSkipped { get { return System.Threading.Volatile.Read(ref _duplicateFramesSkipped); } }
 
         public event EventHandler<DeviceDataEventArgs> DataAvailable;
         public event EventHandler<DeviceErrorEventArgs> Error;
@@ -256,13 +260,13 @@ namespace Enf.OcsFFT.Transport
                         if (!_expectedIndex.TryGetValue(channelIndex, out expected)) expected = 0;
                         if (firstIndex < expected)
                         {
-                            DuplicateFramesSkipped++;
+                            System.Threading.Interlocked.Increment(ref _duplicateFramesSkipped);
                             continue;
                         }
                         if (firstIndex > expected)
                         {
-                            GapCount++;
-                            GapSamples += firstIndex - expected;
+                            System.Threading.Interlocked.Increment(ref _gapCount);
+                            System.Threading.Interlocked.Add(ref _gapSamples, firstIndex - expected);
                         }
                         _expectedIndex[channelIndex] = firstIndex + samples.Length;
 

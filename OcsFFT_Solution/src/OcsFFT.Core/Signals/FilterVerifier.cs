@@ -23,6 +23,8 @@ namespace Enf.OcsFFT.Core.Signals
         public double MaxAcceptableDelayErrorSamples = 1;
         public double MinCorrelation = 0.999;
         public double SpuriousFailDbfs = -55.0;
+        /// <summary>Optional explicit full-scale reference amplitude for SpuriousPeakDbfs (defaults to reference RMS when &lt;= 0).</summary>
+        public double FullScaleAmplitude = 0.0;
     }
 
     public sealed class FilterVerificationResult
@@ -71,6 +73,25 @@ namespace Enf.OcsFFT.Core.Signals
             int n = referenceOutput.Length;
             var err = new double[n];
 
+            for (int i = 0; i < n; i++)
+            {
+                if (double.IsNaN(referenceOutput[i]) || double.IsInfinity(referenceOutput[i])
+                    || double.IsNaN(targetOutput[i]) || double.IsInfinity(targetOutput[i]))
+                {
+                    return new FilterVerificationResult
+                    {
+                        SnrDb = double.NaN,
+                        SqnrDb = double.NaN,
+                        Mse = double.NaN,
+                        Rmse = double.NaN,
+                        MaxAbsError = double.NaN,
+                        CorrelationCoeff = double.NaN,
+                        Verdict = VerdictStatus.Fail,
+                        Findings = new List<string> { "Non-finite (NaN or Infinity) sample encountered at index " + i.ToString(CultureInfo.InvariantCulture) + "." }
+                    };
+                }
+            }
+
             double sumRefSq = 0.0, sumErrSq = 0.0;
             double maxErr = 0.0;
             int maxIdx = 0;
@@ -106,57 +127,86 @@ namespace Enf.OcsFFT.Core.Signals
             double rmsRef = Math.Sqrt(sumRefSq / n);
             double sqnr = rmse > 1e-18 ? 20.0 * Math.Log10(rmsRef / rmse) : double.PositiveInfinity;
             double snr = sumErrSq > 1e-30 ? 10.0 * Math.Log10(sumRefSq / sumErrSq) : double.PositiveInfinity;
-            double corr = (varRef > 1e-30 && varTgt > 1e-30) ? (cov / Math.Sqrt(varRef * varTgt)) : 0.0;
+            double corr;
+            if (varRef <= 1e-30 && varTgt <= 1e-30)
+            {
+                // Constant signals: correlation is 1.0 when DC values agree within numerical tolerance.
+                corr = rmse <= 1e-12 * Math.Max(1.0, rmsRef) ? 1.0 : 0.0;
+            }
+            else
+            {
+                corr = (varRef > 1e-30 && varTgt > 1e-30) ? (cov / Math.Sqrt(varRef * varTgt)) : 0.0;
+            }
 
-            // Error FFT spectrum (power-of-two)
+            // Error FFT spectrum (power-of-two); cover both head and tail blocks when n > nFft
             int nFft = 1;
             while (nFft < n) nFft <<= 1;
             if (nFft > n && n >= 16)
             {
-                nFft >>= 1; // largest power-of-two <= n to avoid zero-pad step discontinuity
+                nFft >>= 1;
             }
-            var errBlock = new double[nFft];
-            Array.Copy(err, 0, errBlock, 0, Math.Min(n, nFft));
-            double[] winErr = WindowFunctions.Apply(WindowKind.Hann, errBlock);
             int half = nFft / 2 + 1;
-            var re = new double[half];
-            var im = new double[half];
-            FftEngine.RealForward(winErr, re, im);
             var errSpecDb = new double[half];
+            for (int k = 0; k < half; k++) errSpecDb[k] = -360.0;
             double spurPeak = double.NegativeInfinity;
             double spurFreq = 0.0;
             double cg = WindowFunctions.CoherentGain(WindowKind.Hann);
             double scale = 1.0 / (nFft * cg);
-            double refScale = Math.Max(rmsRef, 1e-12);
+            double refScale = opt.FullScaleAmplitude > 0.0 ? opt.FullScaleAmplitude : Math.Max(rmsRef, 1e-12);
 
-            for (int k = 0; k < half; k++)
+            int blockCount = n > nFft ? ((n - 1) / (Math.Max(1, nFft / 2)) + 1) : 1;
+            var errBlock = new double[nFft];
+            var re = new double[half];
+            var im = new double[half];
+            for (int b = 0; b < blockCount; b++)
             {
-                double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]) * scale * (k > 0 && k < nFft / 2 ? 2.0 : 1.0);
-                double db = mag > 1e-18 ? 20.0 * Math.Log10(mag / refScale) : -360.0;
-                errSpecDb[k] = db;
-                if (db > spurPeak)
+                int offset = b == blockCount - 1 ? Math.Max(0, n - nFft) : b * Math.Max(1, nFft / 2);
+                Array.Clear(errBlock, 0, nFft);
+                Array.Copy(err, offset, errBlock, 0, Math.Min(n - offset, nFft));
+                double[] winErr = WindowFunctions.Apply(WindowKind.Hann, errBlock);
+                FftEngine.RealForward(winErr, re, im);
+
+                for (int k = 0; k < half; k++)
                 {
-                    spurPeak = db;
-                    spurFreq = k * sampleRateHz / nFft;
+                    double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]) * scale * (k > 0 && k < nFft / 2 ? 2.0 : 1.0);
+                    double db = mag > 1e-18 ? 20.0 * Math.Log10(mag / refScale) : -360.0;
+                    if (b == 0 || db > errSpecDb[k]) errSpecDb[k] = db;
+                    if (db > spurPeak)
+                    {
+                        spurPeak = db;
+                        spurFreq = k * sampleRateHz / nFft;
+                    }
                 }
             }
 
-            // Cross-correlation lag search over [-maxLag, +maxLag]
+            // Demeaned normalized cross-correlation lag search over [-maxLag, +maxLag]
             int maxLag = Math.Min(64, n / 4);
             int bestLag = 0;
-            double bestCorr = double.NegativeInfinity;
-            for (int lag = -maxLag; lag <= maxLag; lag++)
+            if (varRef > 1e-30 && varTgt > 1e-30)
             {
-                double sum = 0.0;
-                for (int i = 0; i < n; i++)
+                double bestCorr = double.NegativeInfinity;
+                for (int lag = -maxLag; lag <= maxLag; lag++)
                 {
-                    int j = i + lag;
-                    if (j >= 0 && j < n) sum += referenceOutput[i] * targetOutput[j];
-                }
-                if (sum > bestCorr)
-                {
-                    bestCorr = sum;
-                    bestLag = lag;
+                    double sum = 0.0;
+                    double normR = 0.0, normT = 0.0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        int j = i + lag;
+                        if (j >= 0 && j < n)
+                        {
+                            double dr = referenceOutput[i] - meanRef;
+                            double dt = targetOutput[j] - meanTgt;
+                            sum += dr * dt;
+                            normR += dr * dr;
+                            normT += dt * dt;
+                        }
+                    }
+                    double nCorr = (normR > 1e-30 && normT > 1e-30) ? (sum / Math.Sqrt(normR * normT)) : 0.0;
+                    if (nCorr > bestCorr + 1e-12 || (Math.Abs(nCorr - bestCorr) <= 1e-12 && Math.Abs(lag) < Math.Abs(bestLag)))
+                    {
+                        bestCorr = nCorr;
+                        bestLag = lag;
+                    }
                 }
             }
 

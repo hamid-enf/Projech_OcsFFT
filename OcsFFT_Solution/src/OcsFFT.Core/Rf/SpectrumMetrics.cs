@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / SpectrumMetrics.cs
 // ---------------------------------------------------------------------
 // LX-13.3: IF/RF band metrics computed over linear PSD (V^2/Hz) arrays:
@@ -56,8 +56,8 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             double tail = 0.5 * (1.0 - fraction);
-            double fLow = InterpolateCrossingFreq(cum, freqHz, tail * total);
-            double fHigh = InterpolateCrossingFreq(cum, freqHz, (1.0 - tail) * total);
+            double fLow = InterpolateCrossingFreq(cum, psdV2PerHz, freqHz, tail * total);
+            double fHigh = InterpolateCrossingFreq(cum, psdV2PerHz, freqHz, (1.0 - tail) * total);
             return new ObwResult
             {
                 LowFreqHz = fLow,
@@ -108,15 +108,33 @@ namespace Enf.OcsFFT.Core.Rf
             return y0 + (y1 - y0) * ((x - x0) / dx);
         }
 
-        private static double InterpolateCrossingFreq(double[] cum, double[] freqHz, double target)
+        private static double InterpolateCrossingFreq(double[] cum, double[] psd, double[] freqHz, double target)
         {
             for (int i = 1; i < cum.Length; i++)
             {
                 if (cum[i] >= target)
                 {
                     double dc = cum[i] - cum[i - 1];
-                    double frac = dc > 1e-30 ? (target - cum[i - 1]) / dc : 0.0;
-                    return freqHz[i - 1] + frac * (freqHz[i] - freqHz[i - 1]);
+                    if (dc <= 1e-30) return freqHz[i - 1];
+                    double rem = target - cum[i - 1];
+                    double y0 = Math.Max(0.0, psd[i - 1]);
+                    double y1 = Math.Max(0.0, psd[i]);
+                    double df = freqHz[i] - freqHz[i - 1];
+                    // Solve exact quadratic integral of linear PSD over [0, t] in [0, 1]:
+                    // dc_partial = df * (y0 * t + 0.5 * (y1 - y0) * t^2) = rem
+                    double dy = y1 - y0;
+                    double frac;
+                    if (Math.Abs(dy) <= 1e-12 * Math.Max(y0, y1))
+                    {
+                        frac = rem / dc;
+                    }
+                    else
+                    {
+                        double disc = y0 * y0 + 2.0 * dy * (rem / df);
+                        double t = (-y0 + Math.Sqrt(Math.Max(0.0, disc))) / dy;
+                        frac = Math.Max(0.0, Math.Min(1.0, t));
+                    }
+                    return freqHz[i - 1] + frac * df;
                 }
             }
             return freqHz[freqHz.Length - 1];
@@ -128,6 +146,14 @@ namespace Enf.OcsFFT.Core.Rf
             if (freqHz == null) throw new ArgumentNullException("freqHz");
             if (psd.Length != freqHz.Length || psd.Length < 2)
                 throw new ArgumentException("PSD and frequency arrays must match and have >= 2 points.");
+            for (int i = 0; i < freqHz.Length; i++)
+            {
+                if (double.IsNaN(freqHz[i]) || double.IsInfinity(freqHz[i])
+                    || double.IsNaN(psd[i]) || double.IsInfinity(psd[i]))
+                    throw new ArgumentException("PSD and frequency arrays must contain only finite values.");
+                if (i > 0 && freqHz[i] <= freqHz[i - 1])
+                    throw new ArgumentException("Frequency grid must be strictly increasing.");
+            }
         }
     }
 }

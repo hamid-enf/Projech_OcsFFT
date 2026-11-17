@@ -77,20 +77,21 @@ namespace Enf.OcsFFT.Core.Health
 
         public static Verdict EvaluateBusHealth(CanSessionStats stats, Baseline goldenBaseline, HealthEvalOptions options = null)
         {
+            if (stats == null || stats.TotalFrames <= 0)
+            {
+                return new Verdict
+                {
+                    Status = VerdictStatus.Unknown,
+                    Score = double.NaN,
+                    Summary = stats == null ? "No CAN session stats provided." : "No bus frames captured."
+                };
+            }
+
             FeatureSet fs = ExtractBusFeatures(stats);
             if (goldenBaseline != null)
                 return HealthEvaluator.Evaluate(goldenBaseline, fs, null, options);
 
             double errRate = fs.GetValueOrNaN("error_rate");
-            if (stats == null || stats.TotalFrames == 0)
-            {
-                return new Verdict
-                {
-                    Status = VerdictStatus.Unknown,
-                    Score = 0.0,
-                    Summary = "No bus frames captured."
-                };
-            }
             if (errRate > 0.05)
             {
                 return new Verdict

@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LabExpansionHubWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LabExpansionHubWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="OcsFFT Lab Expansion Hub"
@@ -18,8 +18,6 @@
                               SelectionChanged="OnLiveChannelChanged">
                         <ComboBoxItem Content="CH1" />
                         <ComboBoxItem Content="CH2" />
-                        <ComboBoxItem Content="CH3" />
-                        <ComboBoxItem Content="CH4" />
                     </ComboBox>
                     <Button Content="Refresh" Padding="10,2" MinHeight="24" Click="OnRefreshLiveScope" />
                 </StackPanel>
@@ -44,7 +42,7 @@
                         <StackPanel>
                             <GroupBox Header="Safety Gate &amp; Parameters (LX-07)" Padding="6" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <CheckBox x:Name="SafetyConsentCheck" Content="Confirm external shunt / divider / fuse wiring" Margin="0,2,0,6" />
+                                    <CheckBox x:Name="SafetyConsentCheck" Content="1. Verified ADC pin input within 0..3.3 V (shunt/amp)" Margin="0,2,0,6" />
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -60,7 +58,7 @@
                                             <TextBox x:Name="BattVoltsBox" Text="3.7" Margin="0,2,0,4" />
                                         </StackPanel>
                                     </Grid>
-                                    <CheckBox x:Name="DividerFuseCheck" Content="External divider + fuse installed (&gt;3.3 V)" IsChecked="False" Margin="0,2,0,2" />
+                                    <CheckBox x:Name="DividerFuseCheck" Content="2. Verified common ground &amp; divider/fuse (&gt;3.3 V)" IsChecked="False" Margin="0,2,0,2" />
                                 </StackPanel>
                             </GroupBox>
 

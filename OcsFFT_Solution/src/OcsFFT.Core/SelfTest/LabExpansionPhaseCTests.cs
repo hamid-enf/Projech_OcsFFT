@@ -295,6 +295,40 @@ namespace Enf.OcsFFT.Core
             var snap = lms.Snapshot;
             SelfTest.Check(snap.TruePeakDbtp > -6.5 && snap.TruePeakDbtp < -5.5 && Math.Abs(snap.ElapsedSeconds - 0.4) < 0.02,
                 "LX-12b: LoudnessMeterStream maintains incremental 4x True-Peak state across Push calls");
+
+            // Regression (Round-2): Phase 2 & Phase 3 fixes
+            ParksMcClellanResult pm129 = ClassicFilterDesign.TryParksMcClellanFir(129,
+                new[] { 0.0, 1500.0, 2500.0, 5000.0 }, new[] { 1.0, 0.0 }, new[] { 1.0, 1.0 }, 10000.0);
+            SosFrequencyResponse pmResp = new SosFilter().FrequencyResponse(16);
+            SelfTest.Check(pm129 != null && pm129.Converged && pm129.Taps.Length == 129 && pmResp != null,
+                "LX-05.13: TryParksMcClellanFir(129) converges cleanly without barycentric underflow");
+
+            // Multiport passivity must catch non-passive S where column norms < 1 individually or unitary off-diagonal > 0
+            var nonPass = new SParameterSet
+            {
+                Ports = 2,
+                FreqHz = new[] { 1e9 },
+                RefZ = new[] { 50.0, 50.0 },
+                S = new Complex[1, 2, 2]
+            };
+            nonPass.S[0, 0, 0] = new Complex(0.75, 0.0);
+            nonPass.S[0, 0, 1] = new Complex(0.75, 0.0);
+            nonPass.S[0, 1, 0] = new Complex(0.75, 0.0);
+            nonPass.S[0, 1, 1] = new Complex(0.75, 0.0);
+            SelfTest.Check(!RfMetrics.CheckPassivity(nonPass) && RfMetrics.MaxSingularValue(nonPass, 0) > 1.4,
+                "LX-13.2b: CheckPassivity detects singular value > 1 via Hermitian Gram eigenvalues");
+
+            // Short audio file must honestly flag ShortTermValid == false and LraValid == false
+            LoudnessResult shortLr = LoudnessMeter.AnalyzeMono(MakeSine(1000.0, 48000.0, 0.5, 0.25), 48000.0);
+            SelfTest.Check(shortLr.MomentaryValid && !shortLr.ShortTermValid && !shortLr.LraValid,
+                "LX-12c: LoudnessMeter marks ShortTermValid/LraValid false below 3s window");
+
+            // Diode Shockley fit rejects random non-exponential data via R^2 gate
+            ShockleyFitResult badDiode = DiodeMetrics.FitShockley(
+                new[] { 0.1, 0.2, 0.3, 0.4, 0.5 },
+                new[] { 0.01, 0.002, 0.05, 0.001, 0.02 });
+            SelfTest.Check(!badDiode.IsValid && double.IsNaN(badDiode.IdealityFactor),
+                "LX-11.2b: DiodeMetrics.FitShockley rejects low-R^2 non-Shockley data");
         }
 
         private static double[] MakeSine(double freqHz, double fsHz, double durSec, double amp)

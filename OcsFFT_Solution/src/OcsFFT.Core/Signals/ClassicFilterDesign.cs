@@ -28,6 +28,20 @@ namespace Enf.OcsFFT.Core.Signals
         public double[] MagnitudeDb = new double[0];
     }
 
+    public sealed class SosFilterState
+    {
+        public double[,] Z;
+    }
+
+    public sealed class ParksMcClellanResult
+    {
+        public double[] Taps = new double[0];
+        public bool Converged;
+        public int Iterations;
+        public double Delta;
+        public string Message = "";
+    }
+
     public sealed class SosFilter
     {
         /// <summary>Rows of [b0, b1, b2, a0(=1), a1, a2] per section.</summary>
@@ -40,7 +54,17 @@ namespace Enf.OcsFFT.Core.Signals
             get { return Sos != null ? Sos.GetLength(0) : 0; }
         }
 
+        public SosFilterState CreateState()
+        {
+            return new SosFilterState { Z = new double[SectionCount, 2] };
+        }
+
         public double[] Apply(double[] x)
+        {
+            return Apply(x, null);
+        }
+
+        public double[] Apply(double[] x, SosFilterState state)
         {
             if (x == null || x.Length == 0)
                 throw new ArgumentException("The signal must not be null or empty.", "x");
@@ -50,6 +74,9 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < n; i++) y[i] = x[i] * Gain;
 
             int secCount = SectionCount;
+            if (state != null && (state.Z == null || state.Z.GetLength(0) != secCount || state.Z.GetLength(1) != 2))
+                state.Z = new double[secCount, 2];
+
             for (int s = 0; s < secCount; s++)
             {
                 double b0 = Sos[s, 0], b1 = Sos[s, 1], b2 = Sos[s, 2];
@@ -58,7 +85,8 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
                 }
-                double z1 = 0.0, z2 = 0.0;
+                double z1 = state != null ? state.Z[s, 0] : 0.0;
+                double z2 = state != null ? state.Z[s, 1] : 0.0;
                 for (int i = 0; i < n; i++)
                 {
                     double xi = y[i];
@@ -66,6 +94,11 @@ namespace Enf.OcsFFT.Core.Signals
                     z1 = b1 * xi - a1 * yi + z2;
                     z2 = b2 * xi - a2 * yi;
                     y[i] = yi;
+                }
+                if (state != null)
+                {
+                    state.Z[s, 0] = z1;
+                    state.Z[s, 1] = z2;
                 }
             }
             return y;
@@ -105,25 +138,43 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Group delay in seconds (or samples if SampleRateHz &lt;= 0) via analytical derivative.</summary>
         public double[] GroupDelay(int nPts = 512)
         {
-            SosFrequencyResponse resp = FrequencyResponse(nPts);
-            var phase = new double[nPts];
-            for (int i = 0; i < nPts; i++)
-                phase[i] = Math.Atan2(resp.H[i].Imaginary, resp.H[i].Real);
-            for (int i = 1; i < nPts; i++)
-            {
-                double d = phase[i] - phase[i - 1];
-                while (d > Math.PI) d -= 2.0 * Math.PI;
-                while (d < -Math.PI) d += 2.0 * Math.PI;
-                phase[i] = phase[i - 1] + d;
-            }
-
-            double dw = Math.PI / (nPts - 1);
-            double scale = SampleRateHz > 0.0 ? (1.0 / (2.0 * Math.PI * SampleRateHz)) : 1.0;
+            if (nPts < 2) throw new ArgumentOutOfRangeException("nPts");
+            int secCount = SectionCount;
+            // -d(phi)/d(omega) is in samples; divide by SampleRateHz (not 2*pi*SampleRateHz) for seconds.
+            double scale = SampleRateHz > 0.0 ? (1.0 / SampleRateHz) : 1.0;
             var gd = new double[nPts];
-            gd[0] = -(phase[1] - phase[0]) / dw * scale;
-            gd[nPts - 1] = -(phase[nPts - 1] - phase[nPts - 2]) / dw * scale;
-            for (int i = 1; i < nPts - 1; i++)
-                gd[i] = -(phase[i + 1] - phase[i - 1]) / (2.0 * dw) * scale;
+
+            for (int k = 0; k < nPts; k++)
+            {
+                double w = Math.PI * k / (nPts - 1);
+                Complex zm1 = new Complex(Math.Cos(-w), Math.Sin(-w));
+                Complex zm2 = zm1 * zm1;
+                double gdSamples = 0.0;
+
+                for (int s = 0; s < secCount; s++)
+                {
+                    double b0 = Sos[s, 0], b1 = Sos[s, 1], b2 = Sos[s, 2];
+                    double a0 = Sos[s, 3], a1 = Sos[s, 4], a2 = Sos[s, 5];
+
+                    Complex num = b0 + b1 * zm1 + b2 * zm2;
+                    Complex dNum = b1 * zm1 + 2.0 * b2 * zm2;
+                    double numMag2 = num.Real * num.Real + num.Imaginary * num.Imaginary;
+                    if (numMag2 > 1e-24)
+                    {
+                        gdSamples += (dNum / num).Real;
+                    }
+
+                    Complex den = a0 + a1 * zm1 + a2 * zm2;
+                    Complex dDen = a1 * zm1 + 2.0 * a2 * zm2;
+                    double denMag2 = den.Real * den.Real + den.Imaginary * den.Imaginary;
+                    if (denMag2 > 1e-24)
+                    {
+                        gdSamples -= (dDen / den).Real;
+                    }
+                }
+
+                gd[k] = gdSamples * scale;
+            }
             return gd;
         }
 
@@ -224,8 +275,10 @@ namespace Enf.OcsFFT.Core.Signals
             FilterPassType passType = FilterPassType.LowPass, double fcHighHz = 0.0)
         {
             ValidateCommon(order, fsHz);
-            if (!(rippleDb > 0.0)) throw new ArgumentOutOfRangeException("rippleDb");
-            if (!(attenDb > rippleDb)) throw new ArgumentOutOfRangeException("attenDb", "Stopband attenuation must exceed passband ripple.");
+            if (!(rippleDb > 0.0) || double.IsNaN(rippleDb) || double.IsInfinity(rippleDb) || rippleDb > 60.0)
+                throw new ArgumentOutOfRangeException("rippleDb", "Passband ripple must be in (0, 60] dB.");
+            if (!(attenDb > rippleDb) || double.IsNaN(attenDb) || double.IsInfinity(attenDb) || attenDb > 240.0)
+                throw new ArgumentOutOfRangeException("attenDb", "Stopband attenuation must exceed rippleDb and be <= 240 dB.");
 
             double ep = Math.Sqrt(Math.Pow(10.0, rippleDb / 10.0) - 1.0);
             double es = Math.Sqrt(Math.Pow(10.0, attenDb / 10.0) - 1.0);
@@ -319,33 +372,67 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Parks-McClellan (Remez exchange) Type-I symmetric equiripple linear-phase FIR designer.</summary>
         public static double[] ParksMcClellanFir(int numTaps, double[] bandEdgesHz, double[] desired, double[] weights, double fsHz)
         {
+            ParksMcClellanResult res = TryParksMcClellanFir(numTaps, bandEdgesHz, desired, weights, fsHz, 16);
+            if (!res.Converged)
+            {
+                res = TryParksMcClellanFir(numTaps, bandEdgesHz, desired, weights, fsHz, 32);
+            }
+            if (!res.Converged)
+            {
+                throw new InvalidOperationException(string.IsNullOrEmpty(res.Message)
+                    ? "Parks-McClellan Remez exchange did not converge."
+                    : res.Message);
+            }
+            return res.Taps;
+        }
+
+        /// <summary>Parks-McClellan (Remez exchange) designer returning convergence status and delta.</summary>
+        public static ParksMcClellanResult TryParksMcClellanFir(
+            int numTaps, double[] bandEdgesHz, double[] desired, double[] weights, double fsHz, int gridDensity = 16)
+        {
             if (numTaps < 3 || (numTaps & 1) == 0)
                 throw new ArgumentException("ParksMcClellanFir requires an odd number of taps >= 3.", "numTaps");
-            if (!(fsHz > 0.0)) throw new ArgumentOutOfRangeException("fsHz");
+            if (!(fsHz > 0.0) || double.IsNaN(fsHz) || double.IsInfinity(fsHz))
+                throw new ArgumentOutOfRangeException("fsHz");
             if (bandEdgesHz == null || desired == null || weights == null)
                 throw new ArgumentNullException("bandEdgesHz");
             int nb = desired.Length;
             if (nb < 1 || bandEdgesHz.Length != 2 * nb || weights.Length != nb)
                 throw new ArgumentException("bandEdgesHz must have length 2 * desired.Length matching weights.Length.");
+            if (gridDensity < 4) gridDensity = 4;
+
+            for (int b = 0; b < nb; b++)
+            {
+                if (double.IsNaN(desired[b]) || double.IsInfinity(desired[b]))
+                    throw new ArgumentException("Desired band amplitudes must be finite.", "desired");
+                if (!(weights[b] > 0.0) || double.IsNaN(weights[b]) || double.IsInfinity(weights[b]))
+                    throw new ArgumentException("Band weights must be positive and finite.", "weights");
+                double f0 = bandEdgesHz[2 * b];
+                double f1 = bandEdgesHz[2 * b + 1];
+                if (double.IsNaN(f0) || double.IsNaN(f1) || f0 < 0.0 || f1 > 0.5 * fsHz || f1 <= f0)
+                    throw new ArgumentException("Band edges must satisfy 0 <= f0 < f1 <= fs/2.");
+                if (b > 0 && f0 <= bandEdgesHz[2 * b - 1])
+                    throw new ArgumentException("Bands must be strictly non-overlapping and in ascending order.");
+            }
 
             int M = (numTaps - 1) / 2;
             int r = M + 1;
-            int ptsPerBand = Math.Max(128, 32 * r);
 
             var gridW = new List<double>();
             var gridD = new List<double>();
             var gridWt = new List<double>();
             var bandId = new List<int>();
 
+            double totalRad = 0.0;
+            for (int b = 0; b < nb; b++)
+                totalRad += 2.0 * Math.PI * (bandEdgesHz[2 * b + 1] - bandEdgesHz[2 * b]) / fsHz;
+            double stepRad = totalRad / Math.Max(64, gridDensity * r);
+
             for (int b = 0; b < nb; b++)
             {
-                double f0 = bandEdgesHz[2 * b];
-                double f1 = bandEdgesHz[2 * b + 1];
-                if (f0 < 0.0 || f1 > 0.5 * fsHz || f1 <= f0)
-                    throw new ArgumentException("Band edges must satisfy 0 <= f0 < f1 <= fs/2.");
-                double w0 = 2.0 * Math.PI * (f0 / fsHz);
-                double w1 = 2.0 * Math.PI * (f1 / fsHz);
-                int npts = Math.Max(16, (int)(ptsPerBand * (w1 - w0) / Math.PI));
+                double w0 = 2.0 * Math.PI * (bandEdgesHz[2 * b] / fsHz);
+                double w1 = 2.0 * Math.PI * (bandEdgesHz[2 * b + 1] / fsHz);
+                int npts = Math.Max(8, (int)Math.Ceiling((w1 - w0) / stepRad) + 1);
                 for (int i = 0; i < npts; i++)
                 {
                     double t = (double)i / (npts - 1);
@@ -357,6 +444,11 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             int ng = gridW.Count;
+            if (ng < r + 1)
+            {
+                return new ParksMcClellanResult { Converged = false, Message = "Dense grid smaller than extremal count." };
+            }
+
             var ext = new int[r + 1];
             for (int i = 0; i <= r; i++) ext[i] = (int)Math.Round(i * (ng - 1.0) / r);
 
@@ -365,11 +457,18 @@ namespace Enf.OcsFFT.Core.Signals
 
             double delta = 0.0;
             var err = new double[ng];
-            for (int iter = 0; iter < 50; iter++)
+            bool converged = false;
+            int itersRun = 0;
+            string failMsg = "Remez exchange reached maximum iteration cap without converging.";
+            int omit = r / 2; // Keep both endpoints (index 0 and r) in the interpolation nodes.
+
+            const int maxIter = 80;
+            for (int iter = 0; iter < maxIter; iter++)
             {
+                itersRun = iter + 1;
                 var xExt = new double[r + 1];
                 for (int k = 0; k <= r; k++) xExt[k] = xGrid[ext[k]];
-                double[] bAll = BarycentricWeights(xExt, r + 1);
+                double[] bAll = BarycentricWeightsLog(xExt, r + 1);
                 double num = 0.0, den = 0.0;
                 for (int k = 0; k <= r; k++)
                 {
@@ -377,19 +476,29 @@ namespace Enf.OcsFFT.Core.Signals
                     double sgn = (k & 1) == 0 ? 1.0 : -1.0;
                     den += bAll[k] * sgn / gridWt[ext[k]];
                 }
-                delta = Math.Abs(den) > 1e-30 ? (num / den) : 0.0;
-
-                var cVal = new double[r];
-                for (int k = 0; k < r; k++)
+                if (!(Math.Abs(den) > 1e-300))
                 {
-                    double sgn = (k & 1) == 0 ? 1.0 : -1.0;
-                    cVal[k] = gridD[ext[k]] - sgn * delta / gridWt[ext[k]];
+                    failMsg = "Singular Remez exchange denominator.";
+                    break;
                 }
-                double[] br = BarycentricWeights(xExt, r);
+                delta = num / den;
+
+                var xSub = new double[r];
+                var cSub = new double[r];
+                int si = 0;
+                for (int k = 0; k <= r; k++)
+                {
+                    if (k == omit) continue;
+                    double sgn = (k & 1) == 0 ? 1.0 : -1.0;
+                    xSub[si] = xExt[k];
+                    cSub[si] = gridD[ext[k]] - sgn * delta / gridWt[ext[k]];
+                    si++;
+                }
+                double[] br = BarycentricWeightsLog(xSub, r);
 
                 for (int g = 0; g < ng; g++)
                 {
-                    double pval = EvalBarycentric(xGrid[g], xExt, br, cVal, r);
+                    double pval = EvalBarycentric(xGrid[g], xSub, br, cSub, r);
                     err[g] = gridWt[g] * (pval - gridD[g]);
                 }
 
@@ -398,13 +507,31 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     bool sameL = g > 0 && bandId[g] == bandId[g - 1];
                     bool sameR = g < ng - 1 && bandId[g] == bandId[g + 1];
-                    double el = sameL ? err[g - 1] : err[g];
-                    double er = sameR ? err[g + 1] : err[g];
-                    bool isMax = (!sameL || err[g] >= el) && (!sameR || err[g] >= er) && ((!sameL || err[g] > el) || (!sameR || err[g] > er));
-                    bool isMin = (!sameL || err[g] <= el) && (!sameR || err[g] <= er) && ((!sameL || err[g] < el) || (!sameR || err[g] < er));
-                    if (isMax || isMin) cands.Add(g);
+                    if (!sameL || !sameR)
+                    {
+                        cands.Add(g);
+                    }
+                    else
+                    {
+                        double el = err[g - 1];
+                        double er = err[g + 1];
+                        bool isMax = err[g] >= el && err[g] >= er && (err[g] > el || err[g] > er);
+                        bool isMin = err[g] <= el && err[g] <= er && (err[g] < el || err[g] < er);
+                        if (isMax || isMin) cands.Add(g);
+                    }
                 }
-                if (cands.Count < r + 1) break;
+                if (cands.Count < r + 1)
+                {
+                    if (iter > 0 && Math.Abs(delta) < 1e-12)
+                    {
+                        converged = true;
+                    }
+                    else
+                    {
+                        failMsg = "Insufficient extremal candidates during Remez exchange.";
+                    }
+                    break;
+                }
 
                 var filtered = new List<int> { cands[0] };
                 for (int i = 1; i < cands.Count; i++)
@@ -420,33 +547,91 @@ namespace Enf.OcsFFT.Core.Signals
                         filtered.Add(idx);
                     }
                 }
+
                 while (filtered.Count > r + 1)
                 {
-                    if (Math.Abs(err[filtered[0]]) < Math.Abs(err[filtered[filtered.Count - 1]]))
-                        filtered.RemoveAt(0);
+                    if (filtered.Count == r + 2)
+                    {
+                        if (Math.Abs(err[filtered[0]]) <= Math.Abs(err[filtered[filtered.Count - 1]]))
+                            filtered.RemoveAt(0);
+                        else
+                            filtered.RemoveAt(filtered.Count - 1);
+                    }
                     else
-                        filtered.RemoveAt(filtered.Count - 1);
+                    {
+                        int bestI = 0;
+                        double bestV = double.PositiveInfinity;
+                        for (int i = 0; i < filtered.Count; i++)
+                        {
+                            double v = Math.Abs(err[filtered[i]]);
+                            if (v < bestV) { bestV = v; bestI = i; }
+                        }
+                        if (bestI == 0) filtered.RemoveAt(0);
+                        else if (bestI == filtered.Count - 1) filtered.RemoveAt(filtered.Count - 1);
+                        else if (Math.Abs(err[filtered[bestI - 1]]) < Math.Abs(err[filtered[bestI + 1]]))
+                        {
+                            filtered.RemoveAt(bestI);
+                            filtered.RemoveAt(bestI - 1);
+                        }
+                        else
+                        {
+                            filtered.RemoveAt(bestI + 1);
+                            filtered.RemoveAt(bestI);
+                        }
+                    }
                 }
-                if (filtered.Count != r + 1) break;
+
+                if (filtered.Count != r + 1)
+                {
+                    if (iter > 0 && Math.Abs(delta) < 1e-12)
+                    {
+                        converged = true;
+                    }
+                    else
+                    {
+                        failMsg = "Alternation exchange dropped below r+1 extrema.";
+                    }
+                    break;
+                }
 
                 bool unchanged = true;
                 for (int k = 0; k <= r; k++)
                 {
                     if (filtered[k] != ext[k]) { unchanged = false; break; }
                 }
-                if (unchanged) break;
+                if (unchanged)
+                {
+                    converged = true;
+                    break;
+                }
                 ext = filtered.ToArray();
             }
 
+            // Recompute final polynomial coefficients using the final extremal set.
+            var finalXAll = new double[r + 1];
+            for (int k = 0; k <= r; k++) finalXAll[k] = xGrid[ext[k]];
+            double[] finalBAll = BarycentricWeightsLog(finalXAll, r + 1);
+            double fNum = 0.0, fDen = 0.0;
+            for (int k = 0; k <= r; k++)
+            {
+                fNum += finalBAll[k] * gridD[ext[k]];
+                double sgn = (k & 1) == 0 ? 1.0 : -1.0;
+                fDen += finalBAll[k] * sgn / gridWt[ext[k]];
+            }
+            if (Math.Abs(fDen) > 1e-300) delta = fNum / fDen;
+
             var finalX = new double[r];
             var finalC = new double[r];
-            for (int k = 0; k < r; k++)
+            int fIdx = 0;
+            for (int k = 0; k <= r; k++)
             {
-                finalX[k] = xGrid[ext[k]];
+                if (k == omit) continue;
+                finalX[fIdx] = finalXAll[k];
                 double sgn = (k & 1) == 0 ? 1.0 : -1.0;
-                finalC[k] = gridD[ext[k]] - sgn * delta / gridWt[ext[k]];
+                finalC[fIdx] = gridD[ext[k]] - sgn * delta / gridWt[ext[k]];
+                fIdx++;
             }
-            double[] finalB = BarycentricWeights(finalX, r);
+            double[] finalB = BarycentricWeightsLog(finalX, r);
 
             var A = new double[numTaps];
             for (int k = 0; k < numTaps; k++)
@@ -460,8 +645,17 @@ namespace Enf.OcsFFT.Core.Signals
                 double s = 0.0;
                 for (int k = 0; k < numTaps; k++) s += A[k] * Math.Cos(2.0 * Math.PI * k * m / numTaps);
                 h[n] = s / numTaps;
+                if (double.IsNaN(h[n]) || double.IsInfinity(h[n])) converged = false;
             }
-            return h;
+
+            return new ParksMcClellanResult
+            {
+                Taps = h,
+                Converged = converged,
+                Iterations = itersRun,
+                Delta = Math.Abs(delta),
+                Message = converged ? "Converged" : failMsg
+            };
         }
 
         /// <summary>Balance per-section L-infinity peak gain across SOS sections for fixed-point headroom.</summary>
@@ -469,10 +663,15 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (filter == null || filter.Sos == null) throw new ArgumentNullException("filter");
             int sec = filter.SectionCount;
+            if (sec == 0)
+            {
+                return new SosFilter { Sos = new double[0, 6], Gain = filter.Gain, SampleRateHz = filter.SampleRateHz };
+            }
+
             var scaled = (double[,])filter.Sos.Clone();
             double totalGain = filter.Gain;
 
-            const int nPts = 256;
+            int nPts = Math.Max(2048, 512 * sec);
             for (int s = 0; s < sec; s++)
             {
                 double b0 = scaled[s, 0], b1 = scaled[s, 1], b2 = scaled[s, 2];
@@ -483,7 +682,9 @@ namespace Enf.OcsFFT.Core.Signals
                     double w = Math.PI * k / (nPts - 1);
                     Complex zm1 = new Complex(Math.Cos(-w), Math.Sin(-w));
                     Complex zm2 = zm1 * zm1;
-                    double mag = ((b0 + b1 * zm1 + b2 * zm2) / (a0 + a1 * zm1 + a2 * zm2)).Magnitude;
+                    Complex den = a0 + a1 * zm1 + a2 * zm2;
+                    if (den.Magnitude < 1e-18) continue;
+                    double mag = ((b0 + b1 * zm1 + b2 * zm2) / den).Magnitude;
                     if (mag > peak) peak = mag;
                 }
                 if (peak > 1e-12)
@@ -494,7 +695,7 @@ namespace Enf.OcsFFT.Core.Signals
                     totalGain *= peak;
                 }
             }
-            double perSec = sec > 0 ? Math.Pow(Math.Abs(totalGain), 1.0 / sec) : 1.0;
+            double perSec = Math.Pow(Math.Abs(totalGain), 1.0 / sec);
             double sign = totalGain < 0.0 ? -1.0 : 1.0;
             for (int s = 0; s < sec; s++)
             {
@@ -952,17 +1153,33 @@ namespace Enf.OcsFFT.Core.Signals
             dn = Math.Sqrt(Math.Max(0.0, 1.0 - m * sn * sn));
         }
 
-        private static double[] BarycentricWeights(double[] x, int n)
+        private static double[] BarycentricWeightsLog(double[] x, int n)
         {
+            var logs = new double[n];
+            var signs = new double[n];
+            double maxLog = double.NegativeInfinity;
+            for (int k = 0; k < n; k++)
+            {
+                double logSum = 0.0;
+                double sgn = 1.0;
+                for (int j = 0; j < n; j++)
+                {
+                    if (j == k) continue;
+                    double diff = x[k] - x[j];
+                    if (diff < 0.0) sgn = -sgn;
+                    double ad = Math.Abs(diff);
+                    logSum += Math.Log(ad > 1e-300 ? ad : 1e-300);
+                }
+                logs[k] = -logSum;
+                signs[k] = sgn;
+                if (logs[k] > maxLog) maxLog = logs[k];
+            }
+
             var beta = new double[n];
             for (int k = 0; k < n; k++)
             {
-                double prod = 1.0;
-                for (int j = 0; j < n; j++)
-                {
-                    if (j != k) prod *= (x[k] - x[j]);
-                }
-                beta[k] = 1.0 / (Math.Abs(prod) > 1e-30 ? prod : 1e-30);
+                double shifted = logs[k] - maxLog;
+                beta[k] = signs[k] * (shifted > -700.0 ? Math.Exp(shifted) : 0.0);
             }
             return beta;
         }
@@ -980,7 +1197,7 @@ namespace Enf.OcsFFT.Core.Signals
                 sn += t * c[k];
                 sd += t;
             }
-            return Math.Abs(sd) > 1e-30 ? (sn / sd) : 0.0;
+            return Math.Abs(sd) > 1e-300 ? (sn / sd) : 0.0;
         }
 
         private static double Asinh(double x)

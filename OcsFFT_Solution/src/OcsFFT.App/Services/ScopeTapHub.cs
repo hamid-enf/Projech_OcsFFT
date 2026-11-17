@@ -133,6 +133,7 @@ namespace Enf.OcsFFT.App.Services
                 _written = 0;
                 _msoRingRunId = runId;
                 _msoEpochStart = 0;
+                _metadataBoundary = 0;
                 _msoLastSubscriptionEpoch = 0;
                 _msoLastFeedHeader = null;
                 _msoLastWindowId = null;
@@ -665,9 +666,20 @@ namespace Enf.OcsFFT.App.Services
             lock (_gate) { return _msoSnapshotVersion == snapshotVersion; }
         }
 
+        private long _metadataBoundary;
+
+        internal void MarkMetadataBoundary()
+        {
+            lock (_gate)
+            {
+                _metadataBoundary = _written;
+                unchecked { _measurementEpochVersion++; }
+            }
+        }
+
         private int SnapshotLatestLocked(double[] dest)
         {
-            return SnapshotLatestLocked(dest, 0);
+            return SnapshotLatestLocked(dest, _metadataBoundary);
         }
 
         private int SnapshotLatestLocked(double[] dest, long minimumStart)
@@ -1212,6 +1224,7 @@ namespace Enf.OcsFFT.App.Services
         private static bool SetChannelUnitsCore(ScopeTapProducer producer, bool guarded, string[] units)
         {
             bool changedAny = false;
+            bool[] changedMask = new bool[3];
             ScopeTapRunHeader now, updated;
             do
             {
@@ -1225,7 +1238,8 @@ namespace Enf.OcsFFT.App.Services
                     string u = (units != null && i < units.Length)
                         ? Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(units[i]) : "V";
                     nextUnits[i] = u;
-                    if (!string.Equals(now.UnitOf(i), u, StringComparison.Ordinal))
+                    changedMask[i] = !string.Equals(now.UnitOf(i), u, StringComparison.Ordinal);
+                    if (changedMask[i])
                         changedAny = true;
                 }
                 if (!changedAny) return true;
@@ -1233,6 +1247,10 @@ namespace Enf.OcsFFT.App.Services
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
                     now.Mode, now.Running, now.ResolutionBits, nextProvenance, null, now.Producer, nextUnits);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+            for (int i = 0; i < Channels.Length && i < changedMask.Length; i++)
+            {
+                if (changedMask[i]) Channels[i].MarkMetadataBoundary();
+            }
             return true;
         }
 
@@ -1257,6 +1275,7 @@ namespace Enf.OcsFFT.App.Services
         private static bool SetStreamRateCore(ScopeTapProducer producer, bool guarded, double sampleRateHz)
         {
             Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            bool rateChanged = false;
             ScopeTapRunHeader now, updated;
             do
             {
@@ -1272,10 +1291,15 @@ namespace Enf.OcsFFT.App.Services
                 // R654 (F4): the rate really moved -> the epoch moves with
                 // it, before the header is published, so no consumer can
                 // read the new rate under the old epoch.
-                if (sampleRateHz != now.SampleRateHz) AdvanceRateEpoch();
+                rateChanged = sampleRateHz != now.SampleRateHz;
+                if (rateChanged) AdvanceRateEpoch();
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
                     now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer, now.Units);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+            if (rateChanged)
+            {
+                for (int i = 0; i < Channels.Length; i++) Channels[i].MarkMetadataBoundary();
+            }
             return true;
         }
 
@@ -1667,13 +1691,14 @@ namespace Enf.OcsFFT.App.Services
 
         /// <summary>LX-21/22: Live assistant command bus so user-approved
         /// ProposedActions from LabExpansionHubWindow apply directly to an
-        /// open OscilloscopeWindow.</summary>
-        public static event Action<Enf.OcsFFT.Core.Assistant.ProposedAction> AssistantActionRequested;
+        /// open OscilloscopeWindow. Handlers return true when the action
+        /// was actually accepted and routed.</summary>
+        public static event Func<Enf.OcsFFT.Core.Assistant.ProposedAction, bool> AssistantActionRequested;
 
         public static int DispatchAssistantAction(Enf.OcsFFT.Core.Assistant.ProposedAction action)
         {
             if (action == null || action.RejectedBySafety) return 0;
-            Action<Enf.OcsFFT.Core.Assistant.ProposedAction> handler = AssistantActionRequested;
+            Func<Enf.OcsFFT.Core.Assistant.ProposedAction, bool> handler = AssistantActionRequested;
             if (handler == null) return 0;
             int delivered = 0;
             Delegate[] list = handler.GetInvocationList();
@@ -1681,8 +1706,8 @@ namespace Enf.OcsFFT.App.Services
             {
                 try
                 {
-                    ((Action<Enf.OcsFFT.Core.Assistant.ProposedAction>)list[i])(action);
-                    delivered++;
+                    if (((Func<Enf.OcsFFT.Core.Assistant.ProposedAction, bool>)list[i])(action))
+                        delivered++;
                 }
                 catch { }
             }

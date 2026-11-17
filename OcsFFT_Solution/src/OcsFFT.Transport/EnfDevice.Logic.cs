@@ -40,6 +40,10 @@ namespace Enf.OcsFFT.Transport
             public int DepthMax;    // R163: the PORT's own record budget (0 = not reported)
             public bool MaxPerf;    // R174.12: hardware Max-Performance state (tag 0x58)
             public ushort LaneMask = 0xFFFF; // R189: active RLE lane bitmask (tag 0x5A)
+            internal bool HasTrigger;
+            internal bool HasPreSamples;
+            internal bool HasMaxPerf;
+            internal bool HasLaneMask;
         }
 
         /// <summary>R163: what one capture actually was — the words plus the
@@ -120,13 +124,26 @@ namespace Enf.OcsFFT.Transport
                 RequireOk(response, "SET_LOGIC");
                 EnfLogicEcho echo = ParseLogicEcho(response.Body);
                 if ((echo.RateHz != rateHz && echo.RateHz != quantizedHz)
-                    || echo.Depth != depth || echo.Groups != groups)
+                    || echo.Depth != depth || echo.Groups != groups
+                    || (echo.HasTrigger && (echo.TriggerMask != triggerMask || echo.TriggerValue != triggerValue))
+                    || (echo.HasPreSamples && echo.PreSamples != preSamples)
+                    || (echo.HasMaxPerf && echo.MaxPerf != requestedMaxPerf)
+                    || (echo.HasLaneMask && echo.LaneMask != laneMask))
                 {
                     throw new InvalidOperationException("SET_LOGIC echo disagrees with the request: asked "
                         + rateHz + " Hz / " + depth + " samples / groups 0x"
-                        + groups.ToString("X2", CultureInfo.InvariantCulture) + ", the board echoed "
+                        + groups.ToString("X2", CultureInfo.InvariantCulture)
+                        + " / trig 0x" + triggerMask.ToString("X4", CultureInfo.InvariantCulture)
+                        + ":0x" + triggerValue.ToString("X4", CultureInfo.InvariantCulture)
+                        + " / pre " + preSamples
+                        + " / lanes 0x" + laneMask.ToString("X4", CultureInfo.InvariantCulture)
+                        + ", the board echoed "
                         + echo.RateHz + " Hz / " + echo.Depth + " samples / groups 0x"
-                        + echo.Groups.ToString("X2", CultureInfo.InvariantCulture) + ".");
+                        + echo.Groups.ToString("X2", CultureInfo.InvariantCulture)
+                        + " / trig 0x" + echo.TriggerMask.ToString("X4", CultureInfo.InvariantCulture)
+                        + ":0x" + echo.TriggerValue.ToString("X4", CultureInfo.InvariantCulture)
+                        + " / pre " + echo.PreSamples
+                        + " / lanes 0x" + echo.LaneMask.ToString("X4", CultureInfo.InvariantCulture) + ".");
                 }
                 return echo;
             }
@@ -1369,11 +1386,14 @@ namespace Enf.OcsFFT.Transport
                     + ", got 0x" + ck.ToString("X4", CultureInfo.InvariantCulture) + ").");
             }
             int at = 2;
-            while (at + 2 <= body.Length)
+            while (at < body.Length)
             {
+                if (at + 2 > body.Length)
+                    throw new InvalidOperationException("SET_LOGIC echo contains truncated TLV header.");
                 byte tag = body[at];
                 int len = body[at + 1];
-                if (at + 2 + len > body.Length) break;
+                if (at + 2 + len > body.Length)
+                    throw new InvalidOperationException("SET_LOGIC echo contains truncated TLV payload.");
                 switch (tag)
                 {
                     case 0x50:
@@ -1387,10 +1407,15 @@ namespace Enf.OcsFFT.Transport
                         {
                             echo.TriggerMask = (ushort)(body[at + 2] | (body[at + 3] << 8));
                             echo.TriggerValue = (ushort)(body[at + 4] | (body[at + 5] << 8));
+                            echo.HasTrigger = true;
                         }
                         break;
                     case 0x53:
-                        if (len == 2) echo.PreSamples = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                        if (len == 2)
+                        {
+                            echo.PreSamples = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                            echo.HasPreSamples = true;
+                        }
                         break;
                     case 0x56:
                         if (len == 1) echo.Groups = body[at + 2];
@@ -1399,10 +1424,18 @@ namespace Enf.OcsFFT.Transport
                         if (len == 4) echo.DepthMax = (int)ReadU32(body, at + 2);
                         break;
                     case 0x58:
-                        if (len == 1) echo.MaxPerf = body[at + 2] != 0;
+                        if (len == 1)
+                        {
+                            echo.MaxPerf = body[at + 2] != 0;
+                            echo.HasMaxPerf = true;
+                        }
                         break;
                     case 0x5A:
-                        if (len == 2) echo.LaneMask = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                        if (len == 2)
+                        {
+                            echo.LaneMask = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                            echo.HasLaneMask = true;
+                        }
                         break;
                 }
                 at += 2 + len;

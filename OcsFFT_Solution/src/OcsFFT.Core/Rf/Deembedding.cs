@@ -71,10 +71,14 @@ namespace Enf.OcsFFT.Core.Rf
         /// <summary>1-port SOLT error correction: S_dut = (S_meas - E_D) / (E_R + E_S * (S_meas - E_D)).</summary>
         public static Complex ApplySolt1Port(Complex sMeas, Complex eDirectivity, Complex eSourceMatch, Complex eReflectionTracking)
         {
+            if (IsNonFinite(sMeas) || IsNonFinite(eDirectivity) || IsNonFinite(eSourceMatch) || IsNonFinite(eReflectionTracking))
+                throw new ArgumentException("SOLT inputs must be finite complex values.");
             Complex num = sMeas - eDirectivity;
             Complex den = eReflectionTracking + eSourceMatch * num;
             if (den.Magnitude < 1e-18) throw new ArgumentException("SOLT correction denominator is zero.");
-            return num / den;
+            Complex res = num / den;
+            if (IsNonFinite(res)) throw new InvalidOperationException("SOLT correction produced non-finite result.");
+            return res;
         }
 
         /// <summary>De-embed a full 2-port sweep without aborting on singular stop-band bins (|S21| &lt; 1e-18).</summary>
@@ -85,23 +89,42 @@ namespace Enf.OcsFFT.Core.Rf
             if (fixB == null) throw new ArgumentNullException("fixB");
             if (meas.Ports != 2 || fixA.Ports != 2 || fixB.Ports != 2)
                 throw new ArgumentException("2-port S-parameter sets are required for fixture de-embedding.");
+            if (meas.FreqHz == null || meas.FreqHz.Length == 0)
+                throw new ArgumentException("Measured sweep frequency grid is empty.", "meas");
+            if (fixA.FreqHz == null || fixA.FreqHz.Length == 0)
+                throw new ArgumentException("Fixture A frequency grid is empty.", "fixA");
+            if (fixB.FreqHz == null || fixB.FreqHz.Length == 0)
+                throw new ArgumentException("Fixture B frequency grid is empty.", "fixB");
 
-            int fCount = meas.FreqHz.Length;
             double z0 = (meas.RefZ != null && meas.RefZ.Length > 0) ? meas.RefZ[0] : 50.0;
+            SParameterSet measNorm = EnsureUniformRefZ(meas, z0);
+            SParameterSet fixANorm = EnsureUniformRefZ(fixA, z0);
+            SParameterSet fixBNorm = EnsureUniformRefZ(fixB, z0);
+
+            int fCount = measNorm.FreqHz.Length;
             var outS = new Complex[fCount, 2, 2];
             var failed = new System.Collections.Generic.List<int>();
+            var validMask = new bool[fCount];
+            var outOfCoverage = new bool[fCount];
+            var reasons = new string[fCount];
+
+            double aMin = fixANorm.FreqHz[0], aMax = fixANorm.FreqHz[fixANorm.FreqHz.Length - 1];
+            double bMin = fixBNorm.FreqHz[0], bMax = fixBNorm.FreqHz[fixBNorm.FreqHz.Length - 1];
 
             for (int f = 0; f < fCount; f++)
             {
-                double freq = meas.FreqHz[f];
-                Complex[,] mMat = Slice2x2(meas, f);
-                Complex[,] aMat = Interpolate2x2(fixA, freq);
-                Complex[,] bMat = Interpolate2x2(fixB, freq);
+                double freq = measNorm.FreqHz[f];
+                bool outside = freq < aMin || freq > aMax || freq < bMin || freq > bMax;
+                outOfCoverage[f] = outside;
+
+                Complex[,] mMat = Slice2x2(measNorm, f);
+                Complex[,] aMat = Interpolate2x2(fixANorm, freq);
+                Complex[,] bMat = Interpolate2x2(fixBNorm, freq);
 
                 if (mMat[1, 0].Magnitude < 1e-18 || aMat[1, 0].Magnitude < 1e-18 || bMat[1, 0].Magnitude < 1e-18)
                 {
                     failed.Add(f);
-                    // Preserve un-deembedded S11/S22 with NaN/zero pass-through flag instead of throwing
+                    reasons[f] = "Singular S21 (< 1e-18)";
                     outS[f, 0, 0] = mMat[0, 0];
                     outS[f, 1, 0] = mMat[1, 0];
                     outS[f, 0, 1] = mMat[0, 1];
@@ -111,14 +134,19 @@ namespace Enf.OcsFFT.Core.Rf
                 try
                 {
                     Complex[,] dMat = RemoveFixtures(mMat, aMat, bMat, z0);
+                    if (IsNonFinite(dMat[0, 0]) || IsNonFinite(dMat[0, 1]) || IsNonFinite(dMat[1, 0]) || IsNonFinite(dMat[1, 1]))
+                        throw new InvalidOperationException("Non-finite de-embedded S-parameter.");
                     outS[f, 0, 0] = dMat[0, 0];
                     outS[f, 0, 1] = dMat[0, 1];
                     outS[f, 1, 0] = dMat[1, 0];
                     outS[f, 1, 1] = dMat[1, 1];
+                    validMask[f] = true;
+                    reasons[f] = outside ? "Valid (extrapolated fixture coverage)" : "Valid";
                 }
-                catch
+                catch (Exception ex)
                 {
                     failed.Add(f);
+                    reasons[f] = ex.Message;
                     outS[f, 0, 0] = mMat[0, 0];
                     outS[f, 1, 0] = mMat[1, 0];
                     outS[f, 0, 1] = mMat[0, 1];
@@ -132,12 +160,37 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     Ports = 2,
                     RefZ = new[] { z0, z0 },
-                    FreqHz = (double[])meas.FreqHz.Clone(),
+                    FreqHz = (double[])measNorm.FreqHz.Clone(),
                     S = outS,
-                    Comment = "De-embedded DUT"
+                    Comment = failed.Count == 0 ? "De-embedded DUT" : "De-embedded DUT (partial/failed bins)"
                 },
-                FailedIndices = failed.ToArray()
+                FailedIndices = failed.ToArray(),
+                ValidMask = validMask,
+                OutOfCoverageMask = outOfCoverage,
+                FailureReasons = reasons
             };
+        }
+
+        private static SParameterSet EnsureUniformRefZ(SParameterSet s, double targetZ0)
+        {
+            if (s.RefZ == null || s.RefZ.Length == 0) return s;
+            bool match = true;
+            for (int p = 0; p < s.Ports; p++)
+            {
+                double rz = p < s.RefZ.Length ? s.RefZ[p] : s.RefZ[0];
+                if (Math.Abs(rz - targetZ0) > 1e-9 * Math.Max(1.0, targetZ0))
+                {
+                    match = false;
+                    break;
+                }
+            }
+            return match ? s : TouchstoneParser.Renormalize(s, targetZ0);
+        }
+
+        private static bool IsNonFinite(Complex c)
+        {
+            return double.IsNaN(c.Real) || double.IsNaN(c.Imaginary)
+                || double.IsInfinity(c.Real) || double.IsInfinity(c.Imaginary);
         }
 
         private static Complex[,] Slice2x2(SParameterSet s, int f)
@@ -161,18 +214,34 @@ namespace Enf.OcsFFT.Core.Rf
                     double t = (freqHz - s.FreqHz[i]) / Math.Max(1e-18, s.FreqHz[i + 1] - s.FreqHz[i]);
                     return new Complex[2, 2]
                     {
-                        { s.S[i, 0, 0] + t * (s.S[i + 1, 0, 0] - s.S[i, 0, 0]), s.S[i, 0, 1] + t * (s.S[i + 1, 0, 1] - s.S[i, 0, 1]) },
-                        { s.S[i, 1, 0] + t * (s.S[i + 1, 1, 0] - s.S[i, 1, 0]), s.S[i, 1, 1] + t * (s.S[i + 1, 1, 1] - s.S[i, 1, 1]) }
+                        { InterpolateComplexPolar(s.S[i, 0, 0], s.S[i + 1, 0, 0], t), InterpolateComplexPolar(s.S[i, 0, 1], s.S[i + 1, 0, 1], t) },
+                        { InterpolateComplexPolar(s.S[i, 1, 0], s.S[i + 1, 1, 0], t), InterpolateComplexPolar(s.S[i, 1, 1], s.S[i + 1, 1, 1], t) }
                     };
                 }
             }
             return Slice2x2(s, n - 1);
         }
 
+        private static Complex InterpolateComplexPolar(Complex a, Complex b, double t)
+        {
+            double ma = a.Magnitude, mb = b.Magnitude;
+            if (ma < 1e-9 || mb < 1e-9) return a + t * (b - a);
+            double pa = Math.Atan2(a.Imaginary, a.Real);
+            double pb = Math.Atan2(b.Imaginary, b.Real);
+            double dp = pb - pa;
+            while (dp > Math.PI) dp -= 2.0 * Math.PI;
+            while (dp < -Math.PI) dp += 2.0 * Math.PI;
+            double m = ma + t * (mb - ma);
+            double p = pa + t * dp;
+            return Complex.FromPolarCoordinates(m, p);
+        }
+
         private static Complex[,] Invert2x2(Complex[,] m)
         {
             Complex det = m[0, 0] * m[1, 1] - m[0, 1] * m[1, 0];
-            if (det.Magnitude < 1e-18) throw new InvalidOperationException("Singular 2x2 ABCD matrix.");
+            double normSq = m[0, 0].Magnitude * m[1, 1].Magnitude + m[0, 1].Magnitude * m[1, 0].Magnitude;
+            if (det.Magnitude < 1e-18 || (normSq > 0.0 && det.Magnitude / normSq < 1e-12))
+                throw new InvalidOperationException("Ill-conditioned or singular 2x2 ABCD matrix.");
             var inv = new Complex[2, 2];
             inv[0, 0] = m[1, 1] / det;
             inv[0, 1] = -m[0, 1] / det;
@@ -204,6 +273,9 @@ namespace Enf.OcsFFT.Core.Rf
     {
         public SParameterSet Dut;
         public int[] FailedIndices = new int[0];
+        public bool[] ValidMask = new bool[0];
+        public bool[] OutOfCoverageMask = new bool[0];
+        public string[] FailureReasons = new string[0];
     }
 
     public sealed class SoltErrorTerms
@@ -234,6 +306,16 @@ namespace Enf.OcsFFT.Core.Rf
             int n = std.OpenMeasured.FreqHz.Length;
             if (n == 0 || std.ShortMeasured.FreqHz.Length != n || std.LoadMeasured.FreqHz.Length != n)
                 throw new ArgumentException("Open, Short, and Load sweeps must have matching non-empty frequency grids.");
+
+            for (int k = 0; k < n; k++)
+            {
+                double fO = std.OpenMeasured.FreqHz[k];
+                double fS = std.ShortMeasured.FreqHz[k];
+                double fL = std.LoadMeasured.FreqHz[k];
+                double tol = 1e-6 * Math.Max(1.0, Math.Abs(fO));
+                if (Math.Abs(fO - fS) > tol || Math.Abs(fO - fL) > tol)
+                    throw new ArgumentException("Open, Short, and Load frequency grids do not match at bin " + k + ".");
+            }
 
             var ed = new Complex[n];
             var es = new Complex[n];
@@ -280,6 +362,12 @@ namespace Enf.OcsFFT.Core.Rf
             if (err == null) throw new ArgumentNullException("err");
             int n = meas.FreqHz.Length;
             if (err.FreqHz.Length != n) throw new ArgumentException("Frequency grid length mismatch.");
+            for (int k = 0; k < n; k++)
+            {
+                double tol = 1e-6 * Math.Max(1.0, Math.Abs(err.FreqHz[k]));
+                if (Math.Abs(meas.FreqHz[k] - err.FreqHz[k]) > tol)
+                    throw new ArgumentException("Measured frequency grid does not match calibration grid at bin " + k + ".");
+            }
             var outS = (Complex[,,])meas.S.Clone();
             for (int k = 0; k < n; k++)
             {
@@ -293,7 +381,9 @@ namespace Enf.OcsFFT.Core.Rf
                 RefZ = (double[])meas.RefZ.Clone(),
                 FreqHz = (double[])meas.FreqHz.Clone(),
                 S = outS,
-                Comment = "SOLT-calibrated"
+                Comment = meas.Ports > 1
+                    ? "1-port SOLT calibrated (S11 only; multiport transmission terms uncalibrated)"
+                    : "SOLT-calibrated"
             };
         }
 

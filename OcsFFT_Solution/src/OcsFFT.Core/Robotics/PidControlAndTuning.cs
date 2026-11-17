@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Robotics / PidControlAndTuning.cs
 // ---------------------------------------------------------------------
 // LX-30.3: Discrete velocity-form PID with filtered derivative and
@@ -42,19 +42,28 @@ namespace Enf.OcsFFT.Core.Robotics
         /// <summary>Velocity-form discrete PID update with derivative-on-measurement filter and anti-windup.</summary>
         public double Update(double setpoint, double measurement, double dt)
         {
-            if (!(dt > 0.0)) throw new ArgumentOutOfRangeException("dt");
+            if (!(dt > 0.0) || double.IsNaN(dt) || double.IsInfinity(dt))
+                throw new ArgumentOutOfRangeException("dt");
+            if (double.IsNaN(setpoint) || double.IsInfinity(setpoint)
+                || double.IsNaN(measurement) || double.IsInfinity(measurement))
+                throw new ArgumentException("Setpoint and measurement must be finite.");
+
             double e = setpoint - measurement;
+            double dP;
 
             if (!_hasPrev)
             {
+                dP = Kp * e;
                 _ePrev1 = e;
                 _ePrev2 = e;
                 _yPrev1 = measurement;
                 _yPrev2 = measurement;
                 _hasPrev = true;
             }
-
-            double dP = Kp * (e - _ePrev1);
+            else
+            {
+                dP = Kp * (e - _ePrev1);
+            }
             double dI = Ki * dt * e;
 
             // Filtered derivative on measurement (avoids setpoint kick)
@@ -178,14 +187,15 @@ namespace Enf.OcsFFT.Core.Robotics
 
             double t10 = 0.0, t90 = 0.0;
             bool got10 = false, got90 = false;
-            double yMax = y[0];
+            double yPeak = y[0];
+            double dir = amp >= 0.0 ? 1.0 : -1.0;
             double iae = 0.0, itae = 0.0;
 
             for (int i = 0; i < n; i++)
             {
                 double t = i * dt;
                 double v = y[i];
-                if (v > yMax) yMax = v;
+                if (dir * v > dir * yPeak) yPeak = v;
 
                 double frac = Math.Abs(amp) > 1e-12 ? (v - y0) / amp : 0.0;
                 if (!got10 && frac >= 0.1) { t10 = t; got10 = true; }
@@ -207,7 +217,9 @@ namespace Enf.OcsFFT.Core.Robotics
                 }
             }
 
-            double os = Math.Abs(ySs) > 1e-12 ? Math.Max(0.0, (yMax - ySs) / Math.Abs(ySs) * 100.0) : 0.0;
+            double os = Math.Abs(amp) > 1e-12
+                ? Math.Max(0.0, dir * (yPeak - ySs) / Math.Abs(amp) * 100.0)
+                : 0.0;
             return new StepResponse
             {
                 RiseTime = (got10 && got90) ? Math.Max(0.0, t90 - t10) : 0.0,

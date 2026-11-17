@@ -892,7 +892,12 @@ namespace Enf.OcsFFT.App
         private bool StartScpiServer()
         {
             if (_scpiServer != null && _scpiServer.IsRunning) return true;
-            _scpiServer = new Enf.OcsFFT.Core.Automation.ScpiTcpServer(ExecuteScpiOnOwner);
+            _scpiServer = new Enf.OcsFFT.Core.Automation.ScpiTcpServer(
+                ExecuteScpiOnOwner,
+                (code, msg) =>
+                {
+                    if (_scpiServerEngine != null) _scpiServerEngine.QueueTransportError(code, msg);
+                });
             return _scpiServer.Start(Enf.OcsFFT.Core.Automation.ScpiTcpServer.DefaultPort);
         }
 

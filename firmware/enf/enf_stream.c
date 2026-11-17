@@ -628,3 +628,23 @@ uint64_t ENF_StreamAggregateBps(uint8_t nch, uint8_t transfer, uint16_t k,
     /* One second of grid samples is exactly `rate_hz` of them. */
     return ENF_StreamWireBytes(nch, transfer, k, (uint64_t)rate_hz);
 }
+
+uint64_t ENF_StreamPackedAggregateBps(uint8_t nch, uint8_t bits,
+                                      uint32_t rate_hz)
+{
+    uint32_t usable, per_ch, spg, dgrams;
+    uint64_t payload;
+    if (nch == 0u || rate_hz == 0u
+        || (bits != 8u && bits != 10u && bits != 12u && bits != 14u && bits != 16u)) {
+        return 0u;
+    }
+    /* Packed RAW datagram format 7: 20-byte datagram header + nch * (3-byte
+     * chunk header + 4-byte packed header + ceil(count * bits / 8)). */
+    usable = (uint32_t)ENF_MTU_PAYLOAD - 20u - 7u * (uint32_t)nch;
+    per_ch = usable / (uint32_t)nch;
+    spg = (per_ch * 8u) / (uint32_t)bits;
+    if (spg == 0u) return 0u;
+    dgrams = (uint32_t)(((uint64_t)rate_hz + spg - 1u) / spg);
+    payload = ((uint64_t)rate_hz * (uint64_t)bits + 7u) / 8u * (uint64_t)nch;
+    return (uint64_t)dgrams * (20u + 7u * (uint64_t)nch) + payload;
+}

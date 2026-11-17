@@ -118,6 +118,20 @@ namespace Enf.OcsFFT.Core.Health
                 verdict.QualityFlags.Add("insufficient-baseline("
                     + (baseline != null ? baseline.GoldenRunCount : 0) + "<" + opt.MinGoldenRuns + ")");
             }
+            else
+            {
+                foreach (KeyValuePair<string, FeatureStat> kv in baseline.Stats)
+                {
+                    FeatureStat st = kv.Value;
+                    if (st == null || double.IsNaN(st.Median) || double.IsInfinity(st.Median)
+                        || double.IsNaN(st.RobustScale) || double.IsInfinity(st.RobustScale)
+                        || st.RobustScale < 0.0)
+                    {
+                        verdict.QualityFlags.Add("corrupt-baseline-stat(" + kv.Key + ")");
+                        break;
+                    }
+                }
+            }
 
             if (q.StreamGapCount > 0 || q.StreamLostSamples > 0)
             {

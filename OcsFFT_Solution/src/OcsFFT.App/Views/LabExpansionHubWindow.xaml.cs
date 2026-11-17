@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / LabExpansionHubWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Full-featured WPF engineering workbench exposing LX-01..LX-30 engines
@@ -83,6 +83,10 @@ namespace Enf.OcsFFT.App.Views
         private SParameterSet _lastRfNet;
         private SosFilter _lastSosFilter;
         private Tab2PlotMode _tab2Mode = Tab2PlotMode.None;
+        private VerdictStatus _lastHealthVerdict = VerdictStatus.Unknown;
+        private bool _hasLoadedTouchstone;
+        private bool _rfBusy;
+        private bool _filterBusy;
         private double[] _lastPowerX, _lastPowerY, _lastPowerY2;
         private string _lastPowerTitle = "", _lastPowerXLabel = "", _lastPowerYLabel = "";
         private int _lastPowerMarkerIdx = -1;
@@ -453,17 +457,17 @@ namespace Enf.OcsFFT.App.Views
 
         // ---------------- Tab 1: Current, Diode I-V, Regulator, Impedance, Health & Wiring ----------------
 
-        private bool TryPassTab1Safety(double battVolts, out string reason)
+        private bool TryPassTab1Safety(out string reason)
         {
             var profile = LabSafetyProfile.BoardDirect3V3();
             int checkedCount = 0;
-            if (SafetyConsentCheck.IsChecked == true) checkedCount++;
-            if (battVolts <= 3.3 || (DividerFuseCheck != null && DividerFuseCheck.IsChecked == true)) checkedCount++;
+            if (SafetyConsentCheck != null && SafetyConsentCheck.IsChecked == true) checkedCount++;
+            if (DividerFuseCheck != null && DividerFuseCheck.IsChecked == true) checkedCount++;
             var consent = new SafetyConsentRecord
             {
                 LabId = "PowerHealth",
                 OperatorName = "BenchUser",
-                Accepted = SafetyConsentCheck.IsChecked == true,
+                Accepted = SafetyConsentCheck != null && SafetyConsentCheck.IsChecked == true,
                 CheckedItems = checkedCount
             };
             if (!profile.IsConsentSatisfied(consent, out reason))
@@ -490,21 +494,24 @@ namespace Enf.OcsFFT.App.Views
             bool hasDiv = DividerFuseCheck.IsChecked == true;
 
             string blockReason;
-            if (!TryPassTab1Safety(battV, out blockReason))
+            if (!TryPassTab1Safety(out blockReason))
             {
-                CurrentHealthOutput.Text = "LOCKED (LX-07): Confirm external safety checklist before running lab.\n" + blockReason;
+                CurrentHealthOutput.Text = "LOCKED (LX-07): Confirm all external safety checklist items before running lab.\n" + blockReason;
                 return;
             }
 
             double fs;
             double[] samples;
             string unit, liveNote, sourceLabel;
+            double effectiveAmpGain = 50.0;
             if (TryReadLiveScope(SelectedScopeChannelIndex(), out samples, out fs, out unit, out liveNote))
             {
                 if (!string.Equals(unit, "A", StringComparison.OrdinalIgnoreCase))
                 {
                     for (int i = 0; i < samples.Length; i++) samples[i] /= shunt;
-                    sourceLabel = liveNote + " (converted V / " + shunt.ToString("0.###", CultureInfo.InvariantCulture) + " Ohm -> A)";
+                    // Direct pin-voltage division V/R_shunt has unity amplifier gain (1.0), not 50x
+                    effectiveAmpGain = 1.0;
+                    sourceLabel = liveNote + " (converted V / " + shunt.ToString("0.###", CultureInfo.InvariantCulture) + " Ohm -> A, AmpGain=1)";
                 }
                 else
                     sourceLabel = liveNote;
@@ -525,6 +532,7 @@ namespace Enf.OcsFFT.App.Views
             CurrentAnalysisResult cr = CurrentAnalysis.Analyze(samples, fs, null, new CurrentAnalysisOptions
             {
                 ShuntOhms = shunt,
+                AmpGain = effectiveAmpGain,
                 ShuntRatedWatts = 0.5,
                 SupplyVolts = 3.3,
                 BatteryCapacityMah = 1200.0
@@ -577,7 +585,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunDiodeTracer(object sender, RoutedEventArgs e)
         {
             string blockReason;
-            if (!TryPassTab1Safety(3.0, out blockReason))
+            if (!TryPassTab1Safety(out blockReason))
             {
                 CurrentHealthOutput.Text = "LOCKED (LX-07): " + blockReason;
                 return;
@@ -647,7 +655,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRegulatorLab(object sender, RoutedEventArgs e)
         {
             string blockReason;
-            if (!TryPassTab1Safety(3.3, out blockReason))
+            if (!TryPassTab1Safety(out blockReason))
             {
                 CurrentHealthOutput.Text = "LOCKED (LX-07): " + blockReason;
                 return;
@@ -700,7 +708,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunImpedanceFit(object sender, RoutedEventArgs e)
         {
             string blockReason;
-            if (!TryPassTab1Safety(3.3, out blockReason))
+            if (!TryPassTab1Safety(out blockReason))
             {
                 CurrentHealthOutput.Text = "LOCKED (LX-07): " + blockReason;
                 return;
@@ -778,6 +786,7 @@ namespace Enf.OcsFFT.App.Views
             };
             FeatureSet feats = BusHealthMetrics.ExtractBusFeatures(stats);
             Verdict v = BusHealthMetrics.EvaluateBusHealth(stats, null);
+            _lastHealthVerdict = v.Status;
 
             var bx = new double[24];
             var by = new double[24];
@@ -954,6 +963,15 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunGoldenHealth(object sender, RoutedEventArgs e)
         {
+            if (UseLiveScopeCheck != null && UseLiveScopeCheck.IsChecked == true)
+            {
+                string blockReason;
+                if (!TryPassTab1Safety(out blockReason))
+                {
+                    CurrentHealthOutput.Text = "LOCKED (LX-07): Confirm safety checklist before tapping live scope.\n" + blockReason;
+                    return;
+                }
+            }
             double fs = 20000.0;
             Baseline baseline = _customBaseline;
             string baselineSrc = _customBaseline != null ? ("Custom Baseline (" + _customBaseline.DeviceName + ")") : "Synthetic Golden Reference (8 runs)";
@@ -1000,6 +1018,7 @@ namespace Enf.OcsFFT.App.Views
                 MinSamples = 64
             };
             Verdict v = HealthEvaluator.Evaluate(baseline, fsTest, qCtx);
+            _lastHealthVerdict = v.Status;
 
             var idxX = new double[Math.Min(512, testSig.Length)];
             var yPlot = new double[idxX.Length];
@@ -1266,8 +1285,6 @@ namespace Enf.OcsFFT.App.Views
                 db[k] = 20.0 * Math.Log10(Math.Max(1e-7, mag));
             }
             ObwResult obw = SpectrumMetrics.OccupiedBandwidth(psd, fx, 0.99);
-            double chPwrDbm = SpectrumMetrics.ChannelPowerDbm(psd, fx, 100.0, fs * 0.45, 50.0);
-            double acprDb = SpectrumMetrics.AcprDb(psd, fx, 440.0, 200.0, 200.0, 400.0);
 
             _tab2Mode = Tab2PlotMode.Audio;
             LeftPolarGroup.Header = "Audio Waveform (Tail)";
@@ -1282,14 +1299,13 @@ namespace Enf.OcsFFT.App.Views
             AudioRfOutput.Text = "=== Audio BS.1770-5 / YIN & Spectrum Metrics (LX-12) ===\n"
                 + "Source:              " + sourceLabel + "\n"
                 + "Integrated Loudness: " + lr.IntegratedLufs.ToString("F2", CultureInfo.InvariantCulture) + " LUFS\n"
-                + "Short-Term Max:      " + lr.ShortTermMaxLufs.ToString("F2", CultureInfo.InvariantCulture) + " LUFS\n"
-                + "Loudness Range LRA:  " + lr.LoudnessRangeLu.ToString("F2", CultureInfo.InvariantCulture) + " LU\n"
+                + "Short-Term Max:      " + (lr.ShortTermValid ? (lr.ShortTermMaxLufs.ToString("F2", CultureInfo.InvariantCulture) + " LUFS") : "N/A (<3 s window)") + "\n"
+                + "Loudness Range LRA:  " + (lr.LraValid ? (lr.LoudnessRangeLu.ToString("F2", CultureInfo.InvariantCulture) + " LU") : "N/A (<3 s window)") + "\n"
                 + "True Peak (4x OS):   " + lr.TruePeakDbtp.ToString("F2", CultureInfo.InvariantCulture) + " dBTP\n"
                 + "YIN Pitch Estimate:  " + (double.IsNaN(pitch) ? "Unvoiced / N/A" : (pitch.ToString("F3", CultureInfo.InvariantCulture) + " Hz")) + "\n"
                 + "99% OBW:             " + obw.BandwidthHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz ("
                 + obw.LowFreqHz.ToString("F1", CultureInfo.InvariantCulture) + ".." + obw.HighFreqHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz)\n"
-                + "Channel Power (50Ω): " + chPwrDbm.ToString("F2", CultureInfo.InvariantCulture) + " dBm | ACPR (@440±400Hz): "
-                + (double.IsNaN(acprDb) || double.IsInfinity(acprDb) ? "N/A" : (acprDb.ToString("F2", CultureInfo.InvariantCulture) + " dBc")) + "\n";
+                + "Spectrum Reference:  dBFS (uncalibrated sound-card full-scale)\n";
         }
 
         private void OnLoadTouchstoneFile(object sender, RoutedEventArgs e)
@@ -1330,44 +1346,61 @@ namespace Enf.OcsFFT.App.Views
                 PlotRfCharts(_lastRfNet);
         }
 
-        private void OnRunRfTouchstone(object sender, RoutedEventArgs e)
+        private async void OnRunRfTouchstone(object sender, RoutedEventArgs e)
         {
+            if (_rfBusy) return;
+            _rfBusy = true;
+            string touchstoneText = TouchstoneInputBox.Text;
             try
             {
-                SParameterSet net = TouchstoneParser.Parse(TouchstoneInputBox.Text);
-                _lastRfNet = net;
+                var computed = await Task.Run(() =>
+                {
+                    SParameterSet net = TouchstoneParser.Parse(touchstoneText);
+                    double[] rl = RfMetrics.ReturnLossDb(net, 0);
+                    double[] vswr = RfMetrics.Vswr(net, 0);
+                    double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
+                    bool passive = RfMetrics.CheckPassivity(net);
+                    bool recip = RfMetrics.CheckReciprocity(net);
+                    TdrResult tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2);
+                    return Tuple.Create(net, rl, vswr, il, passive, recip, tdr);
+                });
+
+                SParameterSet netRes = computed.Item1;
+                double[] rlRes = computed.Item2;
+                double[] vswrRes = computed.Item3;
+                double[] ilRes = computed.Item4;
+                bool passiveRes = computed.Item5;
+                bool recipRes = computed.Item6;
+                TdrResult tdrRes = computed.Item7;
+
+                _lastRfNet = netRes;
+                _hasLoadedTouchstone = true;
                 _tab2Mode = Tab2PlotMode.Rf;
-                double[] rl = RfMetrics.ReturnLossDb(net, 0);
-                double[] vswr = RfMetrics.Vswr(net, 0);
-                double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
-                bool passive = RfMetrics.CheckPassivity(net);
-                bool recip = RfMetrics.CheckReciprocity(net);
-                TdrResult tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2);
 
                 LeftPolarGroup.Header = "Smith Chart (S11 Reflection)";
                 RightFreqGroup.Header = RfPlotTdrRadio.IsChecked == true ? "TDR Impedance Z(distance)" : "S-Parameters (Return & Insertion Loss)";
-                DrawSmithChart(PolarPlotCanvas, net);
-                PlotRfCharts(net, tdr);
+                DrawSmithChart(PolarPlotCanvas, netRes);
+                PlotRfCharts(netRes, tdrRes);
 
                 var sb = new StringBuilder();
                 sb.AppendLine("=== Touchstone RF-Lite, Smith Chart & TDR (LX-13) ===");
-                sb.AppendLine("Points: " + net.FreqHz.Length + " | Ports: " + net.Ports
-                    + " | Passive: " + passive + " | Reciprocal: " + recip);
-                if (tdr.StartHzWarning)
+                sb.AppendLine("Points: " + netRes.FreqHz.Length + " | Ports: " + netRes.Ports
+                    + " | Passive: " + passiveRes + " | Reciprocal: " + recipRes);
+                if (tdrRes.StartHzWarning)
                     sb.AppendLine("WARNING: Start frequency > 50 kHz; TDR step DC/low-f extrapolated.");
-                for (int i = 0; i < net.FreqHz.Length; i++)
+                for (int i = 0; i < netRes.FreqHz.Length; i++)
                 {
-                    sb.AppendLine("  f=" + (net.FreqHz[i] / 1e6).ToString("0.###", CultureInfo.InvariantCulture)
-                        + " MHz | RL=" + rl[i].ToString("F2", CultureInfo.InvariantCulture)
-                        + " dB | VSWR=" + vswr[i].ToString("F2", CultureInfo.InvariantCulture)
-                        + (il != null ? (" | IL=" + il[i].ToString("F2", CultureInfo.InvariantCulture) + " dB") : ""));
+                    sb.AppendLine("  f=" + (netRes.FreqHz[i] / 1e6).ToString("0.###", CultureInfo.InvariantCulture)
+                        + " MHz | RL=" + rlRes[i].ToString("F2", CultureInfo.InvariantCulture)
+                        + " dB | VSWR=" + vswrRes[i].ToString("F2", CultureInfo.InvariantCulture)
+                        + (ilRes != null ? (" | IL=" + ilRes[i].ToString("F2", CultureInfo.InvariantCulture) + " dB") : ""));
                 }
-                if (tdr.ImpedanceOhms.Length > 0)
+                if (tdrRes.ImpedanceOhms.Length > 0)
                 {
-                    double maxZ = tdr.ImpedanceOhms[0];
-                    for (int i = 1; i < tdr.ImpedanceOhms.Length; i++)
-                        if (tdr.ImpedanceOhms[i] > maxZ) maxZ = tdr.ImpedanceOhms[i];
-                    sb.AppendLine("TDR Step Points: " + tdr.ImpedanceOhms.Length
+                    double maxZ = tdrRes.ImpedanceOhms[0];
+                    for (int i = 1; i < tdrRes.ImpedanceOhms.Length; i++)
+                        if (tdrRes.ImpedanceOhms[i] > maxZ) maxZ = tdrRes.ImpedanceOhms[i];
+                    sb.AppendLine("TDR Step Points: " + tdrRes.ImpedanceOhms.Length
                         + " | Max Z: " + maxZ.ToString("F2", CultureInfo.InvariantCulture) + " Ohm");
                 }
                 AudioRfOutput.Text = sb.ToString();
@@ -1375,6 +1408,10 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex)
             {
                 AudioRfOutput.Text = "Touchstone parse error: " + ex.Message;
+            }
+            finally
+            {
+                _rfBusy = false;
             }
         }
 
@@ -1596,8 +1633,10 @@ namespace Enf.OcsFFT.App.Views
             OnRunFilterVerify(sender, null);
         }
 
-        private void OnRunFilterVerify(object sender, RoutedEventArgs e)
+        private async void OnRunFilterVerify(object sender, RoutedEventArgs e)
         {
+            if (_filterBusy) return;
+            _filterBusy = true;
             int order;
             double fc, fcHigh, fs;
             if (!int.TryParse(FilterOrderBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out order) || order < 1) order = 4;
@@ -1614,66 +1653,81 @@ namespace Enf.OcsFFT.App.Views
             else if (FilterPassCombo.SelectedIndex == 2) pass = FilterPassType.BandPass;
             else if (FilterPassCombo.SelectedIndex == 3) pass = FilterPassType.BandStop;
 
-            SosFilter sos;
+            int fam = FilterFamilyCombo.SelectedIndex;
+            string famText = FilterFamilyCombo.Text;
+            int exportIdx = FilterExportCombo.SelectedIndex;
+
             try
             {
-                int fam = FilterFamilyCombo.SelectedIndex;
-                if (fam == 1) sos = ClassicFilterDesign.ChebyshevI(order, fc, fs, 0.5, pass, fcHigh);
-                else if (fam == 2) sos = ClassicFilterDesign.ChebyshevII(order, fc, fs, 40.0, pass, fcHigh);
-                else if (fam == 3) sos = ClassicFilterDesign.Bessel(order, fc, fs, pass, fcHigh);
-                else if (fam == 4) sos = ClassicFilterDesign.Elliptic(order, fc, fs, 0.5, 40.0, pass, fcHigh);
-                else sos = ClassicFilterDesign.Butterworth(order, fc, fs, pass, fcHigh);
+                var result = await Task.Run(() =>
+                {
+                    SosFilter sos;
+                    if (fam == 1) sos = ClassicFilterDesign.ChebyshevI(order, fc, fs, 0.5, pass, fcHigh);
+                    else if (fam == 2) sos = ClassicFilterDesign.ChebyshevII(order, fc, fs, 40.0, pass, fcHigh);
+                    else if (fam == 3) sos = ClassicFilterDesign.Bessel(order, fc, fs, pass, fcHigh);
+                    else if (fam == 4) sos = ClassicFilterDesign.Elliptic(order, fc, fs, 0.5, 40.0, pass, fcHigh);
+                    else sos = ClassicFilterDesign.Butterworth(order, fc, fs, pass, fcHigh);
+
+                    var testSig = new double[2048];
+                    for (int i = 0; i < testSig.Length; i++)
+                        testSig[i] = Math.Sin(2.0 * Math.PI * (fc * 0.35) * i / fs)
+                                   + 0.7 * Math.Sin(2.0 * Math.PI * Math.Min(fs * 0.42, fc * 2.5) * i / fs);
+
+                    double[] yRef = FilterVerifier.RunReference(sos, testSig);
+                    var flat = new double[sos.SectionCount * 6];
+                    for (int s = 0; s < sos.SectionCount; s++)
+                        for (int c = 0; c < 6; c++) flat[s * 6 + c] = sos.Sos[s, c];
+                    double[] q = ClassicFilterDesign.QuantizeCoefficients(flat, 16);
+                    var qSos = new double[sos.SectionCount, 6];
+                    for (int s = 0; s < sos.SectionCount; s++)
+                        for (int c = 0; c < 6; c++) qSos[s, c] = q[s * 6 + c];
+                    var sosQ15 = new SosFilter { Sos = qSos, Gain = sos.Gain, SampleRateHz = sos.SampleRateHz };
+                    double[] yQ15 = FilterVerifier.RunReference(sosQ15, testSig);
+
+                    FilterVerificationResult vr = FilterVerifier.Compare(yRef, yQ15, fs);
+
+                    ExportTarget tgt = ExportTarget.CHeaderPlain;
+                    if (exportIdx == 1) tgt = ExportTarget.CHeaderCmsisDsp;
+                    else if (exportIdx == 2) tgt = ExportTarget.PythonArray;
+                    else if (exportIdx == 3) tgt = ExportTarget.XilinxCoe;
+
+                    string code = FilterCoefficientExporter.ExportSos(sos, new FilterExportOptions
+                    {
+                        Target = tgt,
+                        FpFormat = tgt == ExportTarget.XilinxCoe ? FixedPointFormat.Q15 : null,
+                        SymbolName = "ocs_iir_filter"
+                    });
+                    return Tuple.Create(sos, vr, code);
+                });
+
+                SosFilter sosRes = result.Item1;
+                FilterVerificationResult vrRes = result.Item2;
+                string exported = result.Item3;
+
+                _lastSosFilter = sosRes;
+                _tab2Mode = Tab2PlotMode.Filter;
+                LeftPolarGroup.Header = "Z-Plane Pole-Zero Diagram (x=Pole, o=Zero)";
+                RightFreqGroup.Header = "Filter Bode Magnitude Response (dB vs Hz)";
+                DrawPoleZeroDiagram(PolarPlotCanvas, sosRes);
+                PlotSosBode(FreqPlotCanvas, sosRes);
+
+                _lastExportedFilterCode = exported;
+                AudioRfOutput.Text = "=== Filter Design, Pole-Zero & Q15 Verification (LX-05) ===\n"
+                    + "Family: " + famText + " | Pass: " + pass
+                    + " | Order: " + order + " | Sections: " + sosRes.SectionCount + " | Stable: " + sosRes.IsStable() + "\n"
+                    + "Q15 SQNR: " + vrRes.SqnrDb.ToString("F2", CultureInfo.InvariantCulture)
+                    + " dB | MaxAbsErr: " + vrRes.MaxAbsError.ToString("F5", CultureInfo.InvariantCulture)
+                    + " | Verdict: " + vrRes.Verdict + "\n\n"
+                    + _lastExportedFilterCode;
             }
             catch (Exception ex)
             {
                 AudioRfOutput.Text = "Filter design error: " + ex.Message;
-                return;
             }
-
-            _lastSosFilter = sos;
-            _tab2Mode = Tab2PlotMode.Filter;
-            LeftPolarGroup.Header = "Z-Plane Pole-Zero Diagram (x=Pole, o=Zero)";
-            RightFreqGroup.Header = "Filter Bode Magnitude Response (dB vs Hz)";
-            DrawPoleZeroDiagram(PolarPlotCanvas, sos);
-            PlotSosBode(FreqPlotCanvas, sos);
-
-            var testSig = new double[2048];
-            for (int i = 0; i < testSig.Length; i++)
-                testSig[i] = Math.Sin(2.0 * Math.PI * (fc * 0.35) * i / fs)
-                           + 0.7 * Math.Sin(2.0 * Math.PI * Math.Min(fs * 0.42, fc * 2.5) * i / fs);
-
-            double[] yRef = FilterVerifier.RunReference(sos, testSig);
-            var flat = new double[sos.SectionCount * 6];
-            for (int s = 0; s < sos.SectionCount; s++)
-                for (int c = 0; c < 6; c++) flat[s * 6 + c] = sos.Sos[s, c];
-            double[] q = ClassicFilterDesign.QuantizeCoefficients(flat, 16);
-            var qSos = new double[sos.SectionCount, 6];
-            for (int s = 0; s < sos.SectionCount; s++)
-                for (int c = 0; c < 6; c++) qSos[s, c] = q[s * 6 + c];
-            var sosQ15 = new SosFilter { Sos = qSos, Gain = sos.Gain, SampleRateHz = sos.SampleRateHz };
-            double[] yQ15 = FilterVerifier.RunReference(sosQ15, testSig);
-
-            FilterVerificationResult vr = FilterVerifier.Compare(yRef, yQ15, fs);
-
-            ExportTarget tgt = ExportTarget.CHeaderPlain;
-            if (FilterExportCombo.SelectedIndex == 1) tgt = ExportTarget.CHeaderCmsisDsp;
-            else if (FilterExportCombo.SelectedIndex == 2) tgt = ExportTarget.PythonArray;
-            else if (FilterExportCombo.SelectedIndex == 3) tgt = ExportTarget.XilinxCoe;
-
-            _lastExportedFilterCode = FilterCoefficientExporter.ExportSos(sos, new FilterExportOptions
+            finally
             {
-                Target = tgt,
-                FpFormat = tgt == ExportTarget.XilinxCoe ? FixedPointFormat.Q15 : null,
-                SymbolName = "ocs_iir_filter"
-            });
-
-            AudioRfOutput.Text = "=== Filter Design, Pole-Zero & Q15 Verification (LX-05) ===\n"
-                + "Family: " + FilterFamilyCombo.Text + " | Pass: " + pass
-                + " | Order: " + order + " | Sections: " + sos.SectionCount + " | Stable: " + sos.IsStable() + "\n"
-                + "Q15 SQNR: " + vr.SqnrDb.ToString("F2", CultureInfo.InvariantCulture)
-                + " dB | MaxAbsErr: " + vr.MaxAbsError.ToString("F5", CultureInfo.InvariantCulture)
-                + " | Verdict: " + vr.Verdict + "\n\n"
-                + _lastExportedFilterCode;
+                _filterBusy = false;
+            }
         }
 
         private void PlotSosBode(Canvas c, SosFilter sos)
@@ -2001,6 +2055,12 @@ namespace Enf.OcsFFT.App.Views
 
         private ScopeState BuildCurrentScopeState(out string stateSourceDesc)
         {
+            double battV = 3.7;
+            if (BattVoltsBox != null) double.TryParse(BattVoltsBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out battV);
+            bool hasDivider = DividerFuseCheck != null && DividerFuseCheck.IsChecked == true;
+            bool consentChecked = SafetyConsentCheck != null && SafetyConsentCheck.IsChecked == true;
+            bool isBatteryLab = MainTabs != null && MainTabs.SelectedIndex == 0;
+
             int chIdx = SelectedScopeChannelIndex();
             double fs;
             double[] liveSamples;
@@ -2020,6 +2080,12 @@ namespace Enf.OcsFFT.App.Views
                     CaptureSampleCount = liveSamples.Length,
                     IsRunning = h != null && h.Running,
                     LastFeatures = feat,
+                    HasExternalShuntModule = consentChecked && string.Equals(unit, "A", StringComparison.OrdinalIgnoreCase),
+                    HasVnaFileLoaded = _hasLoadedTouchstone,
+                    IsBatteryLab = isBatteryLab,
+                    BatteryVolts = battV,
+                    HasDividerAndFuse = hasDivider,
+                    LastVerdict = _lastHealthVerdict,
                     Channels = new[]
                     {
                         new ScopeChannelState
@@ -2044,6 +2110,12 @@ namespace Enf.OcsFFT.App.Views
                 SampleRateHz = 2000000.0,
                 CaptureSampleCount = 1024,
                 LinkUtilizationFraction = 0.92,
+                HasExternalShuntModule = consentChecked,
+                HasVnaFileLoaded = _hasLoadedTouchstone,
+                IsBatteryLab = isBatteryLab,
+                BatteryVolts = battV,
+                HasDividerAndFuse = hasDivider,
+                LastVerdict = _lastHealthVerdict,
                 Channels = new[] { new ScopeChannelState { ChannelNumber = 1, Enabled = true, VDiv = 0.5, ClippedFraction = 0.01 } }
             };
         }
@@ -2052,15 +2124,26 @@ namespace Enf.OcsFFT.App.Views
         {
             bool fa = LangFaRadio.IsChecked == true;
             AssistantLanguage lang = fa ? AssistantLanguage.Persian : AssistantLanguage.English;
-            string stateDesc;
-            ScopeState state = BuildCurrentScopeState(out stateDesc);
+            string promptText = AssistantPromptBox.Text;
+            string endpointText = LlmEndpointBox.Text;
+            string keyText = LlmKeyBox.Password;
+            bool llmConsented = LlmConsentCheck.IsChecked == true;
 
-            // Evaluate 32 deterministic rules
-            RuleResult[] hits = RuleEngine.Evaluate(state, lang);
+            var built = await Task.Run(() =>
+            {
+                string desc;
+                ScopeState st = BuildCurrentScopeState(out desc);
+                RuleResult[] ruleHits = RuleEngine.Evaluate(st, lang);
+                return Tuple.Create(desc, st, ruleHits);
+            });
+            string stateDesc = built.Item1;
+            ScopeState state = built.Item2;
+            RuleResult[] hits = built.Item3;
+
             RuleAlertsList.Items.Clear();
             if (hits.Length == 0)
             {
-                RuleAlertsList.Items.Add("[OK] All 32 deterministic bench rules satisfied.");
+                RuleAlertsList.Items.Add("[OK] All " + RuleEngine.AllRules.Count + " deterministic bench rules evaluated — no alerts.");
             }
             else
             {
@@ -2071,14 +2154,14 @@ namespace Enf.OcsFFT.App.Views
             var req = new AssistantRequest
             {
                 LabContext = stateDesc,
-                UserQuestion = AssistantPromptBox.Text,
+                UserQuestion = promptText,
                 UntrustedDeviceString = "DEV_ID_01",
                 Language = lang
             };
 
             IAssistantProvider provider;
-            if (LlmConsentCheck.IsChecked == true && !string.IsNullOrWhiteSpace(LlmKeyBox.Password))
-                provider = new HttpLlmProvider(LlmEndpointBox.Text, LlmKeyBox.Password) { UserConsented = true };
+            if (llmConsented && !string.IsNullOrWhiteSpace(keyText))
+                provider = new HttpLlmProvider(endpointText, keyText) { UserConsented = true };
             else
                 provider = new OfflineGuideProvider();
 
@@ -2109,10 +2192,14 @@ namespace Enf.OcsFFT.App.Views
         private void OnApplyProposedActions(object sender, RoutedEventArgs e)
         {
             if (_lastProposedActions == null || _lastProposedActions.Length == 0) return;
+            int approvedCount = 0;
+            for (int i = 0; i < _lastProposedActions.Length; i++)
+                if (_lastProposedActions[i] != null && !_lastProposedActions[i].RejectedBySafety) approvedCount++;
+
             var entry = new AssistantAuditEntry
             {
                 ProviderName = LlmConsentCheck.IsChecked == true ? "HttpLlmProvider" : "OfflineGuideProvider",
-                ActionCount = _lastProposedActions.Length,
+                ActionCount = approvedCount,
                 ApprovedByUser = true
             };
             _auditTrail.Add(entry);
@@ -2498,7 +2585,10 @@ namespace Enf.OcsFFT.App.Views
             double q1 = _animTrajs[0].Position[_animStep];
             double q2 = _animTrajs[1].Position[_animStep];
             double[] deg = { q1 * 180.0 / Math.PI, q2 * 180.0 / Math.PI };
-            SafetyCheckResult safe = _robotSafety.CheckJointCommand(deg, null, 0.02);
+            double[] prevDeg = (_curJointsRad != null && _curJointsRad.Length >= 2)
+                ? new[] { _curJointsRad[0] * 180.0 / Math.PI, _curJointsRad[1] * 180.0 / Math.PI }
+                : deg;
+            SafetyCheckResult safe = _robotSafety.CheckJointCommand(deg, prevDeg, 0.02);
             if (!safe.Allowed)
             {
                 _robotAnimTimer.Stop();
@@ -2915,9 +3005,8 @@ namespace Enf.OcsFFT.App.Views
 
             if (_pipeline.Edges.Count == 0 && _pipeline.Nodes.Count > 1)
             {
-                for (int i = 0; i < _pipeline.Nodes.Count - 1; i++)
-                    _pipeline.Edges.Add(new PipelineEdge { SourceId = _pipeline.Nodes[i].Id, TargetId = _pipeline.Nodes[i + 1].Id });
-                RedrawPipelineCanvas();
+                PipelineOutput.Text = "Pipeline has unwired nodes — wire Source -> Filter/Features -> Sink explicitly before running.";
+                return;
             }
 
             try

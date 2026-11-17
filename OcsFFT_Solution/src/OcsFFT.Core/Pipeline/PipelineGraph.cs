@@ -215,14 +215,42 @@ namespace Enf.OcsFFT.Core.Pipeline
             {
                 ct.ThrowIfCancellationRequested();
                 PipelineNode node = order[i];
-                NodeData input = null;
+                var incoming = new List<PipelineEdge>();
                 for (int e = 0; e < Edges.Count; e++)
                 {
                     if (Edges[e] != null && string.Equals(Edges[e].TargetId, node.Id, StringComparison.Ordinal))
+                        incoming.Add(Edges[e]);
+                }
+                int maxIn = node.InputPorts != null ? node.InputPorts.Length : 0;
+                if (maxIn == 0 && incoming.Count > 0)
+                {
+                    throw new InvalidOperationException("Source node '" + node.Id + "' cannot accept incoming edges.");
+                }
+                if (maxIn <= 1 && incoming.Count > 1)
+                {
+                    throw new InvalidOperationException("Node '" + node.Id + "' accepts 1 input but has "
+                        + incoming.Count + " incoming edges (converging wires require an explicit merge node).");
+                }
+                NodeData input = null;
+                if (incoming.Count == 1)
+                {
+                    outputs.TryGetValue(incoming[0].SourceId, out input);
+                }
+                else if (incoming.Count > 1)
+                {
+                    // Multi-port nodes receive the first resolved edge data with all port inputs in Metadata
+                    var multi = new Dictionary<string, NodeData>(StringComparer.Ordinal);
+                    for (int k = 0; k < incoming.Count; k++)
                     {
-                        outputs.TryGetValue(Edges[e].SourceId, out input);
-                        break;
+                        NodeData part;
+                        if (outputs.TryGetValue(incoming[k].SourceId, out part))
+                        {
+                            string port = string.IsNullOrEmpty(incoming[k].TargetPort) ? ("in" + k) : incoming[k].TargetPort;
+                            multi[port] = part;
+                            if (input == null) input = part;
+                        }
                     }
+                    if (input != null) input.Metadata["__portInputs"] = multi;
                 }
                 outputs[node.Id] = await node.ExecuteAsync(input, ct).ConfigureAwait(false);
             }

@@ -21,6 +21,18 @@ namespace Enf.OcsFFT.Core.Rf
         public double[] ImpulseReflection = new double[0];
         public double[] ImpedanceOhms = new double[0];
         public bool StartHzWarning;
+        public bool HasNonPassiveStep;
+        public bool[] NonPassiveMask = new bool[0];
+        public double WindowGainSum;
+        public string ExtrapolationMode = "";
+    }
+
+    public sealed class GroupDelayResult
+    {
+        public double[] DelaysSeconds = new double[0];
+        public bool[] NullMasked = new bool[0];
+        public double UnambiguousDelaySpanSeconds;
+        public string Note = "";
     }
 
     public static class RfMetrics
@@ -84,14 +96,23 @@ namespace Enf.OcsFFT.Core.Rf
         /// <summary>Group delay tau_g(f) = -d(unwrapped phase)/d(omega) via central differences.</summary>
         public static double[] GroupDelaySeconds(SParameterSet s, int row = 1, int col = 0)
         {
+            return GroupDelayDetailed(s, row, col).DelaysSeconds;
+        }
+
+        /// <summary>Detailed group delay with transmission-null masking and sparse-sweep aliasing span diagnostics.</summary>
+        public static GroupDelayResult GroupDelayDetailed(SParameterSet s, int row = 1, int col = 0)
+        {
             Validate(s, Math.Max(row, col));
             int fCount = s.FreqHz.Length;
             if (fCount < 2) throw new ArgumentException("Need at least 2 frequency points for group delay.");
 
             var phase = new double[fCount];
+            var nullMask = new bool[fCount];
             for (int f = 0; f < fCount; f++)
             {
-                phase[f] = Math.Atan2(s.S[f, row, col].Imaginary, s.S[f, row, col].Real);
+                Complex val = s.S[f, row, col];
+                if (val.Magnitude < 1e-6) nullMask[f] = true;
+                phase[f] = Math.Atan2(val.Imaginary, val.Real);
             }
             for (int f = 1; f < fCount; f++)
             {
@@ -101,16 +122,39 @@ namespace Enf.OcsFFT.Core.Rf
                 phase[f] = phase[f - 1] + diff;
             }
 
+            double maxDf = 0.0;
+            for (int f = 1; f < fCount; f++)
+            {
+                double df = Math.Abs(s.FreqHz[f] - s.FreqHz[f - 1]);
+                if (df > maxDf) maxDf = df;
+            }
+            double unambiguous = maxDf > 0.0 ? 0.5 / maxDf : 0.0;
+
             var gd = new double[fCount];
             double twoPi = 2.0 * Math.PI;
-            gd[0] = -(phase[1] - phase[0]) / (twoPi * (s.FreqHz[1] - s.FreqHz[0]));
-            gd[fCount - 1] = -(phase[fCount - 1] - phase[fCount - 2]) / (twoPi * (s.FreqHz[fCount - 1] - s.FreqHz[fCount - 2]));
+            gd[0] = nullMask[0] || nullMask[1]
+                ? double.NaN
+                : -(phase[1] - phase[0]) / (twoPi * (s.FreqHz[1] - s.FreqHz[0]));
+            gd[fCount - 1] = nullMask[fCount - 1] || nullMask[fCount - 2]
+                ? double.NaN
+                : -(phase[fCount - 1] - phase[fCount - 2]) / (twoPi * (s.FreqHz[fCount - 1] - s.FreqHz[fCount - 2]));
             for (int f = 1; f < fCount - 1; f++)
             {
+                if (nullMask[f] || nullMask[f - 1] || nullMask[f + 1])
+                {
+                    gd[f] = double.NaN;
+                    continue;
+                }
                 double dw = twoPi * (s.FreqHz[f + 1] - s.FreqHz[f - 1]);
                 gd[f] = Math.Abs(dw) > 1e-18 ? -(phase[f + 1] - phase[f - 1]) / dw : 0.0;
             }
-            return gd;
+            return new GroupDelayResult
+            {
+                DelaysSeconds = gd,
+                NullMasked = nullMask,
+                UnambiguousDelaySpanSeconds = unambiguous,
+                Note = "Unambiguous delay modulo " + (unambiguous * 1e9).ToString("0.###") + " ns (max df=" + maxDf.ToString("0.###") + " Hz)"
+            };
         }
 
         public static Complex ImpedanceToGamma(Complex z, double z0 = 50.0)
@@ -127,38 +171,149 @@ namespace Enf.OcsFFT.Core.Rf
             return z0 * (Complex.One + gamma) / denom;
         }
 
-        /// <summary>Passivity check: sum_i |S[i,j]|^2 <= 1 + eps for every column j and frequency.</summary>
+        /// <summary>Passivity check: max singular value sigma_max(S) &lt;= 1 + eps (i.e. I - S^H*S &gt;= 0) across all frequencies.</summary>
         public static bool CheckPassivity(SParameterSet s, double eps = 1e-6)
         {
             Validate(s, 0);
+            if (double.IsNaN(eps) || double.IsInfinity(eps) || eps < 0.0) return false;
             int fCount = s.FreqHz.Length;
             int n = s.Ports;
+            double limitSq = (1.0 + eps) * (1.0 + eps);
+
             for (int f = 0; f < fCount; f++)
             {
-                for (int c = 0; c < n; c++)
+                for (int r = 0; r < n; r++)
                 {
-                    double colPower = 0.0;
-                    for (int r = 0; r < n; r++)
+                    for (int c = 0; c < n; c++)
                     {
-                        double mag = s.S[f, r, c].Magnitude;
-                        colPower += mag * mag;
+                        Complex val = s.S[f, r, c];
+                        if (double.IsNaN(val.Real) || double.IsNaN(val.Imaginary)
+                            || double.IsInfinity(val.Real) || double.IsInfinity(val.Imaginary))
+                        {
+                            return false;
+                        }
                     }
-                    if (colPower > 1.0 + eps) return false;
                 }
+
+                double maxEig = MaxHermitianGramEigenvalue(s, f, n);
+                if (double.IsNaN(maxEig) || maxEig > limitSq) return false;
             }
             return true;
         }
 
-        /// <summary>Reciprocity check: |S_ij - S_ji| <= eps across all ports and frequencies.</summary>
+        /// <summary>Compute largest singular value sigma_max(S[f]) via Jacobi eigenvalues of S^H * S.</summary>
+        public static double MaxSingularValue(SParameterSet s, int freqIndex)
+        {
+            Validate(s, 0);
+            if (freqIndex < 0 || freqIndex >= s.FreqHz.Length) throw new ArgumentOutOfRangeException("freqIndex");
+            double maxEig = MaxHermitianGramEigenvalue(s, freqIndex, s.Ports);
+            return maxEig > 0.0 ? Math.Sqrt(maxEig) : 0.0;
+        }
+
+        private static double MaxHermitianGramEigenvalue(SParameterSet s, int f, int n)
+        {
+            if (n == 1)
+            {
+                double m = s.S[f, 0, 0].Magnitude;
+                return m * m;
+            }
+
+            // Build Hermitian Gram matrix H = S^H * S
+            var h = new Complex[n, n];
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = i; j < n; j++)
+                {
+                    Complex sum = Complex.Zero;
+                    for (int k = 0; k < n; k++)
+                    {
+                        sum += Complex.Conjugate(s.S[f, k, i]) * s.S[f, k, j];
+                    }
+                    h[i, j] = sum;
+                    h[j, i] = Complex.Conjugate(sum);
+                }
+                h[i, i] = new Complex(h[i, i].Real, 0.0);
+            }
+
+            // Hermitian Jacobi rotations (up to 40 sweeps)
+            for (int sweep = 0; sweep < 40; sweep++)
+            {
+                int p = 0, q = 1;
+                double maxOff = 0.0;
+                for (int i = 0; i < n; i++)
+                {
+                    for (int j = i + 1; j < n; j++)
+                    {
+                        double m = h[i, j].Magnitude;
+                        if (m > maxOff) { maxOff = m; p = i; q = j; }
+                    }
+                }
+                if (maxOff < 1e-13) break;
+
+                Complex hpq = h[p, q];
+                double mag = hpq.Magnitude;
+                if (mag < 1e-30) continue;
+
+                // Phase factor e^{j*phi} so hpq * e^{-j*phi} = mag (real)
+                Complex phase = hpq / mag;
+                Complex conjPhase = Complex.Conjugate(phase);
+
+                double app = h[p, p].Real;
+                double aqq = h[q, q].Real;
+                double tau = (aqq - app) / (2.0 * mag);
+                double t = tau >= 0.0
+                    ? 1.0 / (tau + Math.Sqrt(1.0 + tau * tau))
+                    : -1.0 / (-tau + Math.Sqrt(1.0 + tau * tau));
+                double c = 1.0 / Math.Sqrt(1.0 + t * t);
+                double sRot = t * c;
+
+                // Apply unitary rotation U = [[c, -s*phase], [s*conjPhase, c]] from left/right: H' = U^H H U
+                // Equivalent to first phasing row/col q, then real Jacobi on (p,q)
+                for (int k = 0; k < n; k++)
+                {
+                    if (k == p || k == q) continue;
+                    Complex hkp = h[k, p];
+                    Complex hkq = h[k, q];
+                    Complex nhkp = c * hkp + sRot * (hkq * conjPhase);
+                    Complex nhkq = -sRot * (hkp * phase) + c * hkq;
+                    h[k, p] = nhkp;
+                    h[p, k] = Complex.Conjugate(nhkp);
+                    h[k, q] = nhkq;
+                    h[q, k] = Complex.Conjugate(nhkq);
+                }
+
+                h[p, p] = new Complex(app + t * mag, 0.0);
+                h[q, q] = new Complex(aqq - t * mag, 0.0);
+                h[p, q] = Complex.Zero;
+                h[q, p] = Complex.Zero;
+            }
+
+            double maxDiag = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                if (h[i, i].Real > maxDiag) maxDiag = h[i, i].Real;
+            }
+            return maxDiag;
+        }
+
+        /// <summary>Reciprocity check: |S_ij - S_ji| &lt;= eps across all ports and frequencies.</summary>
         public static bool CheckReciprocity(SParameterSet s, double eps = 1e-6)
         {
             Validate(s, 0);
+            if (double.IsNaN(eps) || double.IsInfinity(eps) || eps < 0.0) return false;
             int fCount = s.FreqHz.Length;
             int n = s.Ports;
             for (int f = 0; f < fCount; f++)
             {
                 for (int r = 0; r < n; r++)
                 {
+                    for (int c = 0; c < n; c++)
+                    {
+                        Complex val = s.S[f, r, c];
+                        if (double.IsNaN(val.Real) || double.IsNaN(val.Imaginary)
+                            || double.IsInfinity(val.Real) || double.IsInfinity(val.Imaginary))
+                            return false;
+                    }
                     for (int c = r + 1; c < n; c++)
                     {
                         if ((s.S[f, r, c] - s.S[f, c, r]).Magnitude > eps) return false;
@@ -180,15 +335,25 @@ namespace Enf.OcsFFT.Core.Rf
             int fCount = s.FreqHz.Length;
             if (fCount < 4) throw new ArgumentException("Need at least 4 frequency points for TDR.");
             if (!(velocityFactor > 0.0 && velocityFactor <= 1.0)) throw new ArgumentOutOfRangeException("velocityFactor");
+            if (zeroPadFactor < 1 || zeroPadFactor > 16) throw new ArgumentOutOfRangeException("zeroPadFactor", "zeroPadFactor must be 1..16.");
 
             double z0 = (s.RefZ != null && s.RefZ.Length > 0) ? s.RefZ[0] : 50.0;
             double fMax = s.FreqHz[fCount - 1];
             double df = (s.FreqHz[fCount - 1] - s.FreqHz[0]) / Math.Max(1, fCount - 1);
-            if (!(df > 0.0)) throw new ArgumentException("Frequency grid must span > 0 Hz.");
+            if (!(df > 0.0) || double.IsNaN(df) || double.IsInfinity(df))
+                throw new ArgumentException("Frequency grid must span > 0 Hz.");
+
+            // Guard against sparse/high-offset frequency sweeps exploding synthesis grid size
+            double nPosEst = fMax / df + 1.0;
+            if (double.IsNaN(nPosEst) || double.IsInfinity(nPosEst) || nPosEst > 262144.0)
+                throw new ArgumentException("TDR synthesis grid (fMax/df) exceeds safe limit of 262,144 bins.");
 
             // Resample S11 onto uniform grid [0 .. fMax] with N_pos points, build Hermitian spectrum
-            int nPos = Math.Max(16, (int)Math.Round(fMax / df) + 1);
-            int minPow2 = Math.Max(64, nPos * 2 * Math.Max(1, zeroPadFactor));
+            int nPos = Math.Max(16, (int)Math.Round(nPosEst));
+            long minPow2Long = (long)nPos * 2L * zeroPadFactor;
+            if (minPow2Long > 1048576L)
+                throw new ArgumentException("TDR FFT size exceeds safe limit of 1,048,576 bins.");
+            int minPow2 = Math.Max(64, (int)minPow2Long);
             int nFft = 1;
             while (nFft < minPow2) nFft <<= 1;
 
@@ -238,6 +403,8 @@ namespace Enf.OcsFFT.Core.Rf
             var gammaStep = new double[outLen];
             var gammaImp = new double[outLen];
             var zArr = new double[outLen];
+            var nonPassive = new bool[outLen];
+            bool anyNonPassive = false;
 
             double cum = 0.0;
             int preStart = Math.Max(outLen, nFft - (nFft / 4));
@@ -248,12 +415,21 @@ namespace Enf.OcsFFT.Core.Rf
             for (int i = 0; i < outLen; i++)
             {
                 cum += re[i];
-                double g = Math.Max(-0.999, Math.Min(0.999, cum));
+                double g = cum;
+                bool activeOrInvalid = Math.Abs(g) > 1.0 + 1e-6 || double.IsNaN(g) || double.IsInfinity(g);
+                if (activeOrInvalid)
+                {
+                    nonPassive[i] = true;
+                    anyNonPassive = true;
+                }
                 tArr[i] = i * dt;
                 dArr[i] = 0.5 * tArr[i] * vp;
                 gammaStep[i] = g;
                 gammaImp[i] = re[i] * impScale;
-                zArr[i] = z0 * (1.0 + g) / (1.0 - g);
+                if (Math.Abs(1.0 - g) < 1e-9)
+                    zArr[i] = double.PositiveInfinity;
+                else
+                    zArr[i] = z0 * (1.0 + g) / (1.0 - g);
             }
 
             return new TdrResult
@@ -263,7 +439,13 @@ namespace Enf.OcsFFT.Core.Rf
                 StepReflection = gammaStep,
                 ImpulseReflection = gammaImp,
                 ImpedanceOhms = zArr,
-                StartHzWarning = s.FreqHz[0] > 50000.0
+                StartHzWarning = s.FreqHz[0] > 50000.0,
+                HasNonPassiveStep = anyNonPassive,
+                NonPassiveMask = nonPassive,
+                WindowGainSum = winSum,
+                ExtrapolationMode = s.FreqHz[0] <= 0.0
+                    ? "Measured DC"
+                    : "ZOH Real DC Extrapolation (fStart > 0 Hz)"
             };
         }
 

@@ -78,7 +78,22 @@ namespace Enf.OcsFFT.Core.Education
             sb.Append("<div class=\"meta\">Student: ").Append(Esc(studentName ?? ""))
               .Append(" \u00b7 Generated ")
               .Append(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm",
-                  CultureInfo.InvariantCulture)).Append(" UTC</div>\n");
+                  CultureInfo.InvariantCulture)).Append(" UTC");
+            if (extras != null)
+            {
+                if (!string.IsNullOrWhiteSpace(extras.GateReason))
+                    sb.Append(" \u00b7 Gate: ").Append(Esc(extras.GateReason));
+                if (extras.SafetyConsent != null)
+                {
+                    sb.Append(" \u00b7 Safety Consent: ")
+                      .Append(extras.SafetyConsent.Accepted ? "Accepted" : "Declined")
+                      .Append(" (").Append(extras.SafetyConsent.CheckedItems).Append(" items, operator=")
+                      .Append(Esc(extras.SafetyConsent.OperatorName ?? ""))
+                      .Append(" @ ").Append(extras.SafetyConsent.TimestampUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
+                      .Append(" UTC)");
+                }
+            }
+            sb.Append("</div>\n");
             sb.Append("<div class=\"chips\">")
               .Append("<span class=\"chip\">").Append(grade.PassCount)
               .Append(" pass</span>")

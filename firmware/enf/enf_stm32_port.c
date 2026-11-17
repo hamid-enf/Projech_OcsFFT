@@ -4839,6 +4839,7 @@ static uint32_t port_vref_measure_uv(void *ctx)
     if (uv != 0u) {
         vref_cached_uv = uv;
     }
+    ADC3_COMMON->CCR &= ~ADC_CCR_VREFEN;
     return vref_cached_uv;
 }
 

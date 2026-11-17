@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.Core.Analytics
         {
             if (trainer == null) throw new ArgumentNullException("trainer");
             if (x == null || y == null) throw new ArgumentNullException("x");
+            if (kFolds < 2) throw new ArgumentOutOfRangeException("kFolds", "kFolds must be >= 2.");
             int n = x.GetLength(0);
             int p = x.GetLength(1);
             if (y.Length != n || n < kFolds) throw new ArgumentException("Invalid dataset or fold count.");
@@ -48,6 +49,8 @@ namespace Enf.OcsFFT.Core.Analytics
                 if (y[i] == 1) posIdx.Add(i);
                 else negIdx.Add(i);
             }
+            if (posIdx.Count < kFolds || negIdx.Count < kFolds)
+                throw new ArgumentException("Each class must have at least kFolds samples for stratified K-fold evaluation.");
 
             var rng = new Random(seed);
             ShuffleDeterministic(posIdx, rng);

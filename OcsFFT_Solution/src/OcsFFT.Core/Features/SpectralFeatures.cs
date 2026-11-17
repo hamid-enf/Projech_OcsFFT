@@ -36,15 +36,7 @@ namespace Enf.OcsFFT.Core.Features
                 fftN = FftEngine.NextPowerOfTwo(Math.Max(128, fftN));
             }
 
-            var block = new double[fftN];
-            int copyLen = Math.Min(n, fftN);
-            double mean = 0.0;
-            for (int i = 0; i < copyLen; i++) mean += x[i];
-            mean /= copyLen;
-            for (int i = 0; i < copyLen; i++) block[i] = x[i] - mean;
-
             WindowKind wKind = opt != null ? opt.Window : WindowKind.Hann;
-            double[] windowed = WindowFunctions.Apply(wKind, block);
             var ones = new double[fftN];
             for (int i = 0; i < fftN; i++) ones[i] = 1.0;
             double[] winWeights = WindowFunctions.Apply(wKind, ones);
@@ -53,27 +45,46 @@ namespace Enf.OcsFFT.Core.Features
             if (sumWSq <= 0.0) sumWSq = fftN;
 
             int half = fftN / 2;
-            var re = new double[half + 1];
-            var im = new double[half + 1];
-            FftEngine.RealForward(windowed, re, im);
-
-            // One-sided PSD: P[k] = scale * |X[k]|^2 / (fs * sum(w^2))
             int bins = half + 1;
             var psd = new double[bins];
             var freq = new double[bins];
             double df = fs / fftN;
+            for (int k = 0; k < bins; k++) freq[k] = k * df;
+
+            var block = new double[fftN];
+            var re = new double[bins];
+            var im = new double[bins];
+            int hop = Math.Max(1, fftN / 2);
+            int numSegments = n <= fftN ? 1 : ((n - fftN) / hop + 1);
+            bool includeTail = n > fftN && ((numSegments - 1) * hop + fftN < n);
+            int totalSegs = includeTail ? numSegments + 1 : numSegments;
+
+            for (int seg = 0; seg < totalSegs; seg++)
+            {
+                int offset = (includeTail && seg == totalSegs - 1) ? (n - fftN) : (seg * hop);
+                int copyLen = Math.Min(n - offset, fftN);
+                Array.Clear(block, 0, fftN);
+                double mean = 0.0;
+                for (int i = 0; i < copyLen; i++) mean += x[offset + i];
+                mean /= Math.Max(1, copyLen);
+                for (int i = 0; i < copyLen; i++) block[i] = x[offset + i] - mean;
+
+                double[] windowed = WindowFunctions.Apply(wKind, block);
+                FftEngine.RealForward(windowed, re, im);
+
+                for (int k = 0; k < bins; k++)
+                {
+                    double magSq = re[k] * re[k] + im[k] * im[k];
+                    double twoSided = (k == 0 || k == half) ? 1.0 : 2.0;
+                    psd[k] += twoSided * magSq / (fs * sumWSq);
+                }
+            }
+
             double totalPower = 0.0;
             for (int k = 0; k < bins; k++)
             {
-                freq[k] = k * df;
-                double magSq = re[k] * re[k] + im[k] * im[k];
-                double twoSided = (k == 0 || k == half) ? 1.0 : 2.0;
-                double p = twoSided * magSq / (fs * sumWSq);
-                psd[k] = p;
-                if (k > 0)
-                {
-                    totalPower += p;
-                }
+                psd[k] /= totalSegs;
+                if (k > 0) totalPower += psd[k];
             }
 
             if (totalPower <= 1e-36)

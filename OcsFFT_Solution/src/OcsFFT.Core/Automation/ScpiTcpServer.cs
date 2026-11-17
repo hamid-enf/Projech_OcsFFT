@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Automation / ScpiTcpServer.cs
 // ---------------------------------------------------------------------------
 // R282at-B24 (his order «هر کدوم که بدرد میخوره پیاده‌اش کن» — the V4
@@ -88,6 +88,7 @@ namespace Enf.OcsFFT.Core.Automation
             new System.Text.UTF8Encoding(false);
 
         private readonly Func<string, string> _execute;
+        private readonly Action<int, string> _onTransportError;
         private TcpListener _listener;
         private Thread _acceptThread;
         private readonly object _clientsGate = new object();
@@ -104,10 +105,12 @@ namespace Enf.OcsFFT.Core.Automation
         /// <param name="execute">Runs one command line on the owner
         /// thread; returns the response text, or null/empty for a
         /// command (no wire answer) or an absent instrument.</param>
-        public ScpiTcpServer(Func<string, string> execute)
+        /// <param name="onTransportError">Optional callback invoked when execute throws so the engine's error queue records -110.</param>
+        public ScpiTcpServer(Func<string, string> execute, Action<int, string> onTransportError = null)
         {
             if (execute == null) throw new ArgumentNullException("execute");
             _execute = execute;
+            _onTransportError = onTransportError;
         }
 
         /// <summary>Bind loopback and start serving. Port 0 asks the OS
@@ -270,9 +273,11 @@ namespace Enf.OcsFFT.Core.Automation
                         catch (Exception ex)
                         {
                             // the owner thread died mid-marshall (shutdown) —
-                            // answer the standard's honest device error
+                            // queue -110 in the engine if wired and answer on wire
                             Log.Error("SCPI server — execute threw on '"
                                 + LimitText(line) + "': " + ex.Message);
+                            try { if (_onTransportError != null) _onTransportError(-110, "Execution interrupted"); }
+                            catch (Exception) { }
                             response = "-110,\"Execution interrupted\"";
                         }
                         if (!string.IsNullOrEmpty(response))

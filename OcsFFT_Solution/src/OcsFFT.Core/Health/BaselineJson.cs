@@ -97,6 +97,8 @@ namespace Enf.OcsFFT.Core.Health
                 Lab = ReadString(root, "lab", ""),
                 GoldenRunCount = ReadInt(root, "golden_run_count", 0)
             };
+            if (baseline.SchemaVersion != 1)
+                throw new FormatException("Unsupported baseline schema_version: " + baseline.SchemaVersion);
 
             string created = ReadString(root, "created_utc", "");
             DateTime dt;
@@ -132,7 +134,7 @@ namespace Enf.OcsFFT.Core.Health
                 {
                     var row = kv.Value as Dictionary<string, object>;
                     if (row == null) continue;
-                    baseline.Stats[kv.Key] = new FeatureStat
+                    var stat = new FeatureStat
                     {
                         Name = ReadString(row, "name", kv.Key),
                         Unit = ReadString(row, "unit", ""),
@@ -142,6 +144,16 @@ namespace Enf.OcsFFT.Core.Health
                         Std = ReadDouble(row, "std", 0.0),
                         Count = ReadInt(row, "count", 0)
                     };
+                    if (double.IsNaN(stat.Median) || double.IsInfinity(stat.Median)
+                        || double.IsNaN(stat.RobustScale) || double.IsInfinity(stat.RobustScale)
+                        || stat.RobustScale < 0.0
+                        || double.IsNaN(stat.Mean) || double.IsInfinity(stat.Mean)
+                        || double.IsNaN(stat.Std) || double.IsInfinity(stat.Std)
+                        || stat.Std < 0.0)
+                    {
+                        throw new FormatException("Baseline feature '" + kv.Key + "' contains non-finite or negative scale statistics.");
+                    }
+                    baseline.Stats[kv.Key] = stat;
                 }
             }
 

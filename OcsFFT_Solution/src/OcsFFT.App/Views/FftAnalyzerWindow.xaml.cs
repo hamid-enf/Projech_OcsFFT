@@ -2350,7 +2350,8 @@ namespace Enf.OcsFFT.App.Views
 
             // Refresh SpectrumChart vertical axis engineering unit on every render
             string topUnit = _loadedCapture != null ? "V" : ScopeTapHub.Current.UnitOf(_liveChannel);
-            SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + topUnit + ")",
+            SpectrumChart.SetAxisStyle("Frequency (Hz)",
+                "Level (" + Enf.OcsFFT.Core.Units.ChannelUnits.SpectrumDbUnit(topUnit) + ")",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
 
             // R267 (the both-signals law): in the BAR and COMB display

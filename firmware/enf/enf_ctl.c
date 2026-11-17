@@ -560,12 +560,16 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             uint8_t nch = (uint8_t)(((dev->cfg.channels >> 0) & 1u)
                                     + ((dev->cfg.channels >> 1) & 1u)
                                     + ((dev->cfg.channels >> 2) & 1u));
-            if (nch != 0u
-                && ENF_StreamAggregateBps(nch, dev->cfg.transfer,
-                                          (uint16_t)(dev->cfg.transfer == ENF_TM_RAW
-                                                     ? 1u : dev->cfg.k),
-                                          dev->cfg.rate)
-                   > (uint64_t)ENF_LINK_BUDGET_BPS) {
+            uint64_t bps = 0u;
+            if (nch != 0u) {
+                bps = wants_packed
+                    ? ENF_StreamPackedAggregateBps(nch, dev->cfg.resolution, dev->cfg.rate)
+                    : ENF_StreamAggregateBps(nch, dev->cfg.transfer,
+                                             (uint16_t)(dev->cfg.transfer == ENF_TM_RAW
+                                                        ? 1u : dev->cfg.k),
+                                             dev->cfg.rate);
+            }
+            if (nch != 0u && bps > (uint64_t)ENF_LINK_BUDGET_BPS) {
                 return start_refuse(dev, b, ENF_START_SUB_LINK_BUDGET,
                                     ENF_ST_PARAM);
             }
@@ -1289,6 +1293,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         dev->decode_armed = 0u;
         dev->decode_armed_rate_hz = 0u;
         dev->decode_dropped = 0u;
+        dev->decode_gap_samples = 0u;
         for (i = 0u; i < records; i++) {
             const uint8_t *r = payload + ((uint32_t)i * ENF_DEC_CFG_RECORD);
             ENF_DecodeConfig cfg;
@@ -1462,10 +1467,11 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         /* Samples the capture lost never reached the decoder, so the
          * frames they would have produced are lost too. Reset partial
          * slot state and advance the decoder timeline so pre-gap and
-         * post-gap bits are never stitched into phantom frames (FW-04). */
+         * post-gap bits are never stitched into phantom frames (FW-04).
+         * Keep dropped_samples separate from decode_dropped (frames). */
         if (dropped_samples != 0u) {
             dev->logic_written += dropped_samples;
-            dev->decode_dropped += dropped_samples;
+            dev->decode_gap_samples += dropped_samples;
             ENF_DecodeNotifyGap(&dev->decode, dropped_samples);
         }
         for (w = 0u; w < words_read; w++) {

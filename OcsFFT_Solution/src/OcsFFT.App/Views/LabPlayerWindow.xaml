@@ -46,7 +46,7 @@
                             <GridViewColumn Header="#" Width="30" DisplayMemberBinding="{Binding Num}" />
                             <GridViewColumn Header="kind" Width="88" DisplayMemberBinding="{Binding Kind}" />
                             <GridViewColumn Header="verdict" Width="88" DisplayMemberBinding="{Binding Verdict}" />
-                            <GridViewColumn Header="prompt" Width="120" DisplayMemberBinding="{Binding Prompt}" />
+                            <GridViewColumn Header="prompt" Width="220" DisplayMemberBinding="{Binding Prompt}" />
                         </GridView>
                     </ListView.View>
                 </ListView>

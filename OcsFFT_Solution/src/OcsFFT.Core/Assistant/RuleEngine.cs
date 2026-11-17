@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Assistant / RuleEngine.cs
 // ---------------------------------------------------------------------
 // LX-21.1: Deterministic, offline Lab Guide rule engine (>= 30 rules)
@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.Core.Assistant
         public int TriggerChannel = 1;
         public long StreamGapCount;
         public double SnrDb = double.NaN;
-        public VerdictStatus LastVerdict = VerdictStatus.Pass;
+        public VerdictStatus LastVerdict = VerdictStatus.Unknown;
         public List<string> LastQualityFlags = new List<string>();
         public FeatureSet LastFeatures;
         public bool HasExternalShuntModule;

@@ -112,23 +112,26 @@ namespace Enf.OcsFFT.Core.Features
 
             // Trim 1 sample edge on each end for cleaner finite-difference instantaneous frequency
             int mCount = n - 1;
-            var instF = new double[mCount];
+            int startIdx = mCount >= 4 ? 1 : 0;
+            int endIdx = mCount >= 4 ? mCount - 1 : mCount;
+            int usedCount = Math.Max(1, endIdx - startIdx);
+            var instF = new double[usedCount];
             double scale = fs / (2.0 * Math.PI);
             double sumF = 0.0;
-            for (int i = 0; i < mCount; i++)
+            for (int i = startIdx; i < endIdx; i++)
             {
                 double fi = (phase[i + 1] - phase[i]) * scale;
-                instF[i] = fi;
+                instF[i - startIdx] = fi;
                 sumF += fi;
             }
-            double meanF = sumF / mCount;
+            double meanF = sumF / usedCount;
             double ssF = 0.0;
-            for (int i = 0; i < mCount; i++)
+            for (int i = 0; i < usedCount; i++)
             {
                 double d = instF[i] - meanF;
                 ssF += d * d;
             }
-            double stdF = mCount > 1 ? Math.Sqrt(ssF / (mCount - 1)) : 0.0;
+            double stdF = usedCount > 1 ? Math.Sqrt(ssF / (usedCount - 1)) : 0.0;
 
             f.Add("inst_freq_mean", "Hz", meanF);
             f.Add("inst_freq_std", "Hz", stdF);

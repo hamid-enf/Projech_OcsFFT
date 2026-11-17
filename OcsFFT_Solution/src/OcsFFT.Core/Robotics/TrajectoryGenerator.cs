@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Robotics / TrajectoryGenerator.cs
 // ---------------------------------------------------------------------
 // LX-30.2: Joint-space Trapezoidal (with triangular fallback), 7-segment
@@ -264,9 +264,16 @@ namespace Enf.OcsFFT.Core.Robotics
                     IkResult2Link ik = KinematicsEngine2Link.TryIk(l1, l2, x, y, elbowUp);
                     if (!ik.Reachable)
                         throw new InvalidOperationException("Waypoint (" + x + "," + y + ") unreachable: " + ik.Reason);
+                    double th1 = ik.Solution.Theta1;
+                    double th2 = ik.Solution.Theta2;
+                    if (q1List.Count > 0)
+                    {
+                        th1 = UnwrapAngle(q1List[q1List.Count - 1], th1);
+                        th2 = UnwrapAngle(q2List[q2List.Count - 1], th2);
+                    }
                     tList.Add(tCursor);
-                    q1List.Add(ik.Solution.Theta1);
-                    q2List.Add(ik.Solution.Theta2);
+                    q1List.Add(th1);
+                    q2List.Add(th2);
                     tCursor += dt;
                 }
             }
@@ -276,6 +283,14 @@ namespace Enf.OcsFFT.Core.Robotics
                 BuildJointTraj(tList, q1List, dt),
                 BuildJointTraj(tList, q2List, dt)
             };
+        }
+
+        private static double UnwrapAngle(double prev, double next)
+        {
+            double d = next - prev;
+            while (d > Math.PI) d -= 2.0 * Math.PI;
+            while (d < -Math.PI) d += 2.0 * Math.PI;
+            return prev + d;
         }
 
         private static JointTrajectory BuildJointTraj(List<double> t, List<double> q, double dt)

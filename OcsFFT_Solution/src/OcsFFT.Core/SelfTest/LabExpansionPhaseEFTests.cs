@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / LabExpansionPhaseEFTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for Phase E (LX-30 Robotics MVP: 2-link & n-link FK/IK,
@@ -241,6 +241,42 @@ namespace Enf.OcsFFT.Core
             Verdict good = BusHealthMetrics.EvaluateBusHealth(new CanSessionStats { TotalFrames = 1000, ErrorFrames = 0, BusLoadPct = 20.0 }, null);
             SelfTest.Check(bad.Status == VerdictStatus.Fail && good.Status == VerdictStatus.Pass,
                 "LX-14: BusHealthMetrics Fail at 100% errors, Pass at 0% errors");
+
+            // Regression (Round-2): Phase 4 & Phase 5 fixes
+            IkResult2Link smallIk = KinematicsEngine2Link.TryIk(0.01, 0.01, 0.01, 0.01, elbowUp: true);
+            IkResult2Link nanIk = KinematicsEngine2Link.TryIk(0.3, 0.2, double.NaN, 0.1, elbowUp: true);
+            SelfTest.Check(smallIk.Reachable && !smallIk.IsSingular && !nanIk.Reachable,
+                "LX-30b: Scale-invariant IK singularity & NaN input rejection");
+
+            var safety2 = new RobotSafetyProfile
+            {
+                JointMinDeg = new[] { -180.0, -180.0 },
+                JointMaxDeg = new[] { 180.0, 180.0 },
+                MaxVelocityDegPerSec = new[] { 100.0, 100.0 }
+            };
+            SafetyCheckResult nanSafe = safety2.CheckJointCommand(new[] { double.NaN, 0.0 }, new[] { 10.0, 0.0 }, 0.1);
+            SafetyCheckResult wrapBypass = safety2.CheckJointCommand(new[] { 179.0, 0.0 }, new[] { -179.0, 0.0 }, 0.1);
+            SelfTest.Check(!nanSafe.Allowed && !double.IsNaN(nanSafe.ClampedCommandDeg[0])
+                && !wrapBypass.Allowed && wrapBypass.StatusFlags == RobotStatusFlags.VelocityLimit,
+                "LX-30c: Safety gate rejects NaN and rejects -179->+179 linear travel without %360 shortcut");
+
+            var pOnly = new PidController { Kp = 2.0, Ki = 0.0, Kd = 0.0, UMin = -10.0, UMax = 10.0 };
+            double uFirst = pOnly.Update(1.0, 0.0, 0.01);
+            StepResponse negStep = StepMetrics.Analyze(new[] { 0.0, -0.5, -1.2, -1.0, -1.0 }, 0.01, -1.0);
+            SelfTest.Check(Math.Abs(uFirst - 2.0) < 1e-12 && Math.Abs(negStep.OvershootPct - 20.0) < 1e-6,
+                "LX-30d: PID first step is non-zero Kp*e and StepMetrics measures negative step overshoot");
+
+            var multiIn = new PipelineGraph();
+            var sA = new SignalSourceNode { Id = "sA", SignalSamples = new[] { 1.0, 2.0 } };
+            var sB = new SignalSourceNode { Id = "sB", SignalSamples = new[] { 3.0, 4.0 } };
+            var f1 = new LowPassFilterNode { Id = "f1", CutoffHz = 1000.0 };
+            multiIn.Nodes.Add(sA); multiIn.Nodes.Add(sB); multiIn.Nodes.Add(f1);
+            multiIn.Edges.Add(new PipelineEdge { SourceId = "sA", TargetId = "f1" });
+            multiIn.Edges.Add(new PipelineEdge { SourceId = "sB", TargetId = "f1" });
+            bool caughtFanIn = false;
+            try { multiIn.ExecuteAsync(CancellationToken.None).GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { caughtFanIn = true; }
+            SelfTest.Check(caughtFanIn, "LX-06b: PipelineGraph rejects multiple incoming edges into a single-input node");
         }
     }
 }

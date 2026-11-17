@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Education / LabExpansion.cs
 // ---------------------------------------------------------------------
 // LX-04 + LX-07: Extends the existing Education framework (LabTemplate,
@@ -334,6 +334,8 @@ namespace Enf.OcsFFT.Core.Education
         public FeatureSet Features;
         public List<LabAssistantWarning> AssistantWarnings = new List<LabAssistantWarning>();
         public WiringCard Wiring;
+        public string GateReason = "";
+        public SafetyConsentRecord SafetyConsent;
     }
 
     public static class EducationalRecipes

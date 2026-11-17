@@ -109,6 +109,7 @@ namespace Enf.OcsFFT.Core.Audio
         private readonly int _sampleRateHz;
         private readonly int _channels;
         private readonly int _framesPerBuffer;
+        private readonly double _dcAlpha;
 
         private IntPtr _hWaveIn;
         private WaveInProc _callbackDelegate;
@@ -139,6 +140,7 @@ namespace Enf.OcsFFT.Core.Audio
             _sampleRateHz = sampleRateHz;
             _channels = channels;
             _framesPerBuffer = framesPerBuffer;
+            _dcAlpha = Math.Exp(-2.0 * Math.PI * 5.0 / sampleRateHz);
             _ring = new double[ringCapacitySamples];
             _ringRight = new double[ringCapacitySamples];
             EnableDcBlock = true;
@@ -248,6 +250,8 @@ namespace Enf.OcsFFT.Core.Audio
                 }
 
                 _nextBufferIndex = 0;
+                _dcBlockInitialized = false;
+                _dcPrevX = _dcPrevY = _dcPrevXR = _dcPrevYR = 0.0;
                 _pumpExited = false;
                 _stopRequested = false;
                 _pumpThread = new Thread(PumpLoop)
@@ -286,15 +290,56 @@ namespace Enf.OcsFFT.Core.Audio
             if (monoSamples == null || monoSamples.Length == 0) return;
             lock (_ringGate)
             {
+                bool ovEvent = false;
                 for (int i = 0; i < monoSamples.Length; i++)
                 {
-                    if (_ringCount == _ring.Length) OverrunSamples++;
-                    else _ringCount++;
-                    _ring[_ringHead] = monoSamples[i];
-                    _ringRight[_ringHead] = monoSamples[i];
+                    double v = monoSamples[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) v = 0.0;
+                    if (_ringCount == _ring.Length)
+                    {
+                        OverrunSamples++;
+                        if (!ovEvent) { OverrunEvents++; ovEvent = true; }
+                    }
+                    else
+                    {
+                        _ringCount++;
+                    }
+                    _ring[_ringHead] = v;
+                    _ringRight[_ringHead] = v;
                     _ringHead = (_ringHead + 1) % _ring.Length;
                 }
                 TotalFramesCaptured += monoSamples.Length;
+            }
+        }
+
+        /// <summary>Software loopback / synthetic stereo injection into both ring channels.</summary>
+        public void InjectStereoNormalizedSamples(double[] leftSamples, double[] rightSamples)
+        {
+            if (leftSamples == null || rightSamples == null || leftSamples.Length == 0) return;
+            int n = Math.Min(leftSamples.Length, rightSamples.Length);
+            lock (_ringGate)
+            {
+                bool ovEvent = false;
+                for (int i = 0; i < n; i++)
+                {
+                    double vl = leftSamples[i];
+                    double vr = rightSamples[i];
+                    if (double.IsNaN(vl) || double.IsInfinity(vl)) vl = 0.0;
+                    if (double.IsNaN(vr) || double.IsInfinity(vr)) vr = 0.0;
+                    if (_ringCount == _ring.Length)
+                    {
+                        OverrunSamples++;
+                        if (!ovEvent) { OverrunEvents++; ovEvent = true; }
+                    }
+                    else
+                    {
+                        _ringCount++;
+                    }
+                    _ring[_ringHead] = vl;
+                    _ringRight[_ringHead] = vr;
+                    _ringHead = (_ringHead + 1) % _ring.Length;
+                }
+                TotalFramesCaptured += n;
             }
         }
 
@@ -317,6 +362,32 @@ namespace Enf.OcsFFT.Core.Audio
             }
         }
 
+        /// <summary>Read newly captured stereo channels since the previous ReadNew/ReadNewStereo call.</summary>
+        public void ReadNewStereo(out double[] left, out double[] right)
+        {
+            lock (_ringGate)
+            {
+                long avail = TotalFramesCaptured - _readCursor;
+                if (avail <= 0)
+                {
+                    left = new double[0];
+                    right = new double[0];
+                    return;
+                }
+                int take = (int)Math.Min(avail, _ringCount);
+                left = new double[take];
+                right = new double[take];
+                int start = (_ringHead - take + _ring.Length) % _ring.Length;
+                for (int i = 0; i < take; i++)
+                {
+                    int idx = (start + i) % _ring.Length;
+                    left[i] = _ring[idx];
+                    right[i] = _ringRight[idx];
+                }
+                _readCursor = TotalFramesCaptured;
+            }
+        }
+
         /// <summary>Copy up to maxSamples most recent mono samples in chronological order.</summary>
         public double[] ReadLatest(int maxSamples)
         {
@@ -331,6 +402,30 @@ namespace Enf.OcsFFT.Core.Audio
                     result[i] = _ring[(start + i) % _ring.Length];
                 }
                 return result;
+            }
+        }
+
+        /// <summary>Copy up to maxSamples most recent stereo channels in chronological order.</summary>
+        public void ReadLatestStereo(out double[] left, out double[] right, int maxSamples)
+        {
+            if (maxSamples <= 0)
+            {
+                left = new double[0];
+                right = new double[0];
+                return;
+            }
+            lock (_ringGate)
+            {
+                int count = Math.Min(maxSamples, _ringCount);
+                left = new double[count];
+                right = new double[count];
+                int start = (_ringHead - count + _ring.Length) % _ring.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    int idx = (start + i) % _ring.Length;
+                    left[i] = _ring[idx];
+                    right[i] = _ringRight[idx];
+                }
             }
         }
 
@@ -419,9 +514,9 @@ namespace Enf.OcsFFT.Core.Audio
                             _dcPrevXR = rVal; _dcPrevYR = 0.0;
                             _dcBlockInitialized = true;
                         }
-                        double yl = lVal - _dcPrevX + 0.995 * _dcPrevY;
+                        double yl = lVal - _dcPrevX + _dcAlpha * _dcPrevY;
                         _dcPrevX = lVal; _dcPrevY = yl; lVal = yl;
-                        double yr = rVal - _dcPrevXR + 0.995 * _dcPrevYR;
+                        double yr = rVal - _dcPrevXR + _dcAlpha * _dcPrevYR;
                         _dcPrevXR = rVal; _dcPrevYR = yr; rVal = yr;
                     }
 

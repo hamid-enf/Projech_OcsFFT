@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 675,
       "text_files": 667,
-      "lines": 330072,
+      "lines": 331635,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 46,
       "text_files": 44,
-      "lines": 33688,
+      "lines": 33808,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -242,14 +242,14 @@
     {
       "id": "root",
       "label": "Repository root",
-      "files": 35,
-      "text_files": 23,
-      "lines": 29966,
+      "files": 36,
+      "text_files": 24,
+      "lines": 34316,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "txt",
-          "files": 19
+          "files": 20
         },
         {
           "ext": "zip",
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 79,
-        "cs_lines": 86689,
+        "cs_lines": 86949,
         "xaml_files": 49,
-        "xaml_lines": 12555,
+        "xaml_lines": 12553,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -422,7 +422,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs",
-            "lines": 1881,
+            "lines": 1886,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "MainWindow"
@@ -430,7 +430,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Robotics/WpfRobotRenderers.cs",
-            "lines": 425,
+            "lines": 469,
             "namespace": "Enf.OcsFFT.App.Robotics",
             "public_types": [
               "CanvasRobot2DRenderer",
@@ -488,7 +488,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs",
-            "lines": 1692,
+            "lines": 1717,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "ScopeTapChannel",
@@ -703,7 +703,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 5150,
+            "lines": 5151,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -735,7 +735,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs",
-            "lines": 3052,
+            "lines": 3141,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LabExpansionHubWindow"
@@ -743,7 +743,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LabPlayerWindow.xaml.cs",
-            "lines": 476,
+            "lines": 514,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LabPlayerWindow"
@@ -849,7 +849,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 21099,
+            "lines": 21157,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -1625,7 +1625,7 @@
         ],
         "binary_references": [],
         "cs_files": 443,
-        "cs_lines": 186577,
+        "cs_lines": 187845,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1657,7 +1657,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1078,
+          "class": 1082,
           "enum": 105,
           "interface": 18,
           "struct": 27
@@ -1701,7 +1701,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Analytics/ModelEvaluator.cs",
-            "lines": 238,
+            "lines": 241,
             "namespace": "Enf.OcsFFT.Core.Analytics",
             "public_types": [
               "CvResult",
@@ -1791,7 +1791,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Audio/LoudnessMeter.cs",
-            "lines": 730,
+            "lines": 780,
             "namespace": "Enf.OcsFFT.Core.Audio",
             "public_types": [
               "LoudnessMeter",
@@ -1856,7 +1856,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Audio/WaveInMicrophone.cs",
-            "lines": 504,
+            "lines": 599,
             "namespace": "Enf.OcsFFT.Core.Audio",
             "public_types": [
               "WaveInMicrophone"
@@ -1906,7 +1906,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Automation/ScpiEngine.cs",
-            "lines": 725,
+            "lines": 849,
             "namespace": "Enf.OcsFFT.Core.Automation",
             "public_types": [
               "IScpiInstrument",
@@ -1920,7 +1920,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Automation/ScpiTcpServer.cs",
-            "lines": 355,
+            "lines": 360,
             "namespace": "Enf.OcsFFT.Core.Automation",
             "public_types": [
               "ScpiTcpServer"
@@ -2495,7 +2495,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Education/LabExpansion.cs",
-            "lines": 404,
+            "lines": 406,
             "namespace": "Enf.OcsFFT.Core.Education",
             "public_types": [
               "EducationalRecipes",
@@ -2512,7 +2512,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Education/LabReport.cs",
-            "lines": 257,
+            "lines": 272,
             "namespace": "Enf.OcsFFT.Core.Education",
             "public_types": [
               "LabReport"
@@ -2589,7 +2589,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Features/HilbertFeatures.cs",
-            "lines": 137,
+            "lines": 140,
             "namespace": "Enf.OcsFFT.Core.Features",
             "public_types": [
               "HilbertFeatures"
@@ -2597,7 +2597,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Features/SpectralFeatures.cs",
-            "lines": 240,
+            "lines": 251,
             "namespace": "Enf.OcsFFT.Core.Features",
             "public_types": [
               "SpectralFeatures"
@@ -2898,7 +2898,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Health/BaselineJson.cs",
-            "lines": 205,
+            "lines": 217,
             "namespace": "Enf.OcsFFT.Core.Health",
             "public_types": [
               "BaselineJson"
@@ -2915,7 +2915,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Health/BusHealthMetrics.cs",
-            "lines": 120,
+            "lines": 121,
             "namespace": "Enf.OcsFFT.Core.Health",
             "public_types": [
               "BusHealthMetrics",
@@ -2926,16 +2926,17 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Health/DiodeMetrics.cs",
-            "lines": 209,
+            "lines": 260,
             "namespace": "Enf.OcsFFT.Core.Health",
             "public_types": [
               "DiodeIVCurve",
-              "DiodeMetrics"
+              "DiodeMetrics",
+              "ShockleyFitResult"
             ]
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Health/HealthEvaluator.cs",
-            "lines": 435,
+            "lines": 449,
             "namespace": "Enf.OcsFFT.Core.Health",
             "public_types": [
               "HealthEvaluator"
@@ -2959,7 +2960,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Health/ImpedanceMetrics.cs",
-            "lines": 372,
+            "lines": 381,
             "namespace": "Enf.OcsFFT.Core.Health",
             "public_types": [
               "ImpedanceMetrics",
@@ -3084,7 +3085,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Pipeline/PipelineGraph.cs",
-            "lines": 372,
+            "lines": 400,
             "namespace": "Enf.OcsFFT.Core.Pipeline",
             "public_types": [
               "ChartSinkNode",
@@ -3221,7 +3222,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/Deembedding.cs",
-            "lines": 338,
+            "lines": 428,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "DeembedSweepResult",
@@ -3233,16 +3234,17 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfMetrics.cs",
-            "lines": 373,
+            "lines": 555,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
+              "GroupDelayResult",
               "RfMetrics",
               "TdrResult"
             ]
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/SpectrumMetrics.cs",
-            "lines": 133,
+            "lines": 159,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "ObwResult",
@@ -3251,7 +3253,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/TouchstoneFile.cs",
-            "lines": 532,
+            "lines": 621,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "SParameterSet",
@@ -3261,7 +3263,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/KinematicsEngine.cs",
-            "lines": 319,
+            "lines": 332,
             "namespace": "Enf.OcsFFT.Core.Robotics",
             "public_types": [
               "DhLink",
@@ -3274,7 +3276,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/PidControlAndTuning.cs",
-            "lines": 266,
+            "lines": 278,
             "namespace": "Enf.OcsFFT.Core.Robotics",
             "public_types": [
               "PidController",
@@ -3288,7 +3290,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/RobotSafetyAndTelemetry.cs",
-            "lines": 272,
+            "lines": 338,
             "namespace": "Enf.OcsFFT.Core.Robotics",
             "public_types": [
               "IRobotSceneRenderer",
@@ -3302,7 +3304,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/TrajectoryGenerator.cs",
-            "lines": 297,
+            "lines": 312,
             "namespace": "Enf.OcsFFT.Core.Robotics",
             "public_types": [
               "CartesianTrajectory",
@@ -3602,7 +3604,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/LabExpansionPhaseATests.cs",
-            "lines": 366,
+            "lines": 379,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "LabExpansionPhaseATests"
@@ -3618,7 +3620,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/LabExpansionPhaseCTests.cs",
-            "lines": 325,
+            "lines": 359,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "LabExpansionPhaseCTests"
@@ -3634,7 +3636,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/LabExpansionPhaseEFTests.cs",
-            "lines": 246,
+            "lines": 282,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "LabExpansionPhaseEFTests"
@@ -4342,12 +4344,14 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ClassicFilterDesign.cs",
-            "lines": 998,
+            "lines": 1215,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "ClassicFilterDesign",
               "FilterPassType",
+              "ParksMcClellanResult",
               "SosFilter",
+              "SosFilterState",
               "SosFrequencyResponse"
             ]
           },
@@ -4824,7 +4828,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/FilterVerifier.cs",
-            "lines": 217,
+            "lines": 267,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "FilterVerificationOptions",
@@ -5713,7 +5717,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggerFeasibility.cs",
-            "lines": 152,
+            "lines": 154,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "TriggerFeasibility"
@@ -6108,7 +6112,7 @@
         ],
         "binary_references": [],
         "cs_files": 17,
-        "cs_lines": 14448,
+        "cs_lines": 14485,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -6140,7 +6144,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs",
-            "lines": 1413,
+            "lines": 1446,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -6261,7 +6265,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/WireDevice.cs",
-            "lines": 317,
+            "lines": 321,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "WireDevice"
@@ -7347,7 +7351,7 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2435,
+        "lines": 2438,
         "kind": "header",
         "is_test": false,
         "functions": 2,
@@ -7371,7 +7375,7 @@
       },
       {
         "path": "firmware/enf/enf_ctl.c",
-        "lines": 1561,
+        "lines": 1567,
         "kind": "translation unit",
         "is_test": false,
         "functions": 13,
@@ -7459,7 +7463,7 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 4971,
+        "lines": 4972,
         "kind": "translation unit",
         "is_test": false,
         "functions": 109,
@@ -7475,10 +7479,10 @@
       },
       {
         "path": "firmware/enf/enf_stream.c",
-        "lines": 630,
+        "lines": 650,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 28,
+        "functions": 29,
         "summary": "enf_stream.c — the ENF-STREAM v1.1 encoder (the UDP plane, device -> PC,"
       },
       {
@@ -7595,7 +7599,7 @@
       },
       {
         "path": "firmware/enf/tests/test_host.c",
-        "lines": 9423,
+        "lines": 9498,
         "kind": "translation unit",
         "is_test": true,
         "functions": 107,
@@ -8992,7 +8996,7 @@
         "kind": "firmware_unit",
         "label": "enf.h",
         "functions": 2,
-        "lines": 2435,
+        "lines": 2438,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -9016,7 +9020,7 @@
         "kind": "firmware_unit",
         "label": "enf_ctl.c",
         "functions": 13,
-        "lines": 1561,
+        "lines": 1567,
         "path": "firmware/enf/enf_ctl.c"
       },
       {
@@ -9104,7 +9108,7 @@
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
         "functions": 109,
-        "lines": 4971,
+        "lines": 4972,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -9119,8 +9123,8 @@
         "id": "fw.enf_stream_c",
         "kind": "firmware_unit",
         "label": "enf_stream.c",
-        "functions": 28,
-        "lines": 630,
+        "functions": 29,
+        "lines": 650,
         "path": "firmware/enf/enf_stream.c"
       },
       {
@@ -9296,7 +9300,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 79,
-        "cs_lines": 86689,
+        "cs_lines": 86949,
         "lang_version": [
           "7.3"
         ],
@@ -9344,7 +9348,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 443,
-        "cs_lines": 186577,
+        "cs_lines": 187845,
         "lang_version": [
           "7.3"
         ],
@@ -9376,7 +9380,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 17,
-        "cs_lines": 14448,
+        "cs_lines": 14485,
         "lang_version": [
           "7.3"
         ],
@@ -9435,7 +9439,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Analytics",
         "files": 6,
-        "lines": 1334,
+        "lines": 1337,
         "public_types": 13
       },
       {
@@ -9451,7 +9455,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Audio",
         "files": 10,
-        "lines": 3663,
+        "lines": 3808,
         "public_types": 23
       },
       {
@@ -9459,7 +9463,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Automation",
         "files": 10,
-        "lines": 4068,
+        "lines": 4197,
         "public_types": 33
       },
       {
@@ -9499,7 +9503,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Education",
         "files": 3,
-        "lines": 1353,
+        "lines": 1370,
         "public_types": 18
       },
       {
@@ -9507,7 +9511,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Features",
         "files": 5,
-        "lines": 970,
+        "lines": 984,
         "public_types": 7
       },
       {
@@ -9523,8 +9527,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Health",
         "files": 7,
-        "lines": 1560,
-        "public_types": 21
+        "lines": 1647,
+        "public_types": 22
       },
       {
         "id": "sub.OcsFFT.Core.Motion",
@@ -9555,15 +9559,15 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 4,
-        "lines": 1376,
-        "public_types": 12
+        "lines": 1763,
+        "public_types": 13
       },
       {
         "id": "sub.OcsFFT.Core.Robotics",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Robotics",
         "files": 4,
-        "lines": 1154,
+        "lines": 1260,
         "public_types": 24
       },
       {
@@ -9571,7 +9575,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 91,
-        "lines": 63429,
+        "lines": 63512,
         "public_types": 262
       },
       {
@@ -9579,8 +9583,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 161,
-        "lines": 63265,
-        "public_types": 415
+        "lines": 63534,
+        "public_types": 417
       },
       {
         "id": "sub.OcsFFT.Core.Streams",
@@ -9611,7 +9615,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 5,
-        "lines": 2639,
+        "lines": 2644,
         "public_types": 5
       },
       {
@@ -9627,7 +9631,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 10,
-        "lines": 3804,
+        "lines": 3829,
         "public_types": 20
       },
       {
@@ -9635,7 +9639,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 53,
-        "lines": 76633,
+        "lines": 76819,
         "public_types": 61
       },
       {
@@ -9643,7 +9647,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 17,
-        "lines": 14448,
+        "lines": 14485,
         "public_types": 52
       },
       {
@@ -10647,9 +10651,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3530,
+    "tracked_files": 3531,
     "nodes": 137,
     "edges": 154
   },
-  "content_hash": "67193307cba395c7d5956226b0cee9fa9747517c205085c8d99e6c1690b84131"
+  "content_hash": "9fd473206ec3bedf1fa69e870cebe0f96e43b971f341862dd1e0bd3ed2df8918"
 }

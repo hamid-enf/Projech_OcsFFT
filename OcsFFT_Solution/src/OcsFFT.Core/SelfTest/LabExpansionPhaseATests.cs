@@ -111,6 +111,19 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(scpi.Execute("ACQ:CHAN1:UNIT?") == "V"
                 && scpi.Execute("ACQ:CHAN2:UNIT?") == "A",
                 "LX-01: SCPI ACQ:CHAN#:UNIT? returns active per-channel engineering unit");
+
+            // Regression (Round-2): SCPI MEAS:CURR vs MEAS:VOLT unit enforcement, compound ';' chains, and +/-Inf NR3 totality
+            SelfTest.Check(scpi.Execute("MEAS:CURR:DC? CH2") == "0"
+                && scpi.Execute("MEAS:VOLT:DC? CH2") == null
+                && scpi.Execute("SYST:ERR?").StartsWith("-222", StringComparison.Ordinal),
+                "LX-01: SCPI rejects MEAS:VOLT on an A channel with -222 and accepts MEAS:CURR");
+            SelfTest.Check(scpi.Execute("MEAS:VOLT:DC? CH1;*OPC?") == "0;1"
+                && ScpiEngine.FormatNumber(double.PositiveInfinity) == ScpiEngine.NotMeasurable
+                && ScpiEngine.FormatNumber(double.NegativeInfinity) == ScpiEngine.NotMeasurable,
+                "LX-01: SCPI compound ';' chains and +/-Inf NR3 formatting");
+            scpi.QueueTransportError(-110, "Execution interrupted");
+            SelfTest.Check(scpi.PendingErrorCount == 1 && scpi.Execute("SYST:ERR?").StartsWith("-110", StringComparison.Ordinal),
+                "LX-01: SCPI QueueTransportError surfaces -110 in SYST:ERR?");
         }
 
         public static void RunLx02()

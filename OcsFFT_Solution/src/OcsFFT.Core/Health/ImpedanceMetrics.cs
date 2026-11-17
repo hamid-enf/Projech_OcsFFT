@@ -108,7 +108,8 @@ namespace Enf.OcsFFT.Core.Health
             int count = 0;
             for (int i = 0; i < z.Length; i++)
             {
-                if (omega[i] > 0.0 && z[i].Imaginary < -1e-12 && !double.IsNaN(z[i].Imaginary))
+                double mag = z[i].Magnitude;
+                if (omega[i] > 0.0 && !double.IsNaN(mag) && z[i].Imaginary < -Math.Max(1e-12, 1e-6 * mag))
                 {
                     vals[count++] = -1.0 / (omega[i] * z[i].Imaginary);
                 }
@@ -126,7 +127,8 @@ namespace Enf.OcsFFT.Core.Health
             int count = 0;
             for (int i = 0; i < z.Length; i++)
             {
-                if (omega[i] > 0.0 && z[i].Imaginary > 1e-12 && !double.IsNaN(z[i].Imaginary))
+                double mag = z[i].Magnitude;
+                if (omega[i] > 0.0 && !double.IsNaN(mag) && z[i].Imaginary > Math.Max(1e-12, 1e-6 * mag))
                 {
                     vals[count++] = z[i].Imaginary / omega[i];
                 }
@@ -367,6 +369,13 @@ namespace Enf.OcsFFT.Core.Health
             if (omega == null) throw new ArgumentNullException("omega");
             if (z.Length != omega.Length) throw new ArgumentException("Sweep arrays must have identical length.");
             if (z.Length == 0) throw new ArgumentException("Sweep cannot be empty.");
+            for (int i = 0; i < omega.Length; i++)
+            {
+                if (double.IsNaN(omega[i]) || double.IsInfinity(omega[i]) || omega[i] < 0.0)
+                    throw new ArgumentException("Sweep angular frequencies must be finite and non-negative.");
+                if (i > 0 && omega[i] < omega[i - 1])
+                    throw new ArgumentException("Sweep angular frequencies must be monotonic non-decreasing.");
+            }
         }
     }
 }

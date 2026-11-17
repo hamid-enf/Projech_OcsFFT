@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Robotics / KinematicsEngine.cs
 // ---------------------------------------------------------------------
 // LX-30.1: Planar 2-link analytical FK/IK + Jacobian + singularity +
@@ -43,6 +43,8 @@ namespace Enf.OcsFFT.Core.Robotics
 
         public static bool IsReachable(double l1, double l2, double x, double y)
         {
+            if (!IsFinite(l1) || !IsFinite(l2) || !IsFinite(x) || !IsFinite(y) || l1 <= 0.0 || l2 <= 0.0)
+                return false;
             double r = Math.Sqrt(x * x + y * y);
             double rMin = Math.Abs(l1 - l2);
             double rMax = l1 + l2;
@@ -51,6 +53,10 @@ namespace Enf.OcsFFT.Core.Robotics
 
         public static IkResult2Link TryIk(double l1, double l2, double x, double y, bool elbowUp = true)
         {
+            if (!IsFinite(l1) || !IsFinite(l2) || !IsFinite(x) || !IsFinite(y))
+            {
+                return new IkResult2Link { Reachable = false, Reason = "Link lengths and target coordinates must be finite." };
+            }
             if (l1 <= 0.0 || l2 <= 0.0)
             {
                 return new IkResult2Link { Reachable = false, Reason = "Link lengths must be positive." };
@@ -89,7 +95,8 @@ namespace Enf.OcsFFT.Core.Robotics
             double th1 = Math.Atan2(y, x) - Math.Atan2(l2 * sin2, l1 + l2 * cos2);
 
             double[,] jac = Jacobian(l1, l2, th1, th2);
-            bool singular = IsSingular(jac, 1e-3);
+            // Scale-invariant manipulability check: |sin(theta2)| < 1e-3 (det = l1 * l2 * sin(theta2))
+            bool singular = IsSingular(jac, 1e-3 * l1 * l2);
 
             return new IkResult2Link
             {
@@ -98,6 +105,11 @@ namespace Enf.OcsFFT.Core.Robotics
                 Solution = new JointPair2Link(th1, th2),
                 Reason = singular ? "Near kinematic singularity (|sin(theta2)| small)." : ""
             };
+        }
+
+        private static bool IsFinite(double v)
+        {
+            return !double.IsNaN(v) && !double.IsInfinity(v);
         }
 
         public static double[,] Jacobian(double l1, double l2, double th1, double th2)
@@ -123,6 +135,7 @@ namespace Enf.OcsFFT.Core.Robotics
         {
             if (jac == null || jac.GetLength(0) < 2 || jac.GetLength(1) < 2) return true;
             double det = jac[0, 0] * jac[1, 1] - jac[0, 1] * jac[1, 0];
+            if (double.IsNaN(det) || double.IsInfinity(det)) return true;
             return Math.Abs(det) < eps;
         }
 

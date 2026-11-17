@@ -9418,6 +9418,81 @@ int main(void)
               && dctx.slots[0].cfg.proto == ENF_DEC_PROTO_UART);
     }
 
+    /* ---- FW-11 & FW-09: end-to-end DECODE_READ gap injection + packed link budget ---- */
+    {
+        ENF_Port g_port = mock_port;
+        uint8_t g_lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                             ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                             ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+        uint8_t g_dcfg[ENF_DEC_CFG_RECORD];
+        uint32_t j, reply_dropped;
+        uint64_t packed_bps, raw_bps;
+
+        dev_reset();
+        g_port.logic_stream_start = mock_logic_stream_start;
+        g_port.logic_stream_read = mock_logic_stream_read;
+        g_port.logic_stream_consume = mock_logic_stream_consume;
+        dev.port = &g_port;
+
+        feed_cmd(ENF_CMD_SET_LOGIC, 210, g_lcfg, sizeof(g_lcfg));
+
+        memset(g_dcfg, 0, sizeof(g_dcfg));
+        g_dcfg[0] = 0u;
+        g_dcfg[1] = (uint8_t)ENF_DEC_PROTO_UART;
+        g_dcfg[2] = 0xFFu; /* clk unused */
+        g_dcfg[3] = 0u;    /* data lane D0 */
+        g_dcfg[4] = 0xFFu;
+        g_dcfg[5] = 0xFFu;
+        g_dcfg[6] = 8u;
+        /* 10 samples/bit @ 1 MHz => 100,000 baud */
+        g_dcfg[9]  = (uint8_t)(100000u & 0xFFu);
+        g_dcfg[10] = (uint8_t)((100000u >> 8) & 0xFFu);
+        g_dcfg[11] = (uint8_t)((100000u >> 16) & 0xFFu);
+        g_dcfg[12] = (uint8_t)((100000u >> 24) & 0xFFu);
+        feed_cmd(ENF_CMD_DECODE_CONFIG, 211, g_dcfg, ENF_DEC_CFG_RECORD);
+        feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 212, NULL, 0u);
+
+        /* First read: feed partial start bit + 2 zero bits -> rx_state becomes non-zero */
+        mock_logic_words[0] = 1u; /* idle */
+        for (j = 1u; j < 25u; j++) mock_logic_words[j] = 0u;
+        mock_logic_count = 25u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        feed_cmd(ENF_CMD_DECODE_READ, 213, NULL, 0u);
+        check("FW-11: pre-gap partial UART byte leaves decoder mid-frame",
+              dg_store[dg_count - 1][17] == ENF_ST_OK && dev.decode.slots[0].rx_state != 0u);
+
+        /* Second read: inject 125 dropped samples + clean UART frame 0x55 after idle */
+        mock_stream_dropped_next = 125u;
+        mock_logic_words[25] = 1u; /* idle */
+        for (j = 0u; j < 10u; j++) mock_logic_words[26u + j] = 0u; /* start bit */
+        for (j = 0u; j < 8u; j++) {
+            uint16_t bit = (uint16_t)((0x55u >> j) & 1u);
+            uint32_t s;
+            for (s = 0u; s < 10u; s++) mock_logic_words[36u + j * 10u + s] = bit;
+        }
+        for (j = 0u; j < 10u; j++) mock_logic_words[116u + j] = 1u; /* stop bit */
+        mock_logic_count = 126u;
+        feed_cmd(ENF_CMD_DECODE_READ, 214, NULL, 0u);
+        reply_dropped = (uint32_t)dev.resp_body[0]
+                      | ((uint32_t)dev.resp_body[1] << 8)
+                      | ((uint32_t)dev.resp_body[2] << 16)
+                      | ((uint32_t)dev.resp_body[3] << 24);
+        check("FW-11 & FW-04: command-path gap advances index, clears stale partial byte, and separates sample gap from frame drops",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.decode_gap_samples == 125u
+              && reply_dropped == 0u
+              && dev.decode.dropped == 125u
+              && dev.decode.index == 251u);
+
+        /* FW-09: 3ch x 2 MS/s x 12-bit packed fits under 10 MB/s while 16-bit RAW exceeds it */
+        packed_bps = ENF_StreamPackedAggregateBps(3u, 12u, 2000000u);
+        raw_bps = ENF_StreamAggregateBps(3u, ENF_TM_RAW, 1u, 2000000u);
+        check("FW-09: 12-bit packed link budget < 10 MB/s while 16-bit RAW > 10 MB/s",
+              packed_bps > 0u && packed_bps < (uint64_t)ENF_LINK_BUDGET_BPS
+              && raw_bps > (uint64_t)ENF_LINK_BUDGET_BPS);
+    }
+
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

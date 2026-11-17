@@ -1410,9 +1410,9 @@ int main(void)
         stub_vrefint_raw = 20000u;
         uv_live = port->vref_measure_uv(NULL);
         port->engine_stop(NULL);
-        check("r184: vref_measure_uv averages 8 VREFINT samples @ 810.5c when idle and caches during DMA",
+        check("r184: vref_measure_uv averages 8 VREFINT samples @ 810.5c when idle, disables VREFEN, and caches during DMA",
               uv_idle == 3279973u
-              && (stub_adc3_common.CCR & ADC_CCR_VREFEN) != 0u
+              && (stub_adc3_common.CCR & ADC_CCR_VREFEN) == 0u
               && polls_before == 8
               && uv_live == 3279973u
               && stub_vref_poll_calls == 8);

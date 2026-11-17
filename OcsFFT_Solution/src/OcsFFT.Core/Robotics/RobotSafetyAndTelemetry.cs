@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Robotics / RobotSafetyAndTelemetry.cs
 // ---------------------------------------------------------------------
 // LX-30.4, 30.5 & 30.6: Renderer-neutral IRobotSceneRenderer interface,
@@ -83,6 +83,14 @@ namespace Enf.OcsFFT.Core.Robotics
         public SafetyCheckResult CheckJointCommand(double[] targetDeg, double[] currentDeg, double dt)
         {
             if (targetDeg == null) throw new ArgumentNullException("targetDeg");
+            double[] safeFallback = currentDeg != null && currentDeg.Length == targetDeg.Length
+                ? (double[])currentDeg.Clone()
+                : new double[targetDeg.Length];
+            for (int j = 0; j < safeFallback.Length; j++)
+            {
+                if (double.IsNaN(safeFallback[j]) || double.IsInfinity(safeFallback[j])) safeFallback[j] = 0.0;
+            }
+
             if (EStopActive)
             {
                 LastSafeOutput = new double[targetDeg.Length];
@@ -90,54 +98,112 @@ namespace Enf.OcsFFT.Core.Robotics
                 {
                     Allowed = false,
                     Reason = "E-Stop active — all outputs forced to zero.",
-                    ClampedCommandDeg = currentDeg != null ? (double[])currentDeg.Clone() : new double[targetDeg.Length],
+                    ClampedCommandDeg = safeFallback,
                     StatusFlags = RobotStatusFlags.EStop
                 };
             }
 
-            var clamped = (double[])targetDeg.Clone();
+            if (double.IsNaN(dt) || double.IsInfinity(dt) || !(dt > 0.0))
+            {
+                return new SafetyCheckResult
+                {
+                    Allowed = false,
+                    Reason = "Non-positive or non-finite dt is not allowed.",
+                    ClampedCommandDeg = safeFallback,
+                    StatusFlags = RobotStatusFlags.Fault
+                };
+            }
+
             for (int j = 0; j < targetDeg.Length; j++)
             {
-                if (j < JointMinDeg.Length && targetDeg[j] < JointMinDeg[j])
+                double tgt = targetDeg[j];
+                if (double.IsNaN(tgt) || double.IsInfinity(tgt))
+                {
+                    return new SafetyCheckResult
+                    {
+                        Allowed = false,
+                        Reason = "Joint " + (j + 1) + " target is non-finite.",
+                        ClampedCommandDeg = safeFallback,
+                        StatusFlags = RobotStatusFlags.Fault
+                    };
+                }
+                if (currentDeg != null && j < currentDeg.Length
+                    && (double.IsNaN(currentDeg[j]) || double.IsInfinity(currentDeg[j])))
+                {
+                    return new SafetyCheckResult
+                    {
+                        Allowed = false,
+                        Reason = "Joint " + (j + 1) + " current position is non-finite.",
+                        ClampedCommandDeg = safeFallback,
+                        StatusFlags = RobotStatusFlags.Fault
+                    };
+                }
+                if (j < JointMinDeg.Length && j < JointMaxDeg.Length && JointMinDeg[j] > JointMaxDeg[j])
+                {
+                    return new SafetyCheckResult
+                    {
+                        Allowed = false,
+                        Reason = "Joint " + (j + 1) + " limit range is inverted.",
+                        ClampedCommandDeg = safeFallback,
+                        StatusFlags = RobotStatusFlags.Fault
+                    };
+                }
+                if (j < JointMinDeg.Length && tgt < JointMinDeg[j])
                 {
                     return new SafetyCheckResult
                     {
                         Allowed = false,
                         Reason = "Joint " + (j + 1) + " below minimum limit (" + JointMinDeg[j] + " deg).",
-                        ClampedCommandDeg = clamped,
+                        ClampedCommandDeg = safeFallback,
                         StatusFlags = RobotStatusFlags.JointLimit
                     };
                 }
-                if (j < JointMaxDeg.Length && targetDeg[j] > JointMaxDeg[j])
+                if (j < JointMaxDeg.Length && tgt > JointMaxDeg[j])
                 {
                     return new SafetyCheckResult
                     {
                         Allowed = false,
                         Reason = "Joint " + (j + 1) + " above maximum limit (" + JointMaxDeg[j] + " deg).",
-                        ClampedCommandDeg = clamped,
+                        ClampedCommandDeg = safeFallback,
                         StatusFlags = RobotStatusFlags.JointLimit
                     };
                 }
-                if (currentDeg != null && j < currentDeg.Length && dt > 0.0 && j < MaxVelocityDegPerSec.Length)
+                if (currentDeg != null && j < currentDeg.Length && j < MaxVelocityDegPerSec.Length)
                 {
-                    double diff = Math.Abs(targetDeg[j] - currentDeg[j]) % 360.0;
-                    if (diff > 180.0) diff = 360.0 - diff;
+                    double maxVel = MaxVelocityDegPerSec[j];
+                    if (double.IsNaN(maxVel) || double.IsInfinity(maxVel) || maxVel < 0.0)
+                    {
+                        return new SafetyCheckResult
+                        {
+                            Allowed = false,
+                            Reason = "Joint " + (j + 1) + " velocity limit is invalid.",
+                            ClampedCommandDeg = safeFallback,
+                            StatusFlags = RobotStatusFlags.Fault
+                        };
+                    }
+                    // Bounded revolute joints execute unwrapped linear travel, never modular 360 shortcut
+                    double diff = Math.Abs(tgt - currentDeg[j]);
                     double vel = diff / dt;
-                    if (vel > MaxVelocityDegPerSec[j] + 1e-6)
+                    if (vel > maxVel + 1e-6)
                     {
                         return new SafetyCheckResult
                         {
                             Allowed = false,
                             Reason = "Joint " + (j + 1) + " velocity " + vel.ToString("0.#", CultureInfo.InvariantCulture)
-                                + " deg/s exceeds limit (" + MaxVelocityDegPerSec[j] + " deg/s).",
-                            ClampedCommandDeg = clamped,
+                                + " deg/s exceeds limit (" + maxVel + " deg/s).",
+                            ClampedCommandDeg = safeFallback,
                             StatusFlags = RobotStatusFlags.VelocityLimit
                         };
                     }
                 }
             }
 
-            return new SafetyCheckResult { Allowed = true, ClampedCommandDeg = clamped, StatusFlags = RobotStatusFlags.None };
+            return new SafetyCheckResult
+            {
+                Allowed = true,
+                ClampedCommandDeg = (double[])targetDeg.Clone(),
+                StatusFlags = RobotStatusFlags.None
+            };
         }
     }
 

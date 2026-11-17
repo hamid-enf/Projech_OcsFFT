@@ -187,14 +187,28 @@ SECTIONS
     _eram_d2_la = .;
   } >RAM_D2_LA
 
+  /* RAM_D1 DMA buffers placed BEFORE heap/stack so stack descending from _estack cannot collide with static DMA buffers */
+  .dma_buffer_d1 (NOLOAD) : {
+    . = ALIGN(32);
+    _sdma_buffer_d1 = .;
+    *(.dma_buffer_d1)
+    *(.dma_buffer_d1*)
+    . = ALIGN(32);
+    _edma_buffer_d1 = .;
+  } >RAM_D1
+
   ._user_heap_stack : {
     . = ALIGN(8);
     PROVIDE ( end = . );
     PROVIDE ( _end = . );
+    _s_heap_stack = .;
     . = . + _Min_Heap_Size;
     . = . + _Min_Stack_Size;
     . = ALIGN(8);
+    _e_heap_stack = .;
   } >RAM_D1
+
+  ASSERT(_e_heap_stack <= ORIGIN(RAM_D1) + LENGTH(RAM_D1), "FW-01: RAM_D1 static + DMA + heap + stack exceeds 512 KB RAM_D1")
 
   /DISCARD/ : {
     libc.a ( * )
@@ -208,17 +222,18 @@ SECTIONS
     . = ALIGN(32);
   } >SDRAM
 
-  .dma_buffer_d1 (NOLOAD) : {
-    . = ALIGN(32);
-    *(.dma_buffer_d1)
-    . = ALIGN(32);
-  } >RAM_D1
-
   .dma_buffer (NOLOAD) : {
     . = ALIGN(32);
     *(.dma_buffer)
+    *(.dma_buffer*)
     . = ALIGN(32);
+    _edma_buffer_d2 = .;
   } >RAM_D2
+
+  /* FW-01: fixed ADC DMA rings in D2 live at 0x3000C000, 0x30014000, 0x3001C000 (3 x 32 KB) */
+  _enf_fixed_adc_rings_base = 0x3000C000;
+  ASSERT(_edma_buffer_d2 <= _enf_fixed_adc_rings_base, "FW-01: RAM_D2 linker sections overlap fixed ADC DMA rings at 0x3000C000")
+  ASSERT(ORIGIN(RAM_D2_LA) >= 0x30024000, "FW-01: RAM_D2_LA overlaps fixed ADC DMA rings (0x3000C000..0x30023FFF)")
 
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }

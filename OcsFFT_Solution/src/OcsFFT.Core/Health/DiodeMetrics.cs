@@ -23,9 +23,18 @@ namespace Enf.OcsFFT.Core.Health
         public string HardwareNote;
     }
 
+    public sealed class ShockleyFitResult
+    {
+        public double IdealityFactor = double.NaN;
+        public double SaturationCurrentAmps = double.NaN;
+        public double RSquared = double.NaN;
+        public int SampleCount;
+        public bool IsValid;
+    }
+
     public static class DiodeMetrics
     {
-        public const double ThermalVoltageAt25C = 0.02585199; // kT/q at 300 K
+        public const double ThermalVoltageAt25C = 0.02569258; // kT/q at 25 C (298.15 K)
         public const double DirectDacMaxSafeCurrentAmps = 0.005;
 
         public static DiodeIVCurve ExtractIV(double[] vDac, double[] vCh1, double rSeries, double dacScale = 1.0, double[] vCh2Opt = null)
@@ -83,16 +92,22 @@ namespace Enf.OcsFFT.Core.Health
 
         public static double IdealityFactor(double[] v, double[] i, double thermalVolts = ThermalVoltageAt25C)
         {
-            Validate(v, i);
-            if (!(thermalVolts > 0.0)) throw new ArgumentOutOfRangeException("thermalVolts");
+            ShockleyFitResult fit = FitShockley(v, i, thermalVolts);
+            return fit.IsValid ? fit.IdealityFactor : double.NaN;
+        }
 
-            // Select forward exponential region: positive V and I inside [1e-7 A, 0.25 * maxI]
+        public static ShockleyFitResult FitShockley(double[] v, double[] i, double thermalVolts = ThermalVoltageAt25C, double minR2 = 0.85)
+        {
+            Validate(v, i);
+            if (!(thermalVolts > 0.0) || double.IsNaN(thermalVolts) || double.IsInfinity(thermalVolts))
+                throw new ArgumentOutOfRangeException("thermalVolts");
+
             double maxI = 0.0;
             for (int k = 0; k < i.Length; k++)
             {
-                if (i[k] > maxI) maxI = i[k];
+                if (!double.IsNaN(i[k]) && !double.IsInfinity(i[k]) && i[k] > maxI) maxI = i[k];
             }
-            if (maxI <= 1e-7) return double.NaN;
+            if (maxI <= 1e-7) return new ShockleyFitResult();
 
             double loI = Math.Max(1e-7, maxI * 1e-4);
             double hiI = Math.Max(loI * 10.0, maxI * 0.4);
@@ -101,28 +116,64 @@ namespace Enf.OcsFFT.Core.Health
             var ys = new List<double>();
             for (int k = 0; k < v.Length; k++)
             {
-                if (v[k] > 0.1 && i[k] >= loI && i[k] <= hiI)
+                if (!double.IsNaN(v[k]) && !double.IsInfinity(v[k])
+                    && !double.IsNaN(i[k]) && !double.IsInfinity(i[k])
+                    && v[k] > 0.1 && i[k] >= loI && i[k] <= hiI)
                 {
                     xs.Add(v[k]);
                     ys.Add(Math.Log(i[k]));
                 }
             }
-            if (xs.Count < 3) return double.NaN;
+            if (xs.Count < 3) return new ShockleyFitResult { SampleCount = xs.Count };
 
             double sx = 0.0, sy = 0.0;
             for (int k = 0; k < xs.Count; k++) { sx += xs[k]; sy += ys[k]; }
             double mx = sx / xs.Count;
             double my = sy / ys.Count;
-            double sxx = 0.0, sxy = 0.0;
+            double sxx = 0.0, sxy = 0.0, syy = 0.0;
             for (int k = 0; k < xs.Count; k++)
             {
                 double dx = xs[k] - mx;
+                double dy = ys[k] - my;
                 sxx += dx * dx;
-                sxy += dx * (ys[k] - my);
+                sxy += dx * dy;
+                syy += dy * dy;
             }
-            if (sxx <= 1e-18 || sxy <= 0.0) return double.NaN;
-            double slope = sxy / sxx; // slope = 1 / (n * Vt)
-            return 1.0 / (slope * thermalVolts);
+            if (sxx <= 1e-18 || sxy <= 0.0 || syy <= 1e-18)
+                return new ShockleyFitResult { SampleCount = xs.Count };
+
+            double slope = sxy / sxx;
+            double intercept = my - slope * mx;
+            double nEst = 1.0 / (slope * thermalVolts);
+            double r2 = ComputeFitR2(xs, ys, slope, intercept);
+            bool valid = !double.IsNaN(r2) && r2 >= minR2 && nEst > 0.2 && nEst < 20.0;
+
+            return new ShockleyFitResult
+            {
+                IdealityFactor = nEst,
+                SaturationCurrentAmps = Math.Exp(Math.Max(-700.0, Math.Min(50.0, intercept))),
+                RSquared = r2,
+                SampleCount = xs.Count,
+                IsValid = valid
+            };
+        }
+
+        public static double ComputeFitR2(IList<double> x, IList<double> y, double slope, double intercept)
+        {
+            if (x == null || y == null || x.Count != y.Count || x.Count < 2) return double.NaN;
+            double sy = 0.0;
+            for (int k = 0; k < y.Count; k++) sy += y[k];
+            double my = sy / y.Count;
+            double ssTot = 0.0, ssRes = 0.0;
+            for (int k = 0; k < y.Count; k++)
+            {
+                double pred = slope * x[k] + intercept;
+                double r = y[k] - pred;
+                double t = y[k] - my;
+                ssRes += r * r;
+                ssTot += t * t;
+            }
+            return ssTot > 1e-30 ? (1.0 - ssRes / ssTot) : double.NaN;
         }
 
         public static double DynamicResistance(double[] v, double[] i, double vOp)
@@ -189,7 +240,7 @@ namespace Enf.OcsFFT.Core.Health
                 {
                     double dv = v[k1] - v[k0];
                     double di = i[k1] - i[k0];
-                    if (Math.Abs(dv) > 1e-12 && Math.Abs(di / dv) >= dIdVThreshold)
+                    if (Math.Abs(dv) > 0.005 && Math.Abs(di / dv) >= dIdVThreshold)
                     {
                         return Math.Abs(0.5 * (v[k0] + v[k1]));
                     }

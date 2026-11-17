@@ -74,11 +74,13 @@ namespace Enf.OcsFFT.Core.Signals
                         "Trigger level {0:+0.###;-0.###} V is below CH{1} observed minimum ({2:+0.###;-0.###} V).",
                         level, clockChannel + 1, min);
                 }
-                if (hyst > 0.0 && (max - min) <= 2.0 * hyst)
+                if (hyst > 0.0 && (triggerType == 0
+                    ? (min > level - hyst && max < level + hyst)
+                    : ((max - min) <= 2.0 * hyst)))
                 {
                     return string.Format(CultureInfo.InvariantCulture,
-                        "CH{0} peak-to-peak swing ({1:0.###} V) is smaller than the hysteresis band ({2:0.###} V).",
-                        clockChannel + 1, max - min, 2.0 * hyst);
+                        "CH{0} observed span [{1:+0.###;-0.###}, {2:+0.###;-0.###}] V cannot overcome hysteresis band ({3:0.###} V) around {4:+0.###;-0.###} V.",
+                        clockChannel + 1, min, max, hyst, level);
                 }
             }
 

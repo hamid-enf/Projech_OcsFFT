@@ -55,6 +55,8 @@ namespace Enf.OcsFFT.Core.Rf
             string twoPortOrder = "21_12";
             int declaredFreqCount = -1;
             bool inInformationBlock = false;
+            bool inReferenceBlock = false;
+            bool inNoiseBlock = false;
             var comments = new StringBuilder();
             var tokens = new List<Token>();
             bool seenOption = false;
@@ -81,6 +83,7 @@ namespace Enf.OcsFFT.Core.Rf
 
                 if (trimmed[0] == '#')
                 {
+                    inReferenceBlock = false;
                     if (seenOption) continue;
                     seenOption = true;
                     ParseOptionLine(trimmed.Substring(1), lineNo, out freqScale, out dataType, out format, refZ);
@@ -91,6 +94,7 @@ namespace Enf.OcsFFT.Core.Rf
 
                 if (trimmed[0] == '[')
                 {
+                    inReferenceBlock = false;
                     string lower = trimmed.ToLowerInvariant();
                     if (lower.StartsWith("[begin information]", StringComparison.Ordinal))
                     {
@@ -104,6 +108,22 @@ namespace Enf.OcsFFT.Core.Rf
                     }
                     if (inInformationBlock) continue;
 
+                    if (lower.StartsWith("[noise data]", StringComparison.Ordinal))
+                    {
+                        inNoiseBlock = true;
+                        continue;
+                    }
+                    if (lower.StartsWith("[network data]", StringComparison.Ordinal))
+                    {
+                        inNoiseBlock = false;
+                        continue;
+                    }
+                    if (lower.StartsWith("[end]", StringComparison.Ordinal))
+                    {
+                        break;
+                    }
+                    if (inNoiseBlock) continue;
+
                     if (lower.StartsWith("[version]", StringComparison.Ordinal))
                     {
                         string ver = trimmed.Substring("[version]".Length).Trim();
@@ -116,15 +136,15 @@ namespace Enf.OcsFFT.Core.Rf
                     {
                         string val = trimmed.Substring("[number of ports]".Length).Trim();
                         int p;
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out p) || p < 1)
-                            throw new TouchstoneParseException(lineNo, "Invalid [Number of Ports] value.");
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out p) || p < 1 || p > 64)
+                            throw new TouchstoneParseException(lineNo, "Invalid [Number of Ports] value (must be 1..64).");
                         ports = p;
                     }
                     else if (lower.StartsWith("[number of frequencies]", StringComparison.Ordinal))
                     {
                         string val = trimmed.Substring("[number of frequencies]".Length).Trim();
                         int nf;
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out nf) || nf < 1)
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out nf) || nf < 1 || nf > 2000000)
                             throw new TouchstoneParseException(lineNo, "Invalid [Number of Frequencies] value.");
                         declaredFreqCount = nf;
                     }
@@ -142,27 +162,30 @@ namespace Enf.OcsFFT.Core.Rf
                     else if (lower.StartsWith("[reference]", StringComparison.Ordinal))
                     {
                         string rest = trimmed.Substring("[reference]".Length).Trim();
-                        string[] parts = rest.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
                         refZ.Clear();
-                        for (int i = 0; i < parts.Length; i++)
+                        if (rest.Length > 0)
                         {
-                            double rz;
-                            if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out rz) || rz <= 0.0)
-                                throw new TouchstoneParseException(lineNo, "Invalid [Reference] impedance '" + parts[i] + "'.");
-                            refZ.Add(rz);
+                            ParseReferenceValues(rest, lineNo, refZ);
                         }
+                        inReferenceBlock = ports <= 0 || refZ.Count < ports;
                     }
                     else if (lower.StartsWith("[matrix format]", StringComparison.Ordinal))
                     {
                         matrixFormat = trimmed.Substring("[matrix format]".Length).Trim().ToUpperInvariant();
-                    }
-                    else if (lower.StartsWith("[end]", StringComparison.Ordinal))
-                    {
-                        break;
+                        if (matrixFormat != "FULL" && matrixFormat != "LOWER" && matrixFormat != "UPPER")
+                            throw new TouchstoneParseException(lineNo, "Unsupported [Matrix Format] '" + matrixFormat + "'.");
                     }
                     continue;
                 }
-                if (inInformationBlock) continue;
+                if (inInformationBlock || inNoiseBlock) continue;
+
+                if (inReferenceBlock)
+                {
+                    ParseReferenceValues(trimmed, lineNo, refZ);
+                    if (ports > 0 && refZ.Count >= ports)
+                        inReferenceBlock = false;
+                    continue;
+                }
 
                 string[] partsLine = trimmed.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
                 for (int i = 0; i < partsLine.Length; i++)
@@ -170,6 +193,9 @@ namespace Enf.OcsFFT.Core.Rf
                     tokens.Add(new Token { Text = partsLine[i], Line = lineNo });
                 }
             }
+
+            if (refZ.Count == 0)
+                throw new TouchstoneParseException(1, "[Reference] section contains no impedance values.");
 
             if (tokens.Count == 0)
                 throw new TouchstoneParseException(1, "No S-parameter data points found.");
@@ -188,6 +214,11 @@ namespace Enf.OcsFFT.Core.Rf
                     throw new TouchstoneParseException(firstLine,
                         "Cannot infer port count from first line (" + countOnFirstLine + " numbers); specify portCountHint or [Number of Ports].");
             }
+
+            if (ports > 64)
+                throw new TouchstoneParseException(1, "Port count exceeds maximum supported limit (64).");
+            if (refZ.Count != 1 && refZ.Count != ports)
+                throw new TouchstoneParseException(1, "[Reference] count (" + refZ.Count + ") does not match port count (" + ports + ").");
 
             int entriesPerFreq;
             if (string.Equals(matrixFormat, "LOWER", StringComparison.Ordinal)
@@ -213,21 +244,32 @@ namespace Enf.OcsFFT.Core.Rf
                 throw new TouchstoneParseException(tokens[0].Line,
                     "[Number of Frequencies] declared " + declaredFreqCount + " points but parsed " + freqCount + ".");
             }
+            if ((long)freqCount * ports * ports > 10000000L)
+            {
+                throw new TouchstoneParseException(tokens[0].Line,
+                    "S-parameter matrix size exceeds maximum safe allocation limit.");
+            }
             var freqs = new double[freqCount];
             var sMat = new Complex[freqCount, ports, ports];
 
             int idx = 0;
             for (int f = 0; f < freqCount; f++)
             {
-                double rawFreq = ParseDouble(tokens[idx++]);
-                freqs[f] = rawFreq * freqScale;
+                Token freqTok = tokens[idx++];
+                double rawFreq = ParseDouble(freqTok);
+                double scaledFreq = rawFreq * freqScale;
+                if (double.IsNaN(scaledFreq) || double.IsInfinity(scaledFreq) || scaledFreq < 0.0)
+                    throw new TouchstoneParseException(freqTok.Line, "Frequency must be finite and non-negative.");
+                if (f > 0 && scaledFreq <= freqs[f - 1])
+                    throw new TouchstoneParseException(freqTok.Line, "Frequencies must be strictly increasing.");
+                freqs[f] = scaledFreq;
 
                 if (ports == 2 && matrixFormat == "FULL")
                 {
-                    Complex s11 = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
-                    Complex second = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
-                    Complex third = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
-                    Complex s22 = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
+                    Complex s11 = PairToComplex(tokens[idx++], tokens[idx++], format);
+                    Complex second = PairToComplex(tokens[idx++], tokens[idx++], format);
+                    Complex third = PairToComplex(tokens[idx++], tokens[idx++], format);
+                    Complex s22 = PairToComplex(tokens[idx++], tokens[idx++], format);
                     sMat[f, 0, 0] = s11;
                     if (twoPortOrder == "12_21")
                     {
@@ -247,7 +289,7 @@ namespace Enf.OcsFFT.Core.Rf
                     {
                         for (int c = 0; c <= r; c++)
                         {
-                            Complex v = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
+                            Complex v = PairToComplex(tokens[idx++], tokens[idx++], format);
                             sMat[f, r, c] = v;
                             sMat[f, c, r] = v;
                         }
@@ -259,7 +301,7 @@ namespace Enf.OcsFFT.Core.Rf
                     {
                         for (int c = r; c < ports; c++)
                         {
-                            Complex v = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
+                            Complex v = PairToComplex(tokens[idx++], tokens[idx++], format);
                             sMat[f, r, c] = v;
                             sMat[f, c, r] = v;
                         }
@@ -271,7 +313,7 @@ namespace Enf.OcsFFT.Core.Rf
                     {
                         for (int c = 0; c < ports; c++)
                         {
-                            sMat[f, r, c] = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
+                            sMat[f, r, c] = PairToComplex(tokens[idx++], tokens[idx++], format);
                         }
                     }
                 }
@@ -351,31 +393,44 @@ namespace Enf.OcsFFT.Core.Rf
             return sb.ToString();
         }
 
-        /// <summary>Renormalize all ports from uniform current RefZ[0] to newZ0.</summary>
+        /// <summary>Renormalize all ports from per-port RefZ (power-wave Kurokawa transform) to newZ0.</summary>
         public static SParameterSet Renormalize(SParameterSet set, double newZ0)
         {
             if (set == null) throw new ArgumentNullException("set");
-            if (!(newZ0 > 0.0)) throw new ArgumentOutOfRangeException("newZ0");
-            double oldZ0 = (set.RefZ != null && set.RefZ.Length > 0) ? set.RefZ[0] : 50.0;
-            double rho = (newZ0 - oldZ0) / (newZ0 + oldZ0);
+            if (!(newZ0 > 0.0) || double.IsNaN(newZ0) || double.IsInfinity(newZ0))
+                throw new ArgumentOutOfRangeException("newZ0");
 
             int fCount = set.FreqHz.Length;
             int n = set.Ports;
-            var outS = new Complex[fCount, n, n];
+            var oldRef = new double[n];
             var outRef = new double[n];
-            for (int p = 0; p < n; p++) outRef[p] = newZ0;
+            var rDiag = new double[n];
+            var aDiag = new double[n];
+            double defaultZ0 = (set.RefZ != null && set.RefZ.Length > 0) ? set.RefZ[0] : 50.0;
+            for (int p = 0; p < n; p++)
+            {
+                double oz = (set.RefZ != null && p < set.RefZ.Length) ? set.RefZ[p] : defaultZ0;
+                if (!(oz > 0.0) || double.IsNaN(oz) || double.IsInfinity(oz))
+                    throw new ArgumentOutOfRangeException("set", "Port reference impedance must be positive and finite.");
+                oldRef[p] = oz;
+                outRef[p] = newZ0;
+                double r = (newZ0 - oz) / (newZ0 + oz);
+                rDiag[p] = r;
+                aDiag[p] = Math.Sqrt(Math.Max(1e-30, 1.0 - r * r));
+            }
 
+            var outS = new Complex[fCount, n, n];
             for (int f = 0; f < fCount; f++)
             {
                 if (n == 1)
                 {
                     Complex s11 = set.S[f, 0, 0];
-                    // S_new = (S_old - rho) / (1 - rho * S_old) using Z_dut = Z0*(1+S)/(1-S)
-                    outS[f, 0, 0] = (s11 - rho) / (Complex.One - rho * s11);
+                    double r0 = rDiag[0];
+                    outS[f, 0, 0] = (s11 - r0) / (Complex.One - r0 * s11);
                 }
                 else
                 {
-                    // S_new = (S_old - rho*I) * inv(I - rho*S_old)
+                    // Diagonal power-wave renormalization: S' = A^-1 * (S - R) * (I - R*S)^-1 * A
                     var num = new Complex[n, n];
                     var den = new Complex[n, n];
                     for (int r = 0; r < n; r++)
@@ -383,15 +438,15 @@ namespace Enf.OcsFFT.Core.Rf
                         for (int c = 0; c < n; c++)
                         {
                             Complex s = set.S[f, r, c];
-                            num[r, c] = r == c ? s - rho : s;
-                            den[r, c] = (r == c ? Complex.One : Complex.Zero) - rho * s;
+                            num[r, c] = r == c ? s - rDiag[r] : s;
+                            den[r, c] = (r == c ? Complex.One : Complex.Zero) - rDiag[r] * s;
                         }
                     }
                     Complex[,] invDen = InvertComplexMatrix(den, n);
                     Complex[,] prod = MultiplyComplexMatrix(num, invDen, n);
                     for (int r = 0; r < n; r++)
                         for (int c = 0; c < n; c++)
-                            outS[f, r, c] = prod[r, c];
+                            outS[f, r, c] = prod[r, c] * (aDiag[c] / aDiag[r]);
                 }
             }
 
@@ -403,6 +458,19 @@ namespace Enf.OcsFFT.Core.Rf
                 S = outS,
                 Comment = set.Comment
             };
+        }
+
+        private static void ParseReferenceValues(string text, int lineNo, List<double> refZ)
+        {
+            string[] parts = text.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                double rz;
+                if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out rz)
+                    || double.IsNaN(rz) || double.IsInfinity(rz) || rz <= 0.0)
+                    throw new TouchstoneParseException(lineNo, "Invalid [Reference] impedance '" + parts[i] + "'.");
+                refZ.Add(rz);
+            }
         }
 
         private static void ParseOptionLine(string rest, int lineNo,
@@ -426,10 +494,15 @@ namespace Enf.OcsFFT.Core.Rf
                     if (i + 1 >= parts.Length)
                         throw new TouchstoneParseException(lineNo, "Missing impedance value after 'R'.");
                     double rz;
-                    if (!double.TryParse(parts[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out rz) || rz <= 0.0)
+                    if (!double.TryParse(parts[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out rz)
+                        || double.IsNaN(rz) || double.IsInfinity(rz) || rz <= 0.0)
                         throw new TouchstoneParseException(lineNo, "Invalid reference impedance.");
                     refZ.Clear();
                     refZ.Add(rz);
+                }
+                else
+                {
+                    throw new TouchstoneParseException(lineNo, "Unknown option-line token '" + parts[i] + "'.");
                 }
             }
         }
@@ -445,21 +518,37 @@ namespace Enf.OcsFFT.Core.Rf
             return val;
         }
 
-        private static Complex PairToComplex(double a, double b, string format)
+        private static Complex PairToComplex(Token ta, Token tb, string format)
         {
-            if (format == "RI") return new Complex(a, b);
-            if (format == "MA")
+            double a = ParseDouble(ta);
+            double b = ParseDouble(tb);
+            Complex res;
+            if (format == "RI")
+            {
+                res = new Complex(a, b);
+            }
+            else if (format == "MA")
             {
                 double rad = b * Math.PI / 180.0;
-                return new Complex(a * Math.Cos(rad), a * Math.Sin(rad));
+                res = new Complex(a * Math.Cos(rad), a * Math.Sin(rad));
             }
-            if (format == "DB")
+            else if (format == "DB")
             {
                 double mag = Math.Pow(10.0, a / 20.0);
                 double rad = b * Math.PI / 180.0;
-                return new Complex(mag * Math.Cos(rad), mag * Math.Sin(rad));
+                res = new Complex(mag * Math.Cos(rad), mag * Math.Sin(rad));
             }
-            throw new InvalidOperationException("Unsupported format: " + format);
+            else
+            {
+                throw new InvalidOperationException("Unsupported format: " + format);
+            }
+
+            if (double.IsNaN(res.Real) || double.IsNaN(res.Imaginary)
+                || double.IsInfinity(res.Real) || double.IsInfinity(res.Imaginary))
+            {
+                throw new TouchstoneParseException(ta.Line, "Converted S-parameter value overflowed floating-point range.");
+            }
+            return res;
         }
 
         private static void AppendComplexRi(StringBuilder sb, Complex c)

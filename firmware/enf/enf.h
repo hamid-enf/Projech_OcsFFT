@@ -1688,6 +1688,8 @@ uint64_t ENF_StreamWireBytes(uint8_t nch, uint8_t transfer, uint16_t k,
                              uint64_t grid);
 uint64_t ENF_StreamAggregateBps(uint8_t nch, uint8_t transfer, uint16_t k,
                                 uint32_t rate_hz);
+uint64_t ENF_StreamPackedAggregateBps(uint8_t nch, uint8_t bits,
+                                      uint32_t rate_hz);
 
 typedef struct ENF_Port {
     void *ctx;
@@ -2197,6 +2199,7 @@ typedef struct enf_device {
      * to a question nobody asked any more. 0 means "never admitted". */
     uint32_t   decode_armed_rate_hz;
     uint32_t   decode_dropped;
+    uint32_t   decode_gap_samples;
     int8_t     logic_refusal;      /* R171.2: the port's raw code of the last refusal */
     uint8_t    logic_triggered;
     uint32_t   logic_written;
