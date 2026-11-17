@@ -516,7 +516,7 @@ namespace Enf.OcsFFT.App.Views
                 sourceLabel = "Synthetic inrush transient (20 kS/s, peak ~1.3 A)";
             }
 
-            CurrentAnalysisResult cr = CurrentAnalysis.Analyze(samples, fs, new CurrentAnalysisOptions
+            CurrentAnalysisResult cr = CurrentAnalysis.Analyze(samples, fs, null, new CurrentAnalysisOptions
             {
                 ShuntOhms = shunt,
                 ShuntRatedWatts = 0.5,
@@ -1192,7 +1192,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
                 bool passive = RfMetrics.CheckPassivity(net);
                 bool recip = RfMetrics.CheckReciprocity(net);
-                TdrResult tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.WindowKind.Kaiser, 6.0, 2);
+                TdrResult tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2);
 
                 LeftPolarGroup.Header = "Smith Chart (S11 Reflection)";
                 RightFreqGroup.Header = RfPlotTdrRadio.IsChecked == true ? "TDR Impedance Z(distance)" : "S-Parameters (Return & Insertion Loss)";
@@ -1231,7 +1231,7 @@ namespace Enf.OcsFFT.App.Views
             if (net == null || net.FreqHz.Length < 2) return;
             if (RfPlotTdrRadio.IsChecked == true)
             {
-                TdrResult tdr = tdrPre ?? RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.WindowKind.Kaiser, 6.0, 2);
+                TdrResult tdr = tdrPre ?? RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.Fft.WindowKind.Kaiser, 6.0, 2);
                 var dist = tdr.DistanceMeters;
                 if (dist == null || dist.Length != tdr.ImpedanceOhms.Length)
                 {
@@ -1313,9 +1313,9 @@ namespace Enf.OcsFFT.App.Views
             var trace = new Polyline { Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)), StrokeThickness = 2.2 };
             for (int i = 0; i < net.FreqHz.Length; i++)
             {
-                Enf.OcsFFT.Core.Complex s11 = net.S[i, 0, 0];
-                double px = cx + s11.Re * r;
-                double py = cy - s11.Im * r;
+                System.Numerics.Complex s11 = net.S[i, 0, 0];
+                double px = cx + s11.Real * r;
+                double py = cy - s11.Imaginary * r;
                 trace.Points.Add(new Point(px, py));
 
                 if (i == 0 || i == net.FreqHz.Length - 1)
