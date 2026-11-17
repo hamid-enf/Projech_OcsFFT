@@ -16,7 +16,9 @@ using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
@@ -1527,7 +1529,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnPullMixerCh2Scope(object sender, RoutedEventArgs e)
         {
-            Services.ScopeTapRunHeader hdr = Services.ScopeTapHub.Current;
+            ScopeTapRunHeader hdr = ScopeTapHub.Current;
             if (hdr == null)
             {
                 GlobalHintText.Text = "Oscilloscope stream idle — start Oscilloscope capture first.";
@@ -1535,7 +1537,7 @@ namespace Enf.OcsFFT.App.Views
             }
             int ch = (MixCh2SrcCombo != null && MixCh2SrcCombo.SelectedIndex == 2) ? 1 : 0;
             var buf = new double[32768];
-            int got = Services.ScopeTapHub.Channels[ch].SnapshotLatest(buf);
+            int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
             if (got < 64) { GlobalHintText.Text = "Scope CH" + (ch + 1) + " has < 64 samples."; return; }
             var raw = new double[got];
             Array.Copy(buf, raw, got);
@@ -1578,11 +1580,11 @@ namespace Enf.OcsFFT.App.Views
             int ch2Src = MixCh2SrcCombo != null ? MixCh2SrcCombo.SelectedIndex : 0;
             double[] ch2L;
             double[] ch2R = null;
-            if ((ch2Src == 1 || ch2Src == 2) && Services.ScopeTapHub.Current != null)
+            if ((ch2Src == 1 || ch2Src == 2) && ScopeTapHub.Current != null)
             {
                 int sCh = ch2Src == 2 ? 1 : 0;
                 var tmp = new double[len];
-                int got = Services.ScopeTapHub.Channels[sCh].SnapshotLatest(tmp);
+                int got = ScopeTapHub.Channels[sCh].SnapshotLatest(tmp);
                 if (got >= 64)
                 {
                     var trimmed = new double[got];
