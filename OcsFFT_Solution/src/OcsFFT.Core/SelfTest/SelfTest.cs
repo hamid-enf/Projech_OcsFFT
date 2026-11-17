@@ -238,6 +238,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The digital pattern output - 16-lane instrument (E4.7)", PatternOutTests.Run);
             RunCase("The filter formula language (R185)", FilterFormulaTests.Run);
             RunCase("Filter design - windowed FIR, RBJ biquads, b/a (R193)", FilterDesignTests.Run);
+            RunCase("DSP Lab - RC/RL/RLC HIL, Vivado Export & Verification, XFFT", DspLabTests.Run);
             RunCase("The output rack (R212/SL-1)", OutputRackTests.Run);
             RunCase("The speaker playback engine (R216/SL-2)", SpeakerPlaybackTests.Run);
             Area("Oscilloscope");

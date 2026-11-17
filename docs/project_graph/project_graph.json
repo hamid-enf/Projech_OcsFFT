@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 675,
       "text_files": 667,
-      "lines": 331635,
+      "lines": 332431,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1444,
       "text_files": 1443,
-      "lines": 332958,
+      "lines": 332964,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 79,
-        "cs_lines": 86949,
+        "cs_lines": 87177,
         "xaml_files": 49,
-        "xaml_lines": 12553,
+        "xaml_lines": 12636,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -390,7 +390,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/SelfTestWindow.xaml.cs",
-            "lines": 245,
+            "lines": 246,
             "namespace": "Enf.OcsFFT.App.Dialogs",
             "public_types": [
               "SelfTestWindow"
@@ -422,7 +422,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs",
-            "lines": 1886,
+            "lines": 1888,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "MainWindow"
@@ -937,7 +937,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs",
-            "lines": 4695,
+            "lines": 4920,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SignalLabWindow"
@@ -1625,7 +1625,7 @@
         ],
         "binary_references": [],
         "cs_files": 443,
-        "cs_lines": 187845,
+        "cs_lines": 188330,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3940,7 +3940,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
-            "lines": 786,
+            "lines": 787,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTest",
@@ -3950,7 +3950,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 45774,
+            "lines": 45776,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -4806,7 +4806,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/FilterCoefficientExporter.cs",
-            "lines": 239,
+            "lines": 364,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "ExportTarget",
@@ -4818,7 +4818,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/FilterDesign.cs",
-            "lines": 407,
+            "lines": 626,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "BiquadDesign",
@@ -5606,7 +5606,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/SimDataExporter.cs",
-            "lines": 282,
+            "lines": 346,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "SignalExportOptions",
@@ -5617,7 +5617,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/SimDataImporter.cs",
-            "lines": 260,
+            "lines": 331,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "SimDataImporter",
@@ -5974,7 +5974,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs",
-            "lines": 467,
+            "lines": 470,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "BusyChangedEventArgs",
@@ -8112,7 +8112,7 @@
     "mirrors_named_by_nothing": 62,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 45775,
+    "self_test_lines": 45777,
     "self_test_classes": 168,
     "self_test_entry_points": 164,
     "self_test_assertions": 2959,
@@ -9300,7 +9300,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 79,
-        "cs_lines": 86949,
+        "cs_lines": 87177,
         "lang_version": [
           "7.3"
         ],
@@ -9348,7 +9348,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 443,
-        "cs_lines": 187845,
+        "cs_lines": 188330,
         "lang_version": [
           "7.3"
         ],
@@ -9431,7 +9431,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / (root)",
         "files": 26,
-        "lines": 6359,
+        "lines": 6362,
         "public_types": 85
       },
       {
@@ -9575,7 +9575,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 91,
-        "lines": 63512,
+        "lines": 63515,
         "public_types": 262
       },
       {
@@ -9583,7 +9583,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 161,
-        "lines": 63534,
+        "lines": 64013,
         "public_types": 417
       },
       {
@@ -9615,7 +9615,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 5,
-        "lines": 2644,
+        "lines": 2646,
         "public_types": 5
       },
       {
@@ -9623,7 +9623,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Dialogs",
         "files": 8,
-        "lines": 1036,
+        "lines": 1037,
         "public_types": 9
       },
       {
@@ -9639,7 +9639,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 53,
-        "lines": 76819,
+        "lines": 77044,
         "public_types": 61
       },
       {
@@ -10655,5 +10655,5 @@
     "nodes": 137,
     "edges": 154
   },
-  "content_hash": "9fd473206ec3bedf1fa69e870cebe0f96e43b971f341862dd1e0bd3ed2df8918"
+  "content_hash": "5a012df81816a2817c11f91c50a3427dda7d1fe57d940fba7c4f35b1cbc82071"
 }

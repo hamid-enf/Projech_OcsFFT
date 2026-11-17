@@ -76,6 +76,11 @@ namespace Enf.OcsFFT.App
             // R174.10: the max-performance LA holds instruments down; the
             // rail reads the same door.
             Workbench.Current.DisabledChanged += OnWorkbenchBusyChanged;
+            Services.DspLabBridge.OpenInstrumentHandler = delegate (string instrumentId)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate { ShowInstrument(instrumentId); }));
+            };
+            Closed += delegate { Services.DspLabBridge.OpenInstrumentHandler = null; };
 
             // R84 (stage 7.6): restore the saved touch mode (larger hit
             // targets) — its style dictionary merges AFTER the theme.
@@ -1267,8 +1272,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.EyeJitterWindow();
                 case WorkbenchInstruments.FraBode:
                     return new Enf.OcsFFT.App.Views.FraAnalyzerWindow();
-                case WorkbenchInstruments.FilterDesigner:
-                    return new Enf.OcsFFT.App.Views.FilterDesignerWindow();
+                case WorkbenchInstruments.DspLab:
+                    return new Enf.OcsFFT.App.Views.DspLabWindow(profile);
                 case WorkbenchInstruments.Correlation:
                     return new Enf.OcsFFT.App.Views.CorrelationWindow();
                 case WorkbenchInstruments.Modulation:
@@ -1653,12 +1658,9 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.FraBode);
         }
 
-        private void OnFilterDesigner(object sender, RoutedEventArgs e)
+        private void OnDspLab(object sender, RoutedEventArgs e)
         {
-            // R193 (batch 3 of the scan harvest, gap A6): the user FIR/IIR
-            // filter designer — windowed sinc + RBJ biquads, the response,
-            // and the math-formula wiring.
-            ShowInstrument(WorkbenchInstruments.FilterDesigner);
+            ShowInstrument(WorkbenchInstruments.DspLab);
         }
 
         private void OnCorrelation(object sender, RoutedEventArgs e)

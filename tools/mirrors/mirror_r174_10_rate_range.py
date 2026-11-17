@@ -116,7 +116,7 @@ INSTRUMENT_IDS = [
     "fft-analyzer", "spectrogram", "eye-jitter", "fra-bode",
     "logic-analyzer", "test-sequences", "power-profiler", "ac-power",
     "poly-phase", "motor", "can", "lab-player", "audio-analyzer",
-    "filter-designer", "correlation", "modulation", "impedance",
+    "dsp-lab", "correlation", "modulation", "impedance",
     "scalogram",
 ]
 

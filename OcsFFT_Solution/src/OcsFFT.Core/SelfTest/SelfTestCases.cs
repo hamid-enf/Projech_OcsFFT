@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -43872,17 +43872,19 @@ steps:
                     "R174.12: TIM4 quantization/rate window and legacy 7+6 protocol badges hold");
 
                 // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
-                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 7
+                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 8
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 5
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 9
-                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 5
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 4
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.LogicAnalyzer) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.SignalLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MixedSignal) == "HW"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.DspLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MeasurementSuite) == "LIVE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
-                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope,
-                    "R175: Honest Workbench classifies all 26 rail instruments (7 HW + 5 LIVE + 9 FILE + 5 SIM) and redirects retired PatternOut");
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspLab,
+                    "R175: Honest Workbench classifies all 26 rail instruments (8 HW + 5 LIVE + 9 FILE + 4 SIM) and redirects retired PatternOut/FilterDesigner");
                 // R675 retired one SIM instrument (6 -> 5). This assertion
                 // was the THIRD place that count was pinned and the only one
                 // the R675 sweep missed: it names no instrument at all, it

@@ -33,7 +33,7 @@ ALL_IDS = [
     "spectrogram",
     "eye-jitter",
     "fra-bode",
-    "filter-designer",
+    "dsp-lab",
     "correlation",
     "modulation",
     "impedance",
@@ -57,6 +57,7 @@ HW_IDS = {
     "arb-editor",
     "signal-lab",
     "mixed-signal",
+    "dsp-lab",
 }
 LIVE_IDS = {"console", "dashboard", "spectrogram", "test-sequences", "measurement-suite"}
 FILE_IDS = {
@@ -72,7 +73,6 @@ FILE_IDS = {
 }
 SIM_IDS = {
     "fra-bode",
-    "filter-designer",
     "correlation",
     "modulation",
     "impedance",
@@ -80,7 +80,11 @@ SIM_IDS = {
 
 
 def resolve_active_id(inst_id):
-    return "digital-scope" if inst_id == "pattern-out" else inst_id
+    if inst_id == "pattern-out":
+        return "digital-scope"
+    if inst_id == "filter-designer":
+        return "dsp-lab"
+    return inst_id
 
 
 def badge_of(inst_id):
@@ -115,7 +119,7 @@ def main():
     #    to leave EVERY tier, or the badge map and the rail disagree about a
     #    window that no longer exists.)
     assert len(ALL_IDS) == 26
-    assert len(HW_IDS) == 7 and len(LIVE_IDS) == 5 and len(FILE_IDS) == 9 and len(SIM_IDS) == 5
+    assert len(HW_IDS) == 8 and len(LIVE_IDS) == 5 and len(FILE_IDS) == 9 and len(SIM_IDS) == 4
     assert (HW_IDS | LIVE_IDS | FILE_IDS | SIM_IDS) == set(ALL_IDS)
     assert len(HW_IDS & LIVE_IDS) == 0 and len(FILE_IDS & SIM_IDS) == 0
     passed += 1
@@ -132,9 +136,9 @@ def main():
     assert all(badge_of(x) == "FILE" for x in FILE_IDS)
     passed += 1
 
-    # 5. Default quarantine hides the 5 SIM tools, leaving 21 real tools visible
+    # 5. Default quarantine hides the 4 SIM tools, leaving 22 real tools visible
     vis_default = visible_rail_ids(show_sim=False, open_ids=set())
-    assert len(vis_default) == 21 and all(badge_of(x) != "SIM" for x in vis_default)
+    assert len(vis_default) == 22 and all(badge_of(x) != "SIM" for x in vis_default)
     passed += 1
 
     # 6. Enabling ShowSimInstruments reveals all 26 tools
@@ -144,12 +148,14 @@ def main():
 
     # 7. An open SIM window stays visible on the rail until closed
     vis_one_open = visible_rail_ids(show_sim=False, open_ids={"fra-bode"})
-    assert len(vis_one_open) == 22 and "fra-bode" in vis_one_open
+    assert len(vis_one_open) == 23 and "fra-bode" in vis_one_open
     passed += 1
 
-    # 8. Retired PatternOut resolves to DigitalScope ('HW')
+    # 8. Retired PatternOut resolves to DigitalScope ('HW') and FilterDesigner to DspLab ('HW')
     assert resolve_active_id("pattern-out") == "digital-scope"
     assert badge_of("pattern-out") == "HW"
+    assert resolve_active_id("filter-designer") == "dsp-lab"
+    assert badge_of("filter-designer") == "HW"
     passed += 1
 
     print("mirror_r175_honest_workbench: %d/8 laws passed" % passed)

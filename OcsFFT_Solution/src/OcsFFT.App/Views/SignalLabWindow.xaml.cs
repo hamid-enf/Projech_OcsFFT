@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / SignalLabWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // The Create-Signal workbench (ENF brief): build a standardized signal
@@ -4690,6 +4690,231 @@ namespace Enf.OcsFFT.App.Views
             editor.Show();
             editor.Activate();
             UpdateStatus("Opened Signal 1 (" + tableA.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) + Signal 2 (" + tableB.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) in Arb Wave Editor.");
+        }
+
+        private bool TryBuildSimExportText(out string formatted, out string suggestedExt, out string statusSummary)
+        {
+            formatted = null;
+            suggestedExt = ".txt";
+            statusSummary = "";
+
+            string recipeErr;
+            SignalRecipe recipe = BuildRecipe(out recipeErr);
+            if (recipe == null)
+            {
+                statusSummary = "Recipe invalid: " + (recipeErr ?? "unknown error");
+                return false;
+            }
+
+            int count;
+            if (!int.TryParse(SimExportCountBox != null ? SimExportCountBox.Text.Trim() : "1024",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count < 8 || count > 2000000)
+            {
+                statusSummary = "Samples (N) must be an integer between 8 and 2,000,000.";
+                return false;
+            }
+
+            int wordBits = 16, fracBits = 15;
+            if (!int.TryParse(SimExportWordBitsBox != null ? SimExportWordBitsBox.Text.Trim() : "16",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out wordBits) || wordBits < 2 || wordBits > 48)
+            {
+                statusSummary = "Word bits must be between 2 and 48.";
+                return false;
+            }
+            if (!int.TryParse(SimExportFracBitsBox != null ? SimExportFracBitsBox.Text.Trim() : "15",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out fracBits) || fracBits < 0 || fracBits > 46)
+            {
+                statusSummary = "Frac bits must be between 0 and 46.";
+                return false;
+            }
+
+            double[] ch1;
+            double[] ch2 = null;
+            int srcIdx = SimExportSourceCombo != null ? SimExportSourceCombo.SelectedIndex : 0;
+            try
+            {
+                if (srcIdx == 0)
+                {
+                    ch1 = SignalFactory.Create(recipe).Generate(count);
+                }
+                else if (srcIdx == 1 || srcIdx == 2 || srcIdx == 3 || srcIdx == 4)
+                {
+                    if (recipe.ChannelB == null && recipe.Kind != SignalRecipeKind.Iq)
+                    {
+                        if (srcIdx == 1 || srcIdx == 2 || srcIdx == 3)
+                        {
+                            statusSummary = "Enable CH2 (Signal 2) first for CH2 / Dual / Math export.";
+                            return false;
+                        }
+                        ch1 = SignalFactory.Create(recipe).Generate(count);
+                        ch2 = new double[count]; // Q = 0 for real-only XFFT stimulus
+                    }
+                    else
+                    {
+                        DualChannelSource dual = SignalFactory.CreatePair(recipe);
+                        double[][] pair = dual.GeneratePair(count);
+                        ch1 = pair[0];
+                        ch2 = pair[1];
+                        if (srcIdx == 1)
+                        {
+                            ch1 = ch2;
+                            ch2 = null;
+                        }
+                        else if (srcIdx == 3)
+                        {
+                            ch1 = SignalLabDacPlanner.ComputeMath(ch1, ch2, SelectedMathOp());
+                            ch2 = null;
+                        }
+                    }
+                }
+                else
+                {
+                    ch1 = SignalFactory.Create(recipe).Generate(count);
+                }
+            }
+            catch (Exception ex)
+            {
+                statusSummary = "Synthesis failed: " + ex.Message;
+                return false;
+            }
+
+            string delim = ",";
+            switch (SimExportDelimCombo != null ? SimExportDelimCombo.SelectedIndex : 0)
+            {
+                case 1: delim = " "; break;
+                case 2: delim = "\t"; break;
+                case 3: delim = ";"; break;
+                case 4: delim = "|"; break;
+                default: delim = ","; break;
+            }
+
+            SimNumberFormat numFmt = SimNumberFormat.Float;
+            switch (SimExportNumCombo != null ? SimExportNumCombo.SelectedIndex : 0)
+            {
+                case 1: numFmt = SimNumberFormat.DecimalInt; break;
+                case 2: numFmt = SimNumberFormat.QFixed; break;
+                case 3: numFmt = SimNumberFormat.Hex; break;
+                case 4: numFmt = SimNumberFormat.BinaryInt; break;
+                default: numFmt = SimNumberFormat.Float; break;
+            }
+
+            SimExportFileFormat fmt = SimExportFileFormat.PlainColumn;
+            switch (SimExportFormatCombo != null ? SimExportFormatCombo.SelectedIndex : 0)
+            {
+                case 0: fmt = SimExportFileFormat.PlainColumn; suggestedExt = ".txt"; break;
+                case 1: fmt = SimExportFileFormat.CsvTwoColumn; suggestedExt = ".csv"; break;
+                case 2: fmt = SimExportFileFormat.VerilogMemory; numFmt = SimNumberFormat.Hex; suggestedExt = ".mem"; break;
+                case 3: fmt = SimExportFileFormat.VerilogMemory; numFmt = SimNumberFormat.BinaryInt; suggestedExt = ".mem"; break;
+                case 4: fmt = SimExportFileFormat.XilinxCoe; suggestedExt = ".coe"; break;
+                case 5: fmt = SimExportFileFormat.VivadoXfftPackedHex; suggestedExt = ".mem"; break;
+                case 6: fmt = SimExportFileFormat.VhdlArray; suggestedExt = ".vhd"; break;
+                case 7: fmt = SimExportFileFormat.CHeaderArray; suggestedExt = ".h"; break;
+                case 8: fmt = SimExportFileFormat.MatlabLoad; suggestedExt = ".txt"; break;
+            }
+
+            if (srcIdx == 4 && fmt != SimExportFileFormat.CsvMultiColumn && fmt != SimExportFileFormat.VhdlArray && fmt != SimExportFileFormat.CHeaderArray)
+            {
+                fmt = SimExportFileFormat.VivadoXfftPackedHex;
+                suggestedExt = ".mem";
+            }
+
+            var opt = new SignalExportOptions
+            {
+                Format = fmt,
+                Delimiter = delim,
+                NumFmt = numFmt,
+                FpFmt = new FixedPointFormat { WordBits = wordBits, FractionalBits = fracBits, Signed = true },
+                IncludeIndex = true,
+                UseTimeAxis = SimExportTimeCheck != null && SimExportTimeCheck.IsChecked == true,
+                IncludeHeader = SimExportHeaderCheck == null || SimExportHeaderCheck.IsChecked == true,
+                SampleRateHz = recipe.SampleRateHz
+            };
+
+            double[][] cols = (ch2 != null && (srcIdx == 2 || srcIdx == 4)) ? new[] { ch1, ch2 } : new[] { ch1 };
+            if (fmt == SimExportFileFormat.CsvTwoColumn && cols.Length > 1)
+                opt.Format = SimExportFileFormat.CsvMultiColumn;
+
+            formatted = SimDataExporter.ExportMulti(cols, opt);
+            statusSummary = count.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
+                + recipe.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz ("
+                + opt.Format + ", " + opt.NumFmt + ")";
+            return true;
+        }
+
+        private void OnExportSimData(object sender, RoutedEventArgs e)
+        {
+            string text, ext, summary;
+            if (!TryBuildSimExportText(out text, out ext, out summary))
+            {
+                if (SimExportStatusText != null) SimExportStatusText.Text = summary;
+                return;
+            }
+
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export Signal Vector for Vivado / MATLAB / Simulation",
+                DefaultExt = ext,
+                FileName = "signal_stimulus" + ext,
+                Filter = "All supported (*" + ext + ")|*" + ext + "|Text (*.txt)|*.txt|CSV (*.csv)|*.csv|Vivado Memory (*.mem)|*.mem|Xilinx COE (*.coe)|*.coe|VHDL (*.vhd)|*.vhd|C Header (*.h)|*.h|All files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            File.WriteAllText(dlg.FileName, text, new UTF8Encoding(false));
+            if (SimExportStatusText != null)
+                SimExportStatusText.Text = "Saved " + summary + " -> " + Path.GetFileName(dlg.FileName);
+        }
+
+        private void OnCopySimData(object sender, RoutedEventArgs e)
+        {
+            string text, ext, summary;
+            if (!TryBuildSimExportText(out text, out ext, out summary))
+            {
+                if (SimExportStatusText != null) SimExportStatusText.Text = summary;
+                return;
+            }
+            Clipboard.SetText(text);
+            if (SimExportStatusText != null)
+                SimExportStatusText.Text = "Copied " + summary + " to clipboard.";
+        }
+
+        private void OnSendToDspLab(object sender, RoutedEventArgs e)
+        {
+            string recipeErr;
+            SignalRecipe recipe = BuildRecipe(out recipeErr);
+            if (recipe == null)
+            {
+                if (SimExportStatusText != null) SimExportStatusText.Text = "Recipe invalid: " + (recipeErr ?? "unknown error");
+                return;
+            }
+            int count;
+            if (!int.TryParse(SimExportCountBox != null ? SimExportCountBox.Text.Trim() : "1024",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count < 16 || count > 262144)
+            {
+                count = 1024;
+            }
+
+            double[] ch1;
+            double[] ch2 = null;
+            int srcIdx = SimExportSourceCombo != null ? SimExportSourceCombo.SelectedIndex : 0;
+            if ((recipe.ChannelB != null || recipe.Kind == SignalRecipeKind.Iq) && (srcIdx == 1 || srcIdx == 2 || srcIdx == 3 || srcIdx == 4))
+            {
+                DualChannelSource dual = SignalFactory.CreatePair(recipe);
+                double[][] pair = dual.GeneratePair(count);
+                ch1 = pair[0];
+                ch2 = pair[1];
+                if (srcIdx == 1) { ch1 = ch2; ch2 = null; }
+                else if (srcIdx == 3) { ch1 = SignalLabDacPlanner.ComputeMath(ch1, ch2, SelectedMathOp()); ch2 = null; }
+            }
+            else
+            {
+                ch1 = SignalFactory.Create(recipe).Generate(count);
+            }
+
+            Services.DspLabBridge.PublishStimulus(ch1, ch2, recipe.SampleRateHz,
+                "Signal Lab · " + recipe.Kind + " (" + count.ToString(CultureInfo.InvariantCulture) + " pts)");
+            Services.DspLabBridge.RequestOpenInstrument(WorkbenchInstruments.DspLab);
+            if (SimExportStatusText != null)
+                SimExportStatusText.Text = "Sent " + count.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
+                    + recipe.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz to DSP Lab.";
         }
     }
 }

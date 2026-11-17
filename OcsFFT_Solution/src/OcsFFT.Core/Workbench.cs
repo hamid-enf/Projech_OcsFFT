@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Workbench.cs
 // ---------------------------------------------------------------------------
 // Stage 3.9: the workbench shell — instrument registry, live BUSY states
@@ -67,8 +67,10 @@ namespace Enf.OcsFFT.Core
         public const string LabPlayer = "lab-player";
         public const string AudioAnalyzer = "audio-analyzer";
         public const string NativeChartLab = "native-chart-lab";
-        /// <summary>R193 (A6): the Filter Designer window.</summary>
+        /// <summary>R193 (A6) retired into DspLab; kept as alias so saved workspaces redirect cleanly.</summary>
         public const string FilterDesigner = "filter-designer";
+        /// <summary>DSP Lab: RC/RL/RLC simulation &amp; HIL, full Filter Designer &amp; Vivado COE/XFFT verification.</summary>
+        public const string DspLab = "dsp-lab";
         /// <summary>R193 (A8): the correlation / coherence / cepstrum window.</summary>
         public const string Correlation = "correlation";
         /// <summary>R200 (the scan's B9): the modulation analyzer.</summary>
@@ -118,7 +120,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(Spectrogram, "STFT Spectrogram"),
             new Instrument(EyeJitter, "Eye & Jitter"),
             new Instrument(FraBode, "FRA / Bode"),
-            new Instrument(FilterDesigner, "Filter Designer"),
+            new Instrument(DspLab, "DSP Lab"),
             new Instrument(Correlation, "Correlation · Coherence"),
             new Instrument(Modulation, "Modulation EVM · Constellation"),
             new Instrument(Impedance, "Impedance / LCR"),
@@ -146,11 +148,12 @@ namespace Enf.OcsFFT.Core
             return found == null ? null : found.Label;
         }
 
-        /// <summary>R175: Redirects retired legacy IDs (such as PatternOut) to
+        /// <summary>R175: Redirects retired legacy IDs (PatternOut, FilterDesigner) to
         /// the live instrument that now owns their hardware surface.</summary>
         public static string ResolveActiveId(string id)
         {
             if (id == PatternOut) return DigitalScope;
+            if (id == FilterDesigner) return DspLab;
             return id;
         }
 
@@ -167,6 +170,7 @@ namespace Enf.OcsFFT.Core
                 case ArbEditor:
                 case SignalLab:
                 case MixedSignal:
+                case DspLab:
                     return WorkbenchInstrumentTier.HardwareBoard;
 
                 case Console:
@@ -191,7 +195,6 @@ namespace Enf.OcsFFT.Core
                     return WorkbenchInstrumentTier.DevelopmentLab;
 
                 case FraBode:
-                case FilterDesigner:
                 case Correlation:
                 case Modulation:
                 case Impedance:

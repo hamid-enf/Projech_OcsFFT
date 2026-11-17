@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.SignalLabWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.SignalLabWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -1337,6 +1337,89 @@
                                         Click="OnSendPairToArbEditor"
                                         ToolTip="Synthesize seamless circular periods of Signal 1 (A) and Signal 2 (B) into Arb Wave Editor." />
                             </UniformGrid>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="VIVADO / MATLAB / SIM DATA EXPORT" Margin="0,10,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Source:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="SimExportSourceCombo" Margin="0,0,0,4" SelectedIndex="0">
+                                    <ComboBoxItem Content="CH1 (Signal 1)" />
+                                    <ComboBoxItem Content="CH2 (Signal 2)" />
+                                    <ComboBoxItem Content="CH1 + CH2 (2 columns)" />
+                                    <ComboBoxItem Content="Math / Result" />
+                                    <ComboBoxItem Content="I/Q Packed XFFT (CH1=I, CH2=Q)" />
+                                </ComboBox>
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Samples (N):" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="SimExportCountBox" Text="1024" Margin="0,0,0,4"
+                                         ToolTip="Number of samples to synthesize &amp; export (e.g. 1024, 2048, 4096)." />
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Format:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="SimExportFormatCombo" Margin="0,0,0,4" SelectedIndex="0">
+                                    <ComboBoxItem Content="TXT (Plain Column)" />
+                                    <ComboBoxItem Content="CSV (Index/Time + Value)" />
+                                    <ComboBoxItem Content="Vivado Hex ($readmemh)" />
+                                    <ComboBoxItem Content="Vivado Bin ($readmemb)" />
+                                    <ComboBoxItem Content="Vivado .coe (BRAM vector)" />
+                                    <ComboBoxItem Content="Vivado XFFT Packed Hex" />
+                                    <ComboBoxItem Content="VHDL Constant Array" />
+                                    <ComboBoxItem Content="C Header Array (.h)" />
+                                    <ComboBoxItem Content="MATLAB / NumPy ASCII" />
+                                </ComboBox>
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Delimiter:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="SimExportDelimCombo" Margin="0,0,0,4" SelectedIndex="0">
+                                    <ComboBoxItem Content="Comma (,)" />
+                                    <ComboBoxItem Content="Space ( )" />
+                                    <ComboBoxItem Content="Tab (\t)" />
+                                    <ComboBoxItem Content="Semicolon (;)" />
+                                    <ComboBoxItem Content="Pipe (|)" />
+                                </ComboBox>
+
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Num mode:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="SimExportNumCombo" SelectedIndex="0">
+                                    <ComboBoxItem Content="Float (double)" />
+                                    <ComboBoxItem Content="Signed Decimal Int" />
+                                    <ComboBoxItem Content="Q-Fixed Float" />
+                                    <ComboBoxItem Content="Hex (2's comp)" />
+                                    <ComboBoxItem Content="Binary (2's comp)" />
+                                </ComboBox>
+                            </Grid>
+
+                            <WrapPanel Margin="0,5,0,0">
+                                <TextBlock Text="Word:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,4,0" />
+                                <TextBox x:Name="SimExportWordBitsBox" Width="36" Text="16" Margin="0,0,8,0" />
+                                <TextBlock Text="Frac:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,4,0" />
+                                <TextBox x:Name="SimExportFracBitsBox" Width="36" Text="15" Margin="0,0,8,0" />
+                                <CheckBox x:Name="SimExportHeaderCheck" Content="Header" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <CheckBox x:Name="SimExportTimeCheck" Content="Time X" IsChecked="False" VerticalAlignment="Center" />
+                            </WrapPanel>
+
+                            <UniformGrid Columns="2" Margin="0,7,0,0">
+                                <Button Content="Export File…" Height="27" Margin="0,0,3,0" Click="OnExportSimData" FontWeight="SemiBold"
+                                        ToolTip="Synthesize N samples and save in the selected standard format for Vivado/MATLAB." />
+                                <Button Content="Copy Text" Height="27" Margin="3,0,0,0" Click="OnCopySimData"
+                                        ToolTip="Copy the formatted vector directly to the clipboard." />
+                            </UniformGrid>
+                            <Button Content="&#8594; Send Signal to DSP Lab" Height="27" Margin="0,5,0,0" Click="OnSendToDspLab" FontWeight="SemiBold"
+                                    ToolTip="Send the active Signal Lab waveform directly to DSP Lab as testbench / Vivado reference stimulus." />
+                            <TextBlock x:Name="SimExportStatusText" FontSize="10.5" Margin="0,5,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Ready to export standard vectors (.txt, .csv, .mem, .coe, .vhd, .h)." />
                         </StackPanel>
                     </GroupBox>
 

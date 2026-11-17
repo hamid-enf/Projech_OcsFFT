@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Dialogs / SelfTestWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // The in-app Test button (per the ENF brief): runs the core self-test
@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.App.Dialogs
                 case "ArbWaveEditorWindow":
                 case "PatternOutWindow":
                 case "FilterDesignerWindow":
+                case "DspLabWindow":
                     return "Signal Lab";
                 case "OscilloscopeWindow":
                 case "MixedSignalWindow":

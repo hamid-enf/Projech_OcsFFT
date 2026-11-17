@@ -56,7 +56,7 @@
                 <MenuItem Header="STFT _Spectrogram — time·frequency…" Click="OnSpectrogram" />
                 <MenuItem Header="E_ye &amp; Jitter — NRZ eye · TIE…" Click="OnEyeJitter" />
                 <MenuItem Header="FRA / _Bode — gain · phase…" Click="OnFraBode" />
-                <MenuItem Header="_Filter Designer — windowed FIR · RBJ biquads…" Click="OnFilterDesigner" />
+                <MenuItem Header="_DSP Lab — RC/RL/RLC HIL · filter design · Vivado verify…" Click="OnDspLab" />
                 <MenuItem Header="_Correlation — cross-corr · coherence · cepstrum…" Click="OnCorrelation" />
                 <MenuItem Header="_Modulation — EVM · MER · BER · CCDF…" Click="OnModulation" />
                 <MenuItem Header="_Impedance — |Z| · phase · LCR…" Click="OnImpedance" />
@@ -165,10 +165,10 @@
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="10,8,8,4">
-                    <TextBlock x:Name="RailHeaderText" Text="INSTRUMENTS · 21 REAL · 1 LAB" FontSize="10.5"
+                    <TextBlock x:Name="RailHeaderText" Text="INSTRUMENTS · 22 REAL · 1 LAB" FontSize="10.5"
                                FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
                     <CheckBox x:Name="ShowSimInstrumentsCheck" Margin="0,4,0,2" FontSize="10.5"
-                              Content="Show SIM demos (6)"
+                              Content="Show SIM demos (4)"
                               Foreground="{DynamicResource Brush.TextDim}"
                               ToolTip="When unchecked, SIM-only demo instruments are hidden from the rail. ENF Chart Lab remains visible as LAB and uses synthetic data only." />
                 </StackPanel>

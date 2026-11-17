@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / SimDataImporter.cs
 // ---------------------------------------------------------------------
 // LX-05.9: Smart simulation output importer (Vivado FIR Compiler hex,
@@ -193,6 +193,77 @@ namespace Enf.OcsFFT.Core.Signals
                 FpFmt = new FixedPointFormat { WordBits = wordBits, FractionalBits = fracBits, Signed = true }
             };
             return Import(text, opt);
+        }
+
+        /// <summary>Import Xilinx .coe file data into SimImportResult.</summary>
+        public static SimImportResult ImportCoe(string text, int wordBits = 16, int fracBits = 15, bool signed = true)
+        {
+            double[] vals = FilterCoefficientExporter.ParseCoeToDoubles(text, wordBits, fracBits, signed);
+            var xs = new double[vals.Length];
+            for (int i = 0; i < vals.Length; i++) xs[i] = i;
+            return new SimImportResult
+            {
+                X = xs,
+                Y = vals,
+                LinesParsed = vals.Length,
+                WarningLines = new string[0]
+            };
+        }
+
+        /// <summary>Import packed AXI-Stream Vivado XFFT hex output {Im[W-1:0], Re[W-1:0]} into separate real and imaginary arrays.</summary>
+        public static SimImportResult ImportVivadoXfftPackedHex(string text, int partWordBits = 16, int partFracBits = 15, bool signed = true)
+        {
+            if (text == null) throw new ArgumentNullException("text");
+            if (partWordBits < 2 || partWordBits > 31) throw new ArgumentOutOfRangeException("partWordBits");
+            int partNibbles = (partWordBits + 3) / 4;
+            int totalNibbles = partNibbles * 2;
+            double scale = Math.Pow(2.0, partFracBits);
+
+            string[] rawLines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var xs = new List<double>();
+            var reList = new List<double>();
+            var imList = new List<double>();
+            var warnings = new List<string>();
+
+            for (int li = 0; li < rawLines.Length; li++)
+            {
+                string t = rawLines[li].Trim();
+                if (t.Length == 0 || IsComment(t, "#")) continue;
+                string[] cols = SplitRow(t, " ");
+                string tok = cols[0].Trim().TrimEnd(',', ';');
+                if (tok.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) tok = tok.Substring(2);
+                if (tok.Length == 0) continue;
+
+                ulong packed;
+                if (!ulong.TryParse(tok.PadLeft(totalNibbles, '0'), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out packed))
+                {
+                    warnings.Add("Line " + (li + 1) + ": invalid packed XFFT hex '" + cols[0] + "'.");
+                    continue;
+                }
+
+                ulong partMask = (1UL << partWordBits) - 1UL;
+                long rawRe = (long)(packed & partMask);
+                long rawIm = (long)((packed >> (partNibbles * 4)) & partMask);
+                if (signed)
+                {
+                    long signBit = 1L << (partWordBits - 1);
+                    if ((rawRe & signBit) != 0) rawRe -= (1L << partWordBits);
+                    if ((rawIm & signBit) != 0) rawIm -= (1L << partWordBits);
+                }
+
+                xs.Add(xs.Count);
+                reList.Add(rawRe / scale);
+                imList.Add(rawIm / scale);
+            }
+
+            return new SimImportResult
+            {
+                X = xs.ToArray(),
+                Y = reList.ToArray(),
+                ExtraY = new[] { imList.ToArray() },
+                LinesParsed = reList.Count,
+                WarningLines = warnings.ToArray()
+            };
         }
 
         private static bool IsComment(string line, string customPrefix)

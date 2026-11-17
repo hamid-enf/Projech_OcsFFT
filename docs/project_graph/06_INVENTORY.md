@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (79 files, 86,949 lines)
+### OcsFFT.App (79 files, 87,177 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -23,11 +23,11 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/KeyboardMapWindow.xaml.cs | 76 | KeyboardMapWindow |
 | OcsFFT.App/Dialogs/LicenseDiagnosticsWindow.xaml.cs | 87 | LicenseDiagnosticsWindow |
 | OcsFFT.App/Dialogs/ProfileDialog.xaml.cs | 193 | ProfileDialog, ProfileRow |
-| OcsFFT.App/Dialogs/SelfTestWindow.xaml.cs | 245 | SelfTestWindow |
+| OcsFFT.App/Dialogs/SelfTestWindow.xaml.cs | 246 | SelfTestWindow |
 | OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 218 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
-| OcsFFT.App/MainWindow.xaml.cs | 1,886 | MainWindow |
+| OcsFFT.App/MainWindow.xaml.cs | 1,888 | MainWindow |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 1,915 | NativeChartingTests |
@@ -89,7 +89,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SendPanel.xaml.cs | 431 | SendPanel |
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 186 | SignalLabWindow |
-| OcsFFT.App/Views/SignalLabWindow.xaml.cs | 4,695 | SignalLabWindow |
+| OcsFFT.App/Views/SignalLabWindow.xaml.cs | 4,920 | SignalLabWindow |
 | OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,095 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 420 | TestSequenceWindow |
@@ -162,7 +162,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (443 files, 187,845 lines)
+### OcsFFT.Core (443 files, 188,330 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -410,8 +410,8 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTest.cs | 786 | SelfTest, SelfTestResult, TestSectionMapTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,774 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
+| OcsFFT.Core/SelfTest/SelfTest.cs | 787 | SelfTest, SelfTestResult, TestSectionMapTests |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,776 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |
 | OcsFFT.Core/SelfTest/StatsFormatTests.cs | 55 | StatsFormatTests |
@@ -485,8 +485,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/EresFilter.cs | 172 | EresFilter, EresResult, EresRun |
 | OcsFFT.Core/Signals/ExpressionEvaluator.cs | 712 | ExpressionEvaluator |
 | OcsFFT.Core/Signals/FaultInjection.cs | 209 | FaultInjectionSource |
-| OcsFFT.Core/Signals/FilterCoefficientExporter.cs | 239 | ExportTarget, FilterCoefficientExporter, FilterExportOptions, FixedPointFormat, FixedRoundMode |
-| OcsFFT.Core/Signals/FilterDesign.cs | 407 | BiquadDesign, FirDesign, RationalFilter |
+| OcsFFT.Core/Signals/FilterCoefficientExporter.cs | 364 | ExportTarget, FilterCoefficientExporter, FilterExportOptions, FixedPointFormat, FixedRoundMode |
+| OcsFFT.Core/Signals/FilterDesign.cs | 626 | BiquadDesign, FirDesign, RationalFilter |
 | OcsFFT.Core/Signals/FilterVerifier.cs | 267 | FilterVerificationOptions, FilterVerificationResult, FilterVerifier |
 | OcsFFT.Core/Signals/FilteredSource.cs | 136 | FilteredSource |
 | OcsFFT.Core/Signals/FiniteGuard.cs | 57 | FiniteGuard |
@@ -567,8 +567,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/SignalPresets.cs | 163 | SignalPreset, SignalPresets |
 | OcsFFT.Core/Signals/SignalRecipe.cs | 1,675 | LayeredSampleSource, SequenceAdvanceMode, SequenceAdvanceModeExtensions, SequenceStepRecipe, SignalFactory, SignalLayerRecipe, ... |
 | OcsFFT.Core/Signals/SignalTableParser.cs | 52 | SignalTableParser |
-| OcsFFT.Core/Signals/SimDataExporter.cs | 282 | SignalExportOptions, SimDataExporter, SimExportFileFormat, SimNumberFormat |
-| OcsFFT.Core/Signals/SimDataImporter.cs | 260 | SimDataImporter, SimImportOptions, SimImportResult |
+| OcsFFT.Core/Signals/SimDataExporter.cs | 346 | SignalExportOptions, SimDataExporter, SimExportFileFormat, SimNumberFormat |
+| OcsFFT.Core/Signals/SimDataImporter.cs | 331 | SimDataImporter, SimImportOptions, SimImportResult |
 | OcsFFT.Core/Signals/SnrMath.cs | 34 | SnrMath |
 | OcsFFT.Core/Signals/SpectrumSynthesizer.cs | 75 | SpectrumSynthesizer |
 | OcsFFT.Core/Signals/SpiLoopbackAdvice.cs | 52 | SpiLoopbackAdvice |
@@ -607,7 +607,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Units/ChannelQuantity.cs | 226 | ChannelQuantity, QuantityKind, ShuntWizardAssessment |
 | OcsFFT.Core/Units/ChannelUnits.cs | 48 | ChannelUnits |
 | OcsFFT.Core/Units/EngineeringFormat.cs | 169 | EngineeringFormat |
-| OcsFFT.Core/Workbench.cs | 467 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
+| OcsFFT.Core/Workbench.cs | 470 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
 | OcsFFT.Core/Xmodem.cs | 543 | IXmodemWire, Xmodem, XmodemResult, XmodemStatus |
 
 ### OcsFFT.Core.Tests (1 files, 265 lines)

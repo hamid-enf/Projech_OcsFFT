@@ -41,7 +41,7 @@ was written, and nothing ever says so. That is why the census exists.
 
 ## 3. In-product self-test
 
-- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (45,775 lines)
+- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (45,777 lines)
 - test classes: **168**, entry points (`Run()`): **164**, assertions (`Check(...)`): **2,959**
 
 This is the only gate that runs on the **real build**, with the real

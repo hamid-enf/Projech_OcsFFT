@@ -119,6 +119,194 @@ namespace Enf.OcsFFT.Core.Signals
             return lp;
         }
 
+        /// <summary>Windowed-sinc Band-Pass FIR (odd taps), normalized to unity
+        /// passband gain at center frequency sqrt(low*high) or arithmetic midpoint.</summary>
+        public static double[] BandPass(int taps, double lowCutoffHz, double highCutoffHz,
+            double sampleRateHz, WindowKind window)
+        {
+            if (taps < 3 || taps % 2 == 0)
+                throw new ArgumentException("The FIR tap count must be an odd number of at least 3, got " + taps.ToString(CultureInfo.InvariantCulture) + ".");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
+                throw new ArgumentException("The sample rate must be positive.");
+            if (!(lowCutoffHz > 0) || !(highCutoffHz < sampleRateHz / 2.0) || !(lowCutoffHz < highCutoffHz))
+                throw new ArgumentException("Band-pass cutoffs must satisfy 0 < low < high < fs/2.");
+
+            double[] lpHi = LowPass(taps, highCutoffHz, sampleRateHz, window);
+            double[] lpLo = LowPass(taps, lowCutoffHz, sampleRateHz, window);
+            var bp = new double[taps];
+            for (int k = 0; k < taps; k++) bp[k] = lpHi[k] - lpLo[k];
+
+            double fCenter = 0.5 * (lowCutoffHz + highCutoffHz);
+            double w = 2.0 * Math.PI * fCenter / sampleRateHz;
+            double re = 0.0, im = 0.0;
+            for (int k = 0; k < taps; k++)
+            {
+                re += bp[k] * Math.Cos(-w * k);
+                im += bp[k] * Math.Sin(-w * k);
+            }
+            double mag = Math.Sqrt(re * re + im * im);
+            if (mag > 1e-12)
+                for (int k = 0; k < taps; k++) bp[k] /= mag;
+            return bp;
+        }
+
+        /// <summary>Windowed-sinc Band-Stop (Notch) FIR via spectral inversion of Band-Pass.</summary>
+        public static double[] BandStop(int taps, double lowCutoffHz, double highCutoffHz,
+            double sampleRateHz, WindowKind window)
+        {
+            double[] bp = BandPass(taps, lowCutoffHz, highCutoffHz, sampleRateHz, window);
+            int center = (taps - 1) / 2;
+            for (int k = 0; k < taps; k++) bp[k] = -bp[k];
+            bp[center] += 1.0;
+            return bp;
+        }
+
+        /// <summary>Kaiser window coefficients (beta >= 0), symmetric about center.</summary>
+        public static double[] KaiserWindow(int taps, double beta)
+        {
+            if (taps < 3) throw new ArgumentOutOfRangeException("taps");
+            if (beta < 0.0 || double.IsNaN(beta) || double.IsInfinity(beta))
+                throw new ArgumentOutOfRangeException("beta");
+            double denom = BesselI0(beta);
+            var w = new double[taps];
+            double half = 0.5 * (taps - 1);
+            for (int k = 0; k < taps; k++)
+            {
+                double r = (k - half) / half;
+                double arg = beta * Math.Sqrt(Math.Max(0.0, 1.0 - r * r));
+                w[k] = BesselI0(arg) / denom;
+            }
+            return w;
+        }
+
+        /// <summary>Kaiser-windowed FIR design supporting LowPass, HighPass, BandPass, BandStop.</summary>
+        public static double[] DesignKaiser(int taps, FilterPassType passType,
+            double fcLowHz, double fcHighHz, double sampleRateHz, double beta)
+        {
+            if (taps < 3 || taps % 2 == 0)
+                throw new ArgumentException("The FIR tap count must be an odd number of at least 3, got " + taps.ToString(CultureInfo.InvariantCulture) + ".");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
+                throw new ArgumentException("The sample rate must be positive.");
+            double[] win = KaiserWindow(taps, beta);
+            int center = (taps - 1) / 2;
+
+            Func<double, double[]> makeLp = delegate(double fc)
+            {
+                if (!(fc > 0) || !(fc < sampleRateHz / 2.0))
+                    throw new ArgumentException("The cutoff must sit strictly between 0 and the Nyquist rate (half the sample rate).");
+                var h = new double[taps];
+                double sum = 0.0;
+                for (int k = 0; k < taps; k++)
+                {
+                    int p = k - center;
+                    double sinc = p == 0 ? (2.0 * fc / sampleRateHz) : (Math.Sin(2.0 * Math.PI * fc * p / sampleRateHz) / (Math.PI * p));
+                    h[k] = sinc * win[k];
+                    sum += h[k];
+                }
+                for (int k = 0; k < taps; k++) h[k] /= sum;
+                return h;
+            };
+
+            if (passType == FilterPassType.LowPass) return makeLp(fcLowHz);
+            if (passType == FilterPassType.HighPass)
+            {
+                double[] lp = makeLp(fcLowHz);
+                for (int k = 0; k < taps; k++) lp[k] = -lp[k];
+                lp[center] += 1.0;
+                return lp;
+            }
+            if (!(fcLowHz > 0) || !(fcHighHz < sampleRateHz / 2.0) || !(fcLowHz < fcHighHz))
+                throw new ArgumentException("Band cutoffs must satisfy 0 < low < high < fs/2.");
+            double[] hi = makeLp(fcHighHz);
+            double[] lo = makeLp(fcLowHz);
+            var bp = new double[taps];
+            for (int k = 0; k < taps; k++) bp[k] = hi[k] - lo[k];
+            double fCenter = 0.5 * (fcLowHz + fcHighHz);
+            double w = 2.0 * Math.PI * fCenter / sampleRateHz;
+            double re = 0.0, im = 0.0;
+            for (int k = 0; k < taps; k++) { re += bp[k] * Math.Cos(-w * k); im += bp[k] * Math.Sin(-w * k); }
+            double mag = Math.Sqrt(re * re + im * im);
+            if (mag > 1e-12) for (int k = 0; k < taps; k++) bp[k] /= mag;
+            if (passType == FilterPassType.BandPass) return bp;
+            for (int k = 0; k < taps; k++) bp[k] = -bp[k];
+            bp[center] += 1.0;
+            return bp;
+        }
+
+        private static double BesselI0(double x)
+        {
+            double ax = Math.Abs(x);
+            double y = 1.0;
+            double term = 1.0;
+            double halfX = 0.5 * ax;
+            for (int k = 1; k <= 32; k++)
+            {
+                term *= (halfX / k) * (halfX / k);
+                y += term;
+                if (term < 1e-16 * y) break;
+            }
+            return y;
+        }
+
+        /// <summary>Evaluate complex frequency response H(e^jw) of FIR taps at frequencyHz.</summary>
+        public static void FrequencyResponse(IList<double> taps, double sampleRateHz, double frequencyHz,
+            out double magDb, out double phaseDeg)
+        {
+            if (taps == null || taps.Count == 0)
+                throw new ArgumentException("The filter coefficients must not be null or empty.");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
+                throw new ArgumentException("The sample rate must be positive.");
+            if (!(frequencyHz >= 0) || !(frequencyHz <= sampleRateHz / 2.0))
+                throw new ArgumentException("The frequency must sit between 0 and the Nyquist rate (half the sample rate).");
+
+            double w = 2.0 * Math.PI * frequencyHz / sampleRateHz;
+            double accRe = 0.0, accIm = 0.0;
+            double zRe = Math.Cos(-w), zIm = Math.Sin(-w);
+            for (int m = taps.Count - 1; m >= 0; m--)
+            {
+                double nr = accRe * zRe - accIm * zIm + taps[m];
+                accIm = accRe * zIm + accIm * zRe;
+                accRe = nr;
+            }
+            double mag = Math.Sqrt(accRe * accRe + accIm * accIm);
+            magDb = mag > 1e-18 ? 20.0 * Math.Log10(mag) : -360.0;
+            phaseDeg = Math.Atan2(accIm, accRe) * (180.0 / Math.PI);
+        }
+
+        /// <summary>Analytical group delay (in samples) of FIR filter at frequencyHz.</summary>
+        public static double GroupDelaySamples(IList<double> taps, double sampleRateHz, double frequencyHz)
+        {
+            if (taps == null || taps.Count == 0) return 0.0;
+            double w = 2.0 * Math.PI * frequencyHz / sampleRateHz;
+            double hRe = 0.0, hIm = 0.0, dhRe = 0.0, dhIm = 0.0;
+            for (int n = 0; n < taps.Count; n++)
+            {
+                double c = Math.Cos(-w * n), s = Math.Sin(-w * n);
+                hRe += taps[n] * c;
+                hIm += taps[n] * s;
+                dhRe += n * taps[n] * c;
+                dhIm += n * taps[n] * s;
+            }
+            double mag2 = hRe * hRe + hIm * hIm;
+            if (mag2 < 1e-24) return 0.5 * (taps.Count - 1);
+            return (dhRe * hRe + dhIm * hIm) / mag2;
+        }
+
+        /// <summary>Cumulative sum step response of FIR taps.</summary>
+        public static double[] StepResponse(IList<double> taps, int length)
+        {
+            if (taps == null || taps.Count == 0) throw new ArgumentException("The filter coefficients must not be null or empty.");
+            if (length < 1) length = taps.Count;
+            var step = new double[length];
+            double acc = 0.0;
+            for (int i = 0; i < length; i++)
+            {
+                if (i < taps.Count) acc += taps[i];
+                step[i] = acc;
+            }
+            return step;
+        }
+
         /// <summary>|H(e^jw)| in dB of FIR taps at f — the polynomial
         /// evaluation (a biquad is NOT a polynomial; use
         /// BiquadDesign.MagnitudeDb for that).</summary>
@@ -402,6 +590,37 @@ namespace Enf.OcsFFT.Core.Signals
                 y[n] = acc / a[0];
             }
             return y;
+        }
+
+        /// <summary>Evaluate complex frequency response H(e^jw) = B(e^-jw) / A(e^-jw) at frequencyHz.</summary>
+        public static void FrequencyResponse(IList<double> b, IList<double> a, double sampleRateHz, double frequencyHz,
+            out double magDb, out double phaseDeg)
+        {
+            if (b == null || b.Count == 0) throw new ArgumentException("The numerator coefficients must not be null or empty.");
+            if (a == null || a.Count == 0) throw new ArgumentException("The denominator coefficients must not be null or empty.");
+            if (a[0] == 0.0) throw new ArgumentException("The denominator's first coefficient must not be zero.");
+            if (!(sampleRateHz > 0.0)) throw new ArgumentException("The sample rate must be positive.");
+
+            double w = 2.0 * Math.PI * frequencyHz / sampleRateHz;
+            double numRe = 0.0, numIm = 0.0;
+            for (int k = 0; k < b.Count; k++)
+            {
+                numRe += b[k] * Math.Cos(-w * k);
+                numIm += b[k] * Math.Sin(-w * k);
+            }
+            double denRe = 0.0, denIm = 0.0;
+            for (int k = 0; k < a.Count; k++)
+            {
+                denRe += a[k] * Math.Cos(-w * k);
+                denIm += a[k] * Math.Sin(-w * k);
+            }
+            double denMag2 = denRe * denRe + denIm * denIm;
+            if (denMag2 < 1e-30) { magDb = 120.0; phaseDeg = 0.0; return; }
+            double hRe = (numRe * denRe + numIm * denIm) / denMag2;
+            double hIm = (numIm * denRe - numRe * denIm) / denMag2;
+            double mag = Math.Sqrt(hRe * hRe + hIm * hIm);
+            magDb = mag > 1e-18 ? 20.0 * Math.Log10(mag) : -360.0;
+            phaseDeg = Math.Atan2(hIm, hRe) * (180.0 / Math.PI);
         }
     }
 }
