@@ -277,6 +277,15 @@ namespace Enf.OcsFFT.App.Views
             sb.AppendLine();
             sb.AppendLine("Echo Detected by Power Cepstrum = " + _ieeeTfResult.DetectedEchoMs.ToString("F2", CultureInfo.InvariantCulture) + " ms");
             sb.AppendLine("Mean Magnitude-Squared Coherence = " + _ieeeTfResult.MeanCoherencePassband.ToString("F3", CultureInfo.InvariantCulture));
+            double wThresh, wGainDb;
+            IeeeDspStandardsEngine.RunWaveletDenoise(_ieeeTfResult.Signal, 4, out wThresh, out wGainDb);
+            double[] goertzel = IeeeDspStandardsEngine.AnalyzeGoertzelBank(_ieeeTfResult.Signal, fs, new[] { 697.0, 1209.0, 1800.0, 3200.0 });
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "IEEE Donoho-Johnstone Wavelet Denoise: VisuShrink λ={0:F4}, SNR Gain={1:+0.00;-0.00;0.00} dB", wThresh, wGainDb));
+            if (goertzel.Length >= 4)
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "IEEE Goertzel Precision Bank [697/1209/1800/3200 Hz]: {0:F1} / {1:F1} / {2:F1} / {3:F1} dB",
+                    goertzel[0], goertzel[1], goertzel[2], goertzel[3]));
             IeeeTfReadoutBox.Text = sb.ToString();
         }
 

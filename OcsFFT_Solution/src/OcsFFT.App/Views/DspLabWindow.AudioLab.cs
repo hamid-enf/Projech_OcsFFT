@@ -82,6 +82,8 @@ namespace Enf.OcsFFT.App.Views
             SetupChart(AudDigBotChart, "Time / Input", "Amplitude / Output", AxisTickStyle.Plain, AxisTickStyle.Plain);
             SetupChart(AudMixTopChart, "Time (s)", "Amplitude (FS)", AxisTickStyle.Time, AxisTickStyle.Plain);
             SetupChart(AudMixBotChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(AudAncTopChart, "Time (s)", "Amplitude (FS)", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(AudAncBotChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
 
             AudTimeChart.CursorMoved += delegate { UpdateCursorReadout(AudTimeChart, AudTimeCursorReadout, true); };
         }
@@ -1796,6 +1798,241 @@ namespace Enf.OcsFFT.App.Views
                 sb.AppendLine("[Digital Audio/Bus] " + WebUtility.HtmlEncode(_audDigitalSummary));
             if (_mixLastResult != null)
                 sb.AppendLine("[Digital Signal Mixer] " + WebUtility.HtmlEncode(_mixLastResult.Summary));
+            if (_ancLastResult != null)
+                sb.AppendLine("[ANC & Filter Lab] " + WebUtility.HtmlEncode(_ancLastResult.Summary));
+        }
+
+        // ==================================================================
+        // 9G: ACTIVE NOISE CANCELLATION (ANC) & TAB-4 FILTER CHAIN LAB
+        // ==================================================================
+        private double[] _ancCustomL;
+        private double[] _ancCustomR;
+        private double _ancCustomFs = 48000.0;
+        private string _ancCustomLabel = "Main Audio Buffer (9A)";
+        private AncProcessResult _ancLastResult;
+
+        private void OnSendFilterToAudioAnc(object sender, RoutedEventArgs e)
+        {
+            EnsureFilterDesigned();
+            if (AudioTabItem != null) MainTabs.SelectedItem = AudioTabItem;
+            if (AudioSubTabs != null) AudioSubTabs.SelectedIndex = 6;
+            if (AudAncPostFilterCombo != null) AudAncPostFilterCombo.SelectedIndex = 1;
+            RunAncLab();
+            GlobalHintText.Text = "Tab 4 Filter routed directly into Audio ANC Lab (9G).";
+        }
+
+        private void OnAudAncParamChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync && AudAncTopChart != null) RunAncLab();
+        }
+
+        private void OnAudAncBotModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync) RenderAncBottomChart();
+        }
+
+        private void OnRunAncLab(object sender, RoutedEventArgs e)
+        {
+            RunAncLab();
+        }
+
+        private void OnAudAncUseMainBuffer(object sender, RoutedEventArgs e)
+        {
+            _ancCustomL = null;
+            _ancCustomR = null;
+            _ancCustomLabel = "Main Audio Buffer (9A)";
+            if (AudAncSourceLabel != null) AudAncSourceLabel.Text = "Source: " + _ancCustomLabel;
+            RunAncLab();
+        }
+
+        private void OnAudAncLoadFile(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Load Audio (.wav) or Numeric Data (.csv/.txt) for ANC & Filtering",
+                Filter = "Audio & Signal Files (*.wav;*.csv;*.txt)|*.wav;*.csv;*.txt|WAV Audio (*.wav)|*.wav|Text/CSV Data (*.csv;*.txt)|*.csv;*.txt"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                string ext = IOPath.GetExtension(dlg.FileName).ToLowerInvariant();
+                if (ext == ".wav")
+                {
+                    WavData wav = WavFile.Read(dlg.FileName);
+                    if (wav != null && wav.Channels != null && wav.ChannelCount > 0 && wav.Channels[0].Length > 0)
+                    {
+                        _ancCustomL = wav.Channels[0];
+                        _ancCustomR = wav.ChannelCount > 1 ? wav.Channels[1] : null;
+                        _ancCustomFs = wav.SampleRateHz;
+                        _ancCustomLabel = IOPath.GetFileName(dlg.FileName) + " (" + wav.ChannelCount + "ch, " + wav.SampleRateHz + " Hz)";
+                    }
+                }
+                else
+                {
+                    var vals = new List<double>();
+                    string[] lines = File.ReadAllLines(dlg.FileName);
+                    foreach (string line in lines)
+                    {
+                        string[] parts = line.Split(new[] { ',', ';', '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                        for (int p = 0; p < parts.Length; p++)
+                        {
+                            double v;
+                            if (double.TryParse(parts[p], NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                                && !double.IsNaN(v) && !double.IsInfinity(v))
+                            {
+                                vals.Add(v);
+                                break; // take first numeric column or primary sample
+                            }
+                        }
+                    }
+                    if (vals.Count >= 64)
+                    {
+                        double maxAbs = 1e-9;
+                        for (int i = 0; i < vals.Count; i++) maxAbs = Math.Max(maxAbs, Math.Abs(vals[i]));
+                        var arr = new double[vals.Count];
+                        double scale = maxAbs > 1.0 ? (0.9 / maxAbs) : 1.0;
+                        for (int i = 0; i < vals.Count; i++) arr[i] = vals[i] * scale;
+                        _ancCustomL = arr;
+                        _ancCustomR = null;
+                        _ancCustomFs = _audBufFs > 100 ? _audBufFs : 48000.0;
+                        _ancCustomLabel = IOPath.GetFileName(dlg.FileName) + " (" + arr.Length + " samples CSV/TXT)";
+                    }
+                }
+                if (AudAncSourceLabel != null) AudAncSourceLabel.Text = "Source: " + _ancCustomLabel;
+                RunAncLab();
+            }
+            catch (Exception ex)
+            {
+                GlobalHintText.Text = "ANC file load error: " + ex.Message;
+            }
+        }
+
+        private void RunAncLab()
+        {
+            if (AudAncTopChart == null) return;
+            EnsureFilterDesigned();
+
+            double[] srcL = _ancCustomL;
+            double[] srcR = _ancCustomR;
+            double fs = _ancCustomFs;
+            if (srcL == null || srcL.Length < 64)
+            {
+                if (_audBufL == null || _audBufL.Length < 64) RunAudioSpectrumLab();
+                srcL = _audBufL;
+                srcR = _audBufR;
+                fs = _audBufFs > 100 ? _audBufFs : 48000.0;
+                if (AudAncSourceLabel != null)
+                    AudAncSourceLabel.Text = "Source: Main 9A Audio Buffer (" + (srcL != null ? srcL.Length : 0) + " smp @ " + fs.ToString("F0", CultureInfo.InvariantCulture) + " Hz)";
+            }
+
+            int order = (int)Math.Round(ParseDoubleOrDefault(AudAncOrderBox, 32));
+            double mu = ParseDoubleOrDefault(AudAncMuBox, 0.08);
+            double lambda = ParseDoubleOrDefault(AudAncLambdaBox, 0.995);
+            double snr = ParseDoubleOrDefault(AudAncSnrBox, 3.0);
+
+            var cfg = new AncProcessConfig
+            {
+                Algorithm = (AncAlgorithmKind)(AudAncAlgoCombo != null ? Math.Max(0, AudAncAlgoCombo.SelectedIndex) : 1),
+                Scenario = (AncNoiseScenario)(AudAncScenarioCombo != null ? Math.Max(0, AudAncScenarioCombo.SelectedIndex) : 0),
+                PostFilter = (AncPostFilterKind)(AudAncPostFilterCombo != null ? Math.Max(0, AudAncPostFilterCombo.SelectedIndex) : 1),
+                FilterOrder = Math.Max(4, Math.Min(128, order)),
+                StepSizeMu = Math.Max(1e-5, Math.Min(1.5, mu)),
+                ForgettingFactorLambda = Math.Max(0.90, Math.Min(0.9999, lambda)),
+                NoiseSnrDb = snr,
+                SampleRateHz = fs
+            };
+
+            _ancLastResult = ActiveNoiseCanceller.Process(srcL, srcR, cfg, _fltFirTaps, _fltSos, _fltCustomB, _fltCustomA);
+
+            if (AudAncFilterStatusText != null)
+                AudAncFilterStatusText.Text = "Active Post-Filter: " + _ancLastResult.FilterAppliedDesc;
+
+            AudAncTopChart.ClearAll();
+            AudAncTopChart.SetParametricData(0, _ancLastResult.TimeSeconds, _ancLastResult.PrimaryNoisy);
+            AudAncTopChart.SetParametricData(1, _ancLastResult.TimeSeconds, _ancLastResult.CleanedOutput);
+            AudAncTopChart.SetParametricData(4, _ancLastResult.TimeSeconds, _ancLastResult.CleanReference);
+            AudAncTopChart.ZoomExtents();
+
+            RenderAncBottomChart();
+
+            if (AudAncReadoutBox != null) AudAncReadoutBox.Text = _ancLastResult.Summary;
+            GlobalHintText.Text = "ANC (" + cfg.Algorithm + ") + " + _ancLastResult.FilterAppliedDesc
+                + " -> NR=" + _ancLastResult.NoiseReductionDb.ToString("F2", CultureInfo.InvariantCulture) + " dB";
+        }
+
+        private void RenderAncBottomChart()
+        {
+            if (_ancLastResult == null || AudAncBotChart == null) return;
+            int mode = AudAncBotModeCombo != null ? Math.Max(0, AudAncBotModeCombo.SelectedIndex) : 0;
+            AudAncBotChart.ClearAll();
+            if (mode == 1)
+            {
+                if (AudAncBotTitle != null) AudAncBotTitle.Text = "LEARNING CURVE: Adaptive MSE Convergence (dB vs Time)";
+                AudAncBotChart.SetAxisStyle("Time (s)", "Residual MSE (dB)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                AudAncBotChart.SetParametricData(2, _ancLastResult.TimeSeconds, _ancLastResult.LearningCurveDb);
+            }
+            else if (mode == 2)
+            {
+                if (AudAncBotTitle != null) AudAncBotTitle.Text = "CONVERGED ADAPTIVE FILTER WEIGHTS w[k]";
+                var idx = new double[_ancLastResult.FinalWeights.Length];
+                for (int i = 0; i < idx.Length; i++) idx[i] = i;
+                AudAncBotChart.SetAxisStyle("Tap Index k", "Weight w[k]", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                AudAncBotChart.SetParametricData(3, idx, _ancLastResult.FinalWeights);
+            }
+            else
+            {
+                if (AudAncBotTitle != null) AudAncBotTitle.Text = "SPECTRUM: ■ Noisy Input   ■ Cleaned Output (ANC + Post-Filter)";
+                AudAncBotChart.SetAxisStyle("Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                AudAncBotChart.SetParametricData(0, _ancLastResult.FreqHz, _ancLastResult.PreSpecDb);
+                AudAncBotChart.SetParametricData(1, _ancLastResult.FreqHz, _ancLastResult.PostSpecDb);
+            }
+            AudAncBotChart.ZoomExtents();
+        }
+
+        private void OnAudAncPlayNoisy(object sender, RoutedEventArgs e)
+        {
+            if (_ancLastResult == null) RunAncLab();
+            if (_ancLastResult == null) return;
+            PlayAudioArrays(_ancLastResult.PrimaryNoisy, _ancLastResult.PrimaryNoisy, _ancLastResult.SampleRateHz, "ANC Primary Noisy Input");
+        }
+
+        private void OnAudAncPlayCleaned(object sender, RoutedEventArgs e)
+        {
+            if (_ancLastResult == null) RunAncLab();
+            if (_ancLastResult == null) return;
+            PlayAudioArrays(_ancLastResult.CleanedOutput, _ancLastResult.CleanedOutput, _ancLastResult.SampleRateHz, "ANC + Filter Cleaned Output");
+        }
+
+        private void OnAudAncApplyToMain(object sender, RoutedEventArgs e)
+        {
+            if (_ancLastResult == null) RunAncLab();
+            if (_ancLastResult == null) return;
+            _audBufL = (double[])_ancLastResult.CleanedOutput.Clone();
+            _audBufR = (double[])_ancLastResult.CleanedOutput.Clone();
+            _audBufFs = _ancLastResult.SampleRateHz;
+            if (AudSrcStatusText != null)
+                AudSrcStatusText.Text = "ANC Cleaned (" + _ancLastResult.FilterAppliedDesc + ")";
+            RunAudioSpectrumLab();
+            GlobalHintText.Text = "Cleaned ANC output copied to Main 9A Audio Buffer.";
+        }
+
+        private void OnAudAncSaveWav(object sender, RoutedEventArgs e)
+        {
+            if (_ancLastResult == null) RunAncLab();
+            if (_ancLastResult == null) return;
+            var dlg = new SaveFileDialog
+            {
+                Title = "Save ANC + Filtered Audio WAV (24-bit PCM)",
+                Filter = "WAV Audio (*.wav)|*.wav",
+                FileName = "OcsFFT_ANC_Cleaned.wav"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                WavFile.Write(dlg.FileName, new[] { _ancLastResult.CleanedOutput }, (int)Math.Round(_ancLastResult.SampleRateHz), 24);
+                GlobalHintText.Text = "Saved ANC cleaned audio: " + dlg.FileName;
+            }
+            catch (Exception ex) { GlobalHintText.Text = "Save ANC WAV failed: " + ex.Message; }
         }
     }
 }

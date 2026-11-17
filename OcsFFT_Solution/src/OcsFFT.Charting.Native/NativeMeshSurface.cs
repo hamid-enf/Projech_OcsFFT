@@ -1,4 +1,4 @@
-﻿// Independent CPU wireframe surface for a bounded synthetic Chart Lab mesh.
+// Independent CPU wireframe surface for a bounded synthetic Chart Lab mesh.
 using System;
 using System.Globalization;
 using System.Windows;
@@ -423,16 +423,34 @@ namespace Enf.OcsFFT.Charting.Native
             if (_zoomDrag)
                 ok = NativeMeshView.TryZoom(_pressView, (_pressX - _pressPlot.Left) / _pressPlot.Width,
                     (_pressY - _pressPlot.Top) / _pressPlot.Height, dx, dy, out next);
-            else if (_rotateDrag) ok = NativeMeshView.TryRotate(_pressView, dx, dy, out next);
-            else ok = NativeMeshView.TryPan(_pressView, dx / _pressPlot.Width, dy / _pressPlot.Height, out next);
+            else if (_rotateDrag && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+                ok = NativeMeshView.TryRotate(_pressView, dx, dy, out next);
+            else
+                ok = NativeMeshView.TryPan(_pressView, dx / _pressPlot.Width, dy / _pressPlot.Height, out next);
             if (ok)
             {
-                // Pan/zoom reuse cached normalized geometry; only rotation rebuilds it.
-                NativeMeshProjection geometry = _rotateDrag && !_zoomDrag
+                bool rotated = _rotateDrag && !_zoomDrag && (Keyboard.Modifiers & ModifierKeys.Shift) == 0;
+                NativeMeshProjection geometry = rotated
                     ? NativeMeshProjection.Build(_mesh, next.Yaw, next.Pitch) : _geometry;
                 _view = next; _geometry = geometry; Publish();
             }
             return true;
+        }
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            Rect plot = Plot();
+            if (_mesh == null || plot.IsEmpty) return;
+            Point p = e.GetPosition(this);
+            double ax = Math.Max(0.0, Math.Min(1.0, (p.X - plot.Left) / plot.Width));
+            double ay = Math.Max(0.0, Math.Min(1.0, (p.Y - plot.Top) / plot.Height));
+            NativeMeshView next;
+            if (NativeMeshView.TryZoom(_view, ax, ay, e.Delta > 0 ? 55.0 : -55.0, 0.0, out next))
+            {
+                _view = next;
+                Publish();
+                e.Handled = true;
+            }
         }
         private void FinishGesture(MouseButtonEventArgs e, bool zoom)
         {

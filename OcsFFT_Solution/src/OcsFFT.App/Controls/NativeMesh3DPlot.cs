@@ -2,14 +2,14 @@
 // ENF OcsFFT — App / Controls / NativeMesh3DPlot.cs
 // ---------------------------------------------------------------------
 // Interactive 3D CPU wireframe surface powered by Enf.OcsFFT.Charting.Native
-// NativeMeshSurface & NativeHeightMesh. Used for:
-//   * 3D Smith Chart Surface (|Γ| / Return-Loss Funnel + Impedance Track)
-//   * 3D Phased Array Radiation Pattern
-//   * 3D Radar Range-Doppler Ambiguity Surface
+// NativeMeshSurface & NativeHeightMesh. Left-drag directly orbits the 3D
+// model from any angle; mouse-wheel or right-drag zooms; Shift+Left pans;
+// double-click resets camera.
 // Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
 // =====================================================================
 
 using System;
+using System.Globalization;
 using System.Numerics;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.App.Controls
     public sealed class NativeMesh3DPlot : Grid
     {
         private readonly NativeMeshSurface _mesh;
+        private readonly Button _dragBtn;
         private readonly TextBlock _captionText;
 
         public NativeMesh3DPlot()
@@ -30,9 +31,17 @@ namespace Enf.OcsFFT.App.Controls
 
             var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             bar.Children.Add(MakeBtn("Rotate", delegate { _mesh.Rotate(); }));
-            bar.Children.Add(MakeBtn("Top", delegate { _mesh.ApplyPreset(NativeMeshPreset.Top); }));
             bar.Children.Add(MakeBtn("3D", delegate { _mesh.ApplyPreset(NativeMeshPreset.Oblique); }));
+            bar.Children.Add(MakeBtn("Top", delegate { _mesh.ApplyPreset(NativeMeshPreset.Top); }));
+            bar.Children.Add(MakeBtn("Front", delegate { _mesh.ApplyPreset(NativeMeshPreset.Front); }));
+            bar.Children.Add(MakeBtn("Side", delegate { _mesh.ApplyPreset(NativeMeshPreset.Side); }));
             bar.Children.Add(MakeBtn("Wires", delegate { _mesh.CycleDirections(); }));
+            _dragBtn = MakeBtn("Drag: Orbit", delegate
+            {
+                _mesh.ToggleDragMode();
+                _dragBtn.Content = _mesh.RotateOnLeftDrag ? "Drag: Orbit" : "Drag: Pan";
+            });
+            bar.Children.Add(_dragBtn);
             bar.Children.Add(MakeBtn("Reset", delegate { _mesh.ResetView(); }));
 
             _captionText = new TextBlock
@@ -49,9 +58,15 @@ namespace Enf.OcsFFT.App.Controls
             Children.Add(bar);
 
             _mesh = new NativeMeshSurface();
-            if (!_mesh.RotateOnLeftDrag) _mesh.ToggleDragMode(); // drag directly orbits 3D
             Grid.SetRow(_mesh, 1);
             Children.Add(_mesh);
+        }
+
+        private void EnsureOrbitMode()
+        {
+            if (!_mesh.RotateOnLeftDrag) _mesh.ToggleDragMode();
+            if (_dragBtn != null)
+                _dragBtn.Content = _mesh.RotateOnLeftDrag ? "Drag: Orbit" : "Drag: Pan";
         }
 
         private static Button MakeBtn(string label, RoutedEventHandler onClick)
@@ -60,17 +75,13 @@ namespace Enf.OcsFFT.App.Controls
             {
                 Content = label,
                 Padding = new Thickness(7, 2, 7, 2),
-                Margin = new Thickness(0, 0, 4, 0),
+                Margin = new Thickness(0, 0, 4, 2),
                 FontSize = 10.5
             };
             b.Click += onClick;
             return b;
         }
 
-        /// <summary>Builds a circular 3D Smith funnel surface where Z = 2*(|Γ| - 0.5)
-        /// (matching Z0 center sits at -1.0, total reflection rim at +1.0, outside unit
-        /// circle is NaN gap so NativeHeightMesh renders a crisp circular Smith disk).
-        /// Trace points along the transmission line / match ridge are highlighted upward.</summary>
         public void SetSmith3D(double[] trackRe, double[] trackIm, Complex startPt, Complex endPt)
         {
             const int n = 41;
@@ -89,10 +100,7 @@ namespace Enf.OcsFFT.App.Controls
                     else
                     {
                         double clamped = Math.Min(1.0, mag);
-                        // Funnel height: 0 dB return loss at rim (+0.85), deep matched well at Z0 (-0.95)
                         double z = -0.95 + 1.80 * Math.Pow(clamped, 0.85);
-
-                        // Subtle ridge along active Smith trajectory
                         if (trackRe != null && trackIm != null)
                         {
                             double minD2 = 1e9;
@@ -110,12 +118,12 @@ namespace Enf.OcsFFT.App.Controls
                 }
             }
             _mesh.SetMesh(new NativeHeightMesh(h), 0.0, 1.0, "|Γ|");
-            _captionText.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "3D Smith (Drag to Orbit | Wheel Zoom | |Γ0|={0:F2} -> |Γin|={1:F2})",
+            EnsureOrbitMode();
+            _captionText.Text = string.Format(CultureInfo.InvariantCulture,
+                "3D Smith (Left-Drag: Orbit · Wheel: Zoom · |Γ0|={0:F2} -> |Γin|={1:F2})",
                 startPt.Magnitude, endPt.Magnitude);
         }
 
-        /// <summary>3D antenna radiation bowl (elevation × azimuth slice from ULA pattern).</summary>
         public void SetPolar3D(double[] anglesDeg, double[] patternDb)
         {
             if (anglesDeg == null || patternDb == null || anglesDeg.Length < 4) return;
@@ -131,17 +139,16 @@ namespace Enf.OcsFFT.App.Controls
                     if (rad > 1.02) { h[r, c] = double.NaN; continue; }
                     double thetaDeg = Math.Atan2(x, Math.Max(1e-4, Math.Sqrt(Math.Max(0.0, 1.0 - x * x)))) * 180.0 / Math.PI;
                     double db = SamplePatternDb(anglesDeg, patternDb, thetaDeg);
-                    // Taper along orthogonal phi plane for realistic 3D radiation lobe
                     double phiRoll = Math.Cos(0.5 * Math.PI * Math.Min(1.0, Math.Abs(y)));
                     double norm = Math.Max(0.0, (db + 45.0) / 45.0) * Math.Max(0.1, phiRoll);
                     h[r, c] = -1.0 + 2.0 * Math.Max(0.0, Math.Min(1.0, norm));
                 }
             }
             _mesh.SetMesh(new NativeHeightMesh(h), -45.0, 0.0, "dB");
-            _captionText.Text = "3D Radiation Lobe (Drag to Orbit | Main Beam & Sidelobes)";
+            EnsureOrbitMode();
+            _captionText.Text = "3D Radiation Lobe (Left-Drag: Orbit · Wheel: Zoom · Shift+Drag: Pan)";
         }
 
-        /// <summary>Generic 2D grid -> 3D height mesh (auto-pooled to <= 64x64).</summary>
         public void SetSurfaceData(double[,] z, double zMin, double zMax, string unit)
         {
             if (z == null) return;
@@ -163,7 +170,8 @@ namespace Enf.OcsFFT.App.Controls
                 }
             }
             _mesh.SetMesh(new NativeHeightMesh(h), zMin, zMax, unit ?? "");
-            _captionText.Text = "3D Surface (Drag to Orbit | Wheel Zoom)";
+            EnsureOrbitMode();
+            _captionText.Text = "3D Surface (Left-Drag: Orbit · Wheel: Zoom · Shift+Drag: Pan)";
         }
 
         private static double SamplePatternDb(double[] angles, double[] db, double thetaDeg)

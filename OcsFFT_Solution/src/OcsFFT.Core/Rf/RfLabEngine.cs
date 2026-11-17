@@ -109,6 +109,8 @@ namespace Enf.OcsFFT.Core.Rf
     {
         public double[] FreqHz = new double[0];
         public double[] RollettK = new double[0];
+        public double[] Mu1 = new double[0];
+        public double[] Mu2 = new double[0];
         public double[] DeltaMag = new double[0];
         public double[] MaxGainDb = new double[0];
         public bool[] UnconditionallyStable = new bool[0];
@@ -216,9 +218,23 @@ namespace Enf.OcsFFT.Core.Rf
         public double[] RangeAxisKm = new double[0];
         public double[] VelocityAxisMps = new double[0];
         public double[] ZeroDopplerProfileDb = new double[0];
+        public double[] CfarThresholdDb = new double[0];
+        public int DetectedTargetCount;
         public double RangeResolutionM;
         public double VelocityResolutionMps;
         public double ProcessingGainDb;
+        public string Summary = "";
+    }
+
+    public sealed class PhaseNoiseLeesonResult
+    {
+        public double[] OffsetHz = new double[0];
+        public double[] LogOffsetHz = new double[0];
+        public double[] FreeRunningDbcHz = new double[0];
+        public double[] PllClosedLoopDbcHz = new double[0];
+        public double RmsJitterFreePs;
+        public double RmsJitterPllPs;
+        public double IntegratedPhaseErrorDeg;
         public string Summary = "";
     }
 
@@ -567,6 +583,8 @@ namespace Enf.OcsFFT.Core.Rf
             {
                 FreqHz = (double[])s.FreqHz.Clone(),
                 RollettK = new double[nf],
+                Mu1 = new double[nf],
+                Mu2 = new double[nf],
                 DeltaMag = new double[nf],
                 MaxGainDb = new double[nf],
                 UnconditionallyStable = new bool[nf]
@@ -574,6 +592,7 @@ namespace Enf.OcsFFT.Core.Rf
 
             int uncondCount = 0;
             double minK = double.PositiveInfinity;
+            double minMu1 = double.PositiveInfinity;
             double peakMag = double.NegativeInfinity;
 
             for (int f = 0; f < nf; f++)
@@ -591,9 +610,12 @@ namespace Enf.OcsFFT.Core.Rf
                 double k = prod > 1e-12
                     ? (1.0 - s11m * s11m - s22m * s22m + dMag * dMag) / (2.0 * prod)
                     : 999.0;
-                bool stable = (k > 1.0 && dMag < 1.0);
+                double mu1 = (1.0 - s11m * s11m) / Math.Max(1e-9, (s22 - delta * Complex.Conjugate(s11)).Magnitude + prod);
+                double mu2 = (1.0 - s22m * s22m) / Math.Max(1e-9, (s11 - delta * Complex.Conjugate(s22)).Magnitude + prod);
+                bool stable = (mu1 > 1.0 && mu2 > 1.0) || (k > 1.0 && dMag < 1.0);
                 if (stable) uncondCount++;
                 if (k < minK) minK = k;
+                if (mu1 < minMu1) minMu1 = mu1;
 
                 double s21m = s21.Magnitude;
                 double s12m = s12.Magnitude;
@@ -614,14 +636,16 @@ namespace Enf.OcsFFT.Core.Rf
                 if (gainDb > peakMag) peakMag = gainDb;
 
                 res.RollettK[f] = Math.Max(-5.0, Math.Min(50.0, k));
+                res.Mu1[f] = Math.Max(-5.0, Math.Min(50.0, mu1));
+                res.Mu2[f] = Math.Max(-5.0, Math.Min(50.0, mu2));
                 res.DeltaMag[f] = dMag;
                 res.MaxGainDb[f] = gainDb;
                 res.UnconditionallyStable[f] = stable;
             }
 
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "Stability: {0}/{1} bins unconditionally stable (K>1 & |Δ|<1) | Min K={2:F3} | Peak MAG/MSG={3:F2} dB",
-                uncondCount, nf, minK, peakMag);
+                "IEEE Stability: {0}/{1} bins unconditionally stable (μ1>1 & K>1) | Min K={2:F3}, Min μ1={3:F3} | Peak MAG/MSG={4:F2} dB",
+                uncondCount, nf, minK, minMu1, peakMag);
             return res;
         }
 
@@ -1481,14 +1505,40 @@ namespace Enf.OcsFFT.Core.Rf
             for (int d = 0; d < nDop; d++)
                 velAxis[d] = ((double)d / nDop - 0.5) * vUnamb;
 
+            // IEEE Std 686 CA-CFAR adaptive detection threshold (4 guard, 10 ref cells/side, Pfa=1e-4)
+            var cfarDb = new double[nRange];
+            int guard = 3, train = 10, nRef = 2 * train;
+            double pfa = 1e-4;
+            double cfarAlpha = nRef * (Math.Pow(pfa, -1.0 / nRef) - 1.0);
+            int detections = 0;
+            bool inPeak = false;
+            for (int r = 0; r < nRange; r++)
+            {
+                double sumPwr = 0.0;
+                int cnt = 0;
+                for (int k = r - guard - train; k <= r + guard + train; k++)
+                {
+                    if (k >= 0 && k < nRange && Math.Abs(k - r) > guard)
+                    {
+                        sumPwr += Math.Pow(10.0, zeroProfile[k] / 10.0);
+                        cnt++;
+                    }
+                }
+                double threshLin = (sumPwr / Math.Max(1, cnt)) * cfarAlpha;
+                cfarDb[r] = Math.Max(-55.0, Math.Min(0.0, 10.0 * Math.Log10(Math.Max(1e-12, threshLin))));
+                bool above = zeroProfile[r] > cfarDb[r] && zeroProfile[r] > -25.0;
+                if (above && !inPeak) { detections++; inPeak = true; }
+                else if (!above) inPeak = false;
+            }
+
             double rRes = SpeedOfLight / (2.0 * bwHz);
             double vRes = vUnamb / numPulses;
             double procGain = 10.0 * Math.Log10(Math.Max(1.0, bwHz * (pulseUs * 1e-6) * numPulses));
 
             string summary = string.Format(CultureInfo.InvariantCulture,
                 "LFM Radar (fc={0:F2} GHz, BW={1:F1} MHz, τ={2:F1} µs, M={3} pulses)\r\n" +
-                "Range Res ΔR = {4:F2} m | Velocity Res Δv = {5:F2} m/s | Time-BW × Pulse Gain = {6:F2} dB",
-                carrierGhz, chirpBwMhz, pulseUs, numPulses, rRes, vRes, procGain);
+                "Range Res ΔR = {4:F2} m | Velocity Res Δv = {5:F2} m/s | Processing Gain = {6:F2} dB | IEEE CA-CFAR Detections = {7}",
+                carrierGhz, chirpBwMhz, pulseUs, numPulses, rRes, vRes, procGain, detections);
 
             return new RadarRangeDopplerResult
             {
@@ -1496,6 +1546,8 @@ namespace Enf.OcsFFT.Core.Rf
                 RangeAxisKm = rangeAxis,
                 VelocityAxisMps = velAxis,
                 ZeroDopplerProfileDb = zeroProfile,
+                CfarThresholdDb = cfarDb,
+                DetectedTargetCount = detections,
                 RangeResolutionM = rRes,
                 VelocityResolutionMps = vRes,
                 ProcessingGainDb = procGain,
@@ -2026,6 +2078,68 @@ namespace Enf.OcsFFT.Core.Rf
                 else mask[i] = etsiNotFcc ? -55.0 : -50.0;
             }
             return mask;
+        }
+
+        // IEEE Std 1139 Leeson Oscillator & PLL Closed-Loop Phase Noise
+        public static PhaseNoiseLeesonResult AnalyzePhaseNoiseLeeson(
+            double carrierHz, double loadedQ, double noiseFigureDb, double powerDbm,
+            double flickerCornerHz, double pllLoopBwHz, double pllFloorDbcHz)
+        {
+            if (!(carrierHz > 1e3)) carrierHz = 2.4e9;
+            if (!(loadedQ > 1.0)) loadedQ = 60.0;
+            if (!(flickerCornerHz > 1.0)) flickerCornerHz = 25000.0;
+            if (!(pllLoopBwHz > 10.0)) pllLoopBwHz = 80000.0;
+
+            double fLeeson = carrierHz / (2.0 * loadedQ);
+            double fNoiseLin = Math.Pow(10.0, noiseFigureDb / 10.0);
+            double pSigW = Math.Pow(10.0, (powerDbm - 30.0) / 10.0);
+            double kT = 1.380649e-23 * 290.0;
+            double floorLin = (fNoiseLin * kT) / Math.Max(1e-12, 2.0 * pSigW);
+
+            int n = 61; // 10 Hz to 10 MHz (6 decades)
+            var off = new double[n];
+            var logOff = new double[n];
+            var freeDb = new double[n];
+            var pllDb = new double[n];
+            double pllFloorLin = Math.Pow(10.0, pllFloorDbcHz / 10.0);
+
+            for (int i = 0; i < n; i++)
+            {
+                double exp = 1.0 + 6.0 * i / (n - 1);
+                double fm = Math.Pow(10.0, exp);
+                off[i] = fm;
+                logOff[i] = exp;
+                double leesonLin = 0.5 * floorLin * (1.0 + (fLeeson / fm) * (fLeeson / fm)) * (1.0 + flickerCornerHz / fm);
+                freeDb[i] = Math.Max(-178.0, 10.0 * Math.Log10(Math.Max(1e-20, leesonLin)));
+
+                double r = fm / pllLoopBwHz;
+                double hHigh = (r * r) / (1.0 + r * r); // VCO high-pass shaped by loop
+                double hLow = 1.0 / (1.0 + r * r);      // PLL reference/CP low-pass floor
+                double closedLin = leesonLin * hHigh * hHigh + pllFloorLin * hLow * hLow;
+                pllDb[i] = Math.Max(-178.0, 10.0 * Math.Log10(Math.Max(1e-20, closedLin)));
+            }
+
+            double jFree = ComputePhaseNoiseRmsJitterPs(carrierHz, off, freeDb);
+            double jPll = ComputePhaseNoiseRmsJitterPs(carrierHz, off, pllDb);
+            double phiDeg = (jPll * 1e-12) * 2.0 * Math.PI * carrierHz * (180.0 / Math.PI);
+
+            string summary = string.Format(CultureInfo.InvariantCulture,
+                "IEEE 1139 Leeson @ {0:F2} GHz (Q_L={1:F0}, NF={2:F1} dB, PLL BW={3:F1} kHz)\r\n" +
+                "L(10kHz)={4:F1} dBc/Hz | L(1MHz)={5:F1} dBc/Hz | Free Jitter={6:F3} ps -> PLL Jitter={7:F3} ps ({8:F3}° rms)",
+                carrierHz / 1e9, loadedQ, noiseFigureDb, pllLoopBwHz / 1e3,
+                freeDb[30], freeDb[50], jFree, jPll, phiDeg);
+
+            return new PhaseNoiseLeesonResult
+            {
+                OffsetHz = off,
+                LogOffsetHz = logOff,
+                FreeRunningDbcHz = freeDb,
+                PllClosedLoopDbcHz = pllDb,
+                RmsJitterFreePs = jFree,
+                RmsJitterPllPs = jPll,
+                IntegratedPhaseErrorDeg = phiDeg,
+                Summary = summary
+            };
         }
     }
 }

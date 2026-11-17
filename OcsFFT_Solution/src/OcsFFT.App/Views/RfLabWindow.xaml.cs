@@ -703,9 +703,10 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (_stabRes != null)
             {
-                RfSparamChartTitle.Text = "ROLLETT STABILITY K (Cyan) & MAG/MSG dB (Green)";
-                RfSparamChart.SetAxisStyle("Frequency (Hz)", "K / Gain (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                RfSparamChartTitle.Text = "IEEE STABILITY: ■ Rollett K (Cyan)  ■ Edwards-Sinsky μ1 (Yellow)  ■ MAG/MSG dB (Green)";
+                RfSparamChart.SetAxisStyle("Frequency (Hz)", "K / μ1 / Gain (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
                 RfSparamChart.SetParametricData(2, _stabRes.FreqHz, _stabRes.RollettK);
+                RfSparamChart.SetParametricData(3, _stabRes.FreqHz, _stabRes.Mu1);
                 RfSparamChart.SetParametricData(1, _stabRes.FreqHz, _stabRes.MaxGainDb);
             }
             RfSparamChart.ZoomExtents();
@@ -742,17 +743,47 @@ namespace Enf.OcsFFT.App.Views
             _linkRes = RfLabEngine.AnalyzeLinkAndCascade(
                 ptx, antGain * 0.5, antGain * 0.5, fGhz * 1e9, distKm, bwMhz * 1e6, 290.0, rainDb,
                 model, antH, antH, expN, stages);
+            _pnRes = RfLabEngine.AnalyzePhaseNoiseLeeson(fGhz * 1e9, 65.0, Math.Max(1.0, _linkRes.CascadeNfDb), ptx, 25000.0, 80000.0, -112.0);
 
-            if (LinkReadoutBox != null) LinkReadoutBox.Text = _linkRes.Summary;
+            if (LinkReadoutBox != null)
+                LinkReadoutBox.Text = _linkRes.Summary + "\r\n\r\n" + _pnRes.Summary;
 
             LinkDistChart.ClearAll();
             LinkDistChart.SetParametricData(2, _linkRes.DistKm, _linkRes.RxDbmVsDist);
             LinkDistChart.SetParametricData(1, _linkRes.DistKm, _linkRes.SnrVsDist);
             LinkDistChart.ZoomExtents();
 
+            RenderLinkBottomChart();
+        }
+
+        private PhaseNoiseLeesonResult _pnRes;
+
+        private void OnLinkBotModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && _linkRes != null) RenderLinkBottomChart();
+        }
+
+        private void RenderLinkBottomChart()
+        {
+            if (LinkIm3Chart == null || _linkRes == null) return;
+            int mode = LinkBotModeCombo != null ? Math.Max(0, LinkBotModeCombo.SelectedIndex) : 0;
             LinkIm3Chart.ClearAll();
-            LinkIm3Chart.SetParametricData(2, _linkRes.PinSweepDbm, _linkRes.PoutFundDbm);
-            LinkIm3Chart.SetParametricData(0, _linkRes.PinSweepDbm, _linkRes.PoutIm3Dbm);
+            if (mode == 1 && _pnRes != null)
+            {
+                if (LinkBotTitle != null)
+                    LinkBotTitle.Text = "IEEE 1139 PHASE NOISE: ■ Free-Running VCO (Orange)  ■ Closed-Loop PLL (Cyan)";
+                LinkIm3Chart.SetAxisStyle("Offset Frequency (Hz)", "L(f) (dBc/Hz)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+                LinkIm3Chart.SetParametricData(0, _pnRes.LogOffsetHz, _pnRes.FreeRunningDbcHz);
+                LinkIm3Chart.SetParametricData(2, _pnRes.LogOffsetHz, _pnRes.PllClosedLoopDbcHz);
+            }
+            else
+            {
+                if (LinkBotTitle != null)
+                    LinkBotTitle.Text = "TWO-TONE NONLINEARITY: ■ Fundamental (Cyan)  ■ IM3 Product (Orange)";
+                LinkIm3Chart.SetAxisStyle("Pin (dBm)", "Pout (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                LinkIm3Chart.SetParametricData(2, _linkRes.PinSweepDbm, _linkRes.PoutFundDbm);
+                LinkIm3Chart.SetParametricData(0, _linkRes.PinSweepDbm, _linkRes.PoutIm3Dbm);
+            }
             LinkIm3Chart.ZoomExtents();
         }
 
@@ -1061,9 +1092,10 @@ namespace Enf.OcsFFT.App.Views
                 PhdHeatmapChart.FitToHome();
                 if (is3d) PhdRadar3DPlot.SetSurfaceData(_radarRes.HeatmapDb, -50.0, 0.0, "dB");
 
-                PhdBotTitle.Text = "MATCHED-FILTER COMPRESSED RANGE PROFILE (Max Doppler Projection, dB)";
+                PhdBotTitle.Text = "COMPRESSED RANGE PROFILE (Cyan) + IEEE Std 686 CA-CFAR THRESHOLD (Orange)";
                 PhdBotChart.SetAxisStyle("Range (km)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 PhdBotChart.SetParametricData(2, _radarRes.RangeAxisKm, _radarRes.ZeroDopplerProfileDb);
+                PhdBotChart.SetParametricData(0, _radarRes.RangeAxisKm, _radarRes.CfarThresholdDb);
                 PhdBotChart.ZoomExtents();
 
                 PhdReadoutBox.Text = _radarRes.Summary;

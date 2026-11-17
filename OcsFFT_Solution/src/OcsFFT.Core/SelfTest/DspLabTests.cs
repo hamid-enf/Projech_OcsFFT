@@ -39,6 +39,7 @@ namespace Enf.OcsFFT.Core
             TestCompleteAnalogDigitalLab();
             TestIeeeStandardsLab();
             TestDigitalSignalMixer();
+            TestActiveNoiseCanceller();
             TestRfLabEngine();
         }
 
@@ -532,12 +533,16 @@ namespace Enf.OcsFFT.Core
                 && sp.WelchCiHighDb[10] > sp.WelchCiLowDb[10],
                 "IEEE Spectral Est: Welch 95% CI, Multitaper DPSS, Burg AR & MUSIC super-resolution");
 
-            // 10D: Morlet CWT + Haar DWT + Hilbert + Cepstrum + Coherence
+            // 10D: Morlet CWT + Haar DWT + Hilbert + Cepstrum + Coherence + Wavelet Denoise + Goertzel
             TimeFreqAdvancedResult tf = IeeeDspStandardsEngine.AnalyzeTimeFreqHilbertCoherence(12000.0, 7.5, 10.0);
+            double wThr, wSnr;
+            double[] denoised = IeeeDspStandardsEngine.RunWaveletDenoise(tf.Signal, 4, out wThr, out wSnr);
+            double[] goertzel = IeeeDspStandardsEngine.AnalyzeGoertzelBank(tf.Signal, 12000.0, new[] { 697.0, 1209.0, 1800.0 });
             SelfTest.Check(tf.CwtScalogramDb.GetLength(0) == 1024
                 && Math.Abs(tf.DetectedEchoMs - 7.5) < 1.0
-                && tf.MeanCoherencePassband > 0.3 && tf.DwtBandEnergyPct.Length == 5,
-                "IEEE Time-Freq: Morlet CWT, Haar DWT, Hilbert Envelope, Cepstrum Echo & Coherence");
+                && tf.MeanCoherencePassband > 0.3 && tf.DwtBandEnergyPct.Length == 5
+                && denoised.Length == tf.Signal.Length && wThr > 0.0 && goertzel.Length == 3,
+                "IEEE Time-Freq: Morlet CWT, Haar DWT, Hilbert, Cepstrum, Coherence, Wavelet Denoise & Goertzel");
 
             // 10E: IEEE 181 Pulse + Eye + RJ/PJ/TJ + RLS vs Kalman + Farrow
             PulseEyeAdaptiveResult pe = IeeeDspStandardsEngine.AnalyzePulseEyeAndAdaptive(100.0, 18.0, 35.0, 12.0);
@@ -661,12 +666,47 @@ namespace Enf.OcsFFT.Core
                 && dpd.AcprAfterDbc < dpd.AcprBeforeDbc && dpd.EvmAfterPct < dpd.EvmBeforePct,
                 "RF Lab Engine [PhD/Postdoc]: MUSIC DOA, LFM Radar Range-Doppler & Memory-Poly DPD");
 
-            // 8. Microstrip FR-4, Skin Depth, Phase Noise Jitter & FCC/ETSI Spectral Mask
+            // 8. Microstrip FR-4, Skin Depth, Phase Noise Leeson/Jitter, Mu1/Mu2, CA-CFAR & Spectral Mask
             double jitterPs = RfLabEngine.ComputePhaseNoiseRmsJitterPs(2.4e9, new[] { 1e3, 1e4, 1e5, 1e6, 1e7 }, new[] { -85.0, -105.0, -125.0, -140.0, -150.0 });
+            PhaseNoiseLeesonResult leeson = RfLabEngine.AnalyzePhaseNoiseLeeson(2.4e9, 65.0, 3.0, 10.0, 25000.0, 80000.0, -112.0);
             double[] mask = RfLabEngine.BuildSpectralMaskCurve(new[] { 0.0, 1.0e6, 3.0e6 }, 1.0e6, false);
             SelfTest.Check(matched.MicrostripWidthMm > 2.0 && matched.MicrostripWidthMm < 4.5 && matched.SkinDepthUm > 1.0
+                && stab.Mu1.Length == 2 && stab.Mu1[0] > 1.0 && rad.CfarThresholdDb.Length > 10 && rad.DetectedTargetCount >= 2
+                && leeson.RmsJitterPllPs > 0.0 && leeson.RmsJitterPllPs < leeson.RmsJitterFreePs
                 && jitterPs > 0.01 && jitterPs < 50.0 && mask[0] == 0.0 && mask[2] < -40.0,
-                "RF Lab Engine [World-Class]: FR-4 Microstrip W, Cu Skin Depth, Phase Noise Jitter & Spectral Mask");
+                "RF Lab Engine [IEEE World-Class]: Edwards-Sinsky Mu1, IEEE 1139 Leeson PLL Jitter, IEEE 686 CA-CFAR & Spectral Mask");
+        }
+
+        private static void TestActiveNoiseCanceller()
+        {
+            double fs = 16000.0;
+            var clean = new double[4096];
+            for (int i = 0; i < clean.Length; i++)
+                clean[i] = 0.45 * Math.Sin(2.0 * Math.PI * 440.0 * i / fs);
+
+            SosFilter postSos = ClassicFilterDesign.Butterworth(4, 1500.0, fs, FilterPassType.LowPass, 0.0);
+            AncAlgorithmKind[] algos =
+            {
+                AncAlgorithmKind.Lms, AncAlgorithmKind.Nlms, AncAlgorithmKind.FxLms, AncAlgorithmKind.LeakyFxLms,
+                AncAlgorithmKind.Rls, AncAlgorithmKind.Apa, AncAlgorithmKind.KalmanAnc, AncAlgorithmKind.SpectralWiener
+            };
+            for (int i = 0; i < algos.Length; i++)
+            {
+                var cfg = new AncProcessConfig
+                {
+                    Algorithm = algos[i],
+                    Scenario = algos[i] == AncAlgorithmKind.SpectralWiener ? AncNoiseScenario.AddBroadbandFanNoise : AncNoiseScenario.AddPowerHum50Hz,
+                    PostFilter = i == 1 ? AncPostFilterKind.DesignedFilterTab4 : AncPostFilterKind.None,
+                    FilterOrder = 24,
+                    StepSizeMu = 0.08,
+                    SampleRateHz = fs
+                };
+                AncProcessResult res = ActiveNoiseCanceller.Process(clean, null, cfg, null, postSos, null, null);
+                SelfTest.Check(res.CleanedOutput.Length == clean.Length
+                    && res.LearningCurveDb.Length == clean.Length
+                    && res.NoiseReductionDb > 1.0,
+                    "ActiveNoiseCanceller: " + algos[i] + " converges & reduces noise");
+            }
         }
     }
 }

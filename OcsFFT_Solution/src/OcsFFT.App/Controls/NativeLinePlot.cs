@@ -1,22 +1,21 @@
 // =====================================================================
 // ENF OcsFFT — App / Controls / NativeLinePlot.cs
 // ---------------------------------------------------------------------
-// 100% SciChart-free native WPF engineering chart built atop
-// Enf.OcsFFT.Charting.Native (NativeViewport, NativeAxisTicks,
-// NativeTimeTicks, NativeFrequencyTicks). Supports up to 8 traces,
-// scatter mode, NaN gap mode, log-decade / SI / time axes, guides,
-// point markers, interactive A/B/C/D cursors, wheel-zoom, drag-pan,
-// and double-click auto-fit.
+// High-speed 100% native WPF engineering line/scatter chart built atop
+// Enf.OcsFFT.Charting.Native. Features:
+//   * DrawingGroup scene caching (zero geometry rebuild during mouse move)
+//   * O(log N) binary-search viewport culling on monotonic X arrays
+//   * Min/Max bucket decimation preserving all signal peaks at 60+ FPS
+//   * Mouse-wheel XY zoom (Shift=X-only, Ctrl=Y-only), Left-drag pan,
+//     Right-drag Box-Zoom, Double-click fit, and A/B/C/D cursors.
 // Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
 // =====================================================================
 
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using Enf.OcsFFT.Charting.Native;
 
 namespace Enf.OcsFFT.App.Controls
 {
@@ -36,6 +35,7 @@ namespace Enf.OcsFFT.App.Controls
         {
             public double[] Xs;
             public double[] Ys;
+            public bool MonotonicX;
             public bool Scatter;
             public bool GapMode;
             public bool Visible = true;
@@ -56,6 +56,8 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Pen[] SolidPens;
         private static readonly Brush[] DotBrushes;
         private static readonly Brush PlotBg = Freeze(new SolidColorBrush(Color.FromRgb(13, 18, 26)));
+        private static readonly Brush BoxZoomFill = Freeze(new SolidColorBrush(Color.FromArgb(40, 0, 210, 224)));
+        private static readonly Pen BoxZoomPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0, 210, 224))), 1.2) { DashStyle = DashStyles.Dash });
         private static readonly Pen GridPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(46, 130, 160, 195))), 1.0));
         private static readonly Pen ZeroPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(80, 160, 185, 210))), 1.0));
         private static readonly Pen BorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(68, 84, 104))), 1.0));
@@ -77,7 +79,7 @@ namespace Enf.OcsFFT.App.Controls
             {
                 var b = Freeze(new SolidColorBrush(PaletteColors[i]));
                 DotBrushes[i] = b;
-                SolidPens[i] = FreezePen(new Pen(b, 1.55));
+                SolidPens[i] = FreezePen(new Pen(b, 1.5));
             }
         }
 
@@ -96,14 +98,21 @@ namespace Enf.OcsFFT.App.Controls
         private double _xMin = 0.0, _xMax = 1.0, _yMin = -1.0, _yMax = 1.0;
         private bool _userZoomed;
 
+        // Cached static/data scene so hover readout does NOT rebuild geometries
+        private DrawingGroup _cachedScene;
+        private bool _sceneDirty = true;
+        private double _cachedW, _cachedH;
+
         // Cursors A/B (X) and C/D (Y)
         private bool _showXCursor, _showYCursor;
         private double _curA, _curB, _curC, _curD;
-        private int _dragCursor; // 0=none, 1=A, 2=B, 3=C, 4=D
+        private int _dragCursor;
 
-        // Mouse pan & hover
+        // Mouse pan, box-zoom & hover
         private bool _panning;
+        private bool _boxZooming;
         private Point _panStartPt;
+        private Point _boxCurrPt;
         private double _panStartXMin, _panStartXMax, _panStartYMin, _panStartYMax;
         private Point? _hoverPt;
 
@@ -122,13 +131,19 @@ namespace Enf.OcsFFT.App.Controls
             EnableMouseDragPan = true;
         }
 
+        private void InvalidateScene()
+        {
+            _sceneDirty = true;
+            InvalidateVisual();
+        }
+
         public void SetAxisStyle(string xTitle, string yTitle, AxisTickStyle xTickStyle, AxisTickStyle yTickStyle)
         {
             _xTitle = xTitle ?? "";
             _yTitle = yTitle ?? "";
             _xStyle = xTickStyle;
             _yStyle = yTickStyle;
-            InvalidateVisual();
+            InvalidateScene();
         }
 
         public void ClearAll()
@@ -137,6 +152,7 @@ namespace Enf.OcsFFT.App.Controls
             {
                 _slots[i].Xs = null;
                 _slots[i].Ys = null;
+                _slots[i].MonotonicX = false;
                 _slots[i].Visible = true;
                 _slots[i].Scatter = false;
                 _slots[i].GapMode = false;
@@ -147,37 +163,40 @@ namespace Enf.OcsFFT.App.Controls
             _markerX = new double[0];
             _markerLabels = new string[0];
             _userZoomed = false;
-            InvalidateVisual();
+            InvalidateScene();
         }
 
         public void SetParametricData(int lineIndex, double[] xs, double[] ys)
         {
             if (lineIndex < 0 || lineIndex >= LineCount) return;
-            _slots[lineIndex].Xs = xs != null ? (double[])xs.Clone() : null;
-            _slots[lineIndex].Ys = ys != null ? (double[])ys.Clone() : null;
+            double[] xCopy = xs != null ? (double[])xs.Clone() : null;
+            double[] yCopy = ys != null ? (double[])ys.Clone() : null;
+            _slots[lineIndex].Xs = xCopy;
+            _slots[lineIndex].Ys = yCopy;
+            _slots[lineIndex].MonotonicX = CheckMonotonicAscending(xCopy);
             if (!_userZoomed) ComputeExtents();
-            InvalidateVisual();
+            InvalidateScene();
         }
 
         public void SetScatterMode(int lineIndex, bool isScatter)
         {
             if (lineIndex < 0 || lineIndex >= LineCount) return;
             _slots[lineIndex].Scatter = isScatter;
-            InvalidateVisual();
+            InvalidateScene();
         }
 
         public void SetGapMode(int lineIndex, bool hasGaps)
         {
             if (lineIndex < 0 || lineIndex >= LineCount) return;
             _slots[lineIndex].GapMode = hasGaps;
-            InvalidateVisual();
+            InvalidateScene();
         }
 
         public void SetLineVisible(int lineIndex, bool visible)
         {
             if (lineIndex < 0 || lineIndex >= LineCount) return;
             _slots[lineIndex].Visible = visible;
-            InvalidateVisual();
+            InvalidateScene();
         }
 
         public void SetHorizontalGuides(double[] ys, string[] labels, bool[] dashed)
@@ -185,31 +204,28 @@ namespace Enf.OcsFFT.App.Controls
             _hGuideY = ys ?? new double[0];
             _hGuideLabels = labels ?? new string[0];
             _hGuideDashed = dashed ?? new bool[0];
-            InvalidateVisual();
+            InvalidateScene();
         }
 
         public void SetPointMarkers(double[] xs, string[] labels)
         {
             _markerX = xs ?? new double[0];
             _markerLabels = labels ?? new string[0];
-            InvalidateVisual();
+            InvalidateScene();
         }
 
         public void ZoomExtents()
         {
             _userZoomed = false;
             ComputeExtents();
-            InvalidateVisual();
+            InvalidateScene();
         }
 
         public void SetCursors(bool showX, bool showY, double x0, double x1, double y0, double y1)
         {
             _showXCursor = showX;
             _showYCursor = showY;
-            _curA = x0;
-            _curB = x1;
-            _curC = y0;
-            _curD = y1;
+            _curA = x0; _curB = x1; _curC = y0; _curD = y1;
             InvalidateVisual();
             if (showX || showY)
             {
@@ -221,6 +237,16 @@ namespace Enf.OcsFFT.App.Controls
         public void GetCursorPositions(out double x0, out double x1, out double y0, out double y1)
         {
             x0 = _curA; x1 = _curB; y0 = _curC; y1 = _curD;
+        }
+
+        private static bool CheckMonotonicAscending(double[] xs)
+        {
+            if (xs == null || xs.Length < 2) return false;
+            for (int i = 1; i < xs.Length; i++)
+            {
+                if (double.IsNaN(xs[i]) || double.IsNaN(xs[i - 1]) || xs[i] < xs[i - 1]) return false;
+            }
+            return true;
         }
 
         private void ComputeExtents()
@@ -255,11 +281,7 @@ namespace Enf.OcsFFT.App.Controls
                 }
             }
 
-            if (!any)
-            {
-                _xMin = 0.0; _xMax = 1.0; _yMin = -1.0; _yMax = 1.0;
-                return;
-            }
+            if (!any) { _xMin = 0.0; _xMax = 1.0; _yMin = -1.0; _yMax = 1.0; return; }
 
             double dx = xMax - xMin;
             if (dx < 1e-12) { double p = Math.Max(1e-6, Math.Abs(xMin) * 0.1 + 0.5); xMin -= p; xMax += p; }
@@ -279,176 +301,200 @@ namespace Enf.OcsFFT.App.Controls
             return new Rect(58, 12, Math.Max(20, w - 72), Math.Max(20, h - 46));
         }
 
+        private void RebuildSceneCache(double w, double h, Rect plot, double dpi)
+        {
+            var group = new DrawingGroup();
+            using (DrawingContext dc = group.Open())
+            {
+                dc.DrawRectangle(PlotBg, null, new Rect(0, 0, w, h));
+
+                double xSpan = Math.Max(1e-15, _xMax - _xMin);
+                double ySpan = Math.Max(1e-15, _yMax - _yMin);
+
+                int gridDivs = 4;
+                for (int i = 0; i <= gridDivs; i++)
+                {
+                    double frac = i / (double)gridDivs;
+                    double gx = plot.Left + frac * plot.Width;
+                    double gy = plot.Bottom - frac * plot.Height;
+                    dc.DrawLine(GridPen, new Point(gx, plot.Top), new Point(gx, plot.Bottom));
+                    dc.DrawLine(GridPen, new Point(plot.Left, gy), new Point(plot.Right, gy));
+
+                    double xv = _xMin + frac * xSpan;
+                    double yv = _yMin + frac * ySpan;
+                    var ftX = new FormattedText(FormatTick(xv, _xStyle, xSpan), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, DimBrush, dpi);
+                    dc.DrawText(ftX, new Point(Math.Max(plot.Left, Math.Min(plot.Right - ftX.Width, gx - ftX.Width * 0.5)), plot.Bottom + 3));
+
+                    var ftY = new FormattedText(FormatTick(yv, _yStyle, ySpan), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, DimBrush, dpi);
+                    dc.DrawText(ftY, new Point(Math.Max(2, plot.Left - ftY.Width - 5), Math.Max(plot.Top, gy - ftY.Height * 0.5)));
+                }
+
+                if (!string.IsNullOrEmpty(_xTitle))
+                {
+                    var ftXt = new FormattedText(_xTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiTypeface, 10.0, TextBrush, dpi);
+                    dc.DrawText(ftXt, new Point(plot.Left + (plot.Width - ftXt.Width) * 0.5, h - ftXt.Height - 2));
+                }
+                if (!string.IsNullOrEmpty(_yTitle))
+                {
+                    var ftYt = new FormattedText(_yTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiTypeface, 10.0, TextBrush, dpi);
+                    dc.PushTransform(new RotateTransform(-90, 11, plot.Top + plot.Height * 0.5));
+                    dc.DrawText(ftYt, new Point(11 - ftYt.Width * 0.5, plot.Top + plot.Height * 0.5 - 8));
+                    dc.Pop();
+                }
+
+                dc.PushClip(new RectangleGeometry(plot));
+
+                if (_yMin < 0.0 && _yMax > 0.0)
+                {
+                    double zy = MapY(0.0, plot, _yMin, ySpan);
+                    dc.DrawLine(ZeroPen, new Point(plot.Left, zy), new Point(plot.Right, zy));
+                }
+                if (_xMin < 0.0 && _xMax > 0.0)
+                {
+                    double zx = MapX(0.0, plot, _xMin, xSpan);
+                    dc.DrawLine(ZeroPen, new Point(zx, plot.Top), new Point(zx, plot.Bottom));
+                }
+
+                for (int g = 0; g < _hGuideY.Length; g++)
+                {
+                    double gyVal = _hGuideY[g];
+                    if (double.IsNaN(gyVal) || double.IsInfinity(gyVal)) continue;
+                    double py = MapY(gyVal, plot, _yMin, ySpan);
+                    bool dash = g < _hGuideDashed.Length && _hGuideDashed[g];
+                    dc.DrawLine(dash ? GuideDashedPen : GuideSolidPen, new Point(plot.Left, py), new Point(plot.Right, py));
+                    if (g < _hGuideLabels.Length && !string.IsNullOrEmpty(_hGuideLabels[g]))
+                    {
+                        var ftG = new FormattedText(_hGuideLabels[g], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, GuideBrush, dpi);
+                        dc.DrawText(ftG, new Point(plot.Left + 6, Math.Max(plot.Top + 2, py - ftG.Height - 1)));
+                    }
+                }
+
+                for (int m = 0; m < _markerX.Length; m++)
+                {
+                    double mxVal = _markerX[m];
+                    if (double.IsNaN(mxVal) || double.IsInfinity(mxVal)) continue;
+                    double px = MapX(mxVal, plot, _xMin, xSpan);
+                    dc.DrawLine(GuideDashedPen, new Point(px, plot.Top), new Point(px, plot.Bottom));
+                    if (m < _markerLabels.Length && !string.IsNullOrEmpty(_markerLabels[m]))
+                    {
+                        var ftM = new FormattedText(_markerLabels[m], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, GuideBrush, dpi);
+                        dc.DrawText(ftM, new Point(Math.Min(plot.Right - ftM.Width - 2, px + 4), plot.Top + 4 + (m % 3) * 13));
+                    }
+                }
+
+                // Traces with O(log N) viewport culling + Min/Max bucket decimation
+                int maxBuckets = Math.Max(220, Math.Min(700, (int)plot.Width));
+                for (int sIdx = 0; sIdx < LineCount; sIdx++)
+                {
+                    LineSlot slot = _slots[sIdx];
+                    if (!slot.Visible || slot.Xs == null || slot.Ys == null) continue;
+                    int total = Math.Min(slot.Xs.Length, slot.Ys.Length);
+                    if (total == 0) continue;
+
+                    int iStart = 0, iEnd = total - 1;
+                    if (slot.MonotonicX && total > 32)
+                    {
+                        iStart = LowerBound(slot.Xs, total, _xMin) - 1;
+                        if (iStart < 0) iStart = 0;
+                        iEnd = UpperBound(slot.Xs, total, _xMax) + 1;
+                        if (iEnd >= total) iEnd = total - 1;
+                        if (iEnd < iStart) continue;
+                    }
+                    int visCount = iEnd - iStart + 1;
+
+                    if (slot.Scatter)
+                    {
+                        Brush br = DotBrushes[sIdx];
+                        int step = visCount > 1500 ? Math.Max(1, visCount / 1500) : 1;
+                        for (int i = iStart; i <= iEnd; i += step)
+                        {
+                            double xv = slot.Xs[i], yv = slot.Ys[i];
+                            if (double.IsNaN(xv) || double.IsInfinity(xv) || double.IsNaN(yv) || double.IsInfinity(yv)) continue;
+                            if (xv < _xMin || xv > _xMax || yv < _yMin || yv > _yMax) continue;
+                            dc.DrawEllipse(br, null, new Point(MapX(xv, plot, _xMin, xSpan), MapY(yv, plot, _yMin, ySpan)), 2.3, 2.3);
+                        }
+                    }
+                    else
+                    {
+                        var geo = new StreamGeometry();
+                        using (StreamGeometryContext ctx = geo.Open())
+                        {
+                            bool inSeg = false;
+                            if (visCount <= maxBuckets * 2 || slot.GapMode)
+                            {
+                                for (int i = iStart; i <= iEnd; i++)
+                                {
+                                    double xv = slot.Xs[i], yv = slot.Ys[i];
+                                    if (double.IsNaN(xv) || double.IsInfinity(xv) || double.IsNaN(yv) || double.IsInfinity(yv))
+                                    {
+                                        inSeg = false;
+                                        continue;
+                                    }
+                                    var pt = new Point(MapX(xv, plot, _xMin, xSpan), MapY(yv, plot, _yMin, ySpan));
+                                    if (!inSeg) { ctx.BeginFigure(pt, false, false); inSeg = true; }
+                                    else ctx.LineTo(pt, true, false);
+                                }
+                            }
+                            else
+                            {
+                                for (int b = 0; b < maxBuckets; b++)
+                                {
+                                    int b0 = iStart + (int)((long)b * visCount / maxBuckets);
+                                    int b1 = iStart + (int)((long)(b + 1) * visCount / maxBuckets);
+                                    if (b1 <= b0) b1 = b0 + 1;
+                                    if (b1 > iEnd + 1) b1 = iEnd + 1;
+                                    double yLo = double.PositiveInfinity, yHi = double.NegativeInfinity;
+                                    double xMid = slot.Xs[(b0 + b1 - 1) >> 1];
+                                    for (int k = b0; k < b1; k++)
+                                    {
+                                        double yv = slot.Ys[k];
+                                        if (double.IsNaN(yv) || double.IsInfinity(yv)) continue;
+                                        if (yv < yLo) yLo = yv;
+                                        if (yv > yHi) yHi = yv;
+                                    }
+                                    if (double.IsInfinity(yLo) || double.IsNaN(xMid)) { inSeg = false; continue; }
+                                    double px = MapX(xMid, plot, _xMin, xSpan);
+                                    var p1 = new Point(px, MapY(yLo, plot, _yMin, ySpan));
+                                    var p2 = new Point(px, MapY(yHi, plot, _yMin, ySpan));
+                                    if (!inSeg) { ctx.BeginFigure(p1, false, false); inSeg = true; }
+                                    else ctx.LineTo(p1, true, false);
+                                    if (Math.Abs(p2.Y - p1.Y) > 0.5) ctx.LineTo(p2, true, false);
+                                }
+                            }
+                        }
+                        geo.Freeze();
+                        dc.DrawGeometry(null, SolidPens[sIdx], geo);
+                    }
+                }
+
+                dc.Pop(); // end clip
+                dc.DrawRectangle(null, BorderPen, plot);
+            }
+            group.Freeze();
+            _cachedScene = group;
+            _cachedW = w;
+            _cachedH = h;
+            _sceneDirty = false;
+        }
+
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth, h = ActualHeight;
             if (w <= 4 || h <= 4) return;
-            dc.DrawRectangle(PlotBg, null, new Rect(0, 0, w, h));
-
             Rect plot = GetPlotRect();
             if (plot.IsEmpty) return;
 
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            if (_sceneDirty || _cachedScene == null || Math.Abs(_cachedW - w) > 0.5 || Math.Abs(_cachedH - h) > 0.5)
+                RebuildSceneCache(w, h, plot, dpi);
+
+            dc.DrawDrawing(_cachedScene);
+
             double xSpan = Math.Max(1e-15, _xMax - _xMin);
             double ySpan = Math.Max(1e-15, _yMax - _yMin);
 
-            // Grid & Ticks using NativeAxisTicks / NativeTimeTicks / NativeFrequencyTicks where bounded
-            int gridDivs = 4;
-            for (int i = 0; i <= gridDivs; i++)
-            {
-                double frac = i / (double)gridDivs;
-                double gx = plot.Left + frac * plot.Width;
-                double gy = plot.Bottom - frac * plot.Height;
-                dc.DrawLine(GridPen, new Point(gx, plot.Top), new Point(gx, plot.Bottom));
-                dc.DrawLine(GridPen, new Point(plot.Left, gy), new Point(plot.Right, gy));
-
-                double xv = _xMin + frac * xSpan;
-                double yv = _yMin + frac * ySpan;
-                string xLbl = FormatTick(xv, _xStyle, xSpan);
-                string yLbl = FormatTick(yv, _yStyle, ySpan);
-
-                var ftX = new FormattedText(xLbl, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, DimBrush, dpi);
-                dc.DrawText(ftX, new Point(Math.Max(plot.Left, Math.Min(plot.Right - ftX.Width, gx - ftX.Width * 0.5)), plot.Bottom + 3));
-
-                var ftY = new FormattedText(yLbl, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, DimBrush, dpi);
-                dc.DrawText(ftY, new Point(Math.Max(2, plot.Left - ftY.Width - 5), Math.Max(plot.Top, gy - ftY.Height * 0.5)));
-            }
-
-            // Axis Titles
-            if (!string.IsNullOrEmpty(_xTitle))
-            {
-                var ftXt = new FormattedText(_xTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiTypeface, 10.0, TextBrush, dpi);
-                dc.DrawText(ftXt, new Point(plot.Left + (plot.Width - ftXt.Width) * 0.5, h - ftXt.Height - 2));
-            }
-            if (!string.IsNullOrEmpty(_yTitle))
-            {
-                var ftYt = new FormattedText(_yTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiTypeface, 10.0, TextBrush, dpi);
-                dc.PushTransform(new RotateTransform(-90, 11, plot.Top + plot.Height * 0.5));
-                dc.DrawText(ftYt, new Point(11 - ftYt.Width * 0.5, plot.Top + plot.Height * 0.5 - 8));
-                dc.Pop();
-            }
-
-            // Clip plot interior
+            // Overlay layer: Cursors + Right-drag Box-Zoom + Hover Coordinate Badge
             dc.PushClip(new RectangleGeometry(plot));
-
-            // Zero axes
-            if (_yMin < 0.0 && _yMax > 0.0)
-            {
-                double zy = MapY(0.0, plot, _yMin, ySpan);
-                dc.DrawLine(ZeroPen, new Point(plot.Left, zy), new Point(plot.Right, zy));
-            }
-            if (_xMin < 0.0 && _xMax > 0.0)
-            {
-                double zx = MapX(0.0, plot, _xMin, xSpan);
-                dc.DrawLine(ZeroPen, new Point(zx, plot.Top), new Point(zx, plot.Bottom));
-            }
-
-            // Horizontal guides
-            for (int g = 0; g < _hGuideY.Length; g++)
-            {
-                double gyVal = _hGuideY[g];
-                if (double.IsNaN(gyVal) || double.IsInfinity(gyVal)) continue;
-                double py = MapY(gyVal, plot, _yMin, ySpan);
-                bool dash = g < _hGuideDashed.Length && _hGuideDashed[g];
-                dc.DrawLine(dash ? GuideDashedPen : GuideSolidPen, new Point(plot.Left, py), new Point(plot.Right, py));
-                if (g < _hGuideLabels.Length && !string.IsNullOrEmpty(_hGuideLabels[g]))
-                {
-                    var ftG = new FormattedText(_hGuideLabels[g], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, GuideBrush, dpi);
-                    dc.DrawText(ftG, new Point(plot.Left + 6, Math.Max(plot.Top + 2, py - ftG.Height - 1)));
-                }
-            }
-
-            // Vertical point markers
-            for (int m = 0; m < _markerX.Length; m++)
-            {
-                double mxVal = _markerX[m];
-                if (double.IsNaN(mxVal) || double.IsInfinity(mxVal)) continue;
-                double px = MapX(mxVal, plot, _xMin, xSpan);
-                dc.DrawLine(GuideDashedPen, new Point(px, plot.Top), new Point(px, plot.Bottom));
-                if (m < _markerLabels.Length && !string.IsNullOrEmpty(_markerLabels[m]))
-                {
-                    var ftM = new FormattedText(_markerLabels[m], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, GuideBrush, dpi);
-                    dc.DrawText(ftM, new Point(Math.Min(plot.Right - ftM.Width - 2, px + 4), plot.Top + 4 + (m % 3) * 13));
-                }
-            }
-
-            // Traces (with fast Min/Max stride decimation when n > 4096)
-            for (int sIdx = 0; sIdx < LineCount; sIdx++)
-            {
-                LineSlot slot = _slots[sIdx];
-                if (!slot.Visible || slot.Xs == null || slot.Ys == null) continue;
-                int n = Math.Min(slot.Xs.Length, slot.Ys.Length);
-                if (n == 0) continue;
-
-                if (slot.Scatter)
-                {
-                    Brush br = DotBrushes[sIdx];
-                    int step = n > 2000 ? Math.Max(1, n / 2000) : 1;
-                    for (int i = 0; i < n; i += step)
-                    {
-                        double xv = slot.Xs[i], yv = slot.Ys[i];
-                        if (double.IsNaN(xv) || double.IsInfinity(xv) || double.IsNaN(yv) || double.IsInfinity(yv)) continue;
-                        double px = MapX(xv, plot, _xMin, xSpan);
-                        double py = MapY(yv, plot, _yMin, ySpan);
-                        dc.DrawEllipse(br, null, new Point(px, py), 2.4, 2.4);
-                    }
-                }
-                else
-                {
-                    var geo = new StreamGeometry();
-                    using (StreamGeometryContext ctx = geo.Open())
-                    {
-                        bool inSeg = false;
-                        int maxDraw = Math.Max(1200, (int)plot.Width * 2);
-                        if (n <= maxDraw || slot.GapMode)
-                        {
-                            for (int i = 0; i < n; i++)
-                            {
-                                double xv = slot.Xs[i], yv = slot.Ys[i];
-                                if (double.IsNaN(xv) || double.IsInfinity(xv) || double.IsNaN(yv) || double.IsInfinity(yv))
-                                {
-                                    inSeg = false;
-                                    continue;
-                                }
-                                var pt = new Point(MapX(xv, plot, _xMin, xSpan), MapY(yv, plot, _yMin, ySpan));
-                                if (!inSeg) { ctx.BeginFigure(pt, false, false); inSeg = true; }
-                                else ctx.LineTo(pt, true, false);
-                            }
-                        }
-                        else
-                        {
-                            // Min/Max bucket envelope preserves every peak cleanly
-                            int buckets = Math.Max(400, (int)plot.Width);
-                            for (int b = 0; b < buckets; b++)
-                            {
-                                int i0 = (int)((long)b * n / buckets);
-                                int i1 = (int)((long)(b + 1) * n / buckets);
-                                if (i1 <= i0) i1 = i0 + 1;
-                                if (i1 > n) i1 = n;
-                                double yLo = double.PositiveInfinity, yHi = double.NegativeInfinity;
-                                double xMid = slot.Xs[(i0 + i1 - 1) >> 1];
-                                for (int k = i0; k < i1; k++)
-                                {
-                                    double yv = slot.Ys[k];
-                                    if (double.IsNaN(yv) || double.IsInfinity(yv)) continue;
-                                    if (yv < yLo) yLo = yv;
-                                    if (yv > yHi) yHi = yv;
-                                }
-                                if (double.IsInfinity(yLo) || double.IsNaN(xMid)) { inSeg = false; continue; }
-                                var p1 = new Point(MapX(xMid, plot, _xMin, xSpan), MapY(yLo, plot, _yMin, ySpan));
-                                var p2 = new Point(p1.X, MapY(yHi, plot, _yMin, ySpan));
-                                if (!inSeg) { ctx.BeginFigure(p1, false, false); inSeg = true; }
-                                else ctx.LineTo(p1, true, false);
-                                if (Math.Abs(p2.Y - p1.Y) > 0.4) ctx.LineTo(p2, true, false);
-                            }
-                        }
-                    }
-                    geo.Freeze();
-                    dc.DrawGeometry(null, SolidPens[sIdx], geo);
-                }
-            }
-
-            // Cursors A/B (X) and C/D (Y)
             if (_showXCursor)
             {
                 double pa = MapX(_curA, plot, _xMin, xSpan);
@@ -467,9 +513,12 @@ namespace Enf.OcsFFT.App.Controls
                 dc.DrawText(new FormattedText("C", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, TextBrush, dpi), new Point(plot.Left + 4, pc - 13));
                 dc.DrawText(new FormattedText("D", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, TextBrush, dpi), new Point(plot.Left + 4, pd - 13));
             }
-
-            // Hover coordinate badge
-            if (_hoverPt.HasValue && plot.Contains(_hoverPt.Value))
+            if (_boxZooming)
+            {
+                var r = new Rect(_panStartPt, _boxCurrPt);
+                dc.DrawRectangle(BoxZoomFill, BoxZoomPen, r);
+            }
+            if (_hoverPt.HasValue && plot.Contains(_hoverPt.Value) && !_panning && !_boxZooming)
             {
                 Point hp = _hoverPt.Value;
                 double hx = _xMin + ((hp.X - plot.Left) / plot.Width) * xSpan;
@@ -479,9 +528,31 @@ namespace Enf.OcsFFT.App.Controls
                 dc.DrawRectangle(PlotBg, BorderPen, new Rect(plot.Right - ftH.Width - 10, plot.Top + 4, ftH.Width + 6, ftH.Height + 3));
                 dc.DrawText(ftH, new Point(plot.Right - ftH.Width - 7, plot.Top + 5.5));
             }
+            dc.Pop();
+        }
 
-            dc.Pop(); // end plot clip
-            dc.DrawRectangle(null, BorderPen, plot);
+        private static int LowerBound(double[] arr, int count, double target)
+        {
+            int lo = 0, hi = count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (arr[mid] < target) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        private static int UpperBound(double[] arr, int count, double target)
+        {
+            int lo = 0, hi = count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (arr[mid] <= target) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo - 1;
         }
 
         protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -494,31 +565,34 @@ namespace Enf.OcsFFT.App.Controls
             double fy = Math.Max(0.0, Math.Min(1.0, (plot.Bottom - p.Y) / plot.Height));
 
             double factor = e.Delta > 0 ? 0.8 : 1.25;
-            double xSpan = _xMax - _xMin;
-            double ySpan = _yMax - _yMin;
-            double anchorX = _xMin + fx * xSpan;
-            double anchorY = _yMin + fy * ySpan;
+            bool zoomX = (Keyboard.Modifiers & ModifierKeys.Control) == 0;
+            bool zoomY = (Keyboard.Modifiers & ModifierKeys.Shift) == 0;
 
-            double newXSpan = Math.Max(1e-12, Math.Min(1e12, xSpan * factor));
-            double newYSpan = Math.Max(1e-12, Math.Min(1e12, ySpan * factor));
-            _xMin = anchorX - fx * newXSpan;
-            _xMax = _xMin + newXSpan;
-            _yMin = anchorY - fy * newYSpan;
-            _yMax = _yMin + newYSpan;
+            if (zoomX)
+            {
+                double xSpan = _xMax - _xMin;
+                double anchorX = _xMin + fx * xSpan;
+                double newXSpan = Math.Max(1e-12, Math.Min(1e12, xSpan * factor));
+                _xMin = anchorX - fx * newXSpan;
+                _xMax = _xMin + newXSpan;
+            }
+            if (zoomY)
+            {
+                double ySpan = _yMax - _yMin;
+                double anchorY = _yMin + fy * ySpan;
+                double newYSpan = Math.Max(1e-12, Math.Min(1e12, ySpan * factor));
+                _yMin = anchorY - fy * newYSpan;
+                _yMax = _yMin + newYSpan;
+            }
             _userZoomed = true;
-            InvalidateVisual();
+            InvalidateScene();
             e.Handled = true;
         }
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
             base.OnMouseLeftButtonDown(e);
-            if (e.ClickCount == 2)
-            {
-                ZoomExtents();
-                e.Handled = true;
-                return;
-            }
+            if (e.ClickCount == 2) { ZoomExtents(); e.Handled = true; return; }
             Rect plot = GetPlotRect();
             if (plot.IsEmpty) return;
             Point p = e.GetPosition(this);
@@ -548,12 +622,67 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseRightButtonDown(e);
+            Rect plot = GetPlotRect();
+            if (plot.IsEmpty) return;
+            Point p = e.GetPosition(this);
+            if (!plot.Contains(p)) return;
+            _boxZooming = true;
+            _panStartPt = p;
+            _boxCurrPt = p;
+            CaptureMouse();
+            e.Handled = true;
+        }
+
+        protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseRightButtonUp(e);
+            if (!_boxZooming) return;
+            _boxZooming = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            Rect plot = GetPlotRect();
+            Point p = e.GetPosition(this);
+            double dxPx = Math.Abs(p.X - _panStartPt.X);
+            double dyPx = Math.Abs(p.Y - _panStartPt.Y);
+            if (dxPx >= 8.0 && dyPx >= 8.0 && !plot.IsEmpty)
+            {
+                double x0 = Math.Max(plot.Left, Math.Min(plot.Right, Math.Min(_panStartPt.X, p.X)));
+                double x1 = Math.Max(plot.Left, Math.Min(plot.Right, Math.Max(_panStartPt.X, p.X)));
+                double y0 = Math.Max(plot.Top, Math.Min(plot.Bottom, Math.Min(_panStartPt.Y, p.Y)));
+                double y1 = Math.Max(plot.Top, Math.Min(plot.Bottom, Math.Max(_panStartPt.Y, p.Y)));
+                double xSpan = _xMax - _xMin;
+                double ySpan = _yMax - _yMin;
+                double nxMin = _xMin + ((x0 - plot.Left) / plot.Width) * xSpan;
+                double nxMax = _xMin + ((x1 - plot.Left) / plot.Width) * xSpan;
+                double nyMax = _yMin + ((plot.Bottom - y0) / plot.Height) * ySpan;
+                double nyMin = _yMin + ((plot.Bottom - y1) / plot.Height) * ySpan;
+                if (nxMax - nxMin > 1e-12 && nyMax - nyMin > 1e-12)
+                {
+                    _xMin = nxMin; _xMax = nxMax;
+                    _yMin = nyMin; _yMax = nyMax;
+                    _userZoomed = true;
+                    InvalidateScene();
+                    e.Handled = true;
+                    return;
+                }
+            }
+            InvalidateVisual();
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
             Rect plot = GetPlotRect();
             Point p = e.GetPosition(this);
-            _hoverPt = p;
+
+            if (_boxZooming)
+            {
+                _boxCurrPt = p;
+                InvalidateVisual();
+                return;
+            }
 
             if (_dragCursor != 0 && !plot.IsEmpty)
             {
@@ -578,8 +707,20 @@ namespace Enf.OcsFFT.App.Controls
                 _xMin = _panStartXMin - dx; _xMax = _panStartXMax - dx;
                 _yMin = _panStartYMin + dy; _yMax = _panStartYMax + dy;
                 _userZoomed = true;
+                InvalidateScene();
+                return;
             }
-            InvalidateVisual();
+
+            if (plot.Contains(p))
+            {
+                _hoverPt = p;
+                InvalidateVisual(); // Only redraws lightweight overlay, NOT cached geometries!
+            }
+            else if (_hoverPt.HasValue)
+            {
+                _hoverPt = null;
+                InvalidateVisual();
+            }
         }
 
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
@@ -593,8 +734,7 @@ namespace Enf.OcsFFT.App.Controls
         protected override void OnMouseLeave(MouseEventArgs e)
         {
             base.OnMouseLeave(e);
-            _hoverPt = null;
-            InvalidateVisual();
+            if (_hoverPt.HasValue) { _hoverPt = null; InvalidateVisual(); }
         }
 
         private static double MapX(double x, Rect plot, double xMin, double xSpan)
@@ -610,19 +750,9 @@ namespace Enf.OcsFFT.App.Controls
         private static string FormatTick(double v, AxisTickStyle style, double span)
         {
             if (double.IsNaN(v) || double.IsInfinity(v)) return "—";
-            if (style == AxisTickStyle.LogDecade)
-            {
-                double f = Math.Pow(10.0, v);
-                return FormatSi(f, "Hz");
-            }
-            if (style == AxisTickStyle.Time)
-            {
-                return FormatSi(v, "s");
-            }
-            if (style == AxisTickStyle.Si)
-            {
-                return FormatSi(v, "");
-            }
+            if (style == AxisTickStyle.LogDecade) return FormatSi(Math.Pow(10.0, v), "Hz");
+            if (style == AxisTickStyle.Time) return FormatSi(v, "s");
+            if (style == AxisTickStyle.Si) return FormatSi(v, "");
             if (Math.Abs(v) < 1e-12) return "0";
             if (Math.Abs(v) >= 1e5 || (Math.Abs(v) < 1e-3 && span < 1e-2))
                 return v.ToString("G3", CultureInfo.InvariantCulture);

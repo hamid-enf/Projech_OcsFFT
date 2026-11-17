@@ -538,8 +538,15 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Text="TWO-TONE NONLINEARITY: FUNDAMENTAL vs IM3 &amp; P1dB COMPRESSION" FontWeight="SemiBold" FontSize="11.5"
-                                               Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" VerticalAlignment="Center" />
+                                    <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                        <ComboBox x:Name="LinkBotModeCombo" DockPanel.Dock="Right" Width="245" SelectedIndex="0"
+                                                  SelectionChanged="OnLinkBotModeChanged">
+                                            <ComboBoxItem Content="Two-Tone Linearity: Fund vs IM3" />
+                                            <ComboBoxItem Content="IEEE 1139 Leeson Phase Noise &amp; PLL Jitter" />
+                                        </ComboBox>
+                                        <TextBlock x:Name="LinkBotTitle" Text="TWO-TONE NONLINEARITY: FUNDAMENTAL vs IM3 &amp; P1dB COMPRESSION" FontWeight="SemiBold" FontSize="11.5"
+                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                    </DockPanel>
                                     <controls:NativeLinePlot x:Name="LinkIm3Chart" Grid.Row="1" />
                                 </Grid>
                             </Border>

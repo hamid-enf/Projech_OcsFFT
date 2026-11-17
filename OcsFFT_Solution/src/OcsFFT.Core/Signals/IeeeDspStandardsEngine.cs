@@ -1440,5 +1440,112 @@ namespace Enf.OcsFFT.Core.Signals
             }
             return maxErr;
         }
+
+        // ==============================================================
+        // 10F. IEEE DONOHO-JOHNSTONE WAVELET DENOISING & GOERTZEL BANK
+        // ==============================================================
+        public static double[] RunWaveletDenoise(double[] signal, int levels, out double threshold, out double snrGainDb)
+        {
+            if (signal == null || signal.Length < 16)
+            {
+                threshold = 0.0;
+                snrGainDb = 0.0;
+                return signal ?? new double[0];
+            }
+            int nPow2 = 1;
+            while (nPow2 * 2 <= signal.Length) nPow2 <<= 1;
+            if (nPow2 < 16) nPow2 = 16;
+
+            int maxLv = Math.Max(1, Math.Min(levels, (int)Math.Log(nPow2, 2) - 2));
+            var work = new double[nPow2];
+            Array.Copy(signal, work, Math.Min(nPow2, signal.Length));
+
+            double invSq2 = 1.0 / Math.Sqrt(2.0);
+            int len = nPow2;
+            var d1 = new List<double>(nPow2 / 2);
+
+            // Forward Haar DWT decomposition
+            for (int lv = 0; lv < maxLv; lv++)
+            {
+                int half = len / 2;
+                var tmp = new double[len];
+                for (int i = 0; i < half; i++)
+                {
+                    tmp[i] = (work[2 * i] + work[2 * i + 1]) * invSq2;
+                    double det = (work[2 * i] - work[2 * i + 1]) * invSq2;
+                    tmp[half + i] = det;
+                    if (lv == 0) d1.Add(Math.Abs(det));
+                }
+                Array.Copy(tmp, 0, work, 0, len);
+                len = half;
+            }
+
+            // Donoho-Johnstone MAD noise estimator + VisuShrink Universal Threshold
+            d1.Sort();
+            double mad = d1.Count > 0 ? d1[d1.Count / 2] : 0.0;
+            double sigma = mad / 0.67448975;
+            threshold = sigma * Math.Sqrt(2.0 * Math.Log(nPow2));
+
+            // Soft-threshold detail coefficients only (keep approximation band intact)
+            for (int i = len; i < nPow2; i++)
+            {
+                double v = work[i];
+                double av = Math.Abs(v);
+                work[i] = av <= threshold ? 0.0 : (v > 0.0 ? av - threshold : -(av - threshold));
+            }
+
+            // Inverse Haar DWT reconstruction
+            for (int lv = maxLv - 1; lv >= 0; lv--)
+            {
+                int full = len * 2;
+                var tmp = new double[full];
+                for (int i = 0; i < len; i++)
+                {
+                    double a = work[i], d = work[len + i];
+                    tmp[2 * i] = (a + d) * invSq2;
+                    tmp[2 * i + 1] = (a - d) * invSq2;
+                }
+                Array.Copy(tmp, 0, work, 0, full);
+                len = full;
+            }
+
+            double inVar = 0.0, diffVar = 0.0;
+            for (int i = 0; i < nPow2; i++)
+            {
+                inVar += signal[i] * signal[i];
+                double r = signal[i] - work[i];
+                diffVar += r * r;
+            }
+            snrGainDb = 10.0 * Math.Log10(Math.Max(1e-12, inVar) / Math.Max(1e-12, inVar - 0.5 * diffVar));
+            var result = (double[])signal.Clone();
+            Array.Copy(work, result, nPow2);
+            return result;
+        }
+
+        public static double[] AnalyzeGoertzelBank(double[] signal, double sampleRateHz, double[] targetFreqsHz)
+        {
+            if (signal == null || signal.Length == 0 || targetFreqsHz == null || targetFreqsHz.Length == 0 || !(sampleRateHz > 0.0))
+                return new double[0];
+
+            int n = signal.Length;
+            var magDb = new double[targetFreqsHz.Length];
+            for (int t = 0; t < targetFreqsHz.Length; t++)
+            {
+                double k = (n * targetFreqsHz[t]) / sampleRateHz;
+                double w = 2.0 * Math.PI * k / n;
+                double cosW = Math.Cos(w);
+                double coeff = 2.0 * cosW;
+                double q1 = 0.0, q2 = 0.0;
+                for (int i = 0; i < n; i++)
+                {
+                    double q0 = coeff * q1 - q2 + signal[i];
+                    q2 = q1;
+                    q1 = q0;
+                }
+                double pwr = Math.Max(1e-18, (q1 * q1 + q2 * q2 - q1 * q2 * coeff) / (n * n * 0.25));
+                magDb[t] = 10.0 * Math.Log10(pwr);
+            }
+            return magDb;
+        }
     }
 }

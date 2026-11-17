@@ -111,7 +111,7 @@ namespace Enf.OcsFFT.App.Views
         // ---- Lazy per-tab / per-subtab initialization + Collapsible docks ----
         private readonly bool[] _tabInitialized = new bool[10];
         private readonly bool[] _fpgaSubInitialized = new bool[5];
-        private readonly bool[] _audSubInitialized = new bool[6];
+        private readonly bool[] _audSubInitialized = new bool[7];
         private readonly bool[] _ieeeSubInitialized = new bool[5];
         private bool _paramsDockExpanded = true;
         private bool _schematicDockExpanded = true;
@@ -279,6 +279,7 @@ namespace Enf.OcsFFT.App.Views
                 case 3: RunAudioSpeakerLab(); break;
                 case 4: RunAudioDigitalLab(); break;
                 case 5: RunDigitalMixerLab(); break;
+                case 6: RunAncLab(); break;
             }
         }
 
