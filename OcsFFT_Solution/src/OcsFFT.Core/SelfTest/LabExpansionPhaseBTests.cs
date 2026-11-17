@@ -183,9 +183,9 @@ namespace Enf.OcsFFT.Core
                 "LX-11.4: Battery DCIR, SoH proxy, and OCV rest gating verified");
 
             // High-side Rref impedance formula & CurrentAnalysis PeakToPeakAmps verification
-            var vCh1 = new[] { new System.Numerics.Complex(2.0, 0.0) };
-            var vCh2 = new[] { new System.Numerics.Complex(1.0, 0.0) };
-            var zHigh = ImpedanceMetrics.ComputeZHighSideRef(vCh1, vCh2, 100.0);
+            var vCh1High = new[] { new System.Numerics.Complex(2.0, 0.0) };
+            var vCh2High = new[] { new System.Numerics.Complex(1.0, 0.0) };
+            var zHigh = ImpedanceMetrics.ComputeZHighSideRef(vCh1High, vCh2High, 100.0);
             SelfTest.Check(Math.Abs(zHigh[0].Real - 100.0) < 1e-9,
                 "LX-11.1: ComputeZHighSideRef recovers Rref when Vch2 == Vch1/2");
 
