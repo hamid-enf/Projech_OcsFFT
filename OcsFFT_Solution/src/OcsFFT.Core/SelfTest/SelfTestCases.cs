@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -43874,7 +43874,7 @@ steps:
                 // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
                 SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 9
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 5
-                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 9
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 8
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 4
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.LogicAnalyzer) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.SignalLab) == "HW"
@@ -43883,21 +43883,24 @@ steps:
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MeasurementSuite) == "LIVE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope
-                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspLab,
-                    "R175: Honest Workbench classifies all 26 rail instruments (8 HW + 5 LIVE + 9 FILE + 4 SIM) and redirects retired PatternOut/FilterDesigner");
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspLab
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AudioAnalyzer) == WorkbenchInstruments.DspLab,
+                    "R175: Honest Workbench classifies all rail instruments (9 HW + 5 LIVE + 8 FILE + 4 SIM + 2 LAB) and redirects retired IDs");
                 // R675 retired one SIM instrument (6 -> 5). This assertion
                 // was the THIRD place that count was pinned and the only one
                 // the R675 sweep missed: it names no instrument at all, it
                 // pins the SIZE of the set. Grepping for a deleted member's
                 // NAME cannot find the pins that will break -- grep for the
                 // COUNT, and for the tier names, as well.
-                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 1
+                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 2
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.RoboticsLab) == "LAB"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.NativeChartLab) == "LAB"
+                    && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.RoboticsLab)
                     && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.NativeChartLab)
-                    && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.AudioAnalyzer) >= 0
+                    && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.RoboticsLab) >= 0
                     && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.NativeChartLab)
-                        == Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.AudioAnalyzer) + 1,
-                    "Chart Lab has LAB provenance immediately after Audio Analyzer");
+                        == Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.RoboticsLab) + 1,
+                    "Robotics Lab & Chart Lab have LAB provenance (AudioAnalyzer retired into DspLab Tab 9)");
 
                 // ---- R174.3: what a pattern really plays
                 // His doubt: is the frequency on the screen the frequency on

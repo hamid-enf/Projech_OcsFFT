@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / MainWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Controller: wires services, panels, menus, shortcuts, profiles and the
@@ -1303,7 +1303,9 @@ namespace Enf.OcsFFT.App
                 case WorkbenchInstruments.LabPlayer:
                     return new Enf.OcsFFT.App.Views.LabPlayerWindow();
                 case WorkbenchInstruments.AudioAnalyzer:
-                    return new Enf.OcsFFT.App.Views.AudioAnalyzerWindow();
+                    return new Enf.OcsFFT.App.Views.DspLabWindow(profile);
+                case WorkbenchInstruments.RoboticsLab:
+                    return new Enf.OcsFFT.App.Views.RoboticsLabWindow();
                 case WorkbenchInstruments.NativeChartLab:
                     return new Enf.OcsFFT.App.Views.NativeChartLabWindow();
                 default:
@@ -1568,7 +1570,7 @@ namespace Enf.OcsFFT.App
         private void OnOpenRfFilterLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(1); }
         private void OnOpenOfflineAiLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(2); }
         private void OnOpenAssistantLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(3); }
-        private void OnOpenRoboticsLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(4); }
+        private void OnOpenRoboticsLab(object sender, RoutedEventArgs e) { ShowInstrument(WorkbenchInstruments.RoboticsLab); }
         private void OnOpenPipelineLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(5); }
 
         private void OnLabExpansionHub(object sender, RoutedEventArgs e)
@@ -1589,8 +1591,7 @@ namespace Enf.OcsFFT.App
 
         private void OnAudioAnalyzer(object sender, RoutedEventArgs e)
         {
-            // R149 (E4.5): the sound-meter workbench - octave bars, A/C/Z.
-            ShowInstrument(WorkbenchInstruments.AudioAnalyzer);
+            ShowInstrument(WorkbenchInstruments.DspLab);
         }
 
         private void OnCan(object sender, RoutedEventArgs e)

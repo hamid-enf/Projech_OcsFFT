@@ -1,0 +1,375 @@
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RoboticsLabWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
+        Title="Robotics Lab — 2D/3D Kinematics · 6-DOF D-H · AR/VR Spatial Twin · LiDAR · ISO/TS 15066 · PID"
+        Width="1360" Height="860" MinWidth="1040" MinHeight="680"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="True"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="6">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header Bar -->
+        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,6">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RobEstopBtn" Content="E-STOP" Click="OnToggleEstop" Padding="14,5"
+                            Background="#B91C1C" Foreground="White" FontWeight="Bold" Margin="0,0,6,0" />
+                    <Button Content="Reset Pose" Click="OnResetAllPose" Padding="9,5" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="ROBOTICS 2D / 3D / AR-VR DIGITAL TWIN LAB" FontWeight="Bold" FontSize="13.5"
+                               Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="RobHeaderStatus" Text=" · ISO 10218 / ISO TS 15066 · IEEE RAS D-H &amp; Yoshikawa Engine"
+                               FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <TabControl x:Name="RobMainTabs" Grid.Row="1" SelectionChanged="OnRobTabChanged">
+            <!-- TAB 1: 2D PLANAR MANIPULATOR + YOSHIKAWA ELLIPSOID + S-CURVE -->
+            <TabItem Header="1. 2D Planar Arm · Yoshikawa Ellipsoid &amp; S-Curve">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="340" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="2-Link Geometry &amp; Cartesian Target (Click Canvas)" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="140" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="L1 / L2 (m):" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="Rob2dL1Box" Text="0.34" Width="76" Margin="0,0,6,0" />
+                                            <TextBox x:Name="Rob2dL2Box" Text="0.28" Width="76" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Target X / Y (m):" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="Rob2dXBox" Text="0.36" Width="76" Margin="0,0,6,0" />
+                                            <TextBox x:Name="Rob2dYBox" Text="0.24" Width="76" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="S-Curve vMax / aMax:" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="Rob2dVmaxBox" Text="2.4" Width="76" Margin="0,0,6,0" />
+                                            <TextBox x:Name="Rob2dAmaxBox" Text="8.0" Width="76" />
+                                        </StackPanel>
+                                        <CheckBox Grid.Row="3" Grid.ColumnSpan="2" x:Name="Rob2dElbowUpCheck" Content="Elbow-Up IK Branch" IsChecked="True" Margin="0,4" />
+                                    </Grid>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Solve IK &amp; Ellipsoid" Click="OnSolve2dArm" Padding="10,5"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
+                                        <Button Content="Animate Trajectory" Click="OnAnimate2dArm" Padding="9,5" Margin="0,0,0,4" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="Kinematics, Jacobian &amp; Yoshikawa Readout">
+                                <TextBox x:Name="Rob2dReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11" Height="270" VerticalScrollBarVisibility="Auto" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="1.35*" />
+                            <RowDefinition Height="6" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Background="#0D121A" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <Grid>
+                                <Canvas x:Name="Rob2dCanvas" Background="Transparent" MouseLeftButtonDown="OnRob2dCanvasClick" SizeChanged="OnRob2dCanvasResize" />
+                                <TextBlock Text="2D WORKSPACE · YOSHIKAWA MANIPULABILITY ELLIPSOID · CLICK TO SET TARGET"
+                                           FontSize="10.5" FontFamily="Consolas" Foreground="#8CA5C3" Margin="8,6" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Text="S-CURVE JERK-LIMITED JOINT TRAJECTORY (■ J1 deg  ■ J2 deg  ■ Velocity)"
+                                           FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                <controls:NativeLinePlot x:Name="Rob2dTrajChart" Grid.Row="1" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 2: 3D 6-DOF ARTICULATED ARM (D-H + NUMERICAL IK + INTERACTIVE ORBIT 3D) -->
+            <TabItem Header="2. 3D 6-DOF D-H Arm (Interactive 3D + IK)">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="345" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="6-DOF Joint Angles (deg) — Standard D-H" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="95" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="46" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="J1 Base Yaw:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="0" Grid.Column="1" x:Name="RobJ1Slider" Minimum="-170" Maximum="170" Value="25" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="0" Grid.Column="2" x:Name="RobJ1Val" Text="25°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="J2 Shoulder:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="1" Grid.Column="1" x:Name="RobJ2Slider" Minimum="-120" Maximum="120" Value="-25" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="1" Grid.Column="2" x:Name="RobJ2Val" Text="-25°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="J3 Elbow:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="2" Grid.Column="1" x:Name="RobJ3Slider" Minimum="-140" Maximum="140" Value="65" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="2" Grid.Column="2" x:Name="RobJ3Val" Text="65°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="J4 Wrist 1:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="3" Grid.Column="1" x:Name="RobJ4Slider" Minimum="-170" Maximum="170" Value="-35" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="3" Grid.Column="2" x:Name="RobJ4Val" Text="-35°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="J5 Wrist 2:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="4" Grid.Column="1" x:Name="RobJ5Slider" Minimum="-170" Maximum="170" Value="45" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="4" Grid.Column="2" x:Name="RobJ5Val" Text="45°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="J6 Flange:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="5" Grid.Column="1" x:Name="RobJ6Slider" Minimum="-170" Maximum="170" Value="0" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="5" Grid.Column="2" x:Name="RobJ6Val" Text="0°" FontFamily="Consolas" VerticalAlignment="Center" />
+                                    </Grid>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="3D Cartesian Numerical IK (Damped Least-Squares)" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="115" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Target X (m):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="Rob3dIkXBox" Text="0.45" Margin="0,2" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Target Y (m):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="Rob3dIkYBox" Text="0.22" Margin="0,2" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Target Z (m):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="Rob3dIkZBox" Text="0.48" Margin="0,2" />
+                                    </Grid>
+                                    <Button Content="Solve 6-DOF Numerical IK" Click="OnSolve6DofIk" Padding="10,5" Margin="0,6,0,0"
+                                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="TCP Pose &amp; D-H Telemetry">
+                                <TextBox x:Name="Rob3dReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11" Height="185" VerticalScrollBarVisibility="Auto" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Border Grid.Column="1" Background="#0D121A" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <WrapPanel Grid.Row="0" Margin="0,0,0,4">
+                                <Button Content="3D Iso" Click="OnCam3dIso" Padding="8,2" Margin="0,0,4,2" />
+                                <Button Content="Top" Click="OnCam3dTop" Padding="8,2" Margin="0,0,4,2" />
+                                <Button Content="Front" Click="OnCam3dFront" Padding="8,2" Margin="0,0,4,2" />
+                                <Button Content="Side" Click="OnCam3dSide" Padding="8,2" Margin="0,0,8,2" />
+                                <TextBlock Text="Left-Drag: Orbit 360° · Mouse Wheel: Zoom · Red/Green/Blue = TCP X/Y/Z"
+                                           FontSize="10.5" FontFamily="Consolas" Foreground="#8CA5C3" VerticalAlignment="Center" />
+                            </WrapPanel>
+                            <Viewport3D x:Name="Rob3dViewport" Grid.Row="1"
+                                        MouseLeftButtonDown="OnRob3dMouseDown" MouseLeftButtonUp="OnRob3dMouseUp"
+                                        MouseMove="OnRob3dMouseMove" MouseWheel="OnRob3dWheel" />
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 3: AR / VR SPATIAL TWIN · LIDAR · ISO/TS 15066 COLLABORATIVE SAFETY -->
+            <TabItem Header="3. AR / VR Spatial Twin · 360° LiDAR · ISO/TS 15066">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="345" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="AR/VR Spatial Twin &amp; ISO/TS 15066 Safety" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Operator X / Y (m):" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="RobOpXBox" Text="0.58" Width="72" Margin="0,0,6,0" />
+                                            <TextBox x:Name="RobOpYBox" Text="-0.22" Width="72" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="TCP Speed (m/s):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="RobTcpSpeedBox" Text="0.85" Margin="0,2" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Payload Mass (kg):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="RobPayloadBox" Text="2.0" Margin="0,2" />
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="LiDAR Rays (360°):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="RobLidarRaysBox" Text="90" Margin="0,2" />
+                                        <CheckBox Grid.Row="4" Grid.ColumnSpan="2" x:Name="RobArHudCheck" Content="Overlay AR Fiducial Tags &amp; VR Telemetry HUD" IsChecked="True" Margin="0,4"
+                                                  Checked="OnArHudToggled" Unchecked="OnArHudToggled" />
+                                    </Grid>
+                                    <Button Content="Update AR/VR Twin &amp; LiDAR" Click="OnUpdateSpatialArena" Padding="10,5" Margin="0,6,0,0"
+                                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="ISO/TS 15066 Safety &amp; AR Fiducial Telemetry">
+                                <TextBox x:Name="RobSpatialReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11" Height="270" VerticalScrollBarVisibility="Auto" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="1.35*" />
+                            <RowDefinition Height="6" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Background="#090E17" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <Grid>
+                                <Viewport3D x:Name="RobArViewport"
+                                            MouseLeftButtonDown="OnRobArMouseDown" MouseLeftButtonUp="OnRobArMouseUp"
+                                            MouseMove="OnRobArMouseMove" MouseWheel="OnRobArWheel" />
+                                <Border x:Name="RobArHudPanel" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="10"
+                                        Background="#AA0F172A" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="4" Padding="8,5" IsHitTestVisible="False">
+                                    <TextBlock x:Name="RobArHudText" FontFamily="Consolas" FontSize="10.5" Foreground="#7DD3FC"
+                                               Text="AR SPATIAL HUD · Tag#101 · Tag#204 · Tag#308" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                        <Border Grid.Row="2" Background="#0D121A" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <Grid>
+                                <Canvas x:Name="RobLidarCanvas" SizeChanged="OnLidarCanvasResize" />
+                                <TextBlock Text="360° 2D LiDAR OCCUPANCY SCAN + ISO/TS 15066 SAFETY RINGS (GREEN SAFE · YELLOW SLOW · RED E-STOP)"
+                                           FontSize="10" FontFamily="Consolas" Foreground="#8CA5C3" Margin="8,5" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 4: DIFFERENTIAL-DRIVE MOBILE ROBOT + ZIEGLER-NICHOLS PID TUNER -->
+            <TabItem Header="4. Mobile Robot (Pure-Pursuit) &amp; PID Tuner">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="340" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="Mobile Robot &amp; Servo PID Parameters" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Lookahead Ld (m):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="RobMobLookBox" Text="0.35" Margin="0,2" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Cruise Speed (m/s):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="RobMobSpeedBox" Text="0.75" Margin="0,2" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="PID Kp / Ki / Kd:" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="RobPidKpBox" Text="18.0" Width="46" Margin="0,0,4,0" />
+                                            <TextBox x:Name="RobPidKiBox" Text="24.0" Width="46" Margin="0,0,4,0" />
+                                            <TextBox x:Name="RobPidKdBox" Text="2.8" Width="46" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Plant wn / zeta:" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="RobPlantWnBox" Text="6.0" Width="70" Margin="0,0,6,0" />
+                                            <TextBox x:Name="RobPlantZetaBox" Text="0.55" Width="70" />
+                                        </StackPanel>
+                                        <Button Grid.Row="4" Grid.ColumnSpan="2" Content="Auto-Tune PID (Ziegler-Nichols)" Click="OnAutoTunePid" Margin="0,5,0,0" Padding="8,4" />
+                                    </Grid>
+                                    <Button Content="Simulate Mobile Path + PID Step" Click="OnRunMobileAndPid" Padding="10,5" Margin="0,6,0,0"
+                                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="Pure-Pursuit &amp; Step-Response Metrics">
+                                <TextBox x:Name="RobMobReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11" Height="230" VerticalScrollBarVisibility="Auto" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="6" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Background="#0D121A" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <Grid>
+                                <Canvas x:Name="RobMobCanvas" SizeChanged="OnMobCanvasResize" />
+                                <TextBlock Text="DIFFERENTIAL-DRIVE PURE-PURSUIT PATH TRACKING (DASHED = WAYPOINTS, CYAN = ROBOT PATH)"
+                                           FontSize="10" FontFamily="Consolas" Foreground="#8CA5C3" Margin="8,5" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Text="CLOSED-LOOP SERVO PID STEP RESPONSE (■ Output  --- Target)"
+                                           FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                <controls:NativeLinePlot x:Name="RobPidChart" Grid.Row="1" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <TextBlock Grid.Row="2" x:Name="RobFooterText" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="4,4,4,0"
+                   Text="Ready — Robotics 2D/3D/AR Lab active." />
+    </Grid>
+</Window>

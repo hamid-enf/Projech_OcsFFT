@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
@@ -21,6 +21,7 @@ using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Health;
 using Enf.OcsFFT.Core.Rf;
+using Enf.OcsFFT.Core.Robotics;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core
@@ -38,6 +39,7 @@ namespace Enf.OcsFFT.Core
             TestAdvancedRnDCapabilities();
             TestCompleteAnalogDigitalLab();
             TestIeeeStandardsLab();
+            TestRoboticsLabWorldEngine();
             TestDigitalSignalMixer();
             TestActiveNoiseCanceller();
             TestRfLabEngine();
@@ -682,7 +684,11 @@ namespace Enf.OcsFFT.Core
             double fs = 16000.0;
             var clean = new double[4096];
             for (int i = 0; i < clean.Length; i++)
-                clean[i] = 0.45 * Math.Sin(2.0 * Math.PI * 440.0 * i / fs);
+            {
+                // Speech-like modulated bursts with pauses so single-mic SpectralWiener can also track noise floor
+                double env = ((i % 1024) < 512) ? 1.0 : 0.0;
+                clean[i] = 0.45 * env * Math.Sin(2.0 * Math.PI * 440.0 * i / fs);
+            }
 
             SosFilter postSos = ClassicFilterDesign.Butterworth(4, 1500.0, fs, FilterPassType.LowPass, 0.0);
             AncAlgorithmKind[] algos =
@@ -707,6 +713,37 @@ namespace Enf.OcsFFT.Core
                     && res.NoiseReductionDb > 1.0,
                     "ActiveNoiseCanceller: " + algos[i] + " converges & reduces noise");
             }
+        }
+
+        private static void TestRoboticsLabWorldEngine()
+        {
+            // 1. 2D Yoshikawa Manipulability Ellipsoid
+            PlanarManipulabilityResult ell = RoboticsLabWorldEngine.ComputePlanarManipulability(0.34, 0.28, 0.3, 1.4);
+            PlanarManipulabilityResult sing = RoboticsLabWorldEngine.ComputePlanarManipulability(0.34, 0.28, 0.3, 0.0);
+            SelfTest.Check(ell.YoshikawaIndex > 0.05 && !ell.IsSingular && sing.IsSingular,
+                "RoboticsLabWorldEngine: 2D Yoshikawa manipulability & singularity detection");
+
+            // 2. 3D 6-DOF D-H Forward & Numerical Inverse Kinematics
+            double[] q = { 20.0, -25.0, 60.0, -30.0, 40.0, 0.0 };
+            Arm6DofChainResult fk = RoboticsLabWorldEngine.Compute6DofFk(q);
+            Arm6DofChainResult ik = RoboticsLabWorldEngine.Solve6DofPositionIk(fk.TcpPos.X, fk.TcpPos.Y, fk.TcpPos.Z, new[] { 10.0, -10.0, 45.0, 0.0, 20.0, 0.0 });
+            SelfTest.Check(fk.JointPositions.Length == 7 && ik.IkConverged && ik.IkErrorMeters < 0.03,
+                "RoboticsLabWorldEngine: 3D 6-DOF D-H FK & DLS Numerical IK");
+
+            // 3. AR/VR Spatial Arena + 360-deg LiDAR + ISO/TS 15066 Safety Zones
+            var obsClose = new[] { new SpatialObstacle { Label = "Operator", X = fk.TcpPos.X + 0.1, Y = fk.TcpPos.Y, Z = fk.TcpPos.Z, Radius = 0.15, IsHumanOperator = true } };
+            SpatialLidarSafetyResult stopRes = RoboticsLabWorldEngine.AnalyzeSpatialArena(fk.TcpPos, obsClose, 0.0, 0.0, 1.5, 72, 0.8, 2.0);
+            var obsFar = new[] { new SpatialObstacle { Label = "Wall", X = 1.2, Y = 0.8, Z = 0.4, Radius = 0.15 } };
+            SpatialLidarSafetyResult safeRes = RoboticsLabWorldEngine.AnalyzeSpatialArena(fk.TcpPos, obsFar, 0.0, 0.0, 1.5, 72, 0.8, 2.0);
+            SelfTest.Check(stopRes.SafetyZone == IsoSafetyZoneKind.EmergencyStopRed && stopRes.ContactForceN == 0.0
+                && safeRes.SafetyZone == IsoSafetyZoneKind.SafeGreen && safeRes.RayAnglesDeg.Length == 72,
+                "RoboticsLabWorldEngine: 360-deg LiDAR & ISO/TS 15066 safety zones");
+
+            // 4. Mobile Robot Differential Drive Pure-Pursuit
+            MobilePathResult mob = RoboticsLabWorldEngine.SimulateDifferentialDrive(
+                new[] { 0.0, 1.0, 2.0 }, new[] { 0.0, 0.5, 1.5 }, 0.35, 0.8, 0.04);
+            SelfTest.Check(mob.RobotX.Length > 10 && mob.FinalGoalDistM < 0.15 && mob.MeanCrossTrackErrM < 0.25,
+                "RoboticsLabWorldEngine: Differential-Drive Pure-Pursuit tracking");
         }
     }
 }

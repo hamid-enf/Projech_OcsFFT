@@ -1,4 +1,4 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.MainWindow"
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Enf.OcsFFT.App"
@@ -84,11 +84,10 @@
                 <MenuItem Header="RF-Lite &amp; Filter Lab — Touchstone · TDR · IIR export…" Click="OnOpenRfFilterLab" />
                 <MenuItem Header="Offline _AI Diagnostics — PCA · k-NN · LogReg CV…" Click="OnOpenOfflineAiLab" />
                 <MenuItem Header="Lab _Guide &amp; Assistant — bilingual EN/FA · wizard…" Click="OnOpenAssistantLab" />
-                <MenuItem Header="R_obotics 2D/3D Simulator — kinematics · PID · E-Stop…" Click="OnOpenRoboticsLab" />
+                <MenuItem Header="R_obotics 2D/3D/AR-VR Lab — 6-DOF · LiDAR · ISO 15066…" Click="OnOpenRoboticsLab" />
                 <MenuItem Header="Visual _Pipeline Studio — drag &amp; drop DSP graph…" Click="OnOpenPipelineLab" />
                 <MenuItem Header="Lab E_xpansion Hub (All-in-One)…" Click="OnLabExpansionHub" />
                 <Separator />
-                <MenuItem Header="Au_dio Analyzer — octave bands · A/C/Z…" Click="OnAudioAnalyzer" />
                 <MenuItem Header="ENF Chart Lab — experimental synthetic data…" Click="OnNativeChartLab" />
             </MenuItem>
             <MenuItem Header="_Tools">

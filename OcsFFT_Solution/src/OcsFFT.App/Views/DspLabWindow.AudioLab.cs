@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.AudioLab.cs
 // ---------------------------------------------------------------------
 // Tab 9 of DspLabWindow: Unified Analog + Digital Audio & Acoustics Lab.
@@ -872,6 +872,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 SteppedPoint[] freqPts = SteppedDistortion.SweepFrequency(48000.0, 1.0, 100.0, 20000.0, 35, a2, a3, 6000.0, 48000, 2400);
                 SteppedPoint[] lvlPts = SteppedDistortion.SweepLevel(48000.0, 1000.0, 0.1, 1.0, 10, a2, a3, 6000.0, 48000, 2400);
+                _audLastSteppedThdPts = freqPts;
                 var fx = new List<double>(); var fy = new List<double>();
                 for (int i = 0; i < freqPts.Length; i++)
                 {
@@ -1027,6 +1028,42 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // 9C: ROOM ACOUSTICS (WATERFALL CSD, OCTAVE RT60, MODES, STIPA, AUTO-EQ)
         // ==================================================================
+        private SteppedPoint[] _audLastSteppedThdPts;
+
+        private void OnExportAudAnalogThdCsv(object sender, RoutedEventArgs e)
+        {
+            if (_audLastSteppedThdPts == null || _audLastSteppedThdPts.Length == 0)
+            {
+                if (AudAnalogModeCombo != null) AudAnalogModeCombo.SelectedIndex = 0;
+                RunAudioAnalogLab();
+            }
+            if (_audLastSteppedThdPts == null || _audLastSteppedThdPts.Length == 0) return;
+            var dlg = new SaveFileDialog
+            {
+                Title = "Export Stepped-Sine THD Sweep CSV",
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = "dsplab_stepped_thd.csv"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            var sb = new StringBuilder();
+            sb.AppendLine("FreqHz,LevelV,DcV,H1V,H2V,H3V,ThdPercent");
+            for (int i = 0; i < _audLastSteppedThdPts.Length; i++)
+            {
+                SteppedPoint p = _audLastSteppedThdPts[i];
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0:F2},{1:F3},{2:G5},{3:G5},{4:G5},{5:G5},{6:G5}",
+                    p.FreqHz, p.Level, p.Dc, p.H[1], p.H[2], p.H[3], p.ThdPercent));
+            }
+            File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(true));
+            GlobalHintText.Text = "Exported Stepped THD CSV -> " + IOPath.GetFileName(dlg.FileName);
+        }
+
+        private void OnAudRoomIrPresetChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            _audRoomIr = null;
+            RunAudioRoomLab();
+        }
+
         private void OnAudRoomParamChanged(object sender, SelectionChangedEventArgs e)
         {
             if (IsLoaded && !_suppressUiSync) RunAudioRoomLab();
@@ -1077,18 +1114,31 @@ namespace Enf.OcsFFT.App.Views
             if (_audRoomIr == null)
             {
                 _audRoomFs = 48000.0;
-                int nIr = (int)Math.Round(Math.Min(2.0, rtTarget * 1.4) * _audRoomFs);
-                _audRoomIr = new double[nIr];
-                var rng = new Random(77);
-                double decayTau = rtTarget / 6.907755;
-                _audRoomIr[0] = 1.0;
-                // Add early boundary reflection + diffuse exponential tail
-                int r1 = (int)(0.008 * _audRoomFs);
-                if (r1 < nIr) _audRoomIr[r1] = 0.42;
-                for (int i = 1; i < nIr; i++)
+                int irPreset = AudRoomIrPresetCombo != null ? AudRoomIrPresetCombo.SelectedIndex : 0;
+                if (irPreset == 1)
                 {
-                    double t = i / _audRoomFs;
-                    _audRoomIr[i] += (rng.NextDouble() * 2.0 - 1.0) * 0.14 * Math.Exp(-t / decayTau);
+                    _audRoomIr = new double[1000];
+                    _audRoomIr[100] = 1.0; // Reference delta at 2.083 ms
+                }
+                else if (irPreset == 2)
+                {
+                    _audRoomIr = new double[100];
+                    for (int i = 0; i < _audRoomIr.Length; i++) _audRoomIr[i] = 1.0; // Reference flat box
+                }
+                else
+                {
+                    int nIr = (int)Math.Round(Math.Min(2.0, rtTarget * 1.4) * _audRoomFs);
+                    _audRoomIr = new double[nIr];
+                    var rng = new Random(77);
+                    double decayTau = rtTarget / 6.907755;
+                    _audRoomIr[0] = 1.0;
+                    int r1 = (int)(0.008 * _audRoomFs);
+                    if (r1 < nIr) _audRoomIr[r1] = 0.42;
+                    for (int i = 1; i < nIr; i++)
+                    {
+                        double t = i / _audRoomFs;
+                        _audRoomIr[i] += (rng.NextDouble() * 2.0 - 1.0) * 0.14 * Math.Exp(-t / decayTau);
+                    }
                 }
             }
 

@@ -85,8 +85,8 @@ def check(overlay=None, bom_overlay=None):
     want('DevelopmentLab = 4' in wb and 'return WorkbenchInstrumentTier.DevelopmentLab;' in wb,
          'lab must have distinct non-hardware provenance')
     want('case WorkbenchInstrumentTier.DevelopmentLab: return "LAB";' in wb, 'LAB badge missing')
-    want('new Instrument(AudioAnalyzer, "Audio Analyzer"),\n            new Instrument(NativeChartLab, "ENF Chart Lab"),' in wb,
-         'lab rail position must follow Audio Analyzer')
+    want('new Instrument(RoboticsLab, "Robotics Lab (2D/3D/AR)"),\n            new Instrument(NativeChartLab, "ENF Chart Lab"),' in wb,
+         'lab rail position must follow Robotics Lab')
     mw = read(BASE + 'src/OcsFFT.App/MainWindow.xaml.cs')
     want('case WorkbenchInstruments.NativeChartLab:\n                    return new Enf.OcsFFT.App.Views.NativeChartLabWindow();' in mw,
          'lab window factory missing')

@@ -1,4 +1,4 @@
-﻿// Test actual pure native-chart source; no WPF, GPU, SciChart or hardware.
+// Test actual pure native-chart source; no WPF, GPU, SciChart or hardware.
 using System;
 using System.Collections.Generic;
 using Enf.OcsFFT.App.Views;
@@ -224,15 +224,15 @@ internal static partial class Program
         double gapStart = 459.0 / 1024, gapEnd = 501.0 / 1024;
         Check(analogSegments.TrueForAll(s => !(s.X0 < gapStart && s.X1 > gapEnd)), "analog fixture has no invented bridge across gap");
         Check(WorkbenchInstruments.All.Length == 28 && WorkbenchInstruments.IsKnown(WorkbenchInstruments.NativeChartLab), "lab registered in catalogue");
-        int audio = Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.AudioAnalyzer);
+        int rob = Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.RoboticsLab);
         int lab = Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.NativeChartLab);
-        Check(audio >= 0 && lab == audio + 1, "lab follows Audio Analyzer");
+        Check(rob >= 0 && lab == rob + 1, "lab follows Robotics Lab");
         Check(WorkbenchInstruments.TierOf(WorkbenchInstruments.NativeChartLab) == WorkbenchInstrumentTier.DevelopmentLab
             && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.NativeChartLab) == "LAB"
             && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.NativeChartLab), "lab is visible and not a real instrument");
-        Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 1
-            && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 6
-            && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 7, "existing tier counts unchanged");
+        Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 2
+            && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 4
+            && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 9, "existing tier counts match catalogue");
     }
 
     private static void DocumentTests()

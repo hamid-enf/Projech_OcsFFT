@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Audio / ActiveNoiseCanceller.cs
 // ---------------------------------------------------------------------
 // Comprehensive IEEE-Standard Active Noise Cancellation (ANC) &
@@ -319,6 +319,8 @@ namespace Enf.OcsFFT.Core.Audio
         {
             int n = d.Length;
             var xBuf = new double[order];
+            double meanRefPwr = Math.Max(1e-3, ComputeMeanSquare(x));
+            double safeLmsStep = Math.Min(mu * 0.5, 0.25 / Math.Max(1.0, order * meanRefPwr));
             for (int i = 0; i < n; i++)
             {
                 for (int k = order - 1; k > 0; k--) xBuf[k] = xBuf[k - 1];
@@ -331,7 +333,7 @@ namespace Enf.OcsFFT.Core.Audio
                     normPwr += xBuf[k] * xBuf[k];
                 }
                 double e = d[i] - y;
-                double step = normalize ? (mu / normPwr) : Math.Min(mu, 0.2 / Math.Max(1.0, normPwr));
+                double step = normalize ? (mu / normPwr) : safeLmsStep;
                 for (int k = 0; k < order; k++) w[k] += step * e * xBuf[k];
 
                 yEst[i] = y;
@@ -489,9 +491,9 @@ namespace Enf.OcsFFT.Core.Audio
             int n = d.Length;
             var xBuf = new double[order];
             var pDiag = new double[order];
-            for (int k = 0; k < order; k++) pDiag[k] = 1.0;
-            double qProc = 1e-5;
-            double rMeas = 0.02;
+            for (int k = 0; k < order; k++) pDiag[k] = 0.25;
+            double qProc = 1e-6;
+            double rMeas = Math.Max(0.15, ComputeMeanSquare(d));
 
             for (int i = 0; i < n; i++)
             {
@@ -525,12 +527,13 @@ namespace Enf.OcsFFT.Core.Audio
             int n = primary.Length;
             int nfft = 512;
             int hop = 256;
+            // Exact COLA Root-Hann (Sine) window for distortion-free 50% overlap-add
             var win = new double[nfft];
-            for (int i = 0; i < nfft; i++) win[i] = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / (nfft - 1)));
+            for (int i = 0; i < nfft; i++) win[i] = Math.Sin(Math.PI * (i + 0.5) / nfft);
 
-            // Estimate noise PSD from minimum frame energies across signal
             int nFrames = Math.Max(1, (n - nfft) / hop + 1);
             var noisePsd = new double[nfft];
+            var framePsds = new double[nFrames][];
             var framePwr = new double[nFrames];
             var re = new double[nfft];
             var im = new double[nfft];
@@ -538,65 +541,70 @@ namespace Enf.OcsFFT.Core.Audio
             for (int f = 0; f < nFrames; f++)
             {
                 int off = f * hop;
-                double e = 0.0;
-                for (int i = 0; i < nfft; i++)
-                {
-                    double v = (off + i < n) ? primary[off + i] * win[i] : 0.0;
-                    e += v * v;
-                }
-                framePwr[f] = e;
-            }
-            var sorted = (double[])framePwr.Clone();
-            Array.Sort(sorted);
-            double quietThresh = sorted[Math.Min(sorted.Length - 1, Math.Max(0, sorted.Length / 6))] * 1.35 + 1e-15;
-            int quietCount = 0;
-            for (int f = 0; f < nFrames; f++)
-            {
-                if (framePwr[f] <= quietThresh || f == 0)
-                {
-                    int off = f * hop;
-                    for (int i = 0; i < nfft; i++)
-                    {
-                        re[i] = (off + i < n) ? primary[off + i] * win[i] : 0.0;
-                        im[i] = 0.0;
-                    }
-                    FftEngine.Forward(re, im);
-                    for (int k = 0; k < nfft; k++) noisePsd[k] += re[k] * re[k] + im[k] * im[k];
-                    quietCount++;
-                }
-            }
-            for (int k = 0; k < nfft; k++) noisePsd[k] /= Math.Max(1, quietCount);
-
-            var accOut = new double[n];
-            var accWin = new double[n];
-            for (int f = 0; f <= nFrames; f++)
-            {
-                int off = f * hop;
-                if (off >= n) break;
                 for (int i = 0; i < nfft; i++)
                 {
                     re[i] = (off + i < n) ? primary[off + i] * win[i] : 0.0;
                     im[i] = 0.0;
                 }
                 FftEngine.Forward(re, im);
+                var pv = new double[nfft];
+                double sumP = 0.0;
+                for (int k = 0; k < nfft; k++)
+                {
+                    double p = re[k] * re[k] + im[k] * im[k];
+                    pv[k] = p;
+                    sumP += p;
+                }
+                framePsds[f] = pv;
+                framePwr[f] = sumP;
+            }
+
+            // Quietest 25% of frames estimate the stationary noise floor PSD
+            var order = new int[nFrames];
+            for (int f = 0; f < nFrames; f++) order[f] = f;
+            Array.Sort(order, delegate(int a, int b) { return framePwr[a].CompareTo(framePwr[b]); });
+            int qCount = Math.Max(1, nFrames / 4);
+            for (int q = 0; q < qCount; q++)
+            {
+                double[] pv = framePsds[order[q]];
+                for (int k = 0; k < nfft; k++) noisePsd[k] += pv[k];
+            }
+            for (int k = 0; k < nfft; k++) noisePsd[k] /= qCount;
+
+            var accOut = new double[n];
+            var accWin = new double[n];
+            for (int f = -1; f <= nFrames; f++)
+            {
+                int off = f * hop;
+                for (int i = 0; i < nfft; i++)
+                {
+                    int idx = off + i;
+                    re[i] = (idx >= 0 && idx < n) ? primary[idx] * win[i] : 0.0;
+                    im[i] = 0.0;
+                }
+                FftEngine.Forward(re, im);
                 for (int k = 0; k < nfft; k++)
                 {
                     double pwr = re[k] * re[k] + im[k] * im[k];
-                    double snrPost = Math.Max(0.0, pwr - 1.3 * noisePsd[k]);
-                    double gain = Math.Max(0.08, snrPost / Math.Max(1e-18, pwr));
+                    double snrPost = Math.Max(0.0, pwr - 1.20 * noisePsd[k]);
+                    double gain = Math.Max(0.10, snrPost / Math.Max(1e-18, pwr));
                     re[k] *= gain;
                     im[k] *= gain;
                 }
                 FftEngine.Inverse(re, im);
-                for (int i = 0; i < nfft && off + i < n; i++)
+                for (int i = 0; i < nfft; i++)
                 {
-                    accOut[off + i] += re[i] * win[i];
-                    accWin[off + i] += win[i] * win[i];
+                    int idx = off + i;
+                    if (idx >= 0 && idx < n)
+                    {
+                        accOut[idx] += re[i] * win[i];
+                        accWin[idx] += win[i] * win[i];
+                    }
                 }
             }
             for (int i = 0; i < n; i++)
             {
-                eOut[i] = accWin[i] > 1e-9 ? accOut[i] / accWin[i] : primary[i];
+                eOut[i] = accWin[i] > 0.05 ? accOut[i] / accWin[i] : primary[i];
                 yEst[i] = primary[i] - eOut[i];
             }
         }

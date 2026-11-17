@@ -1,4 +1,4 @@
-// Independent CPU wireframe surface for a bounded synthetic Chart Lab mesh.
+﻿// Independent CPU wireframe surface for a bounded synthetic Chart Lab mesh.
 using System;
 using System.Globalization;
 using System.Windows;

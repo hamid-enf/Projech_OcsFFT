@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Controls / NativeMesh3DPlot.cs
 // ---------------------------------------------------------------------
 // Interactive 3D CPU wireframe surface powered by Enf.OcsFFT.Charting.Native
@@ -23,6 +23,7 @@ namespace Enf.OcsFFT.App.Controls
         private readonly NativeMeshSurface _mesh;
         private readonly Button _dragBtn;
         private readonly TextBlock _captionText;
+        private bool _userToggledAxes;
 
         public NativeMesh3DPlot()
         {
@@ -36,6 +37,7 @@ namespace Enf.OcsFFT.App.Controls
             bar.Children.Add(MakeBtn("Front", delegate { _mesh.ApplyPreset(NativeMeshPreset.Front); }));
             bar.Children.Add(MakeBtn("Side", delegate { _mesh.ApplyPreset(NativeMeshPreset.Side); }));
             bar.Children.Add(MakeBtn("Wires", delegate { _mesh.CycleDirections(); }));
+            bar.Children.Add(MakeBtn("Axes", delegate { _userToggledAxes = true; _mesh.ToggleAxes(); }));
             _dragBtn = MakeBtn("Drag: Orbit", delegate
             {
                 _mesh.ToggleDragMode();
@@ -65,6 +67,7 @@ namespace Enf.OcsFFT.App.Controls
         private void EnsureOrbitMode()
         {
             if (!_mesh.RotateOnLeftDrag) _mesh.ToggleDragMode();
+            if (!_userToggledAxes && _mesh.AxesVisible) _mesh.ToggleAxes();
             if (_dragBtn != null)
                 _dragBtn.Content = _mesh.RotateOnLeftDrag ? "Drag: Orbit" : "Drag: Pan";
         }

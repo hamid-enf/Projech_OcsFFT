@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.CompleteLab.cs
 // ---------------------------------------------------------------------
 // Partial extension of DspLabWindow turning DSP Lab into a full
@@ -2533,6 +2533,13 @@ namespace Enf.OcsFFT.App.Views
         private void OnExportVfyPng(object sender, RoutedEventArgs e) { ExportVisualToPng(VfyTimeChart, "vivado_verify.png"); }
         private void OnExportMixedPng(object sender, RoutedEventArgs e) { ExportVisualToPng(MixTimeChart, "mixed_signal.png"); }
         private void OnExportSbxPng(object sender, RoutedEventArgs e) { ExportVisualToPng(SbxTimeChart, "sandbox_time.png"); }
+
+        private void OnSbxTimeZoomIn(object sender, RoutedEventArgs e) { if (SbxTimeChart != null) SbxTimeChart.ZoomIn(); }
+        private void OnSbxTimeZoomOut(object sender, RoutedEventArgs e) { if (SbxTimeChart != null) SbxTimeChart.ZoomOut(); }
+        private void OnSbxTimeFit(object sender, RoutedEventArgs e) { if (SbxTimeChart != null) SbxTimeChart.ZoomExtents(); }
+        private void OnSbxSpecZoomIn(object sender, RoutedEventArgs e) { if (SbxSpecChart != null) SbxSpecChart.ZoomIn(); }
+        private void OnSbxSpecZoomOut(object sender, RoutedEventArgs e) { if (SbxSpecChart != null) SbxSpecChart.ZoomOut(); }
+        private void OnSbxSpecFit(object sender, RoutedEventArgs e) { if (SbxSpecChart != null) SbxSpecChart.ZoomExtents(); }
 
         private void ExportVisualToPng(FrameworkElement visual, string defaultFileName)
         {

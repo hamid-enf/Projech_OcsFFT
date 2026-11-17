@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Unified 5-tab DSP Lab workbench:
@@ -841,6 +841,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 HilStatusText.Text = "Component fit failed: " + ex.Message;
             }
+        }
+
+        private void OnHilDacPinChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (HilSendDacBtn == null || HilDacPinCombo == null) return;
+            HilSendDacBtn.Content = HilDacPinCombo.SelectedIndex == 1 ? "Send -> DAC2 (PA5)" : "Send -> DAC1 (PA4)";
         }
 
         private void OnHilSendDac(object sender, RoutedEventArgs e)

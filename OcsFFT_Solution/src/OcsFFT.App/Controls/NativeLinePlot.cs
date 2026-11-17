@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Controls / NativeLinePlot.cs
 // ---------------------------------------------------------------------
 // High-speed 100% native WPF engineering line/scatter chart built atop
@@ -219,6 +219,43 @@ namespace Enf.OcsFFT.App.Controls
             _userZoomed = false;
             ComputeExtents();
             InvalidateScene();
+        }
+
+        public void ZoomIn()
+        {
+            ZoomByFactor(0.65, 0.5, 0.5, true, true);
+        }
+
+        public void ZoomOut()
+        {
+            ZoomByFactor(1.5, 0.5, 0.5, true, true);
+        }
+
+        private void ZoomByFactor(double factor, double fx, double fy, bool zoomX, bool zoomY)
+        {
+            if (zoomX)
+            {
+                double xSpan = _xMax - _xMin;
+                double anchorX = _xMin + fx * xSpan;
+                double newXSpan = Math.Max(1e-12, Math.Min(1e12, xSpan * factor));
+                _xMin = anchorX - fx * newXSpan;
+                _xMax = _xMin + newXSpan;
+            }
+            if (zoomY)
+            {
+                double ySpan = _yMax - _yMin;
+                double anchorY = _yMin + fy * ySpan;
+                double newYSpan = Math.Max(1e-12, Math.Min(1e12, ySpan * factor));
+                _yMin = anchorY - fy * newYSpan;
+                _yMax = _yMin + newYSpan;
+            }
+            _userZoomed = true;
+            InvalidateScene();
+        }
+
+        protected override HitTestResult HitTestCore(PointHitTestParameters hitTestParameters)
+        {
+            return new PointHitTestResult(this, hitTestParameters.HitPoint);
         }
 
         public void SetCursors(bool showX, bool showY, double x0, double x1, double y0, double y1)
@@ -555,37 +592,30 @@ namespace Enf.OcsFFT.App.Controls
             return lo - 1;
         }
 
+        protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+        {
+            base.OnPreviewMouseWheel(e);
+            HandleWheelZoom(e);
+        }
+
         protected override void OnMouseWheel(MouseWheelEventArgs e)
         {
             base.OnMouseWheel(e);
+            if (!e.Handled) HandleWheelZoom(e);
+        }
+
+        private void HandleWheelZoom(MouseWheelEventArgs e)
+        {
             Rect plot = GetPlotRect();
             if (plot.IsEmpty) return;
             Point p = e.GetPosition(this);
             double fx = Math.Max(0.0, Math.Min(1.0, (p.X - plot.Left) / plot.Width));
             double fy = Math.Max(0.0, Math.Min(1.0, (plot.Bottom - p.Y) / plot.Height));
 
-            double factor = e.Delta > 0 ? 0.8 : 1.25;
+            double factor = e.Delta > 0 ? 0.78 : 1.28;
             bool zoomX = (Keyboard.Modifiers & ModifierKeys.Control) == 0;
             bool zoomY = (Keyboard.Modifiers & ModifierKeys.Shift) == 0;
-
-            if (zoomX)
-            {
-                double xSpan = _xMax - _xMin;
-                double anchorX = _xMin + fx * xSpan;
-                double newXSpan = Math.Max(1e-12, Math.Min(1e12, xSpan * factor));
-                _xMin = anchorX - fx * newXSpan;
-                _xMax = _xMin + newXSpan;
-            }
-            if (zoomY)
-            {
-                double ySpan = _yMax - _yMin;
-                double anchorY = _yMin + fy * ySpan;
-                double newYSpan = Math.Max(1e-12, Math.Min(1e12, ySpan * factor));
-                _yMin = anchorY - fy * newYSpan;
-                _yMax = _yMin + newYSpan;
-            }
-            _userZoomed = true;
-            InvalidateScene();
+            ZoomByFactor(factor, fx, fy, zoomX, zoomY);
             e.Handled = true;
         }
 
