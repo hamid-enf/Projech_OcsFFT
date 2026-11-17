@@ -150,8 +150,8 @@ namespace Enf.OcsFFT.Core.Health
 
             return new ShockleyFitResult
             {
-                IdealityFactor = nEst,
-                SaturationCurrentAmps = Math.Exp(Math.Max(-700.0, Math.Min(50.0, intercept))),
+                IdealityFactor = valid ? nEst : double.NaN,
+                SaturationCurrentAmps = valid ? Math.Exp(Math.Max(-700.0, Math.Min(50.0, intercept))) : double.NaN,
                 RSquared = r2,
                 SampleCount = xs.Count,
                 IsValid = valid
