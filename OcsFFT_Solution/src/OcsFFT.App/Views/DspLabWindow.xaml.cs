@@ -131,6 +131,7 @@ namespace Enf.OcsFFT.App.Views
             Closed += delegate
             {
                 StopControlHilPid();
+                StopAudioLabResources();
                 _hwTimer.Stop();
                 DspLabBridge.StimulusPublished -= OnBridgeStimulusPublished;
             };

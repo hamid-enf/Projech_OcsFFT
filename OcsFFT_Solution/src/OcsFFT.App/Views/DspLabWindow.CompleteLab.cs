@@ -133,6 +133,7 @@ namespace Enf.OcsFFT.App.Views
             RunCordicSimulation();
             RunDdcChainSimulation();
             RunMixedSignalLab();
+            InitializeAudioLab();
         }
 
         // ==================================================================
@@ -1424,10 +1425,15 @@ namespace Enf.OcsFFT.App.Views
                     mx = new[] { 0.0, f1, f1, double.NaN, f1, nyq };
                     my = new[] { -atten, -atten, -rip, double.NaN, -rip, -rip };
                 }
-                else
+                else if (_fltPassType == FilterPassType.BandPass)
                 {
                     mx = new[] { 0.0, f1, f1, f2, f2, nyq };
                     my = new[] { -atten, -atten, -rip, -rip, -atten, -atten };
+                }
+                else // BandStop
+                {
+                    mx = new[] { 0.0, f1, f1, f2, f2, nyq };
+                    my = new[] { -rip, -rip, -atten, -atten, -rip, -rip };
                 }
                 FilterMagChart.SetGapMode(6, true);
                 FilterMagChart.SetParametricData(6, mx, my);
@@ -2002,6 +2008,20 @@ namespace Enf.OcsFFT.App.Views
                     RunFilterDesign();
                     OnCompareIirStructures(null, null);
                 }
+                else if (idx == 9) // Audio: Analog IMD & RIAA Phono
+                {
+                    if (AudAnalogModeCombo != null) AudAnalogModeCombo.SelectedIndex = 2; // RIAA Phono
+                    MainTabs.SelectedItem = AudioTabItem;
+                    if (AudioSubTabs != null) AudioSubTabs.SelectedIndex = 1;
+                    RunAudioAnalogLab();
+                }
+                else if (idx == 10) // Audio: TPDF Dither & Farina ESS
+                {
+                    if (AudDigModeCombo != null) AudDigModeCombo.SelectedIndex = 0;
+                    MainTabs.SelectedItem = AudioTabItem;
+                    if (AudioSubTabs != null) AudioSubTabs.SelectedIndex = 4;
+                    RunAudioDigitalLab();
+                }
             }
             finally { _suppressUiSync = false; }
         }
@@ -2072,6 +2092,7 @@ namespace Enf.OcsFFT.App.Views
             if (_cordicResult != null) sb.AppendLine("[FPGA CORDIC] " + WebUtility.HtmlEncode(_cordicResult.Summary));
             if (_ddcResult != null) sb.AppendLine("[FPGA DDC Chain] " + WebUtility.HtmlEncode(_ddcResult.Summary));
             if (_mixResult != null) sb.AppendLine("[Mixed-Signal] " + WebUtility.HtmlEncode(_mixResult.Summary));
+            AppendAudioLabHtmlSection(sb);
             sb.AppendLine("</pre>");
         }
     }

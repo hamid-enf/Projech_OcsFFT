@@ -16,6 +16,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Health;
 using Enf.OcsFFT.Core.Signals;
@@ -420,6 +421,51 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(ddc.BasebandToneMeasuredHz - 40000.0) < 3500.0
                 && ddc.InterfererRejectionDb > 25.0 && ddc.BasebandSnrDb > 20.0,
                 "Complete Lab: Full DDC Receiver Chain (NCO + CIC + Comp + HB) tracks +40 kHz baseband tone & rejects blocker");
+
+            TestAudioEngineeringLab();
+        }
+
+        private static void TestAudioEngineeringLab()
+        {
+            // 1. Signal metrics (dBFS/dBu/dBV, THD, THD+N, SINAD, ENOB) & Stereo Correlation
+            double fs = 48000.0;
+            var mono = new double[4096];
+            var inv = new double[4096];
+            for (int i = 0; i < mono.Length; i++)
+            {
+                double s = 0.5 * Math.Sin(2.0 * Math.PI * 1000.0 * i / fs);
+                mono[i] = s;
+                inv[i] = -s;
+            }
+            AudioSignalMetrics m = AudioLabEngine.AnalyzeSignalMetrics(mono, fs, 1.0);
+            StereoCorrelationResult corrSame = AudioLabEngine.AnalyzeStereoCorrelation(mono, mono);
+            StereoCorrelationResult corrInv = AudioLabEngine.AnalyzeStereoCorrelation(mono, inv);
+            SelfTest.Check(Math.Abs(m.FundamentalHz - 1000.0) < 5.0 && m.SinadDb > 60.0
+                && Math.Abs(corrSame.CorrelationRho - 1.0) < 1e-6
+                && Math.Abs(corrInv.CorrelationRho + 1.0) < 1e-6,
+                "Audio Lab: Level/THD+N/SINAD & Stereo Phase Correlation (+1.0 / -1.0)");
+
+            // 2. IMD SMPTE & CCIF
+            ImdAnalysisResult smpte = AudioLabEngine.AnalyzeImd(ImdTestMode.Smpte60Hz7kHz, fs, 0.01, 0.03, 5.0);
+            ImdAnalysisResult ccif = AudioLabEngine.AnalyzeImd(ImdTestMode.Ccif19k20k, fs, 0.01, 0.03, 1.0);
+            SelfTest.Check(smpte.ImdPercent > 0.1 && ccif.ImdPercent > 0.05 && smpte.FreqHz.Length == 8192,
+                "Audio Lab: SMPTE (60Hz+7kHz) & CCIF (19+20kHz) Intermodulation Distortion");
+
+            // 3. RIAA Phono & LR4 Crossover Flat Summation
+            RiaaAnalysisResult riaa = AudioLabEngine.AnalyzeRiaaPhono(fs, false);
+            CrossoverEqResult lr4 = AudioLabEngine.AnalyzeCrossoverAndEq(fs, 2000.0, true, ParametricEqKind.Peaking, 1000.0, 6.0, 1.41);
+            SelfTest.Check(riaa.MaxErrorDb20To20k < 0.35 && Math.Abs(lr4.SumRippleAtFcDb) < 0.05,
+                "Audio Lab: RIAA Phono curve & LR4 Crossover coherent 0 dB summation");
+
+            // 4. Farina ESS Deconvolution & TPDF Dither / Noise Shaping & Compressor
+            FarinaEssResult ess = AudioLabEngine.RunFarinaEssDeconvolution(fs, 50.0, 16000.0, 0.5, 0.02, 0.015, 0.3);
+            DitherNoiseShapingResult dith = AudioLabEngine.AnalyzeDitherAndNoiseShaping(fs, 10, 997.0, -48.0);
+            CompressorResult comp = AudioLabEngine.SimulateCompressor(fs, -18.0, 4.0, 6.0, 5.0, 80.0, 4.0);
+            SelfTest.Check(ess.H2OffsetSec < 0.0 && ess.H3OffsetSec < ess.H2OffsetSec
+                && dith.TpdfThdPercent < dith.TruncThdPercent
+                && dith.ShapedAWeightedSnrDb > dith.TruncSnrDb
+                && comp.MaxGainReductionDb > 5.0,
+                "Audio Lab: Farina ESS harmonic separation, TPDF/Noise Shaping & Compressor ballistics");
         }
     }
 }
