@@ -15,8 +15,10 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
+using Enf.OcsFFT.Core.Fft;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -736,5 +738,391 @@ namespace Enf.OcsFFT.Core.Signals
                     res[r, c] = a[r, 0] * b[0, c] + a[r, 1] * b[1, c] + a[r, 2] * b[2, c];
             return res;
         }
+
+        // ==============================================================
+        // DUAL-CHANNEL HIL (Vin + Vout), MEASURED BODE & COMPONENT FIT
+        // ==============================================================
+
+        /// <summary>
+        /// Two-channel Hardware-in-the-Loop transient comparison: feeds the
+        /// actually captured Vin (DAC pin via Scope CH1) directly through the
+        /// exact ZOH state-space model and compares against Vout (Scope CH2).
+        /// </summary>
+        public static CircuitMeasuredComparison AnalyzeDualChannelTransient(
+            CircuitSpec spec,
+            double[] vinScope,
+            double[] voutScope,
+            double sampleRateHz)
+        {
+            if (spec == null) throw new ArgumentNullException("spec");
+            int n = Math.Min(vinScope != null ? vinScope.Length : 0, voutScope != null ? voutScope.Length : 0);
+            if (n < 32 || !(sampleRateHz > 0.0))
+            {
+                return new CircuitMeasuredComparison
+                {
+                    Valid = false,
+                    StatusMessage = "Need at least 32 synchronized Vin/Vout scope samples."
+                };
+            }
+
+            var vin = new double[n];
+            var vout = new double[n];
+            Array.Copy(vinScope, vin, n);
+            Array.Copy(voutScope, vout, n);
+
+            double[] theory = SimulateRaw(spec.Topology, spec.OutputNode, spec.ROhms, spec.LHenries, spec.CFarads, vin, sampleRateHz);
+
+            // Find rising edge on Vin to extract step metrics & drop initial state transient (skip first 25% if periodic)
+            double vinMin = double.PositiveInfinity, vinMax = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                if (vin[i] < vinMin) vinMin = vin[i];
+                if (vin[i] > vinMax) vinMax = vin[i];
+            }
+            double stepAmp = vinMax - vinMin;
+            int startIdx = 0;
+            if (stepAmp > 1e-3)
+            {
+                double mid = 0.5 * (vinMin + vinMax);
+                for (int i = 1; i < n - 8; i++)
+                {
+                    if (vin[i - 1] < mid && vin[i] >= mid)
+                    {
+                        startIdx = i;
+                        if (i > n / 6) break; // prefer an edge after initial ZOH warm-up if present
+                    }
+                }
+            }
+            if (startIdx == 0 && n > 64) startIdx = n / 8;
+
+            int len = n - startIdx;
+            var t = new double[len];
+            var thSlice = new double[len];
+            var mSlice = new double[len];
+            var errSlice = new double[len];
+            double dt = 1.0 / sampleRateHz;
+
+            double sumT = 0.0, sumM = 0.0, sumErr2 = 0.0;
+            for (int i = 0; i < len; i++)
+            {
+                t[i] = i * dt;
+                double tv = theory[startIdx + i];
+                double mv = vout[startIdx + i];
+                thSlice[i] = tv;
+                mSlice[i] = mv;
+                double d = mv - tv;
+                errSlice[i] = d;
+                sumT += tv;
+                sumM += mv;
+                sumErr2 += d * d;
+            }
+            double meanT = sumT / len;
+            double meanM = sumM / len;
+            double num = 0.0, denT = 0.0, denM = 0.0;
+            for (int i = 0; i < len; i++)
+            {
+                double dt1 = thSlice[i] - meanT;
+                double dm1 = mSlice[i] - meanM;
+                num += dt1 * dm1;
+                denT += dt1 * dt1;
+                denM += dm1 * dm1;
+            }
+            double corr = (denT > 1e-24 && denM > 1e-24) ? (num / Math.Sqrt(denT * denM)) : 0.0;
+            double rmse = Math.Sqrt(sumErr2 / len);
+
+            // Also reuse step metric extraction on the measured output slice
+            CircuitMeasuredComparison singleMetrics = AnalyzeMeasuredStepResponse(spec, vout, sampleRateHz, Math.Max(stepAmp, 0.1));
+            return new CircuitMeasuredComparison
+            {
+                Valid = true,
+                StatusMessage = string.Format(CultureInfo.InvariantCulture,
+                    "2-Ch HIL live ({0} pts @ {1:0.#} Hz) — RMSE {2:0.0} mV, r={3:0.0000}",
+                    len, sampleRateHz, rmse * 1000.0, corr),
+                MeasuredTauSeconds = singleMetrics.MeasuredTauSeconds,
+                TauErrorPct = singleMetrics.TauErrorPct,
+                MeasuredRiseTimeSeconds = singleMetrics.MeasuredRiseTimeSeconds,
+                MeasuredOvershootPct = singleMetrics.MeasuredOvershootPct,
+                RmseVolts = rmse,
+                Correlation = corr,
+                AlignedTimeSeconds = t,
+                TheoryVolts = thSlice,
+                MeasuredVolts = mSlice,
+                ErrorVolts = errSlice
+            };
+        }
+
+        /// <summary>
+        /// Welch cross-spectral measured Bode response H(f) = Syx(f) / Sxx(f)
+        /// with magnitude-squared coherence gamma^2(f) from synchronized Vin/Vout captures.
+        /// </summary>
+        public static MeasuredBodeResult ComputeMeasuredBode(
+            double[] vin,
+            double[] vout,
+            double sampleRateHz,
+            int fftSize = 1024,
+            double minCoherence = 0.20)
+        {
+            if (vin == null || vout == null) throw new ArgumentNullException("vin");
+            int avail = Math.Min(vin.Length, vout.Length);
+            if (avail < 64 || !(sampleRateHz > 0.0))
+                throw new ArgumentException("Need at least 64 synchronized Vin/Vout samples.");
+
+            int nfft = FftEngine.IsPowerOfTwo(fftSize) ? fftSize : FftEngine.NextPowerOfTwo(fftSize);
+            while (nfft > avail && nfft > 64) nfft >>= 1;
+            if (nfft < 64) nfft = 64;
+            int hop = Math.Max(16, nfft / 2);
+
+            int bins = nfft / 2 + 1;
+            var sxx = new double[bins];
+            var syy = new double[bins];
+            var syxRe = new double[bins];
+            var syxIm = new double[bins];
+
+            int frames = 0;
+            var reX = new double[nfft];
+            var imX = new double[nfft];
+            var reY = new double[nfft];
+            var imY = new double[nfft];
+
+            for (int start = 0; start + nfft <= avail; start += hop)
+            {
+                double meanX = 0.0, meanY = 0.0;
+                for (int i = 0; i < nfft; i++) { meanX += vin[start + i]; meanY += vout[start + i]; }
+                meanX /= nfft;
+                meanY /= nfft;
+
+                for (int i = 0; i < nfft; i++)
+                {
+                    double w = WindowFunctions.Value(WindowKind.Hann, i, nfft);
+                    reX[i] = (vin[start + i] - meanX) * w;
+                    imX[i] = 0.0;
+                    reY[i] = (vout[start + i] - meanY) * w;
+                    imY[i] = 0.0;
+                }
+                FftEngine.Forward(reX, imX);
+                FftEngine.Forward(reY, imY);
+
+                for (int k = 0; k < bins; k++)
+                {
+                    double xr = reX[k], xi = imX[k];
+                    double yr = reY[k], yi = imY[k];
+                    sxx[k] += xr * xr + xi * xi;
+                    syy[k] += yr * yr + yi * yi;
+                    // Y * conj(X) = (yr + j*yi)*(xr - j*xi)
+                    syxRe[k] += yr * xr + yi * xi;
+                    syxIm[k] += yi * xr - yr * xi;
+                }
+                frames++;
+            }
+
+            if (frames == 0)
+            {
+                for (int i = 0; i < nfft; i++)
+                {
+                    double w = WindowFunctions.Value(WindowKind.Hann, i, nfft);
+                    reX[i] = i < avail ? vin[i] * w : 0.0;
+                    imX[i] = 0.0;
+                    reY[i] = i < avail ? vout[i] * w : 0.0;
+                    imY[i] = 0.0;
+                }
+                FftEngine.Forward(reX, imX);
+                FftEngine.Forward(reY, imY);
+                for (int k = 0; k < bins; k++)
+                {
+                    double xr = reX[k], xi = imX[k];
+                    double yr = reY[k], yi = imY[k];
+                    sxx[k] = xr * xr + xi * xi;
+                    syy[k] = yr * yr + yi * yi;
+                    syxRe[k] = yr * xr + yi * xi;
+                    syxIm[k] = yi * xr - yr * xi;
+                }
+                frames = 1;
+            }
+
+            var freqList = new List<double>();
+            var magList = new List<double>();
+            var phList = new List<double>();
+            var cohList = new List<double>();
+
+            double peakDb = double.NegativeInfinity;
+            double peakHz = double.NaN;
+
+            for (int k = 1; k < bins; k++)
+            {
+                double f = k * sampleRateHz / nfft;
+                double den = sxx[k] * syy[k];
+                double magSqCross = syxRe[k] * syxRe[k] + syxIm[k] * syxIm[k];
+                double coh = den > 1e-30 ? Math.Min(1.0, magSqCross / den) : 0.0;
+                if (coh < minCoherence || sxx[k] <= 1e-24) continue;
+
+                double hRe = syxRe[k] / sxx[k];
+                double hIm = syxIm[k] / sxx[k];
+                double mag = Math.Sqrt(hRe * hRe + hIm * hIm);
+                double magDb = mag > 1e-12 ? 20.0 * Math.Log10(mag) : -120.0;
+                double phDeg = Math.Atan2(hIm, hRe) * (180.0 / Math.PI);
+
+                freqList.Add(f);
+                magList.Add(magDb);
+                phList.Add(phDeg);
+                cohList.Add(coh);
+                if (magDb > peakDb) { peakDb = magDb; peakHz = f; }
+            }
+
+            double fc3Db = double.NaN;
+            if (magList.Count >= 2)
+            {
+                double refDb = magList[0];
+                for (int i = 1; i < magList.Count; i++)
+                {
+                    if (magList[i] <= refDb - 3.01) { fc3Db = freqList[i]; break; }
+                }
+            }
+
+            return new MeasuredBodeResult
+            {
+                FrequenciesHz = freqList.ToArray(),
+                MagnitudeDb = magList.ToArray(),
+                PhaseDeg = phList.ToArray(),
+                Coherence = cohList.ToArray(),
+                FramesAveraged = frames,
+                MeasuredCutoff3DbHz = fc3Db,
+                MeasuredPeakHz = peakHz,
+                MeasuredPeakDb = peakDb
+            };
+        }
+
+        /// <summary>
+        /// Inverse parameter fitting: estimates actual breadboard C / L / R
+        /// (plus component tolerance %) by minimizing ZOH time-domain RMSE
+        /// between SimulateRaw(Vin) and captured Vout.
+        /// </summary>
+        public static ComponentFitResult EstimateComponentValues(
+            CircuitSpec nominal,
+            double[] vin,
+            double[] vout,
+            double sampleRateHz)
+        {
+            if (nominal == null) throw new ArgumentNullException("nominal");
+            int n = Math.Min(vin != null ? vin.Length : 0, vout != null ? vout.Length : 0);
+            if (n < 32 || !(sampleRateHz > 0.0))
+                throw new ArgumentException("Need at least 32 synchronized Vin/Vout samples.");
+
+            var u = new double[n];
+            var y = new double[n];
+            Array.Copy(vin, u, n);
+            Array.Copy(vout, y, n);
+            int skip = Math.Min(n / 6, 32);
+
+            double bestR = nominal.ROhms;
+            double bestL = nominal.LHenries;
+            double bestC = nominal.CFarads;
+            double bestRmse = double.PositiveInfinity;
+
+            Func<double, double, double, double> evalRmse = delegate (double r, double l, double c)
+            {
+                double[] sim = SimulateRaw(nominal.Topology, nominal.OutputNode, r, l, c, u, sampleRateHz);
+                double s2 = 0.0;
+                int cnt = n - skip;
+                for (int i = skip; i < n; i++)
+                {
+                    double d = sim[i] - y[i];
+                    s2 += d * d;
+                }
+                return Math.Sqrt(s2 / Math.Max(1, cnt));
+            };
+
+            if (nominal.Topology == CircuitTopology.RcSeries)
+            {
+                // Fit effective C across [0.3x .. 3.0x] nominal (35 log steps + local zoom)
+                for (int i = 0; i <= 40; i++)
+                {
+                    double cTry = nominal.CFarads * Math.Exp(Math.Log(0.3) + (Math.Log(3.0) - Math.Log(0.3)) * i / 40.0);
+                    double err = evalRmse(nominal.ROhms, nominal.LHenries, cTry);
+                    if (err < bestRmse) { bestRmse = err; bestC = cTry; }
+                }
+                double cCenter = bestC;
+                for (int i = -15; i <= 15; i++)
+                {
+                    double cTry = cCenter * (1.0 + 0.005 * i);
+                    double err = evalRmse(nominal.ROhms, nominal.LHenries, cTry);
+                    if (err < bestRmse) { bestRmse = err; bestC = cTry; }
+                }
+            }
+            else if (nominal.Topology == CircuitTopology.RlSeries)
+            {
+                for (int i = 0; i <= 40; i++)
+                {
+                    double lTry = nominal.LHenries * Math.Exp(Math.Log(0.3) + (Math.Log(3.0) - Math.Log(0.3)) * i / 40.0);
+                    double err = evalRmse(nominal.ROhms, lTry, nominal.CFarads);
+                    if (err < bestRmse) { bestRmse = err; bestL = lTry; }
+                }
+                double lCenter = bestL;
+                for (int i = -15; i <= 15; i++)
+                {
+                    double lTry = lCenter * (1.0 + 0.005 * i);
+                    double err = evalRmse(nominal.ROhms, lTry, nominal.CFarads);
+                    if (err < bestRmse) { bestRmse = err; bestL = lTry; }
+                }
+            }
+            else
+            {
+                // RLC: coarse 2D search over C and R (capturing inductor ESR + cap tolerance)
+                for (int ic = 0; ic <= 20; ic++)
+                {
+                    double cTry = nominal.CFarads * (0.5 + 1.5 * ic / 20.0);
+                    for (int ir = 0; ir <= 16; ir++)
+                    {
+                        double rTry = nominal.ROhms * (0.5 + 1.5 * ir / 16.0);
+                        double err = evalRmse(rTry, nominal.LHenries, cTry);
+                        if (err < bestRmse) { bestRmse = err; bestR = rTry; bestC = cTry; }
+                    }
+                }
+                double r0 = bestR, c0 = bestC;
+                for (int ic = -8; ic <= 8; ic++)
+                {
+                    double cTry = c0 * (1.0 + 0.008 * ic);
+                    for (int ir = -8; ir <= 8; ir++)
+                    {
+                        double rTry = r0 * (1.0 + 0.01 * ir);
+                        double err = evalRmse(rTry, nominal.LHenries, cTry);
+                        if (err < bestRmse) { bestRmse = err; bestR = rTry; bestC = cTry; }
+                    }
+                }
+            }
+
+            return new ComponentFitResult
+            {
+                EstimatedROhms = bestR,
+                EstimatedLHenries = bestL,
+                EstimatedCFarads = bestC,
+                RDeltaPct = (bestR - nominal.ROhms) / Math.Max(nominal.ROhms, 1e-18) * 100.0,
+                LDeltaPct = (bestL - nominal.LHenries) / Math.Max(nominal.LHenries, 1e-18) * 100.0,
+                CDeltaPct = (bestC - nominal.CFarads) / Math.Max(nominal.CFarads, 1e-18) * 100.0,
+                FitRmseVolts = bestRmse
+            };
+        }
+    }
+
+    public sealed class MeasuredBodeResult
+    {
+        public double[] FrequenciesHz = new double[0];
+        public double[] MagnitudeDb = new double[0];
+        public double[] PhaseDeg = new double[0];
+        public double[] Coherence = new double[0];
+        public int FramesAveraged;
+        public double MeasuredCutoff3DbHz = double.NaN;
+        public double MeasuredPeakHz = double.NaN;
+        public double MeasuredPeakDb = double.NegativeInfinity;
+    }
+
+    public sealed class ComponentFitResult
+    {
+        public double EstimatedROhms;
+        public double EstimatedLHenries;
+        public double EstimatedCFarads;
+        public double RDeltaPct;
+        public double LDeltaPct;
+        public double CDeltaPct;
+        public double FitRmseVolts;
     }
 }

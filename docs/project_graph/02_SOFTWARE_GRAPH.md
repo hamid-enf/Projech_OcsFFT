@@ -12,10 +12,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 79 | 87,177 | 49 | 89 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 81 | 89,513 | 50 | 92 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,358 | 7 | 23 |
 | OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,378 | 0 | 102 |
-| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 443 | 188,330 | 0 | 1232 |
+| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 446 | 190,592 | 0 | 1246 |
 | OcsFFT.Core.Tests | Exe | net472 | 7.3 | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0, net472 | 7.3 | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,485 | 0 | 49 |
@@ -84,8 +84,8 @@ One row per source folder, so a change can be located before it is made.
 | Dialogs | 8 | 1,037 | 9 |
 | Robotics | 1 | 469 | 2 |
 | SelfTest | 1 | 1,915 | 1 |
-| Services | 10 | 3,829 | 20 |
-| Views | 53 | 77,044 | 61 |
+| Services | 11 | 3,889 | 22 |
+| Views | 54 | 79,320 | 62 |
 
 ### OcsFFT.Charting
 
@@ -125,8 +125,8 @@ One row per source folder, so a change can be located before it is made.
 | Power | 11 | 2,812 | 36 |
 | Rf | 4 | 1,763 | 13 |
 | Robotics | 4 | 1,260 | 24 |
-| SelfTest | 91 | 63,515 | 262 |
-| Signals | 161 | 64,013 | 417 |
+| SelfTest | 92 | 63,841 | 263 |
+| Signals | 163 | 65,949 | 430 |
 | Streams | 6 | 1,823 | 15 |
 | Ui | 6 | 935 | 11 |
 | Units | 3 | 443 | 5 |
@@ -173,10 +173,10 @@ defects hid longest.
 | 2,698 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
 | 2,536 | OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | OcsFFT.App |
 | 2,478 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
+| 2,276 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.xaml.cs | OcsFFT.App |
 | 2,268 | OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | OcsFFT.App |
 | 2,095 | OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs | OcsFFT.App |
 | 1,998 | OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs | OcsFFT.Core |
-| 1,992 | OcsFFT_Solution/src/OcsFFT.Core/Signals/IeeePulseMetrics.cs | OcsFFT.Core |
 
 ## 5. Namespaces
 

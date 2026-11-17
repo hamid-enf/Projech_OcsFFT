@@ -51,7 +51,10 @@ namespace Enf.OcsFFT.Core.Signals
         public double[] RefSpectrumDb = new double[0];
         public double[] VivadoSpectrumDb = new double[0];
         public double[] ErrorSpectrumDb = new double[0];
+        public double[] RefTransferDb = new double[0];
+        public double[] VivadoTransferDb = new double[0];
 
+        public List<string> FaultTags = new List<string>();
         public List<string> Strengths = new List<string>();
         public List<string> Findings = new List<string>();
     }
@@ -186,13 +189,19 @@ namespace Enf.OcsFFT.Core.Signals
             double[] specViv = ComputeSpectrumDb(alViv, nFft, refScale);
             double[] specErr = ComputeSpectrumDb(residual, nFft, refScale);
 
+            double[] refTfDb = ComputeTransferDbFromSpectra(specIn, specRef);
+            double[] vivTfDb = ComputeTransferDbFromSpectra(specIn, specViv);
+
             double refFc = EstimateCutoffHz(freqHz, specRef, specIn, expectedCutoffHz, passType);
             double vivFc = EstimateCutoffHz(freqHz, specViv, specIn, expectedCutoffHz, passType);
             double refStop = EstimateStopbandFloorDb(freqHz, specRef, specIn, expectedCutoffHz, passType, sampleRateHz);
             double vivStop = EstimateStopbandFloorDb(freqHz, specViv, specIn, expectedCutoffHz, passType, sampleRateHz);
 
+            var faultTags = new List<string>();
             var strengths = new List<string>();
             var findings = new List<string>(coreCmp.Findings);
+
+            DetectVivadoFaults(alRef, alViv, gainRatio, dcDelta, rmsR, faultTags, findings);
 
             if (autoAlignLatency && lag != 0)
             {
@@ -272,6 +281,9 @@ namespace Enf.OcsFFT.Core.Signals
                 RefSpectrumDb = specRef,
                 VivadoSpectrumDb = specViv,
                 ErrorSpectrumDb = specErr,
+                RefTransferDb = refTfDb,
+                VivadoTransferDb = vivTfDb,
+                FaultTags = faultTags,
                 Strengths = strengths,
                 Findings = findings
             };
@@ -671,6 +683,126 @@ namespace Enf.OcsFFT.Core.Signals
             var sorted = (double[])magDb.Clone();
             Array.Sort(sorted);
             return sorted[sorted.Length / 2];
+        }
+
+        private static double[] ComputeTransferDbFromSpectra(double[] specInDb, double[] specOutDb)
+        {
+            int n = specInDb.Length;
+            var tf = new double[n];
+            double inPeak = double.NegativeInfinity;
+            for (int i = 0; i < n; i++) if (specInDb[i] > inPeak) inPeak = specInDb[i];
+            double thresh = inPeak - 45.0;
+
+            var validIdx = new List<int>();
+            for (int i = 0; i < n; i++)
+            {
+                if (specInDb[i] >= thresh)
+                {
+                    tf[i] = Math.Max(-100.0, Math.Min(30.0, specOutDb[i] - specInDb[i]));
+                    validIdx.Add(i);
+                }
+            }
+            if (validIdx.Count == 0) return tf;
+            for (int i = 0; i < validIdx[0]; i++) tf[i] = tf[validIdx[0]];
+            for (int v = 0; v + 1 < validIdx.Count; v++)
+            {
+                int a = validIdx[v], b = validIdx[v + 1];
+                for (int i = a + 1; i < b; i++)
+                {
+                    double alpha = (double)(i - a) / (b - a);
+                    tf[i] = tf[a] + alpha * (tf[b] - tf[a]);
+                }
+            }
+            int last = validIdx[validIdx.Count - 1];
+            for (int i = last + 1; i < n; i++) tf[i] = tf[last];
+            return tf;
+        }
+
+        private static void DetectVivadoFaults(
+            double[] alRef,
+            double[] alViv,
+            double gainRatio,
+            double dcDelta,
+            double rmsRef,
+            List<string> faultTags,
+            List<string> findings)
+        {
+            int n = Math.Min(alRef.Length, alViv.Length);
+            if (n < 16) return;
+
+            double rMin = double.PositiveInfinity, rMax = double.NegativeInfinity;
+            double vMin = double.PositiveInfinity, vMax = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                if (alRef[i] < rMin) rMin = alRef[i];
+                if (alRef[i] > rMax) rMax = alRef[i];
+                if (alViv[i] < vMin) vMin = alViv[i];
+                if (alViv[i] > vMax) vMax = alViv[i];
+            }
+            double rSpan = Math.Max(rMax - rMin, 1e-9);
+            double vSpan = Math.Max(vMax - vMin, 1e-9);
+
+            // 1. Saturation / Clipping check
+            int clippedHigh = 0, clippedLow = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (Math.Abs(alViv[i] - vMax) < 1e-6 * vSpan) clippedHigh++;
+                if (Math.Abs(alViv[i] - vMin) < 1e-6 * vSpan) clippedLow++;
+            }
+            if ((clippedHigh > Math.Max(4, n / 25) && rMax > vMax * 1.02)
+                || (clippedLow > Math.Max(4, n / 25) && rMin < vMin * 1.02))
+            {
+                faultTags.Add("SATURATION / CLIPPING");
+                findings.Add("FPGA Saturation/Clipping detected: Vivado output hits a hard ceiling/floor ("
+                    + clippedHigh + " high, " + clippedLow + " low samples) while reference exceeds it.");
+            }
+
+            // 2. Overflow wrap-around check (two's complement wrap jumps)
+            int wrapJumps = 0;
+            for (int i = 1; i < n; i++)
+            {
+                double dv = Math.Abs(alViv[i] - alViv[i - 1]);
+                double dr = Math.Abs(alRef[i] - alRef[i - 1]);
+                if (dv > 1.25 * rSpan && dr < 0.35 * rSpan) wrapJumps++;
+            }
+            if (wrapJumps >= 2)
+            {
+                faultTags.Add("OVERFLOW WRAP-AROUND");
+                findings.Add("Two's-complement Overflow Wrap-Around suspected: " + wrapJumps
+                    + " full-scale step jumps in Vivado output where reference waveform is smooth.");
+            }
+
+            // 3. Signed vs Unsigned representation check
+            if (rMin < -0.05 * rSpan && vMin >= -1e-6)
+            {
+                double half = 0.5 * (vMax > 1.5 ? 2.0 : Math.Pow(2.0, Math.Ceiling(Math.Log(Math.Max(vMax, 1.0), 2.0))));
+                double full = 2.0 * half;
+                double sumR = 0.0, sumU = 0.0, num = 0.0, denR = 0.0, denU = 0.0;
+                for (int i = 0; i < n; i++)
+                {
+                    double u = alViv[i] >= half ? (alViv[i] - full) : alViv[i];
+                    sumR += alRef[i];
+                    sumU += u;
+                }
+                double mR = sumR / n, mU = sumU / n;
+                for (int i = 0; i < n; i++)
+                {
+                    double u = alViv[i] >= half ? (alViv[i] - full) : alViv[i];
+                    double a = alRef[i] - mR, b = u - mU;
+                    num += a * b; denR += a * a; denU += b * b;
+                }
+                double corrUnwrap = (denR > 1e-24 && denU > 1e-24) ? (num / Math.Sqrt(denR * denU)) : 0.0;
+                if (corrUnwrap > 0.90)
+                {
+                    faultTags.Add("SIGNED/UNSIGNED MISMATCH");
+                    findings.Add("Signed vs Unsigned format mismatch detected: unwrapping values >= "
+                        + half.ToString("G4", CultureInfo.InvariantCulture) + " restores correlation to r = "
+                        + corrUnwrap.ToString("F4", CultureInfo.InvariantCulture) + ".");
+                }
+            }
+
+            if (Math.Abs(gainRatio - 1.0) > 0.05) faultTags.Add("SCALE MISMATCH");
+            if (Math.Abs(dcDelta) > 0.02 * Math.Max(rmsRef, 1e-6)) faultTags.Add("DC BIAS");
         }
     }
 }

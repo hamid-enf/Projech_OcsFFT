@@ -1,117 +1,134 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.DspLabWindow"
+<Window Icon="/Resources/app.ico"
+        x:Class="Enf.OcsFFT.App.Views.DspLabWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        Title="ENF OcsFFT — DSP Lab (RC/RL/RLC · Filter Design · Vivado Round-Trip · FFT/IFFT)"
-        Width="1380" Height="840" MinWidth="1060" MinHeight="660"
+        Title="ENF DSP Lab — Circuits (Sim &amp; HIL) · Filter Design · Vivado Verification · XFFT · Sandbox"
+        Width="1360" Height="900" MinWidth="1040" MinHeight="700"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="True"
-        Style="{DynamicResource WindowStyle}">
-    <DockPanel Margin="8">
+        Background="{DynamicResource Brush.Background}"
+        Foreground="{DynamicResource Brush.Text}">
+    <Window.Resources>
+        <Style TargetType="GroupBox">
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource Brush.SurfaceAlt}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+    </Window.Resources>
 
-        <!-- ==================== TOP STATUS BAR ==================== -->
-        <Border DockPanel.Dock="Top" Background="{DynamicResource Brush.Surface}"
-                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
-                CornerRadius="4" Padding="10,6" Margin="0,0,0,8">
+    <DockPanel Margin="10">
+        <!-- ======================== TOP STATUS & BRIDGE BAR ======================== -->
+        <Border DockPanel.Dock="Top" Padding="10,7" Margin="0,0,0,8"
+                Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
             <DockPanel LastChildFill="True">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <TextBlock x:Name="BridgeStatusText" VerticalAlignment="Center" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,10,0"
-                               Text="Signal Lab bridge: no external waveform yet" />
-                    <Button Content="Pull from Signal Lab" Padding="10,4" Margin="0,0,6,0"
-                            Click="OnPullFromSignalLab"
-                            ToolTip="Load the latest waveform sent from Signal Lab into the active verification/FFT tab." />
-                    <Button Content="Open Oscilloscope" Padding="10,4"
-                            Click="OnOpenOscilloscope"
-                            ToolTip="Open or focus the Oscilloscope window so live CH1/CH2 captures can stream into DSP Lab." />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="BridgeStatusText" Text="Signal Lab bridge: no external waveform yet"
+                               FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}"
+                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <Button x:Name="PullSignalLabBtn" Content="Pull Signal Lab" Click="OnPullFromSignalLab"
+                            Padding="10,4" Margin="0,0,6,0" FontSize="11.5" />
+                    <Button x:Name="OpenScopeBtn" Content="Open Oscilloscope" Click="OnOpenOscilloscope"
+                            Padding="10,4" Margin="0,0,6,0" FontSize="11.5" />
+                    <Button x:Name="ExportReportBtn" Content="Export Report (.html)" Click="OnExportLabReport"
+                            Padding="10,4" FontSize="11.5"
+                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="DSP LAB" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,12,0" />
-                    <TextBlock x:Name="HwStatusText" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                               Foreground="{DynamicResource Brush.Text}"
-                               Text="Board: checking…  |  Scope Tap: idle" />
+                    <TextBlock Text="DSP LAB" FontSize="14" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.Accent}" Margin="0,0,12,0" />
+                    <TextBlock x:Name="HwStatusText" Text="Board: Offline  |  Scope Tap: Idle"
+                               FontSize="11.5" FontFamily="Consolas"
+                               Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- ==================== BOTTOM HINT BAR ==================== -->
-        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
-                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
-                CornerRadius="4" Padding="10,5" Margin="0,6,0,0">
-            <TextBlock x:Name="GlobalHintText" FontSize="11.5" TextWrapping="Wrap"
-                       Foreground="{DynamicResource Brush.Text}"
-                       Text="DSP Lab ready — design RC/RL/RLC experiments (simulation or real-time STM32H743 DAC + Scope), design FIR/IIR filters with Vivado .coe export, or verify Vivado FIR/FFT outputs against C# golden references." />
+        <!-- ======================== BOTTOM HINT BAR ======================== -->
+        <Border DockPanel.Dock="Bottom" Padding="8,5" Margin="0,8,0,0"
+                Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
+            <TextBlock x:Name="GlobalHintText"
+                       Text="Ready — Tab 1: 1/2-Ch RC/RL/RLC Sim &amp; HIL + Measured Bode | Tab 2: Spec Filter + Vivado TB &amp; Audio | Tab 3: Vivado Black-Box Verify | Tab 4: XFFT SCALE_SCH &amp; Goertzel | Tab 5: DSP Sandbox."
+                       FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
         </Border>
 
-        <!-- ==================== 4 MAIN WORKBENCH TABS ==================== -->
-        <TabControl x:Name="MainTabs" Background="{DynamicResource Brush.Window}" BorderBrush="{DynamicResource Brush.Border}">
+        <!-- ======================== MAIN 5-TAB WORKBENCH ======================== -->
+        <TabControl x:Name="MainTabs" Background="{DynamicResource Brush.Background}"
+                    BorderBrush="{DynamicResource Brush.Border}">
 
-            <!-- ==========================================================
-                 TAB 1: ANALOG CIRCUITS LAB (RC / RL / RLC — SIM + HIL)
-                 ========================================================== -->
+            <!-- ============================================================ -->
+            <!-- TAB 1: ANALOG CIRCUITS (RC / RL / RLC — SIM + 1/2-CH HIL)    -->
+            <!-- ============================================================ -->
             <TabItem Header="1. Analog Circuits (RC / RL / RLC)">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="360" />
-                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="375" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- Left Controls -->
-                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
                         <StackPanel>
-                            <GroupBox Header="CIRCUIT TOPOLOGY &amp; COMPONENTS">
-                                <StackPanel Margin="2">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
+                            <GroupBox Header="CIRCUIT TOPOLOGY &amp; COMPONENTS (SI units: k, m, u, n, p)">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="115" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
 
-                                        <Label Grid.Row="0" Grid.Column="0" Content="Topology:" />
-                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CircuitTopoCombo" SelectedIndex="0"
-                                                  SelectionChanged="OnCircuitParamChanged" Margin="0,0,0,5">
-                                            <ComboBoxItem Content="RC Series (1st order)" />
-                                            <ComboBoxItem Content="RL Series (1st order)" />
-                                            <ComboBoxItem Content="RLC Series (2nd order)" />
-                                            <ComboBoxItem Content="RLC Parallel Tank (R + L||C)" />
-                                        </ComboBox>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Topology:" VerticalAlignment="Center" Margin="0,3" />
+                                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CircuitTopoCombo" SelectedIndex="0"
+                                              Margin="0,3" SelectionChanged="OnCircuitParamChanged">
+                                        <ComboBoxItem Content="RC Series (1st Order)" />
+                                        <ComboBoxItem Content="RL Series (1st Order)" />
+                                        <ComboBoxItem Content="RLC Series (2nd Order)" />
+                                        <ComboBoxItem Content="RLC Parallel Tank (2nd Order)" />
+                                    </ComboBox>
 
-                                        <Label Grid.Row="1" Grid.Column="0" Content="Output Node:" />
-                                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="CircuitNodeCombo" SelectedIndex="0"
-                                                  SelectionChanged="OnCircuitParamChanged" Margin="0,0,0,5">
-                                            <ComboBoxItem Content="Primary (Vc / Vr(RL) / V_tank)" />
-                                            <ComboBoxItem Content="Resistor Voltage (Vr)" />
-                                            <ComboBoxItem Content="Inductor Voltage (Vl)" />
-                                        </ComboBox>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Output Node:" VerticalAlignment="Center" Margin="0,3" />
+                                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="CircuitNodeCombo" SelectedIndex="0"
+                                              Margin="0,3" SelectionChanged="OnCircuitParamChanged">
+                                        <ComboBoxItem Content="Primary (Vc / Tank / Vr in RL)" />
+                                        <ComboBoxItem Content="Resistor (Vr / Current sense)" />
+                                        <ComboBoxItem Content="Inductor (Vl)" />
+                                    </ComboBox>
 
-                                        <Label Grid.Row="2" Grid.Column="0" Content="R (Ohms):" />
-                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="CircuitRBox" Text="1k" Margin="0,0,0,5"
-                                                 ToolTip="Supports SI suffixes: 100, 1k, 4.7k, 1M" />
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="R (Ohms):" VerticalAlignment="Center" Margin="0,3" />
+                                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="CircuitRBox" Text="1k" Margin="0,3" />
 
-                                        <Label Grid.Row="3" Grid.Column="0" Content="L (Henries):" />
-                                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="CircuitLBox" Text="10m" Margin="0,0,0,5"
-                                                 ToolTip="Supports SI suffixes: 10m, 470u, 1.5m, 0.01" />
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="L (Henries):" VerticalAlignment="Center" Margin="0,3" />
+                                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="CircuitLBox" Text="10m" Margin="0,3" />
 
-                                        <Label Grid.Row="4" Grid.Column="0" Content="C (Farads):" />
-                                        <TextBox Grid.Row="4" Grid.Column="1" x:Name="CircuitCBox" Text="100n"
-                                                 ToolTip="Supports SI suffixes: 100n, 1u, 470p, 10u" />
-                                    </Grid>
-                                </StackPanel>
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="C (Farads):" VerticalAlignment="Center" Margin="0,3" />
+                                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="CircuitCBox" Text="100n" Margin="0,3" />
+                                </Grid>
                             </GroupBox>
 
-                            <GroupBox Header="STIMULUS &amp; SIMULATION" Margin="0,8,0,0">
-                                <StackPanel Margin="2">
+                            <GroupBox Header="STIMULUS &amp; SIMULATION">
+                                <StackPanel>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="115" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
@@ -122,256 +139,276 @@
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
-                                        <Label Grid.Row="0" Grid.Column="0" Content="Excitation:" />
-                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CircuitStimCombo" SelectedIndex="0" Margin="0,0,0,5">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Stimulus:" VerticalAlignment="Center" Margin="0,3" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CircuitStimCombo" SelectedIndex="0" Margin="0,3">
                                             <ComboBoxItem Content="Square (Charge / Discharge)" />
-                                            <ComboBoxItem Content="Step Response (0 -> Vpp)" />
-                                            <ComboBoxItem Content="Impulse Response (Pulse)" />
-                                            <ComboBoxItem Content="Chirp Sweep (Time + Spec)" />
+                                            <ComboBoxItem Content="Step Response" />
+                                            <ComboBoxItem Content="Impulse Response" />
+                                            <ComboBoxItem Content="Log Chirp (Swept Bode)" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="1" Grid.Column="0" Content="Amplitude (V):" />
-                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="CircuitAmpBox" Text="2.5" Margin="0,0,0,5" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Amplitude (Vpp):" VerticalAlignment="Center" Margin="0,3" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="CircuitAmpBox" Text="2.5" Margin="0,3" />
 
-                                        <Label Grid.Row="2" Grid.Column="0" Content="DC Offset (V):" />
-                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="CircuitOffsetBox" Text="0.4" Margin="0,0,0,5" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="DC Offset (V):" VerticalAlignment="Center" Margin="0,3" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="CircuitOffsetBox" Text="0.4" Margin="0,3" />
 
-                                        <Label Grid.Row="3" Grid.Column="0" Content="Square Freq (Hz):" />
-                                        <DockPanel Grid.Row="3" Grid.Column="1" Margin="0,0,0,5">
-                                            <Button DockPanel.Dock="Right" Content="Auto" Padding="8,2" Margin="4,0,0,0"
-                                                    Click="OnCircuitAutoFreq" ToolTip="Pick ideal square frequency (~1 / 12*tau) for full charge &amp; discharge." />
-                                            <TextBox x:Name="CircuitFreqBox" Text="auto" />
-                                        </DockPanel>
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Square Freq (Hz):" VerticalAlignment="Center" Margin="0,3" />
+                                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="CircuitFreqBox" Text="auto" Margin="0,3" />
 
-                                        <Label Grid.Row="4" Grid.Column="0" Content="Sample Rate (Hz):" />
-                                        <TextBox Grid.Row="4" Grid.Column="1" x:Name="CircuitFsBox" Text="auto"
-                                                 ToolTip="'auto' picks an optimal rate for tau / f0, or enter numeric Hz (e.g. 100000)." />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Sim Rate (Hz):" VerticalAlignment="Center" Margin="0,3" />
+                                        <TextBox Grid.Row="4" Grid.Column="1" x:Name="CircuitFsBox" Text="auto" Margin="0,3" />
                                     </Grid>
-                                    <Button Content="Run Circuit Simulation + Bode" Height="30" Margin="0,8,0,0"
-                                            FontWeight="SemiBold" Click="OnRunCircuitSim" />
+                                    <UniformGrid Columns="2" Margin="0,6,0,0">
+                                        <Button Content="Simulate Theory" Click="OnRunCircuitSim"
+                                                Padding="8,5" Margin="0,0,4,0" FontWeight="SemiBold"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" />
+                                        <Button Content="Auto-Match Freq" Click="OnCircuitAutoFreq"
+                                                Padding="8,5" Margin="4,0,0,0" />
+                                    </UniformGrid>
                                 </StackPanel>
                             </GroupBox>
 
-                            <GroupBox Header="REAL-TIME HARDWARE-IN-THE-LOOP (DAC + SCOPE)" Margin="0,8,0,0">
-                                <StackPanel Margin="2">
-                                    <TextBlock FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,6"
-                                               Text="Drive the breadboard circuit from STM32H743 DAC and automatically capture the Oscilloscope input live for side-by-side theory vs hardware comparison." />
+                            <GroupBox Header="REAL-TIME HARDWARE-IN-THE-LOOP (DAC + 1/2-CH SCOPE)">
+                                <StackPanel>
+                                    <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,6"
+                                               Text="Wire DAC output -> Breadboard circuit input (and CH1 for 2-Ch HIL / Measured Bode); wire circuit node -> CH2." />
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="115" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
-                                        <Label Grid.Row="0" Grid.Column="0" Content="DAC Output:" />
-                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="HilDacPinCombo" SelectedIndex="0" Margin="0,0,0,4">
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="HIL Mode:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="HilModeCombo" SelectedIndex="1" Margin="0,2">
+                                            <ComboBoxItem Content="1-Ch Output Only (Step Fit)" />
+                                            <ComboBoxItem Content="2-Ch Differential (Vin + Vout + Bode)" />
+                                        </ComboBox>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="DAC Pin:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="HilDacPinCombo" SelectedIndex="0" Margin="0,2">
                                             <ComboBoxItem Content="DAC1 (PA4)" />
                                             <ComboBoxItem Content="DAC2 (PA5)" />
                                         </ComboBox>
-                                        <Label Grid.Row="1" Grid.Column="0" Content="DAC Vref (V):" />
-                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="HilVrefBox" Text="3.3" Margin="0,0,0,4" />
-                                        <Label Grid.Row="2" Grid.Column="0" Content="Scope Input:" />
-                                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="HilScopeChCombo" SelectedIndex="0">
-                                            <ComboBoxItem Content="CH1 (Analog In 1)" />
-                                            <ComboBoxItem Content="CH2 (Analog In 2)" />
-                                        </ComboBox>
-                                    </Grid>
 
-                                    <UniformGrid Columns="2" Margin="0,7,0,0">
-                                        <Button x:Name="HilSendDacBtn" Content="&#9889; Send Stimulus -> DAC" Height="28" Margin="0,0,3,0"
-                                                FontWeight="SemiBold" Click="OnHilSendDac" />
-                                        <Button x:Name="HilStopDacBtn" Content="&#9632; Stop DAC" Height="28" Margin="3,0,0,0"
-                                                Click="OnHilStopDac" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Vin Scope Ch:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="HilVinChCombo" SelectedIndex="0" Margin="0,2">
+                                            <ComboBoxItem Content="CH1 (DAC reference)" />
+                                            <ComboBoxItem Content="CH2" />
+                                            <ComboBoxItem Content="CH3" />
+                                            <ComboBoxItem Content="CH4" />
+                                        </ComboBox>
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Vout Scope Ch:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="3" Grid.Column="1" x:Name="HilScopeChCombo" SelectedIndex="1" Margin="0,2">
+                                            <ComboBoxItem Content="CH1" />
+                                            <ComboBoxItem Content="CH2" />
+                                            <ComboBoxItem Content="CH3" />
+                                            <ComboBoxItem Content="CH4" />
+                                        </ComboBox>
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="DAC Vref (V):" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="4" Grid.Column="1" x:Name="HilVrefBox" Text="3.3" Margin="0,2" />
+                                    </Grid>
+                                    <CheckBox x:Name="HilLiveScopeCheck" Content="Live-overlay Oscilloscope onto theory"
+                                              Margin="0,6,0,4" Checked="OnHilLiveToggle" Unchecked="OnHilLiveToggle" />
+                                    <UniformGrid Columns="3" Margin="0,2,0,0">
+                                        <Button x:Name="HilSendDacBtn" Content="Send DAC" Click="OnHilSendDac"
+                                                Padding="6,5" Margin="0,0,3,0" FontWeight="SemiBold" />
+                                        <Button x:Name="HilStopDacBtn" Content="Stop DAC" Click="OnHilStopDac"
+                                                Padding="6,5" Margin="2,0,2,0" />
+                                        <Button x:Name="HilFitCompBtn" Content="Fit R/L/C" Click="OnFitCircuitComponents"
+                                                Padding="6,5" Margin="3,0,0,0" />
                                     </UniformGrid>
-                                    <CheckBox x:Name="HilLiveScopeCheck" Content="Live Scope Capture (overlay real CH1/CH2 on Theory)"
-                                              Margin="0,7,0,0" Checked="OnHilLiveToggle" Unchecked="OnHilLiveToggle"
-                                              ToolTip="Requires Oscilloscope to be running (Run/Rolling/Triggered). Captures live data via ScopeTapHub." />
-                                    <TextBlock x:Name="HilStatusText" FontSize="10.5" Margin="0,5,0,0" TextWrapping="Wrap"
-                                               Foreground="{DynamicResource Brush.TextDim}"
-                                               Text="HIL idle — connect board, run Oscilloscope, and send stimulus to PA4/PA5." />
+                                    <TextBlock x:Name="HilStatusText" Text="HIL idle — simulation active."
+                                               FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                               TextWrapping="Wrap" Margin="0,5,0,0" />
                                 </StackPanel>
                             </GroupBox>
 
-                            <GroupBox Header="CIRCUIT METRICS (THEORY vs MEASURED)" Margin="0,8,0,0">
+                            <GroupBox Header="CIRCUIT TELEMETRY &amp; COMPONENT FIT">
                                 <TextBox x:Name="CircuitMetricsBox" IsReadOnly="True" TextWrapping="Wrap"
-                                         FontFamily="Consolas" FontSize="11" MinHeight="148"
-                                         Background="{DynamicResource Brush.Input.Background}"
-                                         Foreground="{DynamicResource Brush.Text}" BorderThickness="0" />
+                                         FontFamily="Consolas" FontSize="11.5" Height="165"
+                                         VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                                         VerticalContentAlignment="Top" />
                             </GroupBox>
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- Right Charts (Transient + Bode) -->
-                    <Grid Grid.Column="2">
+                    <Grid Grid.Column="1">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
                             <RowDefinition Height="8" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <DockPanel Margin="2,0,2,4">
-                                    <TextBlock DockPanel.Dock="Left" Text="TRANSIENT RESPONSE (TIME DOMAIN)" FontWeight="SemiBold" FontSize="11"
-                                               Foreground="{DynamicResource Brush.TextDim}" />
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <TextBlock Text="■ Input  " Foreground="#FFFF7A00" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Theory  " Foreground="#FF00C8D8" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Measured (Scope)  " Foreground="#FF7AC820" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Error" Foreground="#FFFF3DA8" FontSize="10.5" FontWeight="SemiBold" />
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="CircuitTimeZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="TRANSIENT RESPONSE (V vs Time)" FontWeight="SemiBold" FontSize="12" Margin="0,0,12,0" />
+                                        <TextBlock Text="■ Vin  " Foreground="#4FC3F7" FontSize="11" />
+                                        <TextBlock Text="■ Theory Vout  " Foreground="#FFB74D" FontSize="11" />
+                                        <TextBlock Text="■ Scope Vout  " Foreground="#66BB6A" FontSize="11" />
+                                        <TextBlock Text="■ Error" Foreground="#EF5350" FontSize="11" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="CircuitTimeChart" Grid.Row="1" />
-                                <charting:ZoomToolbar x:Name="CircuitTimeZoom" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" />
                             </Grid>
                         </Border>
 
-                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <DockPanel Margin="2,0,2,4">
-                                    <TextBlock DockPanel.Dock="Left" Text="FREQUENCY RESPONSE (BODE GAIN &amp; PHASE)" FontWeight="SemiBold" FontSize="11"
-                                               Foreground="{DynamicResource Brush.TextDim}" />
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <ComboBox x:Name="CircuitBodeModeCombo" SelectedIndex="0" SelectionChanged="OnCircuitBodeModeChanged"
-                                                  Padding="6,1" FontSize="10.5" Margin="0,0,8,0">
-                                            <ComboBoxItem Content="|H(f)| Magnitude (dB)" />
-                                            <ComboBoxItem Content="Phase Angle (deg)" />
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="CircuitBodeZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="FREQUENCY / PHASE RESPONSE" FontWeight="SemiBold" FontSize="12" Margin="0,0,10,0" />
+                                        <ComboBox x:Name="CircuitBodeModeCombo" SelectedIndex="0" Width="210"
+                                                  SelectionChanged="OnCircuitBodeModeChanged" Margin="0,0,10,0">
+                                            <ComboBoxItem Content="Magnitude |H(f)| (dB)" />
+                                            <ComboBoxItem Content="Phase ∠H(f) (deg)" />
+                                            <ComboBoxItem Content="Phase Portrait (Vin vs Vout)" />
                                         </ComboBox>
-                                        <TextBlock Text="■ Gain / Phase" Foreground="#FFFF7A00" FontSize="10.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="CircuitBodeLegendText" Text="■ Theory  ■ Hardware Measured"
+                                                   FontSize="11" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="CircuitBodeChart" Grid.Row="1" />
-                                <charting:ZoomToolbar x:Name="CircuitBodeZoom" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" />
                             </Grid>
                         </Border>
                     </Grid>
                 </Grid>
             </TabItem>
 
-            <!-- ==========================================================
-                 TAB 2: FILTER DESIGN & VIVADO COEFFICIENT EXPORT
-                 ========================================================== -->
+            <!-- ============================================================ -->
+            <!-- TAB 2: FILTER DESIGN, AUTO-SPEC, BIT-GROWTH & VIVADO EXPORT  -->
+            <!-- ============================================================ -->
             <TabItem Header="2. Filter Design &amp; Vivado Export">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="380" />
-                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="385" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
                         <StackPanel>
-                            <GroupBox Header="FILTER ALGORITHM &amp; SPECIFICATION">
-                                <StackPanel Margin="2">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="106" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
+                            <GroupBox Header="FILTER FAMILY &amp; PARAMETERS">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
 
-                                        <Label Grid.Row="0" Grid.Column="0" Content="Family / Method:" />
-                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="FltFamilyCombo" SelectedIndex="0"
-                                                  SelectionChanged="OnFilterFamilyChanged" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="FIR Windowed-Sinc" />
-                                            <ComboBoxItem Content="FIR Equiripple (Parks-McClellan)" />
-                                            <ComboBoxItem Content="IIR Butterworth (SOS)" />
-                                            <ComboBoxItem Content="IIR Chebyshev Type I (SOS)" />
-                                            <ComboBoxItem Content="IIR Chebyshev Type II (SOS)" />
-                                            <ComboBoxItem Content="IIR Elliptic / Cauer (SOS)" />
-                                            <ComboBoxItem Content="IIR Bessel (SOS)" />
-                                            <ComboBoxItem Content="RBJ Biquad Cookbook" />
-                                            <ComboBoxItem Content="Custom b / a Coefficients" />
-                                        </ComboBox>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Family:" VerticalAlignment="Center" Margin="0,2" />
+                                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="FltFamilyCombo" SelectedIndex="0" Margin="0,2"
+                                              SelectionChanged="OnFilterFamilyChanged">
+                                        <ComboBoxItem Content="FIR Windowed-Sinc" />
+                                        <ComboBoxItem Content="FIR Equiripple (Parks-McClellan)" />
+                                        <ComboBoxItem Content="IIR Butterworth (SOS)" />
+                                        <ComboBoxItem Content="IIR Chebyshev Type I (SOS)" />
+                                        <ComboBoxItem Content="IIR Chebyshev Type II (SOS)" />
+                                        <ComboBoxItem Content="IIR Elliptic / Cauer (SOS)" />
+                                        <ComboBoxItem Content="IIR Bessel (Linear Phase SOS)" />
+                                        <ComboBoxItem Content="IIR RBJ Biquad (2nd Order)" />
+                                        <ComboBoxItem Content="Custom Rational b/a" />
+                                    </ComboBox>
 
-                                        <Label Grid.Row="1" Grid.Column="0" Content="Pass Type:" />
-                                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FltPassCombo" SelectedIndex="0" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Low-Pass" />
-                                            <ComboBoxItem Content="High-Pass" />
-                                            <ComboBoxItem Content="Band-Pass" />
-                                            <ComboBoxItem Content="Band-Stop / Notch" />
-                                        </ComboBox>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Response:" VerticalAlignment="Center" Margin="0,2" />
+                                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FltPassCombo" SelectedIndex="0" Margin="0,2">
+                                        <ComboBoxItem Content="Low-Pass" />
+                                        <ComboBoxItem Content="High-Pass" />
+                                        <ComboBoxItem Content="Band-Pass" />
+                                        <ComboBoxItem Content="Band-Stop (Notch)" />
+                                    </ComboBox>
 
-                                        <Label Grid.Row="2" Grid.Column="0" Content="Sample Rate fs (Hz):" />
-                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="FltFsBox" Text="48000" Margin="0,0,0,4" />
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Window (FIR):" VerticalAlignment="Center" Margin="0,2" />
+                                    <ComboBox Grid.Row="2" Grid.Column="1" x:Name="FltWindowCombo" SelectedIndex="3" Margin="0,2">
+                                        <ComboBoxItem Content="Rectangular" />
+                                        <ComboBoxItem Content="Hann" />
+                                        <ComboBoxItem Content="Hamming" />
+                                        <ComboBoxItem Content="Blackman-Harris" />
+                                        <ComboBoxItem Content="Flat-Top" />
+                                        <ComboBoxItem Content="Kaiser (uses Beta)" />
+                                    </ComboBox>
 
-                                        <Label Grid.Row="3" Grid.Column="0" Content="Cutoff fc1 (Hz):" />
-                                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="FltFc1Box" Text="6000" Margin="0,0,0,4" />
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Sample Rate (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="FltFsBox" Text="48000" Margin="0,2" />
 
-                                        <Label Grid.Row="4" Grid.Column="0" Content="Cutoff fc2 (Hz):" />
-                                        <TextBox Grid.Row="4" Grid.Column="1" x:Name="FltFc2Box" Text="12000" Margin="0,0,0,4"
-                                                 ToolTip="Upper cutoff for Band-Pass / Band-Stop." />
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Cutoff fc1 (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="FltFc1Box" Text="6000" Margin="0,2" />
 
-                                        <Label Grid.Row="5" Grid.Column="0" Content="Taps (FIR) / Order:" />
-                                        <TextBox Grid.Row="5" Grid.Column="1" x:Name="FltOrderBox" Text="65" Margin="0,0,0,4"
-                                                 ToolTip="Odd >= 3 for FIR; 1..16 for IIR." />
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="fc2 / Fstop (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="FltFc2Box" Text="10000" Margin="0,2" />
 
-                                        <Label Grid.Row="6" Grid.Column="0" Content="Window (FIR):" />
-                                        <ComboBox Grid.Row="6" Grid.Column="1" x:Name="FltWindowCombo" SelectedIndex="2" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Rectangular" />
-                                            <ComboBoxItem Content="Hann" />
-                                            <ComboBoxItem Content="Hamming" />
-                                            <ComboBoxItem Content="Blackman-Harris" />
-                                            <ComboBoxItem Content="Flat-Top" />
-                                            <ComboBoxItem Content="Kaiser (beta)" />
-                                        </ComboBox>
+                                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Taps / Order:" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="6" Grid.Column="1" x:Name="FltOrderBox" Text="51" Margin="0,2" />
 
-                                        <Label Grid.Row="7" Grid.Column="0" Content="Ripple / Beta / Q:" />
-                                        <TextBox Grid.Row="7" Grid.Column="1" x:Name="FltParamBox" Text="0.5" Margin="0,0,0,4"
-                                                 ToolTip="Passband ripple (dB) for Cheb1/Elliptic; Kaiser beta (e.g. 5.5); or Q (e.g. 0.7071) for RBJ Biquad." />
+                                    <TextBlock Grid.Row="7" Grid.Column="0" Text="Q / Rip dB / Beta:" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="7" Grid.Column="1" x:Name="FltParamBox" Text="0.5" Margin="0,2" />
 
-                                        <Label Grid.Row="8" Grid.Column="0" Content="Stop Atten (dB):" />
-                                        <TextBox Grid.Row="8" Grid.Column="1" x:Name="FltAttenBox" Text="60"
-                                                 ToolTip="Stopband attenuation in dB for Chebyshev II / Elliptic." />
-                                    </Grid>
-
-                                    <StackPanel x:Name="FltCustomBaPanel" Visibility="Collapsed" Margin="0,6,0,0">
-                                        <TextBlock Text="Custom b (comma/space separated):" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
-                                        <TextBox x:Name="FltCustomBBox" Text="0.2, 0.3, 0.3, 0.2" Margin="0,2,0,4" />
-                                        <TextBlock Text="Custom a (comma/space separated, a[0]!=0):" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
-                                        <TextBox x:Name="FltCustomABox" Text="1.0" />
-                                    </StackPanel>
-
-                                    <UniformGrid Columns="2" Margin="0,8,0,0">
-                                        <Button Content="Design &amp; Analyze" Height="30" Margin="0,0,3,0" FontWeight="SemiBold"
-                                                Click="OnDesignFilter" />
-                                        <Button Content="Send to Verify Tab &#8594;" Height="30" Margin="3,0,0,0"
-                                                Click="OnSendFilterToVerify" />
-                                    </UniformGrid>
-                                </StackPanel>
+                                    <TextBlock Grid.Row="8" Grid.Column="0" Text="Stop Atten (dB):" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="8" Grid.Column="1" x:Name="FltAttenBox" Text="60" Margin="0,2" />
+                                </Grid>
                             </GroupBox>
 
-                            <GroupBox Header="FPGA FIXED-POINT &amp; VIVADO EXPORT" Margin="0,8,0,0">
-                                <StackPanel Margin="2">
-                                    <CheckBox x:Name="FltQuantEnableCheck" Content="Enable Fixed-Point Q(m.n) quantization preview"
-                                              IsChecked="True" Margin="0,0,0,6" />
+                            <StackPanel x:Name="FltCustomBaPanel" Visibility="Collapsed" Margin="0,0,0,8">
+                                <GroupBox Header="CUSTOM RATIONAL COEFFICIENTS">
+                                    <StackPanel>
+                                        <TextBlock Text="Numerator b:" FontSize="11" />
+                                        <TextBox x:Name="FltCustomBBox" Text="0.25, 0.5, 0.25" Margin="0,2,0,4" />
+                                        <TextBlock Text="Denominator a:" FontSize="11" />
+                                        <TextBox x:Name="FltCustomABox" Text="1.0, -0.35, 0.1" Margin="0,2" />
+                                    </StackPanel>
+                                </GroupBox>
+                            </StackPanel>
+
+                            <UniformGrid Columns="3" Margin="0,0,0,8">
+                                <Button Content="Design Filter" Click="OnDesignFilter" Padding="6,6" Margin="0,0,3,0"
+                                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                <Button Content="Auto-Order" Click="OnAutoFilterFromSpec" Padding="6,6" Margin="2,0,2,0"
+                                        ToolTip="Estimate minimal Taps/Order from fc1 (Fpass), fc2 (Fstop), Ripple, and Stop Atten" />
+                                <Button Content="Audio Preview" Click="OnPlayFilterAudio" Padding="6,6" Margin="3,0,0,0"
+                                        ToolTip="Play 1.2s stereo sweep: Left=Raw, Right=Filtered via SpeakerEngine" />
+                            </UniformGrid>
+
+                            <GroupBox Header="FIXED-POINT QUANTIZATION &amp; VIVADO EXPORT">
+                                <StackPanel>
+                                    <CheckBox x:Name="FltQuantEnableCheck" Content="Enable Fixed-Point Quantization Q(m.n)"
+                                              IsChecked="True" Margin="0,0,0,4" />
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="120" />
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
@@ -381,147 +418,142 @@
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
-                                        <Label Grid.Row="0" Grid.Column="0" Content="Word / Frac:" />
-                                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,4">
-                                            <TextBox x:Name="FltWordBitsBox" Width="46" Text="16" Margin="0,0,6,0" />
-                                            <TextBlock Text="bits  ·  Q" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextDim}" />
-                                            <TextBox x:Name="FltFracBitsBox" Width="46" Text="15" />
-                                        </StackPanel>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Word / Frac Bits:" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="FltWordBitsBox" Text="16" Margin="0,2,4,2" />
+                                        <TextBox Grid.Row="0" Grid.Column="2" x:Name="FltFracBitsBox" Text="15" Margin="0,2" />
 
-                                        <Label Grid.Row="1" Grid.Column="0" Content="Export Target:" />
-                                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FltExportTargetCombo" SelectedIndex="0" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Vivado FIR Compiler .coe (coefdata)" />
-                                            <ComboBoxItem Content="Vivado Block RAM .coe (vector)" />
-                                            <ComboBoxItem Content="MATLAB .fcf Coefficient File" />
-                                            <ComboBoxItem Content="TXT / CSV Delimited" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Export Format:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" x:Name="FltExportTargetCombo" SelectedIndex="0" Margin="0,2">
+                                            <ComboBoxItem Content="Xilinx Vivado FIR .coe" />
+                                            <ComboBoxItem Content="Xilinx Vivado BlockMem .coe" />
+                                            <ComboBoxItem Content="MATLAB Filter Coeffs (.fcf)" />
+                                            <ComboBoxItem Content="Plain Text / CSV" />
                                             <ComboBoxItem Content="C Header (CMSIS-DSP)" />
-                                            <ComboBoxItem Content="C Header (Plain C)" />
-                                            <ComboBoxItem Content="Python Array" />
+                                            <ComboBoxItem Content="C Header (Plain Array)" />
+                                            <ComboBoxItem Content="Python / NumPy Array" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="2" Grid.Column="0" Content="COE Radix:" />
-                                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="FltRadixCombo" SelectedIndex="0" Margin="0,0,0,4">
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="COE Radix:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" x:Name="FltRadixCombo" SelectedIndex="0" Margin="0,2">
                                             <ComboBoxItem Content="10 (Signed Decimal)" />
-                                            <ComboBoxItem Content="16 (Hex 2's comp)" />
-                                            <ComboBoxItem Content="2 (Binary 2's comp)" />
+                                            <ComboBoxItem Content="16 (Hexadecimal)" />
+                                            <ComboBoxItem Content="2 (Binary)" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="3" Grid.Column="0" Content="CSV/TXT Num:" />
-                                        <ComboBox Grid.Row="3" Grid.Column="1" x:Name="FltCsvNumCombo" SelectedIndex="0" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Float (double)" />
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="TXT/CSV Style:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" x:Name="FltCsvNumCombo" SelectedIndex="0" Margin="0,2">
+                                            <ComboBoxItem Content="Floating-Point" />
                                             <ComboBoxItem Content="Signed Decimal Int" />
-                                            <ComboBoxItem Content="Hex (2's comp)" />
-                                            <ComboBoxItem Content="Binary (2's comp)" />
+                                            <ComboBoxItem Content="Two's Complement Hex" />
+                                            <ComboBoxItem Content="Binary Int" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="4" Grid.Column="0" Content="Delimiter:" />
-                                        <ComboBox Grid.Row="4" Grid.Column="1" x:Name="FltDelimCombo" SelectedIndex="0">
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Delimiter:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" x:Name="FltDelimCombo" SelectedIndex="0" Margin="0,2">
                                             <ComboBoxItem Content="Comma (, )" />
                                             <ComboBoxItem Content="Newline (\n)" />
                                             <ComboBoxItem Content="Space ( )" />
                                             <ComboBoxItem Content="Tab (\t)" />
-                                            <ComboBoxItem Content="Semicolon (;)" />
+                                            <ComboBoxItem Content="Semicolon (; )" />
                                         </ComboBox>
                                     </Grid>
-                                    <WrapPanel Margin="0,5,0,0">
-                                        <CheckBox x:Name="FltNormalizeCheck" Content="Normalize unity" IsChecked="False" Margin="0,0,10,0" />
-                                        <CheckBox x:Name="FltTruncCheck" Content="Truncate (else Round)" IsChecked="False" />
-                                    </WrapPanel>
-                                    <UniformGrid Columns="2" Margin="0,7,0,0">
-                                        <Button Content="Export Coefficients…" Height="28" Margin="0,0,3,0" FontWeight="SemiBold"
-                                                Click="OnExportFilterCoeffs" />
-                                        <Button Content="Copy Formatted" Height="28" Margin="3,0,0,0"
-                                                Click="OnCopyFilterCoeffs" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                        <CheckBox x:Name="FltNormalizeCheck" Content="Normalize DC/Peak" Margin="0,0,10,0" />
+                                        <CheckBox x:Name="FltTruncCheck" Content="Truncate (vs Round)" />
+                                    </StackPanel>
+                                    <UniformGrid Columns="2" Margin="0,2,0,4">
+                                        <Button Content="Save Coeffs File" Click="OnExportFilterCoeffs" Padding="6,5" Margin="0,0,3,0" FontWeight="SemiBold" />
+                                        <Button Content="Copy Coeffs" Click="OnCopyFilterCoeffs" Padding="6,5" Margin="3,0,0,0" />
+                                    </UniformGrid>
+                                    <UniformGrid Columns="2">
+                                        <Button Content="Generate Vivado TB (.v)" Click="OnGenerateFirTestbench" Padding="6,5" Margin="0,0,3,0" />
+                                        <Button Content="Send to Verify Tab" Click="OnSendFilterToVerify" Padding="6,5" Margin="3,0,0,0" />
                                     </UniformGrid>
                                 </StackPanel>
                             </GroupBox>
 
-                            <GroupBox Header="DESIGN SUMMARY &amp; COEFFICIENTS" Margin="0,8,0,0">
+                            <GroupBox Header="DESIGN SUMMARY, BIT-GROWTH &amp; STABILITY">
                                 <TextBox x:Name="FilterSummaryBox" IsReadOnly="True" TextWrapping="Wrap"
-                                         FontFamily="Consolas" FontSize="10.5" MinHeight="130" MaxHeight="200"
-                                         VerticalScrollBarVisibility="Auto"
-                                         Background="{DynamicResource Brush.Input.Background}"
-                                         Foreground="{DynamicResource Brush.Text}" BorderThickness="0" />
+                                         FontFamily="Consolas" FontSize="11.5" Height="150"
+                                         VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                                         VerticalContentAlignment="Top" />
                             </GroupBox>
                         </StackPanel>
                     </ScrollViewer>
 
-                    <Grid Grid.Column="2">
+                    <Grid Grid.Column="1">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
                             <RowDefinition Height="8" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <DockPanel Margin="2,0,2,4">
-                                    <TextBlock DockPanel.Dock="Left" Text="MAGNITUDE RESPONSE |H(f)| (dB)" FontWeight="SemiBold" FontSize="11"
-                                               Foreground="{DynamicResource Brush.TextDim}" />
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <TextBlock Text="■ Float64 Reference  " Foreground="#FFFF7A00" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Quantized Fixed-Point  " Foreground="#FF00C8D8" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ -3 dB Marker" Foreground="#FFFF1744" FontSize="10.5" FontWeight="SemiBold" />
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="FilterMagZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="MAGNITUDE RESPONSE |H(f)| (dB)" FontWeight="SemiBold" FontSize="12" Margin="0,0,12,0" />
+                                        <TextBlock Text="■ Float64 Ideal  " Foreground="#4FC3F7" FontSize="11" />
+                                        <TextBlock Text="■ Quantized Q(m.n)" Foreground="#FFB74D" FontSize="11" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="FilterMagChart" Grid.Row="1" />
-                                <charting:ZoomToolbar x:Name="FilterMagZoom" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" />
                             </Grid>
                         </Border>
 
-                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <DockPanel Margin="2,0,2,4">
-                                    <TextBlock DockPanel.Dock="Left" Text="SECONDARY FILTER ANALYSIS" FontWeight="SemiBold" FontSize="11"
-                                               Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <ComboBox x:Name="FilterAuxViewCombo" SelectedIndex="0" SelectionChanged="OnFilterAuxViewChanged"
-                                                  Padding="6,1" FontSize="10.5" Margin="0,0,8,0">
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="FilterAuxZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="FILTER DIAGNOSTIC VIEW:" FontWeight="SemiBold" FontSize="12" Margin="0,0,8,0" />
+                                        <ComboBox x:Name="FilterAuxViewCombo" SelectedIndex="0" Width="210"
+                                                  SelectionChanged="OnFilterAuxViewChanged" Margin="0,0,10,0">
                                             <ComboBoxItem Content="Impulse Response h[n]" />
                                             <ComboBoxItem Content="Step Response s[n]" />
                                             <ComboBoxItem Content="Phase Response (deg)" />
                                             <ComboBoxItem Content="Group Delay (samples)" />
-                                            <ComboBoxItem Content="Pole-Zero Z-Plane" />
+                                            <ComboBoxItem Content="Pole-Zero Z-Plane (IIR)" />
                                         </ComboBox>
-                                        <TextBlock x:Name="FilterAuxLegendText" Text="■ Trace" Foreground="#FF7AC820" FontSize="10.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="FilterAuxLegendText" Text="■ Impulse h[n]"
+                                                   FontSize="11" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="FilterAuxChart" Grid.Row="1" />
-                                <charting:ZoomToolbar x:Name="FilterAuxZoom" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" />
                             </Grid>
                         </Border>
                     </Grid>
                 </Grid>
             </TabItem>
 
-            <!-- ==========================================================
-                 TAB 3: VIVADO FILTER ROUND-TRIP VERIFICATION
-                 ========================================================== -->
+            <!-- ============================================================ -->
+            <!-- TAB 3: VIVADO FILTER VERIFICATION + DECONVOLUTION + A/B LOG  -->
+            <!-- ============================================================ -->
             <TabItem Header="3. Filter Verification (Vivado Round-Trip)">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="380" />
-                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="400" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
                         <StackPanel>
-                            <GroupBox Header="STEP 1 — TEST STIMULUS (TO VIVADO)">
-                                <StackPanel Margin="2">
+                            <GroupBox Header="STEP 1 — INPUT STIMULUS (FOR VIVADO &amp; REFERENCE)">
+                                <StackPanel>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="125" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
@@ -530,37 +562,37 @@
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
-                                        <Label Grid.Row="0" Grid.Column="0" Content="Source:" />
-                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="VfyStimSourceCombo" SelectedIndex="0" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Multi-Tone (Passband + Stopband)" />
-                                            <ComboBoxItem Content="Log Chirp Sweep (0 -> 0.45*fs)" />
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Stimulus Source:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="VfyStimSourceCombo" SelectedIndex="0" Margin="0,2">
+                                            <ComboBoxItem Content="Multi-Tone (Pass+Trans+Stop)" />
+                                            <ComboBoxItem Content="Log Chirp (Full Sweep H(f))" />
                                             <ComboBoxItem Content="Step / Square Edge" />
-                                            <ComboBoxItem Content="Unit Impulse (1, 0, 0, ...)" />
-                                            <ComboBoxItem Content="Broadband White Noise" />
-                                            <ComboBoxItem Content="Signal Lab (Pulled Waveform)" />
+                                            <ComboBoxItem Content="Unit Impulse" />
+                                            <ComboBoxItem Content="White Noise (Broadband H(f))" />
+                                            <ComboBoxItem Content="From Signal Lab Bridge" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="1" Grid.Column="0" Content="Length (N):" />
-                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="VfyNBox" Text="1024" Margin="0,0,0,4" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Samples (N):" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="VfyNBox" Text="1024" Margin="0,2" />
 
-                                        <Label Grid.Row="2" Grid.Column="0" Content="Sample Rate:" />
-                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="VfyFsBox" Text="48000" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Sample Rate (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="VfyFsBox" Text="48000" Margin="0,2" />
                                     </Grid>
-                                    <UniformGrid Columns="2" Margin="0,6,0,0">
-                                        <Button Content="Build Stimulus" Height="27" Margin="0,0,3,0" Click="OnBuildVerifyStimulus" />
-                                        <Button Content="Import Input File…" Height="27" Margin="3,0,0,0" Click="OnImportVerifyStimulus" />
+                                    <UniformGrid Columns="3" Margin="0,6,0,0">
+                                        <Button Content="Generate" Click="OnBuildVerifyStimulus" Padding="6,5" Margin="0,0,3,0" />
+                                        <Button Content="Load File" Click="OnImportVerifyStimulus" Padding="6,5" Margin="2,0,2,0" />
+                                        <Button Content="Export Stimulus" Click="OnExportVerifyStimulus" Padding="6,5" Margin="3,0,0,0" FontWeight="SemiBold" />
                                     </UniformGrid>
-                                    <Button Content="Export Stimulus for Vivado ($readmemh/.txt/.coe)…" Height="27" Margin="0,5,0,0"
-                                            Click="OnExportVerifyStimulus" />
                                 </StackPanel>
                             </GroupBox>
 
-                            <GroupBox Header="STEP 2 — IMPORT VIVADO FILTER OUTPUT" Margin="0,8,0,0">
-                                <StackPanel Margin="2">
+                            <GroupBox Header="STEP 2 — IMPORT VIVADO OUTPUT &amp; PARSE SETTINGS">
+                                <StackPanel>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="125" />
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
@@ -570,148 +602,151 @@
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
-                                        <Label Grid.Row="0" Grid.Column="0" Content="Delimiter:" />
-                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="VfyImpDelimCombo" SelectedIndex="0" Margin="0,0,0,4">
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Delimiter:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" x:Name="VfyImpDelimCombo" SelectedIndex="0" Margin="0,2">
                                             <ComboBoxItem Content="Auto-Detect" />
-                                            <ComboBoxItem Content="Whitespace / Newline" />
+                                            <ComboBoxItem Content="Space / Whitespace" />
                                             <ComboBoxItem Content="Comma (,)" />
                                             <ComboBoxItem Content="Tab (\t)" />
                                             <ComboBoxItem Content="Semicolon (;)" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="1" Grid.Column="0" Content="Num Format:" />
-                                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="VfyImpNumCombo" SelectedIndex="0" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Float / Decimal" />
-                                            <ComboBoxItem Content="Signed Decimal Int" />
-                                            <ComboBoxItem Content="Hex (2's complement)" />
-                                            <ComboBoxItem Content="Binary (2's complement)" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Number Standard:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" x:Name="VfyImpNumCombo" SelectedIndex="0" Margin="0,2">
+                                            <ComboBoxItem Content="Floating-Point" />
+                                            <ComboBoxItem Content="Signed Decimal Fixed-Point" />
+                                            <ComboBoxItem Content="Two's-Complement Hex" />
+                                            <ComboBoxItem Content="Two's-Complement Binary" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="2" Grid.Column="0" Content="Word / Frac:" />
-                                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,4">
-                                            <TextBox x:Name="VfyWordBitsBox" Width="46" Text="18" Margin="0,0,6,0" />
-                                            <TextBlock Text="bits  ·  Q" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextDim}" />
-                                            <TextBox x:Name="VfyFracBitsBox" Width="46" Text="17" />
-                                        </StackPanel>
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Word / Frac Bits:" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="VfyWordBitsBox" Text="18" Margin="0,2,4,2" />
+                                        <TextBox Grid.Row="2" Grid.Column="2" x:Name="VfyFracBitsBox" Text="17" Margin="0,2" />
 
-                                        <Label Grid.Row="3" Grid.Column="0" Content="Y Col / Skip:" />
-                                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,4">
-                                            <TextBox x:Name="VfyYColBox" Width="46" Text="0" Margin="0,0,8,0" ToolTip="0-based column index" />
-                                            <TextBlock Text="Skip rows:" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextDim}" />
-                                            <TextBox x:Name="VfySkipRowsBox" Width="46" Text="0" />
-                                        </StackPanel>
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Value Col / Skip:" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="VfyYColBox" Text="0" Margin="0,2,4,2" />
+                                        <TextBox Grid.Row="3" Grid.Column="2" x:Name="VfySkipRowsBox" Text="0" Margin="0,2" />
 
-                                        <Label Grid.Row="4" Grid.Column="0" Content="Extra Scale:" />
-                                        <TextBox Grid.Row="4" Grid.Column="1" x:Name="VfyScaleBox" Text="1.0"
-                                                 ToolTip="Optional multiplier applied to imported Vivado values (default 1.0)." />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Manual Scale:" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" x:Name="VfyScaleBox" Text="1.0" Margin="0,2" />
                                     </Grid>
-
-                                    <CheckBox x:Name="VfyAutoAlignCheck" Content="Auto-align Vivado IP pipeline latency (cross-corr)"
-                                              IsChecked="True" Margin="0,6,0,0" />
-
-                                    <UniformGrid Columns="2" Margin="0,7,0,0">
-                                        <Button Content="Load Vivado File…" Height="28" Margin="0,0,3,0" FontWeight="SemiBold"
-                                                Click="OnImportVivadoFilterOutput" />
-                                        <Button Content="Sim Q15 Target (Demo)" Height="28" Margin="3,0,0,0"
-                                                Click="OnSimulateTargetFilter"
-                                                ToolTip="Generate a simulated quantized + pipelined target output to preview verification without an external file." />
+                                    <CheckBox x:Name="VfyAutoAlignCheck" Content="Auto-align Vivado pipeline latency (lag)"
+                                              IsChecked="True" Margin="0,6,0,6" />
+                                    <UniformGrid Columns="3">
+                                        <Button Content="Load Vivado Out" Click="OnImportVivadoFilterOutput" Padding="6,5" Margin="0,0,3,0" FontWeight="SemiBold" />
+                                        <Button Content="Sim Q15 Target" Click="OnSimulateTargetFilter" Padding="6,5" Margin="2,0,2,0" />
+                                        <Button Content="Re-Verify" Click="OnRunFilterVerification" Padding="6,5" Margin="3,0,0,0"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                     </UniformGrid>
-                                    <Button Content="RUN SMART COMPARISON (TIME + SPECTRUM)" Height="31" Margin="0,6,0,0"
-                                            FontWeight="SemiBold" Click="OnRunFilterVerification" />
-                                    <TextBlock x:Name="VfyFileStatusText" FontSize="10.5" Margin="0,5,0,0" TextWrapping="Wrap"
-                                               Foreground="{DynamicResource Brush.TextDim}"
-                                               Text="Design a filter in Tab 2, build/export stimulus, then load Vivado output here." />
+                                    <TextBlock x:Name="VfyFileStatusText" Text="No Vivado output loaded yet."
+                                               FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
                             </GroupBox>
 
-                            <GroupBox Header="SMART DIAGNOSTIC REPORT (STRENGTHS &amp; WEAKNESSES)" Margin="0,8,0,0">
-                                <StackPanel Margin="2">
-                                    <Border x:Name="VfyVerdictBadge" Background="#FF2D2F38" CornerRadius="3" Padding="8,4" Margin="0,0,0,6">
-                                        <TextBlock x:Name="VfyVerdictText" Text="VERDICT: NOT RUN" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
+                            <GroupBox Header="INTELLIGENT DIAGNOSTIC VERDICT &amp; A/B HISTORY">
+                                <StackPanel>
+                                    <Border x:Name="VfyVerdictBadge" Padding="8,5" CornerRadius="4" Margin="0,0,0,6"
+                                            Background="{DynamicResource Brush.SurfaceAlt}">
+                                        <TextBlock x:Name="VfyVerdictText" Text="VERDICT: WAITING FOR VIVADO DATA"
+                                                   FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
                                     </Border>
                                     <TextBox x:Name="VfyReportBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="10.5" MinHeight="185" MaxHeight="260"
-                                             VerticalScrollBarVisibility="Auto"
-                                             Background="{DynamicResource Brush.Input.Background}"
-                                             Foreground="{DynamicResource Brush.Text}" BorderThickness="0" />
+                                             FontFamily="Consolas" FontSize="11.5" Height="165"
+                                             VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                                             VerticalContentAlignment="Top" Margin="0,0,0,6" />
+                                    <DockPanel Margin="0,0,0,3">
+                                        <Button DockPanel.Dock="Right" Content="Clear" Click="OnClearVfyHistory"
+                                                Padding="6,2" FontSize="10.5" />
+                                        <TextBlock Text="A/B REGRESSION HISTORY" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <ListBox x:Name="VfyHistoryList" Height="95" FontFamily="Consolas" FontSize="10.5"
+                                             Background="{DynamicResource Brush.SurfaceAlt}"
+                                             Foreground="{DynamicResource Brush.Text}" />
                                 </StackPanel>
                             </GroupBox>
                         </StackPanel>
                     </ScrollViewer>
 
-                    <Grid Grid.Column="2">
+                    <Grid Grid.Column="1">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
                             <RowDefinition Height="8" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <DockPanel Margin="2,0,2,4">
-                                    <TextBlock DockPanel.Dock="Left" Text="TIME DOMAIN COMPARISON (ALIGNED)" FontWeight="SemiBold" FontSize="11"
-                                               Foreground="{DynamicResource Brush.TextDim}" />
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <CheckBox x:Name="VfyShowInCheck" Content="Input" IsChecked="True" Foreground="#FFFF7A00" Margin="0,0,8,0" Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
-                                        <CheckBox x:Name="VfyShowRefCheck" Content="DSP Lab Ref" IsChecked="True" Foreground="#FF7AC820" Margin="0,0,8,0" Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
-                                        <CheckBox x:Name="VfyShowVivCheck" Content="Vivado Out" IsChecked="True" Foreground="#FF00C8D8" Margin="0,0,8,0" Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
-                                        <CheckBox x:Name="VfyShowErrCheck" Content="Error" IsChecked="True" Foreground="#FFFF3DA8" Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="VfyTimeZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="TIME ALIGNMENT:" FontWeight="SemiBold" FontSize="12" Margin="0,0,8,0" />
+                                        <CheckBox x:Name="VfyShowInCheck" Content="Input" IsChecked="True" Margin="0,0,8,0"
+                                                  Foreground="#4FC3F7" Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
+                                        <CheckBox x:Name="VfyShowRefCheck" Content="SW Ref" IsChecked="True" Margin="0,0,8,0"
+                                                  Foreground="#66BB6A" Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
+                                        <CheckBox x:Name="VfyShowVivCheck" Content="Vivado" IsChecked="True" Margin="0,0,8,0"
+                                                  Foreground="#FFB74D" Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
+                                        <CheckBox x:Name="VfyShowErrCheck" Content="Error" IsChecked="True"
+                                                  Foreground="#EF5350" Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="VfyTimeChart" Grid.Row="1" />
-                                <charting:ZoomToolbar x:Name="VfyTimeZoom" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" />
                             </Grid>
                         </Border>
 
-                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <DockPanel Margin="2,0,2,4">
-                                    <TextBlock DockPanel.Dock="Left" Text="SPECTRUM ANALYZER COMPARISON (dB vs Hz)" FontWeight="SemiBold" FontSize="11"
-                                               Foreground="{DynamicResource Brush.TextDim}" />
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <TextBlock Text="■ Input  " Foreground="#FFFF7A00" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Ref Out  " Foreground="#FF7AC820" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Vivado Out  " Foreground="#FF00C8D8" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Error Spectrum" Foreground="#FFFF3DA8" FontSize="10.5" FontWeight="SemiBold" />
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="VfySpecZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="FREQUENCY ANALYSIS:" FontWeight="SemiBold" FontSize="12" Margin="0,0,8,0" />
+                                        <ComboBox x:Name="VfySpecModeCombo" SelectedIndex="0" Width="210"
+                                                  SelectionChanged="OnVfySpecModeChanged" Margin="0,0,10,0">
+                                            <ComboBoxItem Content="Signal Spectra (In / Ref / Vivado / Err)" />
+                                            <ComboBoxItem Content="Black-Box Transfer |H(f)| (dB)" />
+                                        </ComboBox>
+                                        <TextBlock x:Name="VfySpecLegendText" Text="■ Input  ■ SW Ref  ■ Vivado  ■ Error"
+                                                   FontSize="11" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="VfySpecChart" Grid.Row="1" />
-                                <charting:ZoomToolbar x:Name="VfySpecZoom" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" />
                             </Grid>
                         </Border>
                     </Grid>
                 </Grid>
             </TabItem>
 
-            <!-- ==========================================================
-                 TAB 4: FFT / IFFT & VIVADO XFFT VERIFICATION
-                 ========================================================== -->
+            <!-- ============================================================ -->
+            <!-- TAB 4: FFT / IFFT, SCALE_SCH SIMULATOR & GOERTZEL INSPECTOR  -->
+            <!-- ============================================================ -->
             <TabItem Header="4. FFT / IFFT &amp; Vivado XFFT Verify">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="380" />
-                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="400" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
                         <StackPanel>
                             <GroupBox Header="FFT / IFFT CONFIGURATION &amp; STIMULUS">
-                                <StackPanel Margin="2">
+                                <StackPanel>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="125" />
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="65" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
@@ -719,16 +754,18 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
-                                        <Label Grid.Row="0" Grid.Column="0" Content="Transform:" />
-                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="XfftModeCombo" SelectedIndex="0" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Forward FFT (Time -> Frequency)" />
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Transform Mode:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" x:Name="XfftModeCombo" SelectedIndex="0" Margin="0,2">
+                                            <ComboBoxItem Content="Forward FFT (Time -> Spectrum)" />
                                             <ComboBoxItem Content="Inverse IFFT (Spectrum -> Time)" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="1" Grid.Column="0" Content="NFFT Size:" />
-                                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="XfftSizeCombo" SelectedIndex="3" Margin="0,0,0,4">
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="NFFT:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" x:Name="XfftSizeCombo" SelectedIndex="3" Margin="0,2">
                                             <ComboBoxItem Content="128" />
                                             <ComboBoxItem Content="256" />
                                             <ComboBoxItem Content="512" />
@@ -738,147 +775,287 @@
                                             <ComboBoxItem Content="8192" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="2" Grid.Column="0" Content="Sample Rate:" />
-                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="XfftFsBox" Text="48000" Margin="0,0,0,4" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Sample Rate (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" x:Name="XfftFsBox" Text="48000" Margin="0,2" />
 
-                                        <Label Grid.Row="3" Grid.Column="0" Content="Window:" />
-                                        <ComboBox Grid.Row="3" Grid.Column="1" x:Name="XfftWindowCombo" SelectedIndex="0" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Rectangular (exact XFFT match)" />
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Window:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" x:Name="XfftWindowCombo" SelectedIndex="0" Margin="0,2">
+                                            <ComboBoxItem Content="Rectangular (Unwindowed)" />
                                             <ComboBoxItem Content="Hann" />
                                             <ComboBoxItem Content="Hamming" />
                                             <ComboBoxItem Content="Blackman-Harris" />
                                         </ComboBox>
 
-                                        <Label Grid.Row="4" Grid.Column="0" Content="Input Source:" />
-                                        <ComboBox Grid.Row="4" Grid.Column="1" x:Name="XfftSourceCombo" SelectedIndex="0">
-                                            <ComboBoxItem Content="Two-Tone + Harmonic Test" />
-                                            <ComboBoxItem Content="Complex I/Q Tone (f0)" />
-                                            <ComboBoxItem Content="Signal Lab (Pulled Waveform)" />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Input Source:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" x:Name="XfftSourceCombo" SelectedIndex="0" Margin="0,2">
+                                            <ComboBoxItem Content="Coherent Two-Tone + Harmonic" />
+                                            <ComboBoxItem Content="Complex I/Q Tone" />
+                                            <ComboBoxItem Content="From Signal Lab Bridge" />
+                                        </ComboBox>
+
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="XFFT Q(m.n):" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="5" Grid.Column="1" x:Name="XfftWordBitsBox" Text="16" Margin="0,2,4,2" />
+                                        <TextBox Grid.Row="5" Grid.Column="2" x:Name="XfftFracBitsBox" Text="15" Margin="0,2" />
+
+                                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Output Shape:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" x:Name="XfftOutShapeCombo" SelectedIndex="0" Margin="0,2">
+                                            <ComboBoxItem Content="2 Columns: Re, Im (txt/csv)" />
+                                            <ComboBoxItem Content="Packed {Im, Re} Hex ($readmemh)" />
+                                            <ComboBoxItem Content="Magnitude Only (1 col)" />
                                         </ComboBox>
                                     </Grid>
-                                    <UniformGrid Columns="2" Margin="0,7,0,0">
-                                        <Button Content="Run Reference" Height="27" Margin="0,0,3,0" FontWeight="SemiBold"
-                                                Click="OnRunXfftRef" />
-                                        <Button Content="Export XFFT Input…" Height="27" Margin="3,0,0,0"
-                                                Click="OnExportXfftStimulus"
-                                                ToolTip="Export packed {Im, Re} hex ($readmemh) or CSV for Vivado XFFT testbench." />
-                                    </UniformGrid>
-                                </StackPanel>
-                            </GroupBox>
-
-                            <GroupBox Header="IMPORT VIVADO XFFT OUTPUT" Margin="0,8,0,0">
-                                <StackPanel Margin="2">
-                                    <Grid>
+                                    <Grid Margin="0,4,0,4">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="125" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-
-                                        <Label Grid.Row="0" Grid.Column="0" Content="Output Shape:" />
-                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="XfftOutShapeCombo" SelectedIndex="0" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="2-Column (Re, Im)" />
-                                            <ComboBoxItem Content="Packed Hex {Im, Re} AXI-Stream" />
-                                            <ComboBoxItem Content="1-Column Magnitude Only" />
-                                        </ComboBox>
-
-                                        <Label Grid.Row="1" Grid.Column="0" Content="Num Format:" />
-                                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="XfftNumFmtCombo" SelectedIndex="0" Margin="0,0,0,4">
-                                            <ComboBoxItem Content="Float / Decimal" />
+                                        <TextBlock Grid.Column="0" Text="Num Format:" VerticalAlignment="Center" />
+                                        <ComboBox Grid.Column="1" x:Name="XfftNumFmtCombo" SelectedIndex="0">
+                                            <ComboBoxItem Content="Floating-Point" />
                                             <ComboBoxItem Content="Signed Decimal Int" />
-                                            <ComboBoxItem Content="Hex (2's complement)" />
+                                            <ComboBoxItem Content="Hexadecimal" />
                                         </ComboBox>
-
-                                        <Label Grid.Row="2" Grid.Column="0" Content="Word / Frac:" />
-                                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
-                                            <TextBox x:Name="XfftWordBitsBox" Width="46" Text="16" Margin="0,0,6,0" />
-                                            <TextBlock Text="bits  ·  Q" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextDim}" />
-                                            <TextBox x:Name="XfftFracBitsBox" Width="46" Text="15" />
-                                        </StackPanel>
                                     </Grid>
-
-                                    <CheckBox x:Name="XfftBitRevCheck" Content="Bit-Reversed Order -> Unscramble to Natural"
-                                              IsChecked="False" Margin="0,6,0,0" />
-                                    <CheckBox x:Name="XfftAutoScaleCheck" Content="Auto-detect 1/N or sqrt(N) scaling"
-                                              IsChecked="True" Margin="0,4,0,0" />
-
-                                    <UniformGrid Columns="2" Margin="0,7,0,0">
-                                        <Button Content="Load XFFT File…" Height="28" Margin="0,0,3,0" FontWeight="SemiBold"
-                                                Click="OnImportXfftOutput" />
-                                        <Button Content="Sim Q15 XFFT (Demo)" Height="28" Margin="3,0,0,0"
-                                                Click="OnSimulateXfftTarget" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
+                                        <CheckBox x:Name="XfftBitRevCheck" Content="Vivado Bit-Reversed Out" Margin="0,0,10,0" />
+                                        <CheckBox x:Name="XfftAutoScaleCheck" Content="Auto-Detect 1/N Scale" IsChecked="True" />
+                                    </StackPanel>
+                                    <UniformGrid Columns="2" Margin="0,0,0,4">
+                                        <Button Content="Run Reference FFT/IFFT" Click="OnRunXfftRef" Padding="6,5" Margin="0,0,3,0" />
+                                        <Button Content="Export XFFT .mem / CSV" Click="OnExportXfftStimulus" Padding="6,5" Margin="3,0,0,0" FontWeight="SemiBold" />
                                     </UniformGrid>
-                                    <TextBlock x:Name="XfftStatusText" FontSize="10.5" Margin="0,5,0,0" TextWrapping="Wrap"
-                                               Foreground="{DynamicResource Brush.TextDim}"
-                                               Text="Export stimulus or run reference, then load Vivado XFFT output." />
+                                    <UniformGrid Columns="3">
+                                        <Button Content="Load XFFT Out" Click="OnImportXfftOutput" Padding="6,5" Margin="0,0,2,0" FontWeight="SemiBold"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" />
+                                        <Button Content="Sim Q15 Target" Click="OnSimulateXfftTarget" Padding="6,5" Margin="2,0,2,0" />
+                                        <Button Content="XFFT TB (.v)" Click="OnGenerateXfftTestbench" Padding="6,5" Margin="2,0,0,0" />
+                                    </UniformGrid>
+                                    <TextBlock x:Name="XfftStatusText" Text="Run reference or load Vivado XFFT output."
+                                               FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
                             </GroupBox>
 
-                            <GroupBox Header="XFFT / IFFT VERIFICATION METRICS" Margin="0,8,0,0">
-                                <StackPanel Margin="2">
-                                    <Border x:Name="XfftVerdictBadge" Background="#FF2D2F38" CornerRadius="3" Padding="8,4" Margin="0,0,0,6">
-                                        <TextBlock x:Name="XfftVerdictText" Text="VERDICT: NOT RUN" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
+                            <GroupBox Header="XFFT SCALE_SCH OPTIMIZER &amp; GOERTZEL / TSDFT">
+                                <StackPanel>
+                                    <UniformGrid Columns="2" Margin="0,0,0,4">
+                                        <Button Content="Optimize SCALE_SCH" Click="OnOptimizeXfftScaleSch" Padding="6,5" Margin="0,0,3,0"
+                                                ToolTip="Simulate Radix-2 stages &amp; compute overflow-free SCALE_SCH for Vivado s_axis_config_tdata" />
+                                        <Button Content="Goertzel / Scallop" Click="OnRunGoertzel" Padding="6,5" Margin="3,0,0,0" />
+                                    </UniformGrid>
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="125" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Goertzel Hz:" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" x:Name="GoertzelFreqBox" Text="3875" />
+                                    </Grid>
+                                    <TextBox x:Name="XfftAdvancedBox" IsReadOnly="True" TextWrapping="Wrap"
+                                             FontFamily="Consolas" FontSize="11" Height="80"
+                                             VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                                             VerticalContentAlignment="Top" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="XFFT VERIFICATION VERDICT">
+                                <StackPanel>
+                                    <Border x:Name="XfftVerdictBadge" Padding="8,5" CornerRadius="4" Margin="0,0,0,6"
+                                            Background="{DynamicResource Brush.SurfaceAlt}">
+                                        <TextBlock x:Name="XfftVerdictText" Text="VERDICT: REFERENCE READY"
+                                                   FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
                                     </Border>
                                     <TextBox x:Name="XfftReportBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="10.5" MinHeight="190" MaxHeight="270"
-                                             VerticalScrollBarVisibility="Auto"
-                                             Background="{DynamicResource Brush.Input.Background}"
-                                             Foreground="{DynamicResource Brush.Text}" BorderThickness="0" />
+                                             FontFamily="Consolas" FontSize="11.5" Height="150"
+                                             VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                                             VerticalContentAlignment="Top" />
                                 </StackPanel>
                             </GroupBox>
                         </StackPanel>
                     </ScrollViewer>
 
-                    <Grid Grid.Column="2">
+                    <Grid Grid.Column="1">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
                             <RowDefinition Height="8" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <DockPanel Margin="2,0,2,4">
-                                    <TextBlock DockPanel.Dock="Left" x:Name="XfftTopChartTitle" Text="FFT SPECTRUM / IFFT TIME RECONSTRUCTION"
-                                               FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <TextBlock Text="■ Reference (FftEngine)  " Foreground="#FF7AC820" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Vivado XFFT  " Foreground="#FF00C8D8" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Error" Foreground="#FFFF3DA8" FontSize="10.5" FontWeight="SemiBold" />
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="XfftMainZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="XfftTopChartTitle" Text="FFT MAGNITUDE SPECTRUM (dB vs Hz)"
+                                                   FontWeight="SemiBold" FontSize="12" Margin="0,0,12,0" />
+                                        <TextBlock Text="■ SW Ref  " Foreground="#66BB6A" FontSize="11" />
+                                        <TextBlock Text="■ Vivado XFFT  " Foreground="#FFB74D" FontSize="11" />
+                                        <TextBlock Text="■ Residual Error" Foreground="#EF5350" FontSize="11" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="XfftMainChart" Grid.Row="1" />
-                                <charting:ZoomToolbar x:Name="XfftMainZoom" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" />
                             </Grid>
                         </Border>
 
-                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                                BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <DockPanel Margin="2,0,2,4">
-                                    <TextBlock DockPanel.Dock="Left" Text="PHASE SPECTRUM (deg) &amp; RESIDUAL ERROR" FontWeight="SemiBold" FontSize="11"
-                                               Foreground="{DynamicResource Brush.TextDim}" />
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <TextBlock Text="■ Ref Phase  " Foreground="#FFFF7A00" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Vivado Phase  " Foreground="#FF00C8D8" FontSize="10.5" FontWeight="SemiBold" />
-                                        <TextBlock Text="■ Error dB" Foreground="#FFFF3DA8" FontSize="10.5" FontWeight="SemiBold" />
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="XfftPhaseZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="PHASE SPECTRUM (deg) &amp; SPECTRAL ERROR" FontWeight="SemiBold" FontSize="12" Margin="0,0,12,0" />
+                                        <TextBlock Text="■ Ref Phase  " Foreground="#4FC3F7" FontSize="11" />
+                                        <TextBlock Text="■ Vivado Phase  " Foreground="#FFB74D" FontSize="11" />
+                                        <TextBlock Text="■ Error dB" Foreground="#EF5350" FontSize="11" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="XfftPhaseChart" Grid.Row="1" />
-                                <charting:ZoomToolbar x:Name="XfftPhaseZoom" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- ============================================================ -->
+            <!-- TAB 5: END-TO-END DSP SANDBOX PIPELINE                       -->
+            <!-- ============================================================ -->
+            <TabItem Header="5. DSP Sandbox Pipeline">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="365" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="PIPELINE: SOURCE -&gt; NOISE/JITTER -&gt; ADC Q -&gt; FILTER -&gt; OUT Q -&gt; FFT">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="125" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Signal Source:" VerticalAlignment="Center" Margin="0,2" />
+                                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="SbxSourceCombo" SelectedIndex="1" Margin="0,2">
+                                        <ComboBoxItem Content="Pure Sine (F1)" />
+                                        <ComboBoxItem Content="Two-Tone (F1 + F2)" />
+                                        <ComboBoxItem Content="Log Chirp (F1..F2)" />
+                                        <ComboBoxItem Content="Square Wave (F1)" />
+                                    </ComboBox>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Fs (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="SbxFsBox" Text="48000" Margin="0,2" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="F1 (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="SbxF1Box" Text="2500" Margin="0,2" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="F2 (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="SbxF2Box" Text="12500" Margin="0,2" />
+
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Noise RMS:" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="SbxNoiseBox" Text="0.002" Margin="0,2" />
+
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Clock Jitter (ps):" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="SbxJitterBox" Text="150" Margin="0,2" />
+
+                                    <TextBlock Grid.Row="6" Grid.Column="0" Text="ADC Input Bits:" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="6" Grid.Column="1" x:Name="SbxAdcBitsBox" Text="12" Margin="0,2" />
+
+                                    <TextBlock Grid.Row="7" Grid.Column="0" Text="Output Bits:" VerticalAlignment="Center" Margin="0,2" />
+                                    <TextBox Grid.Row="7" Grid.Column="1" x:Name="SbxOutBitsBox" Text="16" Margin="0,2" />
+
+                                    <TextBlock Grid.Row="8" Grid.Column="0" Text="FFT Window:" VerticalAlignment="Center" Margin="0,2" />
+                                    <ComboBox Grid.Row="8" Grid.Column="1" x:Name="SbxWinCombo" SelectedIndex="3" Margin="0,2">
+                                        <ComboBoxItem Content="Rectangular" />
+                                        <ComboBoxItem Content="Hann" />
+                                        <ComboBoxItem Content="Hamming" />
+                                        <ComboBoxItem Content="Blackman-Harris" />
+                                        <ComboBoxItem Content="Flat-Top" />
+                                    </ComboBox>
+
+                                    <CheckBox Grid.Row="9" Grid.Column="0" Grid.ColumnSpan="2" x:Name="SbxFilterCheck"
+                                              Content="Apply Active Tab-2 Filter in Pipeline" IsChecked="True" Margin="0,6,0,2" />
+                                    <CheckBox Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="2" x:Name="SbxSaturateCheck"
+                                              Content="Saturate on Overflow (unchecked = Wrap)" IsChecked="True" Margin="0,2,0,4" />
+                                </Grid>
+                            </GroupBox>
+
+                            <Button Content="Run DSP Pipeline" Click="OnRunSandboxPipeline" Padding="10,7" Margin="0,0,0,8"
+                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+
+                            <GroupBox Header="PIPELINE DISTORTION &amp; ENOB METRICS">
+                                <TextBox x:Name="SbxMetricsBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11.5" Height="180"
+                                         VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                                         VerticalContentAlignment="Top" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="8" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="SbxTimeZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="PIPELINE TIME WAVEFORM" FontWeight="SemiBold" FontSize="12" Margin="0,0,12,0" />
+                                        <TextBlock Text="■ Clean Ideal  " Foreground="#4FC3F7" FontSize="11" />
+                                        <TextBlock Text="■ Pipeline Output" Foreground="#FFB74D" FontSize="11" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <charting:SimpleLineChart x:Name="SbxTimeChart" Grid.Row="1" />
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <DockPanel Grid.Row="0" Margin="2,0,2,4">
+                                    <charting:ZoomToolbar x:Name="SbxSpecZoom" DockPanel.Dock="Right" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="PIPELINE SPECTRUM (dBFS)" FontWeight="SemiBold" FontSize="12" Margin="0,0,12,0" />
+                                        <TextBlock Text="■ Clean Input  " Foreground="#4FC3F7" FontSize="11" />
+                                        <TextBlock Text="■ Pipeline Output" Foreground="#66BB6A" FontSize="11" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <charting:SimpleLineChart x:Name="SbxSpecChart" Grid.Row="1" />
                             </Grid>
                         </Border>
                     </Grid>

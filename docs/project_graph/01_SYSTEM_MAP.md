@@ -35,14 +35,14 @@ repository. Every number on this page is read out of the tree by
   [ CHARTING ]      OcsFFT.Charting (+ .Native) - the sole chart-engine boundary
       |
       v
-  [ APP ]           OcsFFT.App - the WPF workbench, 49 views
+  [ APP ]           OcsFFT.App - the WPF workbench, 50 views
 ```
 
 ## 2. Scale, measured
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 675 | 332,431 | cs x601, xaml x56, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 681 | 338,095 | cs x606, xaml x57, csproj x7, enfcap x4 |
 | Embedded firmware (C99) | 46 | 33,808 | c x18, h x14, ld x7, md x3 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 806 | 490,494 | c x646, h x99, dll x33, xml x15 |
@@ -52,7 +52,7 @@ repository. Every number on this page is read out of the tree by
 | Continuous integration | 1 | 290 | yml x1 |
 | Repository root | 36 | 34,316 | txt x20, zip x6, (none) x3, log x2 |
 
-**Total tracked files: 3,531.**
+**Total tracked files: 3,537.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never

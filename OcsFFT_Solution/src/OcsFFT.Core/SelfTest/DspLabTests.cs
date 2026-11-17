@@ -32,6 +32,7 @@ namespace Enf.OcsFFT.Core
             TestSimDataAndXfftPackedHexRoundTrip();
             TestVivadoFilterVerification();
             TestVivadoFftAndIfftVerification();
+            TestAdvancedRnDCapabilities();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -259,6 +260,67 @@ namespace Enf.OcsFFT.Core
                 unscrambleBitReversed: false, autoDetectScale: true);
             SelfTest.Check(ifftRep.Verdict == VerdictStatus.Pass && ifftRep.IsInverse && ifftRep.ComplexEvmPct < 0.01,
                 "DSP Lab: Vivado XFFT inverse IFFT verifier reconstructs time signal accurately");
+        }
+
+        private static void TestAdvancedRnDCapabilities()
+        {
+            // 1. Dual-Channel HIL + Measured Hardware Bode + Inverse Component Fit (+25% capacitor tolerance)
+            CircuitSpec nomRc = CircuitLabEngine.Describe(CircuitTopology.RcSeries, CircuitOutputNode.Primary, 1000.0, 1e-3, 100e-9);
+            double hilFs = 100000.0;
+            double[] chirp = CircuitLabEngine.BuildStimulus(CircuitStimulusMode.Chirp, hilFs, 4096, 2.0, 1.0, nomRc.RecommendedSquareHz, nomRc);
+            // Actual breadboard capacitor is 125 nF (+25% over nominal 100 nF)
+            double[] realVout = CircuitLabEngine.Simulate(CircuitTopology.RcSeries, CircuitOutputNode.Primary, 1000.0, 1e-3, 125e-9, chirp, hilFs).OutputVolts;
+
+            CircuitMeasuredComparison dualCmp = CircuitLabEngine.AnalyzeDualChannelTransient(nomRc, chirp, realVout, hilFs);
+            MeasuredBodeResult measBode = CircuitLabEngine.ComputeMeasuredBode(chirp, realVout, hilFs, 1024);
+            ComponentFitResult compFit = CircuitLabEngine.EstimateComponentValues(nomRc, chirp, realVout, hilFs);
+            SelfTest.Check(dualCmp.Valid && measBode.FrequenciesHz.Length > 10 && measBode.FramesAveraged >= 3
+                && Math.Abs(compFit.CDeltaPct - 25.0) < 3.0,
+                "DSP Lab R&D: 2-Ch HIL Measured Bode & inverse component fit recover +25% C tolerance",
+                "CDeltaPct=" + compFit.CDeltaPct.ToString("F2", CultureInfo.InvariantCulture) + "%");
+
+            // 2. Spec-Driven Filter Order + Bit-Growth + Verilog Testbench Generator
+            FilterSpecEstimate specEst = DspLabAdvancedEngine.EstimateFilterSpecOrder(
+                FilterPassType.LowPass, 4000.0, 6500.0, 0.0, 0.0, 0.1, 60.0, 48000.0);
+            double[] kaiserTaps = FirDesign.DesignKaiser(specEst.KaiserTaps, FilterPassType.LowPass, 5250.0, 0.0, 48000.0, specEst.KaiserBeta);
+            FilterHardwareMetrics hw = DspLabAdvancedEngine.AnalyzeFilterHardware(kaiserTaps, null, null, null, null, 16, 16);
+            string firTb = VivadoTestbenchGenerator.GenerateFirTestbenchVerilog("fir_compiler_0", "stim.mem", "out.txt", 1024, 16, 34);
+            string xfftTb = VivadoTestbenchGenerator.GenerateXfftTestbenchVerilog("xfft_0", "xfft.mem", "xout.txt", 1024, 16, false, 0x2AA);
+            SelfTest.Check(specEst.KaiserTaps >= 21 && hw.MinSafeAccumulatorBits >= 32
+                && firTb.IndexOf("s_axis_data_tdata", StringComparison.Ordinal) >= 0
+                && xfftTb.IndexOf("s_axis_config_tdata", StringComparison.Ordinal) >= 0,
+                "DSP Lab R&D: Spec order estimator, FPGA bit-growth, and Vivado AXI4-Stream FIR/XFFT testbenches");
+
+            // 3. Vivado Black-Box Deconvolution + Fault Classifier (Saturation & Signed/Unsigned)
+            double[] inChirp = CircuitLabEngine.BuildStimulus(CircuitStimulusMode.Chirp, 48000.0, 1024, 0.8, 0.0, 100.0, nomRc);
+            double[] refF = FilterVerifier.RunReference(kaiserTaps, inChirp);
+            var unsignedBug = new double[refF.Length];
+            for (int i = 0; i < refF.Length; i++)
+                unsignedBug[i] = refF[i] < 0.0 ? (refF[i] + 2.0) : refF[i];
+            VivadoFilterVerificationReport bugRep = VivadoVerificationEngine.VerifyFilterWithVivado(
+                inChirp, refF, unsignedBug, 48000.0, false, null, 5250.0, FilterPassType.LowPass);
+            SelfTest.Check(bugRep.FaultTags.Contains("SIGNED/UNSIGNED MISMATCH") && bugRep.RefTransferDb.Length == bugRep.FreqHz.Length,
+                "DSP Lab R&D: Vivado fault classifier flags SIGNED/UNSIGNED MISMATCH and computes transfer H(f)");
+
+            // 4. XFFT SCALE_SCH Optimizer & Goertzel Scalloping Loss
+            const int xN = 256;
+            var xRe = new double[xN];
+            for (int i = 0; i < xN; i++) xRe[i] = 0.7 * Math.Sin(2.0 * Math.PI * 19.5 * i / xN);
+            XfftScaleScheduleResult sch = DspLabAdvancedEngine.SimulateXfftScaleSchedule(xRe, null, 16, false);
+            GoertzelToneResult goertzel = DspLabAdvancedEngine.ComputeGoertzelAndScalloping(xRe, 48000.0, 19.5 * 48000.0 / xN);
+            SelfTest.Check(sch.OverflowCount == 0 && sch.ScaledSqnrDb > 55.0
+                && Math.Abs(goertzel.Magnitude - 0.7) < 0.03 && goertzel.RectScallopingLossDb < -1.0,
+                "DSP Lab R&D: XFFT SCALE_SCH avoids overflow (SQNR > 55 dB) and Goertzel measures off-grid tone + Rect scalloping");
+
+            // 5. Sandbox Pipeline & HTML Lab Report
+            SandboxPipelineResult sbx = DspLabAdvancedEngine.RunSandboxPipeline(new SandboxPipelineConfig
+            {
+                SourceKind = 0, SampleRateHz = 48000.0, SampleCount = 1024, Freq1Hz = 2000.0,
+                InputAdcBits = 12, OutputBits = 16, ApplyActiveFilter = true
+            }, kaiserTaps, null, null, null);
+            string html = DspLabAdvancedEngine.BuildHtmlLabReport("RC OK", "C +25%", "Kaiser", hw.Recommendation, "PASS", "PASS", sch.Summary, "ENOB 11.5");
+            SelfTest.Check(sbx.EnobBits > 8.0 && sbx.SfdrDb > 40.0 && html.IndexOf("ENF OcsFFT", StringComparison.Ordinal) >= 0,
+                "DSP Lab R&D: End-to-end Sandbox Pipeline computes ENOB/SFDR and generates HTML Lab Report");
         }
     }
 }

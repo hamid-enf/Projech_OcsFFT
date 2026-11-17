@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (79 files, 87,177 lines)
+### OcsFFT.App (81 files, 89,513 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -32,6 +32,7 @@ here it is not tracked by git.
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 1,915 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 521 | BoardSession |
+| OcsFFT.App/Services/DspLabBridge.cs | 60 | DspLabBridge, DspLabStimulusPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 222 | FirewallGate |
 | OcsFFT.App/Services/FirewallHelper.cs | 102 | FirewallHelper |
 | OcsFFT.App/Services/HardwareSweepRunner.cs | 207 | HardwareSweepCapture, HardwareSweepRunner |
@@ -57,6 +58,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.RackFile.cs | 230 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.RackPlan.cs | 173 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
+| OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,276 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 507 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
@@ -162,7 +164,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (443 files, 188,330 lines)
+### OcsFFT.Core (446 files, 190,592 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -356,6 +358,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 326 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |
@@ -436,6 +439,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/BitGuideCoverage.cs | 267 | BitGuideCoverage, EnfBitCellEvidence, EnfBitGuideEntry |
 | OcsFFT.Core/Signals/BpskLink.cs | 374 | BpskLink, BpskLinkResult |
 | OcsFFT.Core/Signals/CaptureToRecipe.cs | 91 | CaptureToRecipe |
+| OcsFFT.Core/Signals/CircuitLabEngine.cs | 1,128 | CircuitBodeResult, CircuitLabEngine, CircuitMeasuredComparison, CircuitOutputNode, CircuitSimulationResult, CircuitSpec, ... |
 | OcsFFT.Core/Signals/ClassicFilterDesign.cs | 1,215 | ClassicFilterDesign, FilterPassType, ParksMcClellanResult, SosFilter, SosFilterState, SosFrequencyResponse |
 | OcsFFT.Core/Signals/ConditionedMetricFloor.cs | 232 | ConditionedMetricFloor, ConditionedMetricFloorReport |
 | OcsFFT.Core/Signals/CorrelationMath.cs | 268 | CoherenceResult, CorrelationMath, CorrelationResult |
@@ -583,6 +587,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/TriggerProof.cs | 314 | TriggerProof, TriggerProofCase |
 | OcsFFT.Core/Signals/TriggeredAcquisition.cs | 665 | TriggeredAcquisition, TriggeredCaptureResult |
 | OcsFFT.Core/Signals/TriggeredDecimation.cs | 174 | TriggeredDecimation, TriggeredDecimationPlan |
+| OcsFFT.Core/Signals/VivadoVerificationEngine.cs | 808 | VivadoFftVerificationReport, VivadoFilterVerificationReport, VivadoVerificationEngine |
 | OcsFFT.Core/Signals/WaveImport.cs | 331 | WaveFile, WaveImport |
 | OcsFFT.Core/Signals/WaveformLibrary.cs | 134 | WaveformLibrary |
 | OcsFFT.Core/Signals/WaveformMask.cs | 185 | MaskSampleFailure, MaskSegment, WaveformMask, WaveformMaskResult |

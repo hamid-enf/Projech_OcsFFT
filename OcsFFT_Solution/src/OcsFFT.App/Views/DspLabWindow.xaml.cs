@@ -1,18 +1,22 @@
 // =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.xaml.cs
 // ---------------------------------------------------------------------
-// Unified DSP Lab workbench replacing legacy Filter Designer:
-//   Tab 1: Analog Circuits (RC / RL / RLC) — simulation + real-time HIL
-//          driving STM32H743 PA4/PA5 DAC and capturing live Scope CH1/CH2
-//   Tab 2: Filter Design (Windowed FIR, Kaiser, Equiripple Parks-McClellan,
-//          Butterworth/Chebyshev I&II/Elliptic/Bessel SOS, RBJ Biquad,
-//          Custom b/a) + Quantization + Vivado .coe/.fcf/.h/CSV Export
-//   Tab 3: Filter Verification (Vivado Round-Trip) — stimulus export,
-//          output import (auto-detect/hex/bin/dec), latency auto-align,
-//          time & spectrum overlay, cutoff/stopband/SQNR/ENOB diagnostics
-//   Tab 4: FFT / IFFT & Vivado XFFT Lab — forward FFT / inverse IFFT,
-//          packed {Im,Re} stimulus export, bit-reversed & scaling auto-
-//          detection, Complex EVM, Spectral SQNR, SFDR & phase check
+// Unified 5-tab DSP Lab workbench:
+//   Tab 1: Analog Circuits (RC / RL / RLC) — simulation + 1/2-Ch HIL
+//          driving STM32H743 PA4/PA5 DAC, live Scope overlay, Measured
+//          Hardware Bode (H(f)=Syx/Sxx + coherence), Phase Portrait,
+//          and inverse R/L/C component tolerance fitting.
+//   Tab 2: Filter Design (Windowed FIR, Kaiser, Equiripple PM, IIR SOS,
+//          RBJ Biquad, Custom b/a) + Spec Auto-Order + Bit-Growth &
+//          Pole Stability + Audio Preview + Vivado .coe & .v TB Export.
+//   Tab 3: Vivado Filter Verification — multi-format import, latency
+//          auto-align, Black-Box Transfer H(f) deconvolution, FPGA Fault
+//          Classifier (Saturation / Wrap / Signed-Mismatch), A/B History.
+//   Tab 4: FFT / IFFT & Vivado XFFT — Forward/Inverse verification,
+//          bit-reverse & 1/N auto-scale, SCALE_SCH Stage Simulator &
+//          Optimizer, XFFT .v Testbench Generator, Goertzel & Scalloping.
+//   Tab 5: End-to-End DSP Sandbox Pipeline — Source -> Noise/Jitter ->
+//          ADC Q -> Active Filter -> Out Q -> FFT + SINAD/ENOB/SFDR.
 // =====================================================================
 
 using System;
@@ -29,6 +33,7 @@ using System.Windows.Threading;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Health;
@@ -48,9 +53,15 @@ namespace Enf.OcsFFT.App.Views
         private CircuitSpec _lastCircuitSpec;
         private CircuitSimulationResult _lastCircuitSim;
         private CircuitBodeResult _lastCircuitBode;
+        private MeasuredBodeResult _lastMeasuredBode;
         private CircuitMeasuredComparison _lastMeasuredCmp;
+        private ComponentFitResult _lastComponentFit;
         private bool _hilDacBusy;
         private double[] _hilScopeBuf = new double[8192];
+        private double[] _hilVinBuf = new double[8192];
+        private double[] _hilLastVinSlice;
+        private double[] _hilLastVoutSlice;
+        private double _hilLastSampleRateHz;
         private double _hilLastAmpVolts = 2.5;
 
         // ---- Tab 2 state (Filter Design) ----
@@ -60,7 +71,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _fltCustomA;
         private double _fltFs = 48000.0;
         private double _fltFc1 = 6000.0;
-        private double _fltFc2 = 12000.0;
+        private double _fltFc2 = 10000.0;
         private FilterPassType _fltPassType = FilterPassType.LowPass;
         private double[] _fltQuantTaps;
         private SosFilter _fltQuantSos;
@@ -72,12 +83,16 @@ namespace Enf.OcsFFT.App.Views
         private double[] _fltImpulse;
         private double[] _fltStep;
         private PoleZeroSystem _fltPz;
+        private FilterHardwareMetrics _fltHwMetrics;
+        private bool _audioPlaying;
 
         // ---- Tab 3 state (Vivado Filter Verification) ----
         private double[] _vfyInput;
         private double[] _vfyVivadoOut;
         private double _vfyFs = 48000.0;
+        private string _vfySourceLabel = "Sim Target";
         private VivadoFilterVerificationReport _vfyReport;
+        private int _vfyRunCounter;
 
         // ---- Tab 4 state (FFT / IFFT & Vivado XFFT) ----
         private double[] _xfftInRe;
@@ -86,6 +101,10 @@ namespace Enf.OcsFFT.App.Views
         private double[] _xfftVivOutIm;
         private double _xfftFs = 48000.0;
         private VivadoFftVerificationReport _xfftReport;
+        private XfftScaleScheduleResult _xfftLastScaleSch;
+
+        // ---- Tab 5 state (DSP Sandbox) ----
+        private SandboxPipelineResult _sbxResult;
 
         // ---- Signal Lab Bridge cache ----
         private DspLabStimulusPayload _bridgePayload;
@@ -115,11 +134,12 @@ namespace Enf.OcsFFT.App.Views
                 DspLabBridge.StimulusPublished -= OnBridgeStimulusPublished;
             };
 
-            // Initial default runs so every tab renders rich engineering data immediately
+            // Initial default runs so every tab renders engineering data immediately
             RunCircuitSimulation();
             RunFilterDesign();
             BuildVerifyStimulus();
             RunXfftReference();
+            RunSandboxPipeline();
         }
 
         private void InitializeCharts()
@@ -132,6 +152,8 @@ namespace Enf.OcsFFT.App.Views
             SetupChart(VfySpecChart, VfySpecZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
             SetupChart(XfftMainChart, XfftMainZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
             SetupChart(XfftPhaseChart, XfftPhaseZoom, "Frequency (Hz)", "Phase (deg) / Error (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(SbxTimeChart, SbxTimeZoom, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(SbxSpecChart, SbxSpecZoom, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
         }
 
         private static void SetupChart(SimpleLineChart chart, ZoomToolbar zoom, string xTitle, string yTitle, AxisTickStyle xTick, AxisTickStyle yTick)
@@ -144,7 +166,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // TOP BAR & HARDWARE POLLING
+        // TOP BAR: BRIDGE, OSCILLOSCOPE & ONE-CLICK HTML REPORT
         // ==================================================================
         private void OnBridgeStimulusPublished(object sender, DspLabStimulusPayload payload)
         {
@@ -208,6 +230,46 @@ namespace Enf.OcsFFT.App.Views
             DspLabBridge.RequestOpenInstrument(WorkbenchInstruments.Oscilloscope);
         }
 
+        private void OnExportLabReport(object sender, RoutedEventArgs e)
+        {
+            var dlg = new SaveFileDialog
+            {
+                Title = "Export Unified DSP Lab Engineering Report (HTML)",
+                DefaultExt = ".html",
+                FileName = "dsp_lab_report_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".html",
+                Filter = "HTML Report (*.html)|*.html|All files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                string compFitText = _lastComponentFit != null
+                    ? string.Format(CultureInfo.InvariantCulture,
+                        "Component Fit: R={0:G5} Ohm ({1:+0.00;-0.00;0.00}%), L={2:G5} H ({3:+0.00;-0.00;0.00}%), C={4:G5} F ({5:+0.00;-0.00;0.00}%), RMSE={6:F2} mV",
+                        _lastComponentFit.EstimatedROhms, _lastComponentFit.RDeltaPct,
+                        _lastComponentFit.EstimatedLHenries, _lastComponentFit.LDeltaPct,
+                        _lastComponentFit.EstimatedCFarads, _lastComponentFit.CDeltaPct,
+                        _lastComponentFit.FitRmseVolts * 1000.0)
+                    : "";
+                string hwText = _fltHwMetrics != null ? _fltHwMetrics.Recommendation : "";
+                string schText = _xfftLastScaleSch != null ? _xfftLastScaleSch.Summary : (XfftAdvancedBox != null ? XfftAdvancedBox.Text : "");
+                string html = DspLabAdvancedEngine.BuildHtmlLabReport(
+                    CircuitMetricsBox != null ? CircuitMetricsBox.Text : "",
+                    compFitText,
+                    FilterSummaryBox != null ? FilterSummaryBox.Text : "",
+                    hwText,
+                    VfyReportBox != null ? VfyReportBox.Text : "",
+                    XfftReportBox != null ? XfftReportBox.Text : "",
+                    schText,
+                    SbxMetricsBox != null ? SbxMetricsBox.Text : "");
+                File.WriteAllText(dlg.FileName, html, new UTF8Encoding(false));
+                GlobalHintText.Text = "Exported DSP Lab Engineering Report -> " + dlg.FileName;
+            }
+            catch (Exception ex)
+            {
+                GlobalHintText.Text = "Report export failed: " + ex.Message;
+            }
+        }
+
         private void OnHardwarePollTick(object sender, EventArgs e)
         {
             EnfDevice dev = BoardSession.Device;
@@ -230,7 +292,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // TAB 1: ANALOG CIRCUITS (RC / RL / RLC — SIMULATION + HIL)
+        // TAB 1: ANALOG CIRCUITS (RC / RL / RLC — SIM + 1/2-CH HIL + FIT)
         // ==================================================================
         private void OnCircuitParamChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -334,18 +396,31 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_lastCircuitSim == null) return;
             CircuitTimeChart.ClearAll();
-            CircuitTimeChart.SetParametricData(0, _lastCircuitSim.TimeSeconds, _lastCircuitSim.InputVolts);
-            CircuitTimeChart.SetParametricData(1, _lastCircuitSim.TimeSeconds, _lastCircuitSim.OutputVolts);
-            if (_lastMeasuredCmp != null && _lastMeasuredCmp.Valid && HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true)
+            bool liveActive = _lastMeasuredCmp != null && _lastMeasuredCmp.Valid && HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true;
+            if (liveActive)
             {
-                CircuitTimeChart.SetParametricData(0, _lastMeasuredCmp.AlignedTimeSeconds, _lastMeasuredCmp.TheoryVolts);
-                CircuitTimeChart.SetLineVisible(0, false);
+                bool twoCh = HilModeCombo != null && HilModeCombo.SelectedIndex == 1 && _hilLastVinSlice != null;
+                if (twoCh && _hilLastVinSlice.Length >= _lastMeasuredCmp.AlignedTimeSeconds.Length)
+                {
+                    int len = _lastMeasuredCmp.AlignedTimeSeconds.Length;
+                    int offset = _hilLastVinSlice.Length - len;
+                    var vinAligned = new double[len];
+                    Array.Copy(_hilLastVinSlice, offset, vinAligned, 0, len);
+                    CircuitTimeChart.SetParametricData(0, _lastMeasuredCmp.AlignedTimeSeconds, vinAligned);
+                    CircuitTimeChart.SetLineVisible(0, true);
+                }
+                else
+                {
+                    CircuitTimeChart.SetLineVisible(0, false);
+                }
                 CircuitTimeChart.SetParametricData(1, _lastMeasuredCmp.AlignedTimeSeconds, _lastMeasuredCmp.TheoryVolts);
                 CircuitTimeChart.SetParametricData(2, _lastMeasuredCmp.AlignedTimeSeconds, _lastMeasuredCmp.MeasuredVolts);
                 CircuitTimeChart.SetParametricData(3, _lastMeasuredCmp.AlignedTimeSeconds, _lastMeasuredCmp.ErrorVolts);
             }
             else
             {
+                CircuitTimeChart.SetParametricData(0, _lastCircuitSim.TimeSeconds, _lastCircuitSim.InputVolts);
+                CircuitTimeChart.SetParametricData(1, _lastCircuitSim.TimeSeconds, _lastCircuitSim.OutputVolts);
                 CircuitTimeChart.SetLineVisible(0, true);
             }
             CircuitTimeChart.ZoomExtents();
@@ -361,14 +436,52 @@ namespace Enf.OcsFFT.App.Views
         private void RenderCircuitBode()
         {
             if (_lastCircuitBode == null) return;
-            bool showPhase = CircuitBodeModeCombo != null && CircuitBodeModeCombo.SelectedIndex == 1;
+            int mode = CircuitBodeModeCombo != null ? CircuitBodeModeCombo.SelectedIndex : 0;
+            CircuitBodeChart.ClearAll();
+
+            if (mode == 2)
+            {
+                // Phase Portrait / Lissajous (Vin vs Vout)
+                CircuitBodeChart.SetAxisStyle("Vin (V)", "Vout (V)", AxisTickStyle.Si, AxisTickStyle.Si);
+                CircuitBodeChart.SetHorizontalGuides(new double[0], new string[0], new bool[0]);
+                CircuitBodeChart.SetParametricData(0, _lastCircuitSim.InputVolts, _lastCircuitSim.OutputVolts);
+                if (HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true
+                    && _hilLastVinSlice != null && _hilLastVoutSlice != null
+                    && _hilLastVinSlice.Length == _hilLastVoutSlice.Length && _hilLastVinSlice.Length > 8)
+                {
+                    CircuitBodeChart.SetParametricData(2, _hilLastVinSlice, _hilLastVoutSlice);
+                    CircuitBodeLegendText.Text = "■ Theory Lissajous  ■ Live Scope Lissajous";
+                }
+                else
+                {
+                    CircuitBodeLegendText.Text = "■ Theory Lissajous (Vin vs Vout)";
+                }
+                CircuitBodeChart.ZoomExtents();
+                return;
+            }
+
+            bool showPhase = mode == 1;
             CircuitBodeChart.SetAxisStyle("Frequency (Hz)", showPhase ? "Phase (deg)" : "Magnitude |H(f)| (dB)",
                 AxisTickStyle.LogDecade, AxisTickStyle.Plain);
             int n = _lastCircuitBode.FrequenciesHz.Length;
             var logX = new double[n];
             for (int i = 0; i < n; i++) logX[i] = Math.Log10(_lastCircuitBode.FrequenciesHz[i]);
-            CircuitBodeChart.ClearAll();
             CircuitBodeChart.SetParametricData(0, logX, showPhase ? _lastCircuitBode.PhaseDeg : _lastCircuitBode.MagnitudeDb);
+
+            if (_lastMeasuredBode != null && _lastMeasuredBode.FrequenciesHz.Length >= 2
+                && HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true)
+            {
+                int mn = _lastMeasuredBode.FrequenciesHz.Length;
+                var mLogX = new double[mn];
+                for (int i = 0; i < mn; i++) mLogX[i] = Math.Log10(_lastMeasuredBode.FrequenciesHz[i]);
+                CircuitBodeChart.SetParametricData(2, mLogX, showPhase ? _lastMeasuredBode.PhaseDeg : _lastMeasuredBode.MagnitudeDb);
+                CircuitBodeLegendText.Text = "■ Theory  ■ Hardware Measured (avg " + _lastMeasuredBode.FramesAveraged + ")";
+            }
+            else
+            {
+                CircuitBodeLegendText.Text = "■ Theory Bode";
+            }
+
             if (!showPhase)
                 CircuitBodeChart.SetHorizontalGuides(new[] { -3.01 }, new[] { "-3 dB" }, new[] { true });
             else
@@ -405,7 +518,46 @@ namespace Enf.OcsFFT.App.Views
                 sb.AppendLine("Theory Fit RMSE   : " + (_lastMeasuredCmp.RmseVolts * 1000.0).ToString("F2", CultureInfo.InvariantCulture)
                     + " mV  |  r = " + _lastMeasuredCmp.Correlation.ToString("F5", CultureInfo.InvariantCulture));
             }
+            if (_lastMeasuredBode != null && _lastMeasuredBode.FrequenciesHz.Length > 0)
+            {
+                sb.AppendLine("HW Bode: -3dB=" + (double.IsNaN(_lastMeasuredBode.MeasuredCutoff3DbHz) ? "-" : FormatSiHz(_lastMeasuredBode.MeasuredCutoff3DbHz))
+                    + " | Peak=" + (double.IsNaN(_lastMeasuredBode.MeasuredPeakHz) ? "-" : FormatSiHz(_lastMeasuredBode.MeasuredPeakHz)));
+            }
+            if (_lastComponentFit != null)
+            {
+                sb.AppendLine("--- BREADBOARD COMPONENT FIT ---");
+                sb.AppendLine("R_eff=" + _lastComponentFit.EstimatedROhms.ToString("G4", CultureInfo.InvariantCulture)
+                    + " (" + _lastComponentFit.RDeltaPct.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "%)"
+                    + " | L_eff=" + _lastComponentFit.EstimatedLHenries.ToString("G4", CultureInfo.InvariantCulture)
+                    + " (" + _lastComponentFit.LDeltaPct.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "%)"
+                    + " | C_eff=" + _lastComponentFit.EstimatedCFarads.ToString("G4", CultureInfo.InvariantCulture)
+                    + " (" + _lastComponentFit.CDeltaPct.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "%)");
+            }
             CircuitMetricsBox.Text = sb.ToString();
+        }
+
+        private void OnFitCircuitComponents(object sender, RoutedEventArgs e)
+        {
+            if (_lastCircuitSpec == null) return;
+            try
+            {
+                if (_hilLastVinSlice != null && _hilLastVoutSlice != null && _hilLastSampleRateHz > 0.0)
+                {
+                    _lastComponentFit = CircuitLabEngine.EstimateComponentValues(_lastCircuitSpec, _hilLastVinSlice, _hilLastVoutSlice, _hilLastSampleRateHz);
+                    HilStatusText.Text = "Component fit updated from live 2-Ch scope capture.";
+                }
+                else if (_lastCircuitSim != null)
+                {
+                    // Offline demonstration fit on simulated wave (verifies convergence)
+                    _lastComponentFit = CircuitLabEngine.EstimateComponentValues(_lastCircuitSpec, _lastCircuitSim.InputVolts, _lastCircuitSim.OutputVolts, _lastCircuitSim.SampleRateHz);
+                    HilStatusText.Text = "Offline component fit check complete (start 2-Ch HIL for real breadboard tolerance).";
+                }
+                RenderCircuitMetrics();
+            }
+            catch (Exception ex)
+            {
+                HilStatusText.Text = "Component fit failed: " + ex.Message;
+            }
         }
 
         private void OnHilSendDac(object sender, RoutedEventArgs e)
@@ -442,7 +594,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         FrequencyHz = sqFreq,
                         Amplitude = 0.5 * amp,
-                        Shape = stimMode == 2 ? WaveShape.Square : WaveShape.Square,
+                        Shape = WaveShape.Square,
                         Duty = stimMode == 2 ? 0.05 : 0.5
                     }
                 }
@@ -526,6 +678,7 @@ namespace Enf.OcsFFT.App.Views
             if (HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked != true)
             {
                 _lastMeasuredCmp = null;
+                _lastMeasuredBode = null;
                 RenderCircuitCharts();
                 RenderCircuitMetrics();
                 HilStatusText.Text = "Live scope capture paused (showing simulation only).";
@@ -540,37 +693,177 @@ namespace Enf.OcsFFT.App.Views
                 HilStatusText.Text = "Waiting for Oscilloscope Run… Click 'Open Oscilloscope' and start Run.";
                 return;
             }
-            int ch = HilScopeChCombo != null ? HilScopeChCombo.SelectedIndex : 0;
-            if (ch < 0 || ch >= ScopeTapHub.Channels.Length) ch = 0;
+            int voutCh = HilScopeChCombo != null ? HilScopeChCombo.SelectedIndex : 1;
+            if (voutCh < 0 || voutCh >= ScopeTapHub.Channels.Length) voutCh = 0;
+            int vinCh = HilVinChCombo != null ? HilVinChCombo.SelectedIndex : 0;
+            if (vinCh < 0 || vinCh >= ScopeTapHub.Channels.Length) vinCh = 0;
 
             int want = 4096;
             if (string.Equals(hdr.Mode, "triggered", StringComparison.Ordinal))
             {
-                int wLen = ScopeTapHub.Channels[ch].LastChunkLength;
+                int wLen = ScopeTapHub.Channels[voutCh].LastChunkLength;
                 if (wLen >= 32 && wLen <= 16384) want = wLen;
             }
             if (_hilScopeBuf == null || _hilScopeBuf.Length != want) _hilScopeBuf = new double[want];
-            int got = ScopeTapHub.Channels[ch].SnapshotLatest(_hilScopeBuf);
-            if (got < 32)
+            int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatest(_hilScopeBuf);
+            if (gotOut < 32)
             {
-                HilStatusText.Text = "Scope running — waiting for CH" + (ch + 1) + " samples (" + got + ")…";
+                HilStatusText.Text = "Scope running — waiting for CH" + (voutCh + 1) + " samples (" + gotOut + ")…";
                 return;
             }
-            var slice = new double[got];
-            Array.Copy(_hilScopeBuf, slice, got);
-            _lastMeasuredCmp = CircuitLabEngine.AnalyzeMeasuredStepResponse(_lastCircuitSpec, slice, hdr.SampleRateHz, _hilLastAmpVolts);
+
+            var voutSlice = new double[gotOut];
+            Array.Copy(_hilScopeBuf, voutSlice, gotOut);
+            _hilLastVoutSlice = voutSlice;
+            _hilLastSampleRateHz = hdr.SampleRateHz;
+
+            bool twoCh = HilModeCombo != null && HilModeCombo.SelectedIndex == 1 && hdr.Channels >= 2 && vinCh != voutCh;
+            if (twoCh)
+            {
+                if (_hilVinBuf == null || _hilVinBuf.Length != want) _hilVinBuf = new double[want];
+                int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatest(_hilVinBuf);
+                if (gotIn >= 32)
+                {
+                    int n = Math.Min(gotIn, gotOut);
+                    var vinSlice = new double[n];
+                    var voutMatched = new double[n];
+                    Array.Copy(_hilVinBuf, gotIn - n, vinSlice, 0, n);
+                    Array.Copy(voutSlice, gotOut - n, voutMatched, 0, n);
+                    _hilLastVinSlice = vinSlice;
+                    _hilLastVoutSlice = voutMatched;
+
+                    _lastMeasuredCmp = CircuitLabEngine.AnalyzeDualChannelTransient(_lastCircuitSpec, vinSlice, voutMatched, hdr.SampleRateHz);
+                    if (n >= 128)
+                    {
+                        try { _lastMeasuredBode = CircuitLabEngine.ComputeMeasuredBode(vinSlice, voutMatched, hdr.SampleRateHz, Math.Min(1024, n)); }
+                        catch (Exception) { _lastMeasuredBode = null; }
+                    }
+                    HilStatusText.Text = _lastMeasuredCmp.StatusMessage;
+                    RenderCircuitCharts();
+                    RenderCircuitMetrics();
+                    return;
+                }
+            }
+
+            _hilLastVinSlice = null;
+            _lastMeasuredBode = null;
+            _lastMeasuredCmp = CircuitLabEngine.AnalyzeMeasuredStepResponse(_lastCircuitSpec, voutSlice, hdr.SampleRateHz, _hilLastAmpVolts);
             HilStatusText.Text = _lastMeasuredCmp.StatusMessage;
             RenderCircuitCharts();
             RenderCircuitMetrics();
         }
 
         // ==================================================================
-        // TAB 2: FILTER DESIGN & VIVADO EXPORT
+        // TAB 2: FILTER DESIGN, AUTO-SPEC, BIT-GROWTH, AUDIO & VIVADO TB
         // ==================================================================
         private void OnFilterFamilyChanged(object sender, SelectionChangedEventArgs e)
         {
             if (FltCustomBaPanel == null || FltFamilyCombo == null) return;
             FltCustomBaPanel.Visibility = FltFamilyCombo.SelectedIndex == 8 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnAutoFilterFromSpec(object sender, RoutedEventArgs e)
+        {
+            double fs, fc1, fc2, rip, atten;
+            if (!double.TryParse(FltFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs) || !(fs > 0.0)) fs = 48000.0;
+            if (!double.TryParse(FltFc1Box.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fc1) || !(fc1 > 0.0)) fc1 = 6000.0;
+            if (!double.TryParse(FltFc2Box.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fc2) || !(fc2 > 0.0)) fc2 = fc1 * 1.5;
+            if (!double.TryParse(FltParamBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out rip) || !(rip > 0.0) || rip > 6.0) rip = 0.2;
+            if (!double.TryParse(FltAttenBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out atten) || !(atten > 10.0)) atten = 60.0;
+
+            var pass = (FilterPassType)Math.Max(0, FltPassCombo.SelectedIndex);
+            FilterSpecEstimate est = DspLabAdvancedEngine.EstimateFilterSpecOrder(pass, fc1, fc2, fc1, fc2, rip, atten, fs);
+
+            int fam = Math.Max(0, FltFamilyCombo.SelectedIndex);
+            if (fam == 0)
+            {
+                FltWindowCombo.SelectedIndex = 5; // Kaiser
+                FltOrderBox.Text = est.KaiserTaps.ToString(CultureInfo.InvariantCulture);
+                FltParamBox.Text = est.KaiserBeta.ToString("F2", CultureInfo.InvariantCulture);
+            }
+            else if (fam == 1) FltOrderBox.Text = est.EquirippleTaps.ToString(CultureInfo.InvariantCulture);
+            else if (fam == 2) FltOrderBox.Text = est.ButterworthOrder.ToString(CultureInfo.InvariantCulture);
+            else if (fam == 3 || fam == 4 || fam == 6) FltOrderBox.Text = est.ChebyshevOrder.ToString(CultureInfo.InvariantCulture);
+            else if (fam == 5) FltOrderBox.Text = est.EllipticOrder.ToString(CultureInfo.InvariantCulture);
+
+            RunFilterDesign();
+            GlobalHintText.Text = "Auto-Order Estimate: " + est.Summary;
+        }
+
+        private void OnPlayFilterAudio(object sender, RoutedEventArgs e)
+        {
+            if (_audioPlaying) { GlobalHintText.Text = "Audio preview is already playing…"; return; }
+            if (_fltFirTaps == null && _fltSos == null && _fltCustomB == null) RunFilterDesign();
+
+            const double playFs = 48000.0;
+            const int n = 57600; // 1.2s stereo clip
+            var raw = new double[n];
+            double fStart = 180.0, fEnd = 16000.0;
+            double totalT = n / playFs;
+            double k = Math.Log(fEnd / fStart) / totalT;
+            for (int i = 0; i < n; i++)
+            {
+                double t = i / playFs;
+                double env = Math.Min(1.0, Math.Min(i / 480.0, (n - 1 - i) / 480.0));
+                raw[i] = 2.5 * env * Math.Sin(2.0 * Math.PI * fStart * (Math.Exp(k * t) - 1.0) / k);
+            }
+
+            double[] filtered;
+            if (_fltFirTaps != null) filtered = FilterVerifier.RunReference(_fltFirTaps, raw);
+            else if (_fltSos != null) filtered = FilterVerifier.RunReference(_fltSos, raw);
+            else if (_fltCustomB != null && _fltCustomA != null) filtered = RationalFilter.Apply(raw, _fltCustomB, _fltCustomA);
+            else filtered = (double[])raw.Clone();
+
+            _audioPlaying = true;
+            GlobalHintText.Text = "Playing 1.2s stereo chirp audition (Left = Raw Sweep, Right = Active Filtered Output)…";
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string msg;
+                try
+                {
+                    var engine = new SpeakerEngine(playFs, true, true, 0.8, 65536);
+                    using (var spk = new WaveOutSpeaker(engine, -1))
+                    {
+                        if (!spk.IsOpen)
+                        {
+                            msg = "Audio output unavailable: " + spk.OpenError;
+                        }
+                        else
+                        {
+                            engine.WriteChunk(raw, filtered);
+                            engine.Flush();
+                            Thread.Sleep(1350);
+                            msg = "Audio preview finished (Left=Raw, Right=Filtered).";
+                        }
+                    }
+                }
+                catch (Exception ex) { msg = "Audio preview failed: " + ex.Message; }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _audioPlaying = false;
+                    GlobalHintText.Text = msg;
+                }));
+            });
+        }
+
+        private void OnGenerateFirTestbench(object sender, RoutedEventArgs e)
+        {
+            FixedPointFormat fp = ReadFilterFixedPoint();
+            int growth = _fltHwMetrics != null ? _fltHwMetrics.WorstCaseBitGrowth : 2;
+            int outBits = Math.Min(48, 16 + fp.WordBits + growth);
+            string tb = VivadoTestbenchGenerator.GenerateFirTestbenchVerilog(
+                "fir_compiler_0", "vivado_stimulus.mem", "vivado_fir_out.txt", 1024, 16, outBits, 100.0);
+
+            var dlg = new SaveFileDialog
+            {
+                Title = "Save Vivado AXI4-Stream FIR Testbench (.v)",
+                DefaultExt = ".v",
+                FileName = "tb_fir_compiler_0.v",
+                Filter = "Verilog Testbench (*.v;*.sv)|*.v;*.sv|All files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            File.WriteAllText(dlg.FileName, tb, new UTF8Encoding(false));
+            GlobalHintText.Text = "Saved Vivado FIR AXI-Stream Testbench -> " + IOPath.GetFileName(dlg.FileName);
         }
 
         private void OnDesignFilter(object sender, RoutedEventArgs e)
@@ -681,7 +974,7 @@ namespace Enf.OcsFFT.App.Views
                     case 4: _fltSos = ClassicFilterDesign.ChebyshevII(Math.Min(16, order), fc1, fs, Math.Max(10.0, atten), pass, fc2); break;
                     case 5: _fltSos = ClassicFilterDesign.Elliptic(Math.Min(16, order), fc1, fs, Math.Max(0.05, param), Math.Max(10.0, atten), pass, fc2); break;
                     case 6: _fltSos = ClassicFilterDesign.Bessel(Math.Min(12, order), fc1, fs, pass, fc2); break;
-                    case 7: // RBJ Biquad
+                    case 7:
                     {
                         double[] bq = pass == FilterPassType.LowPass ? BiquadDesign.LowPass(fc1, fs, param)
                             : (pass == FilterPassType.HighPass ? BiquadDesign.HighPass(fc1, fs, param)
@@ -695,7 +988,7 @@ namespace Enf.OcsFFT.App.Views
                         };
                         break;
                     }
-                    case 8: // Custom b/a
+                    case 8:
                     {
                         _fltCustomB = ParseNumList(FltCustomBBox.Text);
                         _fltCustomA = ParseNumList(FltCustomABox.Text);
@@ -806,6 +1099,9 @@ namespace Enf.OcsFFT.App.Views
                 _fltStep = RationalFilter.Apply(stp, _fltCustomB, _fltCustomA);
                 _fltPz = null;
             }
+
+            _fltHwMetrics = DspLabAdvancedEngine.AnalyzeFilterHardware(
+                _fltFirTaps, _fltSos, _fltQuantSos, _fltCustomB, _fltCustomA, 16, fp.WordBits);
         }
 
         private void RenderFilterCharts()
@@ -835,6 +1131,7 @@ namespace Enf.OcsFFT.App.Views
             FilterAuxChart.SetScatterMode(0, false);
             FilterAuxChart.SetScatterMode(1, false);
             FilterAuxChart.SetScatterMode(2, false);
+            FilterAuxChart.SetScatterMode(6, false);
 
             if (mode == 0 && _fltImpulse != null)
             {
@@ -914,9 +1211,6 @@ namespace Enf.OcsFFT.App.Views
                     sb.AppendLine("Scope MATH: " + (_fltPassType == FilterPassType.LowPass ? "fir" : "firhp")
                         + "(CH1, " + _fltFc1.ToString("0.###", CultureInfo.InvariantCulture) + ", " + _fltFirTaps.Length + ", " + Math.Min(4, FltWindowCombo.SelectedIndex) + ")");
                 }
-                sb.Append("Taps[0.." + Math.Min(8, _fltFirTaps.Length) + "]: ");
-                for (int i = 0; i < Math.Min(8, _fltFirTaps.Length); i++)
-                    sb.Append((i > 0 ? ", " : "") + _fltFirTaps[i].ToString("G6", CultureInfo.InvariantCulture));
             }
             else if (_fltSos != null)
             {
@@ -924,18 +1218,14 @@ namespace Enf.OcsFFT.App.Views
                 sb.AppendLine("Type: IIR SOS (" + _fltSos.SectionCount + " biquad sections)  |  Stable: " + (stable ? "YES" : "NO"));
                 sb.AppendLine("fs=" + FormatSiHz(_fltFs) + "  |  fc=" + FormatSiHz(_fltFc1)
                     + (_fltPassType == FilterPassType.BandPass || _fltPassType == FilterPassType.BandStop ? (".." + FormatSiHz(_fltFc2)) : ""));
-                if (_fltSos.SectionCount == 1)
-                {
-                    sb.AppendLine("SOS[0]: b=[" + _fltSos.Sos[0, 0].ToString("G5", CultureInfo.InvariantCulture) + ", "
-                        + _fltSos.Sos[0, 1].ToString("G5", CultureInfo.InvariantCulture) + ", "
-                        + _fltSos.Sos[0, 2].ToString("G5", CultureInfo.InvariantCulture) + "]  a=[1, "
-                        + _fltSos.Sos[0, 4].ToString("G5", CultureInfo.InvariantCulture) + ", "
-                        + _fltSos.Sos[0, 5].ToString("G5", CultureInfo.InvariantCulture) + "]");
-                }
             }
             else if (_fltCustomB != null)
             {
                 sb.AppendLine("Type: Custom Rational b/a (len(b)=" + _fltCustomB.Length + ", len(a)=" + _fltCustomA.Length + ")");
+            }
+            if (_fltHwMetrics != null)
+            {
+                sb.AppendLine("FPGA HW: " + _fltHwMetrics.Recommendation);
             }
             FilterSummaryBox.Text = sb.ToString();
         }
@@ -1062,7 +1352,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // TAB 3: VIVADO FILTER ROUND-TRIP VERIFICATION
+        // TAB 3: VIVADO FILTER VERIFICATION + DECONVOLUTION + A/B HISTORY
         // ==================================================================
         private void OnBuildVerifyStimulus(object sender, RoutedEventArgs e)
         {
@@ -1088,7 +1378,7 @@ namespace Enf.OcsFFT.App.Views
 
             var x = new double[n];
             double dt = 1.0 / fs;
-            if (src == 0) // Multi-tone (passband + transition + stopband)
+            if (src == 0)
             {
                 double f1 = Math.Max(50.0, _fltFc1 * 0.35);
                 double f2 = Math.Min(fs * 0.45, Math.Max(f1 * 2.0, _fltFc1 * 1.8));
@@ -1101,7 +1391,7 @@ namespace Enf.OcsFFT.App.Views
                          + 0.15 * Math.Sin(2.0 * Math.PI * f3 * t);
                 }
             }
-            else if (src == 1) // Log Chirp
+            else if (src == 1)
             {
                 double f0 = Math.Max(20.0, fs * 0.002);
                 double f1 = fs * 0.45;
@@ -1113,15 +1403,15 @@ namespace Enf.OcsFFT.App.Views
                     x[i] = 0.85 * Math.Sin(2.0 * Math.PI * f0 * (Math.Exp(k * t) - 1.0) / k);
                 }
             }
-            else if (src == 2) // Step/Square
+            else if (src == 2)
             {
                 for (int i = 0; i < n; i++) x[i] = i < n / 8 ? 0.0 : ((i / Math.Max(16, n / 8)) % 2 == 0 ? 0.8 : -0.8);
             }
-            else if (src == 3) // Impulse
+            else if (src == 3)
             {
                 x[Math.Min(4, n - 1)] = 1.0;
             }
-            else // White Noise
+            else
             {
                 var rng = new Random(1337);
                 for (int i = 0; i < n; i++) x[i] = 0.6 * (2.0 * rng.NextDouble() - 1.0);
@@ -1221,8 +1511,9 @@ namespace Enf.OcsFFT.App.Views
                     for (int i = 0; i < res.Y.Length; i++) res.Y[i] *= scale;
 
                 _vfyVivadoOut = res.Y;
+                _vfySourceLabel = IOPath.GetFileName(dlg.FileName);
                 VfyFileStatusText.Text = "Loaded " + res.LinesParsed.ToString("N0", CultureInfo.InvariantCulture)
-                    + " Vivado output samples from " + IOPath.GetFileName(dlg.FileName)
+                    + " Vivado output samples from " + _vfySourceLabel
                     + (res.WarningLines.Length > 0 ? (" (" + res.WarningLines.Length + " skipped lines)") : "") + ".";
                 RunFilterVerification();
             }
@@ -1235,18 +1526,16 @@ namespace Enf.OcsFFT.App.Views
             double[] ideal = ComputeReferenceFilterOutput(_vfyInput, false);
             if (ideal == null) return;
 
-            // Simulate a 4-clock Vivado pipeline delay + Q15 quantization + minor rounding noise
             int delay = 4;
             var target = new double[ideal.Length];
             FixedPointFormat fp = ReadVerifyFp();
             double scale = Math.Pow(2.0, fp.FractionalBits);
             for (int i = delay; i < ideal.Length; i++)
-            {
-                double q = Math.Round(ideal[i - delay] * scale) / scale;
-                target[i] = q;
-            }
+                target[i] = Math.Round(ideal[i - delay] * scale) / scale;
+
             _vfyVivadoOut = target;
-            VfyFileStatusText.Text = "Simulated FPGA target output (Q" + (fp.WordBits - fp.FractionalBits) + "." + fp.FractionalBits + " + " + delay + "-cycle latency).";
+            _vfySourceLabel = "Sim Q" + (fp.WordBits - fp.FractionalBits) + "." + fp.FractionalBits + " (lag=" + delay + ")";
+            VfyFileStatusText.Text = "Simulated FPGA target output (" + _vfySourceLabel + ").";
             RunFilterVerification();
         }
 
@@ -1271,7 +1560,30 @@ namespace Enf.OcsFFT.App.Views
             _vfyReport = VivadoVerificationEngine.VerifyFilterWithVivado(
                 _vfyInput, refOut, _vfyVivadoOut, _vfyFs, autoAlign, qRefOut, _fltFc1, _fltPassType);
 
+            _vfyRunCounter++;
+            if (VfyHistoryList != null)
+            {
+                string sqnrStr = double.IsInfinity(_vfyReport.SqnrDb) ? ">140" : _vfyReport.SqnrDb.ToString("F1", CultureInfo.InvariantCulture);
+                string entry = string.Format(CultureInfo.InvariantCulture,
+                    "#{0} {1} | lag={2} | SQNR={3}dB | ENOB={4:F1}b | x{5:F3} | {6}",
+                    _vfyRunCounter, _vfySourceLabel, _vfyReport.MeasuredLatencySamples,
+                    sqnrStr, _vfyReport.EnobBits, _vfyReport.GainScaleRatio,
+                    _vfyReport.Verdict.ToString().ToUpperInvariant());
+                VfyHistoryList.Items.Insert(0, entry);
+            }
+
             RenderVerificationChartsAndReport();
+        }
+
+        private void OnClearVfyHistory(object sender, RoutedEventArgs e)
+        {
+            if (VfyHistoryList != null) VfyHistoryList.Items.Clear();
+            _vfyRunCounter = 0;
+        }
+
+        private void OnVfySpecModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && _vfyReport != null) RenderVerificationSpecChart();
         }
 
         private double[] ComputeReferenceFilterOutput(double[] input, bool quantized)
@@ -1314,18 +1626,15 @@ namespace Enf.OcsFFT.App.Views
             OnVfyLayerToggle(null, null);
             VfyTimeChart.ZoomExtents();
 
-            VfySpecChart.ClearAll();
-            VfySpecChart.SetParametricData(0, r.FreqHz, r.InputSpectrumDb);
-            VfySpecChart.SetParametricData(2, r.FreqHz, r.RefSpectrumDb);
-            VfySpecChart.SetParametricData(1, r.FreqHz, r.VivadoSpectrumDb);
-            VfySpecChart.SetParametricData(3, r.FreqHz, r.ErrorSpectrumDb);
-            VfySpecChart.ZoomExtents();
+            RenderVerificationSpecChart();
 
             PaintVerdictBadge(VfyVerdictBadge, VfyVerdictText, r.Verdict,
                 "VERDICT: " + r.Verdict.ToString().ToUpperInvariant() + "  (SQNR "
                 + (double.IsInfinity(r.SqnrDb) ? ">140" : r.SqnrDb.ToString("F1", CultureInfo.InvariantCulture)) + " dB)");
 
             var sb = new StringBuilder();
+            if (r.FaultTags.Count > 0)
+                sb.AppendLine("FAULT TAGS: [" + string.Join(", ", r.FaultTags) + "]");
             sb.AppendLine("Aligned N=" + r.AlignedLength + " | Latency=" + r.MeasuredLatencySamples + " samp");
             sb.AppendLine("SQNR: " + (double.IsInfinity(r.SqnrDb) ? ">140" : r.SqnrDb.ToString("F2", CultureInfo.InvariantCulture))
                 + " dB  |  ENOB: " + r.EnobBits.ToString("F2", CultureInfo.InvariantCulture) + " bits");
@@ -1356,6 +1665,31 @@ namespace Enf.OcsFFT.App.Views
                 for (int i = 0; i < r.Findings.Count; i++) sb.AppendLine("  * " + r.Findings[i]);
             }
             VfyReportBox.Text = sb.ToString();
+        }
+
+        private void RenderVerificationSpecChart()
+        {
+            if (_vfyReport == null) return;
+            VivadoFilterVerificationReport r = _vfyReport;
+            bool transferMode = VfySpecModeCombo != null && VfySpecModeCombo.SelectedIndex == 1;
+            VfySpecChart.ClearAll();
+            if (transferMode)
+            {
+                VfySpecChart.SetAxisStyle("Frequency (Hz)", "Transfer |H(f)| (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                VfySpecChart.SetParametricData(2, r.FreqHz, r.RefTransferDb);
+                VfySpecChart.SetParametricData(1, r.FreqHz, r.VivadoTransferDb);
+                VfySpecLegendText.Text = "■ Ref |H(f)|  ■ Vivado Deconvolved |H(f)|";
+            }
+            else
+            {
+                VfySpecChart.SetAxisStyle("Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                VfySpecChart.SetParametricData(0, r.FreqHz, r.InputSpectrumDb);
+                VfySpecChart.SetParametricData(2, r.FreqHz, r.RefSpectrumDb);
+                VfySpecChart.SetParametricData(1, r.FreqHz, r.VivadoSpectrumDb);
+                VfySpecChart.SetParametricData(3, r.FreqHz, r.ErrorSpectrumDb);
+                VfySpecLegendText.Text = "■ Input  ■ SW Ref  ■ Vivado  ■ Error";
+            }
+            VfySpecChart.ZoomExtents();
         }
 
         private FixedPointFormat ReadVerifyFp()
@@ -1390,7 +1724,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // TAB 4: FFT / IFFT & VIVADO XFFT VERIFICATION
+        // TAB 4: FFT / IFFT, XFFT SCALE_SCH OPTIMIZER & GOERTZEL / TSDFT
         // ==================================================================
         private void OnRunXfftRef(object sender, RoutedEventArgs e)
         {
@@ -1414,7 +1748,7 @@ namespace Enf.OcsFFT.App.Views
             _xfftInRe = new double[nfft];
             _xfftInIm = new double[nfft];
             double dt = 1.0 / fs;
-            if (src == 1) // Complex I/Q tone
+            if (src == 1)
             {
                 double f0 = Math.Round(nfft * 0.125) * fs / nfft;
                 for (int i = 0; i < nfft; i++)
@@ -1424,7 +1758,7 @@ namespace Enf.OcsFFT.App.Views
                     _xfftInIm[i] = 0.75 * Math.Sin(ph);
                 }
             }
-            else // Coherent two-tone + harmonic
+            else
             {
                 double f1 = Math.Round(nfft * 0.08) * fs / nfft;
                 double f2 = Math.Round(nfft * 0.22) * fs / nfft;
@@ -1447,7 +1781,6 @@ namespace Enf.OcsFFT.App.Views
             bool isInv = XfftModeCombo != null && XfftModeCombo.SelectedIndex == 1;
             WindowKind win = ReadXfftWindow();
 
-            // If no external Vivado file is loaded yet, show reference vs ideal float
             double[] targetRe = _xfftVivOutRe;
             double[] targetIm = _xfftVivOutIm;
             if (targetRe == null || targetRe.Length != nfft)
@@ -1473,6 +1806,78 @@ namespace Enf.OcsFFT.App.Views
                 XfftAutoScaleCheck == null || XfftAutoScaleCheck.IsChecked == true);
 
             RenderXfftChartsAndReport(_xfftVivOutRe != null && _xfftVivOutRe.Length == nfft);
+        }
+
+        private void OnOptimizeXfftScaleSch(object sender, RoutedEventArgs e)
+        {
+            int nfft = ReadSelectedNfft();
+            double fs = 48000.0;
+            if (!double.TryParse(XfftFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs) || !(fs > 0.0)) fs = 48000.0;
+            BuildXfftStimulusIfNeeded(nfft, fs);
+            bool isInv = XfftModeCombo != null && XfftModeCombo.SelectedIndex == 1;
+            FixedPointFormat fp = ReadXfftFp();
+
+            _xfftLastScaleSch = DspLabAdvancedEngine.SimulateXfftScaleSchedule(_xfftInRe, _xfftInIm, fp.WordBits, isInv);
+            var sb = new StringBuilder();
+            sb.AppendLine(_xfftLastScaleSch.Summary);
+            sb.Append("Stage shifts: [");
+            for (int i = 0; i < _xfftLastScaleSch.Stages; i++)
+                sb.Append((i > 0 ? "," : "") + _xfftLastScaleSch.StageShifts[i]);
+            sb.AppendLine("]");
+            sb.Append("Stage peaks:  ");
+            for (int i = 0; i < _xfftLastScaleSch.Stages; i++)
+                sb.Append((i > 0 ? " " : "") + _xfftLastScaleSch.StageMaxAbs[i].ToString("F2", CultureInfo.InvariantCulture));
+            XfftAdvancedBox.Text = sb.ToString();
+            XfftStatusText.Text = "Computed optimal Vivado SCALE_SCH = " + _xfftLastScaleSch.ScaleSchRadix4Text
+                + " (0x" + _xfftLastScaleSch.ScaleSchMask.ToString("X", CultureInfo.InvariantCulture) + ").";
+        }
+
+        private void OnRunGoertzel(object sender, RoutedEventArgs e)
+        {
+            int nfft = ReadSelectedNfft();
+            double fs = 48000.0;
+            if (!double.TryParse(XfftFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs) || !(fs > 0.0)) fs = 48000.0;
+            BuildXfftStimulusIfNeeded(nfft, fs);
+
+            double fTarget = 3875.0;
+            if (!double.TryParse(GoertzelFreqBox != null ? GoertzelFreqBox.Text.Trim() : "3875", NumberStyles.Float, CultureInfo.InvariantCulture, out fTarget)
+                || !(fTarget > 0.0) || fTarget >= fs * 0.5)
+            {
+                fTarget = fs * 0.08;
+            }
+            GoertzelToneResult g = DspLabAdvancedEngine.ComputeGoertzelAndScalloping(_xfftInRe, fs, fTarget);
+            var sb = new StringBuilder();
+            sb.AppendLine("Goertzel @ " + FormatSiHz(g.TargetHz) + ": Mag=" + g.Magnitude.ToString("F4", CultureInfo.InvariantCulture)
+                + " (" + g.MagnitudeDb.ToString("F2", CultureInfo.InvariantCulture) + " dB), Phase=" + g.PhaseDeg.ToString("F2", CultureInfo.InvariantCulture) + " deg");
+            sb.AppendLine("Nearest Bin #" + g.NearestFftBin + " (" + FormatSiHz(g.NearestFftBinHz) + "):");
+            sb.AppendLine("  Rect=" + g.FftRectMagDb.ToString("F2", CultureInfo.InvariantCulture) + "dB (scallop " + g.RectScallopingLossDb.ToString("F2", CultureInfo.InvariantCulture)
+                + "dB) | Hann=" + g.FftHannMagDb.ToString("F2", CultureInfo.InvariantCulture) + "dB (scallop " + g.HannScallopingLossDb.ToString("F2", CultureInfo.InvariantCulture) + "dB)");
+            sb.Append("  BH=" + g.FftBhMagDb.ToString("F2", CultureInfo.InvariantCulture)
+                + "dB | FlatTop=" + g.FftFlatTopMagDb.ToString("F2", CultureInfo.InvariantCulture) + "dB (err " + g.FlatTopErrorDb.ToString("F2", CultureInfo.InvariantCulture) + "dB)");
+            XfftAdvancedBox.Text = sb.ToString();
+        }
+
+        private void OnGenerateXfftTestbench(object sender, RoutedEventArgs e)
+        {
+            int nfft = ReadSelectedNfft();
+            bool isInv = XfftModeCombo != null && XfftModeCombo.SelectedIndex == 1;
+            FixedPointFormat fp = ReadXfftFp();
+            if (_xfftLastScaleSch == null || _xfftLastScaleSch.Nfft != nfft)
+                OnOptimizeXfftScaleSch(null, null);
+            int mask = _xfftLastScaleSch != null ? _xfftLastScaleSch.ScaleSchMask : 0;
+            string tb = VivadoTestbenchGenerator.GenerateXfftTestbenchVerilog(
+                "xfft_0", "xfft_input_" + nfft + ".mem", "vivado_xfft_out.txt", nfft, fp.WordBits, isInv, mask, 100.0);
+
+            var dlg = new SaveFileDialog
+            {
+                Title = "Save Vivado AXI4-Stream XFFT Testbench (.v)",
+                DefaultExt = ".v",
+                FileName = "tb_xfft_0_" + nfft + ".v",
+                Filter = "Verilog Testbench (*.v;*.sv)|*.v;*.sv|All files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            File.WriteAllText(dlg.FileName, tb, new UTF8Encoding(false));
+            XfftStatusText.Text = "Saved Vivado XFFT AXI-Stream Testbench -> " + IOPath.GetFileName(dlg.FileName);
         }
 
         private void OnExportXfftStimulus(object sender, RoutedEventArgs e)
@@ -1586,13 +1991,10 @@ namespace Enf.OcsFFT.App.Views
             if (isInv) FftEngine.Inverse(re, im);
             else FftEngine.Forward(re, im);
 
-            // Simulate XFFT fixed-point rounding + optional 1/N scaling
             FixedPointFormat fp = ReadXfftFp();
             double maxVal = 0.0;
             for (int i = 0; i < nfft; i++)
-            {
                 maxVal = Math.Max(maxVal, Math.Max(Math.Abs(re[i]), Math.Abs(im[i])));
-            }
             double norm = maxVal > 1e-12 ? maxVal : 1.0;
             double scale = Math.Pow(2.0, fp.FractionalBits);
             for (int i = 0; i < nfft; i++)
@@ -1693,6 +2095,70 @@ namespace Enf.OcsFFT.App.Views
             if (idx == 1) return SimNumberFormat.DecimalInt;
             if (idx == 2) return SimNumberFormat.Hex;
             return SimNumberFormat.Float;
+        }
+
+        // ==================================================================
+        // TAB 5: END-TO-END DSP SANDBOX PIPELINE
+        // ==================================================================
+        private void OnRunSandboxPipeline(object sender, RoutedEventArgs e)
+        {
+            RunSandboxPipeline();
+        }
+
+        private void RunSandboxPipeline()
+        {
+            double fs = 48000.0, f1 = 2500.0, f2 = 12500.0, noise = 0.002, jitter = 150.0;
+            int adcBits = 12, outBits = 16;
+            double.TryParse(SbxFsBox != null ? SbxFsBox.Text.Trim() : "48000", NumberStyles.Float, CultureInfo.InvariantCulture, out fs);
+            double.TryParse(SbxF1Box != null ? SbxF1Box.Text.Trim() : "2500", NumberStyles.Float, CultureInfo.InvariantCulture, out f1);
+            double.TryParse(SbxF2Box != null ? SbxF2Box.Text.Trim() : "12500", NumberStyles.Float, CultureInfo.InvariantCulture, out f2);
+            double.TryParse(SbxNoiseBox != null ? SbxNoiseBox.Text.Trim() : "0.002", NumberStyles.Float, CultureInfo.InvariantCulture, out noise);
+            double.TryParse(SbxJitterBox != null ? SbxJitterBox.Text.Trim() : "150", NumberStyles.Float, CultureInfo.InvariantCulture, out jitter);
+            int.TryParse(SbxAdcBitsBox != null ? SbxAdcBitsBox.Text.Trim() : "12", NumberStyles.Integer, CultureInfo.InvariantCulture, out adcBits);
+            int.TryParse(SbxOutBitsBox != null ? SbxOutBitsBox.Text.Trim() : "16", NumberStyles.Integer, CultureInfo.InvariantCulture, out outBits);
+
+            WindowKind[] wins = { WindowKind.Rect, WindowKind.Hann, WindowKind.Hamming, WindowKind.BlackmanHarris, WindowKind.FlatTop };
+            int wIdx = SbxWinCombo != null ? SbxWinCombo.SelectedIndex : 3;
+            WindowKind win = wIdx >= 0 && wIdx < wins.Length ? wins[wIdx] : WindowKind.BlackmanHarris;
+
+            var cfg = new SandboxPipelineConfig
+            {
+                SourceKind = SbxSourceCombo != null ? SbxSourceCombo.SelectedIndex : 1,
+                SampleRateHz = Math.Max(100.0, fs),
+                SampleCount = 2048,
+                Freq1Hz = Math.Max(10.0, f1),
+                Freq2Hz = Math.Max(10.0, f2),
+                Amplitude = 0.8,
+                NoiseRms = Math.Max(0.0, noise),
+                JitterPicosec = Math.Max(0.0, jitter),
+                InputAdcBits = Math.Max(4, Math.Min(24, adcBits)),
+                OutputBits = Math.Max(4, Math.Min(24, outBits)),
+                SaturateAdc = SbxSaturateCheck == null || SbxSaturateCheck.IsChecked == true,
+                ApplyActiveFilter = SbxFilterCheck == null || SbxFilterCheck.IsChecked == true,
+                FftWindow = win
+            };
+
+            _sbxResult = DspLabAdvancedEngine.RunSandboxPipeline(cfg, _fltFirTaps, _fltSos, _fltCustomB, _fltCustomA);
+
+            SbxTimeChart.ClearAll();
+            SbxTimeChart.SetParametricData(0, _sbxResult.TimeSeconds, _sbxResult.CleanSignal);
+            SbxTimeChart.SetParametricData(1, _sbxResult.TimeSeconds, _sbxResult.ProcessedSignal);
+            SbxTimeChart.ZoomExtents();
+
+            SbxSpecChart.ClearAll();
+            SbxSpecChart.SetParametricData(0, _sbxResult.FreqHz, _sbxResult.CleanSpectrumDb);
+            SbxSpecChart.SetParametricData(2, _sbxResult.FreqHz, _sbxResult.ProcessedSpectrumDb);
+            SbxSpecChart.ZoomExtents();
+
+            var sb = new StringBuilder();
+            sb.AppendLine("Pipeline: " + cfg.InputAdcBits + "b ADC -> "
+                + (cfg.ApplyActiveFilter ? "Active Tab-2 Filter" : "Bypass") + " -> " + cfg.OutputBits + "b Out");
+            sb.AppendLine("SINAD : " + _sbxResult.SinadDb.ToString("F2", CultureInfo.InvariantCulture) + " dB");
+            sb.AppendLine("ENOB  : " + _sbxResult.EnobBits.ToString("F2", CultureInfo.InvariantCulture) + " bits");
+            sb.AppendLine("THD+N : " + _sbxResult.ThdPlusNDb.ToString("F2", CultureInfo.InvariantCulture) + " dB");
+            sb.AppendLine("SFDR  : " + _sbxResult.SfdrDb.ToString("F2", CultureInfo.InvariantCulture) + " dB");
+            sb.Append("RMSE  : " + _sbxResult.RmsError.ToString("G4", CultureInfo.InvariantCulture));
+            if (SbxMetricsBox != null) SbxMetricsBox.Text = sb.ToString();
         }
 
         // ==================================================================
