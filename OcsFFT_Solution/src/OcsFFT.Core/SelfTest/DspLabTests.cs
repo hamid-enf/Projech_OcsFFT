@@ -561,7 +561,7 @@ namespace Enf.OcsFFT.Core
                 new MixerChannelConfig { Name = "CH2", Enabled = true, GainDb = 0.0, Pan = 0.0, PhaseInvert = true }
             };
             var noFx = new MixerFxConfig { NormalizeMinus1Dbfs = false };
-            DigitalMixResult cancelRes = DigitalSignalMixer.ProcessMix(
+            MixerProcessResult cancelRes = DigitalSignalMixer.ProcessMix(
                 new[] { tone1k, tone1k }, new double[][] { null, null }, cancelCfg, noFx, fs);
             double maxCancel = 0.0;
             for (int i = 0; i < cancelRes.OutLeft.Length; i++)
@@ -583,9 +583,15 @@ namespace Enf.OcsFFT.Core
                 EchoEnabled = true, EchoDelayMs = 20.0, EchoFeedback = 0.3, EchoMix = 0.25,
                 NormalizeMinus1Dbfs = true
             };
-            DigitalMixResult fxRes = DigitalSignalMixer.ProcessMix(
+            MixerProcessResult fxRes = DigitalSignalMixer.ProcessMix(
                 new[] { tone1k, tone2k }, new double[][] { null, null }, soloCfg, fullFx, fs);
-            SelfTest.Check(fxRes.OutLeft.Length == n && fxRes.PeakDbfs <= -0.95 && fxRes.RmsLeftDbfs > fxRes.RmsRightDbfs
+            double eL = 0.0, eR = 0.0;
+            for (int i = 0; i < fxRes.OutLeft.Length; i++)
+            {
+                eL += fxRes.OutLeft[i] * fxRes.OutLeft[i];
+                eR += fxRes.OutRight[i] * fxRes.OutRight[i];
+            }
+            SelfTest.Check(fxRes.OutLeft.Length == n && fxRes.PeakDbfs <= -0.95 && eL > eR
                 && fxRes.SpecFreqHz.Length > 100 && fxRes.PostSpecDb.Length == fxRes.SpecFreqHz.Length,
                 "DigitalSignalMixer: Solo isolation, Pan balance, FX Bus & -1 dBFS limiter");
         }
@@ -611,7 +617,7 @@ namespace Enf.OcsFFT.Core
             // 3. 2-Port Rollett Stability
             var sp = new SParameterSet
             {
-                Ports = 2, RefZ = 50.0, FreqHz = new[] { 1e9, 2e9 },
+                Ports = 2, RefZ = new[] { 50.0, 50.0 }, FreqHz = new[] { 1e9, 2e9 },
                 S = new Complex[2, 2, 2]
             };
             sp.S[0, 0, 0] = new Complex(0.2, -0.1); sp.S[0, 0, 1] = new Complex(0.05, 0.02);

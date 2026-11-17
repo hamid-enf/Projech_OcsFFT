@@ -504,7 +504,7 @@ namespace Enf.OcsFFT.Core.Rf
             for (int i = 0; i < trajPts; i++)
             {
                 double u = (double)i / (trajPts - 1);
-                Complex gPt = Complex.Lerp(gStart, Complex.Zero, u);
+                Complex gPt = gStart * (1.0 - u);
                 // Add curved arc to illustrate reactive transformation
                 double bend = Math.Sin(Math.PI * u) * 0.16 * (xLoad >= 0 ? -1.0 : 1.0);
                 res.SmithTrajectoryRe[i] = gPt.Real;
