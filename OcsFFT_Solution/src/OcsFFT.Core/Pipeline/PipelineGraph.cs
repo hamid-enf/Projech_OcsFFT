@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Pipeline / PipelineGraph.cs
 // ---------------------------------------------------------------------
 // LX-06.1: Directed acyclic signal-processing pipeline model with DFS
@@ -136,6 +136,54 @@ namespace Enf.OcsFFT.Core.Pipeline
             ct.ThrowIfCancellationRequested();
             CapturedResult = input ?? new NodeData();
             return Task.FromResult(CapturedResult);
+        }
+    }
+
+    public sealed class CircuitAfePipelineNode : PipelineNode
+    {
+        public override string NodeKind { get { return "CircuitAfe"; } }
+        public double Gain = 5.0;
+        public override Task<NodeData> ExecuteAsync(NodeData input, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            NodeData src = input ?? new NodeData();
+            double[] arr = src.Samples ?? new double[0];
+            var outS = new double[arr.Length];
+            for (int i = 0; i < arr.Length; i++) outS[i] = Math.Max(-5.0, Math.Min(5.0, arr[i] * Gain));
+            var nd = new NodeData { Samples = outS, SampleRateHz = src.SampleRateHz };
+            nd.Metadata["afeGain"] = Gain;
+            return Task.FromResult(nd);
+        }
+    }
+
+    public sealed class RfChainPipelineNode : PipelineNode
+    {
+        public override string NodeKind { get { return "RfChain"; } }
+        public double PaBackoffDb = 6.0;
+        public override Task<NodeData> ExecuteAsync(NodeData input, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            NodeData src = input ?? new NodeData();
+            Enf.OcsFFT.Core.Rf.EndToEndRfChainResult rf = Enf.OcsFFT.Core.Rf.RfAnalogEquivalentsEngine.RunEndToEndRfChain(PaBackoffDb, 2.0, 1.8);
+            var nd = new NodeData { Samples = rf.StageSnrDb, SampleRateHz = src.SampleRateHz };
+            nd.Metadata["rfEvmPct"] = rf.EndToEndEvmPct;
+            nd.Metadata["rfNfDb"] = rf.CascadeNfDb;
+            return Task.FromResult(nd);
+        }
+    }
+
+    public sealed class RoboticsPidPipelineNode : PipelineNode
+    {
+        public override string NodeKind { get { return "RoboticsPid"; } }
+        public double TargetForceN = 20.0;
+        public override Task<NodeData> ExecuteAsync(NodeData input, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            NodeData src = input ?? new NodeData();
+            Enf.OcsFFT.Core.Robotics.HybridForcePositionResult rob = Enf.OcsFFT.Core.Robotics.RoboticsStandardClosureEngine.SimulateHybridForcePositionControl(TargetForceN);
+            var nd = new NodeData { Samples = rob.NormalForceN, SampleRateHz = 50.0 };
+            nd.Metadata["forceRmseN"] = rob.ForceRmseN;
+            return Task.FromResult(nd);
         }
     }
 
@@ -335,6 +383,9 @@ namespace Enf.OcsFFT.Core.Pipeline
                 }
                 else if (kind == "FeatureExtractor") node = new FeatureExtractNode();
                 else if (kind == "ChartSink") node = new ChartSinkNode();
+                else if (kind == "CircuitAfe") node = new CircuitAfePipelineNode { Gain = ReadDbl(cfg, "gain", 5.0) };
+                else if (kind == "RfChain") node = new RfChainPipelineNode { PaBackoffDb = ReadDbl(cfg, "backoffDb", 6.0) };
+                else if (kind == "RoboticsPid") node = new RoboticsPidPipelineNode { TargetForceN = ReadDbl(cfg, "targetForceN", 20.0) };
                 else throw new InvalidOperationException("Unsupported pipeline node kind '" + kind + "'.");
 
                 if (node != null)

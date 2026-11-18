@@ -113,7 +113,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly bool[] _fpgaSubInitialized = new bool[5];
         private readonly bool[] _audSubInitialized = new bool[7];
         private readonly bool[] _ieeeSubInitialized = new bool[5];
-        private readonly bool[] _dspAdvSubInitialized = new bool[4];
+        private readonly bool[] _dspAdvSubInitialized = new bool[5];
         private bool _paramsDockExpanded = true;
         private bool _schematicDockExpanded = true;
 

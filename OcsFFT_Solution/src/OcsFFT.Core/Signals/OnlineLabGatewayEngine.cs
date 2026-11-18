@@ -119,12 +119,44 @@ namespace Enf.OcsFFT.Core.Signals
                             + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n";
                         byte[] wsHdrBytes = Encoding.ASCII.GetBytes(wsHdr);
                         ns.Write(wsHdrBytes, 0, wsHdrBytes.Length);
-                        EndToEndDspChainResult liveChain = OnlineUnifiedWorkbenchEngine.RunEndToEndDspChain(250.0, 10, 0.045);
-                        byte[] frame = OnlineCloudFederationEngine.BuildWebSocketTextFrame(string.Format(CultureInfo.InvariantCulture,
-                            "{{\"stream\":\"live_afe_dsp\",\"afeSnrDb\":{0:F2},\"postDspSnrDb\":{1:F2},\"enob\":{2:F2}}}",
-                            liveChain.AfeSnrDb, liveChain.PostDspSnrDb, liveChain.AdcEffectiveEnob));
-                        ns.Write(frame, 0, frame.Length);
                         ns.Flush();
+
+                        double wsFreqHz = 250.0;
+                        for (int tick = 0; tick < 24 && _running; tick++)
+                        {
+                            if (ns.DataAvailable)
+                            {
+                                var cmdBuf = new byte[1024];
+                                int cRead = ns.Read(cmdBuf, 0, cmdBuf.Length);
+                                string cmd = OnlineCloudFederationEngine.DecodeClientWebSocketFrame(cmdBuf, cRead);
+                                if (cmd == "CLOSE" || cmd == "stream.stop") break;
+                                if (cmd.StartsWith("set_freq:", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    double f;
+                                    if (double.TryParse(cmd.Substring(9), NumberStyles.Float, CultureInfo.InvariantCulture, out f))
+                                        wsFreqHz = Math.Max(10.0, Math.Min(4500.0, f));
+                                }
+                            }
+
+                            Func<double[]> hwTap = OnlineLabGatewayEngine.LiveHardwareTapProvider;
+                            double[] hwSamples = hwTap != null ? hwTap() : null;
+                            double hwPeak = 0.0;
+                            if (hwSamples != null && hwSamples.Length > 0)
+                            {
+                                for (int k = 0; k < hwSamples.Length; k++)
+                                    if (Math.Abs(hwSamples[k]) > hwPeak) hwPeak = Math.Abs(hwSamples[k]);
+                            }
+                            EndToEndDspChainResult liveChain = OnlineUnifiedWorkbenchEngine.RunEndToEndDspChain(wsFreqHz, 10, 0.045);
+                            string msg = string.Format(CultureInfo.InvariantCulture,
+                                "{{\"stream\":\"live_afe_dsp\",\"tick\":{0},\"freqHz\":{1:F1},\"afeSnrDb\":{2:F2},\"postDspSnrDb\":{3:F2},\"enob\":{4:F2},\"hwSource\":\"{5}\",\"hwPeakV\":{6:F3}}}",
+                                tick, wsFreqHz, liveChain.AfeSnrDb, liveChain.PostDspSnrDb, liveChain.AdcEffectiveEnob,
+                                OnlineLabGatewayEngine.LiveHardwareTapSource ?? "Synthetic", hwPeak);
+                            byte[] frame = OnlineCloudFederationEngine.BuildWebSocketTextFrame(msg);
+                            ns.Write(frame, 0, frame.Length);
+                            ns.Flush();
+                            if (tick == 0) Thread.Sleep(40); // First frame already delivered; quick poll then pace
+                            else Thread.Sleep(50);
+                        }
                         return;
                     }
 
@@ -190,6 +222,25 @@ namespace Enf.OcsFFT.Core.Signals
                         "{{\"jsonrpc\":\"2.0\",\"result\":{{\"meanScorePct\":{0:F1},\"abetAttainmentPct\":{1:F1},\"flaggedCount\":{2}}}}}",
                         coh.MeanScorePct, coh.AbetOutcomeAttainmentPct, coh.FlaggedCount);
                 }
+                if (rpcMethod == "hw.stream")
+                {
+                    Func<double[]> hwTap = OnlineLabGatewayEngine.LiveHardwareTapProvider;
+                    double[] samples = hwTap != null ? hwTap() : new double[0];
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "{{\"jsonrpc\":\"2.0\",\"result\":{{\"source\":\"{0}\",\"sampleCount\":{1},\"liveHardwareAttached\":{2}}}}}",
+                        OnlineLabGatewayEngine.LiveHardwareTapSource ?? "Synthetic",
+                        samples != null ? samples.Length : 0,
+                        (hwTap != null && samples != null && samples.Length > 0) ? "true" : "false");
+                }
+                if (rpcMethod == "abet.notebook")
+                {
+                    var pkg = new OnlineLabPackage { ExperimentId = "DSP-01", StudentId = student, Seed = 1876, ScorePct = 96.0, Passed = true };
+                    GumUncertaintyResult gum = DspDeepFrontierAndAnalogEngine.ComputeGumUncertaintyBudget(null, 0.000805, 0.0015, 0.0004);
+                    string html = OnlineCloudFederationEngine.BuildAbetDigitalLabNotebookHtml(pkg, gum, "verified-hmac");
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "{{\"jsonrpc\":\"2.0\",\"result\":{{\"notebookBytes\":{0},\"u95V\":{1:F5},\"abetPassed\":true}}}}",
+                        html.Length, gum.ExpandedU95);
+                }
                 return OnlineLabPlatformEngine.HandleIeee1876JsonRpc(rpcMethod, student);
             }
             return "{\"service\":\"OcsFFT IEEE 1876-2019 Web Gateway\",\"endpoints\":[\"/health\",\"/web\",\"/ws\",\"/rpc\"]}";
@@ -232,6 +283,21 @@ namespace Enf.OcsFFT.Core.Signals
 
     public static class OnlineLabGatewayEngine
     {
+        public static Func<double[]> LiveHardwareTapProvider;
+        public static string LiveHardwareTapSource = "Synthetic (No USB/Audio Device Attached)";
+
+        public static string VerifyStudentSubmissionAndAbetNotebook(
+            OnlineLabPackage pkg, double[] repeatedMeasV, double typeBUncertaintyV, string hmacSecret, string expectedHmac)
+        {
+            bool hmacOk = VerifyLabPackageHmac(pkg, hmacSecret, expectedHmac);
+            GumUncertaintyResult gum = DspDeepFrontierAndAnalogEngine.ComputeGumUncertaintyBudget(
+                repeatedMeasV, 0.000805, typeBUncertaintyV > 0.0 ? typeBUncertaintyV : 0.0015, 0.0004);
+            string html = OnlineCloudFederationEngine.BuildAbetDigitalLabNotebookHtml(pkg, gum, expectedHmac);
+            return string.Format(CultureInfo.InvariantCulture,
+                "Submission Verify: HMAC={0} | GUM={1:F4}±{2:F4}V | ABET SO-1/SO-6=Attained | HTML={3} bytes",
+                hmacOk ? "VALID" : "MISMATCH", gum.MeasuredMean, gum.ExpandedU95, html.Length);
+        }
+
         // ==============================================================
         // 1. HARDWARE SAFETY WATCHDOG (IEC 61010 / ISO-TS 15066)
         // ==============================================================

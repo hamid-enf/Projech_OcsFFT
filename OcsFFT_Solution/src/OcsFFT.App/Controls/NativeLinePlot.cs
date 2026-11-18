@@ -73,6 +73,9 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush LightPlotBg = Freeze(new SolidColorBrush(Color.FromRgb(252, 253, 255)));
         private static readonly Brush LightTextBrush = Freeze(new SolidColorBrush(Color.FromRgb(28, 34, 44)));
         private static readonly Brush LightDimBrush = Freeze(new SolidColorBrush(Color.FromRgb(92, 98, 110)));
+        private static readonly Pen LightGridPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(40, 80, 100, 130))), 1.0));
+        private static readonly Pen LightBorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(185, 195, 210))), 1.0));
+        private static readonly Pen ReferenceTracePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(165, 160, 178, 204))), 1.3) { DashStyle = DashStyles.DashDot });
         private static readonly Pen CrosshairPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(115, 160, 200, 240))), 0.9) { DashStyle = DashStyles.Dot });
         private static readonly Typeface UiTypeface = new Typeface("Segoe UI");
         private static readonly Typeface MonoTypeface = new Typeface("Consolas");
@@ -108,6 +111,12 @@ namespace Enf.OcsFFT.App.Controls
         private DrawingGroup _cachedScene;
         private bool _sceneDirty = true;
         private double _cachedW, _cachedH;
+        private bool _cachedIsLight;
+
+        // Pinned Reference Trace ("Before vs After" comparison)
+        private double[] _refXs;
+        private double[] _refYs;
+        private string _refLabel = "";
 
         // Cursors A/B (X) and C/D (Y)
         private bool _showXCursor, _showYCursor;
@@ -210,6 +219,25 @@ namespace Enf.OcsFFT.App.Controls
             if (lineIndex < 0 || lineIndex >= LineCount) return;
             _slots[lineIndex].Label = label ?? "";
             InvalidateVisual();
+        }
+
+        public void PinReferenceTrace(int sourceSlot = 0, string label = "Ref")
+        {
+            if (sourceSlot < 0 || sourceSlot >= LineCount) return;
+            LineSlot src = _slots[sourceSlot];
+            if (src.Xs == null || src.Ys == null || src.Xs.Length == 0) return;
+            _refXs = (double[])src.Xs.Clone();
+            _refYs = (double[])src.Ys.Clone();
+            _refLabel = string.IsNullOrEmpty(label) ? (src.Label + " (Ref)") : label;
+            InvalidateScene();
+        }
+
+        public void ClearReferenceTrace()
+        {
+            _refXs = null;
+            _refYs = null;
+            _refLabel = "";
+            InvalidateScene();
         }
 
         public void SetSeriesLabels(params string[] labels)
@@ -374,10 +402,17 @@ namespace Enf.OcsFFT.App.Controls
 
         private void RebuildSceneCache(double w, double h, Rect plot, double dpi)
         {
+            bool light = IsLightThemeActive();
+            Brush bgB = light ? LightPlotBg : PlotBg;
+            Brush txtB = light ? LightTextBrush : TextBrush;
+            Brush dimB = light ? LightDimBrush : DimBrush;
+            Pen grdP = light ? LightGridPen : GridPen;
+            Pen brdP = light ? LightBorderPen : BorderPen;
+
             var group = new DrawingGroup();
             using (DrawingContext dc = group.Open())
             {
-                dc.DrawRectangle(PlotBg, null, new Rect(0, 0, w, h));
+                dc.DrawRectangle(bgB, null, new Rect(0, 0, w, h));
 
                 double xSpan = Math.Max(1e-15, _xMax - _xMin);
                 double ySpan = Math.Max(1e-15, _yMax - _yMin);
@@ -388,26 +423,26 @@ namespace Enf.OcsFFT.App.Controls
                     double frac = i / (double)gridDivs;
                     double gx = plot.Left + frac * plot.Width;
                     double gy = plot.Bottom - frac * plot.Height;
-                    dc.DrawLine(GridPen, new Point(gx, plot.Top), new Point(gx, plot.Bottom));
-                    dc.DrawLine(GridPen, new Point(plot.Left, gy), new Point(plot.Right, gy));
+                    dc.DrawLine(grdP, new Point(gx, plot.Top), new Point(gx, plot.Bottom));
+                    dc.DrawLine(grdP, new Point(plot.Left, gy), new Point(plot.Right, gy));
 
                     double xv = _xMin + frac * xSpan;
                     double yv = _yMin + frac * ySpan;
-                    var ftX = new FormattedText(FormatTick(xv, _xStyle, xSpan), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, DimBrush, dpi);
+                    var ftX = new FormattedText(FormatTick(xv, _xStyle, xSpan), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, dimB, dpi);
                     dc.DrawText(ftX, new Point(Math.Max(plot.Left, Math.Min(plot.Right - ftX.Width, gx - ftX.Width * 0.5)), plot.Bottom + 3));
 
-                    var ftY = new FormattedText(FormatTick(yv, _yStyle, ySpan), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, DimBrush, dpi);
+                    var ftY = new FormattedText(FormatTick(yv, _yStyle, ySpan), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, dimB, dpi);
                     dc.DrawText(ftY, new Point(Math.Max(2, plot.Left - ftY.Width - 5), Math.Max(plot.Top, gy - ftY.Height * 0.5)));
                 }
 
                 if (!string.IsNullOrEmpty(_xTitle))
                 {
-                    var ftXt = new FormattedText(_xTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiTypeface, 10.0, TextBrush, dpi);
+                    var ftXt = new FormattedText(_xTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiTypeface, 10.0, txtB, dpi);
                     dc.DrawText(ftXt, new Point(plot.Left + (plot.Width - ftXt.Width) * 0.5, h - ftXt.Height - 2));
                 }
                 if (!string.IsNullOrEmpty(_yTitle))
                 {
-                    var ftYt = new FormattedText(_yTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiTypeface, 10.0, TextBrush, dpi);
+                    var ftYt = new FormattedText(_yTitle, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiTypeface, 10.0, txtB, dpi);
                     dc.PushTransform(new RotateTransform(-90, 11, plot.Top + plot.Height * 0.5));
                     dc.DrawText(ftYt, new Point(11 - ftYt.Width * 0.5, plot.Top + plot.Height * 0.5 - 8));
                     dc.Pop();
@@ -538,13 +573,35 @@ namespace Enf.OcsFFT.App.Controls
                     }
                 }
 
+                if (_refXs != null && _refYs != null && _refXs.Length > 1)
+                {
+                    int nRef = Math.Min(_refXs.Length, _refYs.Length);
+                    var refGeo = new StreamGeometry();
+                    using (StreamGeometryContext rCtx = refGeo.Open())
+                    {
+                        bool inRef = false;
+                        int step = Math.Max(1, nRef / 600);
+                        for (int ri = 0; ri < nRef; ri += step)
+                        {
+                            double rx = _refXs[ri], ry = _refYs[ri];
+                            if (double.IsNaN(rx) || double.IsInfinity(rx) || double.IsNaN(ry) || double.IsInfinity(ry)) { inRef = false; continue; }
+                            var rpt = new Point(MapX(rx, plot, _xMin, xSpan), MapY(ry, plot, _yMin, ySpan));
+                            if (!inRef) { rCtx.BeginFigure(rpt, false, false); inRef = true; }
+                            else rCtx.LineTo(rpt, true, false);
+                        }
+                    }
+                    refGeo.Freeze();
+                    dc.DrawGeometry(null, ReferenceTracePen, refGeo);
+                }
+
                 dc.Pop(); // end clip
-                dc.DrawRectangle(null, BorderPen, plot);
+                dc.DrawRectangle(null, brdP, plot);
             }
             group.Freeze();
             _cachedScene = group;
             _cachedW = w;
             _cachedH = h;
+            _cachedIsLight = light;
             _sceneDirty = false;
         }
 
@@ -556,7 +613,8 @@ namespace Enf.OcsFFT.App.Controls
             if (plot.IsEmpty) return;
 
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-            if (_sceneDirty || _cachedScene == null || Math.Abs(_cachedW - w) > 0.5 || Math.Abs(_cachedH - h) > 0.5)
+            bool curLight = IsLightThemeActive();
+            if (_sceneDirty || _cachedScene == null || Math.Abs(_cachedW - w) > 0.5 || Math.Abs(_cachedH - h) > 0.5 || _cachedIsLight != curLight)
                 RebuildSceneCache(w, h, plot, dpi);
 
             dc.DrawDrawing(_cachedScene);

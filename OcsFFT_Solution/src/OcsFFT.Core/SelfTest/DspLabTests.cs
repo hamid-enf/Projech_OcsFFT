@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
@@ -50,6 +50,7 @@ namespace Enf.OcsFFT.Core
             TestFrontierPackagesABCD();
             TestAnalogAndUnifiedPackagesEFGH();
             TestDeepFrontierPackagesIJKL();
+            TestStandardClosurePackagesNOPQ();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1117,6 +1118,62 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(wsAccept == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" && wsFrame[0] == 0x81
                 && coh.AbetOutcomeAttainmentPct > 0.0 && fullHtml.Contains("WebSocket"),
                 "Package L (OnlineCloudFederationEngine): RFC 6455 WebSocket SHA-1 Handshake, Framing, ABET Cohort Analytics & 60fps Canvas Web Lab");
+        }
+
+        private static void TestStandardClosurePackagesNOPQ()
+        {
+            // Package N: DspStandardClosureEngine
+            BreadboardSafetyResult k12 = DspStandardClosureEngine.SimulateBreadboardPinNetlist(1, 0, 2, 5.0, false, false);
+            DigitalLogicTrainerResult gate = DspStandardClosureEngine.SimulateDigitalLogicTrainer(16);
+            ThreeDomainSigSysResult td = DspStandardClosureEngine.SimulateThreeDomainSigSys(1.5, 0.4, -2.2);
+            EquirippleAndFixedIirResult eq = DspStandardClosureEngine.DesignEquirippleAndTestFixedIir(0.25);
+            Electronics123BenchResult elec = DspStandardClosureEngine.SimulateElectronics123Bench(12.0, 2200.0);
+            ControlRouthAckermannResult routh = DspStandardClosureEngine.AnalyzeRouthLeadLagAndLqg(4.0);
+            TimeFreqWvdEmdResult wvd = DspStandardClosureEngine.ComputeWvdAndEmd(5.0, 35.0);
+            PanTompkinsHrvAndRtlResult ecg = DspStandardClosureEngine.RunPanTompkinsHrvAndVerilogRtl(72.0);
+            SelfTest.Check(Math.Abs(k12.NodeVoltageV - 2.5) < 0.05 && gate.SevenSegHex.Length > 0 && td.IsCausalAndStable
+                && eq.EquirippleMagDb.Length > 8 && elec.QPointVce > 0.0 && routh.RouthStable
+                && wvd.Imf1.Length > 16 && ecg.MeanHrBpm > 40.0 && ecg.VerilogRtlFir.Contains("module"),
+                "Package N (DspStandardClosureEngine): K-12 Breadboard, 74xx Logic, 3-Domain, Equiripple/Q1.15, Electronics 1-3, Routh/LQG, WVD/EMD, ECG & Verilog RTL");
+
+            // Package O: RfStandardClosureEngine
+            CoaxAndStandingWaveResult coax = RfStandardClosureEngine.AnalyzeCoaxAndStandingWave(0.45);
+            SsbLineCodeAndRrcResult eye = RfStandardClosureEngine.SimulateLineCodingAndRrcEye(0.35);
+            CircularWgAndSkinDepthResult cwg = RfStandardClosureEngine.AnalyzeCircularWaveguideAndSkinDepth(12.0);
+            LoadPullAndColpittsResult lp = RfStandardClosureEngine.ComputeLoadPullAndColpitts(0.32, -0.18);
+            JakesWaterFillScFdmaResult mimo = RfStandardClosureEngine.SimulateJakesWaterFillingAndScFdma(15.0);
+            ArrayCouplingAndHybridBfResult bf = RfStandardClosureEngine.SimulateMutualCouplingAndHybridBf(16);
+            SelfTest.Check(coax.Vswr > 1.5 && eye.NrzPsdDb.Length > 16 && cwg.CutoffTe11Ghz < cwg.CutoffTm01Ghz
+                && lp.LoadPullRe.Length > 8 && mimo.WaterFillCapacityBpsHz > 0.0
+                && bf.DolphChebyshevPatternDb.Length > 16 && bf.HybridOmpBfRate.Length > 4,
+                "Package O (RfStandardClosureEngine): Coax Standing Wave, Line Coding/ISI Eye, Circular WG/Skin Depth, Load-Pull/Colpitts, MIMO WF, SC-FDMA PAPR, Array Coupling & Hybrid OMP");
+
+            // Package P: RoboticsStandardClosureEngine
+            LineFollowerArenaResult lf = RoboticsStandardClosureEngine.SimulateLineFollowerArena(1.8, 0.25);
+            AckermannMecanumQuatResult mob = RoboticsStandardClosureEngine.SimulateAckermannAndMecanum(22.0);
+            HBridgeBatteryAndAnalogSensResult hb = RoboticsStandardClosureEngine.SimulateHBridgeBatterySagAndSensors(0.35);
+            HybridForcePositionResult hfc = RoboticsStandardClosureEngine.SimulateHybridForcePositionControl(25.0);
+            Iso9283AndEffectiveMassResult iso = RoboticsStandardClosureEngine.EvaluateIso15066EffectiveMassAndIso9283(3.0);
+            SelfTest.Check(lf.CrossTrackRmseMm < 200.0 && mob.AckermannX.Length > 8 && hb.VbusNoBulkCap.Length > 8
+                && hfc.ForceRmseN < 25.0 && iso.EffectiveMassKg.Length > 4 && iso.Iso9283RepeatabilityRpMm >= 0.0,
+                "Package P (RoboticsStandardClosureEngine): 8-IR Line Follower, Ackermann/Mecanum/SLERP, H-Bridge Stall, Industrial Sensors, Hybrid Force/Pos & ISO 15066/9283");
+
+            // Package Q: Cross-Domain PipelineGraph + ABET/GUM Notebook + Bidirectional Gateway
+            var pkg = new OnlineLabPackage { ExperimentId = "DSP-01", StudentId = "stu_q", Seed = 1876, ScorePct = 97.5, Passed = true };
+            string hmac = OnlineLabGatewayEngine.SignLabPackageHmac(pkg, "secret");
+            string abetVerify = OnlineLabGatewayEngine.VerifyStudentSubmissionAndAbetNotebook(pkg, null, 0.0015, "secret", hmac);
+            string fullPortal = OnlineCloudFederationEngine.BuildFullOnlineLabWebHtml(18760);
+            var pipe = new Enf.OcsFFT.Core.Pipeline.PipelineGraph();
+            pipe.Nodes.Add(new Enf.OcsFFT.Core.Pipeline.SignalSourceNode { Id = "src", SignalSamples = new[] { 0.1, 0.2, 0.3 } });
+            pipe.Nodes.Add(new Enf.OcsFFT.Core.Pipeline.CircuitAfePipelineNode { Id = "afe" });
+            pipe.Nodes.Add(new Enf.OcsFFT.Core.Pipeline.RfChainPipelineNode { Id = "rf" });
+            pipe.Nodes.Add(new Enf.OcsFFT.Core.Pipeline.RoboticsPidPipelineNode { Id = "rob" });
+            pipe.Edges.Add(new Enf.OcsFFT.Core.Pipeline.PipelineEdge { SourceId = "src", TargetId = "afe" });
+            pipe.Edges.Add(new Enf.OcsFFT.Core.Pipeline.PipelineEdge { SourceId = "afe", TargetId = "rf" });
+            pipe.Edges.Add(new Enf.OcsFFT.Core.Pipeline.PipelineEdge { SourceId = "rf", TargetId = "rob" });
+            var pipeOrder = pipe.TopologicalSort();
+            SelfTest.Check(abetVerify.Contains("HMAC=VALID") && fullPortal.Contains("RF Smith Chart") && pipeOrder.Count == 4,
+                "Package Q (OnlineCloudFederation + Gateway + PipelineGraph): Bidirectional WebSocket Portal, ABET/GUM Notebook & Cross-Domain Pipeline");
         }
     }
 }

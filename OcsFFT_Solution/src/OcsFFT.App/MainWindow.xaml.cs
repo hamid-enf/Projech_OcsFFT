@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / MainWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Controller: wires services, panels, menus, shortcuts, profiles and the
@@ -1908,9 +1908,27 @@ namespace Enf.OcsFFT.App
             var dlg = new Dialogs.CommandPaletteDialog { Owner = this };
             if (dlg.ShowDialog() != true || string.IsNullOrEmpty(dlg.SelectedActionKey)) return;
             string k = dlg.SelectedActionKey;
-            if (k == "dsp") ShowInstrument(WorkbenchInstruments.DspLab);
-            else if (k == "rf") ShowInstrument(WorkbenchInstruments.RfLab);
-            else if (k == "robotics") ShowInstrument(WorkbenchInstruments.RoboticsLab);
+            if (k == "dsp" || k.StartsWith("dsp:", StringComparison.Ordinal))
+            {
+                ShowInstrument(WorkbenchInstruments.DspLab);
+                Window win;
+                if (k.Length > 4 && _instrumentWindows.TryGetValue(WorkbenchInstruments.DspLab, out win) && win is Views.DspLabWindow)
+                    ((Views.DspLabWindow)win).SelectLabTabByQuery(k.Substring(4));
+            }
+            else if (k == "rf" || k.StartsWith("rf:", StringComparison.Ordinal))
+            {
+                ShowInstrument(WorkbenchInstruments.RfLab);
+                Window win;
+                if (k.Length > 3 && _instrumentWindows.TryGetValue(WorkbenchInstruments.RfLab, out win) && win is Views.RfLabWindow)
+                    ((Views.RfLabWindow)win).SelectLabTabByQuery(k.Substring(3));
+            }
+            else if (k == "robotics" || k.StartsWith("robotics:", StringComparison.Ordinal))
+            {
+                ShowInstrument(WorkbenchInstruments.RoboticsLab);
+                Window win;
+                if (k.Length > 9 && _instrumentWindows.TryGetValue(WorkbenchInstruments.RoboticsLab, out win) && win is Views.RoboticsLabWindow)
+                    ((Views.RoboticsLabWindow)win).SelectLabTabByQuery(k.Substring(9));
+            }
             else if (k == "scope") ShowInstrument(WorkbenchInstruments.Oscilloscope);
             else if (k == "fft") ShowInstrument(WorkbenchInstruments.FftAnalyzer);
             else if (k == "siglab") ShowInstrument(WorkbenchInstruments.SignalLab);

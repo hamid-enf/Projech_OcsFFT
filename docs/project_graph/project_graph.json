@@ -6,18 +6,18 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 724,
-      "text_files": 716,
-      "lines": 380055,
+      "files": 734,
+      "text_files": 726,
+      "lines": 383566,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 647
+          "files": 656
         },
         {
           "ext": "xaml",
-          "files": 59
+          "files": 60
         },
         {
           "ext": "csproj",
@@ -306,10 +306,10 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 93,
-        "cs_lines": 101669,
-        "xaml_files": 52,
-        "xaml_lines": 18649,
+        "cs_files": 98,
+        "cs_lines": 103134,
+        "xaml_files": 53,
+        "xaml_lines": 18841,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -319,8 +319,8 @@
           "Enf.OcsFFT.App.Views"
         ],
         "public_type_counts": {
-          "class": 95,
-          "enum": 4
+          "class": 102,
+          "enum": 6
         },
         "files": [
           {
@@ -340,6 +340,33 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/EngineeringNumericInput.cs",
+            "lines": 127,
+            "namespace": "Enf.OcsFFT.App.Controls",
+            "public_types": [
+              "EngineeringNumericInput"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/KpiSummaryBar.cs",
+            "lines": 76,
+            "namespace": "Enf.OcsFFT.App.Controls",
+            "public_types": [
+              "KpiStatusKind",
+              "KpiSummaryBar",
+              "UniformGridWithColumns4"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeCircuitCanvas.cs",
+            "lines": 224,
+            "namespace": "Enf.OcsFFT.App.Controls",
+            "public_types": [
+              "CircuitTopologyKind",
+              "NativeCircuitCanvas"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeHeatmapPlot.cs",
             "lines": 166,
             "namespace": "Enf.OcsFFT.App.Controls",
@@ -349,7 +376,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeLinePlot.cs",
-            "lines": 882,
+            "lines": 940,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "AxisTickStyle",
@@ -358,10 +385,18 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeMesh3DPlot.cs",
-            "lines": 189,
+            "lines": 191,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeMesh3DPlot"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeSmithChartControl.cs",
+            "lines": 209,
+            "namespace": "Enf.OcsFFT.App.Controls",
+            "public_types": [
+              "NativeSmithChartControl"
             ]
           },
           {
@@ -378,6 +413,15 @@
             "namespace": "Enf.OcsFFT.App.Dialogs",
             "public_types": [
               "CommandEditorDialog"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/CommandPaletteDialog.xaml.cs",
+            "lines": 100,
+            "namespace": "Enf.OcsFFT.App.Dialogs",
+            "public_types": [
+              "CommandPaletteDialog",
+              "PaletteItem"
             ]
           },
           {
@@ -447,7 +491,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs",
-            "lines": 1920,
+            "lines": 1938,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "MainWindow"
@@ -737,7 +781,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs",
-            "lines": 1271,
+            "lines": 1569,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -971,7 +1015,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs",
-            "lines": 667,
+            "lines": 841,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -987,7 +1031,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs",
-            "lines": 744,
+            "lines": 923,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RoboticsLabWindow"
@@ -1113,7 +1157,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 41,
-        "cs_lines": 11401,
+        "cs_lines": 11487,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1332,7 +1376,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeMeshSurface.cs",
-            "lines": 505,
+            "lines": 591,
             "namespace": "Enf.OcsFFT.Charting.Native",
             "public_types": [
               "NativeMeshSurface"
@@ -1738,8 +1782,8 @@
           "System.Web.Extensions"
         ],
         "binary_references": [],
-        "cs_files": 475,
-        "cs_lines": 215418,
+        "cs_files": 479,
+        "cs_lines": 217186,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1771,8 +1815,8 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1293,
-          "enum": 140,
+          "class": 1321,
+          "enum": 141,
           "interface": 18,
           "struct": 27
         },
@@ -3259,16 +3303,19 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Pipeline/PipelineGraph.cs",
-            "lines": 400,
+            "lines": 451,
             "namespace": "Enf.OcsFFT.Core.Pipeline",
             "public_types": [
               "ChartSinkNode",
+              "CircuitAfePipelineNode",
               "FeatureExtractNode",
               "LowPassFilterNode",
               "NodeData",
               "PipelineEdge",
               "PipelineGraph",
               "PipelineNode",
+              "RfChainPipelineNode",
+              "RoboticsPidPipelineNode",
               "SignalSourceNode"
             ]
           },
@@ -3446,6 +3493,21 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfDeepFrontierAndAnalogEngine.cs",
+            "lines": 457,
+            "namespace": "Enf.OcsFFT.Core.Rf",
+            "public_types": [
+              "CoupledMicrostripFilterResult",
+              "FmThresholdResult",
+              "LnaCirclesResult",
+              "OfdmChannelEstResult",
+              "RfDeepFrontierAndAnalogEngine",
+              "RisIsacResult",
+              "SuperhetVsZeroIfResult",
+              "TdrBounceResult"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfFrontierEngine.cs",
             "lines": 408,
             "namespace": "Enf.OcsFFT.Core.Rf",
@@ -3590,6 +3652,19 @@
               "MotorSvpwmThermalResult",
               "RoboticsAnalogEquivalentsEngine",
               "SimToRealRlResult"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/RoboticsDeepFrontierAndAnalogEngine.cs",
+            "lines": 302,
+            "namespace": "Enf.OcsFFT.Core.Robotics",
+            "public_types": [
+              "GraspAndStewartResult",
+              "HandEyeAndFieldbusResult",
+              "OpAmpHardwarePidResult",
+              "RgbdAprilTagResult",
+              "RoboticsDeepFrontierAndAnalogEngine",
+              "WorkcellIsoSsmResult"
             ]
           },
           {
@@ -3845,7 +3920,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 1122,
+            "lines": 1179,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -5167,6 +5242,24 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspDeepFrontierAndAnalogEngine.cs",
+            "lines": 624,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "CisprEmcResult",
+              "DatasetAndCubeExportResult",
+              "DspDeepFrontierAndAnalogEngine",
+              "GumUncertaintyResult",
+              "KoopmanCbfResult",
+              "LinearRegulatorThermalResult",
+              "LogicFamilyDelayResult",
+              "Ne555TimerResult",
+              "PowerConverterKind",
+              "PowerTopologyResult",
+              "PvtCornerIcResult"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspFrontierEngine.cs",
             "lines": 647,
             "namespace": "Enf.OcsFFT.Core.Signals",
@@ -5751,8 +5844,17 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/OnlineCloudFederationEngine.cs",
+            "lines": 211,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "CohortAnalyticsResult",
+              "OnlineCloudFederationEngine"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/OnlineLabGatewayEngine.cs",
-            "lines": 389,
+            "lines": 455,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "HardwareWatchdogDecision",
@@ -9883,8 +9985,8 @@
         "id": "asm.OcsFFT.App",
         "kind": "assembly",
         "label": "OcsFFT.App",
-        "cs_files": 93,
-        "cs_lines": 101669,
+        "cs_files": 98,
+        "cs_lines": 103134,
         "lang_version": [
           "7.3"
         ],
@@ -9900,7 +10002,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Charting.Native",
         "cs_files": 41,
-        "cs_lines": 11401,
+        "cs_lines": 11487,
         "lang_version": [
           "7.3"
         ],
@@ -9931,8 +10033,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 475,
-        "cs_lines": 215418,
+        "cs_files": 479,
+        "cs_lines": 217186,
         "lang_version": [
           "7.3"
         ],
@@ -10142,33 +10244,33 @@
         "id": "sub.OcsFFT.Core.Rf",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
-        "files": 9,
-        "lines": 6715,
-        "public_types": 63
+        "files": 10,
+        "lines": 7172,
+        "public_types": 71
       },
       {
         "id": "sub.OcsFFT.Core.Robotics",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Robotics",
-        "files": 9,
-        "lines": 4967,
-        "public_types": 67
+        "files": 10,
+        "lines": 5269,
+        "public_types": 73
       },
       {
         "id": "sub.OcsFFT.Core.SelfTest",
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 92,
-        "lines": 64640,
+        "lines": 64697,
         "public_types": 263
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
-        "files": 178,
-        "lines": 77668,
-        "public_types": 537
+        "files": 180,
+        "lines": 78569,
+        "public_types": 550
       },
       {
         "id": "sub.OcsFFT.Core.Streams",
@@ -10199,24 +10301,24 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 5,
-        "lines": 2678,
+        "lines": 2696,
         "public_types": 5
       },
       {
         "id": "sub.OcsFFT.App.Controls",
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
-        "files": 4,
-        "lines": 1474,
-        "public_types": 5
+        "files": 8,
+        "lines": 2170,
+        "public_types": 12
       },
       {
         "id": "sub.OcsFFT.App.Dialogs",
         "kind": "subsystem",
         "label": "OcsFFT.App / Dialogs",
-        "files": 8,
-        "lines": 1037,
-        "public_types": 9
+        "files": 9,
+        "lines": 1137,
+        "public_types": 11
       },
       {
         "id": "sub.OcsFFT.App.Robotics",
@@ -10239,7 +10341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 62,
-        "lines": 89813,
+        "lines": 90464,
         "public_types": 70
       },
       {
@@ -10271,7 +10373,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Charting.Native / (root)",
         "files": 41,
-        "lines": 11401,
+        "lines": 11487,
         "public_types": 102
       },
       {
@@ -11263,9 +11365,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3581,
+    "tracked_files": 3591,
     "nodes": 139,
     "edges": 156
   },
-  "content_hash": "a4f218c14d80e2b2f89cca1e94eda65644f7979329456cc0b5b40d820f7c36af"
+  "content_hash": "d0b1163e091eef8963df079ed3b6d706561a0f224ca302b196ff0705265c0970"
 }

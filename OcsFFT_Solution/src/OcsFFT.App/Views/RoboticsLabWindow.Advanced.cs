@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / RoboticsLabWindow.Advanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of RoboticsLabWindow for Tab 5:
@@ -21,6 +21,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Enf.OcsFFT.App.Controls;
+using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Robotics;
 using Enf.OcsFFT.Core.Signals;
 
@@ -29,6 +30,113 @@ namespace Enf.OcsFFT.App.Views
     public partial class RoboticsLabWindow
     {
         private Action<Canvas, double, double> _robSpatialRenderer;
+        private bool _robTheoryFarsi;
+
+        public void SelectLabTabByQuery(string query)
+        {
+            if (string.IsNullOrWhiteSpace(query) || RobMainTabs == null) return;
+            for (int i = 0; i < RobMainTabs.Items.Count; i++)
+            {
+                var ti = RobMainTabs.Items[i] as TabItem;
+                if (ti != null && Convert.ToString(ti.Header, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    RobMainTabs.SelectedIndex = i;
+                    return;
+                }
+            }
+            if (RobAdvModeCombo != null)
+            {
+                for (int m = 0; m < RobAdvModeCombo.Items.Count; m++)
+                {
+                    var ci = RobAdvModeCombo.Items[m] as ComboBoxItem;
+                    if (ci != null && Convert.ToString(ci.Content, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        RobMainTabs.SelectedIndex = RobMainTabs.Items.Count - 1;
+                        RobAdvModeCombo.SelectedIndex = m;
+                        return;
+                    }
+                }
+            }
+        }
+
+        private void OnRobTierChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || RobTierCombo == null || RobAdvModeCombo == null) return;
+            int idx = RobTierCombo.SelectedIndex;
+            if (idx == 1) RobAdvModeCombo.SelectedIndex = 25; // K-12 Line follower
+            else if (idx == 2) RobAdvModeCombo.SelectedIndex = 27; // BSc H-bridge
+            else if (idx == 3) RobAdvModeCombo.SelectedIndex = 29; // MSc Force control
+            else if (idx == 4) RobAdvModeCombo.SelectedIndex = 30; // ISO 15066/9283
+        }
+
+        private void OnToggleRobTheoryDrawer(object sender, RoutedEventArgs e)
+        {
+            if (RobTheoryDrawer == null || RobTheoryDrawerBtn == null) return;
+            RobTheoryDrawer.Visibility = RobTheoryDrawerBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            UpdateRobTheoryDrawer();
+        }
+
+        private void OnCloseRobTheoryDrawer(object sender, RoutedEventArgs e)
+        {
+            if (RobTheoryDrawer != null) RobTheoryDrawer.Visibility = Visibility.Collapsed;
+            if (RobTheoryDrawerBtn != null) RobTheoryDrawerBtn.IsChecked = false;
+        }
+
+        private void OnToggleRobTheoryLang(object sender, RoutedEventArgs e)
+        {
+            _robTheoryFarsi = !_robTheoryFarsi;
+            UpdateRobTheoryDrawer();
+        }
+
+        private void UpdateRobTheoryDrawer()
+        {
+            if (RobTheoryText == null) return;
+            if (_robTheoryFarsi)
+            {
+                RobTheoryText.FlowDirection = FlowDirection.RightToLeft;
+                RobTheoryText.Text = "تئوری رباتیک (ISO/TS 15066 و ISO 9283): "
+                    + "کنترل ترکیبی موقعیت/نیرو (رایبرت-کریگ) بردار گشتاور را بین محور مماسی و عمود تقسیم می‌کند؛ "
+                    + "در استاندارد ISO/TS 15066 جرم مؤثر ربات m_R=(m_L+M/2) و انرژی برخورد E=0.5·μ·v_rel² برای ایمنی PFL محاسبه می‌شود.";
+            }
+            else
+            {
+                RobTheoryText.FlowDirection = FlowDirection.LeftToRight;
+                RobTheoryText.Text = "ISO/IEEE Robotics Theory: Hybrid Position/Force Control (Raibert-Craig S-matrix), Ackermann/Mecanum Kinematics + Quaternion SLERP, "
+                    + "H-Bridge Brownout & ISO/TS 15066 Effective Mass m_R + ISO 9283 Pose Repeatability RP_l.";
+            }
+        }
+
+        private void OnPinRobAdvRef(object sender, RoutedEventArgs e)
+        {
+            if (RobAdvTopChart != null) RobAdvTopChart.PinReferenceTrace(0, "Pinned");
+            if (RobAdvBotChart != null) RobAdvBotChart.PinReferenceTrace(0, "Pinned");
+        }
+
+        private void OnClearRobAdvRef(object sender, RoutedEventArgs e)
+        {
+            if (RobAdvTopChart != null) RobAdvTopChart.ClearReferenceTrace();
+            if (RobAdvBotChart != null) RobAdvBotChart.ClearReferenceTrace();
+        }
+
+        private void OnPullLiveHwTapRob(object sender, RoutedEventArgs e)
+        {
+            ScopeTapRunHeader hdr = ScopeTapHub.Current;
+            if (hdr == null || hdr.SampleRateHz <= 0.0 || ScopeTapHub.Channels.Length == 0)
+            {
+                RobAdvReadoutBox.Text = "No live ScopeTapHub board running — start Oscilloscope acquisition to feed live encoder/current telemetry!";
+                return;
+            }
+            var buf = new double[1024];
+            int n = ScopeTapHub.Channels[0].SnapshotLatest(buf);
+            if (n < 16) return;
+            var xs = new double[n];
+            var ys = new double[n];
+            for (int i = 0; i < n; i++) { xs[i] = i / hdr.SampleRateHz; ys[i] = buf[i]; }
+            RobAdvTopChart.ClearAll();
+            RobAdvTopChart.SetParametricData(0, xs, ys);
+            RobAdvTopChart.ZoomExtents();
+            RobAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture, "Live ScopeTapHub Servo/Current Capture: {0} samples @ {1:F0} Hz", n, hdr.SampleRateHz);
+        }
 
         private void InitializeRobAdvCharts()
         {
@@ -614,6 +722,77 @@ namespace Enf.OcsFFT.App.Views
                 {
                     RobAdvKpiBar.SetCard(0, "PROTECTIVE Sp", res.ProtectiveSepSpM[0].ToString("F2", CultureInfo.InvariantCulture) + " m", KpiStatusKind.Warning);
                     RobAdvKpiBar.SetCard(1, "CYCLE ENERGY", res.CycleEnergyJoules.ToString("F1", CultureInfo.InvariantCulture) + " J", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 25) // K-12 8-IR Line-Follower PID
+            {
+                LineFollowerArenaResult res = RoboticsStandardClosureEngine.SimulateLineFollowerArena(1.8, 0.25);
+                RobAdvTopTitle.Text = "K-12 LINE FOLLOWER ARENA: ■ Track Centerline (m)  ■ Rover Path (m)";
+                RobAdvTopChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(1, res.TrackX, res.TrackY);
+                RobAdvTopChart.SetParametricData(0, res.RoverX, res.RoverY);
+                RobAdvBotTitle.Text = "8-CHANNEL IR SENSOR REFLECTANCE BAR";
+                RobAdvBotChart.SetAxisStyle("IR Sensor #", "Reflectance", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, new[] { 0.0, 1, 2, 3, 4, 5, 6, 7 }, res.IrSensorBar);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "RMS CTE", res.CrossTrackRmseMm.ToString("F1", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+            }
+            else if (mode == 26) // Ackermann vs Mecanum + Quaternion SLERP
+            {
+                AckermannMecanumQuatResult res = RoboticsStandardClosureEngine.SimulateAckermannAndMecanum(22.0);
+                RobAdvTopTitle.Text = "MOBILE DRIVE COMPARISON: ■ Ackermann (m)  ■ Mecanum Holonomic (m)";
+                RobAdvTopChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.AckermannX, res.AckermannY);
+                RobAdvTopChart.SetParametricData(1, res.MecanumX, res.MecanumY);
+                RobAdvBotTitle.Text = "UNIT QUATERNION SLERP INTERPOLATION (w(t))";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Quaternion w", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.TimeSec, res.SlerpW);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "QUAT SLERP", "SLERP OK", KpiStatusKind.Pass);
+            }
+            else if (mode == 27 || mode == 28) // H-Bridge Battery Sag + Industrial Sensors
+            {
+                HBridgeBatteryAndAnalogSensResult res = RoboticsStandardClosureEngine.SimulateHBridgeBatterySagAndSensors(0.35);
+                RobAdvTopTitle.Text = "H-BRIDGE BATTERY SAG: ■ No Bulk Cap (V)  ■ With 4700uF Cap (V)";
+                RobAdvTopChart.SetAxisStyle("Time (ms)", "Bus Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeMs, res.VbusNoBulkCap);
+                RobAdvTopChart.SetParametricData(1, res.TimeMs, res.VbusWithBulkCap);
+                RobAdvBotTitle.Text = "MOSFET TEMP (°C) & HALL CURRENT (A)";
+                RobAdvBotChart.SetAxisStyle("Time (ms)", "°C / Amps", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.TimeMs, res.ThermocoupleC);
+                RobAdvBotChart.SetParametricData(3, res.TimeMs, res.HallAmps);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(0, "BROWNOUT", res.BrownoutOccurred ? "TRIPPED" : "OK", res.BrownoutOccurred ? KpiStatusKind.Violation : KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 29) // Hybrid Position/Force Compliance Control
+            {
+                HybridForcePositionResult res = RoboticsStandardClosureEngine.SimulateHybridForcePositionControl(25.0);
+                RobAdvTopTitle.Text = "HYBRID CONTROL: ■ Normal Force F_n (N) vs Target 25 N";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Force (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.NormalForceN);
+                RobAdvBotTitle.Text = "TANGENTIAL POSITION TRACKING (mm)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Position x (mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(1, res.TimeSec, res.TangentialPosMm);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "FORCE RMSE", res.ForceRmseN.ToString("F2", CultureInfo.InvariantCulture) + " N", KpiStatusKind.Pass);
+            }
+            else if (mode == 30) // ISO/TS 15066 Effective Mass & ISO 9283 Repeatability
+            {
+                Iso9283AndEffectiveMassResult res = RoboticsStandardClosureEngine.EvaluateIso15066EffectiveMassAndIso9283(loadKg);
+                RobAdvTopTitle.Text = "ISO/TS 15066 EFFECTIVE MASS m_R (kg) vs JOINT ANGLE";
+                RobAdvTopChart.SetAxisStyle("Joint θ (deg)", "Effective Mass (kg)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.JointThetaDeg, res.EffectiveMassKg);
+                RobAdvBotTitle.Text = "ISO/TS 15066 MAX SAFE PFL SPEED (m/s)";
+                RobAdvBotChart.SetAxisStyle("Joint θ (deg)", "v_max (m/s)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(1, res.JointThetaDeg, res.Iso15066MaxSpeedMps);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(0, "ISO 9283 AP", res.Iso9283AccuracyApMm.ToString("F3", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Neutral);
+                    RobAdvKpiBar.SetCard(1, "ISO 9283 RP", res.Iso9283RepeatabilityRpMm.ToString("F3", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
                 }
             }
 

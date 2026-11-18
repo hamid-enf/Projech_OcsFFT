@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.CurriculumAndAdvanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of DspLabWindow for Tab 11:
@@ -24,6 +24,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Enf.OcsFFT.App.Controls;
+using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
 using Microsoft.Win32;
 
@@ -38,6 +39,52 @@ namespace Enf.OcsFFT.App.Views
         private bool _draggingPzPole;
         private MysteryFaultChallenge _activeMysteryFault;
         private OnlineLabPackage _lastLabPackage;
+        private bool _dspTheoryFarsi;
+
+        private void HookLiveHardwareTapToGateway()
+        {
+            OnlineLabGatewayEngine.LiveHardwareTapProvider = delegate
+            {
+                ScopeTapRunHeader hdr = ScopeTapHub.Current;
+                if (hdr == null || hdr.SampleRateHz <= 0.0 || ScopeTapHub.Channels.Length == 0)
+                    return null;
+                var buf = new double[1024];
+                int n = ScopeTapHub.Channels[0].SnapshotLatest(buf);
+                if (n <= 0) return null;
+                var copy = new double[n];
+                Array.Copy(buf, copy, n);
+                OnlineLabGatewayEngine.LiveHardwareTapSource = string.Format(CultureInfo.InvariantCulture,
+                    "ScopeTapHub CH1 ({0:F0} Hz)", hdr.SampleRateHz);
+                return copy;
+            };
+        }
+
+        public void SelectLabTabByQuery(string query)
+        {
+            if (string.IsNullOrWhiteSpace(query) || MainTabs == null) return;
+            for (int i = 0; i < MainTabs.Items.Count; i++)
+            {
+                var ti = MainTabs.Items[i] as TabItem;
+                if (ti != null && Convert.ToString(ti.Header, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    MainTabs.SelectedIndex = i;
+                    return;
+                }
+            }
+            if (DspAdvSubTabs != null)
+            {
+                for (int j = 0; j < DspAdvSubTabs.Items.Count; j++)
+                {
+                    var sti = DspAdvSubTabs.Items[j] as TabItem;
+                    if (sti != null && Convert.ToString(sti.Header, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        MainTabs.SelectedIndex = MainTabs.Items.Count - 1;
+                        DspAdvSubTabs.SelectedIndex = j;
+                        return;
+                    }
+                }
+            }
+        }
 
         private void InitializeDspAdvLabCharts()
         {
@@ -82,6 +129,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 ModCtrlCircuitCanvas.ProbeNodeChanged += delegate { if (IsLoaded && !_suppressUiSync) RunModCtrlModule(); };
             }
+            if (DspPkgNTopChart != null)
+            {
+                SetupChart(DspPkgNTopChart, "Time / Freq / Bit", "Volts / Mag / Gain", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SetupChart(DspPkgNBotChart, "Freq / Time / IMF", "dB / Im(z) / mV", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                DspPkgNHeatmap.SetAxisTitles("Time (s)", "Normalized Frequency");
+            }
+            HookLiveHardwareTapToGateway();
         }
 
         private void OnDspAdvSubTabChanged(object sender, SelectionChangedEventArgs e)
@@ -101,6 +155,7 @@ namespace Enf.OcsFFT.App.Views
                 case 1: RunModCtrlModule(); break;
                 case 2: RunPhdDspModule(); break;
                 case 3: UpdateGuidedMissionInfo(); RunAndGradeSelectedMission(); break;
+                case 4: RunDspPkgNModule(); break;
             }
         }
 
@@ -1243,6 +1298,249 @@ namespace Enf.OcsFFT.App.Views
                 File.WriteAllText(dlg.FileName, _lastGuidedReportMd, Encoding.UTF8);
                 AnnounceSim("Exported Guided Lab Markdown Report");
             }
+        }
+
+        private void OnExportAbetNotebook(object sender, RoutedEventArgs e)
+        {
+            string sid = OnlineStudentIdBox != null ? OnlineStudentIdBox.Text.Trim() : "student_01";
+            var pkg = _lastLabPackage ?? new OnlineLabPackage { ExperimentId = "DSP-01", StudentId = sid, Seed = 1876, ScorePct = 96.0, Passed = true };
+            string hmac = OnlineLabGatewayEngine.SignLabPackageHmac(pkg, "ocsfft-instructor-key");
+            GumUncertaintyResult gum = DspDeepFrontierAndAnalogEngine.ComputeGumUncertaintyBudget(null, 0.000805, 0.0015, 0.0004);
+            string html = OnlineCloudFederationEngine.BuildAbetDigitalLabNotebookHtml(pkg, gum, hmac);
+            var dlg = new SaveFileDialog
+            {
+                Filter = "ABET GUM HTML Notebook (*.html)|*.html",
+                FileName = "OcsFFT_ABET_GUM_Notebook.html"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
+                AnnounceSim("Exported ABET + GUM Digital Lab Notebook (.html)");
+            }
+        }
+
+        private void OnDspTierChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || DspTierCombo == null) return;
+            int idx = DspTierCombo.SelectedIndex;
+            if (DspPkgNModeCombo != null)
+            {
+                if (idx == 1) DspPkgNModeCombo.SelectedIndex = 0; // K-12
+                else if (idx == 2) DspPkgNModeCombo.SelectedIndex = 2; // BSc
+                else if (idx == 3) DspPkgNModeCombo.SelectedIndex = 8; // MSc/PhD WVD
+                else if (idx == 4) DspPkgNModeCombo.SelectedIndex = 11; // Industry RTL
+            }
+            UpdateDspTheoryDrawer();
+            AnnounceSim("Academic Tier filter applied: " + (DspTierCombo.SelectedItem as ComboBoxItem)?.Content);
+        }
+
+        private void OnToggleDspTheoryDrawer(object sender, RoutedEventArgs e)
+        {
+            if (DspTheoryDrawer == null || DspTheoryDrawerBtn == null) return;
+            DspTheoryDrawer.Visibility = DspTheoryDrawerBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            UpdateDspTheoryDrawer();
+        }
+
+        private void OnCloseDspTheoryDrawer(object sender, RoutedEventArgs e)
+        {
+            if (DspTheoryDrawer != null) DspTheoryDrawer.Visibility = Visibility.Collapsed;
+            if (DspTheoryDrawerBtn != null) DspTheoryDrawerBtn.IsChecked = false;
+        }
+
+        private void OnToggleDspTheoryLang(object sender, RoutedEventArgs e)
+        {
+            _dspTheoryFarsi = !_dspTheoryFarsi;
+            UpdateDspTheoryDrawer();
+        }
+
+        private void UpdateDspTheoryDrawer()
+        {
+            if (DspTheoryText == null) return;
+            int mode = DspPkgNModeCombo != null ? Math.Max(0, DspPkgNModeCombo.SelectedIndex) : 0;
+            if (_dspTheoryFarsi)
+            {
+                DspTheoryText.FlowDirection = FlowDirection.RightToLeft;
+                string[] fa =
+                {
+                    "تئوری (K-12 / IEC 61010): تقسیم‌کننده مقاومتی Vout = Vin·R2/(R1+R2)؛ در خطای اتصال کوتاه، جریان به محدوده ایمنی منبع محدود می‌شود.",
+                    "تئوری دیجیتال (74xx / IEEE 1164): گیت‌های منطقی NAND/XOR جدول صحت بولی را در سطح ولتاژ 5V TTL می‌سازند.",
+                    "تبدیل سه دامنه (سیگنال‌ها و سیستم‌ها): پاسخ ضربه پیوسته با تبدیل فوریه (CTFT) و قطب‌های تبدیل Z در دایره واحد |z|<1 تحلیل می‌شود.",
+                    "فیلتر FIR هم‌موجی و چرخه حدی IIR Q1.15: کوانتش ۱۶ بیتی ضرایب باعث خطای گردشدگی محدود ±Δ/2 می‌شود.",
+                    "الکترونیک ۱ (دیود، زنر، BJT CE): بهره ولتاژ طبقه امیتر مشترک برابر Av = -gm(Rc||RL) است.",
+                    "الکترونیک ۲ (جفت تفاضلی و MOSFET): نرخ رد حالت مشترک CMRR = 20·log10(Adm/Acm) پایداری بایاس را تضمین می‌کند.",
+                    "کنترل خطی (راوث-هورویتز و جبران‌ساز پیش‌فاز): جابجایی حاشیه فاز با صفر و قطب lead-lag.",
+                    "کنترل مدرن (آکرمن و کالمن LQG): فیلتر کالمن نویز اندازه‌گیری را برای تخمین بهینه حالت کاهش می‌دهد.",
+                    "توزیع ویگنر-ویل (WVD) در برابر STFT: تمرکز انرژی چیرپ خطی بدون پنجره‌گذاری زمانی، همراه با تداخل متقاطع.",
+                    "تجزیه مود تجربی (EMD): استخراج توابع مود ذاتی (IMF) از سیگنال‌های غیرخطی و غیرایستا.",
+                    "پردازش سیگنال زیستی (پان-تامپکینز ECG): فیلتر میان‌گذر ۵ تا ۱۵ هرتز و مشتق‌گیر برای تشخیص QRS و HRV (RMSSD).",
+                    "سنتز سخت‌افزاری FPGA (Verilog RTL Q1.15): ضرب-تجمع متقارن ۱۶ بیتی با خروجی قابل سنتز در Vivado."
+                };
+                DspTheoryText.Text = fa[Math.Min(fa.Length - 1, mode)];
+            }
+            else
+            {
+                DspTheoryText.FlowDirection = FlowDirection.LeftToRight;
+                string[] en =
+                {
+                    "IEEE / IEC 61010 K-12 Theory: Voltage divider Vout = Vin·R2/(R1+R2); open/short breadboard faults shift node bias & current.",
+                    "Digital Logic (IEEE 1164 / 74xx): Boolean gates map dual-rail inputs into deterministic truth-table output levels.",
+                    "3-Domain Signals: Continuous h(t) ↔ CTFT H(jω) ↔ Z-Transform ROC |z|>max|p_k| linking Laplace & Discrete-Time.",
+                    "Parks-McClellan Equiripple FIR & Q1.15 IIR: Fixed-point quantization (32768 scale) induces zero-input limit cycles.",
+                    "Electronics I: 1N4148 Clamper (Vd=0.7V), Zener Shunt Regulation, & BJT CE Small-Signal Gain Av = -gm·(Rc||RL).",
+                    "Electronics II: Diff-Pair CMRR = 20·log10(Adm/Acm) & MOSFET Class-AB thermal/crossover distortion analysis.",
+                    "Linear Control: Routh-Hurwitz first-column sign stability + Lead-Lag compensator phase-margin boost.",
+                    "Modern Control (LQG): Ackermann state-feedback K combined with steady-state Kalman observer under Gaussian sensor noise.",
+                    "Time-Frequency (WVD vs STFT): Bilinear Wigner-Ville yields razor-sharp chirp IF ridge with cross-term trade-off.",
+                    "Non-Stationary EMD: Adaptive sifting extracts Intrinsic Mode Functions (IMF1..IMF3) without fixed basis.",
+                    "Pan-Tompkins ECG (IEC 60601): 5–15 Hz bandpass, derivative, squaring, and MWI detect R-peaks for HRV RMSSD/SDNN.",
+                    "Synthesizable Verilog RTL (IEEE 1364): Signed Q1.15 symmetric FIR multiply-accumulate ready for FPGA synthesis."
+                };
+                DspTheoryText.Text = en[Math.Min(en.Length - 1, mode)];
+            }
+        }
+
+        private void OnDspPkgNParamChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync) RunDspPkgNModule();
+        }
+
+        private void OnRunDspPkgN(object sender, RoutedEventArgs e)
+        {
+            RunDspPkgNModule();
+            AnnounceSim("Package N closure module executed");
+        }
+
+        private void OnPinDspPkgNRef(object sender, RoutedEventArgs e)
+        {
+            if (DspPkgNTopChart != null) DspPkgNTopChart.PinReferenceTrace(0, "Pinned");
+            if (DspPkgNBotChart != null) DspPkgNBotChart.PinReferenceTrace(0, "Pinned");
+        }
+
+        private void OnClearDspPkgNRef(object sender, RoutedEventArgs e)
+        {
+            if (DspPkgNTopChart != null) DspPkgNTopChart.ClearReferenceTrace();
+            if (DspPkgNBotChart != null) DspPkgNBotChart.ClearReferenceTrace();
+        }
+
+        private void OnPullLiveHwTapDsp(object sender, RoutedEventArgs e)
+        {
+            Func<double[]> tap = OnlineLabGatewayEngine.LiveHardwareTapProvider;
+            double[] samples = tap != null ? tap() : null;
+            if (samples == null || samples.Length < 8)
+            {
+                samples = DspStandardClosureEngine.RunPanTompkinsHrvAndVerilogRtl(72.0).EcgRaw;
+                DspPkgNReadoutBox.Text = "No live ScopeTapHub board active — showing simulated Pan-Tompkins ECG capture (" + samples.Length + " pts).\r\nStart Oscilloscope acquisition to stream live hardware directly into Package N + IEEE 1876 WebSocket!";
+            }
+            else
+            {
+                DspPkgNReadoutBox.Text = "LIVE HARDWARE CAPTURE FROM " + OnlineLabGatewayEngine.LiveHardwareTapSource + " (" + samples.Length + " samples)";
+            }
+            var xs = new double[samples.Length];
+            for (int i = 0; i < xs.Length; i++) xs[i] = i;
+            DspPkgNCircuit.Visibility = Visibility.Collapsed;
+            DspPkgNHeatmap.Visibility = Visibility.Collapsed;
+            DspPkgNTopChart.Visibility = Visibility.Visible;
+            DspPkgNTopChart.SetParametricData(0, xs, samples);
+            DspPkgNTopChart.ZoomExtents();
+        }
+
+        private void RunDspPkgNModule()
+        {
+            if (DspPkgNModeCombo == null || DspPkgNTopChart == null) return;
+            int mode = Math.Max(0, DspPkgNModeCombo.SelectedIndex);
+            int sub = DspPkgNSubCombo != null ? Math.Max(0, DspPkgNSubCombo.SelectedIndex) : 0;
+            double pA = DspAdvClampDouble(DspAdvParseDouble(DspPkgNParamABox != null ? DspPkgNParamABox.Text : "5.0", 5.0), 0.1, 10000.0);
+            double pB = DspAdvClampDouble(DspAdvParseDouble(DspPkgNParamBBox != null ? DspPkgNParamBBox.Text : "1000", 1000.0), 0.1, 1e6);
+
+            DspPkgNTopChart.ClearAll();
+            DspPkgNBotChart.ClearAll();
+            DspPkgNTopChart.Visibility = Visibility.Visible;
+            DspPkgNCircuit.Visibility = Visibility.Collapsed;
+            DspPkgNHeatmap.Visibility = Visibility.Collapsed;
+            UpdateDspTheoryDrawer();
+
+            if (mode == 0)
+            {
+                BreadboardSafetyResult res = DspStandardClosureEngine.SimulateBreadboardPinNetlist(1, 0, 2, pA, sub == 1, sub == 2);
+                DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                DspPkgNCircuit.Visibility = Visibility.Visible;
+                DspPkgNCircuit.SetCircuitState("K-12 Resistor Breadboard", res.ColorCodeSummary, pA, res.NodeVoltageV, res.CurrentMa, CircuitTopologyKind.RcSeries);
+                DspPkgNBotChart.SetParametricData(0, res.TimeMs, res.NodeWaveformV);
+                DspPkgNReadoutBox.Text = res.Summary + "\r\n" + res.FaultMessage;
+                DspPkgNKpiBar.SetCard(0, "COLOR CODE", res.ColorCodeSummary, KpiStatusKind.Neutral);
+                DspPkgNKpiBar.SetCard(1, "VOUT", res.NodeVoltageV.ToString("F2", CultureInfo.InvariantCulture) + " V", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(2, "IEC 61010", res.PolarityOrShortFault ? "FAULT TRIP" : "SAFE", res.PolarityOrShortFault ? KpiStatusKind.Warning : KpiStatusKind.Pass);
+            }
+            else if (mode == 1)
+            {
+                DigitalLogicTrainerResult res = DspStandardClosureEngine.SimulateDigitalLogicTrainer(16);
+                DspPkgNTopChart.SetParametricData(0, res.SampleIdx, res.FullAdderSum);
+                DspPkgNTopChart.SetParametricData(1, res.SampleIdx, res.FullAdderCarry);
+                DspPkgNBotChart.SetParametricData(2, res.SampleIdx, res.Q0);
+                DspPkgNBotChart.SetParametricData(3, res.SampleIdx, res.Q1);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "7-SEG HEX", res.SevenSegHex, KpiStatusKind.Neutral);
+                DspPkgNKpiBar.SetCard(1, "CYCLES", res.SampleIdx.Length.ToString(CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+            }
+            else if (mode == 2)
+            {
+                ThreeDomainSigSysResult res = DspStandardClosureEngine.SimulateThreeDomainSigSys(1.5, 0.4, sub == 0 ? -2.2 : -0.6);
+                DspPkgNTopChart.SetParametricData(0, res.TimeSec, res.TransformedSignal);
+                DspPkgNBotChart.SetParametricData(1, res.FreqHz, res.MagSpectrum);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "CAUSAL & STABLE", res.IsCausalAndStable ? "BIBO OK" : "UNSTABLE", res.IsCausalAndStable ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+            }
+            else if (mode == 3)
+            {
+                EquirippleAndFixedIirResult res = DspStandardClosureEngine.DesignEquirippleAndTestFixedIir(0.25);
+                DspPkgNTopChart.SetParametricData(0, res.FreqNorm, res.EquirippleMagDb);
+                DspPkgNBotChart.SetParametricData(1, res.TimeSamples, res.FloatIirOut);
+                DspPkgNBotChart.SetParametricData(2, res.TimeSamples, res.Q15LimitCycleOut);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "PASSBAND RIPPLE", res.PassbandRippleDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "STOPBAND ATTEN", res.StopbandAttenDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+            }
+            else if (mode == 4 || mode == 5)
+            {
+                Electronics123BenchResult res = DspStandardClosureEngine.SimulateElectronics123Bench(Math.Max(5.0, pA), Math.Max(500.0, pB));
+                DspPkgNTopChart.SetParametricData(0, res.VceVolts, res.IcMa_Ib20uA);
+                DspPkgNTopChart.SetParametricData(1, res.VceVolts, res.LoadLineMa);
+                DspPkgNBotChart.SetParametricData(2, res.SchmittVin, res.SchmittVout);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "Q-POINT Vce", res.QPointVce.ToString("F2", CultureInfo.InvariantCulture) + " V", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "CMRR", res.DiffAmpCmrrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+            }
+            else if (mode == 6 || mode == 7)
+            {
+                ControlRouthAckermannResult res = DspStandardClosureEngine.AnalyzeRouthLeadLagAndLqg(pA > 1.0 ? pA : 4.0);
+                DspPkgNTopChart.SetParametricData(0, res.TimeSec, res.UncompensatedStep);
+                DspPkgNTopChart.SetParametricData(1, res.TimeSec, res.LeadLagStep);
+                DspPkgNBotChart.SetParametricData(2, res.TimeSec, res.LqgStep);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "ROUTH", res.RouthStable ? "STABLE" : "UNSTABLE", res.RouthStable ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                DspPkgNKpiBar.SetCard(1, "PHASE MARGIN", res.AchievedPhaseMarginDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+            }
+            else if (mode == 8 || mode == 9)
+            {
+                TimeFreqWvdEmdResult res = DspStandardClosureEngine.ComputeWvdAndEmd(5.0, 35.0);
+                DspPkgNTopChart.SetParametricData(0, res.TimeSec, res.Signal);
+                DspPkgNTopChart.SetParametricData(1, res.TimeSec, res.Imf1);
+                DspPkgNBotChart.SetParametricData(2, res.TimeSec, res.InstFreqHz);
+                DspPkgNBotChart.SetParametricData(3, res.TimeSec, res.Imf2);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "IMF MODES", "IMF1 + IMF2", KpiStatusKind.Pass);
+            }
+            else
+            {
+                PanTompkinsHrvAndRtlResult res = DspStandardClosureEngine.RunPanTompkinsHrvAndVerilogRtl(Math.Max(45.0, Math.Min(160.0, pA * 14.0)));
+                DspPkgNTopChart.SetParametricData(0, res.TimeSec, res.EcgRaw);
+                DspPkgNBotChart.SetParametricData(1, res.TimeSec, res.QrsEnergy);
+                DspPkgNReadoutBox.Text = res.Summary + "\r\n\r\n" + res.VerilogRtlFir;
+                DspPkgNKpiBar.SetCard(0, "MEAN HR", res.MeanHrBpm.ToString("F1", CultureInfo.InvariantCulture) + " BPM", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "RMSSD", res.RmssdMs.ToString("F1", CultureInfo.InvariantCulture) + " ms", KpiStatusKind.Pass);
+            }
+            DspPkgNTopChart.ZoomExtents();
+            DspPkgNBotChart.ZoomExtents();
         }
 
         private static double DspAdvParseDouble(string text, double fallback)

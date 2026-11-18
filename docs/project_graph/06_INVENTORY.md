@@ -11,17 +11,22 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (93 files, 101,669 lines)
+### OcsFFT.App (98 files, 103,134 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.App/App.xaml.cs | 506 | App |
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
+| OcsFFT.App/Controls/EngineeringNumericInput.cs | 127 | EngineeringNumericInput |
+| OcsFFT.App/Controls/KpiSummaryBar.cs | 76 | KpiStatusKind, KpiSummaryBar, UniformGridWithColumns4 |
+| OcsFFT.App/Controls/NativeCircuitCanvas.cs | 224 | CircuitTopologyKind, NativeCircuitCanvas |
 | OcsFFT.App/Controls/NativeHeatmapPlot.cs | 166 | NativeHeatmapPlot |
-| OcsFFT.App/Controls/NativeLinePlot.cs | 882 | AxisTickStyle, NativeLinePlot |
-| OcsFFT.App/Controls/NativeMesh3DPlot.cs | 189 | NativeMesh3DPlot |
+| OcsFFT.App/Controls/NativeLinePlot.cs | 940 | AxisTickStyle, NativeLinePlot |
+| OcsFFT.App/Controls/NativeMesh3DPlot.cs | 191 | NativeMesh3DPlot |
+| OcsFFT.App/Controls/NativeSmithChartControl.cs | 209 | NativeSmithChartControl |
 | OcsFFT.App/Dialogs/AboutDialog.xaml.cs | 34 | AboutDialog |
 | OcsFFT.App/Dialogs/CommandEditorDialog.xaml.cs | 149 | CommandEditorDialog |
+| OcsFFT.App/Dialogs/CommandPaletteDialog.xaml.cs | 100 | CommandPaletteDialog, PaletteItem |
 | OcsFFT.App/Dialogs/InputDialog.xaml.cs | 34 | InputDialog |
 | OcsFFT.App/Dialogs/KeyboardMapWindow.xaml.cs | 76 | KeyboardMapWindow |
 | OcsFFT.App/Dialogs/LicenseDiagnosticsWindow.xaml.cs | 87 | LicenseDiagnosticsWindow |
@@ -30,7 +35,7 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 218 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
-| OcsFFT.App/MainWindow.xaml.cs | 1,920 | MainWindow |
+| OcsFFT.App/MainWindow.xaml.cs | 1,938 | MainWindow |
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
@@ -64,7 +69,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
 | OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,092 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,596 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 1,271 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 1,569 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 423 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,650 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
@@ -93,9 +98,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |
 | OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 619 | PowerProfilerWindow |
-| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 667 | RfLabWindow |
+| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 841 | RfLabWindow |
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,289 | RfLabWindow |
-| OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 744 | RoboticsLabWindow |
+| OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 923 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,032 | RoboticsLabWindow |
 | OcsFFT.App/Views/ScalogramWindow.xaml.cs | 250 | ScalogramWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 95 | ScpiConsoleWindow |
@@ -130,7 +135,7 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/XyTraceChart.xaml.cs | 315 | XyTraceChart |
 | OcsFFT.Charting/Views/ZoomToolbar.xaml.cs | 198 | ZoomToolbar |
 
-### OcsFFT.Charting.Native (41 files, 11,401 lines)
+### OcsFFT.Charting.Native (41 files, 11,487 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -156,7 +161,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeLaneMarks.cs | 257 | NativeLaneMarks |
 | OcsFFT.Charting.Native/NativeLogicSlice.cs | 90 | NativeLogicSlice |
 | OcsFFT.Charting.Native/NativeMesh3D.cs | 280 | NativeHeightMesh, NativeMeshAxes, NativeMeshDirections, NativeMeshHit, NativeMeshLine, NativeMeshNeighbor, ... |
-| OcsFFT.Charting.Native/NativeMeshSurface.cs | 505 | NativeMeshSurface |
+| OcsFFT.Charting.Native/NativeMeshSurface.cs | 591 | NativeMeshSurface |
 | OcsFFT.Charting.Native/NativeMsoSlice.cs | 125 | NativeDigitalSnapshot, NativeMsoSlice |
 | OcsFFT.Charting.Native/NativePersistence.cs | 197 | NativePersistenceFrame, NativePersistenceHistory, NativePersistenceMap, NativePersistenceOverlay |
 | OcsFFT.Charting.Native/NativePoints.cs | 57 | NativeAnalogRenderMode, NativePointProjection, NativeSamplePoint |
@@ -176,7 +181,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (475 files, 215,418 lines)
+### OcsFFT.Core (479 files, 217,186 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -329,7 +334,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Motor/OrderWaterfall.cs | 186 | OrderWaterfall, OrderWaterfallResult, WaterfallBlock |
 | OcsFFT.Core/NumericGuard.cs | 61 | NumericGuard |
 | OcsFFT.Core/Performance.cs | 241 | HardwareCapabilities, PerformanceProfile, ProcessMemory |
-| OcsFFT.Core/Pipeline/PipelineGraph.cs | 400 | ChartSinkNode, FeatureExtractNode, LowPassFilterNode, NodeData, PipelineEdge, PipelineGraph, ... |
+| OcsFFT.Core/Pipeline/PipelineGraph.cs | 451 | ChartSinkNode, CircuitAfePipelineNode, FeatureExtractNode, LowPassFilterNode, NodeData, PipelineEdge, ... |
 | OcsFFT.Core/Power/CurrentAnalysis.cs | 573 | CurrentAnalysis, CurrentAnalysisOptions, CurrentAnalysisResult, CurrentBurdenResult, CurrentInrushResult, CurrentStateSplitResult, ... |
 | OcsFFT.Core/Power/EfficiencyAnalysis.cs | 108 | EfficiencyAnalysis, EfficiencyResult |
 | OcsFFT.Core/Power/PolyPhaseAnalysis.cs | 269 | PolyPhaseAnalysis, PolyPhaseMetrics |
@@ -345,6 +350,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/Deembedding.cs | 428 | DeembedSweepResult, Deembedding, SoltCalibration, SoltErrorTerms, SoltStandards |
 | OcsFFT.Core/Rf/RfAdvancedLabEngine.cs | 1,504 | BerSweepResult, CoherentDoaResult, FmcwRadarResult, LnaCirclePoint, LnaDesignResult, MemoryPolyDpdResult, ... |
 | OcsFFT.Core/Rf/RfAnalogEquivalentsEngine.cs | 425 | EndToEndRfChainResult, FractionalNPllResult, PatchYagiSwrResult, RfAnalogEquivalentsEngine, RfMixerSpurResult, RfPaClassKind, ... |
+| OcsFFT.Core/Rf/RfDeepFrontierAndAnalogEngine.cs | 457 | CoupledMicrostripFilterResult, FmThresholdResult, LnaCirclesResult, OfdmChannelEstResult, RfDeepFrontierAndAnalogEngine, RisIsacResult, ... |
 | OcsFFT.Core/Rf/RfFrontierEngine.cs | 408 | AnalogModPllResult, Nr5GAlamoutiResult, PmlFdtdAndMomResult, RfFrontierEngine, TouchstoneTrlResult |
 | OcsFFT.Core/Rf/RfGapClosureEngine.cs | 442 | CodedOfdmSyncResult, FdtdAndSatelliteResult, MicrostripAndKurodaResult, RfGapClosureEngine, SoltAndMixedModeResult |
 | OcsFFT.Core/Rf/RfLabEngine.cs | 2,173 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
@@ -356,6 +362,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Robotics/RobotSafetyAndTelemetry.cs | 338 | IRobotSceneRenderer, NullRobotSceneRenderer, RobotFrame, RobotSafetyProfile, RobotStatusFlags, RobotTelemetryLog, ... |
 | OcsFFT.Core/Robotics/RoboticsAdvancedLabEngine.cs | 1,215 | ArmDynamicsControllerKind, ArmDynamicsResult, DeltaRobotResult, DhFrameEntry, EkfSlamResult, MoveJvsMoveLResult, ... |
 | OcsFFT.Core/Robotics/RoboticsAnalogEquivalentsEngine.cs | 334 | AnalogRoboticsSensorsResult, HydraulicAndSoftRobotResult, LuGreAndLineFollowerResult, MotorSvpwmThermalResult, RoboticsAnalogEquivalentsEngine, SimToRealRlResult |
+| OcsFFT.Core/Robotics/RoboticsDeepFrontierAndAnalogEngine.cs | 302 | GraspAndStewartResult, HandEyeAndFieldbusResult, OpAmpHardwarePidResult, RgbdAprilTagResult, RoboticsDeepFrontierAndAnalogEngine, WorkcellIsoSsmResult |
 | OcsFFT.Core/Robotics/RoboticsFrontierEngine.cs | 462 | IcpAndVioResult, JacobianSingularityResult, NmpcAvoidanceResult, RoboticsFrontierEngine, Ros2AndVendorExportResult, ZmpLipmWalkerResult |
 | OcsFFT.Core/Robotics/RoboticsGapClosureEngine.cs | 683 | DwaMovingResult, IbvsServoResult, IlqrSwingUpResult, MclLocalizationResult, PoseGraphSlamResult, RoboticsGapClosureEngine, ... |
 | OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs | 1,013 | ArFiducialTag, Arm6DofChainResult, IsoSafetyZoneKind, Manipulability6DofResult, MobilePathResult, PickPlaceKeyframe, ... |
@@ -384,7 +391,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,122 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,179 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |
@@ -513,6 +520,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DiskLogger.cs | 196 | DiskLogger |
 | OcsFFT.Core/Signals/DmmAnalysis.cs | 170 | DmmAnalysis, DmmReading |
 | OcsFFT.Core/Signals/DspAnalogEquivalentsEngine.cs | 677 | AnalogIcDesignResult, AnalogOscillatorPllResult, DcDcAndAnalogPidResult, DspAnalogEquivalentsEngine, HybridSpiceResult, InstrumentationBridgeResult, ... |
+| OcsFFT.Core/Signals/DspDeepFrontierAndAnalogEngine.cs | 624 | CisprEmcResult, DatasetAndCubeExportResult, DspDeepFrontierAndAnalogEngine, GumUncertaintyResult, KoopmanCbfResult, LinearRegulatorThermalResult, ... |
 | OcsFFT.Core/Signals/DspFrontierEngine.cs | 647 | AdmmBasisPursuitResult, DspFrontierEngine, GraphSignalResult, NonlinearCircuitKind, NonlinearSpiceResult, NyquistRootLocusResult, ... |
 | OcsFFT.Core/Signals/DspGapClosureEngine.cs | 866 | DspGapClosureEngine, FastIcaResult, SpiceMnaResult, UkfParticleFilterResult |
 | OcsFFT.Core/Signals/DspLabAdvancedEngine.cs | 855 | DspLabAdvancedEngine, FilterHardwareMetrics, FilterSpecEstimate, GoertzelToneResult, SandboxPipelineConfig, SandboxPipelineResult, ... |
@@ -569,7 +577,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/MsoSignalPeeler.cs | 3,973 | LockQuality, MsoPeelerMode, MsoPeelerRequest, MsoPeelerResult, MsoSignalPeeler |
 | OcsFFT.Core/Signals/MsoSnapshotTelemetry.cs | 151 | MsoSnapshotCounters, MsoSnapshotStamp, MsoSnapshotTelemetry, MsoViewFreshness |
 | OcsFFT.Core/Signals/MsoTapSnapshotGuard.cs | 60 | MsoTapSnapshotGuard |
-| OcsFFT.Core/Signals/OnlineLabGatewayEngine.cs | 389 | HardwareWatchdogDecision, Ieee1876HttpGateway, OnlineLabGatewayEngine, StudentLabVariant |
+| OcsFFT.Core/Signals/OnlineCloudFederationEngine.cs | 211 | CohortAnalyticsResult, OnlineCloudFederationEngine |
+| OcsFFT.Core/Signals/OnlineLabGatewayEngine.cs | 455 | HardwareWatchdogDecision, Ieee1876HttpGateway, OnlineLabGatewayEngine, StudentLabVariant |
 | OcsFFT.Core/Signals/OnlineLabPlatformEngine.cs | 344 | HardwareReservationSlot, MysteryFaultCategory, MysteryFaultChallenge, MysteryFaultGrade, OnlineLabPackage, OnlineLabPlatformEngine |
 | OcsFFT.Core/Signals/OnlineUnifiedWorkbenchEngine.cs | 255 | BreadboardCircuitPreset, BreadboardWorkshopResult, EndToEndDspChainResult, OnlineUnifiedWorkbenchEngine |
 | OcsFFT.Core/Signals/OutputRack.cs | 192 | OutputLineConfig, OutputLineMode, OutputRack |

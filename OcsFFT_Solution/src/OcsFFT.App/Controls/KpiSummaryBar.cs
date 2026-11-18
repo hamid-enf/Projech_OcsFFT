@@ -38,7 +38,9 @@ namespace Enf.OcsFFT.App.Controls
                 ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 var sp = new StackPanel();
                 _titles[i] = new TextBlock { FontSize = 10, Opacity = 0.78, Text = "METRIC " + (i + 1) };
+                _titles[i].SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextDim");
                 _values[i] = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Consolas"), Text = "—" };
+                _values[i].SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
                 sp.Children.Add(_titles[i]);
                 sp.Children.Add(_values[i]);
 

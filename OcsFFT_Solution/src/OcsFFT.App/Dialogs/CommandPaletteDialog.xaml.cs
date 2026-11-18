@@ -30,9 +30,22 @@ namespace Enf.OcsFFT.App.Dialogs
         private void SeedCatalog()
         {
             _allItems.Add(new PaletteItem { Tag = "DSP · K-12..PhD", Title = "DSP Lab (Circuits, SPICE, NE555, GUM, CISPR32, Control, IEEE 1241)", ActionKey = "dsp" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · K-12", Title = "11E. K-12 Resistor Breadboard, 74xx Logic, Electronics, WVD/EMD & Verilog RTL", ActionKey = "dsp:11E" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · B.Sc.", Title = "11A. Signals & Systems (Convolution, Fourier Gibbs, s/z Pole-Zero, LTI)", ActionKey = "dsp:11A" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · Control", Title = "11B. Modern Control (CARE LQR, SMC/MPC, SPICE, Monte Carlo, Vivado Tcl)", ActionKey = "dsp:11B" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · Ph.D.", Title = "11C. PhD DSP & Spatial Audio (OMP CS, Bispectrum, RIR, MVDR, AEC)", ActionKey = "dsp:11C" });
+            _allItems.Add(new PaletteItem { Tag = "Online · IEEE 1876", Title = "11D. Unified Guided Lab, Auto-Grader, .ocslab HMAC, ABET + GUM & WebSocket Gateway", ActionKey = "dsp:11D" });
             _allItems.Add(new PaletteItem { Tag = "RF · Diploma..6G", Title = "RF & Microwave Lab (Smith, TDR, PA/Mixer, LNA, 5G NR, RIS/ISAC)", ActionKey = "rf" });
+            _allItems.Add(new PaletteItem { Tag = "RF · Diploma", Title = "Coax RG-58/LMR-400 Standing Wave |V(z)| & TDR Bounce", ActionKey = "rf:RG-58" });
+            _allItems.Add(new PaletteItem { Tag = "RF · B.Sc.", Title = "NRZ/Manchester/AMI PSD + RRC ISI Eye & Circular Waveguide TE11/TM01", ActionKey = "rf:Waveguide" });
+            _allItems.Add(new PaletteItem { Tag = "RF · M.Sc.", Title = "PA Load-Pull Contours, Colpitts Startup & MIMO Water-Filling", ActionKey = "rf:Load-Pull" });
+            _allItems.Add(new PaletteItem { Tag = "RF · Ph.D.", Title = "3GPP TR 38.901 mmWave Hybrid OMP Beamforming & Dolph-Chebyshev Coupling", ActionKey = "rf:38.901" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · K-12..PhD", Title = "Robotics & Mechatronics Lab (6-DOF IK, BLDC-FOC, Stewart, ISO 15066)", ActionKey = "robotics" });
-            _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Oscilloscope — Live Analog CH1..CH4", ActionKey = "scope" });
+            _allItems.Add(new PaletteItem { Tag = "Robotics · K-12", Title = "8-Sensor IR Line-Follower PID & S-Turn Track Arena", ActionKey = "robotics:Line-Follower" });
+            _allItems.Add(new PaletteItem { Tag = "Robotics · B.Sc.", Title = "Ackermann vs Mecanum Drive, Quaternion SLERP & H-Bridge 18A Stall", ActionKey = "robotics:H-Bridge" });
+            _allItems.Add(new PaletteItem { Tag = "Robotics · M.Sc.", Title = "Hybrid Position/Force Control (Raibert-Craig) & Industrial Sensors", ActionKey = "robotics:Hybrid" });
+            _allItems.Add(new PaletteItem { Tag = "Robotics · ISO", Title = "ISO/TS 15066 Effective Mass m_R & ISO 9283 Pose Repeatability", ActionKey = "robotics:9283" });
+            _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Oscilloscope — Live Analog CH1..CH4 (ScopeTapHub Master)", ActionKey = "scope" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "FFT Spectrum Analyzer & EMC Masks", ActionKey = "fft" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Signal Lab — Arbitrary & Modulated Generator", ActionKey = "siglab" });
             _allItems.Add(new PaletteItem { Tag = "Hub", Title = "Lab Expansion Hub (Power, Health, AI, Visual Pipeline)", ActionKey = "hub" });

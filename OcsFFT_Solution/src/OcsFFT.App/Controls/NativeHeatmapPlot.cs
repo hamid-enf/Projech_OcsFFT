@@ -33,12 +33,12 @@ namespace Enf.OcsFFT.App.Controls
             _yTitleText = new TextBlock
             {
                 FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromRgb(182, 196, 212)),
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Margin = new Thickness(2),
                 LayoutTransform = new RotateTransform(-90)
             };
+            _yTitleText.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
             Grid.SetRow(_yTitleText, 0);
             Grid.SetColumn(_yTitleText, 0);
             Children.Add(_yTitleText);
@@ -52,18 +52,18 @@ namespace Enf.OcsFFT.App.Controls
             _rangeText = new TextBlock
             {
                 FontSize = 9.5,
-                FontFamily = new FontFamily("Consolas"),
-                Foreground = new SolidColorBrush(Color.FromRgb(132, 148, 170))
+                FontFamily = new FontFamily("Consolas")
             };
+            _rangeText.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextDim");
             DockPanel.SetDock(_rangeText, Dock.Right);
             botBar.Children.Add(_rangeText);
 
             _xTitleText = new TextBlock
             {
                 FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromRgb(182, 196, 212)),
                 HorizontalAlignment = HorizontalAlignment.Center
             };
+            _xTitleText.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
             botBar.Children.Add(_xTitleText);
 
             Grid.SetRow(botBar, 1);

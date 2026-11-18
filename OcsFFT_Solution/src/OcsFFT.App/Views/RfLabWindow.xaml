@@ -129,6 +129,8 @@
                         <ComboBoxItem Content="3. MSc Microwave &amp; Comms" />
                         <ComboBoxItem Content="4. PhD / Postdoc Research" />
                     </ComboBox>
+                    <ToggleButton x:Name="RfTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRfTheoryDrawer"
+                                  Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
                     <Button Content="Oscilloscope" Click="OnRfOpenScope" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
                     <Button Content="Export PNG" Click="OnRfExportPng" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
                     <Button Content="Report (.html)" Click="OnRfExportReport" Padding="9,4" Margin="0,2,0,2" FontSize="11.5"
@@ -137,7 +139,18 @@
             </Grid>
         </Border>
 
-        <!-- ======================== BOTTOM STATUS ======================== -->
+        <!-- ======================== BOTTOM STATUS & THEORY DRAWER ======================== -->
+        <Border x:Name="RfTheoryDrawer" DockPanel.Dock="Bottom" Visibility="Collapsed" Padding="10,8" Margin="0,6,0,0"
+                Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1" CornerRadius="6">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
+                    <Button Content="فارسی / EN" Click="OnToggleRfTheoryLang" Padding="8,3" FontSize="11" Margin="0,0,5,0" />
+                    <Button Content="✕" Click="OnCloseRfTheoryDrawer" Padding="6,3" FontSize="11" />
+                </StackPanel>
+                <TextBlock x:Name="RfTheoryText" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource Brush.Text}"
+                           Text="IEEE RF Theory Reference: Select any RF module or toggle فارسی/EN for bilingual (RTL/LTR) equations." />
+            </DockPanel>
+        </Border>
         <Border DockPanel.Dock="Bottom" Padding="8,5" Margin="0,8,0,0"
                 Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
@@ -931,6 +944,14 @@
                                             <ComboBoxItem Content="30. [M.Sc.] Edge-Coupled Microstrip BPF (Z0e/Z0o Geometry)" />
                                             <ComboBoxItem Content="31. [M.Sc./3GPP] OFDM LS vs MMSE Channel Est &amp; Polar FEC" />
                                             <ComboBoxItem Content="32. [Ph.D.] 6G RIS Phase Optimization + Integrated Sensing &amp; Comms (ISAC)" />
+                                            <ComboBoxItem Content="33. [Diploma] RG-58/LMR-400 Coax Attenuation &amp; Standing Wave |V(z)|" />
+                                            <ComboBoxItem Content="34. [B.Sc.] NRZ/Manchester/AMI PSD + Raised-Cosine ISI Eye Diagram" />
+                                            <ComboBoxItem Content="35. [B.Sc.] Circular Waveguide TE11/TM01 Cutoffs &amp; Skin Depth" />
+                                            <ComboBoxItem Content="36. [M.Sc.] PA Load-Pull Contours &amp; Colpitts Oscillator Startup" />
+                                            <ComboBoxItem Content="37. [M.Sc.] Clarke/Jakes Doppler + MIMO Water-Filling Capacity" />
+                                            <ComboBoxItem Content="38. [4G/5G] SC-FDMA vs OFDMA PAPR CCDF Envelope" />
+                                            <ComboBoxItem Content="39. [Ph.D.] Dolph-Chebyshev Array Mutual Coupling Z_mn Sidelobes" />
+                                            <ComboBoxItem Content="40. [Ph.D.] 3GPP TR 38.901 mmWave Hybrid OMP Beamforming" />
                                         </ComboBox>
                                         <Grid Margin="0,5,0,0">
                                             <Grid.ColumnDefinitions>
@@ -957,8 +978,13 @@
                                                 <ComboBoxItem Content="Option 3 (64-QAM / ESPRIT Coherent)" />
                                             </ComboBox>
                                         </Grid>
-                                        <Button Content="Run Advanced RF Module" Click="OnRunRfAdvModule" Padding="10,6" Margin="0,6,0,0"
-                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Button Content="Run Advanced RF Module" Click="OnRunRfAdvModule" Padding="10,6" Margin="0,0,5,4"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <Button Content="Pin Ref" Click="OnPinRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
+                                            <Button Content="Clear Ref" Click="OnClearRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
+                                            <Button Content="Live HW Tap" Click="OnPullLiveHwTapRf" Padding="8,6" Margin="0,0,0,4" />
+                                        </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="RF TELEMETRY &amp; AUTO-GRADER REPORT">

@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.App.Controls
             bar.Children.Add(MakeBtn("Front", delegate { _mesh.ApplyPreset(NativeMeshPreset.Front); }));
             bar.Children.Add(MakeBtn("Side", delegate { _mesh.ApplyPreset(NativeMeshPreset.Side); }));
             bar.Children.Add(MakeBtn("Wires", delegate { _mesh.CycleDirections(); }));
+            bar.Children.Add(MakeBtn("Shaded", delegate { _mesh.ToggleShadedSurface(); }));
             bar.Children.Add(MakeBtn("Axes", delegate { _userToggledAxes = true; _mesh.ToggleAxes(); }));
             _dragBtn = MakeBtn("Drag: Orbit", delegate
             {
@@ -60,6 +61,7 @@ namespace Enf.OcsFFT.App.Controls
             Children.Add(bar);
 
             _mesh = new NativeMeshSurface();
+            _mesh.SetShadedSurface(true);
             Grid.SetRow(_mesh, 1);
             Children.Add(_mesh);
         }

@@ -19,6 +19,16 @@
                 BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,6">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ComboBox x:Name="RobTierCombo" Width="135" SelectedIndex="0" Margin="0,0,6,0"
+                              SelectionChanged="OnRobTierChanged" ToolTip="Academic Tier Filter">
+                        <ComboBoxItem Content="Tier: All Levels" />
+                        <ComboBoxItem Content="Tier: K-12 / Line" />
+                        <ComboBoxItem Content="Tier: B.Sc. Drive/HW" />
+                        <ComboBoxItem Content="Tier: M.Sc. Force/SLAM" />
+                        <ComboBoxItem Content="Tier: ISO 15066/9283" />
+                    </ComboBox>
+                    <ToggleButton x:Name="RobTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRobTheoryDrawer"
+                                  Padding="9,5" Margin="0,0,6,0" />
                     <Button x:Name="RobEstopBtn" Content="E-STOP" Click="OnToggleEstop" Padding="14,5"
                             Background="#B91C1C" Foreground="White" FontWeight="Bold" Margin="0,0,6,0" />
                     <Button Content="Reset Pose" Click="OnResetAllPose" Padding="9,5" />
@@ -495,6 +505,12 @@
                                         <ComboBoxItem Content="23. [M.Sc./Ph.D.] LCP Rigid-Body Grasp Force-Closure &amp; 6-DOF Stewart IK" />
                                         <ComboBoxItem Content="24. [M.Sc./Ph.D.] RGB-D Depth Cloud + AprilTag 36h11 SE(3) Pose RMSE" />
                                         <ComboBoxItem Content="25. [Industry] ISO/TS 15066 SSM Dynamic Separation &amp; Workcell Energy" />
+                                        <ComboBoxItem Content="26. [K-12] 8-Sensor IR Line-Follower PID &amp; S-Turn Track Arena" />
+                                        <ComboBoxItem Content="27. [B.Sc.] Ackermann vs Mecanum Drive &amp; Quaternion SLERP" />
+                                        <ComboBoxItem Content="28. [B.Sc.] H-Bridge 18A Motor Stall, Battery Sag &amp; Brownout" />
+                                        <ComboBoxItem Content="29. [B.Sc.] Thermocouple K-Type + Wheatstone Strain &amp; Hall Tachometer" />
+                                        <ComboBoxItem Content="30. [M.Sc.] Hybrid Position/Force Compliance Control (Raibert-Craig)" />
+                                        <ComboBoxItem Content="31. [ISO/TS 15066 &amp; ISO 9283] Effective Mass m_R &amp; Pose Repeatability" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>
@@ -527,8 +543,13 @@
                                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Odom Noise / Gust (N):" VerticalAlignment="Center" />
                                         <TextBox Grid.Row="3" Grid.Column="1" x:Name="RobAdvNoiseBox" Text="1.0" Margin="0,2" />
                                     </Grid>
-                                    <Button Content="Run Advanced Robotics Module" Click="OnRunRobAdvModule" Padding="10,6" Margin="0,6,0,0"
-                                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Run Advanced Robotics Module" Click="OnRunRobAdvModule" Padding="10,6" Margin="0,0,5,4"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <Button Content="Pin Ref" Click="OnPinRobAdvRef" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Clear Ref" Click="OnClearRobAdvRef" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Live HW Tap" Click="OnPullLiveHwTapRob" Padding="8,6" Margin="0,0,0,4" />
+                                    </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
                             <GroupBox Header="D-H Table / URDF / IEEE-ISO Telemetry">
@@ -574,7 +595,20 @@
             </TabItem>
         </TabControl>
 
-        <TextBlock Grid.Row="2" x:Name="RobFooterText" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="4,4,4,0"
-                   Text="Ready — Robotics 2D/3D/VR-AR Lab active." />
+        <StackPanel Grid.Row="2">
+            <Border x:Name="RobTheoryDrawer" Visibility="Collapsed" Padding="10,8" Margin="0,4,0,2"
+                    Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1" CornerRadius="6">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
+                        <Button Content="فارسی / EN" Click="OnToggleRobTheoryLang" Padding="8,3" FontSize="11" Margin="0,0,5,0" />
+                        <Button Content="✕" Click="OnCloseRobTheoryDrawer" Padding="6,3" FontSize="11" />
+                    </StackPanel>
+                    <TextBlock x:Name="RobTheoryText" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource Brush.Text}"
+                               Text="ISO/IEEE Robotics Theory: Select any module or click فارسی/EN for bilingual (RTL/LTR) equations." />
+                </DockPanel>
+            </Border>
+            <TextBlock x:Name="RobFooterText" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="4,4,4,0"
+                       Text="Ready — Robotics 2D/3D/VR-AR Lab active." />
+        </StackPanel>
     </Grid>
 </Window>

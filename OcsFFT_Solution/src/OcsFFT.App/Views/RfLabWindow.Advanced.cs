@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / RfLabWindow.Advanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of RfLabWindow for Tab 8:
@@ -23,6 +23,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.App.Controls;
+using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Rf;
 using Enf.OcsFFT.Core.Signals;
 
@@ -30,6 +31,107 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class RfLabWindow
     {
+        private bool _rfTheoryFarsi;
+
+        public void SelectLabTabByQuery(string query)
+        {
+            if (string.IsNullOrWhiteSpace(query) || RfTabs == null) return;
+            for (int i = 0; i < RfTabs.Items.Count; i++)
+            {
+                var ti = RfTabs.Items[i] as TabItem;
+                if (ti != null && Convert.ToString(ti.Header, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    RfTabs.SelectedIndex = i;
+                    return;
+                }
+            }
+            if (RfAdvModeCombo != null)
+            {
+                for (int m = 0; m < RfAdvModeCombo.Items.Count; m++)
+                {
+                    var ci = RfAdvModeCombo.Items[m] as ComboBoxItem;
+                    if (ci != null && Convert.ToString(ci.Content, CultureInfo.InvariantCulture).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        RfTabs.SelectedIndex = RfTabs.Items.Count - 1;
+                        RfAdvModeCombo.SelectedIndex = m;
+                        return;
+                    }
+                }
+            }
+        }
+
+        private void OnToggleRfTheoryDrawer(object sender, RoutedEventArgs e)
+        {
+            if (RfTheoryDrawer == null || RfTheoryDrawerBtn == null) return;
+            RfTheoryDrawer.Visibility = RfTheoryDrawerBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            UpdateRfTheoryDrawer();
+        }
+
+        private void OnCloseRfTheoryDrawer(object sender, RoutedEventArgs e)
+        {
+            if (RfTheoryDrawer != null) RfTheoryDrawer.Visibility = Visibility.Collapsed;
+            if (RfTheoryDrawerBtn != null) RfTheoryDrawerBtn.IsChecked = false;
+        }
+
+        private void OnToggleRfTheoryLang(object sender, RoutedEventArgs e)
+        {
+            _rfTheoryFarsi = !_rfTheoryFarsi;
+            UpdateRfTheoryDrawer();
+        }
+
+        private void UpdateRfTheoryDrawer()
+        {
+            if (RfTheoryText == null) return;
+            if (_rfTheoryFarsi)
+            {
+                RfTheoryText.FlowDirection = FlowDirection.RightToLeft;
+                RfTheoryText.Text = "تئوری استاندارد RF (IEEE 287 / IEEE 145 / 3GPP TS 38.211): "
+                    + "ضریب بازتاب Γ=(Z_L-Z0)/(Z_L+Z0)، نسبت موج ایستاده VSWR=(1+|Γ|)/(1-|Γ|)، عمق نفوذ δ=1/√(πfμσ)، "
+                    + "ظرفیت کانال مایمو C=Σlog2(1+P_i·λ_i/N0) و شکل‌دهی پرتو ترکیبی OMP در موج میلی‌متری.";
+            }
+            else
+            {
+                RfTheoryText.FlowDirection = FlowDirection.LeftToRight;
+                RfTheoryText.Text = "IEEE RF Theory (IEEE 287 / 145 / 3GPP 38.901): Γ=(Z_L-Z0)/(Z_L+Z0), VSWR=(1+|Γ|)/(1-|Γ|), Skin Depth δ=1/√(πfμσ), "
+                    + "Circular Waveguide fc_mn = c·p_mn/(2πa), Water-Filling MIMO Capacity, & Hybrid Analog-Digital OMP Beamforming.";
+            }
+        }
+
+        private void OnPinRfAdvRef(object sender, RoutedEventArgs e)
+        {
+            if (RfAdvTopChart != null) RfAdvTopChart.PinReferenceTrace(0, "Pinned");
+            if (RfAdvBotChart != null) RfAdvBotChart.PinReferenceTrace(0, "Pinned");
+        }
+
+        private void OnClearRfAdvRef(object sender, RoutedEventArgs e)
+        {
+            if (RfAdvTopChart != null) RfAdvTopChart.ClearReferenceTrace();
+            if (RfAdvBotChart != null) RfAdvBotChart.ClearReferenceTrace();
+        }
+
+        private void OnPullLiveHwTapRf(object sender, RoutedEventArgs e)
+        {
+            ScopeTapRunHeader hdr = ScopeTapHub.Current;
+            if (hdr == null || hdr.SampleRateHz <= 0.0 || ScopeTapHub.Channels.Length == 0)
+            {
+                RfAdvReadoutBox.Text = "No live ScopeTapHub board running — start Oscilloscope acquisition to stream live RF I/Q into Tab 8!";
+                return;
+            }
+            var buf = new double[1024];
+            int n = ScopeTapHub.Channels[0].SnapshotLatest(buf);
+            if (n < 16) return;
+            var xs = new double[n];
+            var ys = new double[n];
+            for (int i = 0; i < n; i++) { xs[i] = i / hdr.SampleRateHz * 1e6; ys[i] = buf[i]; }
+            RfAdvTopChart.Visibility = Visibility.Visible;
+            RfAdvMesh3D.Visibility = Visibility.Collapsed;
+            RfAdvSmithChart.Visibility = Visibility.Collapsed;
+            RfAdvHeatmap.Visibility = Visibility.Collapsed;
+            RfAdvTopChart.ClearAll();
+            RfAdvTopChart.SetParametricData(0, xs, ys);
+            RfAdvTopChart.ZoomExtents();
+            RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture, "Live ScopeTapHub RF Capture: {0} samples @ {1:F0} Hz", n, hdr.SampleRateHz);
+        }
         private void InitializeRfAdvCharts()
         {
             if (RfAdvTopChart == null) return;
@@ -631,6 +733,78 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotTitle.Text = "ISAC INTEGRATED RADAR RANGE PROFILE (Target @ 45m, dB)";
                 RfAdvBotChart.SetAxisStyle("Range (m)", "Normalized Echo (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(2, res.RangeProfileMeters, res.IsacRangeEchoDb);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 32) // Coax Loss & Standing Wave |V(z)|
+            {
+                CoaxAndStandingWaveResult res = RfStandardClosureEngine.AnalyzeCoaxAndStandingWave(0.45);
+                RfAdvTopTitle.Text = "COAX STANDING WAVE ENVELOPE |V(z)| ALONG LINE (λ)";
+                RfAdvTopChart.SetAxisStyle("Position z/λ", "|V(z)| (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.DistanceLambda, res.StandingWaveEnvelopeV);
+                RfAdvBotTitle.Text = "COAX ATTENUATION (dB/10m): ■ RG-58  ■ LMR-400";
+                RfAdvBotChart.SetAxisStyle("Freq (GHz)", "Loss (dB/10m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.FreqGhz, res.Rg58LossDbPer10m);
+                RfAdvBotChart.SetParametricData(1, res.FreqGhz, res.Lmr400LossDbPer10m);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 33) // NRZ/Manchester/AMI PSD + RRC ISI Eye
+            {
+                SsbLineCodeAndRrcResult res = RfStandardClosureEngine.SimulateLineCodingAndRrcEye(0.35);
+                RfAdvTopTitle.Text = "LINE CODE PSD (dB): ■ NRZ  ■ Manchester  ■ AMI";
+                RfAdvTopChart.SetAxisStyle("Norm Freq f·Tb", "PSD (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqNorm, res.NrzPsdDb);
+                RfAdvTopChart.SetParametricData(1, res.FreqNorm, res.ManchesterPsdDb);
+                RfAdvTopChart.SetParametricData(2, res.FreqNorm, res.AmiPsdDb);
+                RfAdvBotTitle.Text = "RAISED-COSINE ISI EYE DIAGRAM (2-UI Trace)";
+                RfAdvBotChart.SetAxisStyle("Time (UI)", "Amplitude (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.EyeTimeUi, res.EyeSampleVolts);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 34) // Circular Waveguide TE11/TM01 & Skin Depth
+            {
+                CircularWgAndSkinDepthResult res = RfStandardClosureEngine.AnalyzeCircularWaveguideAndSkinDepth(12.0);
+                RfAdvTopTitle.Text = "CIRCULAR WAVEGUIDE TE11 ATTENUATION (α dB/m)";
+                RfAdvTopChart.SetAxisStyle("Freq (GHz)", "α_c (dB/m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.Te11AttenDbPerM);
+                RfAdvBotTitle.Text = "COPPER SKIN DEPTH δ (μm) vs FREQUENCY";
+                RfAdvBotChart.SetAxisStyle("Freq (GHz)", "Skin Depth δ (μm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.FreqGhz, res.CopperSkinDepthUm);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 35) // PA Load-Pull & Colpitts Startup
+            {
+                LoadPullAndColpittsResult res = RfStandardClosureEngine.ComputeLoadPullAndColpitts(0.32, -0.18);
+                RfAdvTopTitle.Text = "PA LOAD-PULL CONSTANT-POWER CONTOUR ON Γ-PLANE";
+                RfAdvTopChart.SetAxisStyle("Re(Γ)", "Im(Γ)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.LoadPullRe, res.LoadPullIm);
+                RfAdvBotTitle.Text = "COLPITTS OSCILLATOR NONLINEAR STARTUP TRANSIENT v(t)";
+                RfAdvBotChart.SetAxisStyle("Time (ns)", "v_tank (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.OscTimeNs, res.OscVtankVolts);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 36 || mode == 37) // Clarke/Jakes Doppler + MIMO WF + SC-FDMA PAPR CCDF
+            {
+                JakesWaterFillScFdmaResult res = RfStandardClosureEngine.SimulateJakesWaterFillingAndScFdma(15.0);
+                RfAdvTopTitle.Text = "CLARKE/JAKES U-SHAPED DOPPLER SPECTRUM S(f/f_D)";
+                RfAdvTopChart.SetAxisStyle("Norm Doppler f/f_D", "PSD", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.DopplerShiftNorm, res.JakesPsd);
+                RfAdvBotTitle.Text = "UPLINK 4G/5G PAPR CCDF: ■ OFDMA  ■ SC-FDMA";
+                RfAdvBotChart.SetAxisStyle("PAPR Threshold (dB)", "CCDF", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.PaprDb, res.OfdmCcdf);
+                RfAdvBotChart.SetParametricData(1, res.PaprDb, res.ScFdmaCcdf);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 38 || mode == 39) // Dolph-Chebyshev Mutual Coupling + 3GPP Hybrid OMP Beamforming
+            {
+                ArrayCouplingAndHybridBfResult res = RfStandardClosureEngine.SimulateMutualCouplingAndHybridBf(16);
+                RfAdvTopTitle.Text = "ARRAY PATTERN (dB): ■ Uniform  ■ Dolph-Chebyshev (-30 dB)";
+                RfAdvTopChart.SetAxisStyle("Angle θ (deg)", "Pattern (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.AngleDeg, res.UniformPatternDb);
+                RfAdvTopChart.SetParametricData(1, res.AngleDeg, res.DolphChebyshevPatternDb);
+                RfAdvBotTitle.Text = "mmWAVE HYBRID OMP vs FULL-DIGITAL RATE (bps/Hz)";
+                RfAdvBotChart.SetAxisStyle("SNR (dB)", "Spectral Efficiency (bps/Hz)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.SnrDb, res.DigitalBfRate);
+                RfAdvBotChart.SetParametricData(0, res.SnrDb, res.HybridOmpBfRate);
                 RfAdvReadoutBox.Text = res.Summary;
             }
 

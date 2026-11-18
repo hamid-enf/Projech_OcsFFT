@@ -12,10 +12,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 93 | 101,669 | 52 | 99 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 98 | 103,134 | 53 | 108 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,366 | 7 | 23 |
-| OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,401 | 0 | 102 |
-| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 475 | 215,418 | 0 | 1478 |
+| OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,487 | 0 | 102 |
+| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 479 | 217,186 | 0 | 1507 |
 | OcsFFT.Core.Tests | Exe | net472 | 7.3 | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0, net472 | 7.3 | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,485 | 0 | 49 |
@@ -79,13 +79,13 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 5 | 2,678 | 5 |
-| Controls | 4 | 1,474 | 5 |
-| Dialogs | 8 | 1,037 | 9 |
+| (root) | 5 | 2,696 | 5 |
+| Controls | 8 | 2,170 | 12 |
+| Dialogs | 9 | 1,137 | 11 |
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 1,915 | 1 |
 | Services | 11 | 3,889 | 22 |
-| Views | 62 | 89,813 | 70 |
+| Views | 62 | 90,464 | 70 |
 
 ### OcsFFT.Charting
 
@@ -98,7 +98,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 41 | 11,401 | 102 |
+| (root) | 41 | 11,487 | 102 |
 
 ### OcsFFT.Core
 
@@ -121,12 +121,12 @@ One row per source folder, so a change can be located before it is made.
 | Health | 7 | 1,647 | 22 |
 | Motion | 3 | 1,105 | 12 |
 | Motor | 2 | 447 | 7 |
-| Pipeline | 1 | 400 | 8 |
+| Pipeline | 1 | 451 | 11 |
 | Power | 11 | 2,812 | 36 |
-| Rf | 9 | 6,715 | 63 |
-| Robotics | 9 | 4,967 | 67 |
-| SelfTest | 92 | 64,640 | 263 |
-| Signals | 178 | 77,668 | 537 |
+| Rf | 10 | 7,172 | 71 |
+| Robotics | 10 | 5,269 | 73 |
+| SelfTest | 92 | 64,697 | 263 |
+| Signals | 180 | 78,569 | 550 |
 | Streams | 6 | 1,823 | 15 |
 | Ui | 6 | 935 | 11 |
 | Units | 3 | 443 | 5 |
