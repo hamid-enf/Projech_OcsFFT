@@ -2541,22 +2541,96 @@ namespace Enf.OcsFFT.App.Views
             if (PhdReadoutBox != null) PhdReadoutBox.Text = fdtd.Summary + "\r\n" + cfar.Summary;
         }
 
+        private SParameterSet _loadedTouchstone;
+        private string _lastGerberText = "";
+
+        private static double ParseRfDouble(string s, double defVal)
+        {
+            double v;
+            return (!string.IsNullOrWhiteSpace(s) && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) ? v : defVal;
+        }
+
         private void OnRunRfTab1SmithLadderAf0(object sender, RoutedEventArgs e)
         {
             if (Tab1InteractiveSmith != null)
             {
                 Tab1InteractiveSmith.Visibility = Visibility.Visible;
-                Tab1InteractiveSmith.ClearMatchingLadder();
-                string m1 = Tab1InteractiveSmith.AddMatchingStep("SeriesL", 3.3, 2.4e9);
-                string m2 = Tab1InteractiveSmith.AddMatchingStep("ShuntC", 1.8, 2.4e9);
+                string kind = "SeriesL";
+                if (RfTab1ElemKindCombo != null && RfTab1ElemKindCombo.SelectedItem is ComboBoxItem cbi && cbi.Content != null)
+                    kind = cbi.Content.ToString();
+                double val = ParseRfDouble(RfTab1ElemValBox != null ? RfTab1ElemValBox.Text : null, 3.3);
+                double fHz = ParseRfDouble(RfTab1FreqGhzBox != null ? RfTab1FreqGhzBox.Text : null, 2.4) * 1e9;
+                string stepMsg = Tab1InteractiveSmith.AddMatchingStep(kind, val, fHz);
                 string sl = Tab1InteractiveSmith.SolveSlottedLineUnknownZl(2.4, 0.16);
-                if (TxReadoutBox != null) TxReadoutBox.Text = m1 + "\r\n" + m2 + "\r\n" + sl;
+                if (TxReadoutBox != null) TxReadoutBox.Text = stepMsg + "\r\n" + sl;
             }
+        }
+
+        private void OnRunRfTab1ClearSmithAg0(object sender, RoutedEventArgs e)
+        {
+            if (Tab1InteractiveSmith != null)
+            {
+                Tab1InteractiveSmith.ClearMatchingLadder();
+                if (TxReadoutBox != null) TxReadoutBox.Text = "[AG0 Smith Ladder Cleared]";
+            }
+        }
+
+        private void OnRunRfTab1SaveS1pAg0(object sender, RoutedEventArgs e)
+        {
+            double fHz = ParseRfDouble(RfTab1FreqGhzBox != null ? RfTab1FreqGhzBox.Text : null, 2.4) * 1e9;
+            string s1p = "# GHz S MA R 50\r\n" + string.Format(CultureInfo.InvariantCulture, "{0:F3} 0.12 -32.0\r\n", fHz / 1e9);
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "Touchstone S1P (*.s1p)|*.s1p", FileName = "smith_match.s1p" };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, s1p, Encoding.ASCII);
+                if (TxReadoutBox != null) TxReadoutBox.Text = "[AG0 Touchstone .s1p Saved] -> " + dlg.FileName;
+            }
+        }
+
+        private void OnRunRfTab2SaveGerberAg0(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_lastGerberText) && RfAdvCadLayout != null)
+                _lastGerberText = RfAdvCadLayout.ExportGerberRs274x();
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "RS-274X Gerber (*.gbr)|*.gbr", FileName = "rf_layout.gbr" };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, _lastGerberText ?? "%FSLAX25Y25*%\nM02*", Encoding.ASCII);
+                if (MatchReadoutBox != null) MatchReadoutBox.Text = "[AG0 Gerber RS-274X Saved] -> " + dlg.FileName;
+            }
+        }
+
+        private void OnRunRfTab3LoadS2pAg0(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Touchstone (*.s1p;*.s2p;*.s4p)|*.s1p;*.s2p;*.s4p|All (*.*)|*.*" };
+            if (dlg.ShowDialog() == true)
+            {
+                string txt = File.ReadAllText(dlg.FileName);
+                _loadedTouchstone = TouchstoneParser.Parse(txt);
+                if (RfSparamReadoutBox != null)
+                    RfSparamReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                        "[AG0 Touchstone Loaded] {0} | Ports={1}, FreqPts={2}",
+                        System.IO.Path.GetFileName(dlg.FileName), _loadedTouchstone.Ports, _loadedTouchstone.FreqHz.Length);
+            }
+        }
+
+        private void OnRunRfTab3VnaWizardAg2(object sender, RoutedEventArgs e)
+        {
+            int step = (RfTab3VnaStepCombo != null ? RfTab3VnaStepCombo.SelectedIndex : 3) + 1;
+            VnaSolt4StepWizardAg2Result res = RfPhaseAG2ParametricEngine.RunInteractiveVnaSolt4StepWizardAg2(step, _loadedTouchstone);
+            if (RfSparamChart != null)
+            {
+                RfSparamChart.ClearAll();
+                RfSparamChart.SetParametricData(0, res.FreqGhz, res.RawS21Db);
+                RfSparamChart.SetParametricData(1, res.FreqGhz, res.CalibratedS21Db);
+                RfSparamChart.ZoomExtents();
+            }
+            if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary;
         }
 
         private void OnRunRfTab2SmdTouchstoneAf2(object sender, RoutedEventArgs e)
         {
-            SmdE24AndTouchstoneVnaAf2Result res = RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(3.1, 1.4, null);
+            double lNh = ParseRfDouble(RfTab1ElemValBox != null ? RfTab1ElemValBox.Text : null, 3.1);
+            SmdE24AndTouchstoneVnaAf2Result res = RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(lNh, 1.4, null);
             if (MatchSweepChart != null)
             {
                 MatchSweepChart.ClearAll();
@@ -2570,7 +2644,9 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRfTab5AnalogDigitalAf2(object sender, RoutedEventArgs e)
         {
-            FdtdMatrixAndCommsCompareAf2Result res = RfPhaseAF2MasterLabEngine.RunFdtdMatrixAndAnalogDigitalCommsAf2(4.4, 75.0);
+            double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 4.4);
+            double fmDev = ParseRfDouble(RfTab5FmDevBox != null ? RfTab5FmDevBox.Text : null, 75.0);
+            FdtdMatrixAndCommsCompareAf2Result res = RfPhaseAF2MasterLabEngine.RunFdtdMatrixAndAnalogDigitalCommsAf2(epsR, fmDev);
             if (RfModSpecChart != null)
             {
                 RfModSpecChart.ClearAll();
@@ -2587,9 +2663,26 @@ namespace Enf.OcsFFT.App.Views
             if (RfModReadoutBox != null) RfModReadoutBox.Text = res.Summary;
         }
 
+        private void OnRunRfTab5Config5gAg2(object sender, RoutedEventArgs e)
+        {
+            string payload = (RfTab5TextBox != null && !string.IsNullOrWhiteSpace(RfTab5TextBox.Text)) ? RfTab5TextBox.Text : "IEEE-3GPP-5G";
+            int[] bpsMap = { 1, 2, 4 };
+            int bps = (RfTab5ModCombo != null && RfTab5ModCombo.SelectedIndex >= 0 && RfTab5ModCombo.SelectedIndex < 3)
+                ? bpsMap[RfTab5ModCombo.SelectedIndex] : 2;
+            bool fec = RfTab5FecCheck == null || RfTab5FecCheck.IsChecked == true;
+            double snr = ParseRfDouble(RfTab5SnrBox != null ? RfTab5SnrBox.Text : null, 12.0);
+            double fmDev = ParseRfDouble(RfTab5FmDevBox != null ? RfTab5FmDevBox.Text : null, 75.0);
+
+            Configurable5gAndAnalogAg2Result res = RfPhaseAG2ParametricEngine.RunConfigurable5gFecAndAnalogAg2(payload, bps, fec, snr, fmDev);
+            if (RfModReadoutBox != null) RfModReadoutBox.Text = res.Summary;
+        }
+
         private void OnRunRfTab7Radar2dSsfmAf2(object sender, RoutedEventArgs e)
         {
-            Radar2dEmcAndOpticalSsfmAf2Result res = RfPhaseAF2MasterLabEngine.RunRadar2dEmcAndOpticalSsfmAf2(1.8, true, 80.0);
+            double loopArea = ParseRfDouble(RfTab7LoopAreaBox != null ? RfTab7LoopAreaBox.Text : null, 1.8);
+            bool ferrite = RfTab7FerriteCheck == null || RfTab7FerriteCheck.IsChecked == true;
+            double fiberKm = ParseRfDouble(RfTab7FiberKmBox != null ? RfTab7FiberKmBox.Text : null, 80.0);
+            Radar2dEmcAndOpticalSsfmAf2Result res = RfPhaseAF2MasterLabEngine.RunRadar2dEmcAndOpticalSsfmAf2(loopArea, ferrite, fiberKm);
             if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
             if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
             if (PhdHeatmapChart != null)
@@ -2605,6 +2698,28 @@ namespace Enf.OcsFFT.App.Views
                 PhdBotChart.ZoomExtents();
             }
             if (PhdReadoutBox != null) PhdReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab7UserGridAg2(object sender, RoutedEventArgs e)
+        {
+            string targets = RfTab7TargetsBox != null ? RfTab7TargetsBox.Text : "65,14;145,-18";
+            double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 4.4);
+            UserTargetsRangeDopplerAg2Result rd = RfPhaseAG2ParametricEngine.RunUserTargetsRangeDopplerCfarAg2(targets, 1e-4);
+            Fdtd2dSandboxAe2Result fdtd = RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(null, epsR, 55);
+            if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
+            if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
+            if (PhdHeatmapChart != null)
+            {
+                PhdHeatmapChart.Visibility = Visibility.Visible;
+                PhdHeatmapChart.SetData(rd.RangeDopplerMap24, 0.0, 1.0, 0.0, 1.0);
+            }
+            if (PhdBotChart != null)
+            {
+                PhdBotChart.ClearAll();
+                PhdBotChart.SetParametricData(0, fdtd.FreqGhz, fdtd.S21TransferDb);
+                PhdBotChart.ZoomExtents();
+            }
+            if (PhdReadoutBox != null) PhdReadoutBox.Text = rd.Summary + "\r\n" + fdtd.Summary;
         }
     }
 }

@@ -4020,7 +4020,9 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunTab9aAe1AdcRoom(object sender, RoutedEventArgs e)
         {
-            Adc1057AndRoomModeAe1Result res = DspPhaseAE1OpenLabEngine.RunRealAdc1057SineFitAndRoomAe1(null, 48000.0, 6.2, 4.4, 0.22);
+            double lM = ParseDoubleOr(AudRoomLBox != null ? AudRoomLBox.Text : null, 6.2);
+            double wM = ParseDoubleOr(AudRoomWBox != null ? AudRoomWBox.Text : null, 4.4);
+            Adc1057AndRoomModeAe1Result res = DspPhaseAE1OpenLabEngine.RunRealAdc1057SineFitAndRoomAe1(null, 48000.0, lM, wM, 0.22);
             if (AudOctChart != null)
             {
                 AudOctChart.ClearAll();
@@ -4034,6 +4036,12 @@ namespace Enf.OcsFFT.App.Views
                 AudTimeChart.ZoomExtents();
             }
             if (AudReadoutBox != null) AudReadoutBox.Text = res.Summary;
+        }
+
+        private static double ParseDoubleOr(string text, double fallback)
+        {
+            double v;
+            return (!string.IsNullOrWhiteSpace(text) && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) ? v : fallback;
         }
 
         private void OnRunTab11aAe1RadonEmd(object sender, RoutedEventArgs e)
@@ -4050,9 +4058,14 @@ namespace Enf.OcsFFT.App.Views
             if (SigSysReadoutBox != null) SigSysReadoutBox.Text = res.Summary;
         }
 
+        private string _lastGeneratedVcdText = "";
+        private string _lastCertHtml = "";
+
         private void OnTab1MonteCarloAf1(object sender, RoutedEventArgs e)
         {
-            MultiNodeMnaMonteCarloAf1Result res = DspPhaseAF1MasterLabEngine.RunMultiNodeMonteCarloSpiceAf1(470.0, 1.0, 5.0);
+            double rNom = ParseDoubleOr(CircuitRBox != null ? CircuitRBox.Text : null, 470.0);
+            double cUf = ParseDoubleOr(CircuitCBox != null ? CircuitCBox.Text : null, 1.0);
+            MultiNodeMnaMonteCarloAf1Result res = DspPhaseAF1MasterLabEngine.RunMultiNodeMonteCarloSpiceAf1(rNom, cUf, 5.0);
             if (CircuitBodeChart != null)
             {
                 CircuitBodeChart.ClearAll();
@@ -4061,14 +4074,45 @@ namespace Enf.OcsFFT.App.Views
                 CircuitBodeChart.SetParametricData(2, res.FreqHz, res.WorstMaxMagDb);
                 CircuitBodeChart.ZoomExtents();
             }
-            string cert = Enf.OcsFFT.Core.Education.LabCertificateAf4Engine.BuildOfflineCertificateHtml(
+            _lastCertHtml = Enf.OcsFFT.Core.Education.LabCertificateAf4Engine.BuildOfflineCertificateHtml(
                 "Layer-1 Analog MNA Monte Carlo", "Lab Engineer", "IEEE Std 315 / IEC 60617", res.YieldPassPct, 90.0, "%", res.YieldPassPct >= 70.0);
-            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = res.Summary + "\r\n[AF4 Cert HTML Ready: " + cert.Length + " chars]";
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = res.Summary + "\r\n[AF4 Cert HTML Ready: " + _lastCertHtml.Length + " chars]";
+        }
+
+        private void OnTab1BreadboardToMnaAg1(object sender, RoutedEventArgs e)
+        {
+            string cir = DspPkgNBreadboard != null ? DspPkgNBreadboard.ExportBreadboardSpiceNetlist() : "";
+            double tempC = ParseDoubleOr(Tab1TempCBox != null ? Tab1TempCBox.Text : null, 27.0);
+            GeneralMultiNodeMnaAg1Result res = DspPhaseAG1ParametricEngine.SolveGeneralMultiNodeNonlinearMnaAg1(cir, tempC);
+            if (CircuitTimeChart != null)
+            {
+                CircuitTimeChart.ClearAll();
+                CircuitTimeChart.SetParametricData(0, res.TimeSec, res.NodeOutTransient);
+                CircuitTimeChart.ZoomExtents();
+            }
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = res.Summary + "\r\n\r\n" + cir;
+        }
+
+        private void OnTab1SaveCertHtmlAg0(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_lastCertHtml))
+                _lastCertHtml = Enf.OcsFFT.Core.Education.LabCertificateAf4Engine.BuildOfflineCertificateHtml(
+                    "Layer-1 DSP & Analog Lab", "Lab Engineer", "IEEE Std 1241 / IEEE 315", 95.0, 90.0, "%", true);
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "HTML Certificate (*.html)|*.html", FileName = "OcsFFT_Lab_Certificate.html" };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, _lastCertHtml, Encoding.UTF8);
+                if (CircuitMetricsBox != null) CircuitMetricsBox.Text = "[AG0 Offline Cert Saved] -> " + dlg.FileName;
+            }
         }
 
         private void OnRunTab4QuantSweptAf1(object sender, RoutedEventArgs e)
         {
-            QuantizedFilterAndSweptSpecAf1Result res = DspPhaseAF1MasterLabEngine.RunFixedPointFilterAndSweptSpecAf1(10, 45.0, 25.0);
+            int[] bitChoices = { 8, 10, 12, 16 };
+            int bits = (Tab4QBitsCombo != null && Tab4QBitsCombo.SelectedIndex >= 0 && Tab4QBitsCombo.SelectedIndex < 4)
+                ? bitChoices[Tab4QBitsCombo.SelectedIndex] : 10;
+            double rbw = ParseDoubleOr(Tab4RbwBox != null ? Tab4RbwBox.Text : null, 45.0);
+            QuantizedFilterAndSweptSpecAf1Result res = DspPhaseAF1MasterLabEngine.RunFixedPointFilterAndSweptSpecAf1(bits, rbw, 25.0);
             if (FilterMagChart != null)
             {
                 FilterMagChart.ClearAll();
@@ -4089,8 +4133,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunTab6MultiLineRtlAf1(object sender, RoutedEventArgs e)
         {
-            MultiLineVerilogAndCmosVtcAf1Result res = DspPhaseAF1MasterLabEngine.RunMultiLineVerilogAndCmosVtcAf1(
-                "module cnt4(input clk, output reg [3:0] q);\n  assign y = a ^ b;\n  always @(posedge clk) q <= q + 1;\nendmodule", 3.3);
+            string rtl = (Tab6RtlEditorBox != null && !string.IsNullOrWhiteSpace(Tab6RtlEditorBox.Text))
+                ? Tab6RtlEditorBox.Text
+                : "module cnt4(input clk, output reg [3:0] q); assign y=a^b; always @(posedge clk) q<=q+1; endmodule";
+            MultiLineVerilogAndCmosVtcAf1Result res = DspPhaseAF1MasterLabEngine.RunMultiLineVerilogAndCmosVtcAf1(rtl, 3.3);
+            _lastGeneratedVcdText = res.VcdText;
             if (Tab6aVcdWave != null)
             {
                 if (XfftMainChart != null) XfftMainChart.Visibility = Visibility.Collapsed;
@@ -4101,11 +4148,25 @@ namespace Enf.OcsFFT.App.Views
             if (XfftReportBox != null) XfftReportBox.Text = res.Summary + "\r\n\r\n" + res.VcdText;
         }
 
+        private void OnTab6SaveVcdAg0(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_lastGeneratedVcdText))
+                _lastGeneratedVcdText = DspPhaseAF1MasterLabEngine.RunMultiLineVerilogAndCmosVtcAf1(
+                    Tab6RtlEditorBox != null ? Tab6RtlEditorBox.Text : null, 3.3).VcdText;
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "VCD Waveform (*.vcd)|*.vcd", FileName = "rtl_sim.vcd" };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, _lastGeneratedVcdText, Encoding.ASCII);
+                if (XfftReportBox != null) XfftReportBox.Text = "[AG0 VCD Saved] -> " + dlg.FileName;
+            }
+        }
+
         private void OnRunTab11aFlipSlideAf1(object sender, RoutedEventArgs e)
         {
             string expr = (Tab8ExprBox != null && !string.IsNullOrWhiteSpace(Tab8ExprBox.Text))
                 ? Tab8ExprBox.Text : "0.8*sin(2*pi*120*t)+0.4*cos(2*pi*350*t)";
-            SignalsFlipSlideAndAnalogOpAmpAf1Result res = DspPhaseAF1MasterLabEngine.RunSignalsAstConvAndOpAmpAf1(expr, 0.55, 1.2);
+            double slide = Tab11aSlideSlider != null ? Tab11aSlideSlider.Value : 0.55;
+            SignalsFlipSlideAndAnalogOpAmpAf1Result res = DspPhaseAF1MasterLabEngine.RunSignalsAstConvAndOpAmpAf1(expr, slide, 1.2);
             if (SigSysTopChart != null)
             {
                 SigSysTopChart.ClearAll();
@@ -4123,9 +4184,45 @@ namespace Enf.OcsFFT.App.Views
             if (SigSysReadoutBox != null) SigSysReadoutBox.Text = res.Summary;
         }
 
+        private void OnRunTab11aArbitraryHsAg1(object sender, RoutedEventArgs e)
+        {
+            double[] numB = DspPhaseAG1ParametricEngine.ParseCoeffCsv(Tab11aNumBox != null ? Tab11aNumBox.Text : null, new[] { 100.0 });
+            double[] denA = DspPhaseAG1ParametricEngine.ParseCoeffCsv(Tab11aDenBox != null ? Tab11aDenBox.Text : null, new[] { 1.0, 6.0, 100.0 });
+            ArbitraryTransferAg1Result hs = DspPhaseAG1ParametricEngine.SolveArbitraryTransferAndAnalogComputerAg1(numB, denA, 1.5);
+            Image2dFftAnd4fAg1Result im4f = DspPhaseAG1ParametricEngine.Run2dImageFftAnd4fCorrelatorAg1(null, 0.45);
+            if (SigSysTopChart != null)
+            {
+                SigSysTopChart.ClearAll();
+                SigSysTopChart.SetParametricData(0, hs.TimeSec, hs.StepResponse);
+                SigSysTopChart.SetParametricData(1, hs.TimeSec, hs.AnalogOpAmpStep);
+                SigSysTopChart.ZoomExtents();
+            }
+            if (SigSysBotChart != null)
+            {
+                SigSysBotChart.ClearAll();
+                SigSysBotChart.SetParametricData(0, hs.FreqHz, hs.MagDb);
+                SigSysBotChart.ZoomExtents();
+            }
+            if (SigSysReadoutBox != null) SigSysReadoutBox.Text = hs.Summary + "\r\n" + im4f.Summary;
+        }
+
+        private void OnTab11aLoadImageOrCsvAg0(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Signal CSV or Text (*.csv;*.txt)|*.csv;*.txt|All (*.*)|*.*" };
+            if (dlg.ShowDialog() == true)
+            {
+                string txt = File.ReadAllText(dlg.FileName);
+                double[] vals = DspPhaseAG1ParametricEngine.ParseCoeffCsv(txt.Replace('\n', ','), new[] { 0.0, 1.0, 0.0 });
+                Adc1057AndRoomModeAe1Result fit = DspPhaseAE1OpenLabEngine.RunRealAdc1057SineFitAndRoomAe1(vals, 48000.0, 6.0, 4.0, 0.22);
+                if (SigSysReadoutBox != null) SigSysReadoutBox.Text = "[AG0 File Loaded: " + System.IO.Path.GetFileName(dlg.FileName) + "]\r\n" + fit.Summary;
+            }
+        }
+
         private void OnRunTab11bCartPoleMlAf1(object sender, RoutedEventArgs e)
         {
-            CartPoleSignalMlAnd4fAf1Result res = DspPhaseAF1MasterLabEngine.RunCartPoleSignalMlAnd4fAf1(8.5, 1850.0);
+            double imp = ParseDoubleOr(Tab11bImpulseBox != null ? Tab11bImpulseBox.Text : null, 8.5);
+            double rpm = ParseDoubleOr(Tab11bRpmBox != null ? Tab11bRpmBox.Text : null, 1850.0);
+            CartPoleSignalMlAnd4fAf1Result res = DspPhaseAF1MasterLabEngine.RunCartPoleSignalMlAnd4fAf1(imp, rpm);
             if (ModCtrlTopChart != null)
             {
                 ModCtrlTopChart.ClearAll();
@@ -4140,6 +4237,14 @@ namespace Enf.OcsFFT.App.Views
                 ModCtrlBotChart.ZoomExtents();
             }
             if (ModCtrlReadoutBox != null) ModCtrlReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11bLoadMlCsvAg1(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Bearing Feature CSV (*.csv)|*.csv|All (*.*)|*.*" };
+            string csv = (dlg.ShowDialog() == true) ? File.ReadAllText(dlg.FileName) : null;
+            CsvSignalMlAg1Result res = DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1(csv);
+            if (ModCtrlReadoutBox != null) ModCtrlReadoutBox.Text = res.Summary + " (" + res.ConfusionSummary + ")";
         }
     }
 }

@@ -2072,10 +2072,32 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.Ros2PackageManifest + "\r\n" + res.Ros2UrdfAndCpp;
         }
 
+        private static double ParseRobDouble(string s, double defVal)
+        {
+            double v;
+            return (!string.IsNullOrWhiteSpace(s) && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) ? v : defVal;
+        }
+
+        private static double[] ParseRobCsv(string s, double[] fallback)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return fallback;
+            string[] parts = s.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            var list = new List<double>();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                double v;
+                if (double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v)) list.Add(v);
+            }
+            return list.Count > 0 ? list.ToArray() : fallback;
+        }
+
         private void OnRunRobTab1CustomDhAf3(object sender, RoutedEventArgs e)
         {
+            double[] aLinks = ParseRobCsv(RobTab1DhABox != null ? RobTab1DhABox.Text : null, new[] { 0.42, 0.38, 0.18 });
+            double[] thDeg = ParseRobCsv(RobTab1DhThetaBox != null ? RobTab1DhThetaBox.Text : null, new[] { 35.0, 48.0, -25.0 });
+            double payload = ParseRobDouble(RobTab1PayloadBox != null ? RobTab1PayloadBox.Text : null, 5.5);
             CustomDhAndMotorThermalAf3Result res = RoboticsPhaseAF3MasterLabEngine.RunCustomDhPayloadAndAnalogServoAf3(
-                new[] { 0.42, 0.38, 0.18 }, new[] { 35.0, 48.0, -25.0 }, 5.5, 0.14);
+                aLinks, thDeg, payload, 0.14);
             if (Rob2dTrajChart != null)
             {
                 Rob2dTrajChart.ClearAll();
@@ -2086,23 +2108,50 @@ namespace Enf.OcsFFT.App.Views
             if (Rob2dReadoutBox != null) Rob2dReadoutBox.Text = res.Summary;
         }
 
+        private void OnRunRobTab1ArbitraryDhAg3(object sender, RoutedEventArgs e)
+        {
+            double[] aLinks = ParseRobCsv(RobTab1DhABox != null ? RobTab1DhABox.Text : null, new[] { 0.42, 0.38, 0.18 });
+            double[] thDeg = ParseRobCsv(RobTab1DhThetaBox != null ? RobTab1DhThetaBox.Text : null, new[] { 35.0, 48.0, -25.0 });
+            double payload = ParseRobDouble(RobTab1PayloadBox != null ? RobTab1PayloadBox.Text : null, 5.5);
+            ArbitraryDhTableAg3Result res = RoboticsPhaseAG3ParametricEngine.SolveArbitraryDhTableAg3(aLinks, null, null, thDeg, payload);
+            if (Rob2dReadoutBox != null) Rob2dReadoutBox.Text = res.Summary;
+        }
+
         private void OnRunRobTab2MultiTopo3dAf0(object sender, RoutedEventArgs e)
         {
             int topo = (RobTopoCombo != null) ? RobTopoCombo.SelectedIndex : 1;
-            OfflineRos2AndUrdfAf3Result pack = RoboticsPhaseAF3MasterLabEngine.BuildCompleteOfflineRos2AndIndustrialPackAf3("ocsfft_topo_arm", 0.42, 0.38);
+            double[] thDeg = ParseRobCsv(RobTab1DhThetaBox != null ? RobTab1DhThetaBox.Text : null, new[] { 25.0, -30.0, 55.0, 0.0, 35.0, 0.0 });
+            double[] aLinks = ParseRobCsv(RobTab1DhABox != null ? RobTab1DhABox.Text : null, new[] { 0.42, 0.38 });
+            OfflineRos2AndUrdfAf3Result pack = RoboticsPhaseAF3MasterLabEngine.BuildCompleteOfflineRos2AndIndustrialPackAf3(
+                "ocsfft_topo_arm", aLinks.Length > 0 ? aLinks[0] : 0.42, aLinks.Length > 1 ? aLinks[1] : 0.38);
             if (RobAdv3dScene != null)
             {
                 RobAdv3dScene.Visibility = Visibility.Visible;
-                RobAdv3dScene.SetMultiTopologyWorkcell(topo, new[] { 25.0, -30.0, 55.0, 0.0, 35.0, 0.0 }, true,
+                RobAdv3dScene.SetMultiTopologyWorkcell(topo, thDeg, true,
                     "AF0 Multi-Topology 3D + Yoshikawa + ISO 9283 Overlay");
                 string urdfMsg = RobAdv3dScene.LoadUrdfTextAndRender(pack.GeneratedUrdfXml);
                 if (Rob3dReadoutBox != null) Rob3dReadoutBox.Text = pack.Summary + "\r\n" + urdfMsg;
             }
         }
 
+        private void OnRunRobTab2ImportUrdfAg0(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "URDF Robot XML (*.urdf;*.xml)|*.urdf;*.xml|All (*.*)|*.*" };
+            if (dlg.ShowDialog() == true && RobAdv3dScene != null)
+            {
+                string xml = File.ReadAllText(dlg.FileName);
+                RobAdv3dScene.Visibility = Visibility.Visible;
+                string msg = RobAdv3dScene.LoadUrdfTextAndRender(xml);
+                if (Rob3dReadoutBox != null) Rob3dReadoutBox.Text = "[AG0 File: " + System.IO.Path.GetFileName(dlg.FileName) + "]\r\n" + msg;
+            }
+        }
+
         private void OnRunRobTab3WristIsoAf3(object sender, RoutedEventArgs e)
         {
-            WristIbvsOpticalAndIso15066Af3Result res = RoboticsPhaseAF3MasterLabEngine.RunWristIbvsOpticalAndIso15066Af3(1, 0.45, 8.0);
+            int bodyIdx = RobTab3BodyCombo != null ? RobTab3BodyCombo.SelectedIndex : 1;
+            double speed = ParseRobDouble(RobTab3SpeedBox != null ? RobTab3SpeedBox.Text : null, 0.45);
+            double expMs = ParseRobDouble(RobTab3ExpMsBox != null ? RobTab3ExpMsBox.Text : null, 8.0);
+            WristIbvsOpticalAndIso15066Af3Result res = RoboticsPhaseAF3MasterLabEngine.RunWristIbvsOpticalAndIso15066Af3(bodyIdx, speed, expMs);
             if (RobArenaCanvas != null)
                 RobArenaCanvas.UpdateArenaState(null, null, res.Corner1ErrPx[res.Corner1ErrPx.Length - 1], 0.85);
             if (RobArHudText != null)
@@ -2120,15 +2169,63 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void OnRunRobTab4LiveSlamSwarmAg3(object sender, RoutedEventArgs e)
+        {
+            LiveSlamAndSwarmAg3Result res = RoboticsPhaseAG3ParametricEngine.RunLiveSlamAndSwarmCbfAg3(40, 0.35, 4.5, 0.85);
+            if (RobArenaCanvas != null)
+            {
+                for (int s = 0; s < 6; s++)
+                    RobArenaCanvas.StepSlamDiscovery(0.20 + 0.10 * s, 0.35 + 0.05 * s);
+            }
+            if (RobPidChart != null)
+            {
+                RobPidChart.ClearAll();
+                RobPidChart.SetParametricData(0, res.StepAxis, res.TrajectoryAteM);
+                RobPidChart.SetParametricData(1, res.StepAxis, res.SwarmMinSepM);
+                RobPidChart.SetParametricData(2, res.StepAxis, res.QuadAltM);
+                RobPidChart.ZoomExtents();
+            }
+            if (RobMobReadoutBox != null) RobMobReadoutBox.Text = res.Summary;
+        }
+
         private void OnRunRobTab5Ros2CertAf3(object sender, RoutedEventArgs e)
         {
-            OfflineRos2AndUrdfAf3Result res = RoboticsPhaseAF3MasterLabEngine.BuildCompleteOfflineRos2AndIndustrialPackAf3("ocsfft_6dof_arm", 0.425, 0.392);
-            Iso9283Cube30AndRos2PackAe3Result iso = RoboticsPhaseAE3OpenLabEngine.RunFull30CycleIso9283AndRos2PackAe3(0.24, 0.12, 3.5);
+            double[] aLinks = ParseRobCsv(RobTab1DhABox != null ? RobTab1DhABox.Text : null, new[] { 0.425, 0.392 });
+            double payload = ParseRobDouble(RobTab1PayloadBox != null ? RobTab1PayloadBox.Text : null, 3.5);
+            OfflineRos2AndUrdfAf3Result res = RoboticsPhaseAF3MasterLabEngine.BuildCompleteOfflineRos2AndIndustrialPackAf3(
+                "ocsfft_6dof_arm", aLinks.Length > 0 ? aLinks[0] : 0.425, aLinks.Length > 1 ? aLinks[1] : 0.392);
+            Iso9283Cube30AndRos2PackAe3Result iso = RoboticsPhaseAE3OpenLabEngine.RunFull30CycleIso9283AndRos2PackAe3(0.24, 0.12, payload);
             string certHtml = Enf.OcsFFT.Core.Education.LabCertificateAf4Engine.BuildOfflineCertificateHtml(
                 "Layer-3 Robotics ISO 9283", "Robotics Engineer", "ISO 9283 / JCGM 100 GUM", iso.MeanAccuracyApMm, 0.50, "mm", iso.MeanAccuracyApMm <= 0.50);
             if (RobAdvReadoutBox != null)
                 RobAdvReadoutBox.Text = res.Summary + "\r\n[AF4 Certificate HTML Len=" + certHtml.Length + "]\r\n\r\n" +
                     res.GeneratedUrdfXml + "\r\n" + res.KukaKrlSrc + "\r\n" + res.Iec61131St;
+        }
+
+        private void OnRunRobTab5ExportRos2FolderAg3(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "ROS 2 Package Manifest (package.xml)|package.xml", FileName = "package.xml" };
+            if (dlg.ShowDialog() == true)
+            {
+                string dir = System.IO.Path.GetDirectoryName(dlg.FileName);
+                double[] aLinks = ParseRobCsv(RobTab1DhABox != null ? RobTab1DhABox.Text : null, new[] { 0.425, 0.392 });
+                string msg = RoboticsPhaseAG3ParametricEngine.ExportCompleteRos2WorkspaceToFolderAg3(dir, "ocsfft_robot_ws", aLinks, null);
+                if (RobAdvReadoutBox != null) RobAdvReadoutBox.Text = msg;
+            }
+        }
+
+        private void OnRunRobTab5SaveCertAg0(object sender, RoutedEventArgs e)
+        {
+            double payload = ParseRobDouble(RobTab1PayloadBox != null ? RobTab1PayloadBox.Text : null, 3.5);
+            Iso9283Cube30AndRos2PackAe3Result iso = RoboticsPhaseAE3OpenLabEngine.RunFull30CycleIso9283AndRos2PackAe3(0.24, 0.12, payload);
+            string html = Enf.OcsFFT.Core.Education.LabCertificateAf4Engine.BuildOfflineCertificateHtml(
+                "Layer-3 Robotics ISO 9283", "Robotics Engineer", "ISO 9283 / JCGM 100 GUM", iso.MeanAccuracyApMm, 0.50, "mm", iso.MeanAccuracyApMm <= 0.50);
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "HTML Certificate (*.html)|*.html", FileName = "Robotics_ISO9283_Cert.html" };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
+                if (RobAdvReadoutBox != null) RobAdvReadoutBox.Text = "[AG0 Robotics Cert Saved] -> " + dlg.FileName;
+            }
         }
     }
 }

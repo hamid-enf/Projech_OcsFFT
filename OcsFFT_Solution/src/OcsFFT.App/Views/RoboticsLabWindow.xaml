@@ -120,8 +120,25 @@
                                             <ComboBoxItem Content="7-DOF Redundant" />
                                         </ComboBox>
                                         <Button Content="Topology · Singularity (AE3)" Click="OnRunRobTab1Ae3Topo" Padding="9,5" Margin="0,0,6,4" />
-                                        <Button Content="Custom D-H + Payload I2t (AF3)" Click="OnRunRobTab1CustomDhAf3" Padding="9,5" Margin="0,0,0,4" />
+                                        <Button Content="Custom D-H + Payload I2t (AF3)" Click="OnRunRobTab1CustomDhAf3" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="Solve Arbitrary N-DOF D-H (AG3)" Click="OnRunRobTab1ArbitraryDhAg3" Padding="9,5" Margin="0,0,0,4" />
                                     </WrapPanel>
+                                    <Grid Margin="0,4,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="46" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="D-H a(m):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Grid.Column="1" x:Name="RobTab1DhABox" Text="0.42,0.38,0.18" FontFamily="Consolas" FontSize="10.5" Margin="0,0,6,0" />
+                                        <TextBlock Grid.Column="2" Text="θ(deg):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Grid.Column="3" x:Name="RobTab1DhThetaBox" Text="35,48,-25" FontFamily="Consolas" FontSize="10.5" Margin="0,0,6,0" />
+                                        <TextBlock Grid.Column="4" Text="Pay(kg):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Grid.Column="5" x:Name="RobTab1PayloadBox" Text="5.5" FontFamily="Consolas" FontSize="10.5" />
+                                    </Grid>
                                 </StackPanel>
                             </GroupBox>
                             <GroupBox Header="Kinematics, Jacobian &amp; Yoshikawa Readout">
@@ -276,6 +293,7 @@
                                     <Button Content="Solve 6-DOF IK" Click="OnSolve6DofIk" Padding="10,5" Margin="0,0,6,2"
                                             Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                     <Button Content="3D Multi-Topo + URDF (AF0)" Click="OnRunRobTab2MultiTopo3dAf0" Padding="8,5" Margin="0,0,6,2" />
+                                    <Button Content="Import .urdf…" Click="OnRunRobTab2ImportUrdfAg0" Padding="8,5" Margin="0,0,6,2" />
                                         <Button Content="Quintic Min-Jerk Move" Click="OnQuinticMoveToTarget" Padding="10,5" Margin="0,0,0,2" />
                                     </WrapPanel>
                                 </StackPanel>
@@ -360,6 +378,14 @@
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         <Button Content="Zhang · IBVS · ESKF · ISO15066 (AD3)" Click="OnRunRobTab3Ad3VisionSafety" Padding="9,5" Margin="0,0,6,4" />
                                         <Button Content="Zhang + Live IBVS Loop (AE3)" Click="OnRunRobTab3Ae3ZhangIbvs" Padding="9,5" Margin="0,0,6,4" />
+                                        <ComboBox x:Name="RobTab3BodyCombo" SelectedIndex="1" Width="98" FontSize="10.5" Margin="0,0,4,4">
+                                            <ComboBoxItem Content="Skull/Head" />
+                                            <ComboBoxItem Content="Chest" />
+                                            <ComboBoxItem Content="Hand/Finger" />
+                                            <ComboBoxItem Content="Thigh" />
+                                        </ComboBox>
+                                        <TextBox x:Name="RobTab3SpeedBox" Text="0.45" Width="38" FontSize="10.5" Margin="0,0,4,4" ToolTip="Robot Speed m/s" />
+                                        <TextBox x:Name="RobTab3ExpMsBox" Text="8.0" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="Exposure ms" />
                                         <Button Content="Wrist IBVS + ISO15066 Body (AF3)" Click="OnRunRobTab3WristIsoAf3" Padding="9,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
@@ -467,7 +493,8 @@
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,2" />
                                         <Button Content="Export Path CSV..." Click="OnExportMobileCsv" Padding="8,5" Margin="0,0,6,2" />
                                         <Button Content="Hybrid-A* · MPPI · SLAM · Swarm (AD3)" Click="OnRunRobTab4Ad3NavSwarm" Padding="8,5" Margin="0,0,6,2" />
-                                        <Button Content="Live Occupancy SLAM (AF0)" Click="OnRunRobTab4SlamStepAf0" Padding="8,5" Margin="0,0,0,2" />
+                                        <Button Content="Live Occupancy SLAM (AF0)" Click="OnRunRobTab4SlamStepAf0" Padding="8,5" Margin="0,0,6,2" />
+                                        <Button Content="SLAM Loop + UAV + Swarm CBF (AG3)" Click="OnRunRobTab4LiveSlamSwarmAg3" Padding="8,5" Margin="0,0,0,2" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -650,6 +677,8 @@
                                         <Button Content="Slotine-Li · ISO 9283 · Code (AD3)" Click="OnRunRobTab5Ad3IsoCodegen" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="30-Cycle ISO 9283 · ROS2 (AE3)" Click="OnRunRobTab5Ae3IsoRos2" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Offline ROS2 + URDF + Cert (AF3/AF4)" Click="OnRunRobTab5Ros2CertAf3" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Export ROS2 Workspace Folder…" Click="OnRunRobTab5ExportRos2FolderAg3" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Save Cert .html…" Click="OnRunRobTab5SaveCertAg0" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Pull CrossLab Bus" Click="OnPullCrossLabBusRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button x:Name="RobAdvPlayBtn" Content="▶ Play Arena" Click="OnToggleRobArenaAnim" Padding="8,6" Margin="0,0,0,4" />
                                     </WrapPanel>

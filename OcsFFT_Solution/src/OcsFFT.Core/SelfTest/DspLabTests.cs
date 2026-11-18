@@ -65,6 +65,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseAD1AD2AD3();
             TestPhaseAE0AE1AE2AE3();
             TestPhaseAF0AF1AF2AF3();
+            TestPhaseAG0AG1AG2AG3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1810,6 +1811,39 @@ namespace Enf.OcsFFT.Core
                 && vis.Corner1ErrPx[39] < vis.Corner1ErrPx[0] && vis.Iso15066PermittedForceN == 140.0
                 && ros.GeneratedUrdfXml.Contains("<robot") && ros.KukaKrlSrc.Contains("PTP") && cert.Contains("PASS"),
                 "Phase AF3/AF4 [Master Layer-3 Robotics & Offline Cert]: Custom DH+I2t, Wrist IBVS+ISO15066, ROS2/URDF/KRL & HTML Cert");
+        }
+
+        private static void TestPhaseAG0AG1AG2AG3()
+        {
+            // AG1 Parametric Layer-1 DSP (Arbitrary H(s), Multi-Node MNA @ Temp, CSV Signal-ML, True 2D-DFT & 4f)
+            ArbitraryTransferAg1Result hs = DspPhaseAG1ParametricEngine.SolveArbitraryTransferAndAnalogComputerAg1(new[] { 100.0 }, new[] { 1.0, 6.0, 100.0 }, 1.5);
+            GeneralMultiNodeMnaAg1Result mna = DspPhaseAG1ParametricEngine.SolveGeneralMultiNodeNonlinearMnaAg1(null, 55.0);
+            CsvSignalMlAg1Result ml = DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1(null);
+            Image2dFftAnd4fAg1Result im = DspPhaseAG1ParametricEngine.Run2dImageFftAnd4fCorrelatorAg1(null, 0.45);
+            SelfTest.Check(hs.IsBibStable && hs.StepResponse.Length == 128 && hs.AnalogOpAmpStep.Length == 128
+                && mna.NewtonIterations >= 1 && mna.NodeVoltagesDc[2] > 0.1
+                && ml.AccuracyPct >= 60.0 && ml.MeanHotellingT2 > 0.0
+                && im.PsnrDb > 10.0,
+                "Phase AG1 [Parametric Layer-1 DSP]: Arbitrary H(s)+OpAmp, MultiNode MNA @ Temp, CSV Signal-ML & 2D-DFT 4f");
+
+            // AG2 Parametric Layer-2 RF (4-Step VNA SOLT Wizard, User-Grid 2D FDTD, Configurable 5G Hamming(7,4), User Targets Range-Doppler)
+            Enf.OcsFFT.Core.Rf.VnaSolt4StepWizardAg2Result vna = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunInteractiveVnaSolt4StepWizardAg2(4, null);
+            Enf.OcsFFT.Core.Rf.Fdtd2dSandboxAe2Result fdtd = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(null, 4.4, 50);
+            Enf.OcsFFT.Core.Rf.Configurable5gAndAnalogAg2Result tx = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunConfigurable5gFecAndAnalogAg2("IEEE-AG2", 2, true, 14.0, 75.0);
+            Enf.OcsFFT.Core.Rf.UserTargetsRangeDopplerAg2Result rd = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunUserTargetsRangeDopplerCfarAg2("65,14;145,-18", 1e-4);
+            SelfTest.Check(vna.CompletedStep == 4 && vna.CalibratedS21Db[47] > vna.RawS21Db[47]
+                && fdtd.PeakEzAmplitude > 0.0
+                && tx.CorrectedBitErrors <= tx.RawBitErrors && tx.AnalogFmSnrOutDb > tx.AnalogAmSnrOutDb
+                && rd.DetectionsCount >= 2,
+                "Phase AG2 [Parametric Layer-2 RF]: 4-Step SOLT Wizard, User-Grid FDTD, Configurable 5G FEC & User Range-Doppler");
+
+            // AG3 Parametric Layer-3 Robotics (Arbitrary N-DOF D-H Solver, Live SLAM + Quad SE(3) + 3-Robot CBF)
+            Enf.OcsFFT.Core.Robotics.ArbitraryDhTableAg3Result dh = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAG3ParametricEngine.SolveArbitraryDhTableAg3(
+                new[] { 0.42, 0.38, 0.18 }, null, null, new[] { 35.0, 48.0, -25.0 }, 5.5);
+            Enf.OcsFFT.Core.Robotics.LiveSlamAndSwarmAg3Result slam = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAG3ParametricEngine.RunLiveSlamAndSwarmCbfAg3(40, 0.35, 4.5, 0.85);
+            SelfTest.Check(dh.JointCount == 3 && dh.YoshikawaIndex > 0.0 && dh.PeakJointTorqueNm > 0.0
+                && slam.CoveragePct > 10.0 && slam.SwarmMinSepM[20] >= 0.85 && slam.QuadAltM[39] > 3.5,
+                "Phase AG3 [Parametric Layer-3 Robotics]: Arbitrary N-DOF D-H, Live Occupancy SLAM + UAV SE(3) + Swarm CBF");
         }
     }
 }

@@ -443,7 +443,11 @@
                                         <Button Content="Transient" Click="OnTab1SolveFreeTransient" Padding="6,2" FontSize="10.5" Margin="0,0,2,0" />
                                         <Button Content="Import .cir" Click="OnTab1ImportSpice" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
                                         <Button Content="Nonlinear NR · BJT IV (AE0)" Click="OnTab1RunNonlinearNrAe0" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="Monte Carlo ±5% (AF1)" Click="OnTab1MonteCarloAf1" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
+                                        <Button Content="Monte Carlo ±5% (AF1)" Click="OnTab1MonteCarloAf1" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
+                                        <TextBlock Text="T(°C):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,2,0" />
+                                        <TextBox x:Name="Tab1TempCBox" Text="27" Width="34" FontSize="10.5" Margin="0,0,4,0" />
+                                        <Button Content="Breadboard→MNA (AG1)" Click="OnTab1BreadboardToMnaAg1" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
+                                        <Button Content="Save Cert .html" Click="OnTab1SaveCertHtmlAg0" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
                                         <TextBlock x:Name="CircuitCursorReadout" Text="■ Vin  ■ Vout  ■ Hardware  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -1240,7 +1244,14 @@
                                 <Button Content="Audio Preview" Click="OnPlayFilterAudio" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="Send -&gt; Audio ANC (9G)" Click="OnSendFilterToAudioAnc" Padding="9,5"
                                         Background="#1B5E20" Foreground="White" FontWeight="SemiBold" Margin="0,0,5,4" />
-                                <Button Content="Q1.10 Quant · Swept SpecAn (AF1)" Click="OnRunTab4QuantSweptAf1" Padding="9,5" Margin="0,0,5,4" />
+                                <ComboBox x:Name="Tab4QBitsCombo" SelectedIndex="1" Width="76" FontSize="10.5" Margin="0,0,4,4">
+                                    <ComboBoxItem Content="8-bit" />
+                                    <ComboBoxItem Content="10-bit" />
+                                    <ComboBoxItem Content="12-bit" />
+                                    <ComboBoxItem Content="16-bit" />
+                                </ComboBox>
+                                <TextBox x:Name="Tab4RbwBox" Text="45" Width="44" FontSize="10.5" Margin="0,0,4,4" ToolTip="Analog SpecAn RBW (Hz)" />
+                                <Button Content="Q1.N Quant · Swept SpecAn (AF1)" Click="OnRunTab4QuantSweptAf1" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="Bessel / Elliptic / E96 Sallen-Key (Y1)" Click="OnRunTab4Y1Std" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="DF-I vs SOS Quantization (Z1)" Click="OnRunTab4Z1Research" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="Interactive Z-Plane (AA1)" Click="OnRunTab4Aa1Frontier" Padding="9,5" Margin="0,0,0,4" />
@@ -1754,8 +1765,11 @@
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Content="Save .vcd" Click="OnTab6SaveVcdAg0" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="Multi-Line RTL + VTC (AF1)" Click="OnRunTab6MultiLineRtlAf1" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="RTL Eval .vcd (AE1)" Click="OnRunTab6Ae1VerilogSim" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
+                                            <TextBox x:Name="Tab6RtlEditorBox" DockPanel.Dock="Left" Width="280" FontFamily="Consolas" FontSize="10"
+                                                     Text="module cnt4(input clk, output reg [3:0] q); assign y=a^b; always @(posedge clk) q&lt;=q+1; endmodule" Margin="0,0,6,0" />
                                             <Button DockPanel.Dock="Right" Content="Verilog RTL .vcd · TI-ADC (AD1)" Click="OnRunTab6Ad1RtlConverters" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="Systolic FIR · $readmemh (AC2)" Click="OnRunTab6Ac2Systolic" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="AXI4-Stream + DA FIR (AB2)" Click="OnRunTab6Ab2Fpga" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
@@ -4171,8 +4185,26 @@
                                                 <Button Content="Gibbs · Parseval · ZIR+ZSR (AB2)" Click="OnRunTab11aAb2SigSys" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="Overlap-Add · 2D · SC (AC2)" Click="OnRunTab11aAc2Block2d" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="2D Shepp-Logan FBP · EMD (AE1)" Click="OnRunTab11aAe1RadonEmd" Padding="8,6" Margin="0,0,5,4" />
-                                                <Button Content="AST Flip-Slide + OpAmp (AF1)" Click="OnRunTab11aFlipSlideAf1" Padding="8,6" Margin="0,0,0,4" />
+                                                <Button Content="AST Flip-Slide + OpAmp (AF1)" Click="OnRunTab11aFlipSlideAf1" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Solve H(s) + 2D 4f (AG1)" Click="OnRunTab11aArbitraryHsAg1" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Load Image/CSV…" Click="OnTab11aLoadImageOrCsvAg0" Padding="8,6" Margin="0,0,0,4" />
                                             </WrapPanel>
+                                            <Grid Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="95" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="95" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="t_slide:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                                <Slider Grid.Column="1" x:Name="Tab11aSlideSlider" Minimum="0.1" Maximum="0.9" Value="0.55" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="B(s):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                                <TextBox Grid.Column="3" x:Name="Tab11aNumBox" Text="100" FontFamily="Consolas" FontSize="10.5" Margin="0,0,6,0" />
+                                                <TextBlock Grid.Column="4" Text="A(s):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                                <TextBox Grid.Column="5" x:Name="Tab11aDenBox" Text="1,6,100" FontFamily="Consolas" FontSize="10.5" />
+                                            </Grid>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="IEEE / Analytical Readout">
@@ -4308,8 +4340,15 @@
                                                 <Button Content="Simulate Modern Control / Mixed-Signal / SPICE" Click="OnRunModCtrlModule" Padding="10,6" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                                 <Button Content="Observer · SMC · Kurtogram (AB3)" Click="OnRunTab11bAb3ModernCtrl" Padding="8,6" Margin="0,0,5,4" />
-                                                <Button Content="Cart-Pole + Signal-ML PCA/KNN (AF1)" Click="OnRunTab11bCartPoleMlAf1" Padding="8,6" Margin="0,0,0,4" />
+                                                <Button Content="Cart-Pole + Signal-ML PCA/KNN (AF1)" Click="OnRunTab11bCartPoleMlAf1" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Load ML CSV…" Click="OnRunTab11bLoadMlCsvAg1" Padding="8,6" Margin="0,0,0,4" />
                                             </WrapPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                <TextBlock Text="Impulse (N):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                                <TextBox x:Name="Tab11bImpulseBox" Text="8.5" Width="50" FontFamily="Consolas" FontSize="10.5" Margin="0,0,8,0" />
+                                                <TextBlock Text="Bearing RPM:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                                <TextBox x:Name="Tab11bRpmBox" Text="1850" Width="60" FontFamily="Consolas" FontSize="10.5" />
+                                            </StackPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="Engineering Metrics &amp; Vivado Tcl Output">
@@ -4330,7 +4369,9 @@
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                         <TextBlock x:Name="ModCtrlTopTitle" Grid.Row="0" Text="STATE TRAJECTORY / MONTE CARLO ENVELOPE / ΣΔ PSD" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
-                                        <controls:NativeLinePlot x:Name="ModCtrlTopChart" Grid.Row="1" />
+                                        <controls:DetachableHost Grid.Row="1" HostId="DspModCtrlTopHost" Title="Modern Control / Cart-Pole / ML Monitor">
+                                            <controls:NativeLinePlot x:Name="ModCtrlTopChart" />
+                                        </controls:DetachableHost>
                                         <controls:NativeCircuitCanvas x:Name="ModCtrlCircuitCanvas" Grid.Row="1" Visibility="Collapsed" />
                                     </Grid>
                                 </Border>
