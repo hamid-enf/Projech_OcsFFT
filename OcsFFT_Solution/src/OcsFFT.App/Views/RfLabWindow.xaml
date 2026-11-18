@@ -970,6 +970,9 @@
                                             <ComboBoxItem Content="47. [T2 IEEE 802.11] End-to-End 16-QAM Physical Link (BER/EVM)" />
                                             <ComboBoxItem Content="48. [T2 ITU-T G.652] Optical Fiber Link Budget &amp; Dispersion Eye" />
                                             <ComboBoxItem Content="49. [T2 IEEE 686] Radar CA-CFAR + Ambiguity + SFDR + KiCad" />
+                                            <ComboBoxItem Content="50. [U2 IEEE 287] Superhet Spur Plan + Two-Tone IMD3 / SFDR" />
+                                            <ComboBoxItem Content="51. [U2 IEEE 802.11] Real Text Payload 16-QAM + Hamming(7,4)" />
+                                            <ComboBoxItem Content="52. [U2 IEEE 686] Radar 2D Ambiguity Surface + OS-CFAR vs CA-CFAR" />
                                         </ComboBox>
                                         <Grid Margin="0,5,0,0">
                                             <Grid.ColumnDefinitions>
@@ -1003,7 +1006,17 @@
                                             <Button Content="Clear Ref" Click="OnClearRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
                                             <Button Content="Live HW Tap" Click="OnPullLiveHwTapRf" Padding="8,6" Margin="0,0,5,4" />
                                             <Button Content="Offline .s2p/.cf32" Click="OnLoadOfflineDatasetRf" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="Pull DSP Bus" Click="OnPullDspBusRf" Padding="8,6" Margin="0,0,0,4" />
+                                            <Button Content="Pull DSP Bus" Click="OnPullDspBusRf" Padding="8,6" Margin="0,0,5,4" />
+                                            <Button Content="Open .s2p/.cf32" Click="OnOpenS2pOrCf32Rf" Padding="8,6" Margin="0,0,5,4" />
+                                            <Button Content="Export .dxf" Click="OnExportDxfRf" Padding="8,6" Margin="0,0,5,4" />
+                                            <Button Content="Export KiCad" Click="OnExportKicadRf" Padding="8,6" Margin="0,0,5,4" />
+                                            <Button Content="+Ser L" Click="OnAddSmithSeriesLRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="+Ser C" Click="OnAddSmithSeriesCRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="+Shunt L" Click="OnAddSmithShuntLRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="+Shunt C" Click="OnAddSmithShuntCRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="+Stub" Click="OnAddSmithStubRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="Undo Match" Click="OnUndoSmithStepRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="Reset Match" Click="OnResetSmithStepsRf" Padding="6,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -1029,6 +1042,7 @@
                                     <controls:NativeMesh3DPlot x:Name="RfAdvMesh3D" Grid.Row="1" Visibility="Collapsed" />
                                     <controls:NativeSmithChartControl x:Name="RfAdvSmithChart" Grid.Row="1" Visibility="Collapsed" />
                                     <controls:NativeHeatmapPlot x:Name="RfAdvHeatmap" Grid.Row="1" Visibility="Collapsed" />
+                                    <controls:NativeCadLayoutCanvas x:Name="RfAdvCadLayout" Grid.Row="1" Visibility="Collapsed" />
                                 </Grid>
                             </Border>
                             <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />

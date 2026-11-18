@@ -509,6 +509,9 @@
                                         <ComboBoxItem Content="37. [T2 IEEE RAS] SLAM Costmap Inflation + LiDAR Navigation" />
                                         <ComboBoxItem Content="38. [T2 IEC 61158] 4-20mA HART FSK + Analog Tach vs Digital Servo" />
                                         <ComboBoxItem Content="39. [T2 ISO 9283/13849] 30-Cycle Repeatability + Safety PLd Audit" />
+                                        <ComboBoxItem Content="40. [U2 IEEE RAS] Parsed URDF XML Chain + 3D FK Sync" />
+                                        <ComboBoxItem Content="41. [U2 IEEE RAS] Interactive Draw-Walls SLAM + LiDAR Raycast" />
+                                        <ComboBoxItem Content="42. [U2 IEEE Std] Full Analog Lead-Lag + Class AB + Tach Servo vs ZOH" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>
@@ -550,6 +553,10 @@
                                         <Button Content="Live EnfDevice" Click="OnPullLiveEnfDeviceRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="ROSBridge v2" Click="OnConnectRosBridgeRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Offline URDF/SLAM" Click="OnLoadOfflineDatasetRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Open .urdf" Click="OnOpenUrdfRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Export .ino" Click="OnExportInoRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Export .gcode" Click="OnExportGcodeRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Clear Walls" Click="OnClearWallsRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Pull CrossLab Bus" Click="OnPullCrossLabBusRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button x:Name="RobAdvPlayBtn" Content="▶ Play Arena" Click="OnToggleRobArenaAnim" Padding="8,6" Margin="0,0,0,4" />
                                     </WrapPanel>
@@ -580,7 +587,9 @@
                                     </Grid.ColumnDefinitions>
                                     <controls:NativeLinePlot x:Name="RobAdvTopChart" Grid.Column="0" />
                                     <Border Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
-                                        <Canvas x:Name="RobAdvSpatialCanvas" ClipToBounds="True" Background="Transparent" SizeChanged="OnRobAdvSpatialSizeChanged" />
+                                        <Canvas x:Name="RobAdvSpatialCanvas" ClipToBounds="True" Background="Transparent"
+                                                SizeChanged="OnRobAdvSpatialSizeChanged"
+                                                MouseLeftButtonDown="OnRobAdvSpatialMouseDown" />
                                     </Border>
                                 </Grid>
                             </Grid>

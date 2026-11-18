@@ -15,9 +15,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -27,6 +29,7 @@ using Enf.OcsFFT.Core.Pipeline;
 using Enf.OcsFFT.Core.Robotics;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Transport;
+using Microsoft.Win32;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -41,6 +44,98 @@ namespace Enf.OcsFFT.App.Views
         private double[] _animPathY = new double[0];
         private double[] _animTrackX = new double[0];
         private double[] _animTrackY = new double[0];
+        private readonly List<WallSegment2D> _customSlamWalls = new List<WallSegment2D>();
+        private Point? _slamWallAnchor;
+        private string _loadedUrdfXml;
+
+        private void SyncRob3dViewportFromAngles(double[] qDeg, string phaseLabel)
+        {
+            if (qDeg == null || qDeg.Length < 6 || RobJ1Slider == null) return;
+            _suppressSliders = true;
+            RobJ1Slider.Value = Math.Max(-180.0, Math.Min(180.0, qDeg[0]));
+            RobJ2Slider.Value = Math.Max(-180.0, Math.Min(180.0, qDeg[1]));
+            RobJ3Slider.Value = Math.Max(-180.0, Math.Min(180.0, qDeg[2]));
+            RobJ4Slider.Value = Math.Max(-180.0, Math.Min(180.0, qDeg[3]));
+            RobJ5Slider.Value = Math.Max(-180.0, Math.Min(180.0, qDeg[4]));
+            RobJ6Slider.Value = Math.Max(-180.0, Math.Min(180.0, qDeg[5]));
+            _suppressSliders = false;
+            _pickPlacePhase = phaseLabel ?? "Adv Sync";
+            Render3d6DofArm(null);
+        }
+
+        private void OnOpenUrdfRob(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog { Filter = "URDF / XML Robot (*.urdf;*.xml)|*.urdf;*.xml|All files (*.*)|*.*" };
+            if (dlg.ShowDialog() != true) return;
+            _loadedUrdfXml = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+            if (RobAdvModeCombo != null) RobAdvModeCombo.SelectedIndex = 39;
+            RunRobAdvModule();
+        }
+
+        private void OnExportInoRob(object sender, RoutedEventArgs e)
+        {
+            LineArenaAndImuResult res = RoboticsPhaseS2Engine.RunLineArenaAndImuAllan(2.4, 0.8);
+            var dlg = new SaveFileDialog { Filter = "Arduino Sketch (*.ino)|*.ino", FileName = "OcsFFT_LineFollower.ino" };
+            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, res.ArduinoInoCode, Encoding.UTF8);
+            if (RobAdvReadoutBox != null) RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.ArduinoInoCode;
+        }
+
+        private void OnExportGcodeRob(object sender, RoutedEventArgs e)
+        {
+            MoveJvsMoveLResult ml = RoboticsAdvancedLabEngine.CompareMoveJvsMoveL(
+                new Point3DInfo(0.30, -0.20, 0.28), new Point3DInfo(0.45, 0.25, 0.34), Robot6DofPreset.Ur5eCobot, 24);
+            var xMm = new double[ml.MoveLTcp.Length];
+            var yMm = new double[ml.MoveLTcp.Length];
+            var zMm = new double[ml.MoveLTcp.Length];
+            for (int i = 0; i < ml.MoveLTcp.Length; i++)
+            {
+                xMm[i] = ml.MoveLTcp[i].X * 1000.0;
+                yMm[i] = ml.MoveLTcp[i].Y * 1000.0;
+                zMm[i] = ml.MoveLTcp[i].Z * 1000.0;
+            }
+            string gcode = OfflineDiskAndFormatsEngine.ExportTrajectoryGCode(xMm, yMm, zMm, 1200.0);
+            var dlg = new SaveFileDialog { Filter = "ISO 6983 G-Code (*.gcode;*.nc)|*.gcode;*.nc", FileName = "OcsFFT_Trajectory.gcode" };
+            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, gcode, Encoding.ASCII);
+            if (RobAdvReadoutBox != null) RobAdvReadoutBox.Text = "ISO 6983 G-Code Exported:\r\n" + gcode;
+        }
+
+        private void OnClearWallsRob(object sender, RoutedEventArgs e)
+        {
+            _customSlamWalls.Clear();
+            _slamWallAnchor = null;
+            if (RobAdvModeCombo != null) RobAdvModeCombo.SelectedIndex = 40;
+            RunRobAdvModule();
+        }
+
+        private void OnRobAdvSpatialMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (RobAdvSpatialCanvas == null) return;
+            double w = RobAdvSpatialCanvas.ActualWidth;
+            double h = RobAdvSpatialCanvas.ActualHeight;
+            if (w < 20 || h < 20) return;
+            Point pt = e.GetPosition(RobAdvSpatialCanvas);
+            double wx = Math.Max(0.1, Math.Min(4.9, pt.X / w * 5.0));
+            double wy = Math.Max(0.1, Math.Min(3.9, (h - pt.Y) / h * 4.0));
+            if (_slamWallAnchor == null)
+            {
+                _slamWallAnchor = new Point(wx, wy);
+            }
+            else
+            {
+                _customSlamWalls.Add(new WallSegment2D
+                {
+                    X1 = _slamWallAnchor.Value.X,
+                    Y1 = _slamWallAnchor.Value.Y,
+                    X2 = wx,
+                    Y2 = wy
+                });
+                _slamWallAnchor = new Point(wx, wy);
+            }
+            if (RobAdvModeCombo != null && RobAdvModeCombo.SelectedIndex != 40)
+                RobAdvModeCombo.SelectedIndex = 40;
+            else
+                RunRobAdvModule();
+        }
 
         public void SelectLabTabByQuery(string query)
         {
@@ -393,6 +488,7 @@ namespace Enf.OcsFFT.App.Views
                     ox[i + 1] = res.DhTable[i].Origin.X;
                     oz[i + 1] = res.DhTable[i].Origin.Z;
                 }
+                SyncRob3dViewportFromAngles(res.JointAnglesDeg, "6-DOF Pose IK");
                 RobAdvTopTitle.Text = "6-DOF POSE IK SIDE-VIEW SKELETON (X vs Z Meters)";
                 RobAdvTopChart.SetAxisStyle("X (m)", "Z (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RobAdvTopChart.SetParametricData(0, ox, oz);
@@ -1088,7 +1184,7 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvReadoutBox.Text = res.Summary;
                 if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "LOOP BUDGET", res.LoopBudgetOhms.ToString("F0", CultureInfo.InvariantCulture) + " Ω", KpiStatusKind.Pass);
             }
-            else // T2 ISO 9283 30-Cycle Repeatability & ISO 13849-1 Safety PLd Audit
+            else if (mode == 38) // T2 ISO 9283 30-Cycle Repeatability & ISO 13849-1 Safety PLd Audit
             {
                 Iso9283And13849AuditResult res = RoboticsPhaseT2StandardEngine.RunIso9283And13849Audit(loadKg);
                 RobAdvTopTitle.Text = "ISO 9283 30-CYCLE POSE ERROR PROFILE (mm)";
@@ -1104,9 +1200,78 @@ namespace Enf.OcsFFT.App.Views
                     RobAdvKpiBar.SetCard(1, "ISO 13849", res.AchievedPl, KpiStatusKind.Pass);
                 }
             }
+            else if (mode == 39) // U2 Parsed URDF XML Chain + 3D FK Sync
+            {
+                ParsedUrdfChainResult res = RoboticsPhaseU2Engine.ParseUrdfKinematicsXml(_loadedUrdfXml);
+                var jPts = new Point3DInfo[res.JointX.Length];
+                for (int i = 0; i < res.JointX.Length; i++)
+                    jPts[i] = new Point3DInfo(res.JointX[i], res.JointY[i], res.JointZ[i]);
+                SyncRob3dViewportFromAngles(new[] { yaw, pitch - 90.0, 45.0, -30.0, roll, 15.0 }, "URDF: " + res.RobotName);
+                RobAdvTopTitle.Text = "PARSED URDF XML 3D KINEMATIC CHAIN (X vs Z Meters): " + res.RobotName;
+                RobAdvTopChart.SetAxisStyle("X (m)", "Z (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.JointX, res.JointZ);
+                RobAdvBotTitle.Text = "URDF TOP-DOWN LINK ORIGINS (X vs Y Meters)";
+                RobAdvBotChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.JointX, res.JointY);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawIsometric3DChain(cv, w, h, jPts, "URDF: " + res.RobotName); };
+                RobAdvReadoutBox.Text = res.Summary + "\r\nJoints: " + string.Join(", ", res.JointNames);
+            }
+            else if (mode == 40) // U2 Interactive Draw-Walls SLAM + LiDAR Raycast Sandbox
+            {
+                double rx = Math.Max(0.4, Math.Min(4.5, 1.0 + x));
+                double ry = Math.Max(0.4, Math.Min(3.5, 2.0 + y));
+                InteractiveSlamSandboxResult res = RoboticsPhaseU2Engine.StepInteractiveSlamSandbox(rx, ry, _customSlamWalls.ToArray());
+                RobAdvTopTitle.Text = "INTERACTIVE SLAM (Click Right Canvas to Draw Walls!): LiDAR Scan + A* Path";
+                RobAdvTopChart.SetAxisStyle("World X (m)", "World Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.RayEndX, res.RayEndY);
+                RobAdvTopChart.SetParametricData(2, res.AStarPathX, res.AStarPathY);
+                RobAdvBotTitle.Text = "AMCL CONVERGED PARTICLE CLOUD (40 Particles)";
+                RobAdvBotChart.SetAxisStyle("World X (m)", "World Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(1, res.ParticleX, res.ParticleY);
+                if (RobAdvMesh3d != null) RobAdvMesh3d.SetSurfaceData(res.OccupancyGrid, 0.0, 100.0, "Occ%");
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h)
+                {
+                    DrawLabelBanner(cv, w, h, "Click to Draw SLAM Walls (" + _customSlamWalls.Count + ")");
+                    for (int i = 0; i < res.RayEndX.Length; i += 2)
+                    {
+                        cv.Children.Add(new Line
+                        {
+                            X1 = rx / 5.0 * w, Y1 = h - ry / 4.0 * h,
+                            X2 = res.RayEndX[i] / 5.0 * w, Y2 = h - res.RayEndY[i] / 4.0 * h,
+                            Stroke = Brushes.Cyan, StrokeThickness = 0.7, Opacity = 0.45
+                        });
+                    }
+                    for (int k = 0; k < _customSlamWalls.Count; k++)
+                    {
+                        WallSegment2D ws = _customSlamWalls[k];
+                        cv.Children.Add(new Line
+                        {
+                            X1 = ws.X1 / 5.0 * w, Y1 = h - ws.Y1 / 4.0 * h,
+                            X2 = ws.X2 / 5.0 * w, Y2 = h - ws.Y2 / 4.0 * h,
+                            Stroke = Brushes.OrangeRed, StrokeThickness = 3.0
+                        });
+                    }
+                    var rob = new Ellipse { Width = 10, Height = 10, Fill = Brushes.LimeGreen, Stroke = Brushes.White, StrokeThickness = 1 };
+                    Canvas.SetLeft(rob, rx / 5.0 * w - 5); Canvas.SetTop(rob, h - ry / 4.0 * h - 5);
+                    cv.Children.Add(rob);
+                };
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else // U2 Full Analog Lead-Lag + Class AB + Tach Servo vs Digital ZOH
+            {
+                FullAnalogTachInaServoResult res = RoboticsPhaseU2Engine.SimulateFullAnalogServoVsDigital(Math.Max(5.0, 20.0 * noise));
+                RobAdvTopTitle.Text = "FULL ANALOG SERVO (Lead-Lag + Class AB + Tach) vs DIGITAL ZOH (deg)";
+                RobAdvTopChart.SetAxisStyle("Time (ms)", "Angle (deg)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeMs, res.AnalogLeadLagClassAbDeg);
+                RobAdvTopChart.SetParametricData(1, res.TimeMs, res.DigitalZohServoDeg);
+                RobAdvBotTitle.Text = "INA128 6-AXIS STRAIN BRIDGE + 2ND-ORDER BESSEL AAF FORCE (N)";
+                RobAdvBotChart.SetAxisStyle("Time (ms)", "Force (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.TimeMs, res.BesselStrainForceN);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
 
             // Update 3D Shaded Surface (Workspace Potential / Collision Energy Field) unless SLAM Costmap already set it
-            if (RobAdvMesh3d != null && mode != 36)
+            if (RobAdvMesh3d != null && mode != 36 && mode != 40)
             {
                 const int mN = 20;
                 var surf = new double[mN, mN];

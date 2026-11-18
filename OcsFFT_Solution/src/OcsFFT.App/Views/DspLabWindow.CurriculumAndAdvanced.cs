@@ -1448,6 +1448,7 @@ namespace Enf.OcsFFT.App.Views
 
         private double[] _lastDspBusSignal = { 0.0, 0.5, 1.0, 0.5, 0.0, -0.5, -1.0, -0.5 };
         private int _offlineDatasetCycle;
+        private readonly List<MnaBranchElement> _customMnaElements = new List<MnaBranchElement>();
 
         private void OnDspPkgNTierChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -1462,6 +1463,17 @@ namespace Enf.OcsFFT.App.Views
                 bool show = tag.Length == 0 || txt.IndexOf(tag, StringComparison.OrdinalIgnoreCase) >= 0 || (t == 5 && txt.IndexOf("IEEE", StringComparison.OrdinalIgnoreCase) >= 0);
                 ci.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             }
+            // Hide advanced tabs for K-12/Associate to remove cognitive overload; restore all for All/BSc+
+            if (MainTabs != null)
+            {
+                for (int i = 0; i < MainTabs.Items.Count; i++)
+                {
+                    var ti = MainTabs.Items[i] as TabItem;
+                    if (ti == null) continue;
+                    bool keep = (t == 0 || t >= 3) || i <= 1 || i == 6 || i == MainTabs.Items.Count - 1;
+                    ti.Visibility = keep ? Visibility.Visible : Visibility.Collapsed;
+                }
+            }
             CurriculumGuideEntry g = OfflineFirstLabPlatform.GetCurriculumGuide((CurriculumTierLevel)Math.Min(5, t), "DSP");
             if (DspPkgNReadoutBox != null)
                 DspPkgNReadoutBox.Text = g.StandardReference + "\r\n" + g.EnglishGuide + "\r\n" + g.PersianGuide + "\r\nCriteria: " + g.AcceptanceCriteria;
@@ -1475,6 +1487,7 @@ namespace Enf.OcsFFT.App.Views
             _lastDspBusSignal = ds.ValuesY;
             DspPkgNCircuit.Visibility = Visibility.Collapsed;
             DspPkgNHeatmap.Visibility = Visibility.Collapsed;
+            if (DspPkgNVcdWave != null) DspPkgNVcdWave.Visibility = Visibility.Collapsed;
             DspPkgNTopChart.Visibility = Visibility.Visible;
             DspPkgNTopChart.ClearAll();
             DspPkgNTopChart.SetParametricData(0, ds.AxisX, ds.ValuesY);
@@ -1485,16 +1498,106 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSaveOcsprojDsp(object sender, RoutedEventArgs e)
         {
-            var snap = new LabWorkspaceSnapshot { ProjectName = "OcsFFT_DSP_Offline", Domain = "DSP", Notes = "Saved Offline-First Workspace" };
-            string json = OfflineFirstLabPlatform.SaveWorkspaceSnapshot(snap);
+            var snap = new LabWorkspaceSnapshot
+            {
+                ProjectName = "OcsFFT_DSP_Offline",
+                Domain = "DSP",
+                DspFreqHz = DspAdvParseDouble(DspPkgNParamABox != null ? DspPkgNParamABox.Text : "5.0", 5.0),
+                Notes = "Saved Offline-First Workspace"
+            };
+            var dlg = new SaveFileDialog { Filter = "OcsFFT Project (*.ocsproj)|*.ocsproj", FileName = "OcsFFT_Lab.ocsproj" };
+            string savedPath = Path.Combine(OfflineDiskAndFormatsEngine.GetDefaultAppDataFolder(), "autosave.ocsproj");
+            if (dlg.ShowDialog() == true) savedPath = dlg.FileName;
+            OfflineDiskAndFormatsEngine.SaveOcsprojToDisk(savedPath, snap);
             OfflineSyncOutboxItem outItem = OfflineFirstLabPlatform.EnqueueOfflineSubmission("local_student", "DSP-T2", 95.0, "IEEE Std 1241", "offline-secret");
-            DspPkgNReadoutBox.Text = ".ocsproj Workspace Saved (SHA-256=" + snap.Sha256Checksum + ")\r\nOutbox Queued: " + outItem.SubmissionId + " (Pending=" + OfflineFirstLabPlatform.GetPendingOutboxCount() + ")";
+            string obPath = OfflineDiskAndFormatsEngine.PersistOutboxItemToDisk(null, outItem);
+            DspPkgNReadoutBox.Text = ".ocsproj Saved to Disk: " + savedPath + "\r\nSHA-256=" + snap.Sha256Checksum + "\r\nOutbox Persisted: " + obPath;
+        }
+
+        private void OnLoadOcsprojDsp(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog { Filter = "OcsFFT Project (*.ocsproj)|*.ocsproj" };
+            if (dlg.ShowDialog() != true) return;
+            LabWorkspaceSnapshot snap;
+            bool ok = OfflineDiskAndFormatsEngine.LoadOcsprojFromDisk(dlg.FileName, out snap);
+            if (ok && DspPkgNParamABox != null)
+                DspPkgNParamABox.Text = snap.DspFreqHz.ToString("F2", CultureInfo.InvariantCulture);
+            DspPkgNReadoutBox.Text = ok
+                ? "Loaded & Verified .ocsproj (SHA-256 OK): " + snap.ProjectName + " | Tier=" + snap.Tier + " | Std=" + snap.ActiveStandardRef
+                : "Failed SHA-256 integrity check on .ocsproj!";
+        }
+
+        private void OnOpenEdfOrCsvDsp(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog { Filter = "Clinical EDF / Signal CSV (*.edf;*.csv)|*.edf;*.csv|All files (*.*)|*.*" };
+            if (dlg.ShowDialog() != true) return;
+            string ext = Path.GetExtension(dlg.FileName).ToLowerInvariant();
+            if (ext == ".edf")
+            {
+                byte[] raw = File.ReadAllBytes(dlg.FileName);
+                ParsedEdfResult edf = OfflineDiskAndFormatsEngine.ParseEdfHeaderAndChannel0(raw);
+                var xs = new double[edf.Samples.Length];
+                for (int i = 0; i < xs.Length; i++) xs[i] = i / Math.Max(1.0, edf.SampleRateHz);
+                _lastDspBusSignal = edf.Samples;
+                DspPkgNCircuit.Visibility = Visibility.Collapsed;
+                DspPkgNHeatmap.Visibility = Visibility.Collapsed;
+                if (DspPkgNVcdWave != null) DspPkgNVcdWave.Visibility = Visibility.Collapsed;
+                DspPkgNTopChart.Visibility = Visibility.Visible;
+                DspPkgNTopChart.ClearAll();
+                DspPkgNTopChart.SetParametricData(0, xs, edf.Samples);
+                DspPkgNTopChart.ZoomExtents();
+                DspPkgNReadoutBox.Text = edf.Summary;
+            }
+            else
+            {
+                string csvText = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                SimImportOptions opt = SimDataImporter.AutoDetect(csvText);
+                SimImportResult imp = SimDataImporter.Import(csvText, opt);
+                _lastDspBusSignal = imp.Y;
+                DspPkgNCircuit.Visibility = Visibility.Collapsed;
+                DspPkgNHeatmap.Visibility = Visibility.Collapsed;
+                if (DspPkgNVcdWave != null) DspPkgNVcdWave.Visibility = Visibility.Collapsed;
+                DspPkgNTopChart.Visibility = Visibility.Visible;
+                DspPkgNTopChart.ClearAll();
+                DspPkgNTopChart.SetParametricData(0, imp.X, imp.Y);
+                DspPkgNTopChart.ZoomExtents();
+                DspPkgNReadoutBox.Text = "CSV Loaded: " + imp.Y.Length + " samples from " + Path.GetFileName(dlg.FileName);
+            }
         }
 
         private void OnFlushOfflineOutboxDsp(object sender, RoutedEventArgs e)
         {
-            int synced = OfflineFirstLabPlatform.FlushOutboxWhenOnline(true, "offline-secret");
-            DspPkgNReadoutBox.Text = "Store-and-Forward Outbox Flushed: " + synced + " item(s) verified & synced (Remaining=" + OfflineFirstLabPlatform.GetPendingOutboxCount() + ").";
+            int diskFlushed = OfflineDiskAndFormatsEngine.LoadAndFlushOutboxFromDisk(null, true, "offline-secret");
+            DspPkgNReadoutBox.Text = "Disk Store-and-Forward Outbox Flushed: " + diskFlushed + " item(s) synced & verified (Remaining RAM=" + OfflineFirstLabPlatform.GetPendingOutboxCount() + ").";
+        }
+
+        private void OnAddMnaResistorDsp(object sender, RoutedEventArgs e)
+        {
+            double val = Math.Max(10.0, DspAdvParseDouble(DspPkgNParamBBox != null ? DspPkgNParamBBox.Text : "1000", 1000.0));
+            if (_customMnaElements.Count == 0)
+            {
+                _customMnaElements.Add(new MnaBranchElement { NodeA = 1, NodeB = 0, Kind = "V", Value = 10.0 });
+                _customMnaElements.Add(new MnaBranchElement { NodeA = 1, NodeB = 2, Kind = "R", Value = val });
+            }
+            _customMnaElements.Add(new MnaBranchElement { NodeA = 2, NodeB = 0, Kind = "R", Value = val });
+            if (DspPkgNModeCombo != null) DspPkgNModeCombo.SelectedIndex = 18;
+            RunDspPkgNModule();
+        }
+
+        private void OnAddMnaCapacitorDsp(object sender, RoutedEventArgs e)
+        {
+            if (_customMnaElements.Count == 0)
+                _customMnaElements.Add(new MnaBranchElement { NodeA = 1, NodeB = 0, Kind = "V", Value = 10.0 });
+            _customMnaElements.Add(new MnaBranchElement { NodeA = 2, NodeB = 0, Kind = "C", Value = 100e-9 });
+            if (DspPkgNModeCombo != null) DspPkgNModeCombo.SelectedIndex = 18;
+            RunDspPkgNModule();
+        }
+
+        private void OnResetMnaDsp(object sender, RoutedEventArgs e)
+        {
+            _customMnaElements.Clear();
+            if (DspPkgNModeCombo != null) DspPkgNModeCombo.SelectedIndex = 18;
+            RunDspPkgNModule();
         }
 
         private void OnPublishDspToBus(object sender, RoutedEventArgs e)
@@ -1561,6 +1664,7 @@ namespace Enf.OcsFFT.App.Views
             DspPkgNTopChart.Visibility = Visibility.Visible;
             DspPkgNCircuit.Visibility = Visibility.Collapsed;
             DspPkgNHeatmap.Visibility = Visibility.Collapsed;
+            if (DspPkgNVcdWave != null) DspPkgNVcdWave.Visibility = Visibility.Collapsed;
             UpdateDspTheoryDrawer();
 
             if (mode == 0)
@@ -1712,7 +1816,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 18) // Free-Form MNA Solver & DMM 10MΩ Load Error
             {
-                var els = new[]
+                MnaBranchElement[] els = _customMnaElements.Count >= 2 ? _customMnaElements.ToArray() : new[]
                 {
                     new MnaBranchElement { NodeA = 1, NodeB = 0, Kind = "V", Value = pA },
                     new MnaBranchElement { NodeA = 1, NodeB = 2, Kind = "R", Value = Math.Max(10.0, pB) },
@@ -1723,7 +1827,7 @@ namespace Enf.OcsFFT.App.Views
                 _lastDspBusSignal = res.TransientVout;
                 DspPkgNTopChart.SetParametricData(0, res.TimeMs, res.TransientVout);
                 DspPkgNBotChart.SetParametricData(1, res.FreqHz, res.AcMagDb);
-                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNReadoutBox.Text = res.Summary + " (Custom Branches=" + els.Length + ")";
                 DspPkgNKpiBar.SetCard(0, "MNA V2", res.DmmLoadedVoltageV.ToString("F4", CultureInfo.InvariantCulture) + " V", KpiStatusKind.Pass);
                 DspPkgNKpiBar.SetCard(1, "LOAD ERR", res.DmmLoadingErrorPct.ToString("F3", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Neutral);
             }
@@ -1737,16 +1841,25 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNKpiBar.SetCard(0, "IEEE 519 THD", res.ThdPct.ToString("F2", CultureInfo.InvariantCulture) + "%", res.Ieee519Pass ? KpiStatusKind.Pass : KpiStatusKind.Warning);
                 DspPkgNKpiBar.SetCard(1, "PF", res.PowerFactor.ToString("F3", CultureInfo.InvariantCulture), KpiStatusKind.Neutral);
             }
-            else if (mode == 20) // Digital Static-1 Hazard & IEEE 1364 .vcd
+            else if (mode == 20) // Digital Static-1 Hazard & IEEE 1364 .vcd Graphical Viewer
             {
                 DigitalHazardAndVcdResult res = DspPhaseT2StandardEngine.SimulateDigitalHazardAndVcd(Math.Max(1.0, Math.Min(12.0, pA)));
                 _lastDspBusSignal = res.OutputWithHazard;
-                DspPkgNTopChart.SetParametricData(0, res.TimeNs, res.OutputWithHazard);
+                if (DspPkgNVcdWave != null)
+                {
+                    DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                    DspPkgNVcdWave.Visibility = Visibility.Visible;
+                    DspPkgNVcdWave.SetDigitalTraces("IEEE 1364 VCD Timing (Static-1 Hazard Highlighted)", res.TimeNs, res.InputA, res.OutputWithHazard, res.OutputHazardFree);
+                }
+                else
+                {
+                    DspPkgNTopChart.SetParametricData(0, res.TimeNs, res.OutputWithHazard);
+                }
                 DspPkgNBotChart.SetParametricData(1, res.TimeNs, res.OutputHazardFree);
                 DspPkgNReadoutBox.Text = res.Summary + "\r\n\r\n" + res.Ieee1364Vcd;
                 DspPkgNKpiBar.SetCard(0, "HAZARD", res.StaticHazardDetected ? "GLITCH" : "CLEAN", res.StaticHazardDetected ? KpiStatusKind.Warning : KpiStatusKind.Pass);
             }
-            else // Root Locus + Analog ±12V vs Digital PID + MF10 + IEEE 1241
+            else if (mode == 21) // Root Locus + Analog ±12V vs Digital PID + MF10 + IEEE 1241
             {
                 ControlRootLocusAnalogDigitalResult res = DspPhaseT2StandardEngine.RunControlRootLocusAnalogAndIeee1241(Math.Max(2.0, pA * 2.0), Math.Max(5.0, Math.Min(80.0, pB * 0.02)));
                 _lastDspBusSignal = res.AnalogOpAmpPid;
@@ -1756,6 +1869,50 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNReadoutBox.Text = res.Summary;
                 DspPkgNKpiBar.SetCard(0, "MF10 Fc", res.SwitchedCapFcHz.ToString("F0", CultureInfo.InvariantCulture) + " Hz", KpiStatusKind.Pass);
                 DspPkgNKpiBar.SetCard(1, "IEEE 1241 INL", res.MaxInlLsb.ToString("F2", CultureInfo.InvariantCulture) + " LSB", KpiStatusKind.Pass);
+            }
+            else if (mode == 22) // U2 DC-DC Buck / Boost / Buck-Boost Converter
+            {
+                DcDcConverterResult res = DspPhaseU2Engine.SimulateDcDcConverter((DcDcConverterTopology)(sub % 3), Math.Max(5.0, pA * 4.0), 0.52, 100.0, Math.Max(2.0, pB * 0.01));
+                _lastDspBusSignal = res.InductorCurrentA;
+                DspPkgNTopChart.SetParametricData(0, res.TimeUs, res.InductorCurrentA);
+                DspPkgNBotChart.SetParametricData(1, res.TimeUs, res.OutputVoltageV);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "VOUT", res.NominalVoutV.ToString("F2", CultureInfo.InvariantCulture) + " V", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "EFFICIENCY", res.EfficiencyPct.ToString("F1", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+            }
+            else if (mode == 23) // U2 2D Image Moire Notch 2D-FFT + PSNR/SSIM
+            {
+                Image2dMoireFilterResult res = DspPhaseU2Engine.Run2dImageMoireNotchAndSsim(24);
+                DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                DspPkgNHeatmap.Visibility = Visibility.Visible;
+                DspPkgNHeatmap.SetMatrix(res.RestoredImage, 0.0, 255.0);
+                var rowIdx = new double[res.NoisyImage.GetLength(1)];
+                var rowNoisy = new double[rowIdx.Length];
+                var rowRest = new double[rowIdx.Length];
+                for (int i = 0; i < rowIdx.Length; i++) { rowIdx[i] = i; rowNoisy[i] = res.NoisyImage[12, i]; rowRest[i] = res.RestoredImage[12, i]; }
+                DspPkgNBotChart.SetParametricData(0, rowIdx, rowNoisy);
+                DspPkgNBotChart.SetParametricData(1, rowIdx, rowRest);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "PSNR AFTER", res.PsnrAfterDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "SSIM", res.SsimAfter.ToString("F3", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+            }
+            else if (mode == 24) // U2 Nyquist Locus + Backlash Describing Function N(X)
+            {
+                NyquistAndBacklashResult res = DspPhaseU2Engine.ComputeNyquistAndBacklash(Math.Max(0.5, pA));
+                DspPkgNTopChart.SetParametricData(0, res.NyquistRe, res.NyquistIm);
+                DspPkgNBotChart.SetParametricData(1, res.BacklashAmpRatio, res.DescribingGainMag);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "GM", res.GainMarginDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "PM", res.PhaseMarginDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+            }
+            else // U2 IEEE 1241 ADC DNL/INL/Jitter + LUT Calibration
+            {
+                AdcCalibrationIeee1241Result res = DspPhaseU2Engine.RunIeee1241AdcDnlInlCalibration(Math.Max(1.0, pA * 3.0));
+                DspPkgNTopChart.SetParametricData(0, res.CodeAxis, res.RawInlLsb);
+                DspPkgNTopChart.SetParametricData(1, res.CodeAxis, res.CalibratedInlLsb);
+                DspPkgNBotChart.SetParametricData(2, res.CodeAxis, res.DnlLsb);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "ENOB CAL", res.EnobAfter.ToString("F2", CultureInfo.InvariantCulture) + " b", KpiStatusKind.Pass);
             }
             DspPkgNTopChart.ZoomExtents();
             DspPkgNBotChart.ZoomExtents();

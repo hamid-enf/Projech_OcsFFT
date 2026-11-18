@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Numerics;
 using System.Text;
 using System.Windows;
@@ -27,6 +28,7 @@ using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Pipeline;
 using Enf.OcsFFT.Core.Rf;
 using Enf.OcsFFT.Core.Signals;
+using Microsoft.Win32;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -128,6 +130,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvMesh3D.Visibility = Visibility.Collapsed;
             RfAdvSmithChart.Visibility = Visibility.Collapsed;
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
+            if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, xs, ys);
             RfAdvTopChart.ZoomExtents();
@@ -167,6 +170,93 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private int _rfOfflineCycle;
+        private readonly List<T2SmithStepElement> _customSmithSteps = new List<T2SmithStepElement>();
+
+        private void OnOpenS2pOrCf32Rf(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog { Filter = "Touchstone / Raw IQ (*.s2p;*.cf32)|*.s2p;*.cf32|All files (*.*)|*.*" };
+            if (dlg.ShowDialog() != true) return;
+            string ext = Path.GetExtension(dlg.FileName).ToLowerInvariant();
+            RfAdvTopChart.Visibility = Visibility.Visible;
+            RfAdvMesh3D.Visibility = Visibility.Collapsed;
+            RfAdvHeatmap.Visibility = Visibility.Collapsed;
+            if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
+            if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
+            RfAdvTopChart.ClearAll();
+            RfAdvBotChart.ClearAll();
+
+            if (ext == ".s2p")
+            {
+                ParsedTouchstoneS2pResult s2p = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(File.ReadAllText(dlg.FileName, Encoding.UTF8));
+                RfAdvTopChart.SetParametricData(0, s2p.FreqGhz, s2p.S21Db);
+                RfAdvBotChart.SetParametricData(1, s2p.FreqGhz, s2p.S11Db);
+                RfAdvReadoutBox.Text = s2p.Summary;
+            }
+            else
+            {
+                ParsedCf32Result iq = OfflineDiskAndFormatsEngine.ReadCf32IqInterleaved(File.ReadAllBytes(dlg.FileName));
+                RfAdvTopChart.SetParametricData(0, iq.SampleIndex, iq.I);
+                RfAdvBotChart.SetParametricData(1, iq.SampleIndex, iq.MagDb);
+                RfAdvReadoutBox.Text = iq.Summary;
+            }
+            RfAdvTopChart.ZoomExtents();
+            RfAdvBotChart.ZoomExtents();
+        }
+
+        private void OnExportDxfRf(object sender, RoutedEventArgs e)
+        {
+            double fGhz = RfAdvClampDouble(RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "2.45", 2.45), 0.3, 40.0);
+            double wMm = 37.2 * (2.45 / fGhz);
+            double lMm = 29.4 * (2.45 / fGhz);
+            string dxf = OfflineDiskAndFormatsEngine.ExportMicrostripPatchDxf(wMm, lMm, 3.0);
+            var dlg = new SaveFileDialog { Filter = "AutoCAD DXF (*.dxf)|*.dxf", FileName = "MicrostripPatch.dxf" };
+            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, dxf, Encoding.ASCII);
+            RfAdvTopChart.Visibility = Visibility.Collapsed;
+            RfAdvMesh3D.Visibility = Visibility.Collapsed;
+            RfAdvHeatmap.Visibility = Visibility.Collapsed;
+            if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
+            if (RfAdvCadLayout != null)
+            {
+                RfAdvCadLayout.Visibility = Visibility.Visible;
+                RfAdvCadLayout.SetPatchGeometry("IEEE 145 Microstrip Patch CAD (" + fGhz.ToString("F2", CultureInfo.InvariantCulture) + " GHz)", wMm, lMm, 3.0);
+            }
+            RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture, "DXF CAD Exported: W={0:F2}mm, L={1:F2}mm ({2} bytes)", wMm, lMm, dxf.Length);
+        }
+
+        private void OnExportKicadRf(object sender, RoutedEventArgs e)
+        {
+            RadarCfarSfdrLayoutResult rdr = RfPhaseT2StandardEngine.RunRadarCfarSfdrAndLayout(1e-4);
+            var dlg = new SaveFileDialog { Filter = "KiCad Footprint (*.kicad_mod)|*.kicad_mod", FileName = "MicrostripPatch.kicad_mod" };
+            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, rdr.KicadFootprintSnippet, Encoding.UTF8);
+            RfAdvReadoutBox.Text = "KiCad Footprint Ready:\r\n" + rdr.KicadFootprintSnippet;
+        }
+
+        private void OnAddSmithSeriesLRf(object sender, RoutedEventArgs e) { AddCustomSmithStep(T2SmithElementKind.SeriesInductor, 2.2); }
+        private void OnAddSmithSeriesCRf(object sender, RoutedEventArgs e) { AddCustomSmithStep(T2SmithElementKind.SeriesCapacitor, 1.8); }
+        private void OnAddSmithShuntLRf(object sender, RoutedEventArgs e) { AddCustomSmithStep(T2SmithElementKind.ShuntInductor, 3.3); }
+        private void OnAddSmithShuntCRf(object sender, RoutedEventArgs e) { AddCustomSmithStep(T2SmithElementKind.ShuntCapacitor, 1.5); }
+        private void OnAddSmithStubRf(object sender, RoutedEventArgs e) { AddCustomSmithStep(T2SmithElementKind.OpenStubLambda, 0.06); }
+
+        private void AddCustomSmithStep(T2SmithElementKind kind, double val)
+        {
+            _customSmithSteps.Add(new T2SmithStepElement { Kind = kind, Value = val });
+            if (RfAdvModeCombo != null) RfAdvModeCombo.SelectedIndex = 45;
+            RunRfAdvModule();
+        }
+
+        private void OnUndoSmithStepRf(object sender, RoutedEventArgs e)
+        {
+            if (_customSmithSteps.Count > 0) _customSmithSteps.RemoveAt(_customSmithSteps.Count - 1);
+            if (RfAdvModeCombo != null) RfAdvModeCombo.SelectedIndex = 45;
+            RunRfAdvModule();
+        }
+
+        private void OnResetSmithStepsRf(object sender, RoutedEventArgs e)
+        {
+            _customSmithSteps.Clear();
+            if (RfAdvModeCombo != null) RfAdvModeCombo.SelectedIndex = 45;
+            RunRfAdvModule();
+        }
 
         private void OnRfAdvTierChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -195,6 +285,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvMesh3D.Visibility = Visibility.Collapsed;
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
             if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
+            if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, ds.AxisX, ds.ValuesY);
             RfAdvTopChart.ZoomExtents();
@@ -210,6 +301,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvMesh3D.Visibility = Visibility.Collapsed;
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
             if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
+            if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, xs, bus.DspSamples);
             RfAdvTopChart.SetParametricData(1, xs, bus.RfDemodSamples);
@@ -255,6 +347,9 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 46) { RfAdvFreqLabel.Text = "Carrier (GHz):"; RfAdvParamALabel.Text = "Eb/N0 (dB):"; RfAdvParamBLabel.Text = "RRC Alpha:"; }
             else if (mode == 47) { RfAdvFreqLabel.Text = "Length (km):"; RfAdvParamALabel.Text = "Rate (Gbps):"; RfAdvParamBLabel.Text = "Tx dBm:"; }
             else if (mode == 48) { RfAdvFreqLabel.Text = "Radar f (GHz):"; RfAdvParamALabel.Text = "Pfa Exp:"; RfAdvParamBLabel.Text = "IIP3 (dBm):"; }
+            else if (mode == 49) { RfAdvFreqLabel.Text = "RF f (GHz):"; RfAdvParamALabel.Text = "IF (MHz):"; RfAdvParamBLabel.Text = "Tone (dBm):"; }
+            else if (mode == 50) { RfAdvFreqLabel.Text = "Carrier (GHz):"; RfAdvParamALabel.Text = "Eb/N0 (dB):"; RfAdvParamBLabel.Text = "FEC:"; }
+            else if (mode == 51) { RfAdvFreqLabel.Text = "Radar f (GHz):"; RfAdvParamALabel.Text = "Chirp BW:"; RfAdvParamBLabel.Text = "CFAR k:"; }
             else { RfAdvFreqLabel.Text = "Freq (GHz / MHz):"; RfAdvParamALabel.Text = "Param A (Order/SNR/BW):"; RfAdvParamBLabel.Text = "Param B (Q/Steer°/Tol%):"; }
         }
 
@@ -272,6 +367,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvMesh3D.Visibility = Visibility.Collapsed;
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
             if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
+            if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
             if (RfAdvKpiBar != null)
             {
                 RfAdvKpiBar.SetCard(0, "RF MODE", "#" + (mode + 1), KpiStatusKind.Neutral);
@@ -968,14 +1064,14 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 45) // T2 IEEE 287 Interactive Smith Matching Builder
             {
-                var steps = new[]
+                T2SmithStepElement[] steps = _customSmithSteps.Count > 0 ? _customSmithSteps.ToArray() : new[]
                 {
                     new T2SmithStepElement { Kind = T2SmithElementKind.ShuntCapacitor, Value = 1.6 },
                     new T2SmithStepElement { Kind = T2SmithElementKind.SeriesInductor, Value = 2.8 },
                     new T2SmithStepElement { Kind = T2SmithElementKind.OpenStubLambda, Value = 0.06 }
                 };
                 T2SmithTrajectoryResult res = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(Math.Max(5.0, pA), pB - 40.0, Math.Max(0.5, fVal), steps, 50.0);
-                RfAdvTopTitle.Text = "IEEE 287 STEP-BY-STEP SMITH MATCHING TRAJECTORY (Shunt C -> Series L -> Stub)";
+                RfAdvTopTitle.Text = "IEEE 287 INTERACTIVE SMITH MATCHING (" + steps.Length + " Steps)";
                 if (RfAdvSmithChart != null)
                 {
                     RfAdvTopChart.Visibility = Visibility.Collapsed;
@@ -1019,7 +1115,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "OPT MARGIN", res.LinkMarginDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", res.LinkViable ? KpiStatusKind.Pass : KpiStatusKind.Violation);
             }
-            else // T2 IEEE 686 Radar CA-CFAR + Ambiguity + SFDR + KiCad Layout
+            else if (mode == 48) // T2 IEEE 686 Radar CA-CFAR + Ambiguity + SFDR + KiCad Layout
             {
                 RadarCfarSfdrLayoutResult res = RfPhaseT2StandardEngine.RunRadarCfarSfdrAndLayout(1e-4);
                 RfAdvTopTitle.Text = "IEEE 686 RADAR CA-CFAR DETECTION: ■ Echo (dB)  ■ CFAR Threshold";
@@ -1031,6 +1127,46 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetParametricData(2, res.RangeBin, res.AmbiguityDelayCut);
                 RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.KicadFootprintSnippet;
                 if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SFDR", res.SfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+            }
+            else if (mode == 49) // U2 Superhet Spur Plan + Two-Tone IMD3 / SFDR
+            {
+                SuperhetTwoToneImd3Result res = RfPhaseU2Engine.AnalyzeSuperhetSpursAndTwoToneImd3(Math.Max(100.0, fVal * 244.0), 140.0, -15.0);
+                RfAdvTopTitle.Text = "TWO-TONE IMD3 TEST SPECTRUM (dBm): f1, f2 & 2f1-f2 / 2f2-f1";
+                RfAdvTopChart.SetAxisStyle("Freq (MHz)", "Power (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.SpectrumMhz, res.TwoToneDbm);
+                RfAdvBotTitle.Text = "SUPERHETERODYNE MIXER SPUR TABLE m*f_RF - n*f_LO (dBc)";
+                RfAdvBotChart.SetAxisStyle("Spur #", "Level (dBc)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.SpurIndex, res.SpurLevelDbc);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SFDR", res.SfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+            }
+            else if (mode == 50) // U2 Real Text Payload 16-QAM + Hamming(7,4) Physical Link
+            {
+                RealTextPhysicalLinkResult res = RfPhaseU2Engine.TransmitRealTextOverPhysicalLink("IEEE-802.11-OcsFFT-LAB", Math.Max(6.0, Math.Min(26.0, pA)));
+                RfAdvTopTitle.Text = "16-QAM + HAMMING(7,4) PHYSICAL TEXT LINK CONSTELLATION";
+                RfAdvTopChart.SetAxisStyle("In-Phase I", "Quadrature Q", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.ConstellationI, res.ConstellationQ);
+                var symIdx = new double[res.BitErrorProfile.Length];
+                for (int i = 0; i < symIdx.Length; i++) symIdx[i] = i;
+                RfAdvBotTitle.Text = "SYMBOL BIT-ERROR PROFILE AFTER HAMMING(7,4) FEC";
+                RfAdvBotChart.SetAxisStyle("Symbol #", "Bit Errors", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, symIdx, res.BitErrorProfile);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "EVM", res.EvmPct.ToString("F2", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+            }
+            else // U2 Radar 2D Ambiguity Surface |chi(tau,fd)| + OS-CFAR vs CA-CFAR
+            {
+                RadarAmbiguityOsCfarResult res = RfPhaseU2Engine.ComputeRadarAmbiguitySurfaceAndOsCfar(Math.Max(20.0, pA * 4.0));
+                RfAdvTopTitle.Text = "IEEE 686 RADAR 2D LFM AMBIGUITY SURFACE |χ(τ, fd)| (dB)";
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                RfAdvHeatmap.Visibility = Visibility.Visible;
+                RfAdvHeatmap.SetMatrix(res.AmbiguityMatrixDb, -40.0, 0.0);
+                RfAdvBotTitle.Text = "CFAR COMPARISON: ■ Echo  ■ CA-CFAR  ■ OS-CFAR (Close-Target Immune)";
+                RfAdvBotChart.SetAxisStyle("Range Bin", "Power (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.RangeBin, res.EchoDb);
+                RfAdvBotChart.SetParametricData(1, res.RangeBin, res.CaCfarDb);
+                RfAdvBotChart.SetParametricData(2, res.RangeBin, res.OsCfarDb);
+                RfAdvReadoutBox.Text = res.Summary;
             }
 
             RfAdvTopChart.ZoomExtents();

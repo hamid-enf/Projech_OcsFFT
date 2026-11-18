@@ -4358,6 +4358,10 @@
                                                 <ComboBoxItem Content="20. [T2 IEEE 519] Power Electronics Harmonics &amp; PF Audit" />
                                                 <ComboBoxItem Content="21. [T2 IEEE 1364] Logic Static-1 Hazard &amp; .vcd Timing" />
                                                 <ComboBoxItem Content="22. [T2 IEEE 1241] Root Locus + Analog ±12V vs Digital PID + MF10" />
+                                                <ComboBoxItem Content="23. [U2 IEEE 519] DC-DC Buck / Boost / Buck-Boost Converter" />
+                                                <ComboBoxItem Content="24. [U2 ISO 10918] 2D Image Moire Notch 2D-FFT + PSNR/SSIM" />
+                                                <ComboBoxItem Content="25. [U2 IEEE Control] Nyquist Locus + Backlash Describing N(X)" />
+                                                <ComboBoxItem Content="26. [U2 IEEE 1241] ADC DNL/INL/Jitter + Digital LUT Calibration" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4389,7 +4393,12 @@
                                                 <Button Content="Offline Dataset" Click="OnLoadOfflineDatasetDsp" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Save .ocsproj" Click="OnSaveOcsprojDsp" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Outbox Sync" Click="OnFlushOfflineOutboxDsp" Padding="8,5" Margin="0,0,5,4" />
-                                                <Button Content="Publish -&gt; Bus" Click="OnPublishDspToBus" Padding="8,5" Margin="0,0,0,4" />
+                                                <Button Content="Publish -&gt; Bus" Click="OnPublishDspToBus" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Open .edf/.csv" Click="OnOpenEdfOrCsvDsp" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Load .ocsproj" Click="OnLoadOcsprojDsp" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="+ MNA R" Click="OnAddMnaResistorDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="+ MNA C" Click="OnAddMnaCapacitorDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Reset MNA" Click="OnResetMnaDsp" Padding="7,5" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
@@ -4414,6 +4423,7 @@
                                         <controls:NativeLinePlot x:Name="DspPkgNTopChart" Grid.Row="1" />
                                         <controls:NativeCircuitCanvas x:Name="DspPkgNCircuit" Grid.Row="1" Visibility="Collapsed" />
                                         <controls:NativeHeatmapPlot x:Name="DspPkgNHeatmap" Grid.Row="1" Visibility="Collapsed" />
+                                        <controls:NativeVcdWaveCanvas x:Name="DspPkgNVcdWave" Grid.Row="1" Visibility="Collapsed" />
                                     </Grid>
                                 </Border>
                                 <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />

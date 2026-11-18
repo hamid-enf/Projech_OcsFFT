@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.Core
             TestStandardClosurePackagesNOPQ();
             TestPhaseS1S2S3();
             TestPhaseT1T2T3();
+            TestPhaseU1U2U3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1280,6 +1281,72 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Pipeline.CrossLabBusSnapshot bus = Enf.OcsFFT.Core.Pipeline.CrossLabSignalBus.RunUnified3DomainPipeline(20.0);
             SelfTest.Check(bus.RfDemodSamples.Length > 8 && bus.RoboticsTorqueNm.Length > 8 && bus.UnifiedReport.Contains("Cross-Lab Pipeline Bus"),
                 "Phase T3 (CrossLabSignalBus): Live DSP -> AFE -> RF -> Robotics Unified Pipeline Bus");
+        }
+
+        private static void TestPhaseU1U2U3()
+        {
+            // U1 Disk Persistence (.ocsproj + .jsonl outbox) & Standard File Formats (.edf, .s2p, .cf32, .dxf, .gcode)
+            string tmpDir = Path.Combine(Path.GetTempPath(), "ocsfft_u1_test_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmpDir);
+            try
+            {
+                string projPath = Path.Combine(tmpDir, "test.ocsproj");
+                var snap = new LabWorkspaceSnapshot { ProjectName = "U1_Disk_Test", DspFreqHz = 3200.0 };
+                OfflineDiskAndFormatsEngine.SaveOcsprojToDisk(projPath, snap);
+                LabWorkspaceSnapshot diskLoaded;
+                bool diskOk = OfflineDiskAndFormatsEngine.LoadOcsprojFromDisk(projPath, out diskLoaded)
+                    && Math.Abs(diskLoaded.DspFreqHz - 3200.0) < 0.01;
+
+                OfflineSyncOutboxItem outItem = OfflineFirstLabPlatform.EnqueueOfflineSubmission("stu_u1", "EXP-U1", 99.0, "IEEE 1241", "sec");
+                string outFile = OfflineDiskAndFormatsEngine.PersistOutboxItemToDisk(tmpDir, outItem);
+                int diskFlushed = OfflineDiskAndFormatsEngine.LoadAndFlushOutboxFromDisk(tmpDir, true, "sec");
+
+                byte[] edfBytes = OfflineDiskAndFormatsEngine.BuildSampleEdfBytes("P01", "EEG Fp1-F7", 256.0, new[] { 12.5, -8.2, 4.1, 15.0 });
+                ParsedEdfResult edf = OfflineDiskAndFormatsEngine.ParseEdfHeaderAndChannel0(edfBytes);
+                ParsedTouchstoneS2pResult s2p = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText("# GHZ S DB R 50\n2.45 -18.2 14.5 -22.0 -15.1\n");
+                byte[] cf32 = new byte[16];
+                Array.Copy(BitConverter.GetBytes(0.5f), 0, cf32, 0, 4);
+                Array.Copy(BitConverter.GetBytes(-0.25f), 0, cf32, 4, 4);
+                Array.Copy(BitConverter.GetBytes(0.8f), 0, cf32, 8, 4);
+                Array.Copy(BitConverter.GetBytes(0.6f), 0, cf32, 12, 4);
+                ParsedCf32Result iq = OfflineDiskAndFormatsEngine.ReadCf32IqInterleaved(cf32);
+                string dxf = OfflineDiskAndFormatsEngine.ExportMicrostripPatchDxf(37.2, 29.4, 3.0);
+                string gcode = OfflineDiskAndFormatsEngine.ExportTrajectoryGCode(new[] { 10.0, 20.0 }, new[] { 5.0, 15.0 }, new[] { 2.0, 4.0 });
+
+                SelfTest.Check(diskOk && File.Exists(outFile) && diskFlushed >= 1
+                    && edf.Samples.Length >= 4 && s2p.FreqGhz.Length == 1 && iq.I.Length == 2
+                    && dxf.Contains("ENTITIES") && gcode.Contains("G21 G90 G17"),
+                    "Phase U1 (OfflineDiskAndFormatsEngine): Disk .ocsproj/Outbox, .edf, .s2p, .cf32, .dxf & .gcode");
+            }
+            finally
+            {
+                try { Directory.Delete(tmpDir, true); } catch { }
+            }
+
+            // U2 DSP: DC-DC CCM/DCM, 2D-FFT Moire Notch + SSIM, Nyquist + Backlash N(X), IEEE 1241 ADC Calibration
+            DcDcConverterResult buck = DspPhaseU2Engine.SimulateDcDcConverter(DcDcConverterTopology.Buck, 24.0, 0.5, 4.0);
+            Image2dMoireFilterResult img = DspPhaseU2Engine.Run2dImageMoireNotchAndSsim(16);
+            NyquistAndBacklashResult nyq = DspPhaseU2Engine.ComputeNyquistAndBacklash(4.0);
+            AdcCalibrationIeee1241Result adc = DspPhaseU2Engine.RunIeee1241AdcDnlInlCalibration(15.0);
+            SelfTest.Check(buck.EfficiencyPct > 70.0 && img.PsnrAfterDb > img.PsnrBeforeDb && img.SsimAfter > 0.5
+                && nyq.GainMarginDb > 0.0 && adc.EnobAfter > adc.EnobBefore,
+                "Phase U2 [DSP]: DC-DC Buck/Boost, 2D-FFT Moire SSIM, Nyquist+Backlash N(X) & IEEE 1241 ADC LUT");
+
+            // U2 RF: Superhet IMD3/SFDR, Real Text 16-QAM + Hamming(7,4), Radar 2D Ambiguity + OS-CFAR
+            SuperhetTwoToneImd3Result sup = RfPhaseU2Engine.AnalyzeSuperhetSpursAndTwoToneImd3(2440.0, 140.0, -15.0);
+            RealTextPhysicalLinkResult txt = RfPhaseU2Engine.TransmitRealTextOverPhysicalLink("IEEE-802.11", 18.0);
+            RadarAmbiguityOsCfarResult rdr = RfPhaseU2Engine.ComputeRadarAmbiguitySurfaceAndOsCfar(100.0);
+            SelfTest.Check(sup.SfdrDb > 50.0 && txt.RecoveredText.Length > 4 && txt.EvmPct < 25.0
+                && rdr.AmbiguityMatrixDb.GetLength(0) > 8 && rdr.OsCfarDb.Length == rdr.EchoDb.Length,
+                "Phase U2 [RF]: Superhet IMD3/SFDR, 16-QAM Hamming(7,4) Text Link & 2D Ambiguity OS-CFAR");
+
+            // U2 Robotics: URDF XML Chain, Wall-Aware SLAM Sandbox, Full Analog Servo vs Digital ZOH
+            ParsedUrdfChainResult urdf = RoboticsPhaseU2Engine.ParseUrdfKinematicsXml(null);
+            InteractiveSlamSandboxResult slam = RoboticsPhaseU2Engine.StepInteractiveSlamSandbox(1.2, 2.0,
+                new[] { new WallSegment2D { X1 = 3.0, Y1 = 0.5, X2 = 3.0, Y2 = 3.2 } });
+            FullAnalogTachInaServoResult srv = RoboticsPhaseU2Engine.SimulateFullAnalogServoVsDigital(20.0);
+            SelfTest.Check(urdf.JointCount == 6 && slam.RayEndX.Length == 72 && srv.AnalogOvershootPct < srv.DigitalOvershootPct,
+                "Phase U2 [Robotics]: URDF XML Parser, Draw-Walls SLAM Sandbox & Full Analog Lead-Lag/Class-AB/Tach Servo");
         }
     }
 }

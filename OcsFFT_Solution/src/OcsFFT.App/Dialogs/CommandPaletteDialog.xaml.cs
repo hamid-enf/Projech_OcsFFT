@@ -51,6 +51,9 @@ namespace Enf.OcsFFT.App.Dialogs
             _allItems.Add(new PaletteItem { Tag = "DSP · T2 IEEE", Title = "Free-Form MNA Solver, IEEE 519 Harmonics, Static-1 Hazard .vcd, Root Locus & MF10", ActionKey = "dsp:11E" });
             _allItems.Add(new PaletteItem { Tag = "RF · T2 IEEE", Title = "IEEE 287 Smith Matching Builder, IEEE 802.11 BER/EVM, ITU-T G.652 Fiber & IEEE 686 CFAR", ActionKey = "rf:IEEE 287" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · T2", Title = "Live Animated Line Arena, IEEE RAS SLAM Costmap, IEC 61158 HART & ISO 9283/13849", ActionKey = "robotics:Costmap" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · U1/U2", Title = "Disk .ocsproj/.edf/.csv, Buck/Boost CCM/DCM, 2D-FFT Moire, Backlash N(X) & IEEE 1241 ADC LUT", ActionKey = "dsp:11E" });
+            _allItems.Add(new PaletteItem { Tag = "RF · U1/U2", Title = "Disk .s2p/.cf32/.dxf/.kicad_mod, Superhet IMD3, Text 16-QAM Hamming & 2D Ambiguity OS-CFAR", ActionKey = "rf:Superhet" });
+            _allItems.Add(new PaletteItem { Tag = "Robotics · U1/U2", Title = "Disk .urdf/.ino/.gcode, Interactive Draw-Walls SLAM & Full Analog Lead-Lag + Class AB + Tach Servo", ActionKey = "robotics:Draw-Walls" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Oscilloscope — Live Analog CH1..CH4 (ScopeTapHub Master)", ActionKey = "scope" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "FFT Spectrum Analyzer & EMC Masks", ActionKey = "fft" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Signal Lab — Arbitrary & Modulated Generator", ActionKey = "siglab" });
