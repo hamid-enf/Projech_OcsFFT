@@ -1,4 +1,4 @@
-﻿// R183 (S8) + R185: Eye, CDR & Dual-Dirac Jitter Analyzer window — the UI face
+// R183 (S8) + R185: Eye, CDR & Dual-Dirac Jitter Analyzer window — the UI face
 // of Core's JitterAnalysis (EyeDiagram + TieAnalysis + JitterDecomposition +
 // JitterClockRecovery). Supports Demo PRBS, .enfcap files, Live Scope Tap
 // (CH1..CH4), and STM32H743 Port H Digital (D0..D6) with interactive heatmap
@@ -502,6 +502,17 @@ namespace Enf.OcsFFT.App.Views
                 return fallback;
             }
             return v;
+        }
+
+        private void OnRunEyeAuditZ3(object sender, RoutedEventArgs e)
+        {
+            bool twin = EyeTwinCheck == null || EyeTwinCheck.IsChecked == true;
+            bool fault = EyeFaultCheck != null && EyeFaultCheck.IsChecked == true;
+            double j = 2.0;
+            double.TryParse(JitterBox.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out j);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("EyeJitter", twin, fault, j, 1.0 - j * 0.05);
+            StatsText.Text = audit;
+            HintText.Text = "IEEE 802.3 / ITU-T G.8251 Eye Audit recorded to Offline Lab Notebook.";
         }
     }
 }

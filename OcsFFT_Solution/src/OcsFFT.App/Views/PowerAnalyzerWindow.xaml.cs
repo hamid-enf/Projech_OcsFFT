@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / PowerAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R131 (E4.1, the Power pack): the single-phase AC power analyzer — the
@@ -886,6 +886,15 @@ namespace Enf.OcsFFT.App.Views
             public string Phase { get; set; }
             public string Limit { get; set; }
             public string Verdict { get; set; }
+        }
+
+        private void OnRunPowerSvpwmZ3(object sender, RoutedEventArgs e)
+        {
+            bool twin = PowTwinCheck == null || PowTwinCheck.IsChecked == true;
+            bool fault = PowFaultCheck != null && PowFaultCheck.IsChecked == true;
+            Enf.OcsFFT.Core.Signals.SemiconductorCurveAndSvpwmResult sv = Enf.OcsFFT.Core.Signals.DspPhaseZ1ResearchEngine.RunCurveTracerAndSvpwmZ1(0, fault ? 125.0 : 45.0, fault ? 1.12 : 0.90);
+            StatusText.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "[{0}] {1}", twin ? "Offline Twin" : "Hardware", sv.Summary);
+            Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("PowerAnalyzer", twin, fault, sv.Ieee519ThdPct, sv.DiffPairCmrrDb);
         }
     }
 }

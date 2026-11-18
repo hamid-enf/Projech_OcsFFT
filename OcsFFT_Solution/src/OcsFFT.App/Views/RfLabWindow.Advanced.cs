@@ -1990,5 +1990,148 @@ namespace Enf.OcsFFT.App.Views
             if (PhdReadoutBox != null)
                 PhdReadoutBox.Text = res.Summary;
         }
+
+        // =====================================================================
+        // PHASE Z2: DEEP 2-LAYER RESEARCH CLOSURE HANDLERS (RF TABS 1..7)
+        // =====================================================================
+        private void OnRunRfTab1Z2Research(object sender, RoutedEventArgs e)
+        {
+            double z0 = RfAdvParseDouble(TxZ0Box != null ? TxZ0Box.Text : "50", 50.0);
+            double rl = RfAdvParseDouble(TxRlBox != null ? TxRlBox.Text : "75", 75.0);
+            double xl = RfAdvParseDouble(TxXlBox != null ? TxXlBox.Text : "35", 35.0);
+            double fGhz = Math.Max(0.2, RfAdvParseDouble(TxFreqMhzBox != null ? TxFreqMhzBox.Text : "2400", 2400.0) * 1e-3);
+            DoubleStubBodeFanoAndSmdResult res = RfPhaseZ2ResearchEngine.RunDoubleStubBodeFanoAndSmdZ2(z0, rl, xl, fGhz, fGhz * 1.35, "RO4003C");
+            if (TxSwrChart != null)
+            {
+                TxSwrChart.ClearAll();
+                TxSwrChart.SetParametricData(0, res.FreqGhz, res.IdealStubS11Db);
+                TxSwrChart.SetParametricData(1, res.FreqGhz, res.RealSmdSrfS11Db);
+                TxSwrChart.ZoomExtents();
+            }
+            if (TxReadoutBox != null) TxReadoutBox.Text = res.Summary;
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("RF-Tab1-Z2", "DoubleStub+BodeFano+SMD", "IEEE 287", res.BodeFanoMaxBwGhz, res.StudentSlottedErrorPct, res.Summary);
+        }
+
+        private void OnRunRfTab2Z2Research(object sender, RoutedEventArgs e)
+        {
+            double z0 = RfAdvParseDouble(MatchZ0Box != null ? MatchZ0Box.Text : "50", 50.0);
+            double rl = RfAdvParseDouble(MatchRlBox != null ? MatchRlBox.Text : "18", 18.0);
+            double xl = RfAdvParseDouble(MatchXlBox != null ? MatchXlBox.Text : "-24", -24.0);
+            double fGhz = Math.Max(0.2, RfAdvParseDouble(MatchFreqMhzBox != null ? MatchFreqMhzBox.Text : "915", 915.0) * 1e-3);
+            DoubleStubBodeFanoAndSmdResult res = RfPhaseZ2ResearchEngine.RunDoubleStubBodeFanoAndSmdZ2(z0, rl, xl, fGhz, fGhz * 1.4, "RT/duroid 5880");
+            if (MatchSweepChart != null)
+            {
+                MatchSweepChart.ClearAll();
+                MatchSweepChart.SetParametricData(0, res.FreqGhz, res.IdealStubS11Db);
+                MatchSweepChart.SetParametricData(1, res.FreqGhz, res.RealSmdSrfS11Db);
+                MatchSweepChart.ZoomExtents();
+            }
+            if (MatchReadoutBox != null) MatchReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab3Z2Research(object sender, RoutedEventArgs e)
+        {
+            LnaNoiseGainVna12AndDohertyResult res = RfPhaseZ2ResearchEngine.RunLnaVna12AndDohertyZ2(0.8, 12.0, 4.5);
+            if (RfSparamChart != null)
+            {
+                RfSparamChart.ClearAll();
+                RfSparamChart.SetParametricData(0, res.OutputPowerBackoffDb, res.DohertyEfficiencyPct);
+                RfSparamChart.SetParametricData(1, res.OutputPowerBackoffDb, res.ClassABEfficiencyPct);
+                RfSparamChart.ZoomExtents();
+            }
+            if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary + "\r\n\r\n" + res.OfflineS2pSnippet;
+        }
+
+        private void OnRunRfTab4Z2Research(object sender, RoutedEventArgs e)
+        {
+            double fGhz = Math.Max(0.8, RfAdvParseDouble(LinkFreqGhzBox != null ? LinkFreqGhzBox.Text : "2.45", 2.45));
+            PropagationLeoFecAndSuperhetResult res = RfPhaseZ2ResearchEngine.RunPropagationLeoFecAndSuperhetZ2(fGhz, 550.0);
+            if (LinkDistChart != null)
+            {
+                LinkDistChart.ClearAll();
+                LinkDistChart.SetParametricData(0, res.DistanceKmOrSnr, res.Cost231LossDb);
+                LinkDistChart.SetParametricData(1, res.DistanceKmOrSnr, res.Tr38901UmiLossDb);
+                LinkDistChart.ZoomExtents();
+            }
+            if (LinkIm3Chart != null)
+            {
+                LinkIm3Chart.ClearAll();
+                LinkIm3Chart.SetParametricData(0, res.DistanceKmOrSnr, res.LeoDopplerKhz);
+                LinkIm3Chart.ZoomExtents();
+            }
+            if (LinkReadoutBox != null) LinkReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab5Z2Research(object sender, RoutedEventArgs e)
+        {
+            PropagationLeoFecAndSuperhetResult res = RfPhaseZ2ResearchEngine.RunPropagationLeoFecAndSuperhetZ2(2.4, 550.0);
+            if (RfModSpecChart != null)
+            {
+                var snrAxis = new double[res.ViterbiBer.Length];
+                var vitDb = new double[res.ViterbiBer.Length];
+                var ldpcDb = new double[res.Ldpc5gBer.Length];
+                var polDb = new double[res.PolarBer.Length];
+                for (int i = 0; i < snrAxis.Length; i++)
+                {
+                    snrAxis[i] = 12.0 * i / (double)(snrAxis.Length - 1);
+                    vitDb[i] = Math.Log10(res.ViterbiBer[i]);
+                    ldpcDb[i] = Math.Log10(res.Ldpc5gBer[i]);
+                    polDb[i] = Math.Log10(res.PolarBer[i]);
+                }
+                RfModSpecChart.ClearAll();
+                RfModSpecChart.SetParametricData(0, snrAxis, vitDb);
+                RfModSpecChart.SetParametricData(1, snrAxis, ldpcDb);
+                RfModSpecChart.SetParametricData(2, snrAxis, polDb);
+                RfModSpecChart.ZoomExtents();
+            }
+            if (RfModReadoutBox != null) RfModReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab6Z2Research(object sender, RoutedEventArgs e)
+        {
+            int antKind = Tab6AntennaTypeCombo != null ? Tab6AntennaTypeCombo.SelectedIndex : 0;
+            AntennaRadomeMimoAndFfeResult res = RfPhaseZ2ResearchEngine.RunAntennaRadomeMimoAndFfeZ2(antKind, 10.0, 3.5);
+            if (ArrPatChart != null)
+            {
+                ArrPatChart.ClearAll();
+                ArrPatChart.SetParametricData(0, res.ThetaDeg, res.PatternEPlaneDb);
+                ArrPatChart.SetParametricData(1, res.ThetaDeg, res.PatternHPlaneDb);
+                ArrPatChart.SetParametricData(2, res.ThetaDeg, res.FresnelRadomeTransDb);
+                ArrPatChart.ZoomExtents();
+            }
+            if (MimoCapChart != null)
+            {
+                var snr = new double[res.MassiveMimoDigitalSpecEff.Length];
+                for (int i = 0; i < snr.Length; i++) snr[i] = 25.0 * i / (double)(snr.Length - 1);
+                MimoCapChart.ClearAll();
+                MimoCapChart.SetParametricData(0, snr, res.MassiveMimoDigitalSpecEff);
+                MimoCapChart.SetParametricData(1, snr, res.MassiveMimoHybridSpecEff);
+                MimoCapChart.ZoomExtents();
+            }
+            if (ArrReadoutBox != null) ArrReadoutBox.Text = res.Summary + "\r\n\r\n" + res.FfePatternExport;
+        }
+
+        private void OnRunRfTab7Z2Research(object sender, RoutedEventArgs e)
+        {
+            double bwMhz = RfAdvParseDouble(PhdRadarBwBox != null ? PhdRadarBwBox.Text : "150.0", 150.0);
+            SarRcmcTrackEwAndRadiatedEmcResult res = RfPhaseZ2ResearchEngine.RunSarTrackEwAndRadiatedEmcZ2(Math.Max(50.0, bwMhz), -8.0);
+            if (PhdTopChart != null)
+            {
+                PhdTopChart.ClearAll();
+                if (PhdHeatmapChart != null) PhdHeatmapChart.Visibility = Visibility.Collapsed;
+                if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
+                PhdTopChart.Visibility = Visibility.Visible;
+                PhdTopChart.SetParametricData(0, res.RangeAxisM, res.SarRangeProfileDb);
+                PhdTopChart.ZoomExtents();
+            }
+            if (PhdBotChart != null)
+            {
+                PhdBotChart.ClearAll();
+                PhdBotChart.SetParametricData(0, res.EmcFreqMhz, res.RadiatedEmc3mDbUvM);
+                PhdBotChart.SetParametricData(1, res.EmcFreqMhz, res.Cispr32ClassBLimitDbUvM);
+                PhdBotChart.ZoomExtents();
+            }
+            if (PhdReadoutBox != null) PhdReadoutBox.Text = res.Summary;
+        }
     }
 }

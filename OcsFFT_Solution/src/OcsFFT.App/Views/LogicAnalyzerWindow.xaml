@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LogicAnalyzerWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LogicAnalyzerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -37,6 +37,7 @@
                 <Button x:Name="NativeLogicPreviewButton" Content="Native snapshot" MinHeight="28" Padding="8,2" Margin="4,0,0,0"
                         Click="OnOpenNativeLogicPreview"
                         ToolTip="Optional read-only copy of the visible filtered capture (up to 8192 samples). Stop Live first; burst seams remain breaks. SciChart and the capture are unchanged." />
+                <Button Content="Offline UART/SI (Z3)" MinHeight="28" Padding="8,2" Margin="4,0,0,0" Click="OnRunOfflineSiProtocolZ3" />
                 <Button x:Name="QuickEndButton" Content="&#9197; End" MinWidth="60" MinHeight="28" Padding="6,2" Margin="4,0,0,0"
                         Click="OnJumpToRecordEnd"
                         ToolTip="Jump viewport immediately to the latest tail of the record (and resume live follow if running)." />

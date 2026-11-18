@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / WelchPsdWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Offline file-snapshot Welch PSD. This is not the FFT editor, live
@@ -246,6 +246,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = "CSV save failed: " + ex.Message;
             }
+        }
+
+        private void OnRunWelchAuditZ3(object sender, RoutedEventArgs e)
+        {
+            bool twin = WelchTwinCheck == null || WelchTwinCheck.IsChecked == true;
+            bool fault = WelchFaultCheck != null && WelchFaultCheck.IsChecked == true;
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("WelchPSD", twin, fault, -64.2, 12.5);
+            StatsText.Text = audit;
+            HintText.Text = "IEEE Std 1241 Spectral Audit recorded to Offline Lab Notebook.";
         }
     }
 }

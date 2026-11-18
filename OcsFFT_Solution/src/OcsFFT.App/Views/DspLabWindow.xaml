@@ -336,7 +336,8 @@
                                         <Button Content="Auto Freq (5τ)" Click="OnCircuitAutoFreq" Padding="8,5" Margin="0,0,6,4" />
                                         <Button Content="🔌 Interactive Breadboard" Click="OnQuickOpenBreadboardDsp" Padding="8,5" Margin="0,0,6,4"
                                                 Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
-                                        <Button Content="Δ-Y · ABCD · ESL/ESR (Y1)" Click="OnRunTab1Y1Std" Padding="8,5" Margin="0,0,0,4" />
+                                        <Button Content="Δ-Y · ABCD · ESL/ESR (Y1)" Click="OnRunTab1Y1Std" Padding="8,5" Margin="0,0,6,4" />
+                                        <Button Content="Mutual-L · Sens · .cir (Z1)" Click="OnRunTab1Z1Research" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </Grid>
                             </GroupBox>
@@ -585,7 +586,8 @@
                                     <WrapPanel Margin="0,4,0,0">
                                         <Button Content="Simulate Active Circuit" Click="OnRunActiveLab" Padding="10,5" Margin="0,0,6,4"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                        <Button Content="Q-Point · Miller · Thermal (Y1)" Click="OnRunTab2Y1Std" Padding="8,5" Margin="0,0,0,4" />
+                                        <Button Content="Q-Point · Miller · Thermal (Y1)" Click="OnRunTab2Y1Std" Padding="8,5" Margin="0,0,6,4" />
+                                        <Button Content="Curve Tracer + SVPWM (Z1)" Click="OnRunTab2Z1Research" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -930,7 +932,8 @@
                                         <Button Content="Ziegler-Nichols Tune" Click="OnControlZnTune" Padding="9,5" Margin="0,0,5,4" />
                                         <Button Content="Pin Ghost" Click="OnPinControlGhost" Padding="8,5" Margin="0,0,5,4" />
                                         <Button Content="Export CSV" Click="OnExportControlCsv" Padding="8,5" Margin="0,0,5,4" />
-                                        <Button Content="Routh · Nyquist · Analog PID (Y1)" Click="OnRunTab3Y1Std" Padding="8,5" Margin="0,0,0,4" />
+                                        <Button Content="Routh · Nyquist · Analog PID (Y1)" Click="OnRunTab3Y1Std" Padding="8,5" Margin="0,0,5,4" />
+                                        <Button Content="Smith Pred · Phase Portrait (Z1)" Click="OnRunTab3Z1Research" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -1208,7 +1211,8 @@
                                 <Button Content="Audio Preview" Click="OnPlayFilterAudio" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="Send -&gt; Audio ANC (9G)" Click="OnSendFilterToAudioAnc" Padding="9,5"
                                         Background="#1B5E20" Foreground="White" FontWeight="SemiBold" Margin="0,0,5,4" />
-                                <Button Content="Bessel / Elliptic / E96 Sallen-Key (Y1)" Click="OnRunTab4Y1Std" Padding="9,5" Margin="0,0,0,4" />
+                                <Button Content="Bessel / Elliptic / E96 Sallen-Key (Y1)" Click="OnRunTab4Y1Std" Padding="9,5" Margin="0,0,5,4" />
+                                <Button Content="DF-I vs SOS Quantization (Z1)" Click="OnRunTab4Z1Research" Padding="9,5" Margin="0,0,0,4" />
                             </WrapPanel>
 
                             <GroupBox Header="FIXED-POINT QUANTIZATION &amp; VIVADO / C / PYTHON EXPORT">
@@ -2076,7 +2080,8 @@
                                             <WrapPanel Margin="0,6,0,0">
                                                 <Button Content="Simulate Full DDC Chain" Click="OnSimulateDdcChain" Padding="9,5" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                                <Button Content="AXI4-Stream .vcd &amp; Artix-7 (Y1)" Click="OnRunTab6Y1Std" Padding="9,5" Margin="0,0,0,4" />
+                                                <Button Content="AXI4-Stream .vcd &amp; Artix-7 (Y1)" Click="OnRunTab6Y1Std" Padding="9,5" Margin="0,0,5,4" />
+                                                <Button Content="Digital SI · UART · CDC (Z1)" Click="OnRunTab6Z1Research" Padding="9,5" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
@@ -2195,7 +2200,8 @@
                                         <Button Content="Simulate Mixed-Signal" Click="OnRunMixedSignal" Padding="10,5" Margin="0,0,6,4"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         <Button Content="Export CSV" Click="OnExportMixedCsv" Padding="9,5" Margin="0,0,6,4" />
-                                        <Button Content="IEEE 1241 Hist &amp; Coherent (Y1)" Click="OnRunTab7Y1Std" Padding="9,5" Margin="0,0,0,4" />
+                                        <Button Content="IEEE 1241 Hist &amp; Coherent (Y1)" Click="OnRunTab7Y1Std" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="TI-ADC Skew Cal (Z1)" Click="OnRunTab7Z1Research" Padding="9,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -2971,7 +2977,8 @@
                                             <WrapPanel Margin="0,5,0,0">
                                                 <Button Content="Run T/S Identify &amp; Rub/Buzz QC" Click="OnRunAudioSpeakerLab" Padding="10,5" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                                <Button Content="Speech LPC &amp; Box Tuning (Y1)" Click="OnRunTab9DY1Std" Padding="8,5" Margin="0,0,0,4" />
+                                                <Button Content="Speech LPC &amp; Box Tuning (Y1)" Click="OnRunTab9DY1Std" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="INA128 DRL + Bearing Order (Z1)" Click="OnRunTab9DZ1Research" Padding="8,5" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
@@ -4047,7 +4054,8 @@
                                                 <Button Content="Run Signals &amp; Systems Module" Click="OnRunSigSysModule" Padding="10,6" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                                 <Button Content="Free-Draw Wave -> Parseval (Y1)" Click="OnTestDrawnSignalTheorems" Padding="8,6" Margin="0,0,5,4" />
-                                                <Button Content="Clear Drawn" Click="OnClearDrawnSignal" Padding="8,6" Margin="0,0,0,4" />
+                                                <Button Content="Clear Drawn" Click="OnClearDrawnSignal" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Oppenheim LTI · ROC · Fourier (Z1)" Click="OnRunTab11AZ1Research" Padding="8,6" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>

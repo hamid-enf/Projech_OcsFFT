@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ArbWaveEditorWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ArbWaveEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -48,6 +48,10 @@
                             ToolTip="Send BOTH channels: A becomes the lab's Channel A, B becomes its Channel B (the coherent dual output) — the effective tables, after each channel's arithmetic." />
                     <Button x:Name="UndoButton" Content="⟲ Undo" MinWidth="70" Margin="14,0,0,0" IsEnabled="False"
                             Click="OnUndo" ToolTip="Step back one destructive edit (an op, a math result, a draw stroke). Ctrl+Z." />
+                    <Button Content="IEC ESD Pulse" MinWidth="92" Margin="10,0,0,0" Click="OnLoadIecEsdStd" />
+                    <Button Content="IEEE 181 Pulse" MinWidth="96" Margin="6,0,0,0" Click="OnLoadIeee181Std" />
+                    <Button Content="PRBS-7" MinWidth="68" Margin="6,0,0,0" Click="OnLoadPrbs7Std" />
+                    <Button Content="DAC Sinc Comp" MinWidth="104" Margin="6,0,0,0" Click="OnLoadSincCompStd" />
                     <Button x:Name="RedoButton" Content="⟳ Redo" MinWidth="70" Margin="6,0,0,0" IsEnabled="False"
                             Click="OnRedo" ToolTip="Step forward again. Ctrl+Y." />
                     <Button Content="Save session…" MinWidth="100" Margin="14,0,0,0" Click="OnSaveSession"

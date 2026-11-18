@@ -11682,5 +11682,11 @@ namespace Enf.OcsFFT.App.Views
             DecodePanelToggle.Content = open ? "\u2699 Decoders \u25B8" : "\u2699 Decoders \u25C2";
         }
 
+        private void OnRunOfflineSiProtocolZ3(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Signals.DigitalSiProtocolAndTiAdcResult res = Enf.OcsFFT.Core.Signals.DspPhaseZ1ResearchEngine.RunDigitalSiProtocolAndTiAdcZ1(2.0, 30.0);
+            if (HintText != null) HintText.Text = res.DecodedProtocolFrame + " | " + res.Summary;
+            Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.RecordRun("LogicAnalyzer", "UART+SI+CDC", "IEEE 1364", res.CdcMtbfYears, 180.0, res.Summary);
+        }
     }
 }

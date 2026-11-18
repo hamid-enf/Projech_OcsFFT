@@ -240,7 +240,8 @@
                                             <Button Content="Simulate Tx-Line" Click="OnRunTxLine" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Export .s1p" Click="OnExportTxLineS1p" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Slotted-Line &amp; IEEE 287 (Y2)" Click="OnRunRfTab1Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Slotted-Line &amp; IEEE 287 (Y2)" Click="OnRunRfTab1Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Double-Stub · Bode-Fano · SMD (Z2)" Click="OnRunRfTab1Z2Research" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                         <DockPanel Margin="0,4,0,0">
                                             <TextBlock Text="Slotted Probe (λ):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -339,7 +340,8 @@
                                         <WrapPanel Margin="0,6,0,0">
                                             <Button Content="Synthesize &amp; Sweep Match" Click="OnRunMatch" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="3-Sec Binomial/Cheby + Q (Y2)" Click="OnRunRfTab2Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="3-Sec Binomial/Cheby + Q (Y2)" Click="OnRunRfTab2Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Bode-Fano · Substrate · SMD (Z2)" Click="OnRunRfTab2Z2Research" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -414,7 +416,8 @@
                                             <Button Content="Load .s1p/.s2p…" Click="OnLoadTouchstone" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Save .s2p…" Click="OnSaveTouchstone" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="ABCD De-Embed" Click="OnRunDeembed" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Gonzalez K/μ &amp; TDR Bounce (Y2)" Click="OnRunRfTab3Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Gonzalez K/μ &amp; TDR Bounce (Y2)" Click="OnRunRfTab3Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="LNA NF · 12-Term VNA · Doherty (Z2)" Click="OnRunRfTab3Z2Research" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                         <Grid Margin="0,4,0,0">
                                             <Grid.ColumnDefinitions>
@@ -557,7 +560,8 @@
                                         <WrapPanel Margin="0,6,0,0">
                                             <Button Content="Compute Link &amp; Cascade Budget" Click="OnRunLinkBudget" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="ITU-R P.618 Rain &amp; Bias-T (Y2)" Click="OnRunRfTab4Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="ITU-R P.618 Rain &amp; Bias-T (Y2)" Click="OnRunRfTab4Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="COST-231 · 3GPP · LEO Doppler (Z2)" Click="OnRunRfTab4Z2Research" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -674,7 +678,8 @@
                                             <Button Content="Scope I/Q (CH1+CH2)" Click="OnPullScopeIq" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Export IQ WAV" Click="OnExportIqWav" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Send I -> DAC1" Click="OnSendRfDac" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Line Codes · FM · IQ IRR (Y2)" Click="OnRunRfTab5Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Line Codes · FM · IQ IRR (Y2)" Click="OnRunRfTab5Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Viterbi/LDPC/Polar · Leeson (Z2)" Click="OnRunRfTab5Z2Research" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -769,9 +774,17 @@
                                             </StackPanel>
                                         </Grid>
                                         <WrapPanel Margin="0,6,0,0">
+                                            <ComboBox x:Name="Tab6AntennaTypeCombo" Width="130" SelectedIndex="0" Margin="0,0,5,4">
+                                                <ComboBoxItem Content="Half-Wave Dipole" />
+                                                <ComboBoxItem Content="Microstrip Patch" />
+                                                <ComboBoxItem Content="Pyramidal Horn" />
+                                                <ComboBoxItem Content="Parabolic Dish" />
+                                                <ComboBoxItem Content="Yagi-Uda Array" />
+                                            </ComboBox>
                                             <Button Content="Run Phased Array &amp; MIMO" Click="OnRunPhasedArray" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="Squint (TTD) &amp; Z_mn (Y2)" Click="OnRunRfTab6Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Squint (TTD) &amp; Z_mn (Y2)" Click="OnRunRfTab6Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Radome · SAR · .ffe (Z2)" Click="OnRunRfTab6Z2Research" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -898,7 +911,8 @@
                                         <WrapPanel Margin="0,6,0,0">
                                             <Button Content="Run PhD / Postdoc Simulation" Click="OnRunPhdLab" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="ISAC + OS-CFAR (Y2)" Click="OnRunRfTab7Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="ISAC + OS-CFAR (Y2)" Click="OnRunRfTab7Y2Std" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="SAR · Kalman · CISPR 3m · ESD (Z2)" Click="OnRunRfTab7Z2Research" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>

@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ScpiConsoleWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ScpiConsoleWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="SCPI Console — Oscilloscope"
@@ -17,8 +17,11 @@
         <TextBox x:Name="History" Grid.Row="1" IsReadOnly="True" TextWrapping="NoWrap"
                  AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
                  HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" />
-        <CheckBox x:Name="AutoErrPoll" Grid.Row="2" Margin="0,8,0,6"
-                  Content="Poll SYSTem:ERRor? after every command" IsChecked="True" />
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,6">
+            <CheckBox x:Name="AutoErrPoll" Content="Poll SYSTem:ERRor? after every command" IsChecked="True" Margin="0,0,16,0" />
+            <CheckBox x:Name="OfflineVirtualTwinCheck" Content="Offline Virtual SCPI Twin (IEEE 488.2)" IsChecked="False" Margin="0,0,16,0" />
+            <CheckBox x:Name="ScpiFaultModeCheck" Content="Course Fault Mode" IsChecked="False" />
+        </StackPanel>
         <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />

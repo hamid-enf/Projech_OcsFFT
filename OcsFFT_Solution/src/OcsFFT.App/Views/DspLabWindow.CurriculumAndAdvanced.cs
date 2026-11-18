@@ -2911,5 +2911,177 @@ namespace Enf.OcsFFT.App.Views
         {
             return v < lo ? lo : (v > hi ? hi : v);
         }
+
+        // =====================================================================
+        // PHASE Z1: DEEP 2-LAYER RESEARCH CLOSURE HANDLERS (TABS 1..11A)
+        // =====================================================================
+        private void OnRunTab1Z1Research(object sender, RoutedEventArgs e)
+        {
+            double rVal = DspAdvParseDouble(CircuitRBox != null ? CircuitRBox.Text : "100", 100.0);
+            double cUf = DspAdvParseDouble(CircuitCBox != null ? CircuitCBox.Text : "1.0", 1.0);
+            double lMh = DspAdvParseDouble(CircuitLBox != null ? CircuitLBox.Text : "2.2", 2.2);
+            TransformerAndSensitivityResult res = DspPhaseZ1ResearchEngine.RunTransformerSensitivityAndSpiceZ1(lMh, lMh * 1.4, 0.92, rVal, cUf);
+            if (CircuitBodeChart != null)
+            {
+                CircuitBodeChart.ClearAll();
+                CircuitBodeChart.SetParametricData(0, res.FreqHz, res.HMagDb);
+                CircuitBodeChart.SetParametricData(1, res.FreqHz, res.SensitivityMagPctPerPct);
+                CircuitBodeChart.ZoomExtents();
+            }
+            if (CircuitTimeChart != null)
+            {
+                var vBias = new double[res.X7rDeratedCapUf.Length];
+                for (int i = 0; i < vBias.Length; i++) vBias[i] = 25.0 * i / (double)(vBias.Length - 1);
+                CircuitTimeChart.ClearAll();
+                CircuitTimeChart.SetParametricData(0, vBias, res.X7rDeratedCapUf);
+                CircuitTimeChart.ZoomExtents();
+            }
+            if (CircuitMetricsBox != null)
+                CircuitMetricsBox.Text = res.Summary + "\r\n\r\n" + res.SpiceNetlistCir;
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("DSP-Tab1-Z1", "MutualL+Sens+Spice", "IEEE C57.12/141", res.MutualInductanceMh, res.ZMatrix[0], res.Summary);
+        }
+
+        private void OnRunTab2Z1Research(object sender, RoutedEventArgs e)
+        {
+            double temp = DspAdvParseDouble(ActDiodeTempBox != null ? ActDiodeTempBox.Text : "65", 65.0);
+            double duty = DspAdvParseDouble(ActPwmDutyBox != null ? ActPwmDutyBox.Text : "0.88", 0.88);
+            if (duty > 1.2) duty *= 0.01;
+            SemiconductorCurveAndSvpwmResult res = DspPhaseZ1ResearchEngine.RunCurveTracerAndSvpwmZ1(0, temp, duty);
+            if (ActTopChart != null)
+            {
+                ActTopChart.ClearAll();
+                ActTopChart.SetParametricData(0, res.VdsOrVce, res.IdCurve1Ma);
+                ActTopChart.SetParametricData(1, res.VdsOrVce, res.IdCurve2Ma);
+                ActTopChart.SetParametricData(2, res.VdsOrVce, res.IdCurve3Ma);
+                ActTopChart.ZoomExtents();
+            }
+            if (ActBottomChart != null)
+            {
+                ActBottomChart.ClearAll();
+                ActBottomChart.SetParametricData(0, res.SvpwmTimeMs, res.PhaseAVolts);
+                ActBottomChart.SetParametricData(1, res.SvpwmTimeMs, res.PhaseBVolts);
+                ActBottomChart.SetParametricData(2, res.SvpwmTimeMs, res.PhaseCVolts);
+                ActBottomChart.ZoomExtents();
+            }
+            if (ActMetricsBox != null)
+                ActMetricsBox.Text = res.Summary + "\r\nSPICE: " + res.SpiceLibSnippet;
+        }
+
+        private void OnRunTab3Z1Research(object sender, RoutedEventArgs e)
+        {
+            double kp = CtrlKpSlider != null ? CtrlKpSlider.Value : 2.0;
+            NonlinearControlAndSmithPredResult res = DspPhaseZ1ResearchEngine.RunNonlinearPhasePortraitAndSmithPredZ1(0.45, Math.Max(0.4, kp * 0.5), 1.6);
+            if (CtrlStepChart != null)
+            {
+                CtrlStepChart.ClearAll();
+                CtrlStepChart.SetParametricData(0, res.TimeSec, res.SmithPredStep);
+                CtrlStepChart.SetParametricData(1, res.TimeSec, res.StandardPidStep);
+                CtrlStepChart.ZoomExtents();
+            }
+            if (CtrlNyquistChart != null)
+            {
+                CtrlNyquistChart.ClearAll();
+                CtrlNyquistChart.SetParametricData(0, res.PhaseX, res.PhaseXDot);
+                CtrlNyquistChart.ZoomExtents();
+            }
+            if (CtrlMetricsBox != null)
+                CtrlMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab4Z1Research(object sender, RoutedEventArgs e)
+        {
+            SosQuantAndSignalsRocResult res = DspPhaseZ1ResearchEngine.RunSosQuantAndSignalsTheoremsZ1(8, 0.88);
+            if (FilterMagChart != null)
+            {
+                FilterMagChart.ClearAll();
+                FilterMagChart.SetParametricData(0, res.FreqHz, res.FloatMagDb);
+                FilterMagChart.SetParametricData(1, res.FreqHz, res.Df1QuantMagDb);
+                FilterMagChart.SetParametricData(2, res.FreqHz, res.SosQuantMagDb);
+                FilterMagChart.ZoomExtents();
+            }
+            if (FilterSummaryBox != null)
+                FilterSummaryBox.Text = res.Summary;
+        }
+
+        private void OnRunTab6Z1Research(object sender, RoutedEventArgs e)
+        {
+            DigitalSiProtocolAndTiAdcResult res = DspPhaseZ1ResearchEngine.RunDigitalSiProtocolAndTiAdcZ1(2.2, 35.0);
+            if (DdcSpecChart != null)
+            {
+                DdcSpecChart.Visibility = Visibility.Visible;
+                if (Tab6VcdWave != null) Tab6VcdWave.Visibility = Visibility.Collapsed;
+                if (Tab6ShowVcdBtn != null) Tab6ShowVcdBtn.IsChecked = false;
+                DdcSpecChart.ClearAll();
+                DdcSpecChart.SetParametricData(0, res.TimeNs, res.IdealLogic);
+                DdcSpecChart.SetParametricData(1, res.TimeNs, res.AnalogSiRinging);
+                DdcSpecChart.ZoomExtents();
+            }
+            if (DdcTimeChart != null)
+            {
+                DdcTimeChart.ClearAll();
+                DdcTimeChart.SetParametricData(0, res.TiAdcFreqHz, res.TiAdcUncalDb);
+                DdcTimeChart.SetParametricData(1, res.TiAdcFreqHz, res.TiAdcCalDb);
+                DdcTimeChart.ZoomExtents();
+            }
+            if (DdcSummaryBox != null)
+                DdcSummaryBox.Text = res.Summary + "\r\n" + res.DecodedProtocolFrame;
+        }
+
+        private void OnRunTab7Z1Research(object sender, RoutedEventArgs e)
+        {
+            DigitalSiProtocolAndTiAdcResult res = DspPhaseZ1ResearchEngine.RunDigitalSiProtocolAndTiAdcZ1(1.5, 42.0);
+            if (MixSpecChart != null)
+            {
+                MixSpecChart.ClearAll();
+                MixSpecChart.SetParametricData(0, res.TiAdcFreqHz, res.TiAdcUncalDb);
+                MixSpecChart.SetParametricData(1, res.TiAdcFreqHz, res.TiAdcCalDb);
+                MixSpecChart.ZoomExtents();
+            }
+            if (MixMetricsBox != null)
+                MixMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab9DZ1Research(object sender, RoutedEventArgs e)
+        {
+            BiomedDrLAndBearingOrderResult res = DspPhaseZ1ResearchEngine.RunBiomedDrlAndBearingOrderZ1(1800.0, 12.0);
+            if (AudSpkTopChart != null)
+            {
+                AudSpkTopChart.ClearAll();
+                AudSpkTopChart.SetParametricData(0, res.TimeSec, res.RawEcg50Hz);
+                AudSpkTopChart.SetParametricData(1, res.TimeSec, res.Ina128DrlCleanEcg);
+                AudSpkTopChart.ZoomExtents();
+            }
+            if (AudSpkBotChart != null)
+            {
+                AudSpkBotChart.ClearAll();
+                AudSpkBotChart.SetParametricData(0, res.OrderX, res.BearingEnvelopeDb);
+                AudSpkBotChart.ZoomExtents();
+            }
+            if (AudSpkReadoutBox != null)
+                AudSpkReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11AZ1Research(object sender, RoutedEventArgs e)
+        {
+            SosQuantAndSignalsRocResult res = DspPhaseZ1ResearchEngine.RunSosQuantAndSignalsTheoremsZ1(10, 0.78);
+            if (SigSysTopChart != null)
+            {
+                var tIdx = new double[res.ComplexFourierRecon.Length];
+                for (int i = 0; i < tIdx.Length; i++) tIdx[i] = i;
+                SigSysTopChart.ClearAll();
+                SigSysTopChart.SetParametricData(0, tIdx, res.ComplexFourierRecon);
+                SigSysTopChart.SetParametricData(1, tIdx, res.FlipShiftConvArea);
+                SigSysTopChart.ZoomExtents();
+            }
+            if (SigSysBotChart != null)
+            {
+                SigSysBotChart.ClearAll();
+                SigSysBotChart.SetParametricData(0, res.FreqHz, res.FloatMagDb);
+                SigSysBotChart.SetParametricData(1, res.FreqHz, res.SosQuantMagDb);
+                SigSysBotChart.ZoomExtents();
+            }
+            if (SigSysReadoutBox != null)
+                SigSysReadoutBox.Text = res.Summary;
+        }
     }
 }

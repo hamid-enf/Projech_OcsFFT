@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / ArbWaveEditorWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R223 (ENF: "دو تا سیگنال رو ساپورت بکنه ... time division و volt division
@@ -2473,6 +2473,24 @@ namespace Enf.OcsFFT.App.Views
         {
             return int.TryParse((text ?? "").Trim(), NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out value);
+        }
+
+        private void OnLoadIecEsdStd(object sender, RoutedEventArgs e) { LoadStandardArbZ3(0, false); }
+        private void OnLoadIeee181Std(object sender, RoutedEventArgs e) { LoadStandardArbZ3(1, false); }
+        private void OnLoadPrbs7Std(object sender, RoutedEventArgs e) { LoadStandardArbZ3(2, false); }
+        private void OnLoadSincCompStd(object sender, RoutedEventArgs e) { LoadStandardArbZ3(3, true); }
+
+        private void LoadStandardArbZ3(int kind, bool useSincComp)
+        {
+            double fs = 100000.0;
+            int len = 256;
+            TryParseDouble(SampleRateBox.Text, out fs);
+            TryParseInt(LengthBox.Text, out len);
+            if (fs < 1000.0) fs = 100000.0;
+            if (len < 64) len = 256;
+            ArbStandardPulseResult res = PhaseZ3OfflineBenchAndScpiEngine.GenerateStandardArbWaveform(kind, len, fs);
+            BuiltTable(useSincComp ? res.SincCompensatedVolts : res.WaveformVolts, fs, res.Summary);
+            HintText.Text = res.Summary;
         }
     }
 }

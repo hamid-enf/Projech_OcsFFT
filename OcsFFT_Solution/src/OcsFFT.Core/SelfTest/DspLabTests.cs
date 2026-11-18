@@ -58,6 +58,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseW1W2W3W4();
             TestPhaseX1X2X3X4();
             TestPhaseY1Y2Y3();
+            TestPhaseZ1Z2Z3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1563,6 +1564,46 @@ namespace Enf.OcsFFT.Core
             string diff = PhaseX1OfflineVaultAndNotebookEngine.CompareLastTwoRuns("Y3Test");
             SelfTest.Check(diff.Contains("ΔM1") || diff.Contains("Diff"),
                 "Phase Y3 [Bench Tools]: LabNotebookStore CompareLastTwoRuns produces run history diff");
+        }
+
+        private static void TestPhaseZ1Z2Z3()
+        {
+            // Z1 DSP Research Closure: Mutual-L + Sensitivity + .cir, Curve Tracer + SVPWM IEEE 519, Smith Predictor + Phase Portrait, Digital SI + TI-ADC, SOS Quantization + ROC + Biomed DRL + Bearing BPFO
+            TransformerAndSensitivityResult tr = DspPhaseZ1ResearchEngine.RunTransformerSensitivityAndSpiceZ1(2.0, 2.0, 0.9, 100.0, 1.0);
+            SemiconductorCurveAndSvpwmResult sv = DspPhaseZ1ResearchEngine.RunCurveTracerAndSvpwmZ1(0, 65.0, 0.9);
+            NonlinearControlAndSmithPredResult nl = DspPhaseZ1ResearchEngine.RunNonlinearPhasePortraitAndSmithPredZ1(0.45, 1.0, 1.5);
+            DigitalSiProtocolAndTiAdcResult si = DspPhaseZ1ResearchEngine.RunDigitalSiProtocolAndTiAdcZ1(2.0, 35.0);
+            SosQuantAndSignalsRocResult sq = DspPhaseZ1ResearchEngine.RunSosQuantAndSignalsTheoremsZ1(8, 0.85);
+            BiomedDrLAndBearingOrderResult bio = DspPhaseZ1ResearchEngine.RunBiomedDrlAndBearingOrderZ1(1800.0, 10.0);
+            SelfTest.Check(tr.MutualInductanceMh > 1.7 && tr.SpiceNetlistCir.Contains(".AC DEC")
+                && sv.DiffPairCmrrDb > 75.0 && sv.PhaseAVolts.Length == 120 && sv.SpiceLibSnippet.Contains(".MODEL")
+                && nl.SmithPredStep.Length == 160 && nl.PhaseX.Length == 160
+                && si.DecodedProtocolFrame.Contains("0x5A") && si.TiAdcCalDb.Length == 64
+                && sq.LinearityPassed && sq.TimeInvariancePassed && sq.RocInnerRadius > 0.8
+                && bio.Ina128CmrrDb >= 100.0 && bio.BpfiHz > bio.BpfoHz,
+                "Phase Z1 [DSP Research IEEE/IEC/JEDEC]: Mutual-L/.cir, CurveTracer+SVPWM, SmithPred+VanDerPol, SI+TI-ADC, SOS+ROC & INA128-DRL/Bearing");
+
+            // Z2 RF Research Closure: Double-Stub+Bode-Fano+SMD, LNA NF+12-Term VNA+Doherty, COST-231/LEO Doppler/FEC, Antenna+Radome+.ffe, 2D SAR+Kalman+CISPR 32 3m+ESD
+            DoubleStubBodeFanoAndSmdResult ds = RfPhaseZ2ResearchEngine.RunDoubleStubBodeFanoAndSmdZ2(50.0, 75.0, 35.0, 2.4, 3.2, "RO4003C");
+            LnaNoiseGainVna12AndDohertyResult lna = RfPhaseZ2ResearchEngine.RunLnaVna12AndDohertyZ2(0.8, 12.0, 4.0);
+            PropagationLeoFecAndSuperhetResult pr = RfPhaseZ2ResearchEngine.RunPropagationLeoFecAndSuperhetZ2(2.4, 550.0);
+            AntennaRadomeMimoAndFfeResult ant = RfPhaseZ2ResearchEngine.RunAntennaRadomeMimoAndFfeZ2(0, 10.0, 3.5);
+            SarRcmcTrackEwAndRadiatedEmcResult sar = RfPhaseZ2ResearchEngine.RunSarTrackEwAndRadiatedEmcZ2(150.0, -8.0);
+            SelfTest.Check(ds.BodeFanoMaxBwGhz > 0.05 && ds.SubstrateSummary.Contains("RO4003C")
+                && lna.DohertyEfficiencyPct[28] > lna.ClassABEfficiencyPct[28] && lna.OfflineS2pSnippet.Contains("BFP740")
+                && pr.Ldpc5gBer[20] < pr.ViterbiBer[20] && Math.Abs(pr.LeoDopplerKhz[0]) > 10.0
+                && ant.FarFieldBoundaryM > 0.1 && ant.FfePatternExport.Contains("FEKO .ffe")
+                && sar.KalmanTrackErrorM[63] < sar.KalmanTrackErrorM[0] && sar.EsdIec61000PulseAmps[2] > 10.0,
+                "Phase Z2 [RF Research IEEE/3GPP/ITU/CISPR]: DoubleStub+BodeFano, LNA-NF+Doherty, COST231/LEO/FEC, Radome+.ffe & SAR/Kalman/CISPR32-3m");
+
+            // Z3 Bench Tools & Offline Virtual SCPI Responder (IEEE 488.2 / IEC 61000-4-2 / IEEE 181)
+            string idn = PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand("*IDN?", 3.3, 1000.0, false);
+            string errFault = PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand(":SYST:ERR?", 3.3, 1000.0, true);
+            ArbStandardPulseResult esd = PhaseZ3OfflineBenchAndScpiEngine.GenerateStandardArbWaveform(0, 256, 100000.0);
+            string audit = PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("EyeJitter", true, false, 2.0, 0.9);
+            SelfTest.Check(idn.Contains("IEEE488.2-SCPI99") && errFault.Contains("201")
+                && esd.WaveformVolts.Length == 256 && audit.Contains("Offline Physics Twin"),
+                "Phase Z3 [Bench & SCPI IEEE 488.2]: Virtual SCPI Responder, IEC 61000-4-2 ESD Arb & Bench Twin/Fault Audit");
         }
     }
 }

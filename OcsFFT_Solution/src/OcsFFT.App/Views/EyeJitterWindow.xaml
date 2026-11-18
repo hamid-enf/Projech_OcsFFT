@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.EyeJitterWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.EyeJitterWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -58,6 +58,9 @@
                 <Button x:Name="FitHomeButton" Content="Fit Home" MinWidth="68" Margin="6,0,0,4"
                         Click="OnFitHome"
                         ToolTip="Reset heatmap pan/zoom to full unit-interval view (Left-drag = Pan, Right-drag = Zoom)." />
+                <CheckBox x:Name="EyeTwinCheck" Content="Offline Twin" IsChecked="True" Margin="10,0,0,4" VerticalAlignment="Center" />
+                <CheckBox x:Name="EyeFaultCheck" Content="Course Fault" IsChecked="False" Margin="8,0,0,4" VerticalAlignment="Center" />
+                <Button Content="IEEE 802.3 Audit (Z3)" MinWidth="128" Margin="8,0,0,4" Click="OnRunEyeAuditZ3" />
             </WrapPanel>
         </Grid>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"

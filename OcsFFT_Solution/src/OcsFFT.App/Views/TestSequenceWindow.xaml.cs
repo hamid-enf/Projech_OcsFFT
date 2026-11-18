@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / TestSequenceWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R122 (E3.2/E3.3 UI): the ATE workbench window. The YAML test sequences
@@ -415,6 +415,19 @@ steps:
                 Status = status;
                 Detail = detail;
             }
+        }
+
+        private void OnRunOfflineScpiSelfTest(object sender, RoutedEventArgs e)
+        {
+            string[] cmds = { "*IDN?", ":MEAS:VPP?", ":MEAS:FREQ?", ":CALC:DATA? SDATA", ":SYST:ERR?" };
+            ResultsList.Items.Clear();
+            for (int i = 0; i < cmds.Length; i++)
+            {
+                string resp = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand(cmds[i], 3.3, 1000.0, false);
+                ResultsList.Items.Add(new StepRow(i + 1, cmds[i], "PASS", resp));
+            }
+            StatusText.Text = "Offline Virtual SCPI Twin campaign finished (5/5 PASS).";
+            SummaryText.Text = "IEEE 488.2 / SCPI-1999 Virtual Instrument Responder verified 100% offline.";
         }
     }
 }

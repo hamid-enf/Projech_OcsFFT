@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / AudioAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R149 (E4.5, the Audio pack UI): the sound-meter workbench — load a
@@ -817,6 +817,15 @@ namespace Enf.OcsFFT.App.Views
                 + "IEC 60268-16 modulation method; snr_eff = 10·log10(m/(1−m)), "
                 + "ti = (snr+15)/30 clipped, the band = the mean of 14, STI = "
                 + "the mean of 7)";
+        }
+
+        private void OnRunAudioBiomedZ3(object sender, RoutedEventArgs e)
+        {
+            bool twin = AudTwinCheck == null || AudTwinCheck.IsChecked == true;
+            bool fault = AudFaultCheck != null && AudFaultCheck.IsChecked == true;
+            Enf.OcsFFT.Core.Signals.BiomedDrLAndBearingOrderResult res = Enf.OcsFFT.Core.Signals.DspPhaseZ1ResearchEngine.RunBiomedDrlAndBearingOrderZ1(fault ? 3600.0 : 1800.0, fault ? 25.0 : 5.0);
+            StatusText.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "[{0}] {1}", twin ? "Offline Twin" : "Hardware", res.Summary);
+            AcousticsText.Text = res.Summary;
         }
     }
 }

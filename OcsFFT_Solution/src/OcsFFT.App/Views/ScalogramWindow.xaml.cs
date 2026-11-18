@@ -1,4 +1,4 @@
-﻿// R196 (B4): the Morlet scalogram window — the UI face of Core's
+// R196 (B4): the Morlet scalogram window — the UI face of Core's
 // CwtAnalysis (mirror-verified). The demo is a 500 Hz -> 8 kHz linear
 // chirp over 16384 samples at 48 kS/s (0.341 s) — INSIDE the map's
 // span (the 6-octave/4-voice scale set maps 213 Hz .. 11.5 kHz at
@@ -245,6 +245,15 @@ namespace Enf.OcsFFT.App.Views
                 + "L1-normalized |W|² (the 1/a in the kernel — equal-amplitude "
                 + "tones read equal across scales); the dark edge wedges are "
                 + "the cone of influence (±√2·a samples, edge-contaminated).";
+        }
+
+        private void OnRunScaloAuditZ3(object sender, RoutedEventArgs e)
+        {
+            bool twin = ScaloTwinCheck == null || ScaloTwinCheck.IsChecked == true;
+            bool fault = ScaloFaultCheck != null && ScaloFaultCheck.IsChecked == true;
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("ScalogramCWT", twin, fault, 2.15, 0.94);
+            MeasureText.Text = audit;
+            HintText.Text = "CWT Time-Frequency IEEE Audit recorded to Offline Lab Notebook.";
         }
     }
 }

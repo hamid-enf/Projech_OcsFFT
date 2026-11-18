@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / ScpiConsoleWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R116 (Epoch 2.4): the in-app SCPI console. A thin shell around the Core
@@ -12,6 +12,7 @@ using System;
 using System.Windows;
 using System.Windows.Input;
 using Enf.OcsFFT.Core.Automation;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -61,7 +62,15 @@ namespace Enf.OcsFFT.App.Views
             string response;
             try
             {
-                response = _engine.Execute(line);
+                if (OfflineVirtualTwinCheck != null && OfflineVirtualTwinCheck.IsChecked == true)
+                {
+                    bool fault = ScpiFaultModeCheck != null && ScpiFaultModeCheck.IsChecked == true;
+                    response = PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand(line, 3.3, 1000.0, fault);
+                }
+                else
+                {
+                    response = _engine.Execute(line);
+                }
             }
             catch (Exception ex)
             {
