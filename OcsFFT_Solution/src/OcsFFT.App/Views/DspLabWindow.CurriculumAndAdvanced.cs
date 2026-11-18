@@ -2113,8 +2113,11 @@ namespace Enf.OcsFFT.App.Views
             int bits = DspAdvParseInt(MixBitsBox != null ? MixBitsBox.Text : "8", 8);
             double fs = DspAdvParseDouble(MixFsBox != null ? MixFsBox.Text : "10000", 10000.0);
             Ieee1241AdcAuditResult res = DspPhaseY1SubLabsEngine.RunIeee1241AdcHistogramAndCoherentY1(bits, fs, 8.0);
+            if (Tab7LogicBoard != null) Tab7LogicBoard.Visibility = Visibility.Collapsed;
+            if (Tab7LogicBoardBtn != null) Tab7LogicBoardBtn.IsChecked = false;
             if (MixTimeChart != null)
             {
+                MixTimeChart.Visibility = Visibility.Visible;
                 MixTimeChart.ClearAll();
                 MixTimeChart.SetParametricData(0, res.BinIndex, res.DnlLsb);
                 MixTimeChart.SetParametricData(1, res.BinIndex, res.InlLsb);
@@ -3443,8 +3446,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunTab7Ab3Digital(object sender, RoutedEventArgs e)
         {
             DigitalLogicBusAndProbeAb3Result res = AnalogDigitalPhaseAB3Engine.RunDigitalLogicBusAndProbeAb3(true, 1.25);
-            if (MixTimeChart != null && (Tab7LogicBoardBtn == null || Tab7LogicBoardBtn.IsChecked != true))
+            if (Tab7LogicBoard != null) Tab7LogicBoard.Visibility = Visibility.Collapsed;
+            if (Tab7LogicBoardBtn != null) Tab7LogicBoardBtn.IsChecked = false;
+            if (MixTimeChart != null)
             {
+                MixTimeChart.Visibility = Visibility.Visible;
                 MixTimeChart.ClearAll();
                 MixTimeChart.SetParametricData(0, res.VinVolts, res.CmosVoutVolts);
                 MixTimeChart.SetParametricData(1, res.VinVolts, res.TtlVoutVolts);
@@ -3523,8 +3529,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunTab11bAb3ModernCtrl(object sender, RoutedEventArgs e)
         {
             ControlLeadLagAndKurtogramAb3Result res = AnalogDigitalPhaseAB3Engine.RunControlLeadLagAndKurtogramAb3(0.40, 1850.0);
+            if (ModCtrlCircuitCanvas != null) ModCtrlCircuitCanvas.Visibility = Visibility.Collapsed;
+            if (DspModCtrlTopHost != null) DspModCtrlTopHost.Visibility = Visibility.Visible;
             if (ModCtrlTopChart != null)
             {
+                ModCtrlTopChart.Visibility = Visibility.Visible;
                 ModCtrlTopChart.ClearAll();
                 ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.PlantStepLeadLag);
                 ModCtrlTopChart.SetParametricData(1, res.TimeSec, res.SmcChatterReduced);
@@ -3721,8 +3730,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunTab7Ac3BusPhy(object sender, RoutedEventArgs e)
         {
             MotorTestsBatteryAndBusAc3Result res = AnalogDigitalPhaseAC3Engine.RunMotorTestsBatteryAndBusAc3(400.0, 3.2, true);
-            if (MixTimeChart != null && (Tab7LogicBoardBtn == null || Tab7LogicBoardBtn.IsChecked != true))
+            if (Tab7LogicBoard != null) Tab7LogicBoard.Visibility = Visibility.Collapsed;
+            if (Tab7LogicBoardBtn != null) Tab7LogicBoardBtn.IsChecked = false;
+            if (MixTimeChart != null)
             {
+                MixTimeChart.Visibility = Visibility.Visible;
                 MixTimeChart.ClearAll();
                 MixTimeChart.SetParametricData(0, res.TimeSec, res.I2cRise1kVolts);
                 MixTimeChart.SetParametricData(1, res.TimeSec, res.I2cRise10kVolts);
@@ -4225,8 +4237,11 @@ namespace Enf.OcsFFT.App.Views
             double imp = ParseDoubleOr(Tab11bImpulseBox != null ? Tab11bImpulseBox.Text : null, 8.5);
             double rpm = ParseDoubleOr(Tab11bRpmBox != null ? Tab11bRpmBox.Text : null, 1850.0);
             CartPoleSignalMlAnd4fAf1Result res = DspPhaseAF1MasterLabEngine.RunCartPoleSignalMlAnd4fAf1(imp, rpm);
+            if (ModCtrlCircuitCanvas != null) ModCtrlCircuitCanvas.Visibility = Visibility.Collapsed;
+            if (DspModCtrlTopHost != null) DspModCtrlTopHost.Visibility = Visibility.Visible;
             if (ModCtrlTopChart != null)
             {
+                ModCtrlTopChart.Visibility = Visibility.Visible;
                 ModCtrlTopChart.ClearAll();
                 ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.CartPoleAngleDeg);
                 ModCtrlTopChart.SetParametricData(1, res.TimeSec, res.AnalogPidVolts);

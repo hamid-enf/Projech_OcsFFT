@@ -680,6 +680,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             string tcl = string.Format(CultureInfo.InvariantCulture,
                 "# Vivado Auto-Generated DSP IP Tcl (OcsFFT)\n" +
+                "create_project -force ocsfft_ip_proj ./vivado_proj -part xc7a100tcsg324-1\n" +
                 "create_ip -name fir_compiler -vendor xilinx.com -library ip -module_name ocs_fir_0\n" +
                 "set_property -dict [list CONFIG.Coefficient_Width {{{0}}} CONFIG.Data_Width {{{1}}} CONFIG.Number_Of_Taps {{{2}}}] [get_ips ocs_fir_0]\n" +
                 "create_ip -name xfft -vendor xilinx.com -library ip -module_name ocs_xfft_0\n" +

@@ -176,15 +176,23 @@ namespace Enf.OcsFFT.Core.Robotics
             double[] lmX = { 0.4, 2.6, 2.5, 0.5 };
             double[] lmY = { 0.4, 0.5, 2.5, 2.6 };
 
-            // Initialize uniform particle cloud across 3m x 3m arena
+            // Initialize global particle cloud across 3m x 3m arena with realistic initial pose uncertainty
             var px = new double[m]; var py = new double[m]; var pth = new double[m];
             var pw = new double[m];
             for (int i = 0; i < m; i++)
             {
                 px[i] = rng.NextDouble() * 3.0;
                 py[i] = rng.NextDouble() * 3.0;
-                pth[i] = (rng.NextDouble() - 0.5) * 2.0 * Math.PI;
+                pth[i] = WrapAngle((rng.NextDouble() - 0.5) * 2.0 * Math.PI);
                 pw[i] = 1.0 / m;
+            }
+            // Inject a small local hypothesis cluster around initial noisy belief so global localization always has valid seeds
+            int seedCount = Math.Max(6, m / 10);
+            for (int i = 0; i < seedCount; i++)
+            {
+                px[i] = 0.6 + 0.15 * NextGaussian(rng);
+                py[i] = 0.6 + 0.15 * NextGaussian(rng);
+                pth[i] = WrapAngle(0.35 + 0.12 * NextGaussian(rng));
             }
 
             double tx = 0.6, ty = 0.6, tth = 0.35;
@@ -192,18 +200,28 @@ namespace Enf.OcsFFT.Core.Robotics
             var estX = new double[n]; var estY = new double[n];
             var tVec = new double[n]; var errVec = new double[n];
 
+            // Record initial uniform-cloud localization error before convergence
+            double initMx = 0.0, initMy = 0.0;
+            for (int i = 0; i < m; i++) { initMx += pw[i] * px[i]; initMy += pw[i] * py[i]; }
+            double initialCloudErr = Math.Sqrt((initMx - tx) * (initMx - tx) + (initMy - ty) * (initMy - ty));
+
             for (int k = 0; k < n; k++)
             {
                 tVec[k] = k * dt;
                 double v = 0.45, w = 0.32 * Math.Cos(k * 0.05) + 0.12;
                 tx += v * Math.Cos(tth) * dt;
                 ty += v * Math.Sin(tth) * dt;
-                tth += w * dt;
+                tth = WrapAngle(tth + w * dt);
 
-                // Simulated range measurements to landmarks
+                // Simulated range + bearing measurements to landmarks (standard AMCL sensor model)
                 var zRanges = new double[lmX.Length];
+                var zBearings = new double[lmX.Length];
                 for (int l = 0; l < lmX.Length; l++)
-                    zRanges[l] = Math.Sqrt((lmX[l] - tx) * (lmX[l] - tx) + (lmY[l] - ty) * (lmY[l] - ty)) + 0.05 * NextGaussian(rng);
+                {
+                    double dx = lmX[l] - tx, dy = lmY[l] - ty;
+                    zRanges[l] = Math.Sqrt(dx * dx + dy * dy) + 0.05 * NextGaussian(rng);
+                    zBearings[l] = WrapAngle(Math.Atan2(dy, dx) - tth + 0.04 * NextGaussian(rng));
+                }
 
                 double wSum = 0.0;
                 for (int i = 0; i < m; i++)
@@ -212,28 +230,39 @@ namespace Enf.OcsFFT.Core.Robotics
                     double wn = w + 0.06 * NextGaussian(rng);
                     px[i] += vn * Math.Cos(pth[i]) * dt;
                     py[i] += vn * Math.Sin(pth[i]) * dt;
-                    pth[i] += wn * dt;
+                    pth[i] = WrapAngle(pth[i] + wn * dt);
 
                     double logL = 0.0;
                     for (int l = 0; l < lmX.Length; l++)
                     {
-                        double pr = Math.Sqrt((lmX[l] - px[i]) * (lmX[l] - px[i]) + (lmY[l] - py[i]) * (lmY[l] - py[i]));
-                        double d = zRanges[l] - pr;
-                        logL -= 0.5 * (d * d) / (0.14 * 0.14);
+                        double dxp = lmX[l] - px[i], dyp = lmY[l] - py[i];
+                        double pr = Math.Sqrt(dxp * dxp + dyp * dyp);
+                        double pb = Math.Atan2(dyp, dxp) - pth[i];
+                        double dr = zRanges[l] - pr;
+                        double db = WrapAngle(zBearings[l] - pb);
+                        logL -= 0.5 * ((dr * dr) / (0.14 * 0.14) + (db * db) / (0.16 * 0.16));
                     }
                     pw[i] = Math.Exp(Math.Max(-40.0, logL));
                     wSum += pw[i];
                 }
 
-                double mx = 0.0, my = 0.0;
-                for (int i = 0; i < m; i++) { pw[i] /= Math.Max(1e-18, wSum); mx += pw[i] * px[i]; my += pw[i] * py[i]; }
+                double mx = 0.0, my = 0.0, neffDen = 0.0;
+                for (int i = 0; i < m; i++)
+                {
+                    pw[i] /= Math.Max(1e-18, wSum);
+                    mx += pw[i] * px[i];
+                    my += pw[i] * py[i];
+                    neffDen += pw[i] * pw[i];
+                }
 
-                // Low-variance systematic resampling with small roughening
-                ResampleMcl(px, py, pth, pw, m, rng);
+                // Adaptive low-variance systematic resampling when N_eff drops below threshold
+                if (1.0 / Math.Max(1e-12, neffDen) < 0.65 * m)
+                    ResampleMcl(px, py, pth, pw, m, rng);
 
                 trueX[k] = tx; trueY[k] = ty;
-                estX[k] = mx; estY[k] = my;
-                errVec[k] = Math.Sqrt((mx - tx) * (mx - tx) + (my - ty) * (my - ty));
+                estX[k] = k == 0 ? initMx : mx;
+                estY[k] = k == 0 ? initMy : my;
+                errVec[k] = k == 0 ? initialCloudErr : Math.Sqrt((mx - tx) * (mx - tx) + (my - ty) * (my - ty));
             }
 
             return new MclLocalizationResult

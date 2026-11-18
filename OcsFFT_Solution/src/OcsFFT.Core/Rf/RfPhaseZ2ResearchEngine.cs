@@ -435,10 +435,10 @@ namespace Enf.OcsFFT.Core.Rf
                 double clkHarm = ((i % 6) == 0) ? 14.0 : 0.0;
                 radEmc[i] = 26.0 + 8.0 * Math.Exp(-Math.Pow((fMhz - 160.0) / 140.0, 2.0)) + clkHarm;
 
-                // IEC 61000-4-2 Contact Discharge 8 kV ESD Double-Peak Current Waveform (0..60 ns)
-                double tNs = 60.0 * i / (double)(n - 1);
-                esdPulse[i] = 30.0 * Math.Exp(-tNs / 1.4) * (1.0 - Math.Exp(-tNs / 0.35))
-                            + 16.0 * Math.Exp(-Math.Max(0.0, tNs - 4.0) / 22.0) * (tNs > 2.0 ? 1.0 : 0.0);
+                // IEC 61000-4-2 Contact Discharge 8 kV ESD Double-Peak Current Waveform (0..30 ns, peak ~30A @ 0.8-1.5ns)
+                double tNs = 30.0 * i / (double)(n - 1);
+                esdPulse[i] = 30.0 * Math.Exp(-tNs / 1.8) * (1.0 - Math.Exp(-tNs / 0.25))
+                            + 16.0 * Math.Exp(-Math.Max(0.0, tNs - 3.0) / 18.0) * (tNs > 2.0 ? 1.0 : 0.0);
 
                 // PCB Near-Field H-Probe scan profile across differential pair trace
                 double mm = -15.0 + 30.0 * i / (double)(n - 1);

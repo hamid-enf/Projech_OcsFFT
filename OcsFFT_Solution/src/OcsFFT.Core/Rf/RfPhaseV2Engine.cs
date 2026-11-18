@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / RfPhaseV2Engine.cs
 // ---------------------------------------------------------------------
 // Phase V3 — Comprehensive IEEE/ITU-T/CISPR RF, EM & Microwave Lab:
@@ -284,7 +284,7 @@ namespace Enf.OcsFFT.Core.Rf
             string optionalS2pText, double rfIip2Dbm = 45.0)
         {
             string s2p = string.IsNullOrWhiteSpace(optionalS2pText)
-                ? "# GHZ S DB R 50\n1.0 -5.2 18.4 -28.0 -6.5\n2.0 -8.1 15.2 -25.5 -8.0\n2.45 -9.4 14.1 -24.0 -9.2\n3.5 -10.2 11.4 -21.0 -10.5\n5.0 -7.5 8.2 -19.0 -8.1\n"
+                ? "# GHZ S DB R 50\n1.0 -9.2 14.8 -27.5 -9.5\n2.0 -9.6 14.2 -25.5 -9.8\n2.45 -10.4 13.6 -24.0 -10.2\n3.5 -10.2 11.4 -21.0 -10.5\n5.0 -8.5 8.6 -19.0 -8.8\n"
                 : optionalS2pText;
 
             var parsed = Enf.OcsFFT.Core.Signals.OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(s2p);

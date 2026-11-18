@@ -2382,6 +2382,9 @@ namespace Enf.OcsFFT.App.Views
             if (_xfftReport == null) return;
             VivadoFftVerificationReport r = _xfftReport;
 
+            if (Tab6aVcdWave != null) Tab6aVcdWave.Visibility = Visibility.Collapsed;
+            if (Tab6aShowVcdBtn != null) Tab6aShowVcdBtn.IsChecked = false;
+            XfftMainChart.Visibility = Visibility.Visible;
             XfftMainChart.ClearAll();
             if (r.IsInverse)
             {

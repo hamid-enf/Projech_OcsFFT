@@ -146,117 +146,158 @@ namespace Enf.OcsFFT.Core.Robotics
             Robot6DofPreset preset = Robot6DofPreset.Ur5eCobot,
             double payloadKg = 1.5)
         {
-            double[] q = new double[6];
+            double[] baseSeed = new double[6];
             if (seedDeg != null)
-                for (int i = 0; i < Math.Min(6, seedDeg.Length); i++) q[i] = seedDeg[i];
+                for (int i = 0; i < Math.Min(6, seedDeg.Length); i++) baseSeed[i] = seedDeg[i];
+
+            // Multi-seed search (primary + opposite-shoulder + quadrature base seeds) avoids shoulder singularity traps
+            double[][] candidateSeeds = new[]
+            {
+                (double[])baseSeed.Clone(),
+                new[] { WrapDeg180(baseSeed[0] + 180.0), baseSeed[1], baseSeed[2], baseSeed[3], baseSeed[4], baseSeed[5] },
+                new[] { WrapDeg180(baseSeed[0] + 180.0), -145.0, -70.0, baseSeed[3], -baseSeed[4], baseSeed[5] },
+                new[] { WrapDeg180(baseSeed[0] + 90.0), baseSeed[1], baseSeed[2], baseSeed[3], baseSeed[4], baseSeed[5] },
+                new[] { WrapDeg180(baseSeed[0] - 90.0), baseSeed[1], baseSeed[2], baseSeed[3], baseSeed[4], baseSeed[5] }
+            };
 
             double[,] rTarget = RpyToMatrix(rollDeg * Math.PI / 180.0, pitchDeg * Math.PI / 180.0, yawDeg * Math.PI / 180.0);
             const double epsDeg = 0.25;
             const double epsRad = epsDeg * Math.PI / 180.0;
             double inv = 1.0 / (2.0 * epsRad);
 
+            double[] bestQ = (double[])baseSeed.Clone();
             double bestPosErr = 999.0;
             double bestOriErrDeg = 180.0;
+            double bestCost = 1e9;
 
-            for (int iter = 0; iter < 180; iter++)
+            for (int sIdx = 0; sIdx < candidateSeeds.Length; sIdx++)
             {
-                double[,] t06 = ComputeT06(q, preset);
-                double ex = targetX - t06[0, 3];
-                double ey = targetY - t06[1, 3];
-                double ez = targetZ - t06[2, 3];
-                double posErr = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+                double[] q = candidateSeeds[sIdx];
+                double seedBestPos = 999.0, seedBestOri = 180.0, seedBestCost = 1e9;
+                double[] seedBestQ = (double[])q.Clone();
 
-                // Orientation error vector in world frame: 0.5 * sum (n_cur x n_des + s_cur x s_des + a_cur x a_des)
-                double rx = 0.5 * (t06[1, 0] * rTarget[2, 0] - t06[2, 0] * rTarget[1, 0]
-                                 + t06[1, 1] * rTarget[2, 1] - t06[2, 1] * rTarget[1, 1]
-                                 + t06[1, 2] * rTarget[2, 2] - t06[2, 2] * rTarget[1, 2]);
-                double ry = 0.5 * (t06[2, 0] * rTarget[0, 0] - t06[0, 0] * rTarget[2, 0]
-                                 + t06[2, 1] * rTarget[0, 1] - t06[0, 1] * rTarget[2, 1]
-                                 + t06[2, 2] * rTarget[0, 2] - t06[0, 2] * rTarget[2, 2]);
-                double rz = 0.5 * (t06[0, 0] * rTarget[1, 0] - t06[1, 0] * rTarget[0, 0]
-                                 + t06[0, 1] * rTarget[1, 1] - t06[1, 1] * rTarget[0, 1]
-                                 + t06[0, 2] * rTarget[1, 2] - t06[1, 2] * rTarget[0, 2]);
-
-                // Exact rotation angle from trace(R_target * R_cur^T)
-                double trace = 0.0;
-                for (int r = 0; r < 3; r++)
-                    for (int c = 0; c < 3; c++) trace += rTarget[r, c] * t06[r, c];
-                double cosAng = Math.Max(-1.0, Math.Min(1.0, 0.5 * (trace - 1.0)));
-                double oriErrDeg = Math.Acos(cosAng) * 180.0 / Math.PI;
-
-                bestPosErr = posErr;
-                bestOriErrDeg = oriErrDeg;
-                if (posErr < 0.002 && oriErrDeg < 0.8) break;
-
-                // 6x6 finite-difference geometric Jacobian (pos in m/rad, rot in rad/rad)
-                var jMat = new double[6, 6];
-                for (int c = 0; c < 6; c++)
+                for (int iter = 0; iter < 180; iter++)
                 {
-                    var qp = (double[])q.Clone(); qp[c] += epsDeg;
-                    var qm = (double[])q.Clone(); qm[c] -= epsDeg;
-                    double[,] tp = ComputeT06(qp, preset);
-                    double[,] tm = ComputeT06(qm, preset);
-                    jMat[0, c] = (tp[0, 3] - tm[0, 3]) * inv;
-                    jMat[1, c] = (tp[1, 3] - tm[1, 3]) * inv;
-                    jMat[2, c] = (tp[2, 3] - tm[2, 3]) * inv;
+                    double[,] t06 = ComputeT06(q, preset);
+                    double ex = targetX - t06[0, 3];
+                    double ey = targetY - t06[1, 3];
+                    double ez = targetZ - t06[2, 3];
+                    double posErr = Math.Sqrt(ex * ex + ey * ey + ez * ez);
 
-                    // Instantaneous angular velocity from dR * R^T
-                    double dwx = 0.5 * ((tp[2, 1] - tm[2, 1]) * t06[1, 1] + (tp[2, 2] - tm[2, 2]) * t06[1, 2] + (tp[2, 0] - tm[2, 0]) * t06[1, 0]
-                                      - (tp[1, 1] - tm[1, 1]) * t06[2, 1] - (tp[1, 2] - tm[1, 2]) * t06[2, 2] - (tp[1, 0] - tm[1, 0]) * t06[2, 0]);
-                    double dwy = 0.5 * ((tp[0, 1] - tm[0, 1]) * t06[2, 1] + (tp[0, 2] - tm[0, 2]) * t06[2, 2] + (tp[0, 0] - tm[0, 0]) * t06[2, 0]
-                                      - (tp[2, 1] - tm[2, 1]) * t06[0, 1] - (tp[2, 2] - tm[2, 2]) * t06[0, 2] - (tp[2, 0] - tm[2, 0]) * t06[0, 0]);
-                    double dwz = 0.5 * ((tp[1, 1] - tm[1, 1]) * t06[0, 1] + (tp[1, 2] - tm[1, 2]) * t06[0, 2] + (tp[1, 0] - tm[1, 0]) * t06[0, 0]
-                                      - (tp[0, 1] - tm[0, 1]) * t06[1, 1] - (tp[0, 2] - tm[0, 2]) * t06[1, 2] - (tp[0, 0] - tm[0, 0]) * t06[1, 0]);
-                    jMat[3, c] = dwx * inv;
-                    jMat[4, c] = dwy * inv;
-                    jMat[5, c] = dwz * inv;
-                }
+                    // Orientation error vector in world frame: 0.5 * sum (n_cur x n_des + s_cur x s_des + a_cur x a_des)
+                    double rx = 0.5 * (t06[1, 0] * rTarget[2, 0] - t06[2, 0] * rTarget[1, 0]
+                                     + t06[1, 1] * rTarget[2, 1] - t06[2, 1] * rTarget[1, 1]
+                                     + t06[1, 2] * rTarget[2, 2] - t06[2, 2] * rTarget[1, 2]);
+                    double ry = 0.5 * (t06[2, 0] * rTarget[0, 0] - t06[0, 0] * rTarget[2, 0]
+                                     + t06[2, 1] * rTarget[0, 1] - t06[0, 1] * rTarget[2, 1]
+                                     + t06[2, 2] * rTarget[0, 2] - t06[0, 2] * rTarget[2, 2]);
+                    double rz = 0.5 * (t06[0, 0] * rTarget[1, 0] - t06[1, 0] * rTarget[0, 0]
+                                     + t06[0, 1] * rTarget[1, 1] - t06[1, 1] * rTarget[0, 1]
+                                     + t06[0, 2] * rTarget[1, 2] - t06[1, 2] * rTarget[0, 2]);
 
-                // Weight orientation gently vs position (0.35 rad ~ 0.35 m equivalent scale)
-                double[] eVec = { ex, ey, ez, 0.45 * rx, 0.45 * ry, 0.45 * rz };
-                for (int r = 3; r < 6; r++)
-                    for (int c = 0; c < 6; c++) jMat[r, c] *= 0.45;
+                    // Exact rotation angle from trace(R_target * R_cur^T)
+                    double trace = 0.0;
+                    for (int r = 0; r < 3; r++)
+                        for (int c = 0; c < 3; c++) trace += rTarget[r, c] * t06[r, c];
+                    double cosAng = Math.Max(-1.0, Math.Min(1.0, 0.5 * (trace - 1.0)));
+                    double oriErrDeg = Math.Acos(cosAng) * 180.0 / Math.PI;
 
-                // Damped Least Squares: dq = J^T (J J^T + lam^2 I)^-1 e
-                const double lam = 0.04;
-                var jjt = new double[6, 6];
-                for (int r = 0; r < 6; r++)
+                    double cost = posErr + 0.005 * oriErrDeg;
+                    if (cost < seedBestCost)
+                    {
+                        seedBestCost = cost;
+                        seedBestPos = posErr;
+                        seedBestOri = oriErrDeg;
+                        seedBestQ = (double[])q.Clone();
+                    }
+                    if (posErr < 0.001 && oriErrDeg < 0.5) break;
+
+                    // 6x6 finite-difference geometric Jacobian (pos in m/rad, rot in rad/rad)
+                    var jMat = new double[6, 6];
                     for (int c = 0; c < 6; c++)
                     {
-                        double acc = 0.0;
-                        for (int k = 0; k < 6; k++) acc += jMat[r, k] * jMat[c, k];
-                        if (r == c) acc += lam * lam;
-                        jjt[r, c] = acc;
+                        var qp = (double[])q.Clone(); qp[c] += epsDeg;
+                        var qm = (double[])q.Clone(); qm[c] -= epsDeg;
+                        double[,] tp = ComputeT06(qp, preset);
+                        double[,] tm = ComputeT06(qm, preset);
+                        jMat[0, c] = (tp[0, 3] - tm[0, 3]) * inv;
+                        jMat[1, c] = (tp[1, 3] - tm[1, 3]) * inv;
+                        jMat[2, c] = (tp[2, 3] - tm[2, 3]) * inv;
+
+                        // Instantaneous angular velocity from dR * R^T
+                        double dwx = 0.5 * ((tp[2, 1] - tm[2, 1]) * t06[1, 1] + (tp[2, 2] - tm[2, 2]) * t06[1, 2] + (tp[2, 0] - tm[2, 0]) * t06[1, 0]
+                                          - (tp[1, 1] - tm[1, 1]) * t06[2, 1] - (tp[1, 2] - tm[1, 2]) * t06[2, 2] - (tp[1, 0] - tm[1, 0]) * t06[2, 0]);
+                        double dwy = 0.5 * ((tp[0, 1] - tm[0, 1]) * t06[2, 1] + (tp[0, 2] - tm[0, 2]) * t06[2, 2] + (tp[0, 0] - tm[0, 0]) * t06[2, 0]
+                                          - (tp[2, 1] - tm[2, 1]) * t06[0, 1] - (tp[2, 2] - tm[2, 2]) * t06[0, 2] - (tp[2, 0] - tm[2, 0]) * t06[0, 0]);
+                        double dwz = 0.5 * ((tp[1, 1] - tm[1, 1]) * t06[0, 1] + (tp[1, 2] - tm[1, 2]) * t06[0, 2] + (tp[1, 0] - tm[1, 0]) * t06[0, 0]
+                                          - (tp[0, 1] - tm[0, 1]) * t06[1, 1] - (tp[0, 2] - tm[0, 2]) * t06[1, 2] - (tp[0, 0] - tm[0, 0]) * t06[1, 0]);
+                        jMat[3, c] = dwx * inv;
+                        jMat[4, c] = dwy * inv;
+                        jMat[5, c] = dwz * inv;
                     }
 
-                double[] y = SolveNxN(jjt, eVec, 6);
-                for (int c = 0; c < 6; c++)
-                {
-                    double dqRad = 0.0;
-                    for (int r = 0; r < 6; r++) dqRad += jMat[r, c] * y[r];
-                    double dqDeg = Math.Max(-12.0, Math.Min(12.0, dqRad * 180.0 / Math.PI));
-                    q[c] = Math.Max(-180.0, Math.Min(180.0, q[c] + dqDeg));
+                    // Weight orientation gently vs position
+                    double[] eVec = { ex, ey, ez, 0.55 * rx, 0.55 * ry, 0.55 * rz };
+                    for (int r = 3; r < 6; r++)
+                        for (int c = 0; c < 6; c++) jMat[r, c] *= 0.55;
+
+                    // Damped Least Squares: dq = J^T (J J^T + lam^2 I)^-1 e
+                    const double lam = 0.04;
+                    var jjt = new double[6, 6];
+                    for (int r = 0; r < 6; r++)
+                        for (int c = 0; c < 6; c++)
+                        {
+                            double acc = 0.0;
+                            for (int k = 0; k < 6; k++) acc += jMat[r, k] * jMat[c, k];
+                            if (r == c) acc += lam * lam;
+                            jjt[r, c] = acc;
+                        }
+
+                    double[] y = SolveNxN(jjt, eVec, 6);
+                    for (int c = 0; c < 6; c++)
+                    {
+                        double dqRad = 0.0;
+                        for (int r = 0; r < 6; r++) dqRad += jMat[r, c] * y[r];
+                        double dqDeg = Math.Max(-12.0, Math.Min(12.0, dqRad * 180.0 / Math.PI));
+                        q[c] = WrapDeg180(q[c] + dqDeg);
+                    }
                 }
+
+                if (seedBestCost < bestCost)
+                {
+                    bestCost = seedBestCost;
+                    bestPosErr = seedBestPos;
+                    bestOriErrDeg = seedBestOri;
+                    bestQ = seedBestQ;
+                }
+                if (bestPosErr < 0.002 && bestOriErrDeg < 1.0) break;
             }
 
-            Arm6DofChainResult chain = RoboticsLabWorldEngine.Compute6DofFk(q, preset, payloadKg);
-            double[,] finalT06 = ComputeT06(q, preset);
+            Arm6DofChainResult chain = RoboticsLabWorldEngine.Compute6DofFk(bestQ, preset, payloadKg);
+            double[,] finalT06 = ComputeT06(bestQ, preset);
             chain.IkConverged = bestPosErr < 0.025 && bestOriErrDeg < 5.0;
             chain.IkErrorMeters = bestPosErr;
 
             return new Pose6DofIkResult
             {
-                JointAnglesDeg = q,
+                JointAnglesDeg = bestQ,
                 Chain = chain,
                 PosErrorMeters = bestPosErr,
                 OrientErrorDeg = bestOriErrDeg,
                 Converged = chain.IkConverged,
-                DhTable = BuildDhTable(q, preset),
+                DhTable = BuildDhTable(bestQ, preset),
                 T06 = finalT06,
                 Summary = string.Format(CultureInfo.InvariantCulture,
                     "6-DOF Pose IK: PosErr={0:F2} mm | OriErr={1:F2}° | {2}",
                     bestPosErr * 1000.0, bestOriErrDeg, chain.IkConverged ? "CONVERGED" : "REACH/LIMIT BOUNDED")
             };
+        }
+
+        private static double WrapDeg180(double deg)
+        {
+            double a = (deg + 180.0) % 360.0;
+            if (a < 0.0) a += 360.0;
+            return a - 180.0;
         }
 
         // ==============================================================

@@ -421,37 +421,37 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="TIME RESPONSE" FontWeight="SemiBold" FontSize="11.5"
-                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,0,10,0" VerticalAlignment="Center" />
-                                        <CheckBox x:Name="CircuitCursorsCheck" Content="Cursors A/B" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,2,10,2" VerticalAlignment="Center" />
+                                        <CheckBox x:Name="CircuitCursorsCheck" Content="Cursors A/B" Margin="0,2,8,2" VerticalAlignment="Center"
                                                   Checked="OnCircuitCursorsToggled" Unchecked="OnCircuitCursorsToggled" />
-                                        <Button Content="Pin Ghost" Click="OnPinCircuitGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="Export CSV" Click="OnExportCircuitCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="PNG" Click="OnExportCircuitTimePng" Padding="7,2" FontSize="11" Margin="0,0,6,0" />
-                                        <ToggleButton x:Name="Tab1ShowSchematicBtn" Content="Schematic" IsChecked="True" Click="OnToggleTab1Schematic" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <ToggleButton x:Name="Tab1FreeFormBtn" Content="Free-Form MNA" IsChecked="False" Click="OnToggleTab1FreeForm" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="+R" Click="OnTab1AddResistor" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="+C" Click="OnTab1AddCap" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="+L" Click="OnTab1AddInductor" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="+LED" Click="OnTab1AddLed" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="+OpAmp" Click="OnTab1AddOpAmp" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="Rot" Click="OnTab1RotateLast" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="Undo" Click="OnTab1UndoLast" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="Solve .cir" Click="OnTab1SolveFreeMna" Padding="6,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="AC Bode" Click="OnTab1SolveFreeAcBode" Padding="6,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="Transient" Click="OnTab1SolveFreeTransient" Padding="6,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="Import .cir" Click="OnTab1ImportSpice" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="Nonlinear NR · BJT IV (AE0)" Click="OnTab1RunNonlinearNrAe0" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="Monte Carlo ±5% (AF1)" Click="OnTab1MonteCarloAf1" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <TextBlock Text="T(°C):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,2,0" />
-                                        <TextBox x:Name="Tab1TempCBox" Text="27" Width="34" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="Breadboard→MNA (AG1)" Click="OnTab1BreadboardToMnaAg1" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="Save Cert .html" Click="OnTab1SaveCertHtmlAg0" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="True NxN MNA · IEEE 1459/1241 (AH1)" Click="OnTab1TrueNxNMnaPowerAh1" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
+                                        <Button Content="Pin Ghost" Click="OnPinCircuitGhost" Padding="7,2" FontSize="11" Margin="0,1,5,2" />
+                                        <Button Content="Export CSV" Click="OnExportCircuitCsv" Padding="7,2" FontSize="11" Margin="0,1,5,2" />
+                                        <Button Content="PNG" Click="OnExportCircuitTimePng" Padding="7,2" FontSize="11" Margin="0,1,6,2" />
+                                        <ToggleButton x:Name="Tab1ShowSchematicBtn" Content="Schematic" IsChecked="True" Click="OnToggleTab1Schematic" Padding="7,2" FontSize="11" Margin="0,1,5,2" />
+                                        <ToggleButton x:Name="Tab1FreeFormBtn" Content="Free-Form MNA" IsChecked="False" Click="OnToggleTab1FreeForm" Padding="6,2" FontSize="10.5" Margin="0,1,4,2" />
+                                        <Button Content="+R" Click="OnTab1AddResistor" Padding="5,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="+C" Click="OnTab1AddCap" Padding="5,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="+L" Click="OnTab1AddInductor" Padding="5,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="+LED" Click="OnTab1AddLed" Padding="5,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="+OpAmp" Click="OnTab1AddOpAmp" Padding="5,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="Rot" Click="OnTab1RotateLast" Padding="5,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="Undo" Click="OnTab1UndoLast" Padding="5,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="Solve .cir" Click="OnTab1SolveFreeMna" Padding="6,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="AC Bode" Click="OnTab1SolveFreeAcBode" Padding="6,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="Transient" Click="OnTab1SolveFreeTransient" Padding="6,2" FontSize="10.5" Margin="0,1,2,2" />
+                                        <Button Content="Import .cir" Click="OnTab1ImportSpice" Padding="6,2" FontSize="10.5" Margin="0,1,4,2" />
+                                        <Button Content="Nonlinear NR · BJT IV (AE0)" Click="OnTab1RunNonlinearNrAe0" Padding="6,2" FontSize="10.5" Margin="0,1,4,2" />
+                                        <Button Content="Monte Carlo ±5% (AF1)" Click="OnTab1MonteCarloAf1" Padding="6,2" FontSize="10.5" Margin="0,1,4,2" />
+                                        <TextBlock Text="T(°C):" FontSize="10.5" VerticalAlignment="Center" Margin="0,2,2,2" />
+                                        <TextBox x:Name="Tab1TempCBox" Text="27" Width="34" FontSize="10.5" Margin="0,1,4,2" />
+                                        <Button Content="Breadboard→MNA (AG1)" Click="OnTab1BreadboardToMnaAg1" Padding="6,2" FontSize="10.5" Margin="0,1,4,2" />
+                                        <Button Content="Save Cert .html" Click="OnTab1SaveCertHtmlAg0" Padding="6,2" FontSize="10.5" Margin="0,1,4,2" />
+                                        <Button Content="True NxN MNA · IEEE 1459/1241 (AH1)" Click="OnTab1TrueNxNMnaPowerAh1" Padding="6,2" FontSize="10.5" Margin="0,1,6,2" />
                                         <TextBlock x:Name="CircuitCursorReadout" Text="■ Vin  ■ Vout  ■ Hardware  --- Ghost"
-                                                   FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
-                                    </StackPanel>
+                                                   FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" Margin="0,2,0,2" />
+                                    </WrapPanel>
                                 </DockPanel>
                                 <Grid Grid.Row="1">
                                     <Grid.ColumnDefinitions>
@@ -1376,10 +1376,10 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="DETAIL VIEW:" FontWeight="SemiBold" FontSize="11.5"
-                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="FilterAuxViewCombo" SelectedIndex="0" Width="210"
+                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,2,8,2" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="FilterAuxViewCombo" SelectedIndex="0" Width="210" Margin="0,1,0,2"
                                                   SelectionChanged="OnFilterAuxViewChanged">
                                             <ComboBoxItem Content="Impulse Response h[n]" />
                                             <ComboBoxItem Content="Step Response s[n]" />
@@ -1387,15 +1387,15 @@
                                             <ComboBoxItem Content="Group Delay (samples)" />
                                             <ComboBoxItem Content="Pole-Zero Plot (z-plane)" />
                                         </ComboBox>
-                                        <CheckBox x:Name="FltStemCheck" Content="Stem Plot" IsChecked="True" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        <CheckBox x:Name="FltStemCheck" Content="Stem Plot" IsChecked="True" Margin="8,2,0,2" VerticalAlignment="Center"
                                                   Checked="OnFilterOverlayChanged" Unchecked="OnFilterOverlayChanged" />
-                                        <ToggleButton x:Name="Tab4ShowPzBtn" Content="Drag Z-Plane" IsChecked="True" Click="OnToggleTab4Pz" Padding="6,2" FontSize="10.5" Margin="8,0,0,0" />
-                                        <Button Content="Remez · LimitCycle · LC (AB2)" Click="OnRunTab4Ab2Filter" Padding="6,2" FontSize="10.5" Margin="6,0,0,0" />
-                                        <Button Content="DWT Denoise · Matched (AC2)" Click="OnRunTab4Ac2Wavelet" Padding="6,2" FontSize="10.5" Margin="6,0,0,0" />
-                                        <Button Content="QMF · Order · Biquad MC (AD1)" Click="OnRunTab4Ad1MultiRate" Padding="6,2" FontSize="10.5" Margin="6,0,0,0" />
+                                        <ToggleButton x:Name="Tab4ShowPzBtn" Content="Drag Z-Plane" IsChecked="True" Click="OnToggleTab4Pz" Padding="6,2" FontSize="10.5" Margin="8,1,0,2" />
+                                        <Button Content="Remez · LimitCycle · LC (AB2)" Click="OnRunTab4Ab2Filter" Padding="6,2" FontSize="10.5" Margin="6,1,0,2" />
+                                        <Button Content="DWT Denoise · Matched (AC2)" Click="OnRunTab4Ac2Wavelet" Padding="6,2" FontSize="10.5" Margin="6,1,0,2" />
+                                        <Button Content="QMF · Order · Biquad MC (AD1)" Click="OnRunTab4Ad1MultiRate" Padding="6,2" FontSize="10.5" Margin="6,1,0,2" />
                                         <TextBlock x:Name="FilterAuxLegendText" Text="■ Impulse h[n]  ■ Quantized"
-                                                   FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                    </StackPanel>
+                                                   FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="10,2,0,2" VerticalAlignment="Center" />
+                                    </WrapPanel>
                                 </DockPanel>
                                 <Grid Grid.Row="1">
                                     <Grid.ColumnDefinitions>
@@ -1549,24 +1549,24 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="TIME OVERLAY:" FontWeight="SemiBold" FontSize="11.5"
-                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
-                                        <CheckBox x:Name="VfyShowInCheck" Content="Input" IsChecked="True" Margin="0,0,6,0"
+                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,2,8,2" VerticalAlignment="Center" />
+                                        <CheckBox x:Name="VfyShowInCheck" Content="Input" IsChecked="True" Margin="0,2,6,2"
                                                   Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
-                                        <CheckBox x:Name="VfyShowRefCheck" Content="SW Ref" IsChecked="True" Margin="0,0,6,0"
+                                        <CheckBox x:Name="VfyShowRefCheck" Content="SW Ref" IsChecked="True" Margin="0,2,6,2"
                                                   Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
-                                        <CheckBox x:Name="VfyShowVivCheck" Content="Vivado" IsChecked="True" Margin="0,0,6,0"
+                                        <CheckBox x:Name="VfyShowVivCheck" Content="Vivado" IsChecked="True" Margin="0,2,6,2"
                                                   Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
-                                        <CheckBox x:Name="VfyShowErrCheck" Content="Error" IsChecked="True" Margin="0,0,8,0"
+                                        <CheckBox x:Name="VfyShowErrCheck" Content="Error" IsChecked="True" Margin="0,2,8,2"
                                                   Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
-                                        <CheckBox x:Name="VfyCursorsCheck" Content="Cursors" Margin="0,0,6,0"
+                                        <CheckBox x:Name="VfyCursorsCheck" Content="Cursors" Margin="0,2,6,2"
                                                   Checked="OnVfyCursorsToggled" Unchecked="OnVfyCursorsToggled" />
-                                        <Button Content="Export CSV" Click="OnExportVfyCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="PNG" Click="OnExportVfyPng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                        <Button Content="Export CSV" Click="OnExportVfyCsv" Padding="7,2" FontSize="11" Margin="0,1,5,2" />
+                                        <Button Content="PNG" Click="OnExportVfyPng" Padding="7,2" FontSize="11" Margin="0,1,8,2" />
                                         <TextBlock x:Name="VfyCursorReadout" Text="" FontSize="11" FontFamily="Consolas"
                                                    Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
-                                    </StackPanel>
+                                    </WrapPanel>
                                 </DockPanel>
                                 <controls:NativeLinePlot x:Name="VfyTimeChart" Grid.Row="1" />
                             </Grid>
@@ -1765,26 +1765,24 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
-                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                            <Button DockPanel.Dock="Right" Content="Save .vcd" Click="OnTab6SaveVcdAg0" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
-                                            <Button DockPanel.Dock="Right" Content="Testbench + CDC MTBF (AH1)" Click="OnRunTab6TestbenchCdcAh1" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
-                                            <Button DockPanel.Dock="Right" Content="Multi-Line RTL + VTC (AF1)" Click="OnRunTab6MultiLineRtlAf1" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
-                                            <Button DockPanel.Dock="Right" Content="RTL Eval .vcd (AE1)" Click="OnRunTab6Ae1VerilogSim" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
-                                            <TextBox x:Name="Tab6StimBox" DockPanel.Dock="Left" Width="125" FontFamily="Consolas" FontSize="10"
-                                                     Text="0,1,1,0,1,0,1,1,0,1,1,1" ToolTip="Stimulus Testbench Vector" Margin="0,0,4,0" />
-                                            <TextBox x:Name="Tab6RtlEditorBox" DockPanel.Dock="Left" Width="210" FontFamily="Consolas" FontSize="10"
-                                                     Text="module cnt4(input clk, output reg [3:0] q); assign y=a^b; always @(posedge clk) q&lt;=q+1; endmodule" Margin="0,0,6,0" />
-                                            <Button DockPanel.Dock="Right" Content="Verilog RTL .vcd · TI-ADC (AD1)" Click="OnRunTab6Ad1RtlConverters" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
-                                            <Button DockPanel.Dock="Right" Content="Systolic FIR · $readmemh (AC2)" Click="OnRunTab6Ac2Systolic" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
-                                            <Button DockPanel.Dock="Right" Content="AXI4-Stream + DA FIR (AB2)" Click="OnRunTab6Ab2Fpga" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
-                                            <ToggleButton x:Name="Tab6aShowVcdBtn" DockPanel.Dock="Right" Content="Gray-FIFO VCD" IsChecked="False" Click="OnToggleTab6aVcd" Padding="7,2" FontSize="10.5" />
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock x:Name="XfftTopChartTitle" Text="FFT MAGNITUDE SPECTRUM (dB vs Hz)"
-                                                           FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,10,0" />
-                                                <TextBlock Text="■ SW Reference  ■ Vivado XFFT" FontSize="11"
-                                                           Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </DockPanel>
+                                        <WrapPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
+                                            <TextBlock x:Name="XfftTopChartTitle" Text="FFT MAGNITUDE SPECTRUM (dB vs Hz)"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,2,8,2" VerticalAlignment="Center" />
+                                            <TextBlock Text="■ SW Reference  ■ Vivado XFFT" FontSize="11"
+                                                       Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" Margin="0,2,8,2" />
+                                            <TextBox x:Name="Tab6StimBox" Width="125" FontFamily="Consolas" FontSize="10"
+                                                     Text="0,1,1,0,1,0,1,1,0,1,1,1" ToolTip="Stimulus Testbench Vector" Margin="0,1,4,2" />
+                                            <TextBox x:Name="Tab6RtlEditorBox" Width="210" FontFamily="Consolas" FontSize="10"
+                                                     Text="module cnt4(input clk, output reg [3:0] q); assign y=a^b; always @(posedge clk) q&lt;=q+1; endmodule" Margin="0,1,6,2" />
+                                            <ToggleButton x:Name="Tab6aShowVcdBtn" Content="Gray-FIFO VCD" IsChecked="False" Click="OnToggleTab6aVcd" Padding="7,2" FontSize="10.5" Margin="0,1,4,2" />
+                                            <Button Content="AXI4-Stream + DA FIR (AB2)" Click="OnRunTab6Ab2Fpga" Padding="7,2" FontSize="10.5" Margin="0,1,4,2" />
+                                            <Button Content="Systolic FIR · $readmemh (AC2)" Click="OnRunTab6Ac2Systolic" Padding="7,2" FontSize="10.5" Margin="0,1,4,2" />
+                                            <Button Content="Verilog RTL .vcd · TI-ADC (AD1)" Click="OnRunTab6Ad1RtlConverters" Padding="7,2" FontSize="10.5" Margin="0,1,4,2" />
+                                            <Button Content="RTL Eval .vcd (AE1)" Click="OnRunTab6Ae1VerilogSim" Padding="7,2" FontSize="10.5" Margin="0,1,4,2" />
+                                            <Button Content="Multi-Line RTL + VTC (AF1)" Click="OnRunTab6MultiLineRtlAf1" Padding="7,2" FontSize="10.5" Margin="0,1,4,2" />
+                                            <Button Content="Testbench + CDC MTBF (AH1)" Click="OnRunTab6TestbenchCdcAh1" Padding="7,2" FontSize="10.5" Margin="0,1,4,2" />
+                                            <Button Content="Save .vcd" Click="OnTab6SaveVcdAg0" Padding="7,2" FontSize="10.5" Margin="0,1,0,2" />
+                                        </WrapPanel>
                                         <controls:NativeLinePlot x:Name="XfftMainChart" Grid.Row="1" />
                                         <controls:NativeVcdWaveCanvas x:Name="Tab6aVcdWave" Grid.Row="1" Visibility="Collapsed" />
                                     </Grid>
@@ -2297,14 +2295,14 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="TIME: ANALOG vs SAMPLED vs ZOH vs RECONSTRUCTED" FontWeight="SemiBold" FontSize="11.5"
-                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
-                                        <CheckBox x:Name="MixCursorsCheck" Content="Cursors A/B" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,2,8,2" VerticalAlignment="Center" />
+                                        <CheckBox x:Name="MixCursorsCheck" Content="Cursors A/B" Margin="0,2,6,2" VerticalAlignment="Center"
                                                   Checked="OnMixCursorsToggled" Unchecked="OnMixCursorsToggled" />
-                                        <Button Content="PNG" Click="OnExportMixedPng" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
-                                        <ToggleButton x:Name="Tab7LogicBoardBtn" Content="IEEE 91 Logic Board" IsChecked="False" Click="OnToggleTab7LogicBoard" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <ComboBox x:Name="Tab7LogicModeCombo" SelectedIndex="0" Width="125" FontSize="10.5" Margin="0,0,4,0" SelectionChanged="OnTab7LogicModeChanged">
+                                        <Button Content="PNG" Click="OnExportMixedPng" Padding="6,2" FontSize="10.5" Margin="0,1,6,2" />
+                                        <ToggleButton x:Name="Tab7LogicBoardBtn" Content="IEEE 91 Logic Board" IsChecked="False" Click="OnToggleTab7LogicBoard" Padding="6,2" FontSize="10.5" Margin="0,1,4,2" />
+                                        <ComboBox x:Name="Tab7LogicModeCombo" SelectedIndex="0" Width="125" FontSize="10.5" Margin="0,1,4,2" SelectionChanged="OnTab7LogicModeChanged">
                                             <ComboBoxItem Content="MUX 2:1 Hazard" />
                                             <ComboBoxItem Content="XOR Parity" />
                                             <ComboBoxItem Content="D-FlipFlop" />
@@ -2312,12 +2310,12 @@
                                             <ComboBoxItem Content="Moore FSM 101" />
                                             <ComboBoxItem Content="Full Adder ALU" />
                                         </ComboBox>
-                                        <Button Content="TTL/CMOS · CAN · Probe (AB3)" Click="OnRunTab7Ab3Digital" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="I2C PullUp · UART (AC3)" Click="OnRunTab7Ac3BusPhy" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="Free Gate + Verilog (AE0)" Click="OnRunTab7Ae0GateVerilog" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
+                                        <Button Content="TTL/CMOS · CAN · Probe (AB3)" Click="OnRunTab7Ab3Digital" Padding="6,2" FontSize="10.5" Margin="0,1,4,2" />
+                                        <Button Content="I2C PullUp · UART (AC3)" Click="OnRunTab7Ac3BusPhy" Padding="6,2" FontSize="10.5" Margin="0,1,4,2" />
+                                        <Button Content="Free Gate + Verilog (AE0)" Click="OnRunTab7Ae0GateVerilog" Padding="6,2" FontSize="10.5" Margin="0,1,6,2" />
                                         <TextBlock x:Name="MixCursorReadout" Text="■ Analog  ■ ZOH  ■ Recon  ● Samples"
-                                                   FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
-                                    </StackPanel>
+                                                   FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" Margin="0,2,0,2" />
+                                    </WrapPanel>
                                 </DockPanel>
                                 <Grid Grid.Row="1">
                                     <controls:NativeLinePlot x:Name="MixTimeChart" />
@@ -2460,20 +2458,20 @@
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="PIPELINE TIME-DOMAIN STAGES" FontWeight="SemiBold" FontSize="11.5"
-                                                       Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
-                                            <Button Content="+" Click="OnSbxTimeZoomIn" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,0,2,0" ToolTip="Zoom In" />
-                                            <Button Content="-" Click="OnSbxTimeZoomOut" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,0,2,0" ToolTip="Zoom Out" />
-                                            <Button Content="Fit" Click="OnSbxTimeFit" Padding="6,1" FontSize="11" Margin="0,0,6,0" ToolTip="Fit All" />
-                                            <CheckBox x:Name="SbxCursorsCheck" Content="Cursors A/B" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.Accent}" Margin="4,2,8,2" VerticalAlignment="Center" />
+                                            <Button Content="+" Click="OnSbxTimeZoomIn" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,1,2,2" ToolTip="Zoom In" />
+                                            <Button Content="-" Click="OnSbxTimeZoomOut" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,1,2,2" ToolTip="Zoom Out" />
+                                            <Button Content="Fit" Click="OnSbxTimeFit" Padding="6,1" FontSize="11" Margin="0,1,6,2" ToolTip="Fit All" />
+                                            <CheckBox x:Name="SbxCursorsCheck" Content="Cursors A/B" Margin="0,2,6,2" VerticalAlignment="Center"
                                                       Checked="OnSbxCursorsToggled" Unchecked="OnSbxCursorsToggled" />
-                                            <Button Content="Pin Ghost" Click="OnPinSbxGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                            <Button Content="Export CSV" Click="OnExportSbxCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                            <Button Content="PNG" Click="OnExportSbxPng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                            <Button Content="Pin Ghost" Click="OnPinSbxGhost" Padding="7,2" FontSize="11" Margin="0,1,5,2" />
+                                            <Button Content="Export CSV" Click="OnExportSbxCsv" Padding="7,2" FontSize="11" Margin="0,1,5,2" />
+                                            <Button Content="PNG" Click="OnExportSbxPng" Padding="7,2" FontSize="11" Margin="0,1,8,2" />
                                             <TextBlock x:Name="SbxCursorReadout" Text="■ Ideal  ■ Noisy+ADC  ■ Output  --- Ghost"
-                                                       FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
-                                        </StackPanel>
+                                                       FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" Margin="0,2,0,2" />
+                                        </WrapPanel>
                                     </DockPanel>
                                     <controls:NativeFlowGraphCanvas x:Name="Tab8FlowGraph" Grid.Row="1" Height="88" Margin="0,0,0,4"
                                                                      FlowGraphChanged="OnTab8FlowGraphChanged" />
@@ -2491,34 +2489,34 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="BOTTOM VIEW:" FontWeight="SemiBold" FontSize="11.5"
-                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="SbxBottomModeCombo" SelectedIndex="0" Width="230"
+                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,2,8,2" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="SbxBottomModeCombo" SelectedIndex="0" Width="230" Margin="0,1,0,2"
                                                   SelectionChanged="OnSbxBottomModeChanged">
                                             <ComboBoxItem Content="FFT Spectrum (dBFS vs Hz)" />
                                             <ComboBoxItem Content="STFT Time-Frequency Waterfall (Heatmap)" />
                                         </ComboBox>
-                                        <TextBlock Text="NFFT:" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="8,0,3,0" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="SbxStftNfftCombo" SelectedIndex="1" Width="62" FontSize="11"
+                                        <TextBlock Text="NFFT:" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="8,2,3,2" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="SbxStftNfftCombo" SelectedIndex="1" Width="62" FontSize="11" Margin="0,1,0,2"
                                                   SelectionChanged="OnSbxStftParamChanged">
                                             <ComboBoxItem Content="128" />
                                             <ComboBoxItem Content="256" />
                                             <ComboBoxItem Content="512" />
                                         </ComboBox>
-                                        <TextBlock Text="Hop:" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="6,0,3,0" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="SbxStftHopCombo" SelectedIndex="1" Width="58" FontSize="11"
+                                        <TextBlock Text="Hop:" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="6,2,3,2" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="SbxStftHopCombo" SelectedIndex="1" Width="58" FontSize="11" Margin="0,1,0,2"
                                                   SelectionChanged="OnSbxStftParamChanged">
                                             <ComboBoxItem Content="32" />
                                             <ComboBoxItem Content="64" />
                                             <ComboBoxItem Content="128" />
                                         </ComboBox>
-                                        <Button Content="+" Click="OnSbxSpecZoomIn" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="6,0,2,0" ToolTip="Zoom In" />
-                                        <Button Content="-" Click="OnSbxSpecZoomOut" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,0,2,0" ToolTip="Zoom Out" />
-                                        <Button Content="Fit" Click="OnSbxSpecFit" Padding="6,1" FontSize="11" Margin="0,0,4,0" ToolTip="Fit All" />
+                                        <Button Content="+" Click="OnSbxSpecZoomIn" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="6,1,2,2" ToolTip="Zoom In" />
+                                        <Button Content="-" Click="OnSbxSpecZoomOut" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,1,2,2" ToolTip="Zoom Out" />
+                                        <Button Content="Fit" Click="OnSbxSpecFit" Padding="6,1" FontSize="11" Margin="0,1,4,2" ToolTip="Fit All" />
                                         <TextBlock Text="■ Input  ■ Output  --- Ghost" FontSize="11"
-                                                   Foreground="{DynamicResource Brush.TextDim}" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                    </StackPanel>
+                                                   Foreground="{DynamicResource Brush.TextDim}" Margin="8,2,0,2" VerticalAlignment="Center" />
+                                    </WrapPanel>
                                 </DockPanel>
                                 <Grid Grid.Row="1">
                                     <controls:NativeLinePlot x:Name="SbxSpecChart" />

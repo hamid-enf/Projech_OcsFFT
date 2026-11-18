@@ -549,7 +549,7 @@ namespace Enf.OcsFFT.Core.Signals
             double ki = Math.Max(0.0, Math.Min(20.0, kiGain));
             double sat = Math.Max(1.0, Math.Min(50.0, satLimit));
 
-            const int n = 200;
+            const int n = 350;
             double dt = 0.02;
             var t = new double[n];
             var r = new double[n];

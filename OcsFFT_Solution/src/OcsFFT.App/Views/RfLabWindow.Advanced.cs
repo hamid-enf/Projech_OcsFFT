@@ -133,6 +133,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvSmithChart.Visibility = Visibility.Collapsed;
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
             if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
+            if (RfAdv3dScene != null) RfAdv3dScene.Visibility = Visibility.Collapsed;
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, xs, ys);
             RfAdvTopChart.ZoomExtents();
@@ -285,6 +286,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
             if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
             if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
+            if (RfAdv3dScene != null) RfAdv3dScene.Visibility = Visibility.Collapsed;
             RfAdvTopChart.ClearAll();
             RfAdvBotChart.ClearAll();
 
@@ -392,6 +394,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
             if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
             if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
+            if (RfAdv3dScene != null) RfAdv3dScene.Visibility = Visibility.Collapsed;
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, ds.AxisX, ds.ValuesY);
             RfAdvTopChart.ZoomExtents();
@@ -408,6 +411,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
             if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
             if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
+            if (RfAdv3dScene != null) RfAdv3dScene.Visibility = Visibility.Collapsed;
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, xs, bus.DspSamples);
             RfAdvTopChart.SetParametricData(1, xs, bus.RfDemodSamples);
@@ -2301,6 +2305,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (PhdHeatmapChart != null)
             {
+                if (Tab7PpiCanvas != null) Tab7PpiCanvas.Visibility = Visibility.Collapsed;
                 PhdHeatmapChart.Visibility = Visibility.Visible;
                 if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
                 if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
@@ -2683,6 +2688,8 @@ namespace Enf.OcsFFT.App.Views
             bool ferrite = RfTab7FerriteCheck == null || RfTab7FerriteCheck.IsChecked == true;
             double fiberKm = ParseRfDouble(RfTab7FiberKmBox != null ? RfTab7FiberKmBox.Text : null, 80.0);
             Radar2dEmcAndOpticalSsfmAf2Result res = RfPhaseAF2MasterLabEngine.RunRadar2dEmcAndOpticalSsfmAf2(loopArea, ferrite, fiberKm);
+            if (Tab7PpiCanvas != null) Tab7PpiCanvas.Visibility = Visibility.Collapsed;
+            if (Tab7PpiToggle != null) Tab7PpiToggle.IsChecked = false;
             if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
             if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
             if (PhdHeatmapChart != null)
@@ -2706,6 +2713,8 @@ namespace Enf.OcsFFT.App.Views
             double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 4.4);
             UserTargetsRangeDopplerAg2Result rd = RfPhaseAG2ParametricEngine.RunUserTargetsRangeDopplerCfarAg2(targets, 1e-4);
             Fdtd2dSandboxAe2Result fdtd = RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(_fdtdUserGridAh0, epsR, 55);
+            if (Tab7PpiCanvas != null) Tab7PpiCanvas.Visibility = Visibility.Collapsed;
+            if (Tab7PpiToggle != null) Tab7PpiToggle.IsChecked = false;
             if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
             if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
             if (PhdHeatmapChart != null)
@@ -2785,6 +2794,8 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRfTab7PlayLiveFdtdAh0(object sender, RoutedEventArgs e)
         {
             double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 4.4);
+            if (Tab7PpiCanvas != null) Tab7PpiCanvas.Visibility = Visibility.Collapsed;
+            if (Tab7PpiToggle != null) Tab7PpiToggle.IsChecked = false;
             if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
             if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
             if (PhdHeatmapChart != null)

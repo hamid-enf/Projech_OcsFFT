@@ -243,7 +243,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             // Columns: f1,f2,f3,label (ISO 18436 Vibration Features -> PCA + KNN)
             string data = string.IsNullOrWhiteSpace(csvText)
-                ? "0.14,0.20,2.9,Healthy\n0.18,0.23,3.0,Healthy\n0.21,0.25,3.1,Healthy\n1.40,2.8,5.4,InnerRace\n1.55,3.1,5.7,InnerRace\n1.62,3.3,5.9,InnerRace\n2.55,5.0,7.2,OuterRace\n2.70,5.4,7.5,OuterRace\n2.80,5.6,7.8,OuterRace"
+                ? "0.14,0.20,2.9,Healthy\n0.16,0.22,2.95,Healthy\n0.18,0.23,3.0,Healthy\n0.21,0.25,3.1,Healthy\n1.40,2.8,5.4,InnerRace\n1.48,2.95,5.55,InnerRace\n1.55,3.1,5.7,InnerRace\n1.62,3.3,5.9,InnerRace\n2.55,5.0,7.2,OuterRace\n2.62,5.2,7.35,OuterRace\n2.70,5.4,7.5,OuterRace\n2.80,5.6,7.8,OuterRace"
                 : csvText;
 
             string[] lines = data.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);

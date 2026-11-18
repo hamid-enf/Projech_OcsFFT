@@ -23,8 +23,8 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <DockPanel Grid.Row="0">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ComboBox x:Name="RobTierCombo" Width="135" SelectedIndex="0" Margin="0,0,6,0"
+                    <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox x:Name="RobTierCombo" Width="135" SelectedIndex="0" Margin="0,2,6,2"
                                   SelectionChanged="OnRobTierChanged" ToolTip="Academic Tier Filter">
                             <ComboBoxItem Content="Tier: All Levels" />
                             <ComboBoxItem Content="Tier: K-12 / Line" />
@@ -33,17 +33,17 @@
                             <ComboBoxItem Content="Tier: ISO 15066/9283" />
                         </ComboBox>
                         <ToggleButton x:Name="RobTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRobTheoryDrawer"
-                                      Padding="9,5" Margin="0,0,6,0" />
+                                      Padding="9,5" Margin="0,2,6,2" />
                         <Button x:Name="RobEstopBtn" Content="E-STOP" Click="OnToggleEstop" Padding="14,5"
-                                Background="#B91C1C" Foreground="White" FontWeight="Bold" Margin="0,0,6,0" />
-                        <Button Content="Reset Pose" Click="OnResetAllPose" Padding="9,5" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                Background="#B91C1C" Foreground="White" FontWeight="Bold" Margin="0,2,6,2" />
+                        <Button Content="Reset Pose" Click="OnResetAllPose" Padding="9,5" Margin="0,2,0,2" />
+                    </WrapPanel>
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="ROBOTICS 2D / 3D / VR-AR DIGITAL TWIN LAB" FontWeight="Bold" FontSize="13.5"
-                                   Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
+                                   Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" Margin="0,2,8,2" />
                         <TextBlock x:Name="RobHeaderStatus" Text=" · ISO 10218 / ISO TS 15066 · UR5e / KUKA KR6 D-H · VR Stereo HMD &amp; 3D LiDAR"
-                                   FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                    </StackPanel>
+                                   FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,8,2" />
+                    </WrapPanel>
                 </DockPanel>
                 <WrapPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
                     <TextBlock Text="Quick Robotics Studio:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}"

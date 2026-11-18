@@ -262,6 +262,8 @@ namespace Enf.OcsFFT.App.Views
             var xs = new double[n];
             var ys = new double[n];
             for (int i = 0; i < n; i++) { xs[i] = i / hdr.SampleRateHz; ys[i] = buf[i]; }
+            if (RobAdv3dScene != null) RobAdv3dScene.Visibility = Visibility.Collapsed;
+            RobAdvTopChart.Visibility = Visibility.Visible;
             RobAdvTopChart.ClearAll();
             RobAdvTopChart.SetParametricData(0, xs, ys);
             RobAdvTopChart.ZoomExtents();
@@ -301,6 +303,8 @@ namespace Enf.OcsFFT.App.Views
             OfflineDatasetPayload ds = OfflineFirstLabPlatform.GetOfflineDataset(
                 (_robOfflineCycle % 2 == 0) ? OfflineDatasetKind.UrdfArm6DofUr5e : OfflineDatasetKind.SlamOccupancyAndImuLog);
             _robOfflineCycle++;
+            if (RobAdv3dScene != null) RobAdv3dScene.Visibility = Visibility.Collapsed;
+            RobAdvTopChart.Visibility = Visibility.Visible;
             RobAdvTopChart.ClearAll();
             RobAdvTopChart.SetParametricData(0, ds.AxisX, ds.ValuesY);
             RobAdvTopChart.ZoomExtents();
@@ -312,6 +316,8 @@ namespace Enf.OcsFFT.App.Views
             CrossLabBusSnapshot bus = CrossLabSignalBus.RunUnified3DomainPipeline(20.0);
             var xs = new double[bus.RoboticsTorqueNm.Length];
             for (int i = 0; i < xs.Length; i++) xs[i] = i;
+            if (RobAdv3dScene != null) RobAdv3dScene.Visibility = Visibility.Collapsed;
+            RobAdvTopChart.Visibility = Visibility.Visible;
             RobAdvTopChart.ClearAll();
             RobAdvTopChart.SetParametricData(0, xs, bus.RfDemodSamples);
             RobAdvBotChart.ClearAll();
@@ -2023,8 +2029,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRobTab5Ad3IsoCodegen(object sender, RoutedEventArgs e)
         {
             AdaptiveImpedanceIso9283AndCodegenAd3Result res = RoboticsPhaseAD3DeepEngine.RunSlotineLiImpedanceIso9283AndCodegenAd3(4.2, 0.35, 380.0);
+            if (RobAdv3dScene != null) RobAdv3dScene.Visibility = Visibility.Collapsed;
             if (RobAdvTopChart != null)
             {
+                RobAdvTopChart.Visibility = Visibility.Visible;
                 RobAdvTopChart.ClearAll();
                 RobAdvTopChart.SetParametricData(0, res.TimeSec, res.ComputedTorqueErrDeg);
                 RobAdvTopChart.SetParametricData(1, res.TimeSec, res.SlotineLiAdaptiveErrDeg);
@@ -2062,8 +2070,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRobTab5Ae3IsoRos2(object sender, RoutedEventArgs e)
         {
             Iso9283Cube30AndRos2PackAe3Result res = RoboticsPhaseAE3OpenLabEngine.RunFull30CycleIso9283AndRos2PackAe3(0.24, 0.12, 3.5);
+            if (RobAdv3dScene != null) RobAdv3dScene.Visibility = Visibility.Collapsed;
             if (RobAdvTopChart != null)
             {
+                RobAdvTopChart.Visibility = Visibility.Visible;
                 RobAdvTopChart.ClearAll();
                 RobAdvTopChart.SetParametricData(0, res.CycleAxis, res.PoseErrMm);
                 RobAdvTopChart.ZoomExtents();

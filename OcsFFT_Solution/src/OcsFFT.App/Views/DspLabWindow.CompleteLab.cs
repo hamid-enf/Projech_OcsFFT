@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.CompleteLab.cs
 // ---------------------------------------------------------------------
 // Partial extension of DspLabWindow turning DSP Lab into a full
@@ -2200,6 +2200,8 @@ namespace Enf.OcsFFT.App.Views
         private void RenderDdcCharts()
         {
             if (_ddcResult == null || DdcSpecChart == null) return;
+            if (Tab6VcdWave != null) Tab6VcdWave.Visibility = Visibility.Collapsed;
+            DdcSpecChart.Visibility = Visibility.Visible;
             bool showRf = DdcSpecViewCombo != null && DdcSpecViewCombo.SelectedIndex == 1;
             DdcSpecChart.ClearAll();
             if (showRf)
@@ -2276,6 +2278,9 @@ namespace Enf.OcsFFT.App.Views
             };
             _mixResult = FpgaMixedSignalEngine.SimulateMixedSignalSampling(cfg);
 
+            if (Tab7LogicBoard != null) Tab7LogicBoard.Visibility = Visibility.Collapsed;
+            if (Tab7LogicBoardBtn != null) Tab7LogicBoardBtn.IsChecked = false;
+            MixTimeChart.Visibility = Visibility.Visible;
             MixTimeChart.ClearAll();
             MixTimeChart.SetParametricData(4, _mixResult.TimeAnalogS, _mixResult.AnalogInputV);
             MixTimeChart.SetParametricData(0, _mixResult.TimeAnalogS, _mixResult.ZohWaveformV);

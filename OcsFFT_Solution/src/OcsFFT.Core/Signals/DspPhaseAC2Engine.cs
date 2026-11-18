@@ -287,6 +287,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             var mem = new StringBuilder();
             mem.AppendLine("// IEEE 1364 Verilog $readmemh Coeff Vector (Transposed Systolic FIR)");
+            mem.AppendLine("@00");
             for (int k = 0; k < Math.Min(8, taps); k++)
                 mem.AppendFormat(CultureInfo.InvariantCulture, "{0:X4}\r\n", (1024 + k * 512) & 0xFFFF);
             res.VerilogMemHex = mem.ToString();

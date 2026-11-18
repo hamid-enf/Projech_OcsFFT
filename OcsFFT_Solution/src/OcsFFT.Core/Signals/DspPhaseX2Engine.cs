@@ -348,8 +348,8 @@ namespace Enf.OcsFFT.Core.Signals
         public static MultiratePolyphaseQmfResult RunPolyphaseMultirateQmf(int nSamples)
         {
             nSamples = Math.Max(64, Math.Min(512, nSamples));
-            // Johnston 8-tap QMF prototype h0 (symmetric, power-complementary)
-            double[] h0 = { 0.009387, -0.069428, -0.070651, 0.48998, 0.48998, -0.070651, -0.069428, 0.009387 };
+            // Johnston 8A-tap QMF prototype h0 (symmetric, power-complementary)
+            double[] h0 = { 0.00938715, -0.07065183, 0.06942827, 0.48998080, 0.48998080, 0.06942827, -0.07065183, 0.00938715 };
             double norm = 0;
             for (int i = 0; i < h0.Length; i++) norm += h0[i] * h0[i];
             double scale = Math.Sqrt(0.5 / Math.Max(1e-12, norm));

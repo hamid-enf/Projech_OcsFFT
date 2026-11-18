@@ -286,18 +286,39 @@ namespace Enf.OcsFFT.Core.Signals
                 RoomModalResponseDb = new double[100]
             };
 
-            // IEEE Std 1057 3/4-Parameter Linear Least Squares Sine-Fit at dominant FFT bin
+            // IEEE Std 1057 3-Parameter Linear Least Squares Sine-Fit (exact for coherent & non-coherent sampling)
             double fTone = 1000.0;
-            double sumC = 0, sumS = 0, sumCC = 0, sumSS = 0, sumYC = 0, sumYS = 0, sumY = 0;
+            double sumC = 0, sumS = 0, sumCC = 0, sumSS = 0, sumCS = 0, sumYC = 0, sumYS = 0, sumY = 0;
             for (int i = 0; i < n; i++)
             {
                 double ang = 2.0 * Math.PI * fTone * (i / fs);
                 double c = Math.Cos(ang), s = Math.Sin(ang), y = sig[i];
-                sumC += c; sumS += s; sumCC += c * c; sumSS += s * s; sumYC += y * c; sumYS += y * s; sumY += y;
+                sumC += c; sumS += s; sumCC += c * c; sumSS += s * s; sumCS += c * s;
+                sumYC += y * c; sumYS += y * s; sumY += y;
             }
-            double dc = sumY / n;
-            double aCoef = 2.0 * sumYC / n;
-            double bCoef = 2.0 * sumYS / n;
+            var mat3 = new double[3, 4]
+            {
+                { sumCC, sumCS, sumC, sumYC },
+                { sumCS, sumSS, sumS, sumYS },
+                { sumC,  sumS,  n,    sumY  }
+            };
+            for (int col = 0; col < 3; col++)
+            {
+                int piv = col;
+                for (int r = col + 1; r < 3; r++)
+                    if (Math.Abs(mat3[r, col]) > Math.Abs(mat3[piv, col])) piv = r;
+                if (piv != col)
+                    for (int c = col; c < 4; c++) { double tmp = mat3[col, c]; mat3[col, c] = mat3[piv, c]; mat3[piv, c] = tmp; }
+                double diag = Math.Abs(mat3[col, col]) > 1e-12 ? mat3[col, col] : 1e-12;
+                for (int r = col + 1; r < 3; r++)
+                {
+                    double f = mat3[r, col] / diag;
+                    for (int c = col; c < 4; c++) mat3[r, c] -= f * mat3[col, c];
+                }
+            }
+            double dc = mat3[2, 3] / (Math.Abs(mat3[2, 2]) > 1e-12 ? mat3[2, 2] : 1e-12);
+            double bCoef = (mat3[1, 3] - mat3[1, 2] * dc) / (Math.Abs(mat3[1, 1]) > 1e-12 ? mat3[1, 1] : 1e-12);
+            double aCoef = (mat3[0, 3] - mat3[0, 1] * bCoef - mat3[0, 2] * dc) / (Math.Abs(mat3[0, 0]) > 1e-12 ? mat3[0, 0] : 1e-12);
 
             double sigPow = 0.0, errPow = 0.0;
             for (int i = 0; i < n; i++)
