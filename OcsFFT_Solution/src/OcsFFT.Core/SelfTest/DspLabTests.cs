@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.Core
             TestDeepFrontierPackagesIJKL();
             TestStandardClosurePackagesNOPQ();
             TestPhaseS1S2S3();
+            TestPhaseT1T2T3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1230,6 +1231,55 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(arena.ArduinoInoCode.Contains("void loop") && ik7.JointAnglesDeg.Length == 7
                 && amcl.LidarRangeM.Length == 72 && quad.Iso13849MttfdYears > 30.0 && quad.ScatteringPassivityMargin > 0.5,
                 "Phase S2 [Robotics]: Line Arena + Arduino .ino, IMU Allan, Stepper + 7-DOF DLS IK, AMCL SLAM, Quad SE(3), ISO 13849-1 & Teleop");
+        }
+
+        private static void TestPhaseT1T2T3()
+        {
+            // T1 Offline-First: .ocsproj SHA-256 Snapshot, Outbox Queue, Bundled Datasets & Bilingual Curriculum
+            var snap = new LabWorkspaceSnapshot { ProjectName = "Test_Offline", DspFreqHz = 2500.0 };
+            string ocsproj = OfflineFirstLabPlatform.SaveWorkspaceSnapshot(snap);
+            LabWorkspaceSnapshot loaded;
+            bool snapOk = OfflineFirstLabPlatform.VerifyWorkspaceSnapshot(ocsproj, out loaded) && Math.Abs(loaded.DspFreqHz - 2500.0) < 0.01;
+            OfflineSyncOutboxItem outItem = OfflineFirstLabPlatform.EnqueueOfflineSubmission("stu_t1", "EXP-T1", 98.0, "IEEE 1241", "sec");
+            int flushed = OfflineFirstLabPlatform.FlushOutboxWhenOnline(true, "sec");
+            OfflineDatasetPayload ecgDs = OfflineFirstLabPlatform.GetOfflineDataset(OfflineDatasetKind.EcgMitBih360Hz);
+            OfflineDatasetPayload s2pDs = OfflineFirstLabPlatform.GetOfflineDataset(OfflineDatasetKind.TouchstoneS2pLna2Port);
+            CurriculumGuideEntry guide = OfflineFirstLabPlatform.GetCurriculumGuide(CurriculumTierLevel.BachelorBSc, "DSP");
+            SelfTest.Check(snapOk && outItem.SubmissionId.StartsWith("OUT-") && flushed >= 1
+                && ecgDs.ValuesY.Length == 360 && s2pDs.TextPayload.Contains("# GHZ S DB R 50") && guide.PersianGuide.Length > 20,
+                "Phase T1 (OfflineFirstLabPlatform): .ocsproj SHA-256 Snapshot, Outbox Queue, Offline Dataset Vault & Bilingual Guide");
+
+            // T2 DSP: Free-Form MNA + DMM Load Error, IEEE 519 Harmonics, Static-1 Hazard + VCD, Root Locus + Analog/Digital PID + IEEE 1241
+            MnaSolverResult mna = DspPhaseT2StandardEngine.SolveFreeFormMnaCircuit(2, null, 1e7);
+            PowerElectronicsIeee519Result pe = DspPhaseT2StandardEngine.AnalyzePowerElectronicsIeee519(15.0, 20.0);
+            DigitalHazardAndVcdResult haz = DspPhaseT2StandardEngine.SimulateDigitalHazardAndVcd(5.0);
+            ControlRootLocusAnalogDigitalResult ctrl = DspPhaseT2StandardEngine.RunControlRootLocusAnalogAndIeee1241(12.0, 20.0);
+            SelfTest.Check(mna.DmmLoadedVoltageV > 4.0 && mna.DmmLoadingErrorPct < 1.0 && pe.ThdPct >= 0.0
+                && haz.StaticHazardDetected && haz.Ieee1364Vcd.Contains("$enddefinitions") && ctrl.MaxInlLsb < 1.0,
+                "Phase T2 [DSP]: Free-Form MNA, IEEE 519 Harmonics, IEEE 1364 Hazard/.vcd, Root Locus + Analog/Digital PID & IEEE 1241");
+
+            // T2 RF: IEEE 287 Step Smith Matching, IEEE 802.11 16-QAM Link, ITU-T G.652 Fiber, IEEE 686 CFAR + SFDR + KiCad
+            var steps = new[] { new T2SmithStepElement { Kind = T2SmithElementKind.ShuntCapacitor, Value = 1.6 }, new T2SmithStepElement { Kind = T2SmithElementKind.SeriesInductor, Value = 2.8 } };
+            T2SmithTrajectoryResult sm = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(25.0, -20.0, 2.45, steps);
+            EndToEndDigitalLinkResult link = RfPhaseT2StandardEngine.RunEndToEndDigitalCommsLink(14.0);
+            OpticalFiberLinkResult opt = RfPhaseT2StandardEngine.AnalyzeOpticalFiberLink(40.0, 2.0, 10.0);
+            RadarCfarSfdrLayoutResult rdr = RfPhaseT2StandardEngine.RunRadarCfarSfdrAndLayout(1e-4);
+            SelfTest.Check(sm.TrajectoryGammaRe.Length == 3 && link.EvmPct < 30.0 && opt.LinkViable && rdr.SfdrDb > 70.0 && rdr.KicadFootprintSnippet.Contains("fp_rect"),
+                "Phase T2 [RF]: IEEE 287 Step Smith, IEEE 802.11 BER/EVM, ITU-T G.652 Fiber & IEEE 686 CFAR/SFDR/KiCad");
+
+            // T2 Robotics: Live Arena, SLAM Costmap, IEC 61158 HART + Analog Tach Servo, ISO 9283/13849 Audit
+            LiveMobileArenaStepResult mob = RoboticsPhaseT2StandardEngine.SimulateLiveMobileArena(2.6, 0.7, 0.65);
+            SlamCostmapNavResult slam = RoboticsPhaseT2StandardEngine.RunSlamCostmapAndLidarNav(0.55);
+            IndustrialHartAndAnalogServoResult hart = RoboticsPhaseT2StandardEngine.RunHart420MaAndAnalogServo(24.0, 15.0);
+            Iso9283And13849AuditResult iso = RoboticsPhaseT2StandardEngine.RunIso9283And13849Audit(3.0);
+            SelfTest.Check(mob.Ir8Readings.Length == 8 && slam.MinObstacleMarginM > 0.2 && hart.LoopBudgetOhms >= 500.0 && iso.Iso9283RpMm > 0.0,
+                "Phase T2 [Robotics]: Live 2D Arena, SLAM Costmap, IEC 61158 4-20mA HART, Analog Servo & ISO 9283/13849");
+
+            // T3 Cross-Lab Signal Bus
+            Enf.OcsFFT.Core.Pipeline.CrossLabSignalBus.PublishDspSignal("SelfTest", 10000.0, ecgDs.ValuesY);
+            Enf.OcsFFT.Core.Pipeline.CrossLabBusSnapshot bus = Enf.OcsFFT.Core.Pipeline.CrossLabSignalBus.RunUnified3DomainPipeline(20.0);
+            SelfTest.Check(bus.RfDemodSamples.Length > 8 && bus.RoboticsTorqueNm.Length > 8 && bus.UnifiedReport.Contains("Cross-Lab Pipeline Bus"),
+                "Phase T3 (CrossLabSignalBus): Live DSP -> AFE -> RF -> Robotics Unified Pipeline Bus");
         }
     }
 }

@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (98 files, 103,565 lines)
+### OcsFFT.App (98 files, 103,963 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -23,10 +23,10 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeHeatmapPlot.cs | 166 | NativeHeatmapPlot |
 | OcsFFT.App/Controls/NativeLinePlot.cs | 940 | AxisTickStyle, NativeLinePlot |
 | OcsFFT.App/Controls/NativeMesh3DPlot.cs | 191 | NativeMesh3DPlot |
-| OcsFFT.App/Controls/NativeSmithChartControl.cs | 209 | NativeSmithChartControl |
+| OcsFFT.App/Controls/NativeSmithChartControl.cs | 216 | NativeSmithChartControl |
 | OcsFFT.App/Dialogs/AboutDialog.xaml.cs | 34 | AboutDialog |
 | OcsFFT.App/Dialogs/CommandEditorDialog.xaml.cs | 149 | CommandEditorDialog |
-| OcsFFT.App/Dialogs/CommandPaletteDialog.xaml.cs | 103 | CommandPaletteDialog, PaletteItem |
+| OcsFFT.App/Dialogs/CommandPaletteDialog.xaml.cs | 106 | CommandPaletteDialog, PaletteItem |
 | OcsFFT.App/Dialogs/InputDialog.xaml.cs | 34 | InputDialog |
 | OcsFFT.App/Dialogs/KeyboardMapWindow.xaml.cs | 76 | KeyboardMapWindow |
 | OcsFFT.App/Dialogs/LicenseDiagnosticsWindow.xaml.cs | 87 | LicenseDiagnosticsWindow |
@@ -69,7 +69,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
 | OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,092 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,596 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 1,675 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 1,787 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 423 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,650 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
@@ -98,9 +98,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |
 | OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 619 | PowerProfilerWindow |
-| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 944 | RfLabWindow |
+| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 1,066 | RfLabWindow |
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,289 | RfLabWindow |
-| OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 1,102 | RoboticsLabWindow |
+| OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 1,256 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,032 | RoboticsLabWindow |
 | OcsFFT.App/Views/ScalogramWindow.xaml.cs | 250 | ScalogramWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 95 | ScpiConsoleWindow |
@@ -181,7 +181,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (482 files, 218,499 lines)
+### OcsFFT.Core (486 files, 219,844 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -355,6 +355,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfGapClosureEngine.cs | 442 | CodedOfdmSyncResult, FdtdAndSatelliteResult, MicrostripAndKurodaResult, RfGapClosureEngine, SoltAndMixedModeResult |
 | OcsFFT.Core/Rf/RfLabEngine.cs | 2,173 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
 | OcsFFT.Core/Rf/RfMetrics.cs | 555 | GroupDelayResult, RfMetrics, TdrResult |
+| OcsFFT.Core/Rf/RfPhaseS2Engine.cs | 324 | AnalogModulationBenchResult, MultiSectionAndSyncResult, RadarSarOtfsSemResult, RfAnalogEquivalentsS2Result, RfPhaseS2Engine, TwoPortSoltMuChannelResult |
 | OcsFFT.Core/Rf/RfStandardClosureEngine.cs | 349 | ArrayCouplingAndHybridBfResult, CircularWgAndSkinDepthResult, CoaxAndStandingWaveResult, JakesWaterFillScFdmaResult, LoadPullAndColpittsResult, RfStandardClosureEngine, ... |
 | OcsFFT.Core/Rf/SpectrumMetrics.cs | 159 | ObwResult, SpectrumMetrics |
 | OcsFFT.Core/Rf/TouchstoneFile.cs | 621 | SParameterSet, TouchstoneParseException, TouchstoneParser |
@@ -367,6 +368,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Robotics/RoboticsFrontierEngine.cs | 462 | IcpAndVioResult, JacobianSingularityResult, NmpcAvoidanceResult, RoboticsFrontierEngine, Ros2AndVendorExportResult, ZmpLipmWalkerResult |
 | OcsFFT.Core/Robotics/RoboticsGapClosureEngine.cs | 683 | DwaMovingResult, IbvsServoResult, IlqrSwingUpResult, MclLocalizationResult, PoseGraphSlamResult, RoboticsGapClosureEngine, ... |
 | OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs | 1,013 | ArFiducialTag, Arm6DofChainResult, IsoSafetyZoneKind, Manipulability6DofResult, MobilePathResult, PickPlaceKeyframe, ... |
+| OcsFFT.Core/Robotics/RoboticsPhaseS2Engine.cs | 234 | AmclLidarAndPoseGraphResult, LineArenaAndImuResult, QuadSe3SafetyAndAnalogTeleopResult, RoboticsPhaseS2Engine, StepperMicrostepAnd7DofIkResult |
 | OcsFFT.Core/Robotics/RoboticsStandardClosureEngine.cs | 272 | AckermannMecanumQuatResult, HBridgeBatteryAndAnalogSensResult, HybridForcePositionResult, Iso9283AndEffectiveMassResult, LineFollowerArenaResult, RoboticsStandardClosureEngine |
 | OcsFFT.Core/Robotics/TrajectoryGenerator.cs | 312 | CartesianTrajectory, JointTrajectory, SCurveProfile, TrapezoidalProfile |
 | OcsFFT.Core/RxAggregator.cs | 164 | RxAggregator, RxBatch |
@@ -393,7 +395,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,235 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,285 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |
@@ -526,6 +528,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DspFrontierEngine.cs | 647 | AdmmBasisPursuitResult, DspFrontierEngine, GraphSignalResult, NonlinearCircuitKind, NonlinearSpiceResult, NyquistRootLocusResult, ... |
 | OcsFFT.Core/Signals/DspGapClosureEngine.cs | 866 | DspGapClosureEngine, FastIcaResult, SpiceMnaResult, UkfParticleFilterResult |
 | OcsFFT.Core/Signals/DspLabAdvancedEngine.cs | 855 | DspLabAdvancedEngine, FilterHardwareMetrics, FilterSpecEstimate, GoertzelToneResult, SandboxPipelineConfig, SandboxPipelineResult, ... |
+| OcsFFT.Core/Signals/DspPhaseS2Engine.cs | 485 | DspAnalogEquivalentsS2Result, DspPhaseS2Engine, GspAndSystolicRtlResult, Image2dDspResult, InteractiveBreadboardDmmResult, MultirateWienerEegResult, ... |
 | OcsFFT.Core/Signals/DspStandardClosureEngine.cs | 546 | BreadboardSafetyResult, ControlRouthAckermannResult, DigitalLogicTrainerResult, DspStandardClosureEngine, Electronics123BenchResult, EquirippleAndFixedIirResult, ... |
 | OcsFFT.Core/Signals/DualChannelSource.cs | 337 | DualChannelSource |
 | OcsFFT.Core/Signals/EdgeTrigger.cs | 403 | CoupledEdgeDetector, EdgeTrigger, TriggerCoupling, TriggerEdge |
@@ -583,6 +586,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/OnlineCloudFederationEngine.cs | 216 | CohortAnalyticsResult, OnlineCloudFederationEngine |
 | OcsFFT.Core/Signals/OnlineLabGatewayEngine.cs | 539 | HardwareWatchdogDecision, Ieee1876HttpGateway, OnlineLabGatewayEngine, StudentLabVariant |
 | OcsFFT.Core/Signals/OnlineLabPlatformEngine.cs | 344 | HardwareReservationSlot, MysteryFaultCategory, MysteryFaultChallenge, MysteryFaultGrade, OnlineLabPackage, OnlineLabPlatformEngine |
+| OcsFFT.Core/Signals/OnlineLabSessionPlatform.cs | 252 | HardwareLeaseResult, LabAuthSession, LabUserRole, OnlineLabSessionPlatform |
 | OcsFFT.Core/Signals/OnlineUnifiedWorkbenchEngine.cs | 255 | BreadboardCircuitPreset, BreadboardWorkshopResult, EndToEndDspChainResult, OnlineUnifiedWorkbenchEngine |
 | OcsFFT.Core/Signals/OutputRack.cs | 192 | OutputLineConfig, OutputLineMode, OutputRack |
 | OcsFFT.Core/Signals/PatternFormula.cs | 373 | PatternFormula, PatternFormulaException |

@@ -4323,9 +4323,17 @@
                             </Grid.ColumnDefinitions>
                             <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
                                 <StackPanel>
-                                    <GroupBox Header="Package N — Complete Curriculum &amp; RTL Closure">
+                                    <GroupBox Header="Package N &amp; T2 — IEEE Curriculum, Offline Vault &amp; Cross-Lab Bus">
                                         <StackPanel>
-                                            <TextBox x:Name="DspPkgNSearchBox" ToolTip="Search 18 modules (e.g. Breadboard, Pole, 2D, QMF, GSP, Lorenz)"
+                                            <ComboBox x:Name="DspPkgNTierCombo" SelectedIndex="0" SelectionChanged="OnDspPkgNTierChanged" Margin="0,0,0,4">
+                                                <ComboBoxItem Content="Tier Lens: All Levels (Expert 22 Modules)" />
+                                                <ComboBoxItem Content="Tier Lens: K-12 / TVET" />
+                                                <ComboBoxItem Content="Tier Lens: Associate (Diploma)" />
+                                                <ComboBoxItem Content="Tier Lens: B.Sc. (IEEE Core)" />
+                                                <ComboBoxItem Content="Tier Lens: M.Sc. (Graduate)" />
+                                                <ComboBoxItem Content="Tier Lens: Ph.D. &amp; Industry" />
+                                            </ComboBox>
+                                            <TextBox x:Name="DspPkgNSearchBox" ToolTip="Search 22 modules (e.g. MNA, IEEE 519, Hazard, Root Locus, ECG)"
                                                      TextChanged="OnDspPkgNSearchChanged" Margin="0,0,0,4" />
                                             <ComboBox x:Name="DspPkgNModeCombo" SelectedIndex="0" SelectionChanged="OnDspPkgNParamChanged" Margin="0,2">
                                                 <ComboBoxItem Content="1. [K-12] 4-Band Resistor &amp; IEC 61010 Fault Breadboard" />
@@ -4346,6 +4354,10 @@
                                                 <ComboBoxItem Content="16. [S2 M.Sc.] PR-QMF Johnston Filter Bank, Wiener &amp; EEG" />
                                                 <ComboBoxItem Content="17. [S2 Ph.D.] Graph Laplacian (GSP), Systolic FIR (.vcd) &amp; CISPR" />
                                                 <ComboBoxItem Content="18. [S2 Analog] Lorenz Chaos, KHN/Twin-T Notch &amp; Noise Figure" />
+                                                <ComboBoxItem Content="19. [T2 IEEE] Free-Form MNA Solver &amp; DMM 10MΩ Load Error" />
+                                                <ComboBoxItem Content="20. [T2 IEEE 519] Power Electronics Harmonics &amp; PF Audit" />
+                                                <ComboBoxItem Content="21. [T2 IEEE 1364] Logic Static-1 Hazard &amp; .vcd Timing" />
+                                                <ComboBoxItem Content="22. [T2 IEEE 1241] Root Locus + Analog ±12V vs Digital PID + MF10" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4373,7 +4385,11 @@
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,5,4" />
                                                 <Button Content="Pin Ref" Click="OnPinDspPkgNRef" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Clear Ref" Click="OnClearDspPkgNRef" Padding="8,5" Margin="0,0,5,4" />
-                                                <Button Content="Live HW Tap" Click="OnPullLiveHwTapDsp" Padding="8,5" Margin="0,0,0,4" />
+                                                <Button Content="Live HW Tap" Click="OnPullLiveHwTapDsp" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Offline Dataset" Click="OnLoadOfflineDatasetDsp" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Save .ocsproj" Click="OnSaveOcsprojDsp" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Outbox Sync" Click="OnFlushOfflineOutboxDsp" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Publish -&gt; Bus" Click="OnPublishDspToBus" Padding="8,5" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>

@@ -25,6 +25,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Core.Pipeline;
 using Enf.OcsFFT.Core.Signals;
 using Microsoft.Win32;
 
@@ -1445,6 +1446,65 @@ namespace Enf.OcsFFT.App.Views
             DspPkgNTopChart.ZoomExtents();
         }
 
+        private double[] _lastDspBusSignal = { 0.0, 0.5, 1.0, 0.5, 0.0, -0.5, -1.0, -0.5 };
+        private int _offlineDatasetCycle;
+
+        private void OnDspPkgNTierChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (DspPkgNTierCombo == null || DspPkgNModeCombo == null) return;
+            int t = Math.Max(0, DspPkgNTierCombo.SelectedIndex);
+            string tag = t == 1 ? "K-12" : (t == 2 ? "K-12" : (t == 3 ? "B.Sc." : (t == 4 ? "M.Sc." : (t == 5 ? "Ph.D." : ""))));
+            for (int i = 0; i < DspPkgNModeCombo.Items.Count; i++)
+            {
+                var ci = DspPkgNModeCombo.Items[i] as ComboBoxItem;
+                if (ci == null) continue;
+                string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                bool show = tag.Length == 0 || txt.IndexOf(tag, StringComparison.OrdinalIgnoreCase) >= 0 || (t == 5 && txt.IndexOf("IEEE", StringComparison.OrdinalIgnoreCase) >= 0);
+                ci.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            }
+            CurriculumGuideEntry g = OfflineFirstLabPlatform.GetCurriculumGuide((CurriculumTierLevel)Math.Min(5, t), "DSP");
+            if (DspPkgNReadoutBox != null)
+                DspPkgNReadoutBox.Text = g.StandardReference + "\r\n" + g.EnglishGuide + "\r\n" + g.PersianGuide + "\r\nCriteria: " + g.AcceptanceCriteria;
+        }
+
+        private void OnLoadOfflineDatasetDsp(object sender, RoutedEventArgs e)
+        {
+            OfflineDatasetKind[] kinds = { OfflineDatasetKind.EcgMitBih360Hz, OfflineDatasetKind.EegChbMit5Band, OfflineDatasetKind.BearingVibrationIso10816, OfflineDatasetKind.RoomImpulseIeee269 };
+            OfflineDatasetPayload ds = OfflineFirstLabPlatform.GetOfflineDataset(kinds[_offlineDatasetCycle % kinds.Length]);
+            _offlineDatasetCycle++;
+            _lastDspBusSignal = ds.ValuesY;
+            DspPkgNCircuit.Visibility = Visibility.Collapsed;
+            DspPkgNHeatmap.Visibility = Visibility.Collapsed;
+            DspPkgNTopChart.Visibility = Visibility.Visible;
+            DspPkgNTopChart.ClearAll();
+            DspPkgNTopChart.SetParametricData(0, ds.AxisX, ds.ValuesY);
+            DspPkgNTopChart.ZoomExtents();
+            DspPkgNReadoutBox.Text = ds.Title + " [" + ds.StandardRef + "]\r\n" + ds.Summary;
+            DspPkgNKpiBar.SetCard(0, "OFFLINE VAULT", ds.Title.Split(' ')[0], KpiStatusKind.Pass);
+        }
+
+        private void OnSaveOcsprojDsp(object sender, RoutedEventArgs e)
+        {
+            var snap = new LabWorkspaceSnapshot { ProjectName = "OcsFFT_DSP_Offline", Domain = "DSP", Notes = "Saved Offline-First Workspace" };
+            string json = OfflineFirstLabPlatform.SaveWorkspaceSnapshot(snap);
+            OfflineSyncOutboxItem outItem = OfflineFirstLabPlatform.EnqueueOfflineSubmission("local_student", "DSP-T2", 95.0, "IEEE Std 1241", "offline-secret");
+            DspPkgNReadoutBox.Text = ".ocsproj Workspace Saved (SHA-256=" + snap.Sha256Checksum + ")\r\nOutbox Queued: " + outItem.SubmissionId + " (Pending=" + OfflineFirstLabPlatform.GetPendingOutboxCount() + ")";
+        }
+
+        private void OnFlushOfflineOutboxDsp(object sender, RoutedEventArgs e)
+        {
+            int synced = OfflineFirstLabPlatform.FlushOutboxWhenOnline(true, "offline-secret");
+            DspPkgNReadoutBox.Text = "Store-and-Forward Outbox Flushed: " + synced + " item(s) verified & synced (Remaining=" + OfflineFirstLabPlatform.GetPendingOutboxCount() + ").";
+        }
+
+        private void OnPublishDspToBus(object sender, RoutedEventArgs e)
+        {
+            CrossLabSignalBus.PublishDspSignal("DspLab Tab11E", 10000.0, _lastDspBusSignal);
+            CrossLabBusSnapshot bus = CrossLabSignalBus.RunUnified3DomainPipeline(22.0);
+            DspPkgNReadoutBox.Text = bus.UnifiedReport;
+            DspPkgNKpiBar.SetCard(2, "CROSS-LAB BUS", "PUBLISHED", KpiStatusKind.Pass);
+        }
+
         private void OnDspPkgNSearchChanged(object sender, TextChangedEventArgs e)
         {
             if (DspPkgNSearchBox == null || DspPkgNModeCombo == null) return;
@@ -1480,6 +1540,10 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 15) { DspPkgNParamALabel.Text = "Noise Sigma:"; DspPkgNParamBLabel.Text = "EEG Gain:"; }
             else if (mode == 16) { DspPkgNParamALabel.Text = "Graph Nodes (N):"; DspPkgNParamBLabel.Text = "Q15 Scale:"; }
             else if (mode == 17) { DspPkgNParamALabel.Text = "Temp (K):"; DspPkgNParamBLabel.Text = "Resistor R (Ω):"; }
+            else if (mode == 18) { DspPkgNParamALabel.Text = "Source V (DC):"; DspPkgNParamBLabel.Text = "Branch R (Ω):"; }
+            else if (mode == 19) { DspPkgNParamALabel.Text = "Triac α (deg):"; DspPkgNParamBLabel.Text = "Load R (Ω):"; }
+            else if (mode == 20) { DspPkgNParamALabel.Text = "Gate t_pd (ns):"; DspPkgNParamBLabel.Text = "Clock (MHz):"; }
+            else if (mode == 21) { DspPkgNParamALabel.Text = "Max Gain K:"; DspPkgNParamBLabel.Text = "Digital Ts (ms):"; }
             else { DspPkgNParamALabel.Text = "Param A (V/f/Taps/BPM):"; DspPkgNParamBLabel.Text = "Param B (R/Pole/SNR):"; }
         }
 
@@ -1636,14 +1700,62 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNKpiBar.SetCard(0, "IEEE 519 THD", res.Ieee519ThdPct.ToString("F1", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
                 DspPkgNKpiBar.SetCard(1, "CISPR32 QP", res.CisprPeakDbuv.ToString("F1", CultureInfo.InvariantCulture) + " dBuV", KpiStatusKind.Pass);
             }
-            else
+            else if (mode == 17)
             {
                 DspAnalogEquivalentsS2Result res = DspPhaseS2Engine.RunDspAnalogEquivalentsS2(Math.Max(100.0, pB), Math.Max(77.0, pA * 60.0));
+                _lastDspBusSignal = res.LorenzX;
                 DspPkgNTopChart.SetParametricData(0, res.LorenzX, res.LorenzZ);
                 DspPkgNBotChart.SetParametricData(1, res.KhnNotchFreqHz, res.KhnNotchMagDb);
                 DspPkgNReadoutBox.Text = res.Summary;
                 DspPkgNKpiBar.SetCard(0, "THERMAL NOISE", res.TotalInputNoiseNvrthz.ToString("F2", CultureInfo.InvariantCulture) + " nV/rtHz", KpiStatusKind.Neutral);
                 DspPkgNKpiBar.SetCard(1, "STAGE NF", res.AnalogStageNfDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+            }
+            else if (mode == 18) // Free-Form MNA Solver & DMM 10MΩ Load Error
+            {
+                var els = new[]
+                {
+                    new MnaBranchElement { NodeA = 1, NodeB = 0, Kind = "V", Value = pA },
+                    new MnaBranchElement { NodeA = 1, NodeB = 2, Kind = "R", Value = Math.Max(10.0, pB) },
+                    new MnaBranchElement { NodeA = 2, NodeB = 0, Kind = "R", Value = Math.Max(10.0, pB) },
+                    new MnaBranchElement { NodeA = 2, NodeB = 0, Kind = "C", Value = 100e-9 }
+                };
+                MnaSolverResult res = DspPhaseT2StandardEngine.SolveFreeFormMnaCircuit(2, els, 1e7);
+                _lastDspBusSignal = res.TransientVout;
+                DspPkgNTopChart.SetParametricData(0, res.TimeMs, res.TransientVout);
+                DspPkgNBotChart.SetParametricData(1, res.FreqHz, res.AcMagDb);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "MNA V2", res.DmmLoadedVoltageV.ToString("F4", CultureInfo.InvariantCulture) + " V", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "LOAD ERR", res.DmmLoadingErrorPct.ToString("F3", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Neutral);
+            }
+            else if (mode == 19) // Power Electronics IEEE 519-2022 Harmonics
+            {
+                PowerElectronicsIeee519Result res = DspPhaseT2StandardEngine.AnalyzePowerElectronicsIeee519(Math.Min(140.0, pA * 8.0), Math.Max(5.0, pB * 0.02));
+                _lastDspBusSignal = res.LineCurrentA;
+                DspPkgNTopChart.SetParametricData(0, res.TimeMs, res.OutputVolts);
+                DspPkgNBotChart.SetParametricData(1, res.HarmonicOrder, res.HarmonicPct);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "IEEE 519 THD", res.ThdPct.ToString("F2", CultureInfo.InvariantCulture) + "%", res.Ieee519Pass ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                DspPkgNKpiBar.SetCard(1, "PF", res.PowerFactor.ToString("F3", CultureInfo.InvariantCulture), KpiStatusKind.Neutral);
+            }
+            else if (mode == 20) // Digital Static-1 Hazard & IEEE 1364 .vcd
+            {
+                DigitalHazardAndVcdResult res = DspPhaseT2StandardEngine.SimulateDigitalHazardAndVcd(Math.Max(1.0, Math.Min(12.0, pA)));
+                _lastDspBusSignal = res.OutputWithHazard;
+                DspPkgNTopChart.SetParametricData(0, res.TimeNs, res.OutputWithHazard);
+                DspPkgNBotChart.SetParametricData(1, res.TimeNs, res.OutputHazardFree);
+                DspPkgNReadoutBox.Text = res.Summary + "\r\n\r\n" + res.Ieee1364Vcd;
+                DspPkgNKpiBar.SetCard(0, "HAZARD", res.StaticHazardDetected ? "GLITCH" : "CLEAN", res.StaticHazardDetected ? KpiStatusKind.Warning : KpiStatusKind.Pass);
+            }
+            else // Root Locus + Analog ±12V vs Digital PID + MF10 + IEEE 1241
+            {
+                ControlRootLocusAnalogDigitalResult res = DspPhaseT2StandardEngine.RunControlRootLocusAnalogAndIeee1241(Math.Max(2.0, pA * 2.0), Math.Max(5.0, Math.Min(80.0, pB * 0.02)));
+                _lastDspBusSignal = res.AnalogOpAmpPid;
+                DspPkgNTopChart.SetParametricData(0, res.TimeSec, res.AnalogOpAmpPid);
+                DspPkgNTopChart.SetParametricData(1, res.TimeSec, res.DigitalZohPid);
+                DspPkgNBotChart.SetParametricData(2, res.AdcCode, res.AdcInlLsb);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "MF10 Fc", res.SwitchedCapFcHz.ToString("F0", CultureInfo.InvariantCulture) + " Hz", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "IEEE 1241 INL", res.MaxInlLsb.ToString("F2", CultureInfo.InvariantCulture) + " LSB", KpiStatusKind.Pass);
             }
             DspPkgNTopChart.ZoomExtents();
             DspPkgNBotChart.ZoomExtents();

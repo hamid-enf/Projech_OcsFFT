@@ -505,6 +505,10 @@
                                         <ComboBoxItem Content="33. [S2 B.Sc.] Stepper 1/32 Microstepping &amp; 7-DOF DLS IK Obstacle Avoid" />
                                         <ComboBoxItem Content="34. [S2 M.Sc.] AMCL Particle Filter LiDAR Raycast &amp; Pose-Graph SLAM" />
                                         <ComboBoxItem Content="35. [S2 Ph.D./ISO] Quad SE(3) + ISO 13849-1 PLd + Wave Teleoperation" />
+                                        <ComboBoxItem Content="36. [T2 K-12/Assoc] Live Animated Line Arena + 8-IR + M/T Velocity" />
+                                        <ComboBoxItem Content="37. [T2 IEEE RAS] SLAM Costmap Inflation + LiDAR Navigation" />
+                                        <ComboBoxItem Content="38. [T2 IEC 61158] 4-20mA HART FSK + Analog Tach vs Digital Servo" />
+                                        <ComboBoxItem Content="39. [T2 ISO 9283/13849] 30-Cycle Repeatability + Safety PLd Audit" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>
@@ -544,7 +548,10 @@
                                         <Button Content="Clear Ref" Click="OnClearRobAdvRef" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Live HW Tap" Click="OnPullLiveHwTapRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Live EnfDevice" Click="OnPullLiveEnfDeviceRob" Padding="8,6" Margin="0,0,5,4" />
-                                        <Button Content="ROSBridge v2" Click="OnConnectRosBridgeRob" Padding="8,6" Margin="0,0,0,4" />
+                                        <Button Content="ROSBridge v2" Click="OnConnectRosBridgeRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Offline URDF/SLAM" Click="OnLoadOfflineDatasetRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Pull CrossLab Bus" Click="OnPullCrossLabBusRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button x:Name="RobAdvPlayBtn" Content="▶ Play Arena" Click="OnToggleRobArenaAnim" Padding="8,6" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>

@@ -909,9 +909,16 @@
                         </Grid.ColumnDefinitions>
                         <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
                             <StackPanel>
-                                <GroupBox Header="ADVANCED RF MODULE SELECTOR">
+                                <GroupBox Header="ADVANCED RF MODULE SELECTOR &amp; TIER LENS">
                                     <StackPanel>
-                                        <TextBox x:Name="RfAdvSearchBox" ToolTip="Search 45 RF modules (e.g. Carson, Binomial, SOLT, SAR, OTFS, Pierce)"
+                                        <ComboBox x:Name="RfAdvTierCombo" SelectedIndex="0" SelectionChanged="OnRfAdvTierChanged" Margin="0,0,0,4">
+                                            <ComboBoxItem Content="Tier Lens: All Levels (Expert 49 Modules)" />
+                                            <ComboBoxItem Content="Tier Lens: Diploma / Associate" />
+                                            <ComboBoxItem Content="Tier Lens: B.Sc. (IEEE RF Core)" />
+                                            <ComboBoxItem Content="Tier Lens: M.Sc. (Graduate)" />
+                                            <ComboBoxItem Content="Tier Lens: Ph.D. &amp; Industry" />
+                                        </ComboBox>
+                                        <TextBox x:Name="RfAdvSearchBox" ToolTip="Search 49 RF modules (e.g. Smith, Optical, CFAR, Carson, SOLT)"
                                                  TextChanged="OnRfAdvSearchChanged" Margin="0,0,0,4" />
                                         <ComboBox x:Name="RfAdvModeCombo" SelectedIndex="0" SelectionChanged="OnRfAdvParamChanged" Margin="0,2">
                                             <ComboBoxItem Content="1. Interactive Smith Ladder Builder" />
@@ -959,6 +966,10 @@
                                             <ComboBoxItem Content="43. [S2 M.Sc.] 2-Port SOLT + μ/μ' Stability + Kuroda + 3GPP TDL" />
                                             <ComboBoxItem Content="44. [S2 Ph.D.] SAR LFM Pulse Comp + OTFS + .cf32 + ETSI SEM" />
                                             <ComboBoxItem Content="45. [S2 Analog] Pierce/Hartley/Clapp Osc + PIN AGC + Superhet" />
+                                            <ComboBoxItem Content="46. [T2 IEEE 287] Step-by-Step Smith Matching Builder (L/C/Stub)" />
+                                            <ComboBoxItem Content="47. [T2 IEEE 802.11] End-to-End 16-QAM Physical Link (BER/EVM)" />
+                                            <ComboBoxItem Content="48. [T2 ITU-T G.652] Optical Fiber Link Budget &amp; Dispersion Eye" />
+                                            <ComboBoxItem Content="49. [T2 IEEE 686] Radar CA-CFAR + Ambiguity + SFDR + KiCad" />
                                         </ComboBox>
                                         <Grid Margin="0,5,0,0">
                                             <Grid.ColumnDefinitions>
@@ -990,7 +1001,9 @@
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Pin Ref" Click="OnPinRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
                                             <Button Content="Clear Ref" Click="OnClearRfAdvRef" Padding="8,6" Margin="0,0,5,4" />
-                                            <Button Content="Live HW Tap" Click="OnPullLiveHwTapRf" Padding="8,6" Margin="0,0,0,4" />
+                                            <Button Content="Live HW Tap" Click="OnPullLiveHwTapRf" Padding="8,6" Margin="0,0,5,4" />
+                                            <Button Content="Offline .s2p/.cf32" Click="OnLoadOfflineDatasetRf" Padding="8,6" Margin="0,0,5,4" />
+                                            <Button Content="Pull DSP Bus" Click="OnPullDspBusRf" Padding="8,6" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>

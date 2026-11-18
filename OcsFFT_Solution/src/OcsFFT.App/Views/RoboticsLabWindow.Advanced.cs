@@ -20,8 +20,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Core.Pipeline;
 using Enf.OcsFFT.Core.Robotics;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Transport;
@@ -32,6 +34,13 @@ namespace Enf.OcsFFT.App.Views
     {
         private Action<Canvas, double, double> _robSpatialRenderer;
         private bool _robTheoryFarsi;
+        private DispatcherTimer _robArenaTimer;
+        private int _robArenaStep;
+        private int _robOfflineCycle;
+        private double[] _animPathX = new double[0];
+        private double[] _animPathY = new double[0];
+        private double[] _animTrackX = new double[0];
+        private double[] _animTrackY = new double[0];
 
         public void SelectLabTabByQuery(string query)
         {
@@ -165,6 +174,83 @@ namespace Enf.OcsFFT.App.Views
                 port, rosPub, rosSub);
             if (RobAdvKpiBar != null)
                 RobAdvKpiBar.SetCard(3, "ROSBRIDGE", "PORT " + port, KpiStatusKind.Pass);
+        }
+
+        private void OnLoadOfflineDatasetRob(object sender, RoutedEventArgs e)
+        {
+            OfflineDatasetPayload ds = OfflineFirstLabPlatform.GetOfflineDataset(
+                (_robOfflineCycle % 2 == 0) ? OfflineDatasetKind.UrdfArm6DofUr5e : OfflineDatasetKind.SlamOccupancyAndImuLog);
+            _robOfflineCycle++;
+            RobAdvTopChart.ClearAll();
+            RobAdvTopChart.SetParametricData(0, ds.AxisX, ds.ValuesY);
+            RobAdvTopChart.ZoomExtents();
+            RobAdvReadoutBox.Text = ds.Title + " [" + ds.StandardRef + "]\r\n" + ds.Summary + "\r\n" + ds.TextPayload;
+        }
+
+        private void OnPullCrossLabBusRob(object sender, RoutedEventArgs e)
+        {
+            CrossLabBusSnapshot bus = CrossLabSignalBus.RunUnified3DomainPipeline(20.0);
+            var xs = new double[bus.RoboticsTorqueNm.Length];
+            for (int i = 0; i < xs.Length; i++) xs[i] = i;
+            RobAdvTopChart.ClearAll();
+            RobAdvTopChart.SetParametricData(0, xs, bus.RfDemodSamples);
+            RobAdvBotChart.ClearAll();
+            RobAdvBotChart.SetParametricData(1, xs, bus.RoboticsTorqueNm);
+            RobAdvTopChart.ZoomExtents();
+            RobAdvBotChart.ZoomExtents();
+            RobAdvReadoutBox.Text = bus.UnifiedReport;
+            if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(3, "BUS SYNC", "OK", KpiStatusKind.Pass);
+        }
+
+        private void OnToggleRobArenaAnim(object sender, RoutedEventArgs e)
+        {
+            if (_robArenaTimer == null)
+            {
+                _robArenaTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
+                _robArenaTimer.Tick += delegate
+                {
+                    if (_animPathX.Length < 2) return;
+                    _robArenaStep = (_robArenaStep + 1) % _animPathX.Length;
+                    _robSpatialRenderer = DrawAnimatedArenaFrame;
+                    RedrawRobAdvSpatialCanvas();
+                };
+            }
+            if (_robArenaTimer.IsEnabled)
+            {
+                _robArenaTimer.Stop();
+                if (RobAdvPlayBtn != null) RobAdvPlayBtn.Content = "▶ Play Arena";
+            }
+            else
+            {
+                if (_animPathX.Length < 2)
+                {
+                    LiveMobileArenaStepResult sim = RoboticsPhaseT2StandardEngine.SimulateLiveMobileArena(2.6, 0.7, 0.65);
+                    _animPathX = sim.PathX; _animPathY = sim.PathY;
+                    _animTrackX = sim.TrackX; _animTrackY = sim.TrackY;
+                }
+                _robArenaTimer.Start();
+                if (RobAdvPlayBtn != null) RobAdvPlayBtn.Content = "⏸ Pause Arena";
+            }
+        }
+
+        private void DrawAnimatedArenaFrame(Canvas cv, double w, double h)
+        {
+            DrawLabelBanner(cv, w, h, "Live Physics Robotics Arena (Step " + _robArenaStep + ")");
+            if (_animPathX.Length < 2 || _animTrackX.Length < 2) return;
+            double cx = w * 0.5, cy = h * 0.52, scale = Math.Min(w, h) * 0.28;
+            var trackPoly = new Polyline { Stroke = Brushes.DimGray, StrokeThickness = 2.0, StrokeDashArray = new DoubleCollection { 4, 3 } };
+            var pathPoly = new Polyline { Stroke = Brushes.DeepSkyBlue, StrokeThickness = 2.2 };
+            for (int i = 0; i < _animTrackX.Length; i++)
+                trackPoly.Points.Add(new Point(cx + _animTrackX[i] * scale, cy - _animTrackY[i] * scale));
+            for (int i = 0; i <= Math.Min(_robArenaStep, _animPathX.Length - 1); i++)
+                pathPoly.Points.Add(new Point(cx + _animPathX[i] * scale, cy - _animPathY[i] * scale));
+            cv.Children.Add(trackPoly);
+            cv.Children.Add(pathPoly);
+            int idx = Math.Min(_robArenaStep, _animPathX.Length - 1);
+            var bot = new Ellipse { Width = 11, Height = 11, Fill = Brushes.LimeGreen, Stroke = Brushes.White, StrokeThickness = 1.5 };
+            Canvas.SetLeft(bot, cx + _animPathX[idx] * scale - 5.5);
+            Canvas.SetTop(bot, cy - _animPathY[idx] * scale - 5.5);
+            cv.Children.Add(bot);
         }
 
         private void OnRobAdvSearchChanged(object sender, TextChangedEventArgs e)
@@ -933,7 +1019,7 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvReadoutBox.Text = res.Summary;
                 if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "AMCL ESS", res.AmclEssParticles.ToString("F0", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
             }
-            else if (mode >= 34) // S2 Ph.D./ISO Quad SE(3) + ISO 13849-1 + Wave Teleoperation
+            else if (mode == 34) // S2 Ph.D./ISO Quad SE(3) + ISO 13849-1 + Wave Teleoperation
             {
                 QuadSe3SafetyAndAnalogTeleopResult res = RoboticsPhaseS2Engine.RunQuadSe3IsoSafetyAndTeleop(45.0 * noise);
                 RobAdvTopTitle.Text = "QUADROTOR SE(3) ATTITUDE TRACKING ERROR (deg)";
@@ -950,9 +1036,77 @@ namespace Enf.OcsFFT.App.Views
                     RobAdvKpiBar.SetCard(1, "MTTFd", res.Iso13849MttfdYears.ToString("F1", CultureInfo.InvariantCulture) + " y", KpiStatusKind.Pass);
                 }
             }
+            else if (mode == 35) // T2 Live Animated Line Arena + 8-IR + M/T Velocity
+            {
+                LiveMobileArenaStepResult res = RoboticsPhaseT2StandardEngine.SimulateLiveMobileArena(2.6, 0.7 * noise, 0.65);
+                _animPathX = res.PathX; _animPathY = res.PathY;
+                _animTrackX = res.TrackX; _animTrackY = res.TrackY;
+                _robArenaStep = res.PathX.Length - 1;
+                _robSpatialRenderer = DrawAnimatedArenaFrame;
+                RobAdvTopTitle.Text = "LIVE 2D LINE ARENA: ■ Track  ■ Rover Trajectory";
+                RobAdvTopChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TrackX, res.TrackY);
+                RobAdvTopChart.SetParametricData(1, res.PathX, res.PathY);
+                RobAdvBotTitle.Text = "8-IR SENSOR ARRAY ACTIVATION (1..8) & M/T SPEED";
+                RobAdvBotChart.SetAxisStyle("IR Sensor / Time", "Normalized / m/s", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                var irIdx = new double[8];
+                for (int i = 0; i < 8; i++) irIdx[i] = i + 1;
+                RobAdvBotChart.SetParametricData(2, irIdx, res.Ir8Readings);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "TRACK RMSE", res.CrossTrackRmseMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+            }
+            else if (mode == 36) // T2 IEEE RAS SLAM Costmap Inflation + LiDAR Navigation
+            {
+                SlamCostmapNavResult res = RoboticsPhaseT2StandardEngine.RunSlamCostmapAndLidarNav(0.55 * noise);
+                _animPathX = res.RobotTrajX; _animPathY = res.RobotTrajY;
+                _animTrackX = res.LidarX; _animTrackY = res.LidarY;
+                _robArenaStep = res.RobotTrajX.Length - 1;
+                _robSpatialRenderer = DrawAnimatedArenaFrame;
+                RobAdvTopTitle.Text = "IEEE RAS LIDAR BOUNDARY & COLLISION-FREE ROBOT PATH (m)";
+                RobAdvTopChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.LidarX, res.LidarY);
+                RobAdvTopChart.SetParametricData(1, res.RobotTrajX, res.RobotTrajY);
+                var stepIdx = new double[res.RobotTrajX.Length];
+                for (int i = 0; i < stepIdx.Length; i++) stepIdx[i] = i;
+                RobAdvBotTitle.Text = "TRAJECTORY Y-PROGRESS ALONG INFLATED COSTMAP";
+                RobAdvBotChart.SetAxisStyle("Waypoint", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, stepIdx, res.RobotTrajY);
+                if (RobAdvMesh3d != null) RobAdvMesh3d.SetSurfaceData(res.CostmapInflation, 0.0, 254.0, "Cost");
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "CLEARANCE", res.MinObstacleMarginM.ToString("F3", CultureInfo.InvariantCulture) + " m", KpiStatusKind.Pass);
+            }
+            else if (mode == 37) // T2 IEC 61158 4-20mA HART FSK + Analog Tach vs Digital Servo
+            {
+                IndustrialHartAndAnalogServoResult res = RoboticsPhaseT2StandardEngine.RunHart420MaAndAnalogServo(24.0, 15.0 * noise);
+                RobAdvTopTitle.Text = "IEC 61158 INDUSTRIAL 4-20 mA + BELL 202 HART FSK (mA)";
+                RobAdvTopChart.SetAxisStyle("Time (ms)", "Loop Current (mA)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeMs, res.Hart420MaWave);
+                RobAdvBotTitle.Text = "ANALOG TACHOMETER SERVO vs DIGITAL ZOH SERVO (deg)";
+                RobAdvBotChart.SetAxisStyle("Time (ms)", "Angle (deg)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(1, res.TimeMs, res.AnalogTachoServo);
+                RobAdvBotChart.SetParametricData(2, res.TimeMs, res.DigitalSampledServo);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "LOOP BUDGET", res.LoopBudgetOhms.ToString("F0", CultureInfo.InvariantCulture) + " Ω", KpiStatusKind.Pass);
+            }
+            else // T2 ISO 9283 30-Cycle Repeatability & ISO 13849-1 Safety PLd Audit
+            {
+                Iso9283And13849AuditResult res = RoboticsPhaseT2StandardEngine.RunIso9283And13849Audit(loadKg);
+                RobAdvTopTitle.Text = "ISO 9283 30-CYCLE POSE ERROR PROFILE (mm)";
+                RobAdvTopChart.SetAxisStyle("Cycle #", "Pose Error (mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.CycleIdx, res.PoseErrorsMm);
+                RobAdvBotTitle.Text = "ISO 9283 CUMULATIVE DRIFT & REPEATABILITY BAND";
+                RobAdvBotChart.SetAxisStyle("Cycle #", "Error (mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(1, res.CycleIdx, res.PoseErrorsMm);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(0, "ISO 9283 RP", res.Iso9283RpMm.ToString("F3", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(1, "ISO 13849", res.AchievedPl, KpiStatusKind.Pass);
+                }
+            }
 
-            // Update 3D Shaded Surface (Workspace Potential / Collision Energy Field)
-            if (RobAdvMesh3d != null)
+            // Update 3D Shaded Surface (Workspace Potential / Collision Energy Field) unless SLAM Costmap already set it
+            if (RobAdvMesh3d != null && mode != 36)
             {
                 const int mN = 20;
                 var surf = new double[mN, mN];

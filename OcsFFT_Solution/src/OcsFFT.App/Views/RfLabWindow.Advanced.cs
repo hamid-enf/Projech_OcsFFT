@@ -24,6 +24,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Core.Pipeline;
 using Enf.OcsFFT.Core.Rf;
 using Enf.OcsFFT.Core.Signals;
 
@@ -165,6 +166,57 @@ namespace Enf.OcsFFT.App.Views
             AnnounceRf("Tab 8 Advanced RF Module updated");
         }
 
+        private int _rfOfflineCycle;
+
+        private void OnRfAdvTierChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (RfAdvTierCombo == null || RfAdvModeCombo == null) return;
+            int t = Math.Max(0, RfAdvTierCombo.SelectedIndex);
+            string tag = t == 1 ? "Diploma" : (t == 2 ? "B.Sc." : (t == 3 ? "M.Sc." : (t == 4 ? "Ph.D." : "")));
+            for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
+            {
+                var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
+                if (ci == null) continue;
+                string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                bool show = tag.Length == 0 || txt.IndexOf(tag, StringComparison.OrdinalIgnoreCase) >= 0 || (t == 4 && txt.IndexOf("IEEE", StringComparison.OrdinalIgnoreCase) >= 0);
+                ci.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            }
+            CurriculumGuideEntry g = OfflineFirstLabPlatform.GetCurriculumGuide((CurriculumTierLevel)Math.Min(5, t + (t > 0 ? 1 : 0)), "RF");
+            if (RfAdvReadoutBox != null)
+                RfAdvReadoutBox.Text = g.StandardReference + "\r\n" + g.EnglishGuide + "\r\n" + g.PersianGuide;
+        }
+
+        private void OnLoadOfflineDatasetRf(object sender, RoutedEventArgs e)
+        {
+            OfflineDatasetPayload ds = OfflineFirstLabPlatform.GetOfflineDataset(
+                (_rfOfflineCycle % 2 == 0) ? OfflineDatasetKind.TouchstoneS2pLna2Port : OfflineDatasetKind.RadarLfmChirpCf32);
+            _rfOfflineCycle++;
+            RfAdvTopChart.Visibility = Visibility.Visible;
+            RfAdvMesh3D.Visibility = Visibility.Collapsed;
+            RfAdvHeatmap.Visibility = Visibility.Collapsed;
+            if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
+            RfAdvTopChart.ClearAll();
+            RfAdvTopChart.SetParametricData(0, ds.AxisX, ds.ValuesY);
+            RfAdvTopChart.ZoomExtents();
+            RfAdvReadoutBox.Text = ds.Title + " [" + ds.StandardRef + "]\r\n" + ds.Summary + "\r\n" + ds.TextPayload;
+        }
+
+        private void OnPullDspBusRf(object sender, RoutedEventArgs e)
+        {
+            CrossLabBusSnapshot bus = CrossLabSignalBus.RunUnified3DomainPipeline(18.5);
+            var xs = new double[bus.RfDemodSamples.Length];
+            for (int i = 0; i < xs.Length; i++) xs[i] = i;
+            RfAdvTopChart.Visibility = Visibility.Visible;
+            RfAdvMesh3D.Visibility = Visibility.Collapsed;
+            RfAdvHeatmap.Visibility = Visibility.Collapsed;
+            if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
+            RfAdvTopChart.ClearAll();
+            RfAdvTopChart.SetParametricData(0, xs, bus.DspSamples);
+            RfAdvTopChart.SetParametricData(1, xs, bus.RfDemodSamples);
+            RfAdvTopChart.ZoomExtents();
+            RfAdvReadoutBox.Text = bus.UnifiedReport;
+        }
+
         private void OnRfAdvSearchChanged(object sender, TextChangedEventArgs e)
         {
             if (RfAdvSearchBox == null || RfAdvModeCombo == null) return;
@@ -199,6 +251,10 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 42) { RfAdvFreqLabel.Text = "Center f (GHz):"; RfAdvParamALabel.Text = "3GPP TDL Tap:"; RfAdvParamBLabel.Text = "Cal Error:"; }
             else if (mode == 43) { RfAdvFreqLabel.Text = "SAR BW (MHz):"; RfAdvParamALabel.Text = "OTFS N_D:"; RfAdvParamBLabel.Text = "SEM Offset:"; }
             else if (mode == 44) { RfAdvFreqLabel.Text = "Xtal f0 (MHz):"; RfAdvParamALabel.Text = "PIN Bias (mA):"; RfAdvParamBLabel.Text = "IF MHz:"; }
+            else if (mode == 45) { RfAdvFreqLabel.Text = "Match f (GHz):"; RfAdvParamALabel.Text = "Load R (Ω):"; RfAdvParamBLabel.Text = "Load X (Ω):"; }
+            else if (mode == 46) { RfAdvFreqLabel.Text = "Carrier (GHz):"; RfAdvParamALabel.Text = "Eb/N0 (dB):"; RfAdvParamBLabel.Text = "RRC Alpha:"; }
+            else if (mode == 47) { RfAdvFreqLabel.Text = "Length (km):"; RfAdvParamALabel.Text = "Rate (Gbps):"; RfAdvParamBLabel.Text = "Tx dBm:"; }
+            else if (mode == 48) { RfAdvFreqLabel.Text = "Radar f (GHz):"; RfAdvParamALabel.Text = "Pfa Exp:"; RfAdvParamBLabel.Text = "IIP3 (dBm):"; }
             else { RfAdvFreqLabel.Text = "Freq (GHz / MHz):"; RfAdvParamALabel.Text = "Param A (Order/SNR/BW):"; RfAdvParamBLabel.Text = "Param B (Q/Steer°/Tol%):"; }
         }
 
@@ -847,7 +903,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 40) // S2 K-12 AM/DSB/SSB/FM Complete + Carson BW
             {
-                AnalogModulationBenchResult res = RfPhaseS2Engine.RunAnalogModulationBench(0.7, 2.5, Math.Max(500.0, freqGhz * 250.0));
+                AnalogModulationBenchResult res = RfPhaseS2Engine.RunAnalogModulationBench(0.7, 2.5, Math.Max(500.0, fVal * 250.0));
                 RfAdvTopTitle.Text = "ANALOG MODULATION: ■ AM Waveform  ■ FM Waveform";
                 RfAdvTopChart.SetAxisStyle("Time (us)", "Amplitude (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.TimeUs, res.AmWaveform);
@@ -876,7 +932,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 42) // S2 M.Sc. 2-Port SOLT + mu/mu' + Kuroda + 3GPP TDL
             {
-                TwoPortSoltMuChannelResult res = RfPhaseS2Engine.RunTwoPortSoltMuAnd3gppTdl(Math.Max(0.5, freqGhz));
+                TwoPortSoltMuChannelResult res = RfPhaseS2Engine.RunTwoPortSoltMuAnd3gppTdl(Math.Max(0.5, fVal));
                 RfAdvTopTitle.Text = "EDWARDS-SINSKY STABILITY: ■ μ (Source)  ■ μ' (Load)";
                 RfAdvTopChart.SetAxisStyle("Freq (GHz)", "μ / μ'", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.MuSource);
@@ -888,7 +944,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 43) // S2 Ph.D. SAR LFM + OTFS + .cf32 + ETSI SEM
             {
-                RadarSarOtfsSemResult res = RfPhaseS2Engine.RunSarOtfsSemAndCf32(Math.Max(20.0, paramA * 5.0));
+                RadarSarOtfsSemResult res = RfPhaseS2Engine.RunSarOtfsSemAndCf32(Math.Max(20.0, pA * 5.0));
                 RfAdvTopTitle.Text = "SAR LFM CHIRP MATCHED-FILTER RANGE PROFILE (dB)";
                 RfAdvTopChart.SetAxisStyle("Range (m)", "Compression (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.RangeBinsM, res.SarMatchedFilterDb);
@@ -898,9 +954,9 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetParametricData(2, res.SemOffsetMhz, res.SemMeasuredDbm);
                 RfAdvReadoutBox.Text = res.Summary;
             }
-            else // S2 Analog Pierce/Hartley/Clapp + PIN AGC + Superhet
+            else if (mode == 44) // S2 Analog Pierce/Hartley/Clapp + PIN AGC + Superhet
             {
-                RfAnalogEquivalentsS2Result res = RfPhaseS2Engine.RunRfAnalogEquivalentsS2(Math.Max(5.0, freqGhz * 2.4));
+                RfAnalogEquivalentsS2Result res = RfPhaseS2Engine.RunRfAnalogEquivalentsS2(Math.Max(5.0, fVal * 2.4));
                 RfAdvTopTitle.Text = "PIERCE CRYSTAL OSCILLATOR BARKHAUSEN LOOP GAIN (dB)";
                 RfAdvTopChart.SetAxisStyle("Freq (MHz)", "Loop Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqMhz, res.PierceLoopGainDb);
@@ -909,6 +965,72 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetParametricData(1, res.FreqMhz, res.PinAgcAttenDb);
                 RfAdvBotChart.SetParametricData(2, res.FreqMhz, res.SuperhetImageRejDb);
                 RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 45) // T2 IEEE 287 Interactive Smith Matching Builder
+            {
+                var steps = new[]
+                {
+                    new T2SmithStepElement { Kind = T2SmithElementKind.ShuntCapacitor, Value = 1.6 },
+                    new T2SmithStepElement { Kind = T2SmithElementKind.SeriesInductor, Value = 2.8 },
+                    new T2SmithStepElement { Kind = T2SmithElementKind.OpenStubLambda, Value = 0.06 }
+                };
+                T2SmithTrajectoryResult res = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(Math.Max(5.0, pA), pB - 40.0, Math.Max(0.5, fVal), steps, 50.0);
+                RfAdvTopTitle.Text = "IEEE 287 STEP-BY-STEP SMITH MATCHING TRAJECTORY (Shunt C -> Series L -> Stub)";
+                if (RfAdvSmithChart != null)
+                {
+                    RfAdvTopChart.Visibility = Visibility.Collapsed;
+                    RfAdvSmithChart.Visibility = Visibility.Visible;
+                    int last = res.TrajectoryGammaRe.Length - 1;
+                    RfAdvSmithChart.SetImpedancePoint(new Complex(res.TrajectoryGammaRe[last], res.TrajectoryGammaIm[last]));
+                    RfAdvSmithChart.SetOverlayTrajectories(res.TrajectoryGammaRe, res.TrajectoryGammaIm);
+                }
+                else
+                {
+                    RfAdvTopChart.SetParametricData(0, res.TrajectoryGammaRe, res.TrajectoryGammaIm);
+                }
+                RfAdvBotTitle.Text = "MATCHED RETURN LOSS |S11| (dB) ACROSS BAND";
+                RfAdvBotChart.SetAxisStyle("Freq (GHz)", "|S11| (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.FreqGhz, res.MatchedS11Db);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "VSWR", res.FinalVswr.ToString("F2", CultureInfo.InvariantCulture) + ":1", KpiStatusKind.Pass);
+            }
+            else if (mode == 46) // T2 IEEE 802.11 / 3GPP End-to-End Digital Link
+            {
+                EndToEndDigitalLinkResult res = RfPhaseT2StandardEngine.RunEndToEndDigitalCommsLink(Math.Max(4.0, Math.Min(26.0, pA)));
+                RfAdvTopTitle.Text = "IEEE 802.11 / 3GPP 16-QAM CONSTELLATION (Post-Sync + Eq)";
+                RfAdvTopChart.SetAxisStyle("In-Phase I", "Quadrature Q", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.ConstellationI, res.ConstellationQ);
+                RfAdvBotTitle.Text = "LOG10(BER) WATERFALL: ■ Uncoded  ■ FEC Coded";
+                RfAdvBotChart.SetAxisStyle("Eb/N0 (dB)", "log10(BER)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.SnrSweepDb, res.UncodedBer);
+                RfAdvBotChart.SetParametricData(2, res.SnrSweepDb, res.CodedBer);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "EVM", res.EvmPct.ToString("F2", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+            }
+            else if (mode == 47) // T2 ITU-T G.652 Optical Fiber Link
+            {
+                OpticalFiberLinkResult res = RfPhaseT2StandardEngine.AnalyzeOpticalFiberLink(Math.Max(5.0, fVal * 4.0), 2.0, Math.Max(1.0, pA));
+                RfAdvTopTitle.Text = "ITU-T G.652 1550nm OPTICAL FIBER LINK POWER BUDGET (dBm)";
+                RfAdvTopChart.SetAxisStyle("Distance (km)", "Rx Power (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.DistanceKm, res.ReceivedPowerDbm);
+                RfAdvBotTitle.Text = "OPTICAL DISPERSION-LIMITED EYE ENVELOPE (UI)";
+                RfAdvBotChart.SetAxisStyle("Time (UI)", "Normalized Eye", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.EyeTimeUi, res.EyeAmp);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "OPT MARGIN", res.LinkMarginDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", res.LinkViable ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+            }
+            else // T2 IEEE 686 Radar CA-CFAR + Ambiguity + SFDR + KiCad Layout
+            {
+                RadarCfarSfdrLayoutResult res = RfPhaseT2StandardEngine.RunRadarCfarSfdrAndLayout(1e-4);
+                RfAdvTopTitle.Text = "IEEE 686 RADAR CA-CFAR DETECTION: ■ Echo (dB)  ■ CFAR Threshold";
+                RfAdvTopChart.SetAxisStyle("Range Bin", "Power (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.RangeBin, res.EchoPowerDb);
+                RfAdvTopChart.SetParametricData(1, res.RangeBin, res.CaCfarThresholdDb);
+                RfAdvBotTitle.Text = "DELAY AMBIGUITY FUNCTION CUT |χ(τ, 0)|";
+                RfAdvBotChart.SetAxisStyle("Delay Bin", "|χ|", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.RangeBin, res.AmbiguityDelayCut);
+                RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.KicadFootprintSnippet;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SFDR", res.SfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
             }
 
             RfAdvTopChart.ZoomExtents();

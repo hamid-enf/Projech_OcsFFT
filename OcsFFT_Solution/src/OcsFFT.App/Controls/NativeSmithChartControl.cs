@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Controls / NativeSmithChartControl.cs
 // ---------------------------------------------------------------------
 // Interactive Smith Chart control (IEEE Std 287):
@@ -138,10 +138,9 @@ namespace Enf.OcsFFT.App.Controls
             Point pt = new Point(c.X + _gamma.Real * r, c.Y - _gamma.Imaginary * r);
             dc.DrawEllipse(MarkerBrush, rimPen, pt, 5.5, 5.5);
 
-            Complex zNorm = (1.0 + _gamma) / Complex.Max(new Complex(1e-6, 0), new Complex(1.0 - _gamma.Real, -_gamma.Imaginary));
             // Safe complex division (1+G)/(1-G)
             Complex denom = new Complex(1.0 - _gamma.Real, -_gamma.Imaginary);
-            zNorm = denom.Magnitude > 1e-6 ? (1.0 + _gamma) / denom : new Complex(100, 0);
+            Complex zNorm = denom.Magnitude > 1e-6 ? (1.0 + _gamma) / denom : new Complex(100, 0);
             double mag = _gamma.Magnitude;
             double vswr = (1.0 + mag) / Math.Max(1e-4, 1.0 - mag);
             double rlDb = mag > 1e-6 ? -20.0 * Math.Log10(mag) : 60.0;
@@ -165,6 +164,14 @@ namespace Enf.OcsFFT.App.Controls
             }
             geo.Freeze();
             dc.DrawGeometry(null, pen, geo);
+            if (n <= 12)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    Point np = new Point(c.X + re[i] * r, c.Y - im[i] * r);
+                    dc.DrawEllipse(i == n - 1 ? Brushes.LimeGreen : MarkerBrush, pen, np, 3.8, 3.8);
+                }
+            }
         }
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
