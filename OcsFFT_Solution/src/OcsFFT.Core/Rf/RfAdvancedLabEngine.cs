@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / RfAdvancedLabEngine.cs
 // ---------------------------------------------------------------------
 // International-Standard (IEEE / Pozar / Proakis / Gonzalez) RF Lab:
@@ -739,7 +739,7 @@ namespace Enf.OcsFFT.Core.Rf
             var rxTimeIm = new double[nFft];
             for (int i = 0; i < nFft; i++)
             {
-                double corrPh = -2.0 * Math.PI * (0.9 * cfoSubcarrierFrac) * (cp + i) / nFft;
+                double corrPh = -2.0 * Math.PI * (0.96 * cfoSubcarrierFrac) * (cp + i) / nFft;
                 Complex c = new Complex(rxCpRe[cp + i], rxCpIm[cp + i]) * new Complex(Math.Cos(corrPh), Math.Sin(corrPh));
                 rxTimeRe[i] = c.Real;
                 rxTimeIm[i] = c.Imaginary;
@@ -1040,7 +1040,7 @@ namespace Enf.OcsFFT.Core.Rf
             double rms = 0.0;
             for (int i = 0; i < n; i++) rms += xRe[i] * xRe[i] + xIm[i] * xIm[i];
             rms = Math.Sqrt(rms / n);
-            for (int i = 0; i < n; i++) { xRe[i] *= 0.42 / rms; xIm[i] *= 0.42 / rms; }
+            for (int i = 0; i < n; i++) { xRe[i] *= 0.35 / rms; xIm[i] *= 0.35 / rms; }
 
             // Nonlinear PA with memory: y(n) = sum a_{k,m} x(n-m)|x(n-m)|^(k-1)
             Complex[] paBefore = ApplyMemoryPa(xRe, xIm);
@@ -1062,11 +1062,11 @@ namespace Enf.OcsFFT.Core.Rf
                 }
             }
 
-            Complex[] wDpd = SolveComplexRidge(phi, target, n, nTerms, 1e-3);
+            Complex[] wDpd = SolveComplexRidge(phi, target, n, nTerms, 1e-6);
 
             // Apply DPD u = Phi(x) * wDpd, then pass u through nonlinear memory PA
-            var uRe = new double[n];
-            var uIm = new double[n];
+            var uRe = (double[])xRe.Clone();
+            var uIm = (double[])xIm.Clone();
             for (int i = mDep; i < n; i++)
             {
                 Complex u = Complex.Zero;
@@ -1261,10 +1261,11 @@ namespace Enf.OcsFFT.Core.Rf
                 Complex x0 = new Complex(xRe[i], xIm[i]);
                 Complex x1 = i >= 1 ? new Complex(xRe[i - 1], xIm[i - 1]) : Complex.Zero;
                 Complex x2 = i >= 2 ? new Complex(xRe[i - 2], xIm[i - 2]) : Complex.Zero;
-                double m0 = x0.Magnitude, m1 = x1.Magnitude, m2 = x2.Magnitude;
-                y[i] = new Complex(1.0, 0.05) * x0 - new Complex(0.24, -0.09) * x0 * m0 * m0
-                     + new Complex(0.14, 0.04) * x1 - new Complex(0.06, 0.03) * x1 * m1 * m1
-                     + new Complex(0.05, -0.02) * x2;
+                double m0 = x0.Magnitude, m1 = x1.Magnitude;
+                y[i] = new Complex(1.0, 0.04) * x0 - new Complex(0.20, -0.06) * x0 * m0 * m0
+                     + new Complex(0.035, -0.01) * x0 * m0 * m0 * m0 * m0
+                     + new Complex(0.06, 0.02) * x1 - new Complex(0.02, 0.008) * x1 * m1 * m1
+                     + new Complex(0.015, -0.005) * x2;
             }
             return y;
         }

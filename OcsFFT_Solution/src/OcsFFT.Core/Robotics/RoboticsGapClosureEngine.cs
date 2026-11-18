@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Robotics / RoboticsGapClosureEngine.cs
 // ---------------------------------------------------------------------
 // International-Standard (IEEE RAS / ROS 2 URDF / Thrun / Chaumette):
@@ -439,12 +439,13 @@ namespace Enf.OcsFFT.Core.Robotics
                 double u;
                 if (Math.Abs(th) < 0.45) // upright capture LQR basin
                 {
-                    u = -18.0 * th - 4.2 * dth + m * g * l * Math.Sin(th);
+                    u = -18.0 * th - 4.2 * dth - m * g * l * Math.Sin(th);
                 }
-                else // energy-pumping swing-up
+                else // energy-pumping swing-up (Astrom-Furuta)
                 {
                     double eCur = 0.5 * m * l * l * dth * dth + m * g * l * (Math.Cos(th) - 1.0);
-                    u = -2.2 * eCur * dth * Math.Cos(th);
+                    double dirSign = Math.Abs(dth) < 0.05 ? 1.0 : (dth >= 0.0 ? 1.0 : -1.0);
+                    u = 2.5 * (-eCur) * dirSign;
                 }
                 u = Math.Max(-8.0, Math.Min(8.0, u));
                 uArr[k] = u;

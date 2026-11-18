@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / RfFrontierEngine.cs
 // ---------------------------------------------------------------------
 // Package C — Standards-Grounded RF, 5G NR, TRL, PML-FDTD & Wire MoM:
@@ -242,8 +242,8 @@ namespace Enf.OcsFFT.Core.Rf
                 double f = -30.0 + 0.5 * i; // -30..+30 MHz
                 fOff[i] = f;
                 double af = Math.Abs(f);
-                double roll = af <= bwPassMhz ? 0.0 : -45.0 * (1.0 - Math.Exp(-(af - bwPassMhz) / 2.2));
-                double ripple = af <= bwPassMhz ? 0.6 * Math.Cos(f * 1.3) : -46.0 + 1.5 * Math.Sin(f * 0.7);
+                double roll = af <= bwPassMhz ? 0.0 : -52.0 * (1.0 - Math.Exp(-(af - bwPassMhz) / 0.45));
+                double ripple = af <= bwPassMhz ? 0.6 * Math.Cos(f * 1.3) : -52.0 + 1.5 * Math.Sin(f * 0.7);
                 double pDb = Math.Max(-58.0, af <= bwPassMhz ? ripple : roll);
                 psd[i] = pDb;
                 double pLin = Math.Pow(10.0, pDb / 10.0);

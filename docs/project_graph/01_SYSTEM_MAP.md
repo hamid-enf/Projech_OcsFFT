@@ -42,7 +42,7 @@ repository. Every number on this page is read out of the tree by
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 758 | 393,703 | cs x680, xaml x60, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 758 | 393,733 | cs x680, xaml x60, csproj x7, enfcap x4 |
 | Embedded firmware (C99) | 46 | 33,808 | c x18, h x14, ld x7, md x3 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 806 | 490,494 | c x646, h x99, dll x33, xml x15 |

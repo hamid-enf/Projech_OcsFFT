@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 758,
       "text_files": 750,
-      "lines": 393703,
+      "lines": 393733,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -1817,7 +1817,7 @@
         ],
         "binary_references": [],
         "cs_files": 499,
-        "cs_lines": 224730,
+        "cs_lines": 224760,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3498,7 +3498,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfAdvancedLabEngine.cs",
-            "lines": 1504,
+            "lines": 1505,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "BerSweepResult",
@@ -3792,7 +3792,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/RoboticsGapClosureEngine.cs",
-            "lines": 683,
+            "lines": 684,
             "namespace": "Enf.OcsFFT.Core.Robotics",
             "public_types": [
               "DwaMovingResult",
@@ -3806,7 +3806,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs",
-            "lines": 1013,
+            "lines": 1024,
             "namespace": "Enf.OcsFFT.Core.Robotics",
             "public_types": [
               "ArFiducialTag",
@@ -5975,7 +5975,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ModernControlAndCircuitsEngine.cs",
-            "lines": 1308,
+            "lines": 1309,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "AecDoubleTalkResult",
@@ -6091,7 +6091,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/OfflineDiskAndFormatsEngine.cs",
-            "lines": 346,
+            "lines": 359,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "OfflineDiskAndFormatsEngine",
@@ -6160,7 +6160,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/OnlineUnifiedWorkbenchEngine.cs",
-            "lines": 255,
+            "lines": 258,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "BreadboardCircuitPreset",
@@ -10328,7 +10328,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 499,
-        "cs_lines": 224730,
+        "cs_lines": 224760,
         "lang_version": [
           "7.3"
         ],
@@ -10547,7 +10547,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 15,
-        "lines": 8960,
+        "lines": 8961,
         "public_types": 103
       },
       {
@@ -10555,7 +10555,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Robotics",
         "files": 15,
-        "lines": 6877,
+        "lines": 6889,
         "public_types": 103
       },
       {
@@ -10571,7 +10571,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 189,
-        "lines": 82336,
+        "lines": 82353,
         "public_types": 606
       },
       {
@@ -11677,5 +11677,5 @@
     "nodes": 140,
     "edges": 157
   },
-  "content_hash": "8ddceb0a8148ed3b7c23d20bdaa1e048d97080aea40b860ae498517a0c912811"
+  "content_hash": "759d6acee9f95e046ca72486974080a38dcf87e2592a150b8c84e9787798bdae"
 }

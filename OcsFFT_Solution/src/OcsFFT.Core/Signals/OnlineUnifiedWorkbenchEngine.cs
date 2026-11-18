@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / OnlineUnifiedWorkbenchEngine.cs
 // ---------------------------------------------------------------------
 // Package H — Cross-Layer End-to-End Mixed-Signal Twin, K-12/Diploma
@@ -74,17 +74,19 @@ namespace Enf.OcsFFT.Core.Signals
             var dsp = new double[n];
             var act = new double[n];
 
-            // 9-tap Hamming lowpass FIR at fc = 1000 Hz (fs = 10 kHz)
-            double[] fir = new double[9];
+            // 25-tap Hamming lowpass FIR at fc = 1000 Hz (fs = 10 kHz), linear-phase group delay = 12 samples
+            const int nTaps = 25;
+            const int grpDelay = (nTaps - 1) / 2;
+            double[] fir = new double[nTaps];
             double fSum = 0.0;
-            for (int m = 0; m < 9; m++)
+            for (int m = 0; m < nTaps; m++)
             {
-                double x = m - 4.0;
-                double w = 0.54 - 0.46 * Math.Cos(2.0 * Math.PI * m / 8.0);
+                double x = m - (double)grpDelay;
+                double w = 0.54 - 0.46 * Math.Cos(2.0 * Math.PI * m / (nTaps - 1));
                 fir[m] = w * (Math.Abs(x) < 1e-9 ? 0.2 : Math.Sin(0.2 * Math.PI * x) / (Math.PI * x));
                 fSum += fir[m];
             }
-            for (int m = 0; m < 9; m++) fir[m] /= fSum;
+            for (int m = 0; m < nTaps; m++) fir[m] /= fSum;
 
             double actState = 0.0;
             for (int k = 0; k < n; k++)
@@ -103,7 +105,7 @@ namespace Enf.OcsFFT.Core.Signals
 
                 // Digital FIR filter
                 double yDsp = 0.0;
-                for (int m = 0; m < 9; m++)
+                for (int m = 0; m < nTaps; m++)
                 {
                     int idx = Math.Max(0, k - m);
                     yDsp += fir[m] * adc[idx];
@@ -115,8 +117,8 @@ namespace Enf.OcsFFT.Core.Signals
                 act[k] = actState;
             }
 
-            double snrAfe = ComputeSnr(clean, afe);
-            double snrDsp = ComputeSnr(clean, dsp);
+            double snrAfe = ComputeSnr(clean, afe, 0, 0);
+            double snrDsp = ComputeSnr(clean, dsp, grpDelay, nTaps);
             double effEnob = (snrDsp - 1.76) / 6.02;
 
             return new EndToEndDspChainResult
@@ -233,13 +235,14 @@ namespace Enf.OcsFFT.Core.Signals
             return sb.ToString();
         }
 
-        private static double ComputeSnr(double[] clean, double[] test)
+        private static double ComputeSnr(double[] clean, double[] test, int delaySamples, int startOffset)
         {
             double s = 0.0, e = 0.0;
-            for (int i = 0; i < clean.Length; i++)
+            int iEnd = clean.Length - delaySamples;
+            for (int i = startOffset; i < iEnd; i++)
             {
                 double ac = clean[i] - 1.65;
-                double d = clean[i] - test[i];
+                double d = clean[i] - test[i + delaySamples];
                 s += ac * ac; e += d * d;
             }
             return 10.0 * Math.Log10(Math.Max(1e-12, s) / Math.Max(1e-12, e));

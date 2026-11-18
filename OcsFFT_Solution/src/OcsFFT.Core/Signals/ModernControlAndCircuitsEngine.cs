@@ -1001,15 +1001,16 @@ namespace Enf.OcsFFT.Core.Signals
                 if (Math.Abs(th - jammerDeg) < 0.6) nullDepth = mvdrDb[i];
             }
 
+            double nullDepthDb = Math.Max(0.0, -nullDepth);
             return new MicBeamformerResult
             {
                 AnglesDeg = angs,
                 DasPatternDb = dasDb,
                 MvdrPatternDb = mvdrDb,
-                NullDepthDb = nullDepth,
+                NullDepthDb = nullDepthDb,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "{0}-Mic Array ({1:F0} Hz, Steer={2:F0}°, Jammer={3:F0}°): MVDR Jammer Null = {4:F1} dB",
-                    m, freqHz, steerDeg, jammerDeg, nullDepth)
+                    "{0}-Mic Array ({1:F0} Hz, Steer={2:F0}°, Jammer={3:F0}°): MVDR Jammer Null Depth = {4:F1} dB",
+                    m, freqHz, steerDeg, jammerDeg, nullDepthDb)
             };
         }
 

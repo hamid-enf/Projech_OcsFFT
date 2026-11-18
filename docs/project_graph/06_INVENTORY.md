@@ -185,7 +185,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (499 files, 224,730 lines)
+### OcsFFT.Core (499 files, 224,760 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -353,7 +353,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Power/SwitchingPowerAnalysis.cs | 279 | SwitchingPairResult, SwitchingPowerAnalysis, SwitchingSampleWindow, SwitchingWindowResult |
 | OcsFFT.Core/Profile.cs | 316 | Profile, ProfileManager |
 | OcsFFT.Core/Rf/Deembedding.cs | 428 | DeembedSweepResult, Deembedding, SoltCalibration, SoltErrorTerms, SoltStandards |
-| OcsFFT.Core/Rf/RfAdvancedLabEngine.cs | 1,504 | BerSweepResult, CoherentDoaResult, FmcwRadarResult, LnaCirclePoint, LnaDesignResult, MemoryPolyDpdResult, ... |
+| OcsFFT.Core/Rf/RfAdvancedLabEngine.cs | 1,505 | BerSweepResult, CoherentDoaResult, FmcwRadarResult, LnaCirclePoint, LnaDesignResult, MemoryPolyDpdResult, ... |
 | OcsFFT.Core/Rf/RfAnalogEquivalentsEngine.cs | 425 | EndToEndRfChainResult, FractionalNPllResult, PatchYagiSwrResult, RfAnalogEquivalentsEngine, RfMixerSpurResult, RfPaClassKind, ... |
 | OcsFFT.Core/Rf/RfDeepFrontierAndAnalogEngine.cs | 457 | CoupledMicrostripFilterResult, FmThresholdResult, LnaCirclesResult, OfdmChannelEstResult, RfDeepFrontierAndAnalogEngine, RisIsacResult, ... |
 | OcsFFT.Core/Rf/RfFrontierEngine.cs | 408 | AnalogModPllResult, Nr5GAlamoutiResult, PmlFdtdAndMomResult, RfFrontierEngine, TouchstoneTrlResult |
@@ -374,8 +374,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Robotics/RoboticsAnalogEquivalentsEngine.cs | 334 | AnalogRoboticsSensorsResult, HydraulicAndSoftRobotResult, LuGreAndLineFollowerResult, MotorSvpwmThermalResult, RoboticsAnalogEquivalentsEngine, SimToRealRlResult |
 | OcsFFT.Core/Robotics/RoboticsDeepFrontierAndAnalogEngine.cs | 302 | GraspAndStewartResult, HandEyeAndFieldbusResult, OpAmpHardwarePidResult, RgbdAprilTagResult, RoboticsDeepFrontierAndAnalogEngine, WorkcellIsoSsmResult |
 | OcsFFT.Core/Robotics/RoboticsFrontierEngine.cs | 462 | IcpAndVioResult, JacobianSingularityResult, NmpcAvoidanceResult, RoboticsFrontierEngine, Ros2AndVendorExportResult, ZmpLipmWalkerResult |
-| OcsFFT.Core/Robotics/RoboticsGapClosureEngine.cs | 683 | DwaMovingResult, IbvsServoResult, IlqrSwingUpResult, MclLocalizationResult, PoseGraphSlamResult, RoboticsGapClosureEngine, ... |
-| OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs | 1,013 | ArFiducialTag, Arm6DofChainResult, IsoSafetyZoneKind, Manipulability6DofResult, MobilePathResult, PickPlaceKeyframe, ... |
+| OcsFFT.Core/Robotics/RoboticsGapClosureEngine.cs | 684 | DwaMovingResult, IbvsServoResult, IlqrSwingUpResult, MclLocalizationResult, PoseGraphSlamResult, RoboticsGapClosureEngine, ... |
+| OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs | 1,024 | ArFiducialTag, Arm6DofChainResult, IsoSafetyZoneKind, Manipulability6DofResult, MobilePathResult, PickPlaceKeyframe, ... |
 | OcsFFT.Core/Robotics/RoboticsPhaseS2Engine.cs | 234 | AmclLidarAndPoseGraphResult, LineArenaAndImuResult, QuadSe3SafetyAndAnalogTeleopResult, RoboticsPhaseS2Engine, StepperMicrostepAnd7DofIkResult |
 | OcsFFT.Core/Robotics/RoboticsPhaseT2StandardEngine.cs | 268 | IndustrialHartAndAnalogServoResult, Iso9283And13849AuditResult, LiveMobileArenaStepResult, RoboticsPhaseT2StandardEngine, SlamCostmapNavResult |
 | OcsFFT.Core/Robotics/RoboticsPhaseU2Engine.cs | 263 | FullAnalogTachInaServoResult, InteractiveSlamSandboxResult, ParsedUrdfChainResult, RoboticsPhaseU2Engine, WallSegment2D |
@@ -586,7 +586,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/MeasurementMath.cs | 787 | MeasurementMath, MeasurementStats |
 | OcsFFT.Core/Signals/MeasurementSuite.cs | 864 | MeasurementDemo, MeasurementLog, MeasurementLogEntry, ThresholdMath, ThresholdSet, TrendSeries, ... |
 | OcsFFT.Core/Signals/MixedCapture.cs | 869 | MixedCapture, MixedCorrelationMath, MixedCorrelationReport, MixedDemo, MixedViewMath |
-| OcsFFT.Core/Signals/ModernControlAndCircuitsEngine.cs | 1,308 | AecDoubleTalkResult, BispectrumResult, CircuitFaultKind, CompressedSensingResult, DiodeRectifierResult, FpgaResourceEstimate, ... |
+| OcsFFT.Core/Signals/ModernControlAndCircuitsEngine.cs | 1,309 | AecDoubleTalkResult, BispectrumResult, CircuitFaultKind, CompressedSensingResult, DiodeRectifierResult, FpgaResourceEstimate, ... |
 | OcsFFT.Core/Signals/ModulatedSignal.cs | 335 | ModulatedSignal, ModulationMode |
 | OcsFFT.Core/Signals/ModulationMath.cs | 465 | ModulationMath, ModulationResult |
 | OcsFFT.Core/Signals/MsoDepthPlanner.cs | 207 | MsoDepthPlanner |
@@ -597,13 +597,13 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/MsoSignalPeeler.cs | 3,973 | LockQuality, MsoPeelerMode, MsoPeelerRequest, MsoPeelerResult, MsoSignalPeeler |
 | OcsFFT.Core/Signals/MsoSnapshotTelemetry.cs | 151 | MsoSnapshotCounters, MsoSnapshotStamp, MsoSnapshotTelemetry, MsoViewFreshness |
 | OcsFFT.Core/Signals/MsoTapSnapshotGuard.cs | 60 | MsoTapSnapshotGuard |
-| OcsFFT.Core/Signals/OfflineDiskAndFormatsEngine.cs | 346 | OfflineDiskAndFormatsEngine, ParsedCf32Result, ParsedEdfResult, ParsedTouchstoneS2pResult |
+| OcsFFT.Core/Signals/OfflineDiskAndFormatsEngine.cs | 359 | OfflineDiskAndFormatsEngine, ParsedCf32Result, ParsedEdfResult, ParsedTouchstoneS2pResult |
 | OcsFFT.Core/Signals/OfflineFirstLabPlatform.cs | 442 | CurriculumGuideEntry, CurriculumTierLevel, LabWorkspaceSnapshot, OfflineDatasetKind, OfflineDatasetPayload, OfflineFirstLabPlatform, ... |
 | OcsFFT.Core/Signals/OnlineCloudFederationEngine.cs | 216 | CohortAnalyticsResult, OnlineCloudFederationEngine |
 | OcsFFT.Core/Signals/OnlineLabGatewayEngine.cs | 539 | HardwareWatchdogDecision, Ieee1876HttpGateway, OnlineLabGatewayEngine, StudentLabVariant |
 | OcsFFT.Core/Signals/OnlineLabPlatformEngine.cs | 344 | HardwareReservationSlot, MysteryFaultCategory, MysteryFaultChallenge, MysteryFaultGrade, OnlineLabPackage, OnlineLabPlatformEngine |
 | OcsFFT.Core/Signals/OnlineLabSessionPlatform.cs | 252 | HardwareLeaseResult, LabAuthSession, LabUserRole, OnlineLabSessionPlatform |
-| OcsFFT.Core/Signals/OnlineUnifiedWorkbenchEngine.cs | 255 | BreadboardCircuitPreset, BreadboardWorkshopResult, EndToEndDspChainResult, OnlineUnifiedWorkbenchEngine |
+| OcsFFT.Core/Signals/OnlineUnifiedWorkbenchEngine.cs | 258 | BreadboardCircuitPreset, BreadboardWorkshopResult, EndToEndDspChainResult, OnlineUnifiedWorkbenchEngine |
 | OcsFFT.Core/Signals/OutputRack.cs | 192 | OutputLineConfig, OutputLineMode, OutputRack |
 | OcsFFT.Core/Signals/PatternFormula.cs | 373 | PatternFormula, PatternFormulaException |
 | OcsFFT.Core/Signals/PatternOut.cs | 266 | PatternTable, SerialPattern |

@@ -158,7 +158,7 @@ namespace Enf.OcsFFT.Core.Robotics
             double bestPosErr = 999.0;
             double bestOriErrDeg = 180.0;
 
-            for (int iter = 0; iter < 65; iter++)
+            for (int iter = 0; iter < 180; iter++)
             {
                 double[,] t06 = ComputeT06(q, preset);
                 double ex = targetX - t06[0, 3];
@@ -235,7 +235,7 @@ namespace Enf.OcsFFT.Core.Robotics
                     double dqRad = 0.0;
                     for (int r = 0; r < 6; r++) dqRad += jMat[r, c] * y[r];
                     double dqDeg = Math.Max(-12.0, Math.Min(12.0, dqRad * 180.0 / Math.PI));
-                    q[c] = Math.Max(-170.0, Math.Min(170.0, q[c] + dqDeg));
+                    q[c] = Math.Max(-180.0, Math.Min(180.0, q[c] + dqDeg));
                 }
             }
 

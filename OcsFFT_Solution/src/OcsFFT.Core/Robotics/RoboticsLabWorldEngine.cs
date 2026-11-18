@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Robotics / RoboticsLabWorldEngine.cs
 // ---------------------------------------------------------------------
 // World-Class IEEE RAS & ISO 10218 / ISO TS 15066 Robotics Simulation:
@@ -828,35 +828,46 @@ namespace Enf.OcsFFT.Core.Robotics
 
                 while (segIdx < wpX.Length - 2)
                 {
-                    double dEnd = Math.Sqrt((wpX[segIdx + 1] - rx) * (wpX[segIdx + 1] - rx) + (wpY[segIdx + 1] - ry) * (wpY[segIdx + 1] - ry));
-                    if (dEnd < lookaheadM * 0.85) segIdx++;
+                    double wx0 = wpX[segIdx], wy0 = wpY[segIdx];
+                    double wx1 = wpX[segIdx + 1], wy1 = wpY[segIdx + 1];
+                    double dEnd = Math.Sqrt((wx1 - rx) * (wx1 - rx) + (wy1 - ry) * (wy1 - ry));
+                    double segDx = wx1 - wx0, segDy = wy1 - wy0;
+                    bool passed = ((rx - wx1) * segDx + (ry - wy1) * segDy) > -0.25 * Math.Sqrt(segDx * segDx + segDy * segDy);
+                    if (dEnd < lookaheadM * 1.5 || passed) segIdx++;
                     else break;
                 }
 
                 double tx = gx, ty = gy;
                 bool found = false;
-                for (int s = segIdx; s < wpX.Length - 1; s++)
+                if (goalDist <= lookaheadM * 1.15)
                 {
-                    double dx = wpX[s + 1] - wpX[s], dy = wpY[s + 1] - wpY[s];
-                    double fx = wpX[s] - rx, fy = wpY[s] - ry;
-                    double a = dx * dx + dy * dy;
-                    if (a < 1e-12) continue;
-                    double b = 2.0 * (fx * dx + fy * dy);
-                    double c = fx * fx + fy * fy - lookaheadM * lookaheadM;
-                    double disc = b * b - 4.0 * a * c;
-                    if (disc >= 0.0)
-                    {
-                        double sq = Math.Sqrt(disc);
-                        double t2 = (-b + sq) / (2.0 * a);
-                        double t1 = (-b - sq) / (2.0 * a);
-                        if (t2 >= 0.0 && t2 <= 1.0) { tx = wpX[s] + t2 * dx; ty = wpY[s] + t2 * dy; found = true; break; }
-                        if (t1 >= 0.0 && t1 <= 1.0) { tx = wpX[s] + t1 * dx; ty = wpY[s] + t1 * dy; found = true; break; }
-                    }
+                    tx = gx; ty = gy; found = true;
                 }
-                if (!found && goalDist > lookaheadM)
+                else
                 {
-                    int nextIdx = Math.Min(segIdx + 1, wpX.Length - 1);
-                    tx = wpX[nextIdx]; ty = wpY[nextIdx];
+                    for (int s = segIdx; s < wpX.Length - 1; s++)
+                    {
+                        double dx = wpX[s + 1] - wpX[s], dy = wpY[s + 1] - wpY[s];
+                        double fx = wpX[s] - rx, fy = wpY[s] - ry;
+                        double a = dx * dx + dy * dy;
+                        if (a < 1e-12) continue;
+                        double b = 2.0 * (fx * dx + fy * dy);
+                        double c = fx * fx + fy * fy - lookaheadM * lookaheadM;
+                        double disc = b * b - 4.0 * a * c;
+                        if (disc >= 0.0)
+                        {
+                            double sq = Math.Sqrt(disc);
+                            double t2 = (-b + sq) / (2.0 * a);
+                            double t1 = (-b - sq) / (2.0 * a);
+                            if (t2 >= 0.0 && t2 <= 1.0) { tx = wpX[s] + t2 * dx; ty = wpY[s] + t2 * dy; found = true; break; }
+                            if (t1 >= 0.0 && t1 <= 1.0) { tx = wpX[s] + t1 * dx; ty = wpY[s] + t1 * dy; found = true; break; }
+                        }
+                    }
+                    if (!found)
+                    {
+                        int nextIdx = Math.Min(segIdx + 1, wpX.Length - 1);
+                        tx = wpX[nextIdx]; ty = wpY[nextIdx];
+                    }
                 }
 
                 // Attractive unit vector toward Pure-Pursuit target + APF repulsive + tangential swirl around obstacles

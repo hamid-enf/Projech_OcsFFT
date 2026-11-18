@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / OfflineDiskAndFormatsEngine.cs
 // ---------------------------------------------------------------------
 // Phase U1 — Real Disk Persistence & International Standard File Codecs:
@@ -218,9 +218,22 @@ namespace Enf.OcsFFT.Core.Signals
                     continue;
                 }
                 string[] tok = ln.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                if (tok.Length < 9) continue;
+                if (tok.Length != 5 && tok.Length < 9) continue;
                 double f, a1, b1, a2, b2, a3, b3, a4, b4;
                 if (!double.TryParse(tok[0], NumberStyles.Float, CultureInfo.InvariantCulture, out f)) continue;
+                if (tok.Length == 5)
+                {
+                    double.TryParse(tok[1], NumberStyles.Float, CultureInfo.InvariantCulture, out a1);
+                    double.TryParse(tok[2], NumberStyles.Float, CultureInfo.InvariantCulture, out a2);
+                    double.TryParse(tok[3], NumberStyles.Float, CultureInfo.InvariantCulture, out a3);
+                    double.TryParse(tok[4], NumberStyles.Float, CultureInfo.InvariantCulture, out a4);
+                    freqs.Add(f * freqMult);
+                    s11.Add(a1);
+                    s21.Add(a2);
+                    s12.Add(a3);
+                    s22.Add(a4);
+                    continue;
+                }
                 double.TryParse(tok[1], NumberStyles.Float, CultureInfo.InvariantCulture, out a1);
                 double.TryParse(tok[2], NumberStyles.Float, CultureInfo.InvariantCulture, out b1);
                 double.TryParse(tok[3], NumberStyles.Float, CultureInfo.InvariantCulture, out a2);
