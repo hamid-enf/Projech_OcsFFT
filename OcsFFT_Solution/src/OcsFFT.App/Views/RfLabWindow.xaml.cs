@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class RfLabWindow : Window
     {
-        private readonly bool[] _tabInit = new bool[7];
+        private readonly bool[] _tabInit = new bool[8];
         private bool _paramsExpanded = true;
         private bool _refExpanded = true;
         private volatile bool _dacBusy;
@@ -96,6 +96,7 @@ namespace Enf.OcsFFT.App.Views
             SetupChart(MimoCapChart, "SNR (dB)", "Spectral Efficiency (bps/Hz)", AxisTickStyle.Plain, AxisTickStyle.Plain);
             SetupChart(PhdTopChart, "Angle / Freq", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
             SetupChart(PhdBotChart, "Index / Envelope", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            InitializeRfAdvCharts();
         }
 
         private static void SetupChart(NativeLinePlot chart, string xTitle, string yTitle, AxisTickStyle xTick, AxisTickStyle yTick)
@@ -239,6 +240,7 @@ namespace Enf.OcsFFT.App.Views
                     case 4: RunRfModSim(); break;
                     case 5: RunPhasedArraySim(); break;
                     case 6: RunPhdLabSim(); break;
+                    case 7: RunRfAdvModule(); break;
                 }
             }
             UpdateReferenceCard(idx);
@@ -303,7 +305,15 @@ namespace Enf.OcsFFT.App.Views
                 "• MUSIC Spatial Spectrum:\r\n  P_MUSIC(θ) = 1 / (a^H(θ) · U_n · U_n^H · a(θ))\r\n" +
                 "• Capon MVDR:\r\n  P_MVDR(θ) = 1 / (a^H(θ) · R_xx⁻¹ · a(θ))\r\n" +
                 "• LFM Radar Resolution:\r\n  ΔR = c / (2·BW), Δv = λ / (2·M·PRI)\r\n" +
-                "• Memory Polynomial DPD:\r\n  u[n] = Σ_m Σ_k w_{k,m} x[n-m]|x[n-m]|^{2k}"
+                "• Memory Polynomial DPD:\r\n  u[n] = Σ_m Σ_k w_{k,m} x[n-m]|x[n-m]|^{2k}",
+
+                "TIER: ALL TIERS (DIPLOMA -> PHD)\r\n" +
+                "Waveguide · LNA · OFDM · 3D UPA · FMCW\r\n\r\n" +
+                "• Rectangular Waveguide TE_mn:\r\n  fc = (c/2√εr)·√((m/a)²+(n/b)²)\r\n" +
+                "• 1-Port VNA OSL Calibration:\r\n  Γ_dut = (Γ_m - e00)/(e10e01 + e11(Γ_m-e00))\r\n" +
+                "• IEEE 802.11 OFDM:\r\n  CP > τ_max eliminates ISI; LS pilot eq\r\n" +
+                "• 77 GHz FMCW 2D-FFT:\r\n  Fast-time -> Range; Slow-time -> Doppler\r\n" +
+                "• ESPRIT & FB-Spatial Smoothing:\r\n  Decorrelates coherent multipath!"
             };
             int c = Math.Max(0, Math.Min(cards.Length - 1, tabIdx));
             RfReferenceBox.Text = cards[c];

@@ -14,6 +14,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Numerics;
@@ -44,6 +45,7 @@ namespace Enf.OcsFFT.Core
             TestActiveNoiseCanceller();
             TestRfLabEngine();
             TestAuditV7Regressions();
+            TestRoadmap3LayerEnhancements();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -834,6 +836,89 @@ namespace Enf.OcsFFT.Core
             RoomAcousticsResult rm = RoomAcoustics.Analyze(ir, 48000.0);
             SelfTest.Check(double.IsNaN(silMet.Enob) && double.IsNaN(silMet.ThdPercent) && !double.IsNaN(rm.T20Seconds),
                 "Audit v7 [Audio]: Silence metrics return NaN & RoomAcoustics computes T20Seconds");
+        }
+
+        private static void TestRoadmap3LayerEnhancements()
+        {
+            // 1. LabCurriculumEngine: Guided Experiments, Auto-Grader, Markdown Report & Monte Carlo
+            GuidedLabExperiment[] exps = LabCurriculumEngine.GetStandardExperiments(LabDomainKind.DspSignalsAndControl);
+            double mid = 0.5 * (exps[0].AcceptanceMin + exps[0].AcceptanceMax);
+            LabGradingResult grade = LabCurriculumEngine.GradeExperiment(exps[0], mid, "Unit test");
+            var xAx = new[] { 0.0, 1.0, 2.0 };
+            var nom = new[] { 1.0, 2.0, 3.0 };
+            MonteCarloEnvelopeResult mc = LabCurriculumEngine.RunToleranceMonteCarlo(
+                xAx, nom, 20, 1.5, 2.5,
+                delegate(Random rng) { double s = 1.0 + 0.05 * LabCurriculumEngine.NextGaussian(rng); return new[] { 1.0 * s, 2.0 * s, 3.0 * s }; },
+                delegate(double[] c) { return c[1]; });
+            SelfTest.Check(exps.Length >= 3 && grade.Passed && grade.MarkdownReport.Contains("PASS") && mc.P95EnvelopeY.Length == 3,
+                "LabCurriculumEngine: Guided Experiments, IEEE Auto-Grader, Markdown Report & Monte Carlo Envelope");
+
+            // 2. SignalsSystemsLabEngine: Convolution, Fourier Gibbs, s/z Bilinear + Group Delay, LTI
+            ConvolutionStepResult conv = SignalsSystemsLabEngine.ComputeConvolution(SignalShapeKind.RectPulse, SignalShapeKind.ExponentialDecay, 32, 10);
+            FourierSeriesResult fsRes = SignalsSystemsLabEngine.AnalyzeFourierSeries(FourierSeriesWaveKind.SquareWave, 25, 1.0, 512);
+            PoleZeroPlaneResult sz = SignalsSystemsLabEngine.MapSPlaneBilinearToZPlane(new Complex[0], new[] { new Complex(-1000.0, 1000.0), new Complex(-1000.0, -1000.0) }, 2e6, 8000.0, 500.0);
+            LtiPropertyReport ltiOk = SignalsSystemsLabEngine.TestLtiProperties(delegate(double[] x) { return x; }, 48);
+            LtiPropertyReport ltiBad = SignalsSystemsLabEngine.TestLtiProperties(delegate(double[] x) { var y = new double[x.Length]; for (int i = 0; i < x.Length; i++) y[i] = x[i] * x[i]; return y; }, 48);
+            SelfTest.Check(conv.OutputY.Length > 10 && fsRes.GibbsOvershootPct > 6.0 && sz.BilinearZPoles.Length == 2
+                && ltiOk.IsLinear && ltiOk.IsTimeInvariant && !ltiBad.IsLinear,
+                "SignalsSystemsLabEngine: Convolution, Fourier Gibbs (~8.9%), s/z Bilinear + Group Delay, LTI");
+
+            // 3. ModernControlAndCircuitsEngine: Faults, Rectifier, CARE LQR, SMC/MPC, SigmaDelta/SAR, FPGA, OMP, Bispectrum, RIR, MVDR, AEC
+            CircuitSpec nomSpec = CircuitLabEngine.Describe(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 100.0, 10e-3, 100e-9);
+            CircuitSimulationResult fault = ModernControlAndCircuitsEngine.SimulateCircuitWithFault(nomSpec, CircuitFaultKind.OpenCapacitor);
+            DiodeRectifierResult rect = ModernControlAndCircuitsEngine.SimulateDiodeRectifier(RectifierTopologyKind.FullWaveBridge, 12.0, 60.0, 220.0, 470e-6);
+            ModernControlResult lqr = ModernControlAndCircuitsEngine.SimulateStateSpaceLqr(PhysicalPlantKind.InvertedPendulumCart, 12.0, 0.5, 0.25);
+            NonlinearMpcResult smcMpc = ModernControlAndCircuitsEngine.SimulateSmcVsMpc(4.0, 1.2);
+            SigmaDeltaAdcResult sd = ModernControlAndCircuitsEngine.SimulateSigmaDeltaAdc(2, 64, 0.45);
+            SarAdcTraceResult sar = ModernControlAndCircuitsEngine.SimulateSarAdcTrace(2.14, 3.3, 10);
+            FpgaResourceEstimate fpga = ModernControlAndCircuitsEngine.EstimateFpgaIpResources(64, 16, 18, 1024);
+            CompressedSensingResult omp = ModernControlAndCircuitsEngine.RunCompressedSensingOmp(128, 44, 3);
+            BispectrumResult bisp = ModernControlAndCircuitsEngine.ComputeBispectrumDiagonal(4096.0, 320.0, 512.0, true);
+            ImageSourceRoomResult rir = ModernControlAndCircuitsEngine.SimulateImageSourceRoom(6.2, 4.8, 3.0, 0.32, 16000.0);
+            MicBeamformerResult mvdr = ModernControlAndCircuitsEngine.SimulateMicArrayBeamformer(8, 0.04, 2400.0, 15.0, -35.0);
+            AecDoubleTalkResult aec = ModernControlAndCircuitsEngine.SimulateAcousticEchoCanceller(16000.0);
+            SelfTest.Check(fault.OutputVolts.Length > 50 && rect.DcMeanV > 8.0 && lqr.SettlingTimeSec < 5.0
+                && smcMpc.MpcOutputY.Length > 50 && sd.EnobBits > 8.0 && sar.Bits.Length == 10 && fpga.VivadoTclScript.Contains("create_project")
+                && omp.OmpSnrDb > 12.0 && bisp.PeakBicoherence > 0.4 && rir.Acoustics != null && rir.Acoustics.T20Seconds > 0.05
+                && mvdr.NullDepthDb > 5.0 && aec.MeanErleSingleTalkDb > 6.0,
+                "ModernControlAndCircuitsEngine: LQR/Observer, SMC/MPC, Faults, SigmaDelta/SAR, FPGA Tcl, OMP, Bispectrum, RIR, MVDR, AEC");
+
+            // 4. RfAdvancedLabEngine: Smith Ladder, Waveguide, Filter, LNA+OSL, BER, OFDM, 3D UPA, 77GHz FMCW, MP-DPD, ESPRIT
+            SmithTrajectoryResult sm = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(new Complex(25.0, -30.0), 50.0, 2.4e9,
+                new[] { new SmithStepSpec { Kind = SmithElementKind.ShuntC, Value = 2e-12 } });
+            WaveguideResult wg = RfAdvancedLabEngine.AnalyzeRectangularWaveguide(22.86, 10.16, 1, 0, false, 10.0, 1.0, 0.0002);
+            RfFilterResult lpf = RfAdvancedLabEngine.SynthesizeRfLowpassFilter(5, true, 500e6, 50.0, 60.0);
+            LnaDesignResult lna = RfAdvancedLabEngine.AnalyzeLnaAndVnaOsl(new Complex(0.55, -0.35), new Complex(0.04, 0.03),
+                new Complex(2.8, 1.4), new Complex(0.38, -0.26));
+            BerSweepResult ber = RfAdvancedLabEngine.SimulateBerVsEbN0(RfDigitalModScheme.Qpsk, RfChannelKind.Awgn, 6000);
+            OfdmLinkResult ofdm = RfAdvancedLabEngine.SimulateOfdmLink(64, 16, 26.0, 0.04, true);
+            PlanarArray3DResult upa = RfAdvancedLabEngine.ComputePlanarArray3DPattern(8, 8, 0.5, 0.5, 20.0, 30.0);
+            FmcwRadarResult fmcw = RfAdvancedLabEngine.SimulateFmcwRadar2D(150.0, 77.0, 40.0, 32);
+            MemoryPolyDpdResult dpd = RfAdvancedLabEngine.TrainMemoryPolynomialDpd(5, 3);
+            CoherentDoaResult esprit = RfAdvancedLabEngine.CompareEspritAndSpatialSmoothing(10, 18.0, -18.0, 22.0);
+            SelfTest.Check(sm.GammaRe.Length > 5 && wg.Propagating && wg.CutoffFreqHz > 6e9 && lpf.StopbandAttenDb > 20.0
+                && lna.VnaCalRawErrorPct > 1.0 && ber.BerAt8Db < 0.01 && ofdm.EvmPercent < 15.0
+                && upa.DirectivityDbi > 12.0 && fmcw.DetectedTargets >= 2 && dpd.AcprImprovementDb > 4.0
+                && Math.Abs(esprit.EspritAnglesDeg[0] - (-18.0)) < 3.0 && Math.Abs(esprit.EspritAnglesDeg[1] - 22.0) < 3.0,
+                "RfAdvancedLabEngine: Smith Ladder, TE10 Waveguide, Filter, LNA/OSL, BER, OFDM, 3D UPA, 77GHz FMCW, MP-DPD, ESPRIT");
+
+            // 5. RoboticsAdvancedLabEngine: Pose IK, MoveJ vs MoveL, RNE Dynamics, A*, RRT*, EKF-SLAM, URDF, Delta, Quadrotor
+            Pose6DofIkResult poseIk = RoboticsAdvancedLabEngine.Solve6DofPoseIk(0.42, 0.18, 0.34, 0.0, 90.0, 15.0,
+                new[] { 15.0, -35.0, 70.0, -35.0, 45.0, 0.0 }, Robot6DofPreset.Ur5eCobot, 1.5);
+            MoveJvsMoveLResult mjml = RoboticsAdvancedLabEngine.CompareMoveJvsMoveL(
+                new Point3DInfo(0.32, -0.22, 0.30), new Point3DInfo(0.42, 0.18, 0.34), Robot6DofPreset.Ur5eCobot, 24);
+            ArmDynamicsResult dyn = RoboticsAdvancedLabEngine.SimulateArmDynamics(3.0, 1.5, 1200.0);
+            var obs = new[] { new SpatialObstacle { X = 1.2, Y = 1.0, Radius = 0.35, Label = "Pillar" } };
+            PlannedPathResult astar = RoboticsAdvancedLabEngine.PlanPathAStar(0.25, 0.25, 2.65, 2.65, obs, 3.0, 32);
+            PlannedPathResult rrt = RoboticsAdvancedLabEngine.PlanPathRrtStar(0.25, 0.25, 2.65, 2.65, obs, 3.0, 350);
+            EkfSlamResult slam = RoboticsAdvancedLabEngine.SimulateEkfSlam(120, 1.0);
+            UrdfModelSummary urdf = RoboticsAdvancedLabEngine.ParseUrdfXml("<robot name=\"r\"><link name=\"l1\"/><joint name=\"j1\" type=\"revolute\"><limit lower=\"-1.57\" upper=\"1.57\"/></joint></robot>");
+            DeltaRobotResult delta = RoboticsAdvancedLabEngine.SolveDeltaParallelIk(0.08, -0.05, -0.45);
+            QuadrotorSimResult quad = RoboticsAdvancedLabEngine.SimulateQuadrotorHover(1.5, 1.0, 0.6);
+            SelfTest.Check(poseIk.PosErrorMeters < 0.03 && mjml.MoveLMaxLineDeviationM <= mjml.MoveJMaxLineDeviationM + 0.01
+                && dyn.PidRmseDeg > 0.0 && astar.Found && rrt.Found && slam.EkfAteRmseM < slam.OdomAteRmseM
+                && urdf.JointCount == 1 && delta.Reachable && quad.AltitudeZ[quad.AltitudeZ.Length - 1] > 1.2,
+                "RoboticsAdvancedLabEngine: 6-DOF Pose IK, MoveJ/MoveL, RNE Dynamics, A*/RRT*/EKF-SLAM, URDF, Delta, Quadrotor");
         }
     }
 }

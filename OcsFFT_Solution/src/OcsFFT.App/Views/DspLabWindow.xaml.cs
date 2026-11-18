@@ -109,10 +109,11 @@ namespace Enf.OcsFFT.App.Views
         private SandboxPipelineResult _sbxResult;
 
         // ---- Lazy per-tab / per-subtab initialization + Collapsible docks ----
-        private readonly bool[] _tabInitialized = new bool[10];
+        private readonly bool[] _tabInitialized = new bool[11];
         private readonly bool[] _fpgaSubInitialized = new bool[5];
         private readonly bool[] _audSubInitialized = new bool[7];
         private readonly bool[] _ieeeSubInitialized = new bool[5];
+        private readonly bool[] _dspAdvSubInitialized = new bool[4];
         private bool _paramsDockExpanded = true;
         private bool _schematicDockExpanded = true;
 
@@ -130,6 +131,7 @@ namespace Enf.OcsFFT.App.Views
 
             InitializeCharts();
             InitializeCompleteLabCharts();
+            InitializeDspAdvLabCharts();
             _scopeTap = ScopeTapHub.Subscribe();
 
             // Route mouse-wheel smoothly across read-only metric TextBoxes so
@@ -236,6 +238,7 @@ namespace Enf.OcsFFT.App.Views
                     case 7: EnsureFilterDesigned(); RunSandboxPipeline(); break;
                     case 8: EnsureSubTabAudioInitialized(AudioSubTabs != null ? AudioSubTabs.SelectedIndex : 0); break;
                     case 9: EnsureSubTabIeeeInitialized(IeeeSubTabs != null ? IeeeSubTabs.SelectedIndex : 0); break;
+                    case 10: EnsureSubTabDspAdvInitialized(DspAdvSubTabs != null ? DspAdvSubTabs.SelectedIndex : 0); break;
                 }
             }
 

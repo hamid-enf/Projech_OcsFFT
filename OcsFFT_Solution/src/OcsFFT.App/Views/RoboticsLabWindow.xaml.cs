@@ -73,10 +73,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 SetupPlot(Rob2dTrajChart, "Time (s)", "Angle (deg) / Vel", AxisTickStyle.Time, AxisTickStyle.Plain);
                 SetupPlot(RobPidChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+                InitializeRobAdvCharts();
                 Solve2dArm();
                 Render3d6DofArm();
                 UpdateSpatialArena();
                 RunMobileAndPid();
+                RunRobAdvModule();
             };
         }
 
@@ -96,6 +98,7 @@ namespace Enf.OcsFFT.App.Views
             else if (idx == 1) Render3d6DofArm();
             else if (idx == 2) UpdateSpatialArena();
             else if (idx == 3) RunMobileAndPid();
+            else if (idx == 4) RunRobAdvModule();
         }
 
         private void OnToggleEstop(object sender, RoutedEventArgs e)

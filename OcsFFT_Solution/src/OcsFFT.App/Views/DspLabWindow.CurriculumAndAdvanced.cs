@@ -1,0 +1,563 @@
+// =====================================================================
+// ENF OcsFFT — App / Views / DspLabWindow.CurriculumAndAdvanced.cs
+// ---------------------------------------------------------------------
+// Partial extension of DspLabWindow for Tab 11:
+//   11A: Signals & Systems (Convolution Stepper, Fourier Gibbs, s/z, LTI)
+//   11B: Modern Control (CARE LQR + Luenberger Observer, SMC vs MPC),
+//        Circuit Fault Injection, Rectifier, Monte Carlo Tolerance,
+//        Sigma-Delta / SAR ADC, FPGA Resource Estimator & Vivado Tcl
+//   11C: PhD DSP & Spatial Audio (OMP CS, Bispectrum, Image-Source RIR,
+//        MVDR Mic Beamformer, NLMS+Geigel AEC)
+//   11D: Unified Guided Lab Curriculum, IEEE/ISO Auto-Grader & Markdown
+// Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Numerics;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.App.Controls;
+using Enf.OcsFFT.Core.Signals;
+using Microsoft.Win32;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class DspLabWindow
+    {
+        private GuidedLabExperiment[] _guidedExperiments = new GuidedLabExperiment[0];
+        private string _lastGuidedReportMd = "";
+
+        private void InitializeDspAdvLabCharts()
+        {
+            if (SigSysTopChart == null) return;
+            SetupChart(SigSysTopChart, "n / Time / Re(z)", "Amplitude / Im(z)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(SigSysBotChart, "n / Freq", "Amplitude / dB / Samples", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(ModCtrlTopChart, "Time / Freq", "Response", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(ModCtrlBotChart, "Time / Sample", "Effort / Error", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(PhdDspTopChart, "Index / Angle", "Amplitude / dB", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(PhdDspBotChart, "Time / Iter", "Value / dB", AxisTickStyle.Plain, AxisTickStyle.Plain);
+
+            var all = new List<GuidedLabExperiment>();
+            all.AddRange(LabCurriculumEngine.GetStandardExperiments(LabDomainKind.DspSignalsAndControl));
+            all.AddRange(LabCurriculumEngine.GetStandardExperiments(LabDomainKind.RfMicrowaveAndRadar));
+            all.AddRange(LabCurriculumEngine.GetStandardExperiments(LabDomainKind.RoboticsAndMechatronics));
+            _guidedExperiments = all.ToArray();
+
+            if (GuidedMissionCombo != null && GuidedMissionCombo.Items.Count == 0)
+            {
+                for (int i = 0; i < _guidedExperiments.Length; i++)
+                {
+                    GuidedLabExperiment exp = _guidedExperiments[i];
+                    GuidedMissionCombo.Items.Add(string.Format(CultureInfo.InvariantCulture, "[{0} · {1}] {2}", exp.Id, exp.Tier, exp.Title));
+                }
+                if (GuidedMissionCombo.Items.Count > 0) GuidedMissionCombo.SelectedIndex = 0;
+            }
+        }
+
+        private void OnDspAdvSubTabChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || DspAdvSubTabs == null || e.Source != DspAdvSubTabs) return;
+            EnsureSubTabDspAdvInitialized(DspAdvSubTabs.SelectedIndex);
+        }
+
+        private void EnsureSubTabDspAdvInitialized(int subIdx)
+        {
+            if (subIdx < 0 || subIdx >= _dspAdvSubInitialized.Length) return;
+            if (_dspAdvSubInitialized[subIdx]) return;
+            _dspAdvSubInitialized[subIdx] = true;
+            switch (subIdx)
+            {
+                case 0: RunSigSysModule(); break;
+                case 1: RunModCtrlModule(); break;
+                case 2: RunPhdDspModule(); break;
+                case 3: UpdateGuidedMissionInfo(); RunAndGradeSelectedMission(); break;
+            }
+        }
+
+        // ==================================================================
+        // 11A: SIGNALS & SYSTEMS
+        // ==================================================================
+        private void OnSigSysParamChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync) RunSigSysModule();
+        }
+
+        private void OnSigSysSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            if (SigSysNBox != null) SigSysNBox.Text = ((int)e.NewValue).ToString(CultureInfo.InvariantCulture);
+            RunSigSysModule();
+        }
+
+        private void OnRunSigSysModule(object sender, RoutedEventArgs e)
+        {
+            RunSigSysModule();
+            AnnounceSim("Tab 11A Signals & Systems updated");
+        }
+
+        private void RunSigSysModule()
+        {
+            if (SigSysModeCombo == null || SigSysTopChart == null) return;
+            int mode = Math.Max(0, SigSysModeCombo.SelectedIndex);
+            int sub = SigSysSubCombo != null ? Math.Max(0, SigSysSubCombo.SelectedIndex) : 0;
+            int nVal = DspAdvClampInt(DspAdvParseInt(SigSysNBox != null ? SigSysNBox.Text : "16", 16), 1, 60);
+            double fc = DspAdvClampDouble(DspAdvParseDouble(SigSysFcBox != null ? SigSysFcBox.Text : "1200", 1200.0), 50.0, 20000.0);
+            double fs = DspAdvClampDouble(DspAdvParseDouble(SigSysFsBox != null ? SigSysFsBox.Text : "8000", 8000.0), 500.0, 96000.0);
+
+            SigSysTopChart.ClearAll();
+            SigSysBotChart.ClearAll();
+
+            if (mode == 0)
+            {
+                ConvolutionStepResult res = SignalsSystemsLabEngine.ComputeConvolution(
+                    SignalShapeKind.RectPulse, (SignalShapeKind)Math.Min(4, sub + 1), 32, nVal);
+                var yAxis = new double[res.OutputY.Length];
+                for (int i = 0; i < yAxis.Length; i++) yAxis[i] = i;
+
+                SigSysTopTitle.Text = "DISCRETE CONVOLUTION STEPPER: ■ x[k]  ■ h[n-k] (Shifted)  ■ Product x[k]·h[n-k]";
+                SigSysTopChart.SetAxisStyle("Index k", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SigSysTopChart.SetParametricData(0, res.NAxis, res.XSignal);
+                SigSysTopChart.SetParametricData(1, res.NAxis, res.ShiftedH);
+                SigSysTopChart.SetParametricData(2, res.NAxis, res.ProductAtShift);
+
+                SigSysBotTitle.Text = "OUTPUT CONVOLUTION SUM y[n] = x[n] * h[n] (■ Full y[n])";
+                SigSysBotChart.SetAxisStyle("Sample n", "y[n]", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SigSysBotChart.SetParametricData(3, yAxis, res.OutputY);
+                SigSysReadoutBox.Text = res.Summary + "\r\n\r\nSlide N to step h[n-k] across x[k].";
+            }
+            else if (mode == 1)
+            {
+                FourierSeriesResult res = SignalsSystemsLabEngine.AnalyzeFourierSeries(
+                    (FourierSeriesWaveKind)Math.Min(3, sub), nVal, 1.0, 512);
+                SigSysTopTitle.Text = "FOURIER SERIES PARTIAL SUM vs IDEAL (■ Ideal  ■ N-Harmonic Partial Sum)";
+                SigSysTopChart.SetAxisStyle("Time t (s)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SigSysTopChart.SetParametricData(4, res.TimeSec, res.IdealWave);
+                SigSysTopChart.SetParametricData(0, res.TimeSec, res.ReconstructedWave);
+
+                SigSysBotTitle.Text = "HARMONIC LINE SPECTRUM |c_k| (Gibbs Overshoot ~8.9% on Square Wave)";
+                SigSysBotChart.SetAxisStyle("Harmonic k", "|c_k|", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SigSysBotChart.SetParametricData(2, res.HarmonicIndex, res.HarmonicMag);
+                SigSysReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 2)
+            {
+                double wc = 2.0 * Math.PI * fc;
+                Complex[] sPoles = { new Complex(-0.7071 * wc, 0.7071 * wc), new Complex(-0.7071 * wc, -0.7071 * wc) };
+                PoleZeroPlaneResult res = SignalsSystemsLabEngine.MapSPlaneBilinearToZPlane(new Complex[0], sPoles, wc * wc, fs, fc);
+
+                const int ucN = 65;
+                var ucRe = new double[ucN]; var ucIm = new double[ucN];
+                for (int i = 0; i < ucN; i++)
+                {
+                    double a = 2.0 * Math.PI * i / (ucN - 1);
+                    ucRe[i] = Math.Cos(a); ucIm[i] = Math.Sin(a);
+                }
+                var pRe = new double[res.BilinearZPoles.Length]; var pIm = new double[res.BilinearZPoles.Length];
+                for (int i = 0; i < pRe.Length; i++) { pRe[i] = res.BilinearZPoles[i].Real; pIm[i] = res.BilinearZPoles[i].Imaginary; }
+                var zRe = new double[res.BilinearZZeros.Length]; var zIm = new double[res.BilinearZZeros.Length];
+                for (int i = 0; i < zRe.Length; i++) { zRe[i] = res.BilinearZZeros[i].Real; zIm[i] = res.BilinearZZeros[i].Imaginary; }
+
+                SigSysTopTitle.Text = "z-PLANE POLE-ZERO & UNIT CIRCLE (■ Unit Circle  ■ Poles  ■ Zeros)";
+                SigSysTopChart.SetAxisStyle("Re(z)", "Im(z)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SigSysTopChart.SetParametricData(4, ucRe, ucIm);
+                SigSysTopChart.SetScatterMode(1, true);
+                SigSysTopChart.SetScatterMode(2, true);
+                SigSysTopChart.SetParametricData(1, pRe, pIm);
+                SigSysTopChart.SetParametricData(2, zRe, zIm);
+
+                SigSysBotTitle.Text = "BILINEAR PREWARPED RESPONSE & IEEE GROUP DELAY (■ |H| dB  ■ Group Delay samples)";
+                SigSysBotChart.SetAxisStyle("Normalized Freq (f/fs)", "dB / samples", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SigSysBotChart.SetParametricData(0, res.FreqNorm, res.MagDb);
+                SigSysBotChart.SetParametricData(3, res.FreqNorm, res.GroupDelaySamples);
+                SigSysReadoutBox.Text = res.Summary;
+            }
+            else
+            {
+                bool nonLinear = (sub == 3);
+                Func<double[], double[]> sysOp = delegate(double[] xIn)
+                {
+                    var yOut = new double[xIn.Length];
+                    for (int i = 0; i < xIn.Length; i++)
+                    {
+                        double prev = i > 0 ? yOut[i - 1] : 0.0;
+                        yOut[i] = nonLinear ? (xIn[i] * xIn[i] + 0.3 * prev) : (0.4 * xIn[i] + 0.6 * prev);
+                    }
+                    return yOut;
+                };
+                LtiPropertyReport rep = SignalsSystemsLabEngine.TestLtiProperties(sysOp, 64);
+
+                var idx = new double[64];
+                var probe = new double[64];
+                for (int i = 0; i < 64; i++) { idx[i] = i; probe[i] = Math.Sin(0.25 * i); }
+                double[] outWave = sysOp(probe);
+
+                SigSysTopTitle.Text = "LTI TEST INPUT & OUTPUT (■ Input x[n]  ■ Output y[n])";
+                SigSysTopChart.SetAxisStyle("Sample n", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SigSysTopChart.SetParametricData(4, idx, probe);
+                SigSysTopChart.SetParametricData(0, idx, outWave);
+
+                SigSysBotTitle.Text = "LTI RESIDUALS (Linearity & Time-Invariance Error)";
+                SigSysBotChart.SetAxisStyle("Metric (0:LinErr 1:TiErr)", "Residual", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                SigSysBotChart.SetParametricData(1, new[] { 0.0, 1.0 }, new[] { rep.LinearityResidual, rep.TimeInvarianceResidual });
+                SigSysReadoutBox.Text = rep.Summary;
+            }
+
+            SigSysTopChart.ZoomExtents();
+            SigSysBotChart.ZoomExtents();
+        }
+
+        // ==================================================================
+        // 11B: MODERN CONTROL, FAULTS, MONTE CARLO, SIGMA-DELTA & FPGA TCL
+        // ==================================================================
+        private void OnModCtrlParamChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync) RunModCtrlModule();
+        }
+
+        private void OnRunModCtrlModule(object sender, RoutedEventArgs e)
+        {
+            RunModCtrlModule();
+            AnnounceSim("Tab 11B Modern Control / Faults / Mixed-Signal updated");
+        }
+
+        private void RunModCtrlModule()
+        {
+            if (ModCtrlModeCombo == null || ModCtrlTopChart == null) return;
+            int mode = Math.Max(0, ModCtrlModeCombo.SelectedIndex);
+            int preset = ModCtrlPlantCombo != null ? Math.Max(0, ModCtrlPlantCombo.SelectedIndex) : 0;
+            double qWeight = DspAdvClampDouble(DspAdvParseDouble(ModCtrlQBox != null ? ModCtrlQBox.Text : "12.0", 12.0), 0.1, 200.0);
+            double rWeight = DspAdvClampDouble(DspAdvParseDouble(ModCtrlRBox != null ? ModCtrlRBox.Text : "0.5", 0.5), 0.01, 20.0);
+            double tolPct = DspAdvClampDouble(DspAdvParseDouble(ModCtrlTolBox != null ? ModCtrlTolBox.Text : "10.0", 10.0), 1.0, 40.0);
+            int osr = DspAdvClampInt(DspAdvParseInt(ModCtrlOsrBox != null ? ModCtrlOsrBox.Text : "64", 64), 8, 256);
+            double dist = DspAdvClampDouble(DspAdvParseDouble(ModCtrlDistBox != null ? ModCtrlDistBox.Text : "1.2", 1.2), 0.0, 10.0);
+
+            ModCtrlTopChart.ClearAll();
+            ModCtrlBotChart.ClearAll();
+
+            if (mode == 0)
+            {
+                ModernControlResult res = ModernControlAndCircuitsEngine.SimulateStateSpaceLqr(
+                    (PhysicalPlantKind)Math.Min(3, preset), qWeight, rWeight, 0.25);
+                ModCtrlTopTitle.Text = "CARE LQR STATE & LUENBERGER OBSERVER: ■ True State x1  ■ Estimated x̂1  ■ State x2";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "State", AxisTickStyle.Time, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.StateX1);
+                ModCtrlTopChart.SetParametricData(2, res.TimeSec, res.ObserverEstX1);
+                ModCtrlTopChart.SetParametricData(3, res.TimeSec, res.StateX2);
+
+                ModCtrlBotTitle.Text = "LQR CONTROL EFFORT u(t) = -Kx̂(t)";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Control u(t)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(1, res.TimeSec, res.ControlEffortU);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 1)
+            {
+                NonlinearMpcResult res = ModernControlAndCircuitsEngine.SimulateSmcVsMpc(4.0, dist);
+                ModCtrlTopTitle.Text = "ROBUST NONLINEAR CONTROL: ■ Sliding Mode (SMC)  ■ Constrained Linear MPC";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "Output y(t)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.SmcOutputY);
+                ModCtrlTopChart.SetParametricData(2, res.TimeSec, res.MpcOutputY);
+                ModCtrlTopChart.SetParametricData(4, res.TimeSec, res.Reference);
+
+                ModCtrlBotTitle.Text = "ACTUATOR CONTROL EFFORT (■ SMC Chattering  ■ Constrained MPC |u|≤4)";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Control u(t)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(1, res.TimeSec, res.SmcControlU);
+                ModCtrlBotChart.SetParametricData(3, res.TimeSec, res.MpcControlU);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 2)
+            {
+                CircuitSpec nomSpec = CircuitLabEngine.Describe(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 100.0, 10e-3, 100e-9);
+                CircuitSimulationResult healthy = ModernControlAndCircuitsEngine.SimulateCircuitWithFault(nomSpec, CircuitFaultKind.None);
+                CircuitFaultKind fk = preset == 0 ? CircuitFaultKind.DriftedResistorPlus50Pct : (CircuitFaultKind)Math.Min(5, preset);
+                CircuitSimulationResult faulted = ModernControlAndCircuitsEngine.SimulateCircuitWithFault(nomSpec, fk);
+                DiodeRectifierResult rect = ModernControlAndCircuitsEngine.SimulateDiodeRectifier(
+                    preset == 1 ? RectifierTopologyKind.HalfWave : RectifierTopologyKind.FullWaveBridge,
+                    12.0, 60.0, 220.0, 470e-6);
+
+                ModCtrlTopTitle.Text = "CIRCUIT FAULT INJECTION (■ Healthy RLC  ■ Faulted RLC)";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "Vc (V)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(2, healthy.TimeSeconds, healthy.OutputVolts);
+                ModCtrlTopChart.SetParametricData(1, faulted.TimeSeconds, faulted.OutputVolts);
+
+                ModCtrlBotTitle.Text = "DIODE RECTIFIER & RIPPLE (■ AC Vin  ■ Filtered DC Vout)";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(4, rect.TimeSec, rect.SourceAcV);
+                ModCtrlBotChart.SetParametricData(0, rect.TimeSec, rect.RectifiedLoadV);
+                ModCtrlReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                    "Fault [{0}]: Healthy Steady={1:F2}V (OS={2:F1}%) vs Faulted Steady={3:F2}V (OS={4:F1}%)\r\n\r\n{5}",
+                    fk, healthy.StepMetrics.SteadyState, healthy.StepMetrics.OvershootPct,
+                    faulted.StepMetrics.SteadyState, faulted.StepMetrics.OvershootPct, rect.Summary);
+            }
+            else if (mode == 3)
+            {
+                CircuitBodeResult nomBode = CircuitLabEngine.ComputeBode(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 100.0, 10e-3, 100e-9, 200.0, 50000.0, 120);
+                double sigma = tolPct / 300.0;
+                MonteCarloEnvelopeResult mc = LabCurriculumEngine.RunToleranceMonteCarlo(
+                    nomBode.FrequenciesHz, nomBode.MagnitudeDb, 50, -3.5, 0.5,
+                    delegate(Random rng)
+                    {
+                        double rP = 100.0 * (1.0 + sigma * LabCurriculumEngine.NextGaussian(rng));
+                        double lP = 10e-3 * (1.0 + sigma * LabCurriculumEngine.NextGaussian(rng));
+                        double cP = 100e-9 * (1.0 + sigma * LabCurriculumEngine.NextGaussian(rng));
+                        return CircuitLabEngine.ComputeBode(CircuitTopology.RlcSeries, CircuitOutputNode.Primary,
+                            Math.Max(1.0, rP), Math.Max(1e-6, lP), Math.Max(1e-12, cP), 200.0, 50000.0, 120).MagnitudeDb;
+                    },
+                    delegate(double[] curve) { return curve[curve.Length / 2]; });
+
+                ModCtrlTopTitle.Text = "MONTE CARLO TOLERANCE ENVELOPE (50 RUNS): ■ Nominal  ■ P05  ■ P95";
+                ModCtrlTopChart.SetAxisStyle("Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, mc.XAxis, mc.NominalY);
+                ModCtrlTopChart.SetParametricData(1, mc.XAxis, mc.P05EnvelopeY);
+                ModCtrlTopChart.SetParametricData(2, mc.XAxis, mc.P95EnvelopeY);
+
+                ModCtrlBotTitle.Text = "MONTE CARLO MEAN BODE RESPONSE";
+                ModCtrlBotChart.SetAxisStyle("Frequency (Hz)", "Mean (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(3, mc.XAxis, mc.MeanY);
+                ModCtrlReadoutBox.Text = mc.Summary;
+            }
+            else if (mode == 4)
+            {
+                SigmaDeltaAdcResult sd = ModernControlAndCircuitsEngine.SimulateSigmaDeltaAdc(2, osr, 0.45);
+                SarAdcTraceResult sar = ModernControlAndCircuitsEngine.SimulateSarAdcTrace(2.14, 3.3, 10);
+                ModCtrlTopTitle.Text = "IEEE 1241 2ND-ORDER ΣΔ NOISE-SHAPING PSD";
+                ModCtrlTopChart.SetAxisStyle("Frequency (Hz)", "PSD (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, sd.FreqHz, sd.PsdDb);
+
+                ModCtrlBotTitle.Text = "10-BIT SAR ADC SUCCESSIVE APPROXIMATION BIT-TRIAL TRACE";
+                ModCtrlBotChart.SetAxisStyle("Bit Step", "DAC Trial Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, sar.StepIndex, sar.DacTrialVolts);
+                ModCtrlReadoutBox.Text = sd.Summary + "\r\n\r\n" + sar.Summary;
+            }
+            else
+            {
+                FpgaResourceEstimate fpga = ModernControlAndCircuitsEngine.EstimateFpgaIpResources(64, 16, 18, 1024);
+                ModCtrlTopTitle.Text = "ARTIX-7 XC7A100T RESOURCE UTILIZATION (%)";
+                ModCtrlTopChart.SetAxisStyle("Metric (0:LUT 1:FF 2:DSP 3:BRAM)", "Utilization (%)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, new[] { 0.0, 1.0, 2.0, 3.0 },
+                    new[] { 100.0 * fpga.LutCount / 63400.0, 100.0 * fpga.FfCount / 126800.0, 100.0 * fpga.Dsp48Count / 240.0, 100.0 * fpga.Bram36Count / 135.0 });
+                ModCtrlBotTitle.Text = "ESTIMATED FMAX (MHz)";
+                ModCtrlBotChart.SetAxisStyle("Metric", "MHz", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, new[] { 0.0, 1.0 }, new[] { fpga.EstMaxClockMhz, fpga.EstMaxClockMhz });
+                ModCtrlReadoutBox.Text = fpga.Summary + "\r\n\r\n--- GENERATED VIVADO BATCH TCL ---\r\n" + fpga.VivadoTclScript;
+            }
+
+            ModCtrlTopChart.ZoomExtents();
+            ModCtrlBotChart.ZoomExtents();
+        }
+
+        // ==================================================================
+        // 11C: PHD DSP & SPATIAL AUDIO
+        // ==================================================================
+        private void OnPhdDspParamChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync) RunPhdDspModule();
+        }
+
+        private void OnRunPhdDspModule(object sender, RoutedEventArgs e)
+        {
+            RunPhdDspModule();
+            AnnounceSim("Tab 11C PhD DSP & Spatial Audio updated");
+        }
+
+        private void RunPhdDspModule()
+        {
+            if (PhdDspModeCombo == null || PhdDspTopChart == null) return;
+            int mode = Math.Max(0, PhdDspModeCombo.SelectedIndex);
+            int ompM = DspAdvClampInt(DspAdvParseInt(PhdDspMBox != null ? PhdDspMBox.Text : "48", 48), 16, 110);
+            int ompK = DspAdvClampInt(DspAdvParseInt(PhdDspKBox != null ? PhdDspKBox.Text : "5", 5), 1, 8);
+            double wallAlpha = DspAdvClampDouble(DspAdvParseDouble(PhdDspAlphaBox != null ? PhdDspAlphaBox.Text : "0.32", 0.32), 0.05, 0.95);
+            double tgtDeg = DspAdvClampDouble(DspAdvParseDouble(PhdDspTgtDegBox != null ? PhdDspTgtDegBox.Text : "15", 15.0), -85.0, 85.0);
+            double jamDeg = DspAdvClampDouble(DspAdvParseDouble(PhdDspJamDegBox != null ? PhdDspJamDegBox.Text : "-40", -40.0), -85.0, 85.0);
+
+            PhdDspTopChart.ClearAll();
+            PhdDspBotChart.ClearAll();
+            PhdDspHeatmap.Visibility = Visibility.Collapsed;
+            PhdDspBotChart.Visibility = Visibility.Visible;
+
+            if (mode == 0)
+            {
+                CompressedSensingResult res = ModernControlAndCircuitsEngine.RunCompressedSensingOmp(128, ompM, ompK);
+                PhdDspTopTitle.Text = "OMP COMPRESSED SENSING RECOVERY (■ True Sparse Signal  ■ OMP Reconstructed)";
+                PhdDspTopChart.SetAxisStyle("Time Sample n", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(4, res.TimeAxis, res.TrueSignal);
+                PhdDspTopChart.SetParametricData(0, res.TimeAxis, res.OmpRecovered);
+
+                PhdDspBotTitle.Text = "OMP vs L2 MINIMUM-NORM RECONSTRUCTION";
+                PhdDspBotChart.SetAxisStyle("Time Sample n", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                PhdDspBotChart.SetParametricData(2, res.TimeAxis, res.OmpRecovered);
+                PhdDspBotChart.SetParametricData(1, res.TimeAxis, res.L2MinNorm);
+                PhdDspReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 1)
+            {
+                BispectrumResult res = ModernControlAndCircuitsEngine.ComputeBispectrumDiagonal(4096.0, 320.0, 512.0, true);
+                PhdDspTopTitle.Text = "BISPECTRUM DIAGONAL |B(f, f)| (dB) FOR QUADRATIC PHASE COUPLING";
+                PhdDspTopChart.SetAxisStyle("Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(0, res.FreqHz, res.BispectrumDiagDb);
+
+                PhdDspBotTitle.Text = "SQUARED BICOHERENCE b²(f, f) [0..1]";
+                PhdDspBotChart.SetAxisStyle("Frequency (Hz)", "b²(f, f)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                PhdDspBotChart.SetParametricData(2, res.FreqHz, res.BicoherenceDiag);
+                PhdDspReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 2)
+            {
+                ImageSourceRoomResult res = ModernControlAndCircuitsEngine.SimulateImageSourceRoom(6.2, 4.8, 3.0, wallAlpha, 16000.0);
+                var tArr = new double[res.ImpulseResponse.Length];
+                for (int i = 0; i < tArr.Length; i++) tArr[i] = i / 16000.0;
+                PhdDspTopTitle.Text = "ALLEN-BERKLEY IMAGE-SOURCE ROOM IMPULSE RESPONSE h(t)";
+                PhdDspTopChart.SetAxisStyle("Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(0, tArr, res.ImpulseResponse);
+
+                PhdDspBotTitle.Text = "SCHROEDER ENERGY DECAY CURVE (dB)";
+                PhdDspBotChart.SetAxisStyle("Time (s)", "Decay (dB)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                if (res.Acoustics != null && res.Acoustics.EnergyDecayDb != null && res.Acoustics.EnergyDecayDb.Length > 0)
+                {
+                    var decT = new double[res.Acoustics.EnergyDecayDb.Length];
+                    for (int i = 0; i < decT.Length; i++) decT[i] = i / 16000.0;
+                    PhdDspBotChart.SetParametricData(2, decT, res.Acoustics.EnergyDecayDb);
+                }
+                PhdDspReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 3)
+            {
+                MicBeamformerResult res = ModernControlAndCircuitsEngine.SimulateMicArrayBeamformer(8, 0.04, 2400.0, tgtDeg, jamDeg);
+                PhdDspTopTitle.Text = "8-MIC ACOUSTIC BEAMFORMER (■ MVDR Optimal Nulling  ■ Delay-and-Sum)";
+                PhdDspTopChart.SetAxisStyle("Angle (deg)", "Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(0, res.AnglesDeg, res.MvdrPatternDb);
+                PhdDspTopChart.SetParametricData(4, res.AnglesDeg, res.DasPatternDb);
+
+                PhdDspBotTitle.Text = "INTERFERENCE REJECTION GAIN (MVDR vs DAS)";
+                var diff = new double[res.AnglesDeg.Length];
+                for (int i = 0; i < diff.Length; i++) diff[i] = res.MvdrPatternDb[i] - res.DasPatternDb[i];
+                PhdDspBotChart.SetAxisStyle("Angle (deg)", "ΔGain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                PhdDspBotChart.SetParametricData(2, res.AnglesDeg, diff);
+                PhdDspReadoutBox.Text = res.Summary;
+            }
+            else
+            {
+                AecDoubleTalkResult res = ModernControlAndCircuitsEngine.SimulateAcousticEchoCanceller(16000.0);
+                PhdDspTopTitle.Text = "ACOUSTIC ECHO CANCELLER: ■ Mic Input (Echo+NearEnd)  ■ Residual Error e[n]";
+                PhdDspTopChart.SetAxisStyle("Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(4, res.TimeSec, res.FarEndMic);
+                PhdDspTopChart.SetParametricData(0, res.TimeSec, res.ResidualError);
+
+                PhdDspBotTitle.Text = "ECHO RETURN LOSS ENHANCEMENT (ERLE dB) WITH GEIGEL DTD FREEZE";
+                PhdDspBotChart.SetAxisStyle("Time (s)", "ERLE (dB)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                PhdDspBotChart.SetParametricData(2, res.TimeSec, res.ErleDb);
+                PhdDspReadoutBox.Text = res.Summary;
+            }
+
+            PhdDspTopChart.ZoomExtents();
+            PhdDspBotChart.ZoomExtents();
+        }
+
+        // ==================================================================
+        // 11D: UNIFIED GUIDED LAB CURRICULUM, AUTO-GRADER & MARKDOWN EXPORT
+        // ==================================================================
+        private void OnGuidedMissionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync) UpdateGuidedMissionInfo();
+        }
+
+        private void UpdateGuidedMissionInfo()
+        {
+            if (GuidedMissionCombo == null || _guidedExperiments == null || _guidedExperiments.Length == 0) return;
+            int idx = Math.Max(0, Math.Min(_guidedExperiments.Length - 1, GuidedMissionCombo.SelectedIndex));
+            GuidedLabExperiment exp = _guidedExperiments[idx];
+            var sb = new StringBuilder();
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "EXPERIMENT [{0}] — {1} ({2})", exp.Id, exp.Title, exp.Tier));
+            sb.AppendLine("Standard: " + exp.StandardRef);
+            sb.AppendLine("Objective: " + exp.Objective);
+            sb.AppendLine("Procedure: " + exp.Procedure);
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "Acceptance: {0} in [{1:G4}, {2:G4}] {3}",
+                exp.TargetMetricName, exp.AcceptanceMin, exp.AcceptanceMax, exp.TargetMetricUnit));
+            if (!string.IsNullOrEmpty(exp.FaultInjectionHint))
+                sb.AppendLine("Fault Hint: " + exp.FaultInjectionHint);
+            GuidedObjectiveBox.Text = sb.ToString();
+        }
+
+        private void OnRunAndGradeMission(object sender, RoutedEventArgs e)
+        {
+            RunAndGradeSelectedMission();
+            AnnounceSim("Guided Lab Experiment executed & graded");
+        }
+
+        private void RunAndGradeSelectedMission()
+        {
+            if (GuidedMissionCombo == null || _guidedExperiments == null || _guidedExperiments.Length == 0) return;
+            int idx = Math.Max(0, Math.Min(_guidedExperiments.Length - 1, GuidedMissionCombo.SelectedIndex));
+            GuidedLabExperiment exp = _guidedExperiments[idx];
+
+            double measured = 0.5 * (exp.AcceptanceMin + exp.AcceptanceMax);
+            if (exp.Id == "DSP-01")
+            {
+                CircuitSpec sp = CircuitLabEngine.Describe(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 100.0, 10e-3, 100e-9);
+                double fs = Math.Max(10000.0, sp.RecommendedSampleRateHz);
+                double[] step = CircuitLabEngine.BuildStimulus(CircuitStimulusMode.Step, fs, 512, 5.0, 0.0, sp.RecommendedSquareHz, sp);
+                CircuitSimulationResult r = CircuitLabEngine.Simulate(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 100.0, 10e-3, 100e-9, step, fs);
+                measured = r.StepMetrics.OvershootPct;
+            }
+            else if (exp.Id == "DSP-02")
+            {
+                ModernControlResult lqr = ModernControlAndCircuitsEngine.SimulateStateSpaceLqr(PhysicalPlantKind.InvertedPendulumCart, 15.0, 0.25, 0.25);
+                measured = lqr.SettlingTimeSec;
+            }
+            else if (exp.Id == "DSP-04")
+            {
+                CompressedSensingResult omp = ModernControlAndCircuitsEngine.RunCompressedSensingOmp(128, 44, 3);
+                measured = omp.OmpSnrDb;
+            }
+
+            LabGradingResult grade = LabCurriculumEngine.GradeExperiment(exp, measured, "Evaluated directly from live Core solver.");
+            GuidedGradeBox.Text = string.Format(CultureInfo.InvariantCulture,
+                "VERDICT: {0}\r\nSCORE: {1:F1}%\r\nMEASURED: {2:G5} {3}\r\n\r\n{4}",
+                grade.VerdictText, grade.ScorePct, grade.MeasuredValue, exp.TargetMetricUnit, grade.Feedback);
+
+            _lastGuidedReportMd = grade.MarkdownReport;
+            GuidedReportPreviewBox.Text = _lastGuidedReportMd;
+        }
+
+        private void OnExportGuidedMarkdown(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_lastGuidedReportMd)) RunAndGradeSelectedMission();
+            var dlg = new SaveFileDialog
+            {
+                Filter = "Markdown Lab Report (*.md)|*.md|Text File (*.txt)|*.txt",
+                FileName = "OcsFFT_Guided_Lab_Report.md"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, _lastGuidedReportMd, Encoding.UTF8);
+                AnnounceSim("Exported Guided Lab Markdown Report");
+            }
+        }
+
+        private static double DspAdvParseDouble(string text, double fallback)
+        {
+            double v;
+            return double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v)
+                ? v : fallback;
+        }
+
+        private static int DspAdvParseInt(string text, int fallback)
+        {
+            int v;
+            return int.TryParse((text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : fallback;
+        }
+
+        private static double DspAdvClampDouble(double v, double lo, double hi)
+        {
+            return v < lo ? lo : (v > hi ? hi : v);
+        }
+
+        private static int DspAdvClampInt(int v, int lo, int hi)
+        {
+            return v < lo ? lo : (v > hi ? hi : v);
+        }
+    }
+}

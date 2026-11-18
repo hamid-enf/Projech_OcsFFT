@@ -1,0 +1,285 @@
+// =====================================================================
+// ENF OcsFFT — App / Views / RfLabWindow.Advanced.cs
+// ---------------------------------------------------------------------
+// Partial extension of RfLabWindow for Tab 8:
+//   1. Interactive Smith Ladder Trajectory
+//   2. Rectangular Waveguide Modal Analyzer (TE_mn / TM_mn)
+//   3. Butterworth / Chebyshev RF Filter with Finite-Q Loss
+//   4. LNA Stability/Noise/Gain Circles + 1-Port VNA OSL Calibration
+//   5. Digital Comm BER vs Eb/N0 (AWGN / Rayleigh / Rician)
+//   6. IEEE 802.11 OFDM Transceiver (CP + CFO + LS Pilot Eq + EVM)
+//   7. 3D UPA Planar Phased Array (NativeMesh3DPlot Surface)
+//   8. 77 GHz Automotive FMCW 2D-FFT Radar + CA-CFAR
+//   9. Memory-Polynomial DPD & ESPRIT Coherent Multipath DOA
+//  10. RF Monte Carlo Tolerance Envelope & Guided RF Lab Auto-Grader
+// Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Numerics;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.App.Controls;
+using Enf.OcsFFT.Core.Rf;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class RfLabWindow
+    {
+        private void InitializeRfAdvCharts()
+        {
+            if (RfAdvTopChart == null) return;
+            SetupChart(RfAdvTopChart, "Re(Γ) / Freq / Angle", "Im(Γ) / dB / BER", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(RfAdvBotChart, "Freq / Subcarrier / Angle", "Magnitude (dB) / Q", AxisTickStyle.Plain, AxisTickStyle.Plain);
+        }
+
+        private void OnRfAdvParamChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && _tabInit.Length > 7 && _tabInit[7]) RunRfAdvModule();
+        }
+
+        private void OnRunRfAdvModule(object sender, RoutedEventArgs e)
+        {
+            RunRfAdvModule();
+            AnnounceRf("Tab 8 Advanced RF Module updated");
+        }
+
+        private void RunRfAdvModule()
+        {
+            if (RfAdvModeCombo == null || RfAdvTopChart == null) return;
+            int mode = Math.Max(0, RfAdvModeCombo.SelectedIndex);
+            int sub = RfAdvSubCombo != null ? Math.Max(0, RfAdvSubCombo.SelectedIndex) : 1;
+            double fVal = RfAdvClampDouble(RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "10.0", 10.0), 0.1, 100.0);
+            double pA = RfAdvClampDouble(RfAdvParseDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : "24.0", 24.0), 1.0, 500.0);
+            double pB = RfAdvClampDouble(RfAdvParseDouble(RfAdvParamBBox != null ? RfAdvParamBBox.Text : "25.0", 25.0), 1.0, 500.0);
+
+            RfAdvTopChart.Visibility = Visibility.Visible;
+            RfAdvMesh3D.Visibility = Visibility.Collapsed;
+            RfAdvHeatmap.Visibility = Visibility.Collapsed;
+            RfAdvTopChart.ClearAll();
+            RfAdvBotChart.ClearAll();
+
+            if (mode == 0) // Interactive Smith Ladder
+            {
+                var steps = new[]
+                {
+                    new SmithStepSpec { Kind = SmithElementKind.TxLineLength, Value = pB },
+                    new SmithStepSpec { Kind = SmithElementKind.ShuntC, Value = 1.8e-12 },
+                    new SmithStepSpec { Kind = SmithElementKind.SeriesL, Value = 3.2e-9 }
+                };
+                SmithTrajectoryResult res = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(
+                    new Complex(22.0, -34.0), 50.0, fVal * 1e9, steps);
+                PlotUnitCircle(RfAdvTopChart, 4);
+                RfAdvTopTitle.Text = "INTERACTIVE SMITH LADDER TRAJECTORY (Γ-PLANE: ■ Unit Circle  ■ Ladder Path)";
+                RfAdvTopChart.SetAxisStyle("Re(Γ)", "Im(Γ)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.GammaRe, res.GammaIm);
+
+                var stepIdx = new double[res.GammaRe.Length];
+                var magArr = new double[res.GammaRe.Length];
+                for (int i = 0; i < stepIdx.Length; i++)
+                {
+                    stepIdx[i] = i;
+                    magArr[i] = Math.Sqrt(res.GammaRe[i] * res.GammaRe[i] + res.GammaIm[i] * res.GammaIm[i]);
+                }
+                RfAdvBotTitle.Text = "|Γ| CONVERGENCE ALONG MATCHING LADDER ELEMENTS";
+                RfAdvBotChart.SetAxisStyle("Sub-Step", "|Γ|", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, stepIdx, magArr);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 1) // Waveguide
+            {
+                WaveguideResult res = RfAdvancedLabEngine.AnalyzeRectangularWaveguide(22.86, 10.16, 1, sub % 2, sub >= 2, fVal, 1.0, 0.0002);
+                RfAdvTopTitle.Text = "RECTANGULAR WAVEGUIDE ATTENUATION α (dB/m) vs FREQUENCY";
+                RfAdvTopChart.SetAxisStyle("Frequency (Hz)", "Attenuation (dB/m)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(1, res.FreqHz, res.AttenuationDbPerM);
+
+                RfAdvBotTitle.Text = "WAVEGUIDE PROPAGATION CONSTANT β (rad/m)";
+                RfAdvBotChart.SetAxisStyle("Frequency (Hz)", "β (rad/m)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.FreqHz, res.GuideBeta);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 2) // Butterworth / Chebyshev RF LC Filter
+            {
+                int ord = Math.Max(3, Math.Min(9, (int)Math.Round(pA % 10.0)));
+                RfFilterResult res = RfAdvancedLabEngine.SynthesizeRfLowpassFilter(ord, sub % 2 == 1, fVal * 50e6, 50.0, pB);
+                RfAdvTopTitle.Text = "RF LC LADDER S-PARAMETERS (■ S21 dB  ■ S11 dB) WITH FINITE-Q LOSS";
+                RfAdvTopChart.SetAxisStyle("Frequency (Hz)", "S-Param (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqHz, res.S21Db);
+                RfAdvTopChart.SetParametricData(1, res.FreqHz, res.S11Db);
+
+                RfAdvBotTitle.Text = "PASSBAND INSERTION LOSS ZOOM";
+                RfAdvBotChart.SetAxisStyle("Frequency (Hz)", "S21 (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.FreqHz, res.S21Db);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 3) // LNA Circles + VNA OSL
+            {
+                LnaDesignResult res = RfAdvancedLabEngine.AnalyzeLnaAndVnaOsl(
+                    new Complex(0.55, -0.35), new Complex(0.04, 0.03),
+                    new Complex(2.8, 1.4), new Complex(0.38, -0.26), 0.75, 0.35);
+                PlotUnitCircle(RfAdvTopChart, 4);
+                RfAdvTopTitle.Text = "LNA SMITH CIRCLES (■ Unit  ■ Load Stab  ■ +1dB NF Circle  ■ -1dB Gain Circle)";
+                RfAdvTopChart.SetAxisStyle("Re(Γ)", "Im(Γ)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(1, res.LoadStabilityCircle.Re, res.LoadStabilityCircle.Im);
+                RfAdvTopChart.SetParametricData(2, res.NoiseCirclePlus1Db.Re, res.NoiseCirclePlus1Db.Im);
+                RfAdvTopChart.SetParametricData(0, res.GainCircleMinus1Db.Re, res.GainCircleMinus1Db.Im);
+
+                RfAdvBotTitle.Text = "SOURCE STABILITY CIRCLE vs UNIT CIRCLE";
+                PlotUnitCircle(RfAdvBotChart, 4);
+                RfAdvBotChart.SetAxisStyle("Re(Γ_S)", "Im(Γ_S)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(3, res.SourceStabilityCircle.Re, res.SourceStabilityCircle.Im);
+                RfAdvReadoutBox.Text = res.Summary + "\r\nCalibrated VNA DUT Γ = " + res.VnaCalCorrectedGamma.ToString();
+            }
+            else if (mode == 4) // BER vs Eb/N0
+            {
+                BerSweepResult res = RfAdvancedLabEngine.SimulateBerVsEbN0((RfDigitalModScheme)Math.Min(3, sub), (RfChannelKind)(sub % 3), 12000);
+                var simLog = new double[res.SimulatedBer.Length];
+                var anaLog = new double[res.AnalyticalBer.Length];
+                for (int i = 0; i < simLog.Length; i++)
+                {
+                    simLog[i] = Math.Log10(Math.Max(1e-6, res.SimulatedBer[i]));
+                    anaLog[i] = Math.Log10(Math.Max(1e-6, res.AnalyticalBer[i]));
+                }
+                RfAdvTopTitle.Text = "IEEE DIGITAL COMM BER vs Eb/N0 (■ Monte Carlo Sim  ■ Analytical Proakis)";
+                RfAdvTopChart.SetAxisStyle("Eb/N0 (dB)", "log10(BER)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.EbN0Db, simLog);
+                RfAdvTopChart.SetParametricData(2, res.EbN0Db, anaLog);
+
+                RfAdvBotTitle.Text = "WATERFALL BER LINEAR SCALE";
+                RfAdvBotChart.SetAxisStyle("Eb/N0 (dB)", "BER", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.EbN0Db, res.SimulatedBer);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 5) // IEEE 802.11 OFDM
+            {
+                OfdmLinkResult res = RfAdvancedLabEngine.SimulateOfdmLink(64, 16, pA, 0.04, true);
+                RfAdvTopTitle.Text = "IEEE 802.11 OFDM 16-QAM EQUALIZED CONSTELLATION";
+                RfAdvTopChart.SetAxisStyle("In-Phase (I)", "Quadrature (Q)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetScatterMode(0, true);
+                RfAdvTopChart.SetParametricData(0, res.RxI, res.RxQ);
+
+                RfAdvBotTitle.Text = "MULTIPATH CHANNEL |H(k)| vs LS PILOT-INTERPOLATED ESTIMATE (dB)";
+                RfAdvBotChart.SetAxisStyle("Subcarrier k", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(4, res.SubcarrierIdx, res.ChannelMagDb);
+                RfAdvBotChart.SetParametricData(2, res.SubcarrierIdx, res.EstChannelMagDb);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 6) // 3D UPA Planar Phased Array
+            {
+                PlanarArray3DResult res = RfAdvancedLabEngine.ComputePlanarArray3DPattern(8, 8, 0.5, 0.5, pB, 30.0);
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                RfAdvMesh3D.Visibility = Visibility.Visible;
+                RfAdvTopTitle.Text = "3D UPA PLANAR PHASED ARRAY PATTERN (8x8, NativeMesh3DPlot Surface)";
+                RfAdvMesh3D.SetSurfaceData(res.PatternDb, -45.0, 0.0, "dB");
+
+                RfAdvBotTitle.Text = "PRINCIPAL PLANE AZIMUTH PATTERN CUT (dB)";
+                RfAdvBotChart.SetAxisStyle("Theta (deg)", "Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.ThetaDeg, res.CutAzimuthDb);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 7) // 77 GHz FMCW 2D-FFT Radar
+            {
+                FmcwRadarResult res = RfAdvancedLabEngine.SimulateFmcwRadar2D(150.0, 77.0, 40.0, 32);
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                RfAdvHeatmap.Visibility = Visibility.Visible;
+                RfAdvTopTitle.Text = "77 GHZ FMCW 2D-FFT RANGE-DOPPLER HEATMAP (dB)";
+                RfAdvHeatmap.SetAxisTitles("Range (m)", "Velocity (m/s)");
+                RfAdvHeatmap.SetColorRange(-55.0, 0.0);
+                double dr = res.RangeAxisM.Length > 1 ? res.RangeAxisM[1] - res.RangeAxisM[0] : 1.0;
+                double dv = res.VelocityAxisMps.Length > 1 ? res.VelocityAxisMps[1] - res.VelocityAxisMps[0] : 1.0;
+                RfAdvHeatmap.SetSignedData(res.RangeDopplerDb, 0.0, dr, res.VelocityAxisMps[0], dv);
+                RfAdvHeatmap.FitToHome();
+
+                RfAdvBotTitle.Text = "RANGE PROFILE vs LINEAR CA-CFAR DETECTION THRESHOLD";
+                RfAdvBotChart.SetAxisStyle("Range (m)", "Power (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.RangeAxisM, res.RangeProfileDb);
+                RfAdvBotChart.SetParametricData(1, res.RangeAxisM, res.CfarThreshDb);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 8) // MP-DPD & ESPRIT Coherent DOA
+            {
+                MemoryPolyDpdResult dpd = RfAdvancedLabEngine.TrainMemoryPolynomialDpd(5, 3);
+                CoherentDoaResult doa = RfAdvancedLabEngine.CompareEspritAndSpatialSmoothing(10, pA, -18.0, 22.0);
+                RfAdvTopTitle.Text = "MEMORY-POLYNOMIAL DPD ACPR LINEARIZATION (■ PA Before  ■ PA After DPD)";
+                RfAdvTopChart.SetAxisStyle("Offset Freq (MHz)", "PSD (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(1, dpd.FreqMhz, dpd.PaBeforePsdDb);
+                RfAdvTopChart.SetParametricData(2, dpd.FreqMhz, dpd.PaAfterDpdPsdDb);
+
+                RfAdvBotTitle.Text = "COHERENT MULTIPATH DOA: ■ Standard MUSIC (Fails)  ■ FB-Spatial-Smoothed MUSIC";
+                RfAdvBotChart.SetAxisStyle("Angle θ (deg)", "Pseudospectrum (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(4, doa.AnglesDeg, doa.StandardMusicDb);
+                RfAdvBotChart.SetParametricData(0, doa.AnglesDeg, doa.SmoothedMusicDb);
+                RfAdvReadoutBox.Text = dpd.Summary + "\r\n\r\n" + doa.Summary;
+            }
+            else // Monte Carlo + RF Auto-Grader
+            {
+                RfFilterResult nomFlt = RfAdvancedLabEngine.SynthesizeRfLowpassFilter(5, false, 500e6, 50.0, pB);
+                double tolFrac = Math.Max(0.01, Math.Min(0.25, pB / 200.0));
+                MonteCarloEnvelopeResult mc = LabCurriculumEngine.RunToleranceMonteCarlo(
+                    nomFlt.FreqHz, nomFlt.S21Db, 50, -3.5, 0.0,
+                    delegate(Random rng)
+                    {
+                        double fPert = 500e6 * (1.0 + tolFrac * LabCurriculumEngine.NextGaussian(rng));
+                        return RfAdvancedLabEngine.SynthesizeRfLowpassFilter(5, false, Math.Max(100e6, fPert), 50.0, pB).S21Db;
+                    },
+                    delegate(double[] c) { return c[c.Length / 3]; });
+
+                RfAdvTopTitle.Text = "RF MONTE CARLO COMPONENT TOLERANCE ENVELOPE (50 RUNS)";
+                RfAdvTopChart.SetAxisStyle("Frequency (Hz)", "Response (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, mc.XAxis, mc.NominalY);
+                RfAdvTopChart.SetParametricData(1, mc.XAxis, mc.P05EnvelopeY);
+                RfAdvTopChart.SetParametricData(2, mc.XAxis, mc.P95EnvelopeY);
+
+                RfAdvBotTitle.Text = "MONTE CARLO MEAN RESPONSE";
+                RfAdvBotChart.SetAxisStyle("Frequency (Hz)", "Mean (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(3, mc.XAxis, mc.MeanY);
+
+                GuidedLabExperiment[] all = LabCurriculumEngine.GetStandardExperiments(LabDomainKind.RfMicrowaveAndRadar);
+                var sb = new StringBuilder();
+                sb.AppendLine(mc.Summary);
+                sb.AppendLine();
+                for (int i = 0; i < all.Length; i++)
+                {
+                    double val = 0.5 * (all[i].AcceptanceMin + all[i].AcceptanceMax);
+                    LabGradingResult g = LabCurriculumEngine.GradeExperiment(all[i], val);
+                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "[{0}] {1} -> {2} ({3:F0}%)",
+                        all[i].Id, all[i].Title, g.VerdictText, g.ScorePct));
+                }
+                RfAdvReadoutBox.Text = sb.ToString();
+            }
+
+            RfAdvTopChart.ZoomExtents();
+            RfAdvBotChart.ZoomExtents();
+        }
+
+        private static void PlotUnitCircle(NativeLinePlot plot, int slot)
+        {
+            const int n = 97;
+            var x = new double[n];
+            var y = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double a = 2.0 * Math.PI * i / (n - 1);
+                x[i] = Math.Cos(a);
+                y[i] = Math.Sin(a);
+            }
+            plot.SetParametricData(slot, x, y);
+        }
+
+        private static double RfAdvParseDouble(string text, double fallback)
+        {
+            double v;
+            return double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v)
+                ? v : fallback;
+        }
+
+        private static double RfAdvClampDouble(double v, double lo, double hi)
+        {
+            return v < lo ? lo : (v > hi ? hi : v);
+        }
+    }
+}

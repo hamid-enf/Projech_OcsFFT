@@ -3919,6 +3919,288 @@
                     </TabItem>
                 </TabControl>
             </TabItem>
+
+            <!-- TAB 11: SIGNALS & SYSTEMS, MODERN CONTROL, PHD DSP, MONTE CARLO & GUIDED LAB GRADER -->
+            <TabItem x:Name="CurriculumAdvTabItem" Header="11. Signals · Modern Control · Guided Lab">
+                <TabControl x:Name="DspAdvSubTabs" SelectionChanged="OnDspAdvSubTabChanged" Margin="2">
+                    <!-- 11A: SIGNALS & SYSTEMS (CONVOLUTION, FOURIER GIBBS, S/Z POLE-ZERO, LTI) -->
+                    <TabItem Header="11A. Signals &amp; Systems (Conv · Fourier · s/z · LTI)">
+                        <Grid Margin="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="340" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="Signals &amp; Systems Module">
+                                        <StackPanel>
+                                            <ComboBox x:Name="SigSysModeCombo" SelectedIndex="0" SelectionChanged="OnSigSysParamChanged" Margin="0,2">
+                                                <ComboBoxItem Content="Discrete Convolution Stepper y[n]=x*h" />
+                                                <ComboBoxItem Content="Fourier Series &amp; Gibbs Phenomenon" />
+                                                <ComboBoxItem Content="s/z Pole-Zero, Bilinear Prewarp &amp; Group Delay" />
+                                                <ComboBoxItem Content="LTI Property Verifier (Linearity + Time-Inv)" />
+                                            </ComboBox>
+                                            <Grid Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="130" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Conv Shift n / Harmonics:" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="SigSysNBox" Text="16" Margin="0,2" />
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Cutoff fc / fs (Hz):" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="SigSysFcBox" Text="1200" Width="82" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="SigSysFsBox" Text="8000" Width="82" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Waveform / Filter:" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="SigSysSubCombo" SelectedIndex="0" Margin="0,2">
+                                                    <ComboBoxItem Content="Preset 0 (Square / Exp / Butterworth)" />
+                                                    <ComboBoxItem Content="Preset 1 (Sawtooth / Rect / Chebyshev)" />
+                                                    <ComboBoxItem Content="Preset 2 (Triangle / Matched / Notch)" />
+                                                    <ComboBoxItem Content="Preset 3 (Rectified / Sinc / Non-LTI)" />
+                                                </ComboBox>
+                                            </Grid>
+                                            <Slider x:Name="SigSysNSlider" Minimum="1" Maximum="45" Value="16" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                    ValueChanged="OnSigSysSliderChanged" Margin="0,6,0,2" />
+                                            <Button Content="Run Signals &amp; Systems Module" Click="OnRunSigSysModule" Padding="10,6" Margin="0,4,0,0"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="IEEE / Analytical Readout">
+                                        <TextBox x:Name="SigSysReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="300" VerticalScrollBarVisibility="Auto" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="6" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                        <TextBlock x:Name="SigSysTopTitle" Grid.Row="0" Text="CONVOLUTION / FOURIER / POLE-ZERO PLOT" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                        <controls:NativeLinePlot x:Name="SigSysTopChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                        <TextBlock x:Name="SigSysBotTitle" Grid.Row="0" Text="RESPONSE / GROUP DELAY / ERROR" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                        <controls:NativeLinePlot x:Name="SigSysBotChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- 11B: MODERN CONTROL (LQR/OBSERVER, SMC vs MPC), FAULT INJECTION, MONTE CARLO, SIGMA-DELTA, FPGA TCL -->
+                    <TabItem Header="11B. LQR/MPC · Faults · Monte Carlo · ΣΔ/SAR · FPGA">
+                        <Grid Margin="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="350" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="Module &amp; Fault / Tolerance Controls">
+                                        <StackPanel>
+                                            <ComboBox x:Name="ModCtrlModeCombo" SelectedIndex="0" SelectionChanged="OnModCtrlParamChanged" Margin="0,2">
+                                                <ComboBoxItem Content="State-Space LQR (CARE) + Luenberger Observer" />
+                                                <ComboBoxItem Content="Sliding Mode Control (SMC) vs Constrained MPC" />
+                                                <ComboBoxItem Content="Circuit Fault Injection + Rectifier Ripple" />
+                                                <ComboBoxItem Content="Monte Carlo RLC Tolerance Envelope (50 runs)" />
+                                                <ComboBoxItem Content="IEEE 1241 ΣΔ Modulator vs SAR ADC Trace" />
+                                                <ComboBoxItem Content="FPGA Artix-7 Resource Est + Vivado Tcl" />
+                                            </ComboBox>
+                                            <Grid Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="135" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Plant / Fault Preset:" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ModCtrlPlantCombo" SelectedIndex="0" Margin="0,2">
+                                                    <ComboBoxItem Content="Inverted Pendulum / Healthy / Full-Wave" />
+                                                    <ComboBoxItem Content="Ball &amp; Beam / Open Cap / Half-Wave" />
+                                                    <ComboBoxItem Content="DC Motor / Shorted Inductor" />
+                                                    <ComboBoxItem Content="Two-Tank / Leaky Cap ESR=8Ω" />
+                                                </ComboBox>
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Text="LQR Q / R Weight:" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="ModCtrlQBox" Text="12.0" Width="82" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="ModCtrlRBox" Text="0.5" Width="82" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="2" Grid.Column="0" Text="MC Tol (%) / OSR:" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="ModCtrlTolBox" Text="10.0" Width="82" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="ModCtrlOsrBox" Text="64" Width="82" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Disturbance / Load Ω:" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="ModCtrlDistBox" Text="1.2" Margin="0,2" />
+                                            </Grid>
+                                            <Button Content="Simulate Modern Control / Mixed-Signal" Click="OnRunModCtrlModule" Padding="10,6" Margin="0,6,0,0"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Engineering Metrics &amp; Vivado Tcl Output">
+                                        <TextBox x:Name="ModCtrlReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="300" VerticalScrollBarVisibility="Auto" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="6" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                        <TextBlock x:Name="ModCtrlTopTitle" Grid.Row="0" Text="STATE TRAJECTORY / MONTE CARLO ENVELOPE / ΣΔ PSD" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                        <controls:NativeLinePlot x:Name="ModCtrlTopChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                        <TextBlock x:Name="ModCtrlBotTitle" Grid.Row="0" Text="CONTROL EFFORT / OBSERVER ERROR / SAR TRACE" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                        <controls:NativeLinePlot x:Name="ModCtrlBotChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- 11C: PHD DSP & SPATIAL AUDIO (OMP COMPRESSED SENSING, BISPECTRUM, IMAGE-SOURCE RIR, MVDR MIC, AEC) -->
+                    <TabItem Header="11C. PhD DSP &amp; Spatial Audio (OMP · Bispectrum · RIR · MVDR · AEC)">
+                        <Grid Margin="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="340" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="PhD DSP &amp; Acoustic Array Engine">
+                                        <StackPanel>
+                                            <ComboBox x:Name="PhdDspModeCombo" SelectedIndex="0" SelectionChanged="OnPhdDspParamChanged" Margin="0,2">
+                                                <ComboBoxItem Content="OMP Compressed Sensing Recovery (Sparse Signal)" />
+                                                <ComboBoxItem Content="Bispectrum / Bicoherence Quadratic Coupling" />
+                                                <ComboBoxItem Content="Allen-Berkley Image-Source Room RIR (RT60/D50/C80)" />
+                                                <ComboBoxItem Content="MVDR 4-Mic Acoustic Beamformer Polar Nulls" />
+                                                <ComboBoxItem Content="NLMS + Geigel Double-Talk AEC (ERLE)" />
+                                            </ComboBox>
+                                            <Grid Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="130" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="OMP M / Sparsity K:" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="PhdDspMBox" Text="48" Width="82" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="PhdDspKBox" Text="5" Width="82" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Room Absorption α:" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="PhdDspAlphaBox" Text="0.32" Margin="0,2" />
+                                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Target / Jammer (°):" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="PhdDspTgtDegBox" Text="15" Width="82" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="PhdDspJamDegBox" Text="-40" Width="82" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <Button Content="Run PhD DSP / Audio Lab" Click="OnRunPhdDspModule" Padding="10,6" Margin="0,6,0,0"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="IEEE / Acoustic Telemetry">
+                                        <TextBox x:Name="PhdDspReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="310" VerticalScrollBarVisibility="Auto" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="6" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                        <TextBlock x:Name="PhdDspTopTitle" Grid.Row="0" Text="OMP / RIR / MVDR / AEC WAVEFORM" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                        <controls:NativeLinePlot x:Name="PhdDspTopChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                        <TextBlock x:Name="PhdDspBotTitle" Grid.Row="0" Text="BISPECTRUM BICOHERENCE / SCHROEDER DECAY / ERLE" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                        <controls:NativeHeatmapPlot x:Name="PhdDspHeatmap" Grid.Row="1" Visibility="Collapsed" />
+                                        <controls:NativeLinePlot x:Name="PhdDspBotChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- 11D: UNIFIED GUIDED LAB CURRICULUM, AUTO-GRADER & MARKDOWN REPORT GENERATOR -->
+                    <TabItem Header="11D. Unified Guided Lab &amp; IEEE Auto-Grader">
+                        <Grid Margin="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="420" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                <GroupBox Header="Guided Engineering Mission (DSP · RF · Robotics · All Tiers)">
+                                    <StackPanel>
+                                        <ComboBox x:Name="GuidedMissionCombo" SelectedIndex="0" SelectionChanged="OnGuidedMissionChanged" Margin="0,2" />
+                                        <TextBox x:Name="GuidedObjectiveBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="210" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" />
+                                        <WrapPanel Margin="0,8,0,0">
+                                            <Button Content="Run &amp; Auto-Grade Mission" Click="OnRunAndGradeMission" Padding="11,6"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
+                                            <Button Content="Export Markdown Report" Click="OnExportGuidedMarkdown" Padding="10,6" Margin="0,0,0,4" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </GroupBox>
+                                <GroupBox Header="Auto-Grader Score &amp; IEEE/ISO Rubric Checks">
+                                    <TextBox x:Name="GuidedGradeBox" IsReadOnly="True" TextWrapping="Wrap"
+                                             FontFamily="Consolas" FontSize="11" Height="270" VerticalScrollBarVisibility="Auto" />
+                                </GroupBox>
+                            </StackPanel>
+                            <Border Grid.Column="1" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="8">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="GENERATED LAB REPORT PREVIEW (MARKDOWN / IEEE AUDIT TRAIL)"
+                                               FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,6" />
+                                    <TextBox x:Name="GuidedReportPreviewBox" IsReadOnly="True" TextWrapping="Wrap"
+                                             FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto" />
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                    </TabItem>
+                </TabControl>
+            </TabItem>
         </TabControl>
 
             <GridSplitter x:Name="SchematicDockSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"

@@ -12,10 +12,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 90 | 98,873 | 52 | 99 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 90 | 98,889 | 52 | 99 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,366 | 7 | 23 |
 | OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,401 | 0 | 102 |
-| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 458 | 204,141 | 0 | 1353 |
+| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 458 | 204,226 | 0 | 1353 |
 | OcsFFT.Core.Tests | Exe | net472 | 7.3 | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0, net472 | 7.3 | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,485 | 0 | 49 |
@@ -85,7 +85,7 @@ One row per source folder, so a change can be located before it is made.
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 1,915 | 1 |
 | Services | 11 | 3,889 | 22 |
-| Views | 59 | 87,115 | 67 |
+| Views | 59 | 87,131 | 67 |
 
 ### OcsFFT.Charting
 
@@ -125,7 +125,7 @@ One row per source folder, so a change can be located before it is made.
 | Power | 11 | 2,812 | 36 |
 | Rf | 5 | 3,936 | 28 |
 | Robotics | 5 | 2,273 | 37 |
-| SelfTest | 92 | 64,357 | 263 |
+| SelfTest | 92 | 64,442 | 263 |
 | Signals | 169 | 72,147 | 477 |
 | Streams | 6 | 1,823 | 15 |
 | Ui | 6 | 935 | 11 |
@@ -171,7 +171,7 @@ defects hid longest.
 | 3,146 | OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | OcsFFT.App |
 | 2,957 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
 | 2,698 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
-| 2,647 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.xaml.cs | OcsFFT.App |
+| 2,650 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.xaml.cs | OcsFFT.App |
 | 2,596 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | OcsFFT.App |
 | 2,536 | OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | OcsFFT.App |
 | 2,478 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
