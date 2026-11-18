@@ -845,7 +845,7 @@ namespace Enf.OcsFFT.App.Views
                 _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawLabelBanner(cv, w, h, "ICP Point-Cloud & VIO Fusion"); };
                 RobAdvReadoutBox.Text = icp.Summary;
             }
-            else
+            else if (mode == 14) // ROS 2 rosbridge JSON + KUKA/ABB/FANUC + ISO/TS 15066
             {
                 double[] q = { yaw, pitch - 90.0, 45.0, -30.0, roll, 15.0 };
                 Ros2AndVendorExportResult exp = RoboticsFrontierEngine.BuildRos2BridgeAndVendorCode(q, loadKg * 18.0, 1.2);
