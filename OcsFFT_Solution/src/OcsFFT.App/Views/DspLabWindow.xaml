@@ -191,8 +191,13 @@
                     <Button Content="📡 DTFT &amp; Sinc" Click="OnQuickOpenDtftSincDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
                     <Button Content="🎙 2D Audio GCC-PHAT" Click="OnQuickOpenGccPhatDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
                     <Button Content="⚡ IEC 61000 PQ" Click="OnQuickOpenIecPqDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🔬 Step MNA/Phasor" Click="OnQuickOpenStepMnaDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🎛 ALU &amp; 7-Seg" Click="OnQuickOpenLogicAluDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🌊 Multirate SST" Click="OnQuickOpenMultirateDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📚 Course Tree" Click="OnQuickCourseTreeDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🌐 EN/FA" Click="OnToggleGlobalLangDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
                     <Button Content="🎓 Batch Grader" Click="OnQuickBatchGradeDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📋 All 41 Modules" Click="OnQuickOpenCatalogDsp" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
+                    <Button Content="📋 All 48 Modules" Click="OnQuickOpenCatalogDsp" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
                 </WrapPanel>
             </Grid>
         </Border>
@@ -4398,6 +4403,13 @@
                                                 <ComboBoxItem Content="39. [W2 M.Sc.] JPEG 2D-DCT Rate-Distortion &amp; MDCT Masking" />
                                                 <ComboBoxItem Content="40. [W2 Ph.D.] 2D Acoustic GCC-PHAT Heatmap + SST &amp; Kurtogram" />
                                                 <ComboBoxItem Content="41. [W2 Industry] IEC 61000-4-30 Class A PQ + Bit-True GUM Audit" />
+                                                <ComboBoxItem Content="42. [X2 IEEE 141] Step-by-Step MNA, Thevenin/Norton, 2-Port &amp; Phasor" />
+                                                <ComboBoxItem Content="43. [X2 IEEE 1164] 4-Bit ALU, 7-Segment Decoder &amp; Johnson Counter (.vcd)" />
+                                                <ComboBoxItem Content="44. [X2 IEEE Core] Signal Theorems (Parseval, Causality, BIBO, Prewarp)" />
+                                                <ComboBoxItem Content="45. [X2 IEEE TSP] Multirate Polyphase PR-QMF &amp; Synchrosqueezing (SST)" />
+                                                <ComboBoxItem Content="46. [X2 IEEE 754] Cycle-Accurate Sat/Wrap/TPDF &amp; STM32 MISRA-C" />
+                                                <ComboBoxItem Content="47. [X2 IEC 61000] 3-Phase PQ Unbalance/Pst, ISO 20816 &amp; EDF+ EEG ICA" />
+                                                <ComboBoxItem Content="48. [X2 Analog Twin] Switched-Cap Biquad vs IIR + Precision Rectifier" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4438,7 +4450,12 @@
                                                 <Button Content="+BB R" Click="OnAddBreadboardResDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="+BB C" Click="OnAddBreadboardCapDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="+BB D" Click="OnAddBreadboardDiodeDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <ToggleButton x:Name="DspBbWireBtn" Content="Wire Mode" Click="OnToggleBreadboardWireDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="+DIP LM741" Click="OnAddBreadboardDipDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Undo BB" Click="OnUndoBreadboardDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Reset BB" Click="OnResetBreadboardDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Notebook Diff" Click="OnCompareLabRunsDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Course &amp; Vault" Click="OnQuickCourseTreeDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Save Full v2" Click="OnSaveFullWorkspaceDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Load Full v2" Click="OnLoadFullWorkspaceDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Batch Grade" Click="OnOfflineBatchGradeDsp" Padding="7,5" Margin="0,0,4,4" />

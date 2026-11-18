@@ -501,6 +501,25 @@ namespace Enf.OcsFFT.App.Views
         private void OnQuickFdtdRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(56); }
         private void OnQuickUpa3dRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(6); }
         private void OnQuickSarGmpRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(63); }
+        private void OnQuickSlottedLineRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(64); }
+        private void OnQuickTimsRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(65); }
+        private void OnQuickItuFiberRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(67); }
+        private void OnQuickCisprRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(69); }
+        private void OnQuick3dSphereRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(71); }
+
+        private bool _rfGlobalFarsi;
+
+        private void OnToggleGlobalLangRf(object sender, RoutedEventArgs e)
+        {
+            _rfGlobalFarsi = !_rfGlobalFarsi;
+            var tr = Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.GetGlobalUiTranslations(_rfGlobalFarsi);
+            Title = tr["RF_TITLE"];
+            if (RfAdvReadoutBox != null)
+            {
+                RfAdvReadoutBox.FlowDirection = _rfGlobalFarsi ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                RfAdvReadoutBox.Text = tr["RF_TITLE"] + "\r\n" + tr["OFFLINE_READY"];
+            }
+        }
         private void OnQuickAllModulesRf(object sender, RoutedEventArgs e)
         {
             int cur = RfAdvModeCombo != null && RfAdvModeCombo.SelectedIndex >= 0 ? RfAdvModeCombo.SelectedIndex : 45;
@@ -552,6 +571,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
             if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
             if (RfAdvCadLayout != null) RfAdvCadLayout.Visibility = Visibility.Collapsed;
+            if (RfAdv3dScene != null) RfAdv3dScene.Visibility = Visibility.Collapsed;
             if (RfAdvKpiBar != null)
             {
                 RfAdvKpiBar.SetCard(0, "RF MODE", "#" + (mode + 1), KpiStatusKind.Neutral);
@@ -1564,7 +1584,7 @@ namespace Enf.OcsFFT.App.Views
                     RfAdvKpiBar.SetCard(3, "SFDR", res.TotalSfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
                 }
             }
-            else // W3 Ph.D./Ind: GMP DPD vs MP + SAR Backprojection + STAP + .cf32 + 2-Layer Gerber
+            else if (mode == 63) // W3 Ph.D./Ind: GMP DPD vs MP + SAR Backprojection + STAP + .cf32 + 2-Layer Gerber
             {
                 GmpDpdSarStapSdrResult res = RfPhaseW3Engine.RunGmpDpdSarStapAndSdrCf32(fVal, pA);
                 _lastRfX = res.FreqAxis; _lastRfY = res.GmpDpdPsdDb;
@@ -1586,6 +1606,160 @@ namespace Enf.OcsFFT.App.Views
                     RfAdvKpiBar.SetCard(2, "GMP ACPR", "+" + res.GmpAcprImproveDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
                     RfAdvKpiBar.SetCard(3, "STAP NULL", res.StapNullDepthDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
                 }
+            }
+            else if (mode == 64) // X3 IEEE 287: Slotted-Line Standing Wave Lab & Z_L Recovery
+            {
+                SlottedLineResult res = RfPhaseX3Engine.SimulateSlottedLine(fVal, pA * 3.0, pB - 20.0);
+                _lastRfX = res.DistanceMm; _lastRfY = res.StandingVoltage;
+                RfAdvTopTitle.Text = "IEEE 287 SLOTTED-LINE STANDING WAVE |V(d)|";
+                RfAdvTopChart.SetAxisStyle("Probe Position d (mm)", "|V(d)| (norm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.DistanceMm, res.StandingVoltage);
+                RfAdvBotTitle.Text = "SMITH CHART IMPEDANCE PROJECTION (|Γ| & d_min)";
+                PlotUnitCircle(RfAdvBotChart, 0);
+                RfAdvBotChart.SetParametricData(1, new[] { 0.0, res.GammaMag * Math.Cos(0.5) }, new[] { 0.0, res.GammaMag * Math.Sin(0.5) });
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "VSWR", res.Vswr.ToString("F2", CultureInfo.InvariantCulture) + ":1", res.Vswr < 3.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                    RfAdvKpiBar.SetCard(3, "d_min", res.FirstMinMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 65) // X3 IEEE 802.11: TIMS Modular Telecom I/II Workbench (TP1..TP8)
+            {
+                TimsModularResult res = RfPhaseX3Engine.RunModularTimWorkbench(sub % 4, Math.Min(30.0, pA));
+                _lastRfX = res.TimeAxis; _lastRfY = res.Tp3Modulated;
+                RfAdvTopTitle.Text = "TIMS TP1..TP5 SIGNALS: ■ TP1 NRZ  ■ TP3 RF Modulated  ■ TP5 Matched Rx";
+                RfAdvTopChart.SetAxisStyle("Sample Index", "Amplitude (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.TimeAxis, res.Tp1BitsNrz);
+                RfAdvTopChart.SetParametricData(1, res.TimeAxis, res.Tp3Modulated);
+                RfAdvTopChart.SetParametricData(2, res.TimeAxis, res.Tp5MatchedRx);
+                RfAdvBotTitle.Text = "TP7 RX CONSTELLATION (I vs Q)";
+                RfAdvBotChart.SetAxisStyle("In-Phase I", "Quadrature Q", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetScatterMode(0, true);
+                RfAdvBotChart.SetParametricData(0, res.Tp7ConstellationI, res.Tp7ConstellationQ);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "TP7 EVM", res.EvmPct.ToString("F1", CultureInfo.InvariantCulture) + "%", res.EvmPct < 15.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                    RfAdvKpiBar.SetCard(3, "BER", res.Ber.ToString("E1", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 66) // X3 IEEE 145: Passive Coupler / Rat-Race / Wilkinson / Hairpin BPF + DXF
+            {
+                MicrowavePassiveDxfResult res = RfPhaseX3Engine.DesignMicrowavePassiveWithDxf(sub % 4, fVal);
+                _lastRfX = res.FreqGhz; _lastRfY = res.S21Db;
+                RfAdvTopTitle.Text = "IEEE 145 PASSIVE MICROWAVE: ■ S11 (dB)  ■ S21 (dB)  ■ S31/Iso (dB)";
+                RfAdvTopChart.SetAxisStyle("Freq (GHz)", "S-Param (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.S11Db);
+                RfAdvTopChart.SetParametricData(1, res.FreqGhz, res.S21Db);
+                RfAdvTopChart.SetParametricData(2, res.FreqGhz, res.S31Db);
+                RfAdvBotTitle.Text = "CAD GEOMETRY PREVIEW (λg/4 = " + res.QuarterWaveMm.ToString("F2", CultureInfo.InvariantCulture) + " mm)";
+                RfAdvBotChart.SetParametricData(0, new[] { 0.0, res.QuarterWaveMm, res.QuarterWaveMm, 0.0, 0.0 }, new[] { 0.0, 0.0, res.QuarterWaveMm, res.QuarterWaveMm, 0.0 });
+                RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.DxfText;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "λg/4", res.QuarterWaveMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, "CAD DXF", "[READY]", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 67) // X3 ITU-R P.530 Fresnel Path Profile + ITU-T G.652 NLSE Fiber
+            {
+                FiberNlseAndItuPathResult res = RfPhaseX3Engine.RunFiberNlseAndMicrowaveProfile(Math.Max(10.0, pA), fVal, Math.Max(1.0, pB * 0.2));
+                _lastRfX = res.DistanceKm; _lastRfY = res.PathElevationM;
+                RfAdvTopTitle.Text = "ITU-R P.530 LINK PROFILE (k=4/3): ■ Terrain+Earth  ■ LOS  ■ 1st Fresnel Bottom";
+                RfAdvTopChart.SetAxisStyle("Path Distance (km)", "Elevation (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.DistanceKm, res.PathElevationM);
+                RfAdvTopChart.SetParametricData(1, res.DistanceKm, res.LosLineM);
+                RfAdvTopChart.SetParametricData(2, res.DistanceKm, res.FresnelBottomM);
+                RfAdvBotTitle.Text = "ITU-T G.652 NLSE FIBER SOLITON/DISPERSION: ■ Input  ■ After 50km SMF-28";
+                RfAdvBotChart.SetAxisStyle("Time (ps)", "Normalized Power", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.FiberTimePs, res.FiberPulseIn);
+                RfAdvBotChart.SetParametricData(1, res.FiberTimePs, res.FiberPulseOutNlse);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "F1 CLEAR", res.MinFresnelClearancePct.ToString("F1", CultureInfo.InvariantCulture) + "%", res.MinFresnelClearancePct >= 60.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                    RfAdvKpiBar.SetCard(3, "NLSE Q", res.FiberQFactorDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 68) // X3 IEEE 686 Micro-Doppler + MTI + OTFS vs OFDM + .s4p Diff Crosstalk
+            {
+                RadarMicroDopplerOtfsResult res = RfPhaseX3Engine.RunRadarMicroDopplerAndOtfs(Math.Max(600.0, pA * 60.0), fVal);
+                _lastRfX = res.SnrDb; _lastRfY = res.OtfsBer;
+                RfAdvTopTitle.Text = "IEEE 686 UAV ROTOR MICRO-DOPPLER SPECTROGRAM";
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                RfAdvHeatmap.Visibility = Visibility.Visible;
+                RfAdvHeatmap.SetAxisTitles("Time (ms)", "Doppler Shift (Hz)");
+                RfAdvHeatmap.SetColorRange(0.0, 2.0);
+                RfAdvHeatmap.SetSignedData(res.MicroDopplerSpec, 0.0, res.TimeMs[res.TimeMs.Length - 1], res.DopplerHz[0], res.DopplerHz[res.DopplerHz.Length - 1]);
+                RfAdvHeatmap.FitToHome();
+                RfAdvBotTitle.Text = "HIGH-DOPPLER MOBILITY BER: ■ OFDM (ICI Floor)  ■ OTFS (Delay-Doppler)";
+                RfAdvBotChart.SetAxisStyle("SNR (dB)", "BER", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.SnrDb, res.OfdmBer);
+                RfAdvBotChart.SetParametricData(1, res.SnrDb, res.OtfsBer);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "MTI CANCEL", res.MtiImprovementDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, ".s4p NEXT", res.NextDbAt10G.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 69) // X3 CISPR 32 LISN Conducted EMC Pre-Compliance (CM/DM)
+            {
+                CisprEmcPreComplianceResult res = RfPhaseX3Engine.RunCisprEmcPreCompliance(Math.Max(50.0, pA * 4.0), Math.Max(0.5, pB * 0.1));
+                _lastRfX = res.FreqMhz; _lastRfY = res.TotalEmissionDbUv;
+                RfAdvTopTitle.Text = "CISPR 32 LISN (50µH/50Ω): ■ Total QP  ■ Class B Limit  ■ CM  ■ DM";
+                RfAdvTopChart.SetAxisStyle("Freq (MHz)", "Level (dBµV)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqMhz, res.TotalEmissionDbUv);
+                RfAdvTopChart.SetParametricData(1, res.FreqMhz, res.CisprClassBLimitDbUv);
+                RfAdvTopChart.SetParametricData(2, res.FreqMhz, res.CmNoiseDbUv);
+                RfAdvBotTitle.Text = "DIFFERENTIAL-MODE (DM) vs COMMON-MODE (CM) DECOMPOSITION";
+                RfAdvBotChart.SetAxisStyle("Freq (MHz)", "dBµV", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.FreqMhz, res.DmNoiseDbUv);
+                RfAdvBotChart.SetParametricData(1, res.FreqMhz, res.CmNoiseDbUv);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "MARGIN", res.WorstMarginDb.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " dB", res.PassesClassB ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                    RfAdvKpiBar.SetCard(3, "CISPR 32", res.PassesClassB ? "PASS" : "FAIL", res.PassesClassB ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                }
+            }
+            else if (mode == 70) // X3 RF Analog Twin: Varactor VCO, Foster-Seeley FM, Mixer Spurs & Coupler Directivity
+            {
+                RfAnalogTwinX3Result res = RfPhaseX3Engine.RunRfAnalogTwinX3(900.0, 970.0, Math.Max(12.0, pB));
+                _lastRfX = res.VtuneVolts; _lastRfY = res.VcoFreqGhz;
+                RfAdvTopTitle.Text = "VARACTOR VCO C(V) TUNING & FOSTER-SEELEY FM S-CURVE";
+                RfAdvTopChart.SetAxisStyle("V_tune (V)", "f_VCO (GHz) / S-Curve", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.VtuneVolts, res.VcoFreqGhz);
+                RfAdvTopChart.SetParametricData(1, res.VtuneVolts, res.FosterSeeleySCurve);
+                RfAdvBotTitle.Text = "MIXER SPURIOUS PRODUCTS m·f_LO ± n·f_RF (dBm)";
+                RfAdvBotChart.SetAxisStyle("Spur Freq (MHz)", "Power (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetScatterMode(0, true);
+                RfAdvBotChart.SetParametricData(0, res.SpurFreqMhz, res.SpurLevelDbm);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "TRUE SWR", res.TrueSwr.ToString("F2", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, "APP SWR", res.ApparentSwrWithFiniteDirectivity.ToString("F2", CultureInfo.InvariantCulture), KpiStatusKind.Warning);
+                }
+            }
+            else // mode == 71: X1+X3 True 3D Antenna Radiation Sphere (Software Z-Buffer)
+            {
+                double az = pA;
+                double el = pB - 20.0;
+                RfAdvTopTitle.Text = "3D SOFTWARE Z-BUFFER ANTENNA RADIATION SPHERE (DRAG TO ORBIT 360°)";
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                if (RfAdv3dScene != null)
+                {
+                    RfAdv3dScene.Visibility = Visibility.Visible;
+                    RfAdv3dScene.SetRfRadiationSphere(az, el, 8, string.Format(CultureInfo.InvariantCulture,
+                        "IEEE 145 3D Array Radiation Sphere | Steer Az={0:F1}°, El={1:F1}° | N=8", az, el));
+                }
+                RfAdvBotTitle.Text = "AZIMUTH ELEVATION CUT SUMMARY";
+                RfAdvBotChart.SetParametricData(0, new[] { -90.0, az, 90.0 }, new[] { -20.0, 0.0, -20.0 });
+                RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                    "True 3D Software Z-Buffer Antenna Pattern: Azimuth={0:F1}°, Elevation={1:F1}° (Offline WriteableBitmap 3D Renderer)",
+                    az, el);
             }
 
             PhaseV1OfflineAndSpiceEngine.SaveUnifiedAutosave(new LabWorkspaceSnapshot

@@ -61,6 +61,10 @@ namespace Enf.OcsFFT.App.Dialogs
             _allItems.Add(new PaletteItem { Tag = "DSP · W2", Title = "Free Breadboard SPICE MNA, K-Map Quine-McCluskey + FSM Verilog, DTFT/Sinc, Block Diagram, JPEG/MDCT, GCC-PHAT & IEC 61000-4-30", ActionKey = "dsp:11E" });
             _allItems.Add(new PaletteItem { Tag = "RF · W3", Title = "Real .s1p/.s2p OSL/SOLT VNA Cal, M-FSK/GMSK/DSSS/DFE/Gardner, 40GHz PCB W<->Z0, RF Cascade Spurs & GMP DPD/SAR/STAP", ActionKey = "rf:SOLT" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · W4", Title = "Full 3D 6-DOF RNE Computed Torque, 4-Bar Grashof + S-Curve, Dynamic D* Lite + Multi-Robot, Zhang/PBVS Vision & 4-Pt TCP", ActionKey = "robotics:6-DOF RNE" });
+            _allItems.Add(new PaletteItem { Tag = "Offline · X1", Title = "Academic Course Tree (TVET..PhD), Offline SPICE Vault (LM741/NE555/74HC00), Run Notebook Diff & EN/FA", ActionKey = "dsp:11E" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · X2 IEEE", Title = "Step MNA/Thevenin/Phasor, 4-Bit ALU + 7-Seg, Parseval/BIBO, Polyphase QMF + SST, STM32 MISRA-C, 3-Ph PQ/EDF+ & Switched-Cap", ActionKey = "dsp:11E" });
+            _allItems.Add(new PaletteItem { Tag = "RF · X3 IEEE/CISPR", Title = "Slotted Line SWR, TIMS 8-TP Bench, Coupler/Filter DXF, NLSE/ITU-R P.530, Micro-Doppler/OTFS, CISPR 32 LISN & 3D Sphere", ActionKey = "rf:Slotted-Line" });
+            _allItems.Add(new PaletteItem { Tag = "Robotics · X4 ISO", Title = "8-Branch 6R IK & Singularity, Slider-Crank/Harmonic, Compliance Drag/C-Space, ORCA/HC-SR04, 3D Workcell ISO 9283 & Analog Servo", ActionKey = "robotics:ISO 9283" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Oscilloscope — Live Analog CH1..CH4 (ScopeTapHub Master)", ActionKey = "scope" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "FFT Spectrum Analyzer & EMC Masks", ActionKey = "fft" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Signal Lab — Arbitrary & Modulated Generator", ActionKey = "siglab" });

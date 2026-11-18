@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 762,
       "text_files": 754,
-      "lines": 397265,
+      "lines": 397949,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 102,
-        "cs_lines": 106483,
+        "cs_lines": 107063,
         "xaml_files": 53,
-        "xaml_lines": 19070,
+        "xaml_lines": 19115,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -359,7 +359,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeBreadboardCanvas.cs",
-            "lines": 239,
+            "lines": 314,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "BreadboardPart",
@@ -451,7 +451,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/CommandPaletteDialog.xaml.cs",
-            "lines": 116,
+            "lines": 120,
             "namespace": "Enf.OcsFFT.App.Dialogs",
             "public_types": [
               "CommandPaletteDialog",
@@ -815,7 +815,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs",
-            "lines": 2455,
+            "lines": 2643,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -1049,7 +1049,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs",
-            "lines": 1629,
+            "lines": 1803,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -1065,7 +1065,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs",
-            "lines": 1836,
+            "lines": 1975,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RoboticsLabWindow"
@@ -1817,7 +1817,7 @@
         ],
         "binary_references": [],
         "cs_files": 503,
-        "cs_lines": 227307,
+        "cs_lines": 227366,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4121,7 +4121,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 1470,
+            "lines": 1529,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -10337,7 +10337,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 102,
-        "cs_lines": 106483,
+        "cs_lines": 107063,
         "lang_version": [
           "7.3"
         ],
@@ -10385,7 +10385,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 503,
-        "cs_lines": 227307,
+        "cs_lines": 227366,
         "lang_version": [
           "7.3"
         ],
@@ -10620,7 +10620,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 92,
-        "lines": 64988,
+        "lines": 65047,
         "public_types": 263
       },
       {
@@ -10668,7 +10668,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
         "files": 12,
-        "lines": 2915,
+        "lines": 2990,
         "public_types": 18
       },
       {
@@ -10676,7 +10676,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Dialogs",
         "files": 9,
-        "lines": 1153,
+        "lines": 1157,
         "public_types": 11
       },
       {
@@ -10700,7 +10700,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 62,
-        "lines": 93052,
+        "lines": 93553,
         "public_types": 70
       },
       {
@@ -11734,5 +11734,5 @@
     "nodes": 140,
     "edges": 157
   },
-  "content_hash": "1cee9f512b9827637a72f5e517f60c43d5d3427d9a6a9fa2bc852604cf4fe8d3"
+  "content_hash": "8c3a00b4fce0b801dfc19d0628eccaf7cee43b58bce3975f012603ca7d7f03dd"
 }

@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseU1U2U3();
             TestPhaseV1V2V3V4();
             TestPhaseW1W2W3W4();
+            TestPhaseX1X2X3X4();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1465,6 +1466,64 @@ namespace Enf.OcsFFT.Core
                 && dstar.ReplanSucceeded && dstar.FinalFormationErrM < 0.25 && vis.ReprojectionRmsePx < 1.0 && vis.IbvsPixelErrPx[39] < 2.0
                 && tcp.WorkcellIsoPass && tcp.SafetyRelayDualChannelHealthy && tcp.GCodeAndKrlProgram.Contains("TOOL_DATA"),
                 "Phase W4 [Robotics]: 6-DOF RNE Computed Torque, 4-Bar+S-Curve, D* Lite+Multi-Robot, Zhang/PBVS Vision & 4-Pt TCP/ISO 13849 PLd");
+        }
+
+        private static void TestPhaseX1X2X3X4()
+        {
+            // X1: Offline Vault, Signed Exam Package, Local Lab Notebook & Academic Course Tree
+            SpiceComponentModel[] spiceLib = PhaseX1OfflineVaultAndNotebookEngine.GetStandardSpiceLibrary();
+            string edfHdr = PhaseX1OfflineVaultAndNotebookEngine.BuildSyntheticEdfPlusHeader("P01", "EEG", 256, 2, 10);
+            string s4p = PhaseX1OfflineVaultAndNotebookEngine.BuildOfflineDifferentialS4pSample();
+            OfflineExamPackage exam = PhaseX1OfflineVaultAndNotebookEngine.CreateSignedExamPackage("EX-01", "DSP", "IEEE 1241", 2, 5.0, "sec-x1");
+            bool examValid = PhaseX1OfflineVaultAndNotebookEngine.VerifyExamPackage(exam, "sec-x1");
+            LabRunRecord r1 = PhaseX1OfflineVaultAndNotebookEngine.RecordRun("DSP", "MNA", "IEEE 141", 5.0, 1.2, "A");
+            LabRunRecord r2 = PhaseX1OfflineVaultAndNotebookEngine.RecordRun("DSP", "MNA", "IEEE 141", 4.8, 1.5, "B");
+            LabRunComparisonResult diff = PhaseX1OfflineVaultAndNotebookEngine.CompareRuns(r1, r2);
+            CourseCurriculumNode[] tree = PhaseX1OfflineVaultAndNotebookEngine.GetAcademicCourseTree();
+            SelfTest.Check(spiceLib.Length >= 9 && edfHdr.Contains("EDF+C") && s4p.Contains("GHz S MA R 50")
+                && examValid && Math.Abs(diff.DeltaPrimary - (-0.2)) < 1e-6 && tree.Length >= 10,
+                "Phase X1 (Offline-First Vault & Course Tree): JEDEC/SPICE Lib, EDF+, .s4p, HMAC Exam, Run Diff & Curriculum");
+
+            // X2 DSP: IEEE 141 Step MNA/Thevenin, IEEE 1164/1364 ALU+7Seg, Parseval/BIBO, Polyphase QMF+SST, IEEE 754 Sat/TPDF+MISRA-C, IEC 61000 PQ+EDF+ & Switched-Cap
+            StepByStepCircuitResult mnaStep = DspPhaseX2Engine.SolveStepByStepCircuitMna(10.0, 330.0, 680.0, 470.0, 100.0, 0.47, 0.8);
+            DigitalLogicSuiteResult alu = DspPhaseX2Engine.RunDigitalLogicSuite(9, 4, 0);
+            SignalTheoremsResult thm = DspPhaseX2Engine.VerifySignalTheorems(800.0, 8000.0);
+            MultiratePolyphaseQmfResult qmf = DspPhaseX2Engine.RunPolyphaseMultirateQmf(256);
+            SynchrosqueezingResult sst = DspPhaseX2Engine.ComputeSynchrosqueezingAndRenyi(1000.0);
+            FixedPointCycleAuditResult fp = DspPhaseX2Engine.RunCycleAccurateFixedPointAudit(1.15);
+            ThreePhasePqAndEdfResult pq3 = DspPhaseX2Engine.RunEdfBciAndPowerQuality(2.5, 0.15);
+            AnalogTwinX2Result sc = DspPhaseX2Engine.RunAnalogTwinX2(1000.0, 50000.0, 3.3);
+            SelfTest.Check(mnaStep.VThevenin > 6.0 && alu.AluResult4Bit == 13 && alu.VerilogModule.Contains("ocsfft_alu_seg7")
+                && thm.ParsevalRelError < 1e-9 && thm.BiboStableOk && qmf.ReconstructionSnrDb > 18.0
+                && sst.SstRenyiEntropy <= sst.StftRenyiEntropy + 0.5 && fp.MisraCStm32Snippet.Contains("__SSAT")
+                && pq3.PositiveSeqV > 180.0 && sc.DualSlopeMeasuredV > 3.2 && sc.ThermalNoiseRmsUv > 0.0,
+                "Phase X2 [DSP IEEE/IEC]: Step MNA/Phasor, ALU+7Seg, Parseval, PR-QMF+SST, MISRA-C, 3-Ph PQ/EDF+ & Switched-Cap");
+
+            // X3 RF: IEEE 287 Slotted Line, TIMS TP1..TP8, IEEE 145 Coupler/BPF DXF, ITU-R P.530 + G.652 NLSE, IEEE 686 Micro-Doppler/OTFS/.s4p, CISPR 32 LISN & Analog Twin
+            SlottedLineResult slot = RfPhaseX3Engine.SimulateSlottedLine(2.4, 100.0, 25.0);
+            TimsModularResult tims = RfPhaseX3Engine.RunModularTimWorkbench(1, 18.0);
+            MicrowavePassiveDxfResult dxf = RfPhaseX3Engine.DesignMicrowavePassiveWithDxf(0, 2.45);
+            FiberNlseAndItuPathResult itu = RfPhaseX3Engine.RunFiberNlseAndMicrowaveProfile(25.0, 7.5, 8.0);
+            RadarMicroDopplerOtfsResult rad = RfPhaseX3Engine.RunRadarMicroDopplerAndOtfs(1800.0, 24.0);
+            CisprEmcPreComplianceResult emc = RfPhaseX3Engine.RunCisprEmcPreCompliance(150.0, 4.0);
+            RfAnalogTwinX3Result rfAna = RfPhaseX3Engine.RunRfAnalogTwinX3(900.0, 970.0, 25.0);
+            SelfTest.Check(slot.Vswr > 1.8 && Math.Abs(slot.RecoveredZl.Real - 100.0) < 5.0 && tims.EvmPct < 25.0
+                && dxf.DxfText.Contains("ENTITIES") && itu.MinFresnelClearancePct > 40.0 && rad.OtfsBer[5] < rad.OfdmBer[5]
+                && emc.FreqMhz.Length == 80 && rfAna.ApparentSwrWithFiniteDirectivity > rfAna.TrueSwr,
+                "Phase X3 [RF IEEE/ITU/CISPR]: Slotted Line, TIMS TP1..8, DXF Coupler, ITU-R P.530/NLSE, Micro-Doppler/OTFS, CISPR 32 & Analog Twin");
+
+            // X4 Robotics: 8-Branch 6R IK + Singularity, Slider-Crank/Cam/Harmonic, Impedance Drag/C-Space, ORCA/HC-SR04, 3D Workcell ISO 9283 & Analog vs Digital Servo
+            EightBranchIkResult ik8 = RoboticsPhaseX4Engine.SolveAll8IkBranchesAndSingularity(0.42, 0.18, 0.34, 25.0);
+            MechanismsAndHarmonicResult mechX4 = RoboticsPhaseX4Engine.RunMechanismsAndHarmonicDrive(120.0, 3.0);
+            ComplianceAndCSpaceResult comp = RoboticsPhaseX4Engine.RunComplianceDragAndCSpacePlanner(800.0, 4.0);
+            SwarmAndBeginnerSensorsResult swm = RoboticsPhaseX4Engine.RunSwarmOrCaAndBeginnerSensors(120.0, 450.0);
+            WorkcellAndIso9283Result iso = RoboticsPhaseX4Engine.RunIndustrialWorkcellAndIso9283Audit(75.0, 800.0);
+            RoboticsAnalogTwinX4Result robAna = RoboticsPhaseX4Engine.RunRoboticsAnalogTwinX4(18.0, 50.0);
+            SelfTest.Check(ik8.BranchValid[0] && ik8.BranchValid[7] && ik8.ConditionNumber > 1.0 && mechX4.SliderPosMm.Length == 72
+                && comp.RestoringForceN[0] < 0.0 && swm.MinInterRobotDistM > 0.5 && swm.Quadrature4XCounts == 4096
+                && iso.Iso9283RepeatabilityMm > 0.0 && iso.Iso9283RepeatabilityMm < 0.25 && iso.MultiVendorProgram.Contains("movel")
+                && robAna.AnalogServoPos[99] > 0.8 && robAna.LvdtDemodMvPerMm > 200.0,
+                "Phase X4 [Robotics IEEE/ISO]: 8-Branch IK, Mechanisms/Harmonic, Compliance/C-Space, ORCA/HC-SR04, ISO 9283 Workcell & Analog Servo");
         }
     }
 }

@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (102 files, 106,483 lines)
+### OcsFFT.App (102 files, 107,063 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -19,7 +19,7 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
 | OcsFFT.App/Controls/EngineeringNumericInput.cs | 127 | EngineeringNumericInput |
 | OcsFFT.App/Controls/KpiSummaryBar.cs | 76 | KpiStatusKind, KpiSummaryBar, UniformGridWithColumns4 |
-| OcsFFT.App/Controls/NativeBreadboardCanvas.cs | 239 | BreadboardPart, NativeBreadboardCanvas |
+| OcsFFT.App/Controls/NativeBreadboardCanvas.cs | 314 | BreadboardPart, NativeBreadboardCanvas |
 | OcsFFT.App/Controls/NativeCadLayoutCanvas.cs | 92 | NativeCadLayoutCanvas |
 | OcsFFT.App/Controls/NativeCircuitCanvas.cs | 264 | CircuitTopologyKind, NativeCircuitCanvas |
 | OcsFFT.App/Controls/NativeHeatmapPlot.cs | 166 | NativeHeatmapPlot |
@@ -30,7 +30,7 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeVcdWaveCanvas.cs | 123 | NativeVcdWaveCanvas |
 | OcsFFT.App/Dialogs/AboutDialog.xaml.cs | 34 | AboutDialog |
 | OcsFFT.App/Dialogs/CommandEditorDialog.xaml.cs | 149 | CommandEditorDialog |
-| OcsFFT.App/Dialogs/CommandPaletteDialog.xaml.cs | 116 | CommandPaletteDialog, PaletteItem |
+| OcsFFT.App/Dialogs/CommandPaletteDialog.xaml.cs | 120 | CommandPaletteDialog, PaletteItem |
 | OcsFFT.App/Dialogs/InputDialog.xaml.cs | 34 | InputDialog |
 | OcsFFT.App/Dialogs/KeyboardMapWindow.xaml.cs | 76 | KeyboardMapWindow |
 | OcsFFT.App/Dialogs/LicenseDiagnosticsWindow.xaml.cs | 87 | LicenseDiagnosticsWindow |
@@ -73,7 +73,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
 | OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,092 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,596 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 2,455 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 2,643 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 423 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,650 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
@@ -102,9 +102,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |
 | OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 619 | PowerProfilerWindow |
-| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 1,629 | RfLabWindow |
+| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 1,803 | RfLabWindow |
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,289 | RfLabWindow |
-| OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 1,836 | RoboticsLabWindow |
+| OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 1,975 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,033 | RoboticsLabWindow |
 | OcsFFT.App/Views/ScalogramWindow.xaml.cs | 250 | ScalogramWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 95 | ScpiConsoleWindow |
@@ -185,7 +185,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (503 files, 227,307 lines)
+### OcsFFT.Core (503 files, 227,366 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -408,7 +408,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,470 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,529 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |

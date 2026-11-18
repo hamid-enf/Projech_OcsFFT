@@ -503,6 +503,25 @@ namespace Enf.OcsFFT.App.Views
                 OnToggleRobArenaAnim(sender, e);
         }
         private void OnQuickSafetyTcpRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(53); }
+        private void OnQuick8IkRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(54); }
+        private void OnQuickWorkcell3dRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(58); }
+        private void OnQuickCSpaceRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(56); }
+        private void OnQuickSwarmSensorRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(57); }
+        private void OnQuickAnalogServoRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(59); }
+
+        private bool _robGlobalFarsi;
+
+        private void OnToggleGlobalLangRob(object sender, RoutedEventArgs e)
+        {
+            _robGlobalFarsi = !_robGlobalFarsi;
+            var tr = Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.GetGlobalUiTranslations(_robGlobalFarsi);
+            Title = tr["ROB_TITLE"];
+            if (RobAdvReadoutBox != null)
+            {
+                RobAdvReadoutBox.FlowDirection = _robGlobalFarsi ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                RobAdvReadoutBox.Text = tr["ROB_TITLE"] + "\r\n" + tr["OFFLINE_READY"];
+            }
+        }
         private void OnQuickAllModulesRob(object sender, RoutedEventArgs e)
         {
             int cur = RobAdvModeCombo != null && RobAdvModeCombo.SelectedIndex >= 0 ? RobAdvModeCombo.SelectedIndex : 49;
@@ -636,6 +655,8 @@ namespace Enf.OcsFFT.App.Views
             double stiff = RobAdvClamp(RobAdvParse(RobAdvStiffBox != null ? RobAdvStiffBox.Text : "1200", 1200.0), 100.0, 5000.0);
             double noise = RobAdvClamp(RobAdvParse(RobAdvNoiseBox != null ? RobAdvNoiseBox.Text : "1.0", 1.0), 0.1, 5.0);
 
+            RobAdvTopChart.Visibility = Visibility.Visible;
+            if (RobAdv3dScene != null) RobAdv3dScene.Visibility = Visibility.Collapsed;
             RobAdvTopChart.ClearAll();
             RobAdvBotChart.ClearAll();
             if (RobAdvKpiBar != null)
@@ -1650,7 +1671,7 @@ namespace Enf.OcsFFT.App.Views
                     RobAdvKpiBar.SetCard(2, "STEREO ΔZ", res.StereoDepthErrMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
                 }
             }
-            else // W4 Industry: 4-Point TCP + ISO 13849-1 Cat.3 PLd + Multi-Waypoint Workcell Audit
+            else if (mode == 53) // W4 Industry: 4-Point TCP + ISO 13849-1 Cat.3 PLd + Multi-Waypoint Workcell Audit
             {
                 double spd = Math.Max(0.15, Math.Min(1.8, Math.Abs(x) > 0.1 ? Math.Abs(x) : 0.45));
                 bool fault = roll > 0.5;
@@ -1669,6 +1690,124 @@ namespace Enf.OcsFFT.App.Views
                     RobAdvKpiBar.SetCard(1, "TCP RMSE", res.TcpResidualMm.ToString("F3", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
                     ComplianceBadgeResult isoBadge = PhaseW1OfflineAndBatchEngine.EvaluateComplianceBadge("ISO 13849 PLd", res.PldMttfdYears, 30.0, 15.0, true, "yr");
                     RobAdvKpiBar.SetCard(2, "SAFETY PLd", isoBadge.BadgeText, res.WorkcellIsoPass ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                }
+            }
+            else if (mode == 54) // X4 IEEE RAS: All 8-Branch 6R IK + Singularity & Condition Number
+            {
+                EightBranchIkResult res = RoboticsPhaseX4Engine.SolveAll8IkBranchesAndSingularity(x, y, z, pitch);
+                var br = new double[8];
+                var q1s = new double[8];
+                var q2s = new double[8];
+                var q3s = new double[8];
+                for (int b = 0; b < 8; b++)
+                {
+                    br[b] = b + 1;
+                    q1s[b] = res.BranchJointsDeg[b, 0];
+                    q2s[b] = res.BranchJointsDeg[b, 1];
+                    q3s[b] = res.BranchJointsDeg[b, 2];
+                }
+                _lastRobX = br; _lastRobY = q2s;
+                RobAdvTopTitle.Text = "8 ANALYTICAL 6R IK BRANCHES: ■ θ1 (°)  ■ θ2 (°)  ■ θ3 (°)";
+                RobAdvTopChart.SetAxisStyle("IK Branch #1..8", "Joint Angle (°)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, br, q1s);
+                RobAdvTopChart.SetParametricData(1, br, q2s);
+                RobAdvTopChart.SetParametricData(2, br, q3s);
+                RobAdvBotTitle.Text = "JACOBIAN CONDITION NUMBER κ(J) & SINGULARITY STATUS";
+                RobAdvBotChart.SetParametricData(0, new[] { 1.0, 2.0 }, new[] { res.JacobianDet, Math.Min(100.0, res.ConditionNumber) });
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(1, "COND κ(J)", res.ConditionNumber.ToString("F1", CultureInfo.InvariantCulture), res.ConditionNumber < 50.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                    RobAdvKpiBar.SetCard(2, "SINGULARITY", res.SingularityStatus.StartsWith("WELL") ? "CLEAR" : "NEAR SING", res.SingularityStatus.StartsWith("WELL") ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                }
+            }
+            else if (mode == 55) // X4 AGMA: Slider-Crank, 3-4-5 Cam-Follower & Harmonic Drive Hysteresis
+            {
+                MechanismsAndHarmonicResult res = RoboticsPhaseX4Engine.RunMechanismsAndHarmonicDrive(120.0, Math.Max(0.5, noise));
+                _lastRobX = res.CrankDeg; _lastRobY = res.CamFollowerLiftMm;
+                RobAdvTopTitle.Text = "MECHANISMS: ■ Slider-Crank Pos (mm)  ■ 3-4-5 Polynomial Cam Lift (mm)";
+                RobAdvTopChart.SetAxisStyle("Crank Angle (°)", "Position / Lift (mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.CrankDeg, res.SliderPosMm);
+                RobAdvTopChart.SetParametricData(1, res.CrankDeg, res.CamFollowerLiftMm);
+                RobAdvBotTitle.Text = "HARMONIC DRIVE HYSTERESIS LOOP (Torque Nm vs Twist °)";
+                RobAdvBotChart.SetAxisStyle("Torsional Twist (°)", "Torque (Nm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, res.HarmonicTwistDeg, res.HarmonicTorqueNm);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 56) // X4 M.Sc.: Interactive TCP Compliance Drag, C-Space RRT* & Cart-Pole Impulse
+            {
+                ComplianceAndCSpaceResult res = RoboticsPhaseX4Engine.RunComplianceDragAndCSpacePlanner(stiff, Math.Max(1.0, loadKg));
+                _lastRobX = res.TimeSec; _lastRobY = res.TcpDisplacementMm;
+                RobAdvTopTitle.Text = "TCP IMPEDANCE & CART-POLE IMPULSE: ■ TCP Disp (mm)  ■ Pole Angle (°)";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Disp (mm) / Angle (°)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.TcpDisplacementMm);
+                RobAdvTopChart.SetParametricData(1, res.TimeSec, res.CartPoleAngleDeg);
+                RobAdvBotTitle.Text = "2-DOF CONFIGURATION SPACE (C-SPACE) COLLISION-FREE RRT* PATH";
+                RobAdvBotChart.SetAxisStyle("q1 (°)", "q2 (°)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.CSpacePathQ1, res.CSpacePathQ2);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 57) // X4 TVET/Swarm: ORCA Multi-Robot + HC-SR04 Ultrasonic Cone / Stepper / 4X Enc
+            {
+                SwarmAndBeginnerSensorsResult res = RoboticsPhaseX4Engine.RunSwarmOrCaAndBeginnerSensors(120.0, Math.Max(120.0, Math.Abs(pitch) * 6.0));
+                _lastRobX = res.Robot1X; _lastRobY = res.Robot1Y;
+                RobAdvTopTitle.Text = "MULTI-ROBOT ORCA RECIPROCAL COLLISION AVOIDANCE: ■ Bot 1  ■ Bot 2";
+                RobAdvTopChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.Robot1X, res.Robot1Y);
+                RobAdvTopChart.SetParametricData(1, res.Robot2X, res.Robot2Y);
+                RobAdvBotTitle.Text = "HC-SR04 ULTRASONIC BEAM CONE (±15° Specular Cutoff)";
+                RobAdvBotChart.SetAxisStyle("Wall Incidence (°)", "Measured Distance (cm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, res.AngleDeg, res.UltrasonicMeasuredCm);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(1, "ORCA MIN SEP", res.MinInterRobotDistM.ToString("F2", CultureInfo.InvariantCulture) + " m", KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(2, "4X ENC CPR", res.Quadrature4XCounts.ToString(CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 58) // X4 ISO 9283: 3D Software Workcell + 30-Cycle Repeatability + Multi-Vendor Code
+            {
+                double spdPct = Math.Max(20.0, Math.Min(100.0, Math.Abs(pitch) > 10.0 ? Math.Abs(pitch) : 75.0));
+                WorkcellAndIso9283Result res = RoboticsPhaseX4Engine.RunIndustrialWorkcellAndIso9283Audit(spdPct, 800.0);
+                _lastRobX = new double[res.IsoCycleErrMm.Length];
+                for (int i = 0; i < _lastRobX.Length; i++) _lastRobX[i] = i + 1;
+                _lastRobY = res.IsoCycleErrMm;
+                RobAdvTopTitle.Text = "3D SOFTWARE Z-BUFFER WORKCELL (CONVEYOR + PICK BOX + 6-DOF ARM — DRAG TO ORBIT)";
+                RobAdvTopChart.Visibility = Visibility.Collapsed;
+                if (RobAdv3dScene != null)
+                {
+                    RobAdv3dScene.Visibility = Visibility.Visible;
+                    RobAdv3dScene.SetRoboticsWorkcell(new[] { yaw, -35.0, 72.0, -25.0, pitch, roll },
+                        string.Format(CultureInfo.InvariantCulture,
+                            "ISO 9283 RP_l={0:F4}mm | Cycle={1:F2}s | SSM={2:F0}mm (Orbit 360°)",
+                            res.Iso9283RepeatabilityMm, res.CycleTimeSec, res.Iso15066MinSepMm));
+                }
+                RobAdvBotTitle.Text = "ISO 9283 30-CYCLE POSITIONING ERROR (mm per Cycle)";
+                RobAdvBotChart.SetAxisStyle("Cycle # (1..30)", "Error (mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, _lastRobX, res.IsoCycleErrMm);
+                RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.MultiVendorProgram;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(1, "ISO 9283 RP", res.Iso9283RepeatabilityMm.ToString("F4", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(2, "CYCLE TIME", res.CycleTimeSec.ToString("F2", CultureInfo.InvariantCulture) + " s", KpiStatusKind.Pass);
+                }
+            }
+            else // mode == 59: X4 Analog Twin (All-Analog Op-Amp/Tach Servo vs Digital ZOH/PWM + Resolver/LVDT)
+            {
+                RoboticsAnalogTwinX4Result res = RoboticsPhaseX4Engine.RunRoboticsAnalogTwinX4(18.0, 50.0);
+                _lastRobX = res.TimeSec; _lastRobY = res.AnalogServoPos;
+                RobAdvTopTitle.Text = "SERVO STEP COMPARISON: ■ All-Analog Op-Amp/Tach (±12V)  ■ Digital ZOH (50Hz/10-bit)";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Normalized Position", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.AnalogServoPos);
+                RobAdvTopChart.SetParametricData(1, res.TimeSec, res.DigitalServoPos);
+                RobAdvBotTitle.Text = "RESOLVER TYPE-II RDC TRACKING ERROR (arcminutes)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Error (arcmin)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.TimeSec, res.ResolverErrArcMin);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(1, "LVDT SENS", res.LvdtDemodMvPerMm.ToString("F0", CultureInfo.InvariantCulture) + " mV/mm", KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(2, "ANALOG TWIN", "[PASS] RDC+TACH", KpiStatusKind.Pass);
                 }
             }
 

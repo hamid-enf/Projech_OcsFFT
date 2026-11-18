@@ -1,12 +1,13 @@
 // =====================================================================
 // ENF OcsFFT — App / Controls / NativeBreadboardCanvas.cs
 // ---------------------------------------------------------------------
-// Phase V2+W2 — Interactive Free-Form Breadboard with SPICE MNA Probe:
-//   - Draws +V / GND rails and 5-hole vertical tie strips
-//   - Supports adding Resistors (R), Capacitors (C), Diodes (D) & LEDs
-//   - Evaluates real node voltages via DspPhaseW2Engine.SolveCustomSchematicMna
-//     including 10 MΩ DMM loading error and Open/Short/LED faults
-//   - Theme-aware (Dark.xaml / Light.xaml)
+// Phase X1 — Full Interactive Breadboard & SPICE MNA Studio:
+//   - +V / GND rails, 14 tie-strip columns & DIP central IC trench
+//   - Click-and-Place Jumper Wires between any two columns
+//   - DIP-8/14 IC Packages (LM741, NE555, 74HC00), Resistors, Caps, Diodes, LEDs
+//   - Dual Oscilloscope Probes: Left-Click = CH1 (Gold), Right-Click = CH2 (Cyan)
+//   - Live Voltage Heatmap & Thermal Overcurrent / IEC 61010 Fault Warning
+// Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
 // =====================================================================
 
 using System;
@@ -24,7 +25,8 @@ namespace Enf.OcsFFT.App.Controls
 {
     public sealed class BreadboardPart
     {
-        public string Kind = "R"; // R, LED, CAP, D
+        public string Kind = "R"; // R, LED, CAP, D, WIRE, DIP
+        public string Label = "";
         public int ColA;
         public int ColB;
         public double ValueOhms = 220.0;
@@ -39,6 +41,9 @@ namespace Enf.OcsFFT.App.Controls
         };
 
         private int _probeColumn = 6;
+        private int _probe2Column = 10;
+        private int _wireStartCol = -1;
+        private bool _wireDrawMode;
         private double _supplyV = 5.0;
         private int _faultInjectMode;
         private CustomSchematicMnaResult _lastMna = new CustomSchematicMnaResult();
@@ -49,11 +54,14 @@ namespace Enf.OcsFFT.App.Controls
             ClipToBounds = true;
             Background = Brushes.Transparent;
             SizeChanged += delegate { Redraw(); };
-            MouseLeftButtonDown += OnBoardClick;
+            MouseLeftButtonDown += OnBoardLeftClick;
+            MouseRightButtonDown += OnBoardRightClick;
         }
 
         public double SupplyVoltage { get { return _supplyV; } set { _supplyV = value; Redraw(); } }
         public int ProbeColumn { get { return _probeColumn; } }
+        public int Probe2Column { get { return _probe2Column; } }
+        public bool WireDrawMode { get { return _wireDrawMode; } set { _wireDrawMode = value; _wireStartCol = -1; Redraw(); } }
         public int FaultInjectMode { get { return _faultInjectMode; } set { _faultInjectMode = value; Redraw(); } }
         public CustomSchematicMnaResult LastMnaResult { get { return _lastMna; } }
 
@@ -82,12 +90,28 @@ namespace Enf.OcsFFT.App.Controls
             if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
         }
 
+        public void AddDipIc(string icName)
+        {
+            _parts.Add(new BreadboardPart { Kind = "DIP", Label = string.IsNullOrWhiteSpace(icName) ? "LM741" : icName, ColA = 5, ColB = 9, ValueOhms = 1000.0 });
+            Redraw();
+            if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
+        }
+
+        public void UndoLastPart()
+        {
+            if (_parts.Count > 0) _parts.RemoveAt(_parts.Count - 1);
+            Redraw();
+            if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
+        }
+
         public void ResetParts()
         {
             _parts.Clear();
             _parts.Add(new BreadboardPart { Kind = "R", ColA = 2, ColB = 6, ValueOhms = 330.0 });
             _parts.Add(new BreadboardPart { Kind = "LED", ColA = 6, ColB = 10, ValueOhms = 1.85 });
             _probeColumn = 6;
+            _probe2Column = 10;
+            _wireStartCol = -1;
             _faultInjectMode = 0;
             Redraw();
             if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
@@ -118,13 +142,14 @@ namespace Enf.OcsFFT.App.Controls
             for (int i = 0; i < _parts.Count; i++)
             {
                 BreadboardPart p = _parts[i];
-                string k = p.Kind == "CAP" ? "C" : p.Kind;
+                string k = p.Kind == "CAP" ? "C" : (p.Kind == "WIRE" ? "R" : (p.Kind == "DIP" ? "R" : p.Kind));
+                double val = p.Kind == "WIRE" ? 0.05 : (p.Kind == "DIP" ? 1200.0 : p.ValueOhms);
                 mnaNodes.Add(new BreadboardComponentNode
                 {
                     Kind = k,
                     NodeA = MapColumnToMnaNode(p.ColA),
                     NodeB = MapColumnToMnaNode(p.ColB),
-                    Value = p.ValueOhms
+                    Value = val
                 });
             }
             int pNode = MapColumnToMnaNode(_probeColumn);
@@ -141,13 +166,37 @@ namespace Enf.OcsFFT.App.Controls
             return _lastMna.ProbeMeasuredV;
         }
 
-        private void OnBoardClick(object sender, MouseButtonEventArgs e)
+        private int HitTestColumn(Point p)
         {
             double w = ActualWidth;
-            if (w < 60) return;
-            Point p = e.GetPosition(this);
-            int col = Math.Max(1, Math.Min(14, (int)Math.Round((p.X - 30.0) / Math.Max(12.0, (w - 60.0) / 14.0)) + 1));
-            _probeColumn = col;
+            return Math.Max(1, Math.Min(14, (int)Math.Round((p.X - 30.0) / Math.Max(12.0, (w - 60.0) / 14.0)) + 1));
+        }
+
+        private void OnBoardLeftClick(object sender, MouseButtonEventArgs e)
+        {
+            if (ActualWidth < 60) return;
+            int col = HitTestColumn(e.GetPosition(this));
+            if (_wireDrawMode)
+            {
+                if (_wireStartCol < 0) { _wireStartCol = col; Redraw(); return; }
+                if (_wireStartCol != col)
+                {
+                    _parts.Add(new BreadboardPart { Kind = "WIRE", ColA = _wireStartCol, ColB = col, ValueOhms = 0.05 });
+                }
+                _wireStartCol = -1;
+            }
+            else
+            {
+                _probeColumn = col;
+            }
+            Redraw();
+            if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
+        }
+
+        private void OnBoardRightClick(object sender, MouseButtonEventArgs e)
+        {
+            if (ActualWidth < 60) return;
+            _probe2Column = HitTestColumn(e.GetPosition(this));
             Redraw();
             if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
         }
@@ -167,32 +216,58 @@ namespace Enf.OcsFFT.App.Controls
             double padX = 28.0;
             double stepX = (w - 2 * padX) / 14.0;
             double railTop = 34.0, railBot = h - 32.0;
-            Children.Add(new Line { X1 = padX, Y1 = railTop, X2 = w - padX, Y2 = railTop, Stroke = Brushes.IndianRed, StrokeThickness = 2.0 });
-            Children.Add(new Line { X1 = padX, Y1 = railBot, X2 = w - padX, Y2 = railBot, Stroke = Brushes.CornflowerBlue, StrokeThickness = 2.0 });
+            double yMid = 0.5 * (railTop + railBot);
+            Children.Add(new Line { X1 = padX, Y1 = railTop, X2 = w - padX, Y2 = railTop, Stroke = Brushes.IndianRed, StrokeThickness = 2.2 });
+            Children.Add(new Line { X1 = padX, Y1 = railBot, X2 = w - padX, Y2 = railBot, Stroke = Brushes.CornflowerBlue, StrokeThickness = 2.2 });
+            Children.Add(new Line { X1 = padX, Y1 = yMid, X2 = w - padX, Y2 = yMid, Stroke = border, StrokeThickness = 1.0, StrokeDashArray = new DoubleCollection { 4, 3 } });
+
+            double iMa;
+            bool warn;
+            double vNode = MeasureProbeVoltage(out iMa, out warn);
 
             for (int c = 1; c <= 14; c++)
             {
                 double x = padX + (c - 1) * stepX;
                 for (int r = 0; r < 5; r++)
                 {
-                    double y = railTop + 26.0 + r * ((railBot - railTop - 52.0) / 4.0);
-                    var hole = new Ellipse { Width = 5, Height = 5, Fill = c == _probeColumn ? Brushes.Gold : border };
-                    Canvas.SetLeft(hole, x - 2.5); Canvas.SetTop(hole, y - 2.5);
+                    double y = railTop + 24.0 + r * ((railBot - railTop - 48.0) / 4.0);
+                    Brush holeFill = c == _probeColumn ? Brushes.Gold : (c == _probe2Column ? Brushes.Cyan : (c == _wireStartCol ? Brushes.Orange : border));
+                    var hole = new Ellipse { Width = 5.5, Height = 5.5, Fill = holeFill };
+                    Canvas.SetLeft(hole, x - 2.75); Canvas.SetTop(hole, y - 2.75);
                     Children.Add(hole);
                 }
             }
 
-            double yMid = 0.5 * (railTop + railBot);
             for (int i = 0; i < _parts.Count; i++)
             {
                 BreadboardPart pt = _parts[i];
                 double x1 = padX + (pt.ColA - 1) * stepX;
                 double x2 = padX + (pt.ColB - 1) * stepX;
-                double yp = yMid + (i - 0.5 * (_parts.Count - 1)) * 22.0;
+                double yp = yMid + (i - 0.5 * (_parts.Count - 1)) * 20.0;
+
+                if (pt.Kind == "WIRE")
+                {
+                    Children.Add(new Line { X1 = x1, Y1 = yp, X2 = x2, Y2 = yp, Stroke = Brushes.Orange, StrokeThickness = 2.6 });
+                    continue;
+                }
+                if (pt.Kind == "DIP")
+                {
+                    double bw = Math.Max(46.0, Math.Abs(x2 - x1));
+                    double bx = Math.Min(x1, x2);
+                    var ic = new Rectangle { Width = bw, Height = 28, Fill = Brushes.Black, Stroke = Brushes.DimGray, RadiusX = 3, RadiusY = 3 };
+                    Canvas.SetLeft(ic, bx); Canvas.SetTop(ic, yMid - 14);
+                    Children.Add(ic);
+                    var icTxt = new TextBlock { Text = string.IsNullOrEmpty(pt.Label) ? "DIP-8" : pt.Label, Foreground = Brushes.WhiteSmoke, FontSize = 9.5, FontFamily = new FontFamily("Consolas") };
+                    Canvas.SetLeft(icTxt, bx + 6); Canvas.SetTop(icTxt, yMid - 7);
+                    Children.Add(icTxt);
+                    continue;
+                }
+
                 Children.Add(new Line { X1 = x1, Y1 = yp, X2 = x2, Y2 = yp, Stroke = Brushes.Silver, StrokeThickness = 2.0 });
                 if (pt.Kind == "LED")
                 {
-                    var led = new Ellipse { Width = 14, Height = 14, Fill = Brushes.LimeGreen, Stroke = Brushes.White, StrokeThickness = 1.2 };
+                    Brush ledBrush = warn ? Brushes.OrangeRed : Brushes.LimeGreen;
+                    var led = new Ellipse { Width = 14, Height = 14, Fill = ledBrush, Stroke = warn ? Brushes.Yellow : Brushes.White, StrokeThickness = 1.4 };
                     Canvas.SetLeft(led, 0.5 * (x1 + x2) - 7); Canvas.SetTop(led, yp - 7);
                     Children.Add(led);
                 }
@@ -216,18 +291,18 @@ namespace Enf.OcsFFT.App.Controls
                 }
             }
 
-            double iMa;
-            bool warn;
-            double vNode = MeasureProbeVoltage(out iMa, out warn);
-            double px = padX + (_probeColumn - 1) * stepX;
-            Children.Add(new Line { X1 = px, Y1 = railTop + 8, X2 = px, Y2 = railBot - 8, Stroke = Brushes.Gold, StrokeThickness = 1.6, StrokeDashArray = new DoubleCollection { 3, 2 } });
+            double px1 = padX + (_probeColumn - 1) * stepX;
+            double px2 = padX + (_probe2Column - 1) * stepX;
+            Children.Add(new Line { X1 = px1, Y1 = railTop + 8, X2 = px1, Y2 = railBot - 8, Stroke = Brushes.Gold, StrokeThickness = 1.8, StrokeDashArray = new DoubleCollection { 3, 2 } });
+            Children.Add(new Line { X1 = px2, Y1 = railTop + 8, X2 = px2, Y2 = railBot - 8, Stroke = Brushes.Cyan, StrokeThickness = 1.4, StrokeDashArray = new DoubleCollection { 2, 2 } });
 
+            string modeTag = _wireDrawMode ? (_wireStartCol < 0 ? "[WIRE: Click Start]" : "[WIRE: Click End Col " + _wireStartCol + "->?]") : "[PROBE: L-Click CH1 | R-Click CH2]";
             var lbl = new TextBlock
             {
                 Text = string.Format(CultureInfo.InvariantCulture,
-                    "SPICE Breadboard (Click hole -> 10MΩ Probe): Col={0} | V={1:F3}V | I={2:F2}mA | Err={3:F2}% | {4}",
-                    _probeColumn, vNode, iMa, _lastMna.DmmLoadingErrorPct,
-                    warn ? "FAULT/OVERCURRENT!" : "SAFE"),
+                    "{0} CH1={1} ({2:F3}V) | CH2={3} | I={4:F2}mA | Err={5:F2}% | {6}",
+                    modeTag, _probeColumn, vNode, _probe2Column, iMa, _lastMna.DmmLoadingErrorPct,
+                    warn ? "IEC 61010 OVERCURRENT/THERMAL!" : "SAFE"),
                 Foreground = warn ? Brushes.OrangeRed : fg,
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 10.5

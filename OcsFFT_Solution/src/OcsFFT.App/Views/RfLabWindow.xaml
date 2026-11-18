@@ -154,7 +154,13 @@
                     <Button Content="〰 2D Yee FDTD Wave" Click="OnQuickFdtdRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
                     <Button Content="📡 3D UPA Array" Click="OnQuickUpa3dRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
                     <Button Content="🛰 SAR / STAP / GMP" Click="OnQuickSarGmpRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📋 All 64 Modules" Click="OnQuickAllModulesRf" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
+                    <Button Content="📐 Slotted Line SWR" Click="OnQuickSlottedLineRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📻 TIMS 8-TP Bench" Click="OnQuickTimsRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🗺 ITU-R P.530 &amp; NLSE" Click="OnQuickItuFiberRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🛡 CISPR 32 LISN" Click="OnQuickCisprRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🧊 3D Ant Sphere" Click="OnQuick3dSphereRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🌐 EN/FA" Click="OnToggleGlobalLangRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📋 All 72 Modules" Click="OnQuickAllModulesRf" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
                 </WrapPanel>
             </Grid>
         </Border>
@@ -1009,6 +1015,14 @@
                                             <ComboBoxItem Content="62. [W3 B.Sc./M.Sc.] PCB Microstrip W&lt;-&gt;Z0 (40GHz) + Horn/Dish + SAR" />
                                             <ComboBoxItem Content="63. [W3 M.Sc.] 6-Stage RF Cascade Studio (NF/IIP3/SFDR + Spurs)" />
                                             <ComboBoxItem Content="64. [W3 Ph.D./Ind] GMP DPD vs MP + SAR/STAP + .cf32 + 2-Layer Gerber" />
+                                            <ComboBoxItem Content="65. [X3 IEEE 287] Slotted-Line Standing Wave Lab &amp; Z_L Recovery" />
+                                            <ComboBoxItem Content="66. [X3 IEEE 802.11] TIMS Modular Telecom I/II (TP1..TP8 Probes)" />
+                                            <ComboBoxItem Content="67. [X3 IEEE 145] Hybrid/Rat-Race/Wilkinson/Hairpin + DXF Export" />
+                                            <ComboBoxItem Content="68. [X3 ITU-R P.530] Fresnel Earth Profile &amp; G.652 NLSE Fiber" />
+                                            <ComboBoxItem Content="69. [X3 IEEE 686] Micro-Doppler MTI + OTFS vs OFDM + .s4p NEXT" />
+                                            <ComboBoxItem Content="70. [X3 CISPR 32] Conducted EMC LISN 50uH/50Ohm (CM/DM Mask)" />
+                                            <ComboBoxItem Content="71. [X3 Analog Twin] Varactor VCO, Foster-Seeley FM, Mixer &amp; SWR" />
+                                            <ComboBoxItem Content="72. [X1+X3 3D] True 3D Antenna Radiation Sphere (Software Z-Buffer)" />
                                         </ComboBox>
                                         <DockPanel Margin="0,4,0,0">
                                             <TextBlock Text="Smith L/C Slide:" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -1090,6 +1104,7 @@
                                     <controls:NativeSmithChartControl x:Name="RfAdvSmithChart" Grid.Row="1" Visibility="Collapsed" />
                                     <controls:NativeHeatmapPlot x:Name="RfAdvHeatmap" Grid.Row="1" Visibility="Collapsed" />
                                     <controls:NativeCadLayoutCanvas x:Name="RfAdvCadLayout" Grid.Row="1" Visibility="Collapsed" />
+                                    <controls:Native3DSceneViewport x:Name="RfAdv3dScene" Grid.Row="1" Visibility="Collapsed" />
                                 </Grid>
                             </Border>
                             <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />

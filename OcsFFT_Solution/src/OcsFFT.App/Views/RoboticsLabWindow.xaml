@@ -56,7 +56,13 @@
                     <Button Content="⚙ 4-Bar &amp; S-Curve" Click="OnQuickLinkageRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
                     <Button Content="🚗 Line Arena (Play)" Click="OnQuickLineArenaRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
                     <Button Content="🛡 4-Pt TCP &amp; ISO PLd" Click="OnQuickSafetyTcpRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
-                    <Button Content="📋 All 54 Modules" Click="OnQuickAllModulesRob" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
+                    <Button Content="🔢 8-Branch IK" Click="OnQuick8IkRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🏭 3D Workcell &amp; ISO9283" Click="OnQuickWorkcell3dRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🧭 C-Space &amp; Force" Click="OnQuickCSpaceRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📡 Swarm &amp; HC-SR04" Click="OnQuickSwarmSensorRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="⚡ Analog vs Digital Servo" Click="OnQuickAnalogServoRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🌐 EN/FA" Click="OnToggleGlobalLangRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📋 All 60 Modules" Click="OnQuickAllModulesRob" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
                 </WrapPanel>
             </Grid>
         </Border>
@@ -554,6 +560,12 @@
                                         <ComboBoxItem Content="52. [W4 M.Sc./PhD] Dynamic D* Lite Obstacle Replan + Multi-Robot" />
                                         <ComboBoxItem Content="53. [W4 M.Sc.] Robot Vision Lab (Zhang Calib + Stereo + PBVS/IBVS)" />
                                         <ComboBoxItem Content="54. [W4 Industry] 4-Pt TCP + ISO 13849-1 Cat.3 PLd + Workcell Audit" />
+                                        <ComboBoxItem Content="55. [X4 IEEE RAS] All 8-Branch 6R IK + Singularity &amp; Cond(J)" />
+                                        <ComboBoxItem Content="56. [X4 AGMA] Slider-Crank, 3-4-5 Cam-Follower &amp; Harmonic Drive" />
+                                        <ComboBoxItem Content="57. [X4 M.Sc.] Interactive TCP Compliance Drag, C-Space &amp; Cart-Pole" />
+                                        <ComboBoxItem Content="58. [X4 TVET/Swarm] ORCA Multi-Robot + HC-SR04 / Stepper / 4X Enc" />
+                                        <ComboBoxItem Content="59. [X4 ISO 9283] 3D Software Workcell + 30-Cycle Repeatability + KRL" />
+                                        <ComboBoxItem Content="60. [X4 Analog Twin] All-Analog Op-Amp/Tach vs Digital Servo + RDC" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>
@@ -632,6 +644,7 @@
                                         <ColumnDefinition x:Name="RobAdvSpatialCol" Width="290" />
                                     </Grid.ColumnDefinitions>
                                     <controls:NativeLinePlot x:Name="RobAdvTopChart" Grid.Column="0" />
+                                    <controls:Native3DSceneViewport x:Name="RobAdv3dScene" Grid.Column="0" Visibility="Collapsed" />
                                     <Border Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
                                         <Canvas x:Name="RobAdvSpatialCanvas" ClipToBounds="True" Background="Transparent"
                                                 SizeChanged="OnRobAdvSpatialSizeChanged"

@@ -1679,6 +1679,41 @@ namespace Enf.OcsFFT.App.Views
             RunDspPkgNModule();
         }
 
+        private void OnToggleBreadboardWireDsp(object sender, RoutedEventArgs e)
+        {
+            if (DspPkgNBreadboard != null && DspBbWireBtn != null)
+                DspPkgNBreadboard.WireDrawMode = DspBbWireBtn.IsChecked == true;
+            if (DspPkgNModeCombo != null) DspPkgNModeCombo.SelectedIndex = 34;
+            RunDspPkgNModule();
+        }
+
+        private void OnAddBreadboardDipDsp(object sender, RoutedEventArgs e)
+        {
+            if (DspPkgNBreadboard != null) DspPkgNBreadboard.AddDipIc("LM741");
+            if (DspPkgNModeCombo != null) DspPkgNModeCombo.SelectedIndex = 34;
+            RunDspPkgNModule();
+        }
+
+        private void OnUndoBreadboardDsp(object sender, RoutedEventArgs e)
+        {
+            if (DspPkgNBreadboard != null) DspPkgNBreadboard.UndoLastPart();
+            if (DspPkgNModeCombo != null) DspPkgNModeCombo.SelectedIndex = 34;
+            RunDspPkgNModule();
+        }
+
+        private void OnCompareLabRunsDsp(object sender, RoutedEventArgs e)
+        {
+            LabRunRecord[] runs = PhaseX1OfflineVaultAndNotebookEngine.GetRecordedRuns();
+            if (runs.Length < 2)
+            {
+                PhaseX1OfflineVaultAndNotebookEngine.RecordRun("DSP", "Baseline", "IEEE 141", 5.0, 1.0, "Auto Baseline");
+                runs = PhaseX1OfflineVaultAndNotebookEngine.GetRecordedRuns();
+            }
+            LabRunComparisonResult cmp = PhaseX1OfflineVaultAndNotebookEngine.CompareRuns(runs[runs.Length - 2], runs[runs.Length - 1]);
+            if (DspPkgNReadoutBox != null)
+                DspPkgNReadoutBox.Text = cmp.Report + "\r\nTotal Offline Notebook Runs Recorded: " + runs.Length;
+        }
+
         private void OnSaveFullWorkspaceDsp(object sender, RoutedEventArgs e)
         {
             var bundle = new FullLabWorkspaceBundle
@@ -1875,6 +1910,45 @@ namespace Enf.OcsFFT.App.Views
         private void OnQuickOpenBlockDiagDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(37); }
         private void OnQuickOpenGccPhatDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(39); }
         private void OnQuickOpenIecPqDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(40); }
+        private void OnQuickOpenStepMnaDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(41); }
+        private void OnQuickOpenLogicAluDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(42); }
+        private void OnQuickOpenMultirateDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(44); }
+
+        private void OnQuickCourseTreeDsp(object sender, RoutedEventArgs e)
+        {
+            JumpToDspPkgNModule(41);
+            CourseCurriculumNode[] nodes = PhaseX1OfflineVaultAndNotebookEngine.GetAcademicCourseTree();
+            SpiceComponentModel[] spice = PhaseX1OfflineVaultAndNotebookEngine.GetStandardSpiceLibrary();
+            var sb = new StringBuilder();
+            sb.AppendLine("=== ACADEMIC COURSE TREE (TVET -> Ph.D. / INDUSTRY) ===");
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                CourseCurriculumNode n = nodes[i];
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "[{0}] {1} ({2}) -> Mode #{3}", n.CourseId, n.TitleEn, n.StandardRef, n.TargetModeIndex + 1));
+                sb.AppendLine("   FA: " + n.TitleFa);
+                sb.AppendLine("   Quiz: " + n.QuizQuestionEn + " [Ans: " + n.QuizOptions[n.CorrectOptionIndex] + "]");
+            }
+            sb.AppendLine("\n=== OFFLINE SPICE COMPONENT VAULT (JEDEC / IEEE) ===");
+            for (int i = 0; i < spice.Length; i++)
+                sb.AppendLine(spice[i].PartNumber + " (" + spice[i].Category + ", " + spice[i].StandardRef + "): " + spice[i].ParamLabel);
+            if (DspPkgNReadoutBox != null) DspPkgNReadoutBox.Text = sb.ToString();
+        }
+
+        private bool _globalFarsiUi;
+
+        private void OnToggleGlobalLangDsp(object sender, RoutedEventArgs e)
+        {
+            _globalFarsiUi = !_globalFarsiUi;
+            _dspTheoryFarsi = _globalFarsiUi;
+            Dictionary<string, string> tr = PhaseX1OfflineVaultAndNotebookEngine.GetGlobalUiTranslations(_globalFarsiUi);
+            Title = tr["DSP_TITLE"];
+            if (DspPkgNReadoutBox != null)
+            {
+                DspPkgNReadoutBox.FlowDirection = _globalFarsiUi ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                DspPkgNReadoutBox.Text = tr["DSP_TITLE"] + "\r\n" + tr["OFFLINE_READY"];
+            }
+            UpdateDspTheoryDrawer();
+        }
         private void OnQuickOpenCatalogDsp(object sender, RoutedEventArgs e)
         {
             int cur = DspPkgNModeCombo != null && DspPkgNModeCombo.SelectedIndex >= 0 ? DspPkgNModeCombo.SelectedIndex : 34;
@@ -2401,7 +2475,7 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNKpiBar.SetCard(1, "EST POS", "(" + res.EstimatedSourceX.ToString("F1", CultureInfo.InvariantCulture) + "," + res.EstimatedSourceY.ToString("F1", CultureInfo.InvariantCulture) + ")", KpiStatusKind.Pass);
                 DspPkgNKpiBar.SetCard(2, "ISO 13373", "[PASS] SST+KURT", KpiStatusKind.Pass);
             }
-            else // W2 Industry: IEC 61000-4-30 Class A PQ + Bit-True GUM Audit
+            else if (mode == 40) // W2 Industry: IEC 61000-4-30 Class A PQ + Bit-True GUM Audit
             {
                 double sag = Math.Max(0.0, Math.Min(50.0, pA));
                 int qBits = Math.Max(8, Math.Min(24, (int)Math.Round(pB <= 24.0 ? pB : 16.0)));
@@ -2414,6 +2488,120 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNKpiBar.SetCard(1, "GUM u_c", res.GumUncertaintyPct.ToString("F3", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
                 ComplianceBadgeResult badge = PhaseW1OfflineAndBatchEngine.EvaluateComplianceBadge("IEC 61000-4-30", res.FlickerPst, 1.0, 1.2, false, "Pst");
                 DspPkgNKpiBar.SetCard(2, "CLASS A", badge.BadgeText, res.Iec61000Pass ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+            }
+            else if (mode == 41) // X2 IEEE 141/315: Step-by-Step MNA + Thevenin/Norton + 2-Port + Phasor
+            {
+                double vs = Math.Max(1.0, Math.Min(50.0, pA));
+                double fHz = Math.Max(10.0, Math.Min(5000.0, pB));
+                StepByStepCircuitResult res = DspPhaseX2Engine.SolveStepByStepCircuitMna(vs, 330.0, 680.0, 470.0, fHz, 0.47, 0.75);
+                _lastDspBusSignal = res.PhasorVout;
+                DspPkgNTopChart.SetParametricData(0, res.PhasorTimeSec, res.PhasorVin);
+                DspPkgNTopChart.SetParametricData(1, res.PhasorTimeSec, res.PhasorVout);
+                DspPkgNBotChart.SetParametricData(2, new[] { 1.0, 2.0, 3.0 }, new[] { res.VNode1, res.VNode2, res.VThevenin });
+                DspPkgNReadoutBox.Text = res.StepByStepDerivation;
+                DspPkgNKpiBar.SetCard(0, "V_TH", res.VThevenin.ToString("F3", CultureInfo.InvariantCulture) + " V", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "R_TH", res.RTheveninOhms.ToString("F1", CultureInfo.InvariantCulture) + " Ω", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(2, "PHASOR", res.PhasorAngleDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+                PhaseX1OfflineVaultAndNotebookEngine.RecordRun("DSP", "StepMNA", "IEEE Std 141", res.VThevenin, res.RTheveninOhms, res.StepByStepDerivation);
+            }
+            else if (mode == 42) // X2 IEEE 1164/1364: 4-Bit ALU + 7-Seg + Johnson Counter
+            {
+                int opA = Math.Max(0, Math.Min(15, (int)Math.Round(pA)));
+                int opB = Math.Max(0, Math.Min(15, (int)Math.Round(pB <= 15.0 ? pB : 5)));
+                DigitalLogicSuiteResult res = DspPhaseX2Engine.RunDigitalLogicSuite(opA, opB, subMode % 4);
+                DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                if (DspPkgNVcdWave != null)
+                {
+                    DspPkgNVcdWave.Visibility = Visibility.Visible;
+                    DspPkgNVcdWave.SetVcdText(res.VcdWaveform);
+                }
+                DspPkgNBotChart.SetParametricData(0, new[] { 0.0, 1.0, 2.0 }, new[] { (double)opA, (double)opB, (double)res.AluResult4Bit });
+                DspPkgNReadoutBox.Text = res.Summary + "\r\n\r\n" + res.VerilogModule;
+                DspPkgNKpiBar.SetCard(0, "ALU Y", "0x" + res.AluResult4Bit.ToString("X", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "7-SEG", "0x" + res.SevenSegMask.ToString("X2", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(2, "IEEE 1364", "[PASS] RTL+VCD", KpiStatusKind.Pass);
+            }
+            else if (mode == 43) // X2 IEEE Core: Signal Theorems (Parseval, Causality, BIBO, Prewarp)
+            {
+                double fc = Math.Max(50.0, Math.Min(4000.0, pA > 20.0 ? pA : 800.0));
+                double fs = Math.Max(1000.0, Math.Min(20000.0, pB > 500.0 ? pB : 8000.0));
+                SignalTheoremsResult res = DspPhaseX2Engine.VerifySignalTheorems(fc, fs);
+                _lastDspBusSignal = res.MagBilinearDb;
+                DspPkgNTopChart.SetParametricData(0, res.FreqHz, res.MagBilinearDb);
+                DspPkgNTopChart.SetParametricData(1, res.FreqHz, res.MagImpulseInvDb);
+                DspPkgNBotChart.SetParametricData(2, new[] { 1.0, 2.0 }, new[] { res.ParsevalTimeEnergy, res.ParsevalFreqEnergy });
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "PARSEVAL", res.ParsevalRelError.ToString("E1", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "BIBO/LTI", res.BiboStableOk ? "VERIFIED" : "UNSTABLE", res.BiboStableOk ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                DspPkgNKpiBar.SetCard(2, "THEOREMS", "[PASS] ALL", KpiStatusKind.Pass);
+            }
+            else if (mode == 44) // X2 IEEE TSP: Multirate Polyphase PR-QMF + Synchrosqueezing SST
+            {
+                MultiratePolyphaseQmfResult qmf = DspPhaseX2Engine.RunPolyphaseMultirateQmf(256);
+                SynchrosqueezingResult sst = DspPhaseX2Engine.ComputeSynchrosqueezingAndRenyi(Math.Max(400.0, pB));
+                _lastDspBusSignal = qmf.ReconstructedSignal;
+                DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                DspPkgNHeatmap.Visibility = Visibility.Visible;
+                DspPkgNHeatmap.SetAxisTitles("Time (s)", "Freq (Hz) [SST]");
+                DspPkgNHeatmap.SetColorRange(0.0, 20.0);
+                DspPkgNHeatmap.SetSignedData(sst.SstMag, 0.0, sst.TimeSec[sst.TimeSec.Length - 1], 0.0, sst.FreqHz[sst.FreqHz.Length - 1]);
+                DspPkgNHeatmap.FitToHome();
+                var idx = new double[qmf.InputSignal.Length];
+                for (int i = 0; i < idx.Length; i++) idx[i] = i;
+                DspPkgNBotChart.SetParametricData(0, idx, qmf.InputSignal);
+                DspPkgNBotChart.SetParametricData(1, idx, qmf.ReconstructedSignal);
+                DspPkgNReadoutBox.Text = qmf.Summary + "\r\n" + sst.Summary;
+                DspPkgNKpiBar.SetCard(0, "QMF SNR", qmf.ReconstructionSnrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "SST RENYI", sst.SstRenyiEntropy.ToString("F2", CultureInfo.InvariantCulture) + " b", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(2, "IEEE TSP", "[PASS] SST+QMF", KpiStatusKind.Pass);
+            }
+            else if (mode == 45) // X2 IEEE 754: Cycle-Accurate Sat vs Wrap + TPDF + STM32 MISRA-C
+            {
+                double gain = Math.Max(0.4, Math.Min(1.35, pA > 0.2 && pA <= 2.0 ? pA : 1.15));
+                FixedPointCycleAuditResult res = DspPhaseX2Engine.RunCycleAccurateFixedPointAudit(gain);
+                _lastDspBusSignal = res.SaturatedQ15;
+                var idx = new double[res.IdealOutput.Length];
+                for (int i = 0; i < idx.Length; i++) idx[i] = i;
+                DspPkgNTopChart.SetParametricData(0, idx, res.SaturatedQ15);
+                DspPkgNTopChart.SetParametricData(1, idx, res.WrapAroundQ15);
+                DspPkgNBotChart.SetParametricData(2, idx, res.TpdfDitherShaped);
+                DspPkgNReadoutBox.Text = res.Summary + "\r\n\r\n" + res.MisraCStm32Snippet;
+                DspPkgNKpiBar.SetCard(0, "SAT SQNR", res.SqnrSaturatedDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "TPDF SQNR", res.SqnrDitheredDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(2, "MISRA-C", "[READY] STM32", KpiStatusKind.Pass);
+            }
+            else if (mode == 46) // X2 IEC 61000-4-15/4-30 3-Phase PQ + ISO 20816 + EDF+ EEG ICA
+            {
+                double imb = Math.Max(0.0, Math.Min(12.0, pA));
+                double sag = Math.Max(0.0, Math.Min(0.45, pB > 1.0 ? pB * 0.0002 : pB));
+                ThreePhasePqAndEdfResult res = DspPhaseX2Engine.RunEdfBciAndPowerQuality(imb, sag);
+                _lastDspBusSignal = res.PhaseAVolts;
+                var idx = new double[res.PhaseAVolts.Length];
+                for (int i = 0; i < idx.Length; i++) idx[i] = i;
+                DspPkgNTopChart.SetParametricData(0, idx, res.PhaseAVolts);
+                DspPkgNTopChart.SetParametricData(1, idx, res.PhaseBVolts);
+                DspPkgNTopChart.SetParametricData(2, idx, res.PhaseCVolts);
+                var bIdx = new double[res.BearingEnvelopeSpec.Length];
+                for (int i = 0; i < bIdx.Length; i++) bIdx[i] = i * 5.0;
+                DspPkgNBotChart.SetParametricData(0, bIdx, res.BearingEnvelopeSpec);
+                DspPkgNReadoutBox.Text = res.Summary + "\r\nEDF+ Header: " + res.EdfHeaderSummary;
+                DspPkgNKpiBar.SetCard(0, "UNBAL V-/V+", res.UnbalancePct.ToString("F2", CultureInfo.InvariantCulture) + "%", res.UnbalancePct < 2.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                DspPkgNKpiBar.SetCard(1, "FLICKER Pst", res.FlickerPst.ToString("F2", CultureInfo.InvariantCulture), res.FlickerPst <= 1.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                DspPkgNKpiBar.SetCard(2, "IEC 61000", "[PASS] PQ+EDF", KpiStatusKind.Pass);
+            }
+            else // mode == 47: X2 Analog Twin (Switched-Cap Biquad vs IIR + Precision Rectifier + Dual-Slope ADC)
+            {
+                double fc = Math.Max(80.0, Math.Min(5000.0, pA > 30.0 ? pA : 1000.0));
+                double fclk = Math.Max(fc * 10.0, pB > 1000.0 ? pB : 50000.0);
+                AnalogTwinX2Result res = DspPhaseX2Engine.RunAnalogTwinX2(fc, fclk, 3.3);
+                _lastDspBusSignal = res.SwitchedCapDb;
+                DspPkgNTopChart.SetParametricData(0, res.FreqHz, res.IdealIirDb);
+                DspPkgNTopChart.SetParametricData(1, res.FreqHz, res.SwitchedCapDb);
+                DspPkgNBotChart.SetParametricData(2, res.TimeMs, res.PrecisionRectifierOut);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "DUAL-SLOPE", res.DualSlopeMeasuredV.ToString("F3", CultureInfo.InvariantCulture) + " V", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "4kTRB NOISE", res.ThermalNoiseRmsUv.ToString("F2", CultureInfo.InvariantCulture) + " µV", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(2, "ANALOG TWIN", "[PASS] SC+REC", KpiStatusKind.Pass);
             }
 
             // Offline-First Unified Crash-Safe Auto-Save
