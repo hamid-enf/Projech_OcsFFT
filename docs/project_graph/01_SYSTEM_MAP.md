@@ -42,7 +42,7 @@ repository. Every number on this page is read out of the tree by
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 762 | 397,949 | cs x684, xaml x60, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 767 | 401,060 | cs x689, xaml x60, csproj x7, enfcap x4 |
 | Embedded firmware (C99) | 46 | 33,808 | c x18, h x14, ld x7, md x3 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 806 | 490,494 | c x646, h x99, dll x33, xml x15 |
@@ -52,7 +52,7 @@ repository. Every number on this page is read out of the tree by
 | Continuous integration | 1 | 290 | yml x1 |
 | Repository root | 37 | 35,631 | txt x21, zip x6, (none) x3, log x2 |
 
-**Total tracked files: 3,619.**
+**Total tracked files: 3,624.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never

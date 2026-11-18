@@ -1799,5 +1799,196 @@ namespace Enf.OcsFFT.App.Views
         {
             return v < lo ? lo : (v > hi ? hi : v);
         }
+
+        // =====================================================================
+        // PHASE Y2: IN-TAB IEEE/ITU SUB-LAB HANDLERS FOR INDEPENDENT RF TABS 1..7
+        // =====================================================================
+        private bool _tab1SmithHooked;
+
+        private void EnsureTab1SmithHooked()
+        {
+            if (_tab1SmithHooked || Tab1InteractiveSmith == null) return;
+            _tab1SmithHooked = true;
+            Tab1InteractiveSmith.ShowAdmittanceCircles = true;
+            Tab1InteractiveSmith.ImpedanceChanged += delegate
+            {
+                if (!IsLoaded) return;
+                Complex g = Tab1InteractiveSmith.Gamma;
+                double z0 = RfAdvParseDouble(TxZ0Box != null ? TxZ0Box.Text : "50", 50.0);
+                Complex den = Complex.One - g;
+                if (den.Magnitude > 1e-6)
+                {
+                    Complex z = z0 * (Complex.One + g) / den;
+                    if (TxRlBox != null) TxRlBox.Text = z.Real.ToString("F2", CultureInfo.InvariantCulture);
+                    if (TxXlBox != null) TxXlBox.Text = z.Imaginary.ToString("F2", CultureInfo.InvariantCulture);
+                }
+                OnRunRfTab1Y2Std(null, null);
+            };
+        }
+
+        private void OnToggleTab1DragSmith(object sender, RoutedEventArgs e)
+        {
+            EnsureTab1SmithHooked();
+            bool drag = Tab1DragSmithToggle != null && Tab1DragSmithToggle.IsChecked == true;
+            if (Tab1InteractiveSmith != null) Tab1InteractiveSmith.Visibility = drag ? Visibility.Visible : Visibility.Collapsed;
+            if (TxSmithCanvas != null) TxSmithCanvas.Visibility = drag ? Visibility.Collapsed : Visibility.Visible;
+            if (TxSmith3DPlot != null && drag) TxSmith3DPlot.Visibility = Visibility.Collapsed;
+            if (drag) OnRunRfTab1Y2Std(null, null);
+        }
+
+        private void OnTab1SlottedProbeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (IsLoaded) OnRunRfTab1Y2Std(null, null);
+        }
+
+        private void OnRunRfTab1Y2Std(object sender, RoutedEventArgs e)
+        {
+            EnsureTab1SmithHooked();
+            double z0 = RfAdvParseDouble(TxZ0Box != null ? TxZ0Box.Text : "50", 50.0);
+            double rl = RfAdvParseDouble(TxRlBox != null ? TxRlBox.Text : "75", 75.0);
+            double xl = RfAdvParseDouble(TxXlBox != null ? TxXlBox.Text : "35", 35.0);
+            double fMhz = RfAdvParseDouble(TxFreqMhzBox != null ? TxFreqMhzBox.Text : "433.92", 433.92);
+            double probeLam = Tab1SlottedProbeSlider != null ? Tab1SlottedProbeSlider.Value : 0.18;
+            SlottedLineResult sl = RfPhaseX3Engine.SimulateSlottedLine(Math.Max(0.05, fMhz * 1e-3), rl, xl);
+            if (TxSwrChart != null)
+            {
+                TxSwrChart.ClearAll();
+                TxSwrChart.SetParametricData(0, sl.DistanceMm, sl.StandingVoltage);
+                TxSwrChart.ZoomExtents();
+            }
+            if (Tab1InteractiveSmith != null)
+            {
+                Tab1InteractiveSmith.Z0Ohms = z0;
+                Complex zl = new Complex(rl, xl);
+                Complex gamma = (zl - z0) / (zl + z0);
+                if (gamma.Magnitude > 0.995) gamma = gamma / (gamma.Magnitude / 0.995);
+                Tab1InteractiveSmith.SetImpedancePoint(gamma);
+            }
+            double probeAngle = 4.0 * Math.PI * probeLam;
+            double vProbe = Math.Sqrt(1.0 + sl.GammaMag * sl.GammaMag + 2.0 * sl.GammaMag * Math.Cos(probeAngle));
+            if (TxReadoutBox != null)
+                TxReadoutBox.Text = sl.Summary + string.Format(CultureInfo.InvariantCulture, "\r\nProbe @ {0:F2}λ => |V_probe|={1:F3} V(norm)", probeLam, vProbe);
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("RF-Tab1", "SlottedLine+Smith", "IEEE 287", sl.Vswr, vProbe, sl.Summary);
+        }
+
+        private void OnRunRfTab2Y2Std(object sender, RoutedEventArgs e)
+        {
+            double z0 = RfAdvParseDouble(MatchZ0Box != null ? MatchZ0Box.Text : "50", 50.0);
+            double rl = RfAdvParseDouble(MatchRlBox != null ? MatchRlBox.Text : "18", 18.0);
+            double fGhz = RfAdvParseDouble(MatchFreqMhzBox != null ? MatchFreqMhzBox.Text : "915", 915.0) * 1e-3;
+            MultiSectionFiniteQMatchResult res = RfPhaseY2SubLabsEngine.ComputeMultiSectionMatchWithFiniteQY2(z0, rl, Math.Max(0.1, fGhz), 45.0);
+            if (MatchSweepChart != null)
+            {
+                MatchSweepChart.ClearAll();
+                MatchSweepChart.SetParametricData(0, res.FreqGhz, res.IdealS11Db);
+                MatchSweepChart.SetParametricData(1, res.FreqGhz, res.FiniteQS11Db);
+                MatchSweepChart.SetParametricData(2, res.FreqGhz, res.InsertionLossDb);
+                MatchSweepChart.ZoomExtents();
+            }
+            if (MatchReadoutBox != null)
+                MatchReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab3Y2Std(object sender, RoutedEventArgs e)
+        {
+            LnaStabilityAndTdrBounceResult res = RfPhaseY2SubLabsEngine.AnalyzeLnaStabilityCirclesAndTdrBounceY2(3.2, 75.0);
+            if (RfSparamChart != null)
+            {
+                RfSparamChart.ClearAll();
+                RfSparamChart.SetParametricData(0, res.TdrTimeNs, res.TdrStepVolts);
+                RfSparamChart.ZoomExtents();
+            }
+            if (RfSparamReadoutBox != null)
+                RfSparamReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab4Y2Std(object sender, RoutedEventArgs e)
+        {
+            double fGhz = RfAdvParseDouble(LinkFreqGhzBox != null ? LinkFreqGhzBox.Text : "12.0", 12.0);
+            double rain = RfAdvParseDouble(LinkRainDbBox != null ? LinkRainDbBox.Text : "25.0", 25.0);
+            SatelliteAndBiasLnaResult res = RfPhaseY2SubLabsEngine.ComputeSatelliteRainAndBiasLnaY2(Math.Max(1.0, fGhz), Math.Max(1.0, rain * 6.0));
+            if (LinkDistChart != null)
+            {
+                LinkDistChart.ClearAll();
+                LinkDistChart.SetParametricData(0, res.ElevationDeg, res.RainAttenDb);
+                LinkDistChart.SetParametricData(1, res.ElevationDeg, res.LinkMarginDb);
+                LinkDistChart.ZoomExtents();
+            }
+            if (LinkReadoutBox != null)
+                LinkReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab5Y2Std(object sender, RoutedEventArgs e)
+        {
+            double gainImb = RfAdvParseDouble(RfModGainImbBox != null ? RfModGainImbBox.Text : "0.4", 0.4);
+            double phaseImb = RfAdvParseDouble(RfModPhaseImbBox != null ? RfModPhaseImbBox.Text : "2.5", 2.5);
+            LineCodeAndAnalogDemodResult res = RfPhaseY2SubLabsEngine.RunLineCodesAndAnalogDemodY2(gainImb, phaseImb);
+            if (RfModSpecChart != null)
+            {
+                RfModSpecChart.ClearAll();
+                RfModSpecChart.SetParametricData(0, res.NormFreq, res.NrzPsd);
+                RfModSpecChart.SetParametricData(1, res.NormFreq, res.ManchesterPsd);
+                RfModSpecChart.SetParametricData(2, res.NormFreq, res.AmiPsd);
+                RfModSpecChart.ZoomExtents();
+            }
+            if (RfModReadoutBox != null)
+                RfModReadoutBox.Text = res.Summary;
+        }
+
+        private void OnToggleTab6Sphere3D(object sender, RoutedEventArgs e)
+        {
+            bool show3d = Tab6Sphere3DToggle != null && Tab6Sphere3DToggle.IsChecked == true;
+            if (Tab6Arr3dScene != null) Tab6Arr3dScene.Visibility = show3d ? Visibility.Visible : Visibility.Collapsed;
+            if (ArrPolarCanvas != null) ArrPolarCanvas.Visibility = show3d ? Visibility.Collapsed : Visibility.Visible;
+            if (ArrPolar3DPlot != null && show3d) ArrPolar3DPlot.Visibility = Visibility.Collapsed;
+            if (show3d) OnRunRfTab6Y2Std(null, null);
+        }
+
+        private void OnRunRfTab6Y2Std(object sender, RoutedEventArgs e)
+        {
+            double steer = RfAdvParseDouble(ArrSteerBox != null ? ArrSteerBox.Text : "25", 25.0);
+            int nElem = (int)RfAdvClampDouble(RfAdvParseDouble(ArrNBox != null ? ArrNBox.Text : "16", 16.0), 4, 64);
+            BeamSquintAndCouplingResult res = RfPhaseY2SubLabsEngine.AnalyzeBeamSquintAndMutualCouplingY2(10.0, steer);
+            if (ArrPatChart != null)
+            {
+                ArrPatChart.ClearAll();
+                ArrPatChart.SetParametricData(0, res.AngleDeg, res.PatternUncoupledDb);
+                ArrPatChart.SetParametricData(1, res.AngleDeg, res.PatternCoupledDb);
+                ArrPatChart.ZoomExtents();
+            }
+            if (MimoCapChart != null)
+            {
+                MimoCapChart.ClearAll();
+                MimoCapChart.SetParametricData(0, res.FreqGhz, res.PhaseShifterSquintDeg);
+                MimoCapChart.SetParametricData(1, res.FreqGhz, res.TtdTrueSteerDeg);
+                MimoCapChart.ZoomExtents();
+            }
+            if (Tab6Arr3dScene != null && Tab6Sphere3DToggle != null && Tab6Sphere3DToggle.IsChecked == true)
+            {
+                Tab6Arr3dScene.SetRfRadiationSphere(steer, 0.0, Math.Min(16, nElem), "IEEE 145 ULA N=" + nElem + " Steer=" + steer.ToString("F1", CultureInfo.InvariantCulture) + "°");
+            }
+            if (ArrReadoutBox != null)
+                ArrReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab7Y2Std(object sender, RoutedEventArgs e)
+        {
+            double bwMhz = RfAdvParseDouble(PhdRadarBwBox != null ? PhdRadarBwBox.Text : "25.0", 25.0);
+            double snrDb = RfAdvParseDouble(PhdSnrBox != null ? PhdSnrBox.Text : "15.0", 15.0);
+            IsacAndOsCfarResult res = RfPhaseY2SubLabsEngine.AnalyzeIsacWaveguideFieldsAndEmcY2(bwMhz, snrDb);
+            if (PhdTopChart != null)
+            {
+                PhdTopChart.ClearAll();
+                if (PhdHeatmapChart != null) PhdHeatmapChart.Visibility = Visibility.Collapsed;
+                if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
+                PhdTopChart.Visibility = Visibility.Visible;
+                PhdTopChart.SetParametricData(0, res.RangeCell, res.EchoPowerDb);
+                PhdTopChart.SetParametricData(1, res.RangeCell, res.CaCfarThreshDb);
+                PhdTopChart.SetParametricData(2, res.RangeCell, res.OsCfarThreshDb);
+                PhdTopChart.ZoomExtents();
+            }
+            if (PhdReadoutBox != null)
+                PhdReadoutBox.Text = res.Summary;
+        }
     }
 }

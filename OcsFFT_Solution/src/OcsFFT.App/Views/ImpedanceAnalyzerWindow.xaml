@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ImpedanceAnalyzerWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ImpedanceAnalyzerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -47,6 +47,12 @@
                 <Button Content="Save S11 .s1p…" MinWidth="112" Margin="6,0,0,4"
                         Click="OnSaveTouchstone"
                         ToolTip="Compute one-port S11 from the last published impedance sweep. Enter port Z0 explicitly; existing files are not overwritten." />
+                <CheckBox x:Name="ImpTwinSwitch" Content="Offline Physics Twin" IsChecked="True" Margin="10,0,0,4" VerticalAlignment="Center" />
+                <CheckBox x:Name="ImpFaultModeCheck" Content="Course Fault Mode" IsChecked="False" Margin="8,0,0,4" VerticalAlignment="Center" />
+                <Button Content="ESL/ESR SRF &amp; Δ-Y (Y3)" MinWidth="145" Margin="8,0,0,4"
+                        Click="OnRunImpedanceY3" />
+                <Button Content="History Diff" MinWidth="90" Margin="6,0,0,4"
+                        Click="OnRunImpedanceDiffY3" />
             </WrapPanel>
         </Grid>
 

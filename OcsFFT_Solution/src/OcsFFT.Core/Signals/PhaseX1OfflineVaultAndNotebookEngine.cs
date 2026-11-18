@@ -341,6 +341,21 @@ namespace Enf.OcsFFT.Core.Signals
             return d;
         }
 
+        public static string CompareLastTwoRuns(string domain)
+        {
+            LabRunRecord[] all = GetRecordedRuns();
+            var filtered = new List<LabRunRecord>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (string.IsNullOrEmpty(domain) || string.Equals(all[i].Domain, domain, StringComparison.OrdinalIgnoreCase))
+                    filtered.Add(all[i]);
+            }
+            if (filtered.Count < 2)
+                return "Need at least 2 recorded runs in [" + domain + "] to compute Diff (currently " + filtered.Count + ").";
+            LabRunComparisonResult cmp = CompareRuns(filtered[filtered.Count - 2], filtered[filtered.Count - 1]);
+            return cmp.Report;
+        }
+
         private static string ComputeHmac(string payload, string secret)
         {
             using (var h = new HMACSHA256(Encoding.UTF8.GetBytes(secret)))

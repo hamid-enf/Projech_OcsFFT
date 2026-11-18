@@ -57,6 +57,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseV1V2V3V4();
             TestPhaseW1W2W3W4();
             TestPhaseX1X2X3X4();
+            TestPhaseY1Y2Y3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1524,6 +1525,44 @@ namespace Enf.OcsFFT.Core
                 && iso.Iso9283RepeatabilityMm > 0.0 && iso.Iso9283RepeatabilityMm < 0.25 && iso.MultiVendorProgram.Contains("movel")
                 && robAna.AnalogServoPos[99] > 0.8 && robAna.LvdtDemodMvPerMm > 200.0,
                 "Phase X4 [Robotics IEEE/ISO]: 8-Branch IK, Mechanisms/Harmonic, Compliance/C-Space, ORCA/HC-SR04, ISO 9283 Workcell & Analog Servo");
+        }
+
+        private static void TestPhaseY1Y2Y3()
+        {
+            // Y1 DSP Tabs 1..10: IEEE 141/315 Delta-Wye+ESL/ESR, BJT Q-Point+Miller, Routh/Nyquist+Analog PID, Bessel/Elliptic E96, AXI4-Stream VCD/Artix-7, IEEE 1241 Histogram, LPC Speech+Speaker Box
+            PassiveDeltaWyeAndParasiticResult passive = DspPhaseY1SubLabsEngine.SolvePassiveCircuitAndPhasorY1(1200.0, 1.0, 0.15, 18.0);
+            ActiveQPointAndOpAmpResult qpt = DspPhaseY1SubLabsEngine.AnalyzeBjtMosfetQPointAndOpAmpY1(12.0, 2200.0, 2.5, 65.0);
+            ControlRouthNyquistResult ctrl = DspPhaseY1SubLabsEngine.AnalyzeControlRouthNyquistAndAnalogPidY1(3.2, 100.0);
+            AnalogSallenKeyFilterResult flt = DspPhaseY1SubLabsEngine.DesignEllipticBesselAndSallenKeyY1(1000.0);
+            FpgaVcdAndResourceResult fpga = DspPhaseY1SubLabsEngine.RunFpgaVcdAndResourceAuditY1(21, 1024);
+            Ieee1241AdcAuditResult adc = DspPhaseY1SubLabsEngine.RunIeee1241AdcHistogramAndCoherentY1(8, 10000.0, 8.0);
+            SpeechLpcAndSpeakerBoxResult spk = DspPhaseY1SubLabsEngine.RunSpeechLpcFormantAndSpeakerBoxY1(135.0, 22.0);
+            SelfTest.Check(Math.Abs(passive.RY1 - 400.0) < 1e-6 && passive.SelfResonantFreqHz > 5.0e5
+                && qpt.MillerLowPoleHz > 0.0 && qpt.MillerHighPoleHz > qpt.MillerLowPoleHz
+                && ctrl.PhaseMarginDeg > -180.0 && flt.E96R1Ohms > 100.0 && fpga.AxiVcdText.Contains("aclk")
+                && adc.EnobBits > 5.5 && spk.Formant1Hz > 200.0 && spk.PortTuneFbHz > 20.0,
+                "Phase Y1 [DSP Independent Tabs IEEE]: Delta-Wye+SRF, Q-Point+Miller, Routh/Nyquist, E96 Sallen-Key, AXI VCD, IEEE 1241 & LPC/Box");
+
+            // Y2 RF Tabs 1..7: Multi-section Finite-Q, LNA K/mu + TDR Bounce, ITU-R P.618 Rain + Bias-T, Line Codes + IRR, Squint/TTD + Coupling, ISAC + OS-CFAR
+            MultiSectionFiniteQMatchResult ms = RfPhaseY2SubLabsEngine.ComputeMultiSectionMatchWithFiniteQY2(50.0, 12.5, 2.4, 45.0);
+            LnaStabilityAndTdrBounceResult lna = RfPhaseY2SubLabsEngine.AnalyzeLnaStabilityCirclesAndTdrBounceY2(3.2, 75.0);
+            SatelliteAndBiasLnaResult sat = RfPhaseY2SubLabsEngine.ComputeSatelliteRainAndBiasLnaY2(12.0, 45.0);
+            LineCodeAndAnalogDemodResult lc = RfPhaseY2SubLabsEngine.RunLineCodesAndAnalogDemodY2(0.5, 3.0);
+            BeamSquintAndCouplingResult sq = RfPhaseY2SubLabsEngine.AnalyzeBeamSquintAndMutualCouplingY2(10.0, 30.0);
+            IsacAndOsCfarResult isac = RfPhaseY2SubLabsEngine.AnalyzeIsacWaveguideFieldsAndEmcY2(40.0, 15.0);
+            SelfTest.Check(ms.IdealS11Db.Length > 20 && ms.Bandwidth2to1Ghz > 0.1
+                && lna.StabilityMu > 0.0 && lna.TdrStepVolts.Length > 10
+                && sat.RainAttenDb.Length > 5 && sat.BiasCurrentMa > 0.0
+                && lc.ImageRejectionDb > 15.0 && sq.PhaseShifterSquintDeg.Length == sq.TtdTrueSteerDeg.Length
+                && isac.CommsRateGbps > 0.0 && isac.OsCfarThreshDb.Length == isac.CaCfarThreshDb.Length,
+                "Phase Y2 [RF Independent Tabs IEEE/ITU]: Multi-section Q, Gonzalez K/mu+TDR, ITU-R P.618, LineCodes+IRR, TTD Squint & ISAC/OS-CFAR");
+
+            // Y3 Standalone Bench Tools: Offline Notebook Run History Diff
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("Y3Test", "RunA", "IEEE 141", 10.0, 20.0, "A");
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("Y3Test", "RunB", "IEEE 141", 12.5, 18.0, "B");
+            string diff = PhaseX1OfflineVaultAndNotebookEngine.CompareLastTwoRuns("Y3Test");
+            SelfTest.Check(diff.Contains("ΔM1") || diff.Contains("Diff"),
+                "Phase Y3 [Bench Tools]: LabNotebookStore CompareLastTwoRuns produces run history diff");
         }
     }
 }

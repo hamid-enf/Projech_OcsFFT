@@ -130,6 +130,17 @@ namespace Enf.OcsFFT.App.Views
             {
                 ModCtrlCircuitCanvas.ProbeNodeChanged += delegate { if (IsLoaded && !_suppressUiSync) RunModCtrlModule(); };
             }
+            if (Tab1CircuitCanvas != null)
+            {
+                Tab1CircuitCanvas.SetCircuitState("Passive RC/RL/RLC Probe", "R + C/L", 5.0, 3.53, 5.0, CircuitTopologyKind.RcSeries);
+                Tab1CircuitCanvas.ProbeNodeChanged += delegate { if (IsLoaded && !_suppressUiSync) OnRunTab1Y1Std(null, null); };
+            }
+            if (Tab3PoleZeroCanvas != null)
+            {
+                Tab3PoleZeroCanvas.IsZDomain = false;
+                Tab3PoleZeroCanvas.SetPresetZDomain(0.75, 35.0);
+                Tab3PoleZeroCanvas.PolesZerosChanged += delegate { if (IsLoaded && !_suppressUiSync) OnRunTab3Y1Std(null, null); };
+            }
             if (DspPkgNTopChart != null)
             {
                 SetupChart(DspPkgNTopChart, "Time / Freq / Bit", "Volts / Mag / Gain", AxisTickStyle.Plain, AxisTickStyle.Plain);
@@ -1932,6 +1943,267 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < spice.Length; i++)
                 sb.AppendLine(spice[i].PartNumber + " (" + spice[i].Category + ", " + spice[i].StandardRef + "): " + spice[i].ParamLabel);
             if (DspPkgNReadoutBox != null) DspPkgNReadoutBox.Text = sb.ToString();
+        }
+
+        // =====================================================================
+        // PHASE Y1: IN-TAB IEEE/IEC SUB-LAB HANDLERS FOR INDEPENDENT TABS 1..11A
+        // =====================================================================
+        private void OnToggleTab1Schematic(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas != null && Tab1ShowSchematicBtn != null)
+                Tab1CircuitCanvas.Visibility = Tab1ShowSchematicBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnRunTab1Y1Std(object sender, RoutedEventArgs e)
+        {
+            double rVal = DspAdvParseDouble(CircuitRBox != null ? CircuitRBox.Text : "1000", 1000.0);
+            double cUf = DspAdvParseDouble(CircuitCBox != null ? CircuitCBox.Text : "1.0", 1.0);
+            double amp = DspAdvParseDouble(CircuitAmpBox != null ? CircuitAmpBox.Text : "5.0", 5.0);
+            PassiveDeltaWyeAndParasiticResult res = DspPhaseY1SubLabsEngine.SolvePassiveCircuitAndPhasorY1(rVal, cUf, 0.25, 12.0);
+            StepByStepCircuitResult step = DspPhaseX2Engine.SolveStepByStepCircuitMna(amp, rVal, rVal * 1.5, rVal * 0.8, 1000.0, cUf, 0.75);
+            if (CircuitTimeChart != null)
+            {
+                CircuitTimeChart.ClearAll();
+                CircuitTimeChart.SetParametricData(0, step.PhasorTimeSec, step.PhasorVin);
+                CircuitTimeChart.SetParametricData(1, step.PhasorTimeSec, step.PhasorVout);
+                CircuitTimeChart.ZoomExtents();
+            }
+            if (CircuitBodeChart != null)
+            {
+                CircuitBodeChart.ClearAll();
+                CircuitBodeChart.SetParametricData(0, res.FreqHz, res.IdealImpedanceOhm);
+                CircuitBodeChart.SetParametricData(1, res.FreqHz, res.ParasiticImpedanceOhm);
+                CircuitBodeChart.ZoomExtents();
+            }
+            if (Tab1CircuitCanvas != null)
+                Tab1CircuitCanvas.SetCircuitState("IEEE 141/315 Tab 1", "R=" + rVal.ToString("F0", CultureInfo.InvariantCulture) + "Ω, C=" + cUf.ToString("F2", CultureInfo.InvariantCulture) + "µF", amp, step.VThevenin, step.INortonAmps * 1000.0, CircuitTopologyKind.RcSeries);
+            if (CircuitMetricsBox != null)
+                CircuitMetricsBox.Text = res.Summary + "\r\n\r\n" + step.StepByStepDerivation;
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("DSP-Tab1", "DeltaWye+ESL/ESR", "IEEE 141/315", res.RY1, res.SelfResonantFreqHz * 1e-6, res.Summary);
+        }
+
+        private void OnRunTab2Y1Std(object sender, RoutedEventArgs e)
+        {
+            double vcc = DspAdvParseDouble(ActRailBox != null ? ActRailBox.Text : "12", 12.0);
+            double rc = DspAdvParseDouble(ActR2Box != null ? ActR2Box.Text : "2200", 2200.0);
+            double temp = DspAdvParseDouble(ActDiodeTempBox != null ? ActDiodeTempBox.Text : "65", 65.0);
+            ActiveQPointAndOpAmpResult res = DspPhaseY1SubLabsEngine.AnalyzeBjtMosfetQPointAndOpAmpY1(vcc, rc, 2.5, temp);
+            AnalogTwinX2Result sc = DspPhaseX2Engine.RunAnalogTwinX2(1000.0, 50000.0, 3.3);
+            if (ActTopChart != null)
+            {
+                ActTopChart.ClearAll();
+                ActTopChart.SetParametricData(0, res.VceVolts, res.IcMa);
+                ActTopChart.SetParametricData(1, res.VceVolts, res.DcLoadLineMa);
+                ActTopChart.ZoomExtents();
+            }
+            if (ActBottomChart != null)
+            {
+                ActBottomChart.ClearAll();
+                ActBottomChart.SetParametricData(0, sc.TimeMs, sc.PrecisionRectifierOut);
+                ActBottomChart.ZoomExtents();
+            }
+            if (ActMetricsBox != null)
+                ActMetricsBox.Text = res.Summary + "\r\n" + sc.Summary;
+        }
+
+        private void OnToggleTab3Pz(object sender, RoutedEventArgs e)
+        {
+            if (Tab3PoleZeroCanvas != null && Tab3ShowPzBtn != null)
+                Tab3PoleZeroCanvas.Visibility = Tab3ShowPzBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnRunTab3Y1Std(object sender, RoutedEventArgs e)
+        {
+            double kp = CtrlKpSlider != null ? CtrlKpSlider.Value : 3.2;
+            double tsMs = CtrlTsSlider != null ? CtrlTsSlider.Value : 20.0;
+            double fs = 1000.0 / Math.Max(1.0, tsMs);
+            ControlRouthNyquistResult res = DspPhaseY1SubLabsEngine.AnalyzeControlRouthNyquistAndAnalogPidY1(kp, fs);
+            if (CtrlStepChart != null)
+            {
+                CtrlStepChart.ClearAll();
+                CtrlStepChart.SetParametricData(0, res.TimeSec, res.AnalogPidStep);
+                CtrlStepChart.SetParametricData(1, res.TimeSec, res.DigitalPidStep);
+                CtrlStepChart.ZoomExtents();
+            }
+            if (CtrlNyquistChart != null)
+            {
+                CtrlNyquistChart.ClearAll();
+                CtrlNyquistChart.SetParametricData(0, res.NyquistRe, res.NyquistIm);
+                CtrlNyquistChart.ZoomExtents();
+            }
+            if (CtrlMetricsBox != null)
+                CtrlMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab4Y1Std(object sender, RoutedEventArgs e)
+        {
+            double fc = DspAdvParseDouble(FilterCutoffBox != null ? FilterCutoffBox.Text : "1000", 1000.0);
+            AnalogSallenKeyFilterResult res = DspPhaseY1SubLabsEngine.DesignEllipticBesselAndSallenKeyY1(fc);
+            if (FilterMagChart != null)
+            {
+                FilterMagChart.ClearAll();
+                FilterMagChart.SetParametricData(0, res.FreqHz, res.BesselDb);
+                FilterMagChart.SetParametricData(1, res.FreqHz, res.EllipticDb);
+                FilterMagChart.ZoomExtents();
+            }
+            if (FilterAuxChart != null)
+            {
+                FilterAuxChart.ClearAll();
+                FilterAuxChart.SetParametricData(0, res.FreqHz, res.GroupDelayMs);
+                FilterAuxChart.ZoomExtents();
+            }
+            if (FilterSummaryBox != null)
+                FilterSummaryBox.Text = res.Summary;
+        }
+
+        private void OnToggleTab6Vcd(object sender, RoutedEventArgs e)
+        {
+            bool showVcd = Tab6ShowVcdBtn != null && Tab6ShowVcdBtn.IsChecked == true;
+            if (DdcSpecChart != null) DdcSpecChart.Visibility = showVcd ? Visibility.Collapsed : Visibility.Visible;
+            if (Tab6VcdWave != null) Tab6VcdWave.Visibility = showVcd ? Visibility.Visible : Visibility.Collapsed;
+            if (showVcd) OnRunTab6Y1Std(sender, e);
+        }
+
+        private void OnRunTab6Y1Std(object sender, RoutedEventArgs e)
+        {
+            int taps = DspAdvParseInt(DdcCompTapsBox != null ? DdcCompTapsBox.Text : "21", 21);
+            FpgaVcdAndResourceResult res = DspPhaseY1SubLabsEngine.RunFpgaVcdAndResourceAuditY1(taps, 1024);
+            if (Tab6VcdWave != null)
+            {
+                int nPts = 64;
+                var tNs = new double[nPts];
+                var aclk = new double[nPts];
+                var tvalid = new double[nPts];
+                var tready = new double[nPts];
+                for (int i = 0; i < nPts; i++)
+                {
+                    tNs[i] = i * 5.0;
+                    aclk[i] = (i % 2 == 0) ? 1.0 : 0.0;
+                    tvalid[i] = (i >= 4 && i < 58) ? 1.0 : 0.0;
+                    tready[i] = (i >= 8 && (i % 7 != 0)) ? 1.0 : 0.0;
+                }
+                Tab6VcdWave.SetDigitalTraces("IEEE 1364 AXI4-Stream (.vcd)", tNs, aclk, tvalid, tready);
+                Tab6VcdWave.Visibility = Visibility.Visible;
+                if (DdcSpecChart != null) DdcSpecChart.Visibility = Visibility.Collapsed;
+                if (Tab6ShowVcdBtn != null) Tab6ShowVcdBtn.IsChecked = true;
+            }
+            if (DdcSummaryBox != null)
+                DdcSummaryBox.Text = res.Summary + "\r\n\r\n" + res.AxiVcdText;
+        }
+
+        private void OnRunTab7Y1Std(object sender, RoutedEventArgs e)
+        {
+            int bits = DspAdvParseInt(MixBitsBox != null ? MixBitsBox.Text : "8", 8);
+            double fs = DspAdvParseDouble(MixFsBox != null ? MixFsBox.Text : "10000", 10000.0);
+            Ieee1241AdcAuditResult res = DspPhaseY1SubLabsEngine.RunIeee1241AdcHistogramAndCoherentY1(bits, fs, 8.0);
+            if (MixTimeChart != null)
+            {
+                MixTimeChart.ClearAll();
+                MixTimeChart.SetParametricData(0, res.BinIndex, res.DnlLsb);
+                MixTimeChart.SetParametricData(1, res.BinIndex, res.InlLsb);
+                MixTimeChart.ZoomExtents();
+            }
+            if (MixMetricsBox != null)
+                MixMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab9DY1Std(object sender, RoutedEventArgs e)
+        {
+            SpeechLpcAndSpeakerBoxResult res = DspPhaseY1SubLabsEngine.RunSpeechLpcFormantAndSpeakerBoxY1(135.0, 22.0);
+            if (AudSpkTopChart != null)
+            {
+                AudSpkTopChart.ClearAll();
+                AudSpkTopChart.SetParametricData(0, res.FreqHz, res.LpcEnvelopeDb);
+                AudSpkTopChart.ZoomExtents();
+            }
+            if (AudSpkBotChart != null)
+            {
+                AudSpkBotChart.ClearAll();
+                AudSpkBotChart.SetParametricData(0, res.BoxFreqHz, res.SealedSplDb);
+                AudSpkBotChart.SetParametricData(1, res.BoxFreqHz, res.BassReflexSplDb);
+                AudSpkBotChart.ZoomExtents();
+            }
+            if (AudSpkReadoutBox != null)
+                AudSpkReadoutBox.Text = res.Summary;
+        }
+
+        private readonly List<Point> _drawnSigPts = new List<Point>();
+        private bool _drawingSigWave;
+
+        private void OnSigSysDrawMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (SigSysDrawCanvas == null) return;
+            _drawingSigWave = true;
+            _drawnSigPts.Clear();
+            _drawnSigPts.Add(e.GetPosition(SigSysDrawCanvas));
+            SigSysDrawCanvas.CaptureMouse();
+            RedrawUserSigCanvas();
+        }
+
+        private void OnSigSysDrawMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_drawingSigWave || SigSysDrawCanvas == null) return;
+            _drawnSigPts.Add(e.GetPosition(SigSysDrawCanvas));
+            RedrawUserSigCanvas();
+        }
+
+        private void OnSigSysDrawMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_drawingSigWave || SigSysDrawCanvas == null) return;
+            _drawingSigWave = false;
+            SigSysDrawCanvas.ReleaseMouseCapture();
+            RedrawUserSigCanvas();
+        }
+
+        private void OnClearDrawnSignal(object sender, RoutedEventArgs e)
+        {
+            _drawnSigPts.Clear();
+            RedrawUserSigCanvas();
+        }
+
+        private void RedrawUserSigCanvas()
+        {
+            if (SigSysDrawCanvas == null) return;
+            SigSysDrawCanvas.Children.Clear();
+            if (_drawnSigPts.Count < 2) return;
+            var poly = new Polyline { Stroke = Brushes.Cyan, StrokeThickness = 2.0 };
+            for (int i = 0; i < _drawnSigPts.Count; i++) poly.Points.Add(_drawnSigPts[i]);
+            SigSysDrawCanvas.Children.Add(poly);
+        }
+
+        private void OnTestDrawnSignalTheorems(object sender, RoutedEventArgs e)
+        {
+            double fc = DspAdvParseDouble(SigSysFcBox != null ? SigSysFcBox.Text : "800", 800.0);
+            double fs = DspAdvParseDouble(SigSysFsBox != null ? SigSysFsBox.Text : "8000", 8000.0);
+            SignalTheoremsResult thm = DspPhaseX2Engine.VerifySignalTheorems(fc, fs);
+            if (SigSysTopChart != null)
+            {
+                SigSysTopChart.ClearAll();
+                if (_drawnSigPts.Count >= 4 && SigSysDrawCanvas != null && SigSysDrawCanvas.ActualHeight > 20)
+                {
+                    int n = _drawnSigPts.Count;
+                    var xs = new double[n];
+                    var ys = new double[n];
+                    double h = SigSysDrawCanvas.ActualHeight;
+                    for (int i = 0; i < n; i++) { xs[i] = i; ys[i] = (h * 0.5 - _drawnSigPts[i].Y) / (h * 0.5); }
+                    SigSysTopChart.SetParametricData(0, xs, ys);
+                }
+                else
+                {
+                    SigSysTopChart.SetParametricData(0, thm.FreqHz, thm.MagBilinearDb);
+                    SigSysTopChart.SetParametricData(1, thm.FreqHz, thm.MagImpulseInvDb);
+                }
+                SigSysTopChart.ZoomExtents();
+            }
+            if (SigSysBotChart != null)
+            {
+                SigSysBotChart.ClearAll();
+                SigSysBotChart.SetParametricData(0, thm.FreqHz, thm.MagBilinearDb);
+                SigSysBotChart.SetParametricData(1, thm.FreqHz, thm.MagImpulseInvDb);
+                SigSysBotChart.ZoomExtents();
+            }
+            if (SigSysReadoutBox != null)
+                SigSysReadoutBox.Text = thm.Summary + "\r\nUser Drawn Points: " + _drawnSigPts.Count;
         }
 
         private bool _globalFarsiUi;

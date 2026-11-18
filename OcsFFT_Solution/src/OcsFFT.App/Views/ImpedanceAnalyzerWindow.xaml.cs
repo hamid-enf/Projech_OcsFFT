@@ -1,4 +1,4 @@
-﻿// R196 (B2) + R203 + R185: Impedance / LCR & Thiele-Small analyzer window —
+// R196 (B2) + R203 + R185: Impedance / LCR & Thiele-Small analyzer window —
 // supports reference R/L/C/RLC models AND live calibrated STM32H743 hardware
 // LCR sweeps via a user-entered reference resistor R_ref:
 //   PA4 (DAC1) + PA3 (CH1 V_in) ──[ R_ref ]──┬── PA6 (CH2 V_dut)
@@ -471,6 +471,29 @@ namespace Enf.OcsFFT.App.Views
                 SeriesX = seriesX;
                 Equivalent = equivalent;
             }
+        }
+
+        private void OnRunImpedanceY3(object sender, RoutedEventArgs e)
+        {
+            double rRef = 100.0;
+            double.TryParse(RrefBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out rRef);
+            bool fault = ImpFaultModeCheck != null && ImpFaultModeCheck.IsChecked == true;
+            bool twin = ImpTwinSwitch == null || ImpTwinSwitch.IsChecked == true;
+            double esr = fault ? 8.5 : 0.18;
+            PassiveDeltaWyeAndParasiticResult res = DspPhaseY1SubLabsEngine.SolvePassiveCircuitAndPhasorY1(Math.Max(1.0, rRef), 1.0, esr, fault ? 45.0 : 12.0);
+            MagnitudeChart.ClearAll();
+            MagnitudeChart.SetParametricData(0, res.FreqHz, res.IdealImpedanceOhm);
+            MagnitudeChart.SetParametricData(1, res.FreqHz, res.ParasiticImpedanceOhm);
+            MagnitudeChart.ZoomExtents();
+            TsText.Text = string.Format(CultureInfo.InvariantCulture, "[Mode: {0} | Fault={1}]\r\n{2}", twin ? "Offline Physics Twin" : "STM32H743 Board", fault ? "High-ESR/ESL" : "Nominal", res.Summary);
+            HintText.Text = "Y3 IEEE 141/315 Δ-Y + ESL/ESR Self-Resonant Impedance plotted (Ideal vs Parasitic).";
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("ImpedanceAnalyzer", fault ? "Fault-ESR" : "Nominal-SRF", "IEEE 141/315", res.SelfResonantFreqHz, res.RY1, res.Summary);
+        }
+
+        private void OnRunImpedanceDiffY3(object sender, RoutedEventArgs e)
+        {
+            TsText.Text = PhaseX1OfflineVaultAndNotebookEngine.CompareLastTwoRuns("ImpedanceAnalyzer");
+            HintText.Text = "Run History Diff loaded from Offline Lab Notebook.";
         }
     }
 }

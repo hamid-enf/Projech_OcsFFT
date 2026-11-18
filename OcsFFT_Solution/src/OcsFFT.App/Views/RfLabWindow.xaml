@@ -239,8 +239,14 @@
                                         <WrapPanel Margin="0,6,0,0">
                                             <Button Content="Simulate Tx-Line" Click="OnRunTxLine" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                            <Button Content="Export .s1p" Click="OnExportTxLineS1p" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Export .s1p" Click="OnExportTxLineS1p" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Slotted-Line &amp; IEEE 287 (Y2)" Click="OnRunRfTab1Y2Std" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
+                                        <DockPanel Margin="0,4,0,0">
+                                            <TextBlock Text="Slotted Probe (λ):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <Slider x:Name="Tab1SlottedProbeSlider" Minimum="0" Maximum="1.0" Value="0.18"
+                                                    ValueChanged="OnTab1SlottedProbeChanged" VerticalAlignment="Center" />
+                                        </DockPanel>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Γ, VSWR, Return Loss, Z_in(l)">
@@ -262,11 +268,14 @@
                                     <DockPanel DockPanel.Dock="Top" Margin="4,0,4,4">
                                         <ToggleButton x:Name="TxSmith3DToggle" DockPanel.Dock="Right" Content="3D Smith"
                                                       Padding="7,2" FontSize="10.5" Click="OnTxSmithModeToggle" />
+                                        <ToggleButton x:Name="Tab1DragSmithToggle" DockPanel.Dock="Right" Content="Z+Y Drag" IsChecked="False"
+                                                      Padding="7,2" FontSize="10.5" Margin="0,0,4,0" Click="OnToggleTab1DragSmith" />
                                         <TextBlock Text="SMITH CHART (Γ_load -> Γ_in · VSWR=2 / Q=2)" FontWeight="SemiBold" FontSize="11.5"
                                                    Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
                                     </DockPanel>
                                     <Grid>
                                         <Canvas x:Name="TxSmithCanvas" ClipToBounds="True" SizeChanged="OnTxSmithResized" />
+                                        <controls:NativeSmithChartControl x:Name="Tab1InteractiveSmith" Visibility="Collapsed" />
                                         <controls:NativeMesh3DPlot x:Name="TxSmith3DPlot" Visibility="Collapsed" />
                                     </Grid>
                                 </DockPanel>
@@ -327,8 +336,11 @@
                                             <TextBlock Grid.Row="3" Text="Design f0 (MHz):" FontSize="11" VerticalAlignment="Center" />
                                             <TextBox Grid.Row="3" Grid.Column="1" x:Name="MatchFreqMhzBox" Text="915" Margin="0,2" />
                                         </Grid>
-                                        <Button Content="Synthesize &amp; Sweep Match" Click="OnRunMatch" Padding="10,5" Margin="0,6,0,0"
-                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Button Content="Synthesize &amp; Sweep Match" Click="OnRunMatch" Padding="10,5" Margin="0,0,5,4"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <Button Content="3-Sec Binomial/Cheby + Q (Y2)" Click="OnRunRfTab2Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                        </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Component Values &amp; -10 dB Bandwidth">
@@ -401,7 +413,8 @@
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Load .s1p/.s2p…" Click="OnLoadTouchstone" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Save .s2p…" Click="OnSaveTouchstone" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="ABCD De-Embed" Click="OnRunDeembed" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="ABCD De-Embed" Click="OnRunDeembed" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Gonzalez K/μ &amp; TDR Bounce (Y2)" Click="OnRunRfTab3Y2Std" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                         <Grid Margin="0,4,0,0">
                                             <Grid.ColumnDefinitions>
@@ -541,8 +554,11 @@
                                             <TextBox Grid.Row="2" Grid.Column="2" x:Name="St3NfBox" Text="4.0" Margin="2" />
                                             <TextBox Grid.Row="2" Grid.Column="3" x:Name="St3Oip3Box" Text="30" Margin="2" />
                                         </Grid>
-                                        <Button Content="Compute Link &amp; Cascade Budget" Click="OnRunLinkBudget" Padding="10,5" Margin="0,6,0,0"
-                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Button Content="Compute Link &amp; Cascade Budget" Click="OnRunLinkBudget" Padding="10,5" Margin="0,0,5,4"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <Button Content="ITU-R P.618 Rain &amp; Bias-T (Y2)" Click="OnRunRfTab4Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                        </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Friis Cascade · MDS · SFDR · Link Margin">
@@ -657,7 +673,8 @@
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Scope I/Q (CH1+CH2)" Click="OnPullScopeIq" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Export IQ WAV" Click="OnExportIqWav" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Send I -> DAC1" Click="OnSendRfDac" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Send I -> DAC1" Click="OnSendRfDac" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Line Codes · FM · IQ IRR (Y2)" Click="OnRunRfTab5Y2Std" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -751,8 +768,11 @@
                                                 <TextBox x:Name="MimoNrBox" Text="4" Width="88" />
                                             </StackPanel>
                                         </Grid>
-                                        <Button Content="Run Phased Array &amp; MIMO" Click="OnRunPhasedArray" Padding="10,5" Margin="0,6,0,0"
-                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Button Content="Run Phased Array &amp; MIMO" Click="OnRunPhasedArray" Padding="10,5" Margin="0,0,5,4"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <Button Content="Squint (TTD) &amp; Z_mn (Y2)" Click="OnRunRfTab6Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                        </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Beamwidth · SLL · Directivity · Ergodic Capacity">
@@ -780,12 +800,15 @@
                                         <DockPanel DockPanel.Dock="Top" Margin="4,0,4,4">
                                             <ToggleButton x:Name="Arr3DToggle" DockPanel.Dock="Right" Content="3D Pattern"
                                                           Padding="7,2" FontSize="10.5" Click="OnArrModeToggle" />
+                                            <ToggleButton x:Name="Tab6Sphere3DToggle" DockPanel.Dock="Right" Content="3D Orbit"
+                                                          Padding="7,2" FontSize="10.5" Margin="0,0,4,0" Click="OnToggleTab6Sphere3D" />
                                             <TextBlock Text="POLAR RADIATION PATTERN" FontWeight="SemiBold" FontSize="11.5"
                                                        Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <Grid>
                                             <Canvas x:Name="ArrPolarCanvas" ClipToBounds="True" SizeChanged="OnArrPolarResized" />
                                             <controls:NativeMesh3DPlot x:Name="ArrPolar3DPlot" Visibility="Collapsed" />
+                                            <controls:Native3DSceneViewport x:Name="Tab6Arr3dScene" Visibility="Collapsed" />
                                         </Grid>
                                     </DockPanel>
                                 </Border>
@@ -872,8 +895,11 @@
                                                 <TextBox x:Name="PhdDpdMemBox" Text="3" Width="56" />
                                             </StackPanel>
                                         </Grid>
-                                        <Button Content="Run PhD / Postdoc Simulation" Click="OnRunPhdLab" Padding="10,5" Margin="0,6,0,0"
-                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Button Content="Run PhD / Postdoc Simulation" Click="OnRunPhdLab" Padding="10,5" Margin="0,0,5,4"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <Button Content="ISAC + OS-CFAR (Y2)" Click="OnRunRfTab7Y2Std" Padding="8,5" Margin="0,0,0,4" />
+                                        </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
                                 <GroupBox Header="Research Telemetry &amp; Eigen / Radar / DPD Results">

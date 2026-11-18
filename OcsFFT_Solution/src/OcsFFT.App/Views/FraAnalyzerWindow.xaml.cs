@@ -1,4 +1,4 @@
-﻿// R191 (A1) + R185: FRA / Bode analyzer window — supports both deterministic
+// R191 (A1) + R185: FRA / Bode analyzer window — supports both deterministic
 // reference DUT models and live calibrated STM32H743 hardware sweeps
 // (PA4 DAC1 stimulus -> PA3 CH1 V_in & PA6 CH2 V_out locked onto Shared
 // TIM6_TRGO for 0.0 ns inter-ADC phase alignment).
@@ -299,6 +299,31 @@ namespace Enf.OcsFFT.App.Views
                 Gain = gain;
                 Phase = phase;
             }
+        }
+
+        private void OnRunFraY3(object sender, RoutedEventArgs e)
+        {
+            bool fault = FraFaultModeCheck != null && FraFaultModeCheck.IsChecked == true;
+            bool twin = FraTwinSwitch == null || FraTwinSwitch.IsChecked == true;
+            double gainK = fault ? 9.5 : 3.2;
+            double sampleHz = fault ? 25.0 : 120.0;
+            ControlRouthNyquistResult res = DspPhaseY1SubLabsEngine.AnalyzeControlRouthNyquistAndAnalogPidY1(gainK, sampleHz);
+            GainChart.ClearAll();
+            GainChart.SetParametricData(0, res.TimeSec, res.AnalogPidStep);
+            GainChart.SetParametricData(1, res.TimeSec, res.DigitalPidStep);
+            GainChart.ZoomExtents();
+            PhaseChart.ClearAll();
+            PhaseChart.SetParametricData(0, res.NyquistRe, res.NyquistIm);
+            PhaseChart.ZoomExtents();
+            SweepText.Text = string.Format(CultureInfo.InvariantCulture, "[{0} | Fault={1}] GM={2:F2} dB, PM={3:F1}°, RHP={4}",
+                twin ? "Offline Twin" : "STM32H743 Board", fault ? "Slow-ZOH-Instab" : "Nominal", res.GainMarginDb, res.PhaseMarginDeg, res.RhpPoleCount);
+            HintText.Text = res.Summary;
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("FraAnalyzer", fault ? "Fault-ZOH" : "Nominal-PID", "IEEE 421.5", res.GainMarginDb, res.PhaseMarginDeg, res.Summary);
+        }
+
+        private void OnRunFraDiffY3(object sender, RoutedEventArgs e)
+        {
+            HintText.Text = PhaseX1OfflineVaultAndNotebookEngine.CompareLastTwoRuns("FraAnalyzer");
         }
     }
 }

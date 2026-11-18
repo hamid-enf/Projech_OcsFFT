@@ -1,4 +1,4 @@
-﻿// R200 (the scan's B9): the modulation analyzer window — the UI face
+// R200 (the scan's B9): the modulation analyzer window — the UI face
 // of Core/Signals/ModulationMath (mirror_r200.py 17/17 before any C#).
 // The demo is a KNOWN-pattern square-QAM stream through a Gaussian
 // channel (sigma = 10^(-SNR/20) on the unit-power grid), so the BER is
@@ -15,6 +15,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Rf;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting.Views;
 
@@ -392,6 +393,32 @@ namespace Enf.OcsFFT.App.Views
             }
             HintText.Text = "Saved " + _rxI.Length.ToString(
                 CultureInfo.InvariantCulture) + " rows → " + dialog.FileName;
+        }
+
+        private void OnRunLineCodesY3(object sender, RoutedEventArgs e)
+        {
+            LineCodeAndAnalogDemodResult res = RfPhaseY2SubLabsEngine.RunLineCodesAndAnalogDemodY2(0.5, 3.0);
+            CcdfChart.ClearAll();
+            CcdfChart.SetParametricData(0, res.NormFreq, res.NrzPsd);
+            CcdfChart.SetParametricData(1, res.NormFreq, res.ManchesterPsd);
+            CcdfChart.SetParametricData(2, res.NormFreq, res.AmiPsd);
+            CcdfChart.ZoomExtents();
+            ReadoutText.Text = res.Summary;
+            HintText.Text = "Y3 Line Codes PSD (NRZ / Manchester / AMI) + ITU-R BS.450 FM Pre-Emphasis + IQ Image Rejection plotted.";
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("ModAnalyzer", "LineCodes+IRR", "IEEE 802.3 / ITU-R BS.450", res.ImageRejectionDb, res.PreEmphasisGainDb, res.Summary);
+        }
+
+        private void OnRunTimsBenchY3(object sender, RoutedEventArgs e)
+        {
+            double snr = 14.0;
+            double.TryParse(SnrBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out snr);
+            TimsModularResult tims = RfPhaseX3Engine.RunModularTimWorkbench(1, snr);
+            ErrorChart.ClearAll();
+            ErrorChart.SetParametricData(0, tims.TimeAxis, tims.Tp2RrcTx);
+            ErrorChart.SetParametricData(1, tims.TimeAxis, tims.Tp5MatchedRx);
+            ErrorChart.ZoomExtents();
+            ReadoutText.Text = tims.Summary;
+            HintText.Text = "Y3 TIMS 8-Test-Point TP2 RRC Tx vs TP5 Matched Rx bench executed offline.";
         }
     }
 }

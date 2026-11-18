@@ -334,8 +334,9 @@
                                         <Button Content="Simulate Circuit" Click="OnRunCircuitSim" Padding="10,5"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
                                         <Button Content="Auto Freq (5τ)" Click="OnCircuitAutoFreq" Padding="8,5" Margin="0,0,6,4" />
-                                        <Button Content="🔌 Interactive Breadboard" Click="OnQuickOpenBreadboardDsp" Padding="8,5" Margin="0,0,0,4"
+                                        <Button Content="🔌 Interactive Breadboard" Click="OnQuickOpenBreadboardDsp" Padding="8,5" Margin="0,0,6,4"
                                                 Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
+                                        <Button Content="Δ-Y · ABCD · ESL/ESR (Y1)" Click="OnRunTab1Y1Std" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </Grid>
                             </GroupBox>
@@ -426,12 +427,20 @@
                                                   Checked="OnCircuitCursorsToggled" Unchecked="OnCircuitCursorsToggled" />
                                         <Button Content="Pin Ghost" Click="OnPinCircuitGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
                                         <Button Content="Export CSV" Click="OnExportCircuitCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="PNG" Click="OnExportCircuitTimePng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                        <Button Content="PNG" Click="OnExportCircuitTimePng" Padding="7,2" FontSize="11" Margin="0,0,6,0" />
+                                        <ToggleButton x:Name="Tab1ShowSchematicBtn" Content="Schematic" IsChecked="True" Click="OnToggleTab1Schematic" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
                                         <TextBlock x:Name="CircuitCursorReadout" Text="■ Vin  ■ Vout  ■ Hardware  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
-                                <controls:NativeLinePlot x:Name="CircuitTimeChart" Grid.Row="1" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="CircuitTimeChart" Grid.Column="0" />
+                                    <controls:NativeCircuitCanvas x:Name="Tab1CircuitCanvas" Grid.Column="1" Width="260" Margin="6,0,0,0" />
+                                </Grid>
                             </Grid>
                         </Border>
 
@@ -573,8 +582,11 @@
                                         <Slider Grid.Row="8" Grid.Column="1" x:Name="ActFreqSlider" Minimum="100" Maximum="100000" Value="5000" ValueChanged="OnActSliderChanged" />
                                     </Grid>
                                     <Slider x:Name="ActSlewSlider" Minimum="0.05" Maximum="20" Value="0.5" ValueChanged="OnActSliderChanged" />
-                                    <Button Content="Simulate Active Circuit" Click="OnRunActiveLab" Padding="10,5" Margin="0,4,0,0"
-                                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                    <WrapPanel Margin="0,4,0,0">
+                                        <Button Content="Simulate Active Circuit" Click="OnRunActiveLab" Padding="10,5" Margin="0,0,6,4"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <Button Content="Q-Point · Miller · Thermal (Y1)" Click="OnRunTab2Y1Std" Padding="8,5" Margin="0,0,0,4" />
+                                    </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
 
@@ -917,7 +929,8 @@
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         <Button Content="Ziegler-Nichols Tune" Click="OnControlZnTune" Padding="9,5" Margin="0,0,5,4" />
                                         <Button Content="Pin Ghost" Click="OnPinControlGhost" Padding="8,5" Margin="0,0,5,4" />
-                                        <Button Content="Export CSV" Click="OnExportControlCsv" Padding="8,5" Margin="0,0,0,4" />
+                                        <Button Content="Export CSV" Click="OnExportControlCsv" Padding="8,5" Margin="0,0,5,4" />
+                                        <Button Content="Routh · Nyquist · Analog PID (Y1)" Click="OnRunTab3Y1Std" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -1011,11 +1024,19 @@
                                         <CheckBox x:Name="CtrlStepCursorsCheck" Content="Cursors" Margin="0,0,6,0" VerticalAlignment="Center"
                                                   Checked="OnCtrlCursorsToggled" Unchecked="OnCtrlCursorsToggled" />
                                         <Button Content="PNG" Click="OnExportCtrlPng" Padding="6,1" FontSize="10.5" Margin="0,0,6,0" />
+                                        <ToggleButton x:Name="Tab3ShowPzBtn" Content="Drag Pole-Zero" IsChecked="True" Click="OnToggleTab3Pz" Padding="6,1" FontSize="10.5" Margin="0,0,6,0" />
                                         <TextBlock x:Name="CtrlStepCursorReadout" Text="" FontSize="10.5" FontFamily="Consolas"
                                                    Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
-                                <controls:NativeLinePlot x:Name="CtrlStepChart" Grid.Row="1" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="CtrlStepChart" Grid.Column="0" />
+                                    <controls:NativePoleZeroCanvas x:Name="Tab3PoleZeroCanvas" Grid.Column="1" Width="210" Margin="6,0,0,0" />
+                                </Grid>
                             </Grid>
                         </Border>
 
@@ -1186,7 +1207,8 @@
                                 <Button Content="Compare IIR DF-I/II" Click="OnCompareIirStructures" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="Audio Preview" Click="OnPlayFilterAudio" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="Send -&gt; Audio ANC (9G)" Click="OnSendFilterToAudioAnc" Padding="9,5"
-                                        Background="#1B5E20" Foreground="White" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                        Background="#1B5E20" Foreground="White" FontWeight="SemiBold" Margin="0,0,5,4" />
+                                <Button Content="Bessel / Elliptic / E96 Sallen-Key (Y1)" Click="OnRunTab4Y1Std" Padding="9,5" Margin="0,0,0,4" />
                             </WrapPanel>
 
                             <GroupBox Header="FIXED-POINT QUANTIZATION &amp; VIVADO / C / PYTHON EXPORT">
@@ -2051,8 +2073,11 @@
                                                 <TextBlock Grid.Row="8" Grid.Column="0" Text="Halfband Order:" VerticalAlignment="Center" Margin="0,2" />
                                                 <TextBox Grid.Row="8" Grid.Column="1" x:Name="DdcHbOrderBox" Text="18" Margin="0,2" />
                                             </Grid>
-                                            <Button Content="Simulate Full DDC Chain" Click="OnSimulateDdcChain" Padding="9,5" Margin="0,6,0,0"
-                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <WrapPanel Margin="0,6,0,0">
+                                                <Button Content="Simulate Full DDC Chain" Click="OnSimulateDdcChain" Padding="9,5" Margin="0,0,5,4"
+                                                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                                <Button Content="AXI4-Stream .vcd &amp; Artix-7 (Y1)" Click="OnRunTab6Y1Std" Padding="9,5" Margin="0,0,0,4" />
+                                            </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
 
@@ -2086,9 +2111,11 @@
                                                     <ComboBoxItem Content="Baseband Complex IQ Spectrum (±fs_out/2)" />
                                                     <ComboBoxItem Content="RF / IF Input Spectrum (0..fs_in/2)" />
                                                 </ComboBox>
+                                                <ToggleButton x:Name="Tab6ShowVcdBtn" Content="AXI .vcd Timing" IsChecked="False" Click="OnToggleTab6Vcd" Padding="7,2" FontSize="11" Margin="8,0,0,0" />
                                             </StackPanel>
                                         </DockPanel>
                                         <controls:NativeLinePlot x:Name="DdcSpecChart" Grid.Row="1" />
+                                        <controls:NativeVcdWaveCanvas x:Name="Tab6VcdWave" Grid.Row="1" Visibility="Collapsed" />
                                     </Grid>
                                 </Border>
                                 <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
@@ -2167,7 +2194,8 @@
                                     <WrapPanel>
                                         <Button Content="Simulate Mixed-Signal" Click="OnRunMixedSignal" Padding="10,5" Margin="0,0,6,4"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                        <Button Content="Export CSV" Click="OnExportMixedCsv" Padding="9,5" Margin="0,0,0,4" />
+                                        <Button Content="Export CSV" Click="OnExportMixedCsv" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="IEEE 1241 Hist &amp; Coherent (Y1)" Click="OnRunTab7Y1Std" Padding="9,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -2940,8 +2968,11 @@
                                                     <ComboBoxItem Content="Rub — Voice Coil Scrape" />
                                                 </ComboBox>
                                             </Grid>
-                                            <Button Content="Run T/S Identify &amp; Rub/Buzz QC" Click="OnRunAudioSpeakerLab" Padding="10,5" Margin="0,5,0,0"
-                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <WrapPanel Margin="0,5,0,0">
+                                                <Button Content="Run T/S Identify &amp; Rub/Buzz QC" Click="OnRunAudioSpeakerLab" Padding="10,5" Margin="0,0,5,4"
+                                                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                                <Button Content="Speech LPC &amp; Box Tuning (Y1)" Click="OnRunTab9DY1Std" Padding="8,5" Margin="0,0,0,4" />
+                                            </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="Thiele-Small ID &amp; Production Fault Results">
@@ -4012,8 +4043,12 @@
                                                     ValueChanged="OnSigSysSliderChanged" Margin="0,6,0,2" />
                                             <CheckBox x:Name="SigSysInteractivePzCheck" Content="Interactive s/z Drag Canvas (click/drag conjugate pole)"
                                                       IsChecked="True" Margin="0,4,0,2" Checked="OnSigSysParamChanged" Unchecked="OnSigSysParamChanged" />
-                                            <Button Content="Run Signals &amp; Systems Module" Click="OnRunSigSysModule" Padding="10,6" Margin="0,4,0,0"
-                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <WrapPanel Margin="0,4,0,0">
+                                                <Button Content="Run Signals &amp; Systems Module" Click="OnRunSigSysModule" Padding="10,6" Margin="0,0,5,4"
+                                                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                                <Button Content="Free-Draw Wave -> Parseval (Y1)" Click="OnTestDrawnSignalTheorems" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Clear Drawn" Click="OnClearDrawnSignal" Padding="8,6" Margin="0,0,0,4" />
+                                            </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="IEEE / Analytical Readout">
@@ -4044,6 +4079,16 @@
                                                         MouseMove="OnSigSysPzMouseMove"
                                                         MouseLeftButtonUp="OnSigSysPzMouseUp"
                                                         SizeChanged="OnSigSysPzSizeChanged" />
+                                            </Border>
+                                            <Border x:Name="SigSysDrawBorder" Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
+                                                <Grid>
+                                                    <Canvas x:Name="SigSysDrawCanvas" ClipToBounds="True" Background="Transparent"
+                                                            MouseLeftButtonDown="OnSigSysDrawMouseDown"
+                                                            MouseMove="OnSigSysDrawMouseMove"
+                                                            MouseLeftButtonUp="OnSigSysDrawMouseUp" />
+                                                    <TextBlock Text="Draw x(t) here (L-Drag)" FontSize="10" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}"
+                                                               Margin="6,4" IsHitTestVisible="False" VerticalAlignment="Top" />
+                                                </Grid>
                                             </Border>
                                         </Grid>
                                     </Grid>

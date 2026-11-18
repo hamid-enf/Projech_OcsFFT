@@ -1,4 +1,4 @@
-﻿// R193 (A6): the Filter Designer window — the UI face of Core's
+// R193 (A6): the Filter Designer window — the UI face of Core's
 // FilterDesign engine (mirror-verified). The design and the response
 // are the EXACT twins of FilterDesignTests: FirDesign's windowed-sinc
 // (sum-normalized, the HP by spectral inversion) and BiquadDesign's
@@ -257,6 +257,32 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = "Response save failed: " + ex.Message;
             }
+        }
+
+        private void OnComputeAnalogY3(object sender, RoutedEventArgs e)
+        {
+            double fc = 1000.0;
+            double.TryParse(CutoffBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out fc);
+            if (fc <= 1.0) fc = 1000.0;
+            AnalogSallenKeyFilterResult res = DspPhaseY1SubLabsEngine.DesignEllipticBesselAndSallenKeyY1(fc);
+            ResponseChart.ClearAll();
+            ResponseChart.SetParametricData(0, res.FreqHz, res.BesselDb);
+            ResponseChart.SetParametricData(1, res.FreqHz, res.EllipticDb);
+            ResponseChart.ZoomExtents();
+            SummaryText.Text = string.Format(CultureInfo.InvariantCulture,
+                "Y3 Sallen-Key E96: R1={0:F0}Ω R2={1:F0}Ω C1={2:F1}nF C2={3:F1}nF",
+                res.E96R1Ohms, res.E96R2Ohms, res.E24C1Nf, res.E24C2Nf);
+            AnchorText.Text = res.Summary;
+            FormulaText.Text = "IEEE Std 181 / IEC 60063 E96+E24 Sallen-Key Active Twin";
+            HintText.Text = "Plotted Bessel-Thomson (slot 0) vs Elliptic Cauer (slot 1) with standard E96/E24 hardware values.";
+            PhaseX1OfflineVaultAndNotebookEngine.RecordRun("FilterDesigner", "Bessel+Elliptic+E96", "IEEE 181 / IEC 60063", res.E96R1Ohms, res.E24C1Nf, res.Summary);
+        }
+
+        private void OnShowFilterDiffY3(object sender, RoutedEventArgs e)
+        {
+            string diff = PhaseX1OfflineVaultAndNotebookEngine.CompareLastTwoRuns("FilterDesigner");
+            AnchorText.Text = diff;
+            HintText.Text = "Run History Diff updated from offline LabNotebookStore.";
         }
     }
 }

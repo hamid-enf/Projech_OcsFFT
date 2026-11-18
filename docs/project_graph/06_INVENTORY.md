@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (102 files, 107,063 lines)
+### OcsFFT.App (103 files, 107,987 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -19,6 +19,7 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
 | OcsFFT.App/Controls/EngineeringNumericInput.cs | 127 | EngineeringNumericInput |
 | OcsFFT.App/Controls/KpiSummaryBar.cs | 76 | KpiStatusKind, KpiSummaryBar, UniformGridWithColumns4 |
+| OcsFFT.App/Controls/Native3DSceneViewport.cs | 360 | Native3DSceneViewport |
 | OcsFFT.App/Controls/NativeBreadboardCanvas.cs | 314 | BreadboardPart, NativeBreadboardCanvas |
 | OcsFFT.App/Controls/NativeCadLayoutCanvas.cs | 92 | NativeCadLayoutCanvas |
 | OcsFFT.App/Controls/NativeCircuitCanvas.cs | 264 | CircuitTopologyKind, NativeCircuitCanvas |
@@ -73,16 +74,16 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
 | OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,092 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,596 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 2,643 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 2,915 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 423 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,650 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 507 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 5,151 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 262 | FilterDesignerWindow |
-| OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 304 | FraAnalyzerWindow |
-| OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
+| OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 288 | FilterDesignerWindow |
+| OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 329 | FraAnalyzerWindow |
+| OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 499 | ImpedanceAnalyzerWindow |
 | OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | 3,146 | LabExpansionHubWindow |
 | OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 514 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
@@ -90,7 +91,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,536 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 3,893 | MixedSignalWindow |
-| OcsFFT.App/Views/ModulationAnalyzerWindow.xaml.cs | 397 | ModulationAnalyzerWindow |
+| OcsFFT.App/Views/ModulationAnalyzerWindow.xaml.cs | 424 | ModulationAnalyzerWindow |
 | OcsFFT.App/Views/MotorAnalyzerWindow.xaml.cs | 485 | MotorAnalyzerWindow |
 | OcsFFT.App/Views/NativeChartLabWindow.cs | 1,893 | NativeChartLabWindow |
 | OcsFFT.App/Views/NativeDigitalPreviewWindow.cs | 128 | NativeDigitalPreviewWindow |
@@ -102,7 +103,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |
 | OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 619 | PowerProfilerWindow |
-| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 1,803 | RfLabWindow |
+| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 1,994 | RfLabWindow |
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,289 | RfLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 1,975 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,033 | RoboticsLabWindow |
@@ -185,7 +186,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (503 files, 227,366 lines)
+### OcsFFT.Core (507 files, 229,462 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -365,6 +366,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfPhaseU2Engine.cs | 270 | RadarAmbiguityOsCfarResult, RealTextPhysicalLinkResult, RfPhaseU2Engine, SuperhetTwoToneImd3Result |
 | OcsFFT.Core/Rf/RfPhaseV2Engine.cs | 533 | AudioModemAndOtdrResult, CustomFdtdSParamResult, PcmDeltaAndFresnelResult, RealS2pLnaAndZeroIfResult, RfPhaseV2Engine, RfPreComplianceGerberResult, ... |
 | OcsFFT.Core/Rf/RfPhaseW3Engine.cs | 518 | CompleteTransceiverResult, GmpDpdSarStapSdrResult, MultiStageCascadeSpurResult, PcbAndPracticalAntennaResult, RfPhaseW3Engine, VnaTouchstoneCalResult |
+| OcsFFT.Core/Rf/RfPhaseX3Engine.cs | 565 | CisprEmcPreComplianceResult, FiberNlseAndItuPathResult, MicrowavePassiveDxfResult, RadarMicroDopplerOtfsResult, RfAnalogTwinX3Result, RfPhaseX3Engine, ... |
 | OcsFFT.Core/Rf/RfStandardClosureEngine.cs | 349 | ArrayCouplingAndHybridBfResult, CircularWgAndSkinDepthResult, CoaxAndStandingWaveResult, JakesWaterFillScFdmaResult, LoadPullAndColpittsResult, RfStandardClosureEngine, ... |
 | OcsFFT.Core/Rf/SpectrumMetrics.cs | 159 | ObwResult, SpectrumMetrics |
 | OcsFFT.Core/Rf/TouchstoneFile.cs | 621 | SParameterSet, TouchstoneParseException, TouchstoneParser |
@@ -382,6 +384,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Robotics/RoboticsPhaseU2Engine.cs | 263 | FullAnalogTachInaServoResult, InteractiveSlamSandboxResult, ParsedUrdfChainResult, RoboticsPhaseU2Engine, WallSegment2D |
 | OcsFFT.Core/Robotics/RoboticsPhaseV2Engine.cs | 571 | AnalogBraitenbergRoverResult, DynamicUrdfJointSpec, FullDynamicUrdfResult, HBridgeAndQuadratureResult, IsoSafetyZonesAndKrlResult, LcpGraspAndWaveTeleopResult, ... |
 | OcsFFT.Core/Robotics/RoboticsPhaseW4Engine.cs | 506 | DynamicDStarMultiRobotResult, Full6DofRneResult, IndustrialTcpWorkcellResult, MechanismAndSCurveResult, RobotVisionLabResult, RoboticsPhaseW4Engine |
+| OcsFFT.Core/Robotics/RoboticsPhaseX4Engine.cs | 425 | ComplianceAndCSpaceResult, EightBranchIkResult, MechanismsAndHarmonicResult, RoboticsAnalogTwinX4Result, RoboticsPhaseX4Engine, SwarmAndBeginnerSensorsResult, ... |
 | OcsFFT.Core/Robotics/RoboticsStandardClosureEngine.cs | 272 | AckermannMecanumQuatResult, HBridgeBatteryAndAnalogSensResult, HybridForcePositionResult, Iso9283AndEffectiveMassResult, LineFollowerArenaResult, RoboticsStandardClosureEngine |
 | OcsFFT.Core/Robotics/TrajectoryGenerator.cs | 312 | CartesianTrajectory, JointTrajectory, SCurveProfile, TrapezoidalProfile |
 | OcsFFT.Core/RxAggregator.cs | 164 | RxAggregator, RxBatch |
@@ -408,7 +411,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,529 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,568 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |
@@ -546,6 +549,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DspPhaseU2Engine.cs | 312 | AdcCalibrationIeee1241Result, DcDcConverterResult, DcDcConverterTopology, DspPhaseU2Engine, Image2dMoireFilterResult, NyquistAndBacklashResult |
 | OcsFFT.Core/Signals/DspPhaseV2Engine.cs | 494 | BearingAndPowerQualityResult, ConvolutionAndFourierResult, DspPhaseV2Engine, LmsSystemIdAndScBiquadResult, MultiStageTempSweepResult, PelgromMismatchResult, ... |
 | OcsFFT.Core/Signals/DspPhaseW2Engine.cs | 909 | Acoustic2dAndSstResult, BlockDiagramSimResult, BreadboardComponentNode, CustomSchematicMnaResult, DspPhaseW2Engine, DtftAndSincResult, ... |
+| OcsFFT.Core/Signals/DspPhaseX2Engine.cs | 697 | AnalogTwinX2Result, DigitalLogicSuiteResult, DspPhaseX2Engine, FixedPointCycleAuditResult, MultiratePolyphaseQmfResult, SignalTheoremsResult, ... |
 | OcsFFT.Core/Signals/DspStandardClosureEngine.cs | 546 | BreadboardSafetyResult, ControlRouthAckermannResult, DigitalLogicTrainerResult, DspStandardClosureEngine, Electronics123BenchResult, EquirippleAndFixedIirResult, ... |
 | OcsFFT.Core/Signals/DualChannelSource.cs | 337 | DualChannelSource |
 | OcsFFT.Core/Signals/EdgeTrigger.cs | 403 | CoupledEdgeDetector, EdgeTrigger, TriggerCoupling, TriggerEdge |
@@ -615,6 +619,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/PersistenceMap.cs | 218 | PersistenceMap, XyFrame |
 | OcsFFT.Core/Signals/PhaseV1OfflineAndSpiceEngine.cs | 407 | AnalogComponentSpec, AnalogPartCategory, PhaseV1OfflineAndSpiceEngine, SpiceCircuitTopology, SpiceNonlinearResult |
 | OcsFFT.Core/Signals/PhaseW1OfflineAndBatchEngine.cs | 548 | BilingualLabGuide, ComplianceBadgeResult, ComplianceLevel, ExtendedOfflineAsset, FullLabWorkspaceBundle, OfflineBatchGradeReport, ... |
+| OcsFFT.Core/Signals/PhaseX1OfflineVaultAndNotebookEngine.cs | 370 | CourseCurriculumNode, LabRunComparisonResult, LabRunRecord, OfflineExamPackage, PhaseX1OfflineVaultAndNotebookEngine, SpiceComponentModel |
 | OcsFFT.Core/Signals/PointWave.cs | 258 | PointInterpolation, PointWave, WavePoint |
 | OcsFFT.Core/Signals/PoleZeroSystem.cs | 84 | PoleZeroSystem |
 | OcsFFT.Core/Signals/PrbsGenerator.cs | 121 | PrbsGenerator |
