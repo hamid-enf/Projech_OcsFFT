@@ -442,7 +442,8 @@
                                         <Button Content="AC Bode" Click="OnTab1SolveFreeAcBode" Padding="6,2" FontSize="10.5" Margin="0,0,2,0" />
                                         <Button Content="Transient" Click="OnTab1SolveFreeTransient" Padding="6,2" FontSize="10.5" Margin="0,0,2,0" />
                                         <Button Content="Import .cir" Click="OnTab1ImportSpice" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="Nonlinear NR · BJT IV (AE0)" Click="OnTab1RunNonlinearNrAe0" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
+                                        <Button Content="Nonlinear NR · BJT IV (AE0)" Click="OnTab1RunNonlinearNrAe0" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
+                                        <Button Content="Monte Carlo ±5% (AF1)" Click="OnTab1MonteCarloAf1" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
                                         <TextBlock x:Name="CircuitCursorReadout" Text="■ Vin  ■ Vout  ■ Hardware  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -1239,6 +1240,7 @@
                                 <Button Content="Audio Preview" Click="OnPlayFilterAudio" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="Send -&gt; Audio ANC (9G)" Click="OnSendFilterToAudioAnc" Padding="9,5"
                                         Background="#1B5E20" Foreground="White" FontWeight="SemiBold" Margin="0,0,5,4" />
+                                <Button Content="Q1.10 Quant · Swept SpecAn (AF1)" Click="OnRunTab4QuantSweptAf1" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="Bessel / Elliptic / E96 Sallen-Key (Y1)" Click="OnRunTab4Y1Std" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="DF-I vs SOS Quantization (Z1)" Click="OnRunTab4Z1Research" Padding="9,5" Margin="0,0,5,4" />
                                 <Button Content="Interactive Z-Plane (AA1)" Click="OnRunTab4Aa1Frontier" Padding="9,5" Margin="0,0,0,4" />
@@ -1752,6 +1754,7 @@
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Content="Multi-Line RTL + VTC (AF1)" Click="OnRunTab6MultiLineRtlAf1" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="RTL Eval .vcd (AE1)" Click="OnRunTab6Ae1VerilogSim" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="Verilog RTL .vcd · TI-ADC (AD1)" Click="OnRunTab6Ad1RtlConverters" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="Systolic FIR · $readmemh (AC2)" Click="OnRunTab6Ac2Systolic" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
@@ -4167,7 +4170,8 @@
                                                 <Button Content="Oppenheim LTI · ROC · Fourier (Z1)" Click="OnRunTab11AZ1Research" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="Gibbs · Parseval · ZIR+ZSR (AB2)" Click="OnRunTab11aAb2SigSys" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="Overlap-Add · 2D · SC (AC2)" Click="OnRunTab11aAc2Block2d" Padding="8,6" Margin="0,0,5,4" />
-                                                <Button Content="2D Shepp-Logan FBP · EMD (AE1)" Click="OnRunTab11aAe1RadonEmd" Padding="8,6" Margin="0,0,0,4" />
+                                                <Button Content="2D Shepp-Logan FBP · EMD (AE1)" Click="OnRunTab11aAe1RadonEmd" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="AST Flip-Slide + OpAmp (AF1)" Click="OnRunTab11aFlipSlideAf1" Padding="8,6" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
@@ -4303,7 +4307,8 @@
                                             <WrapPanel Margin="0,4,0,0">
                                                 <Button Content="Simulate Modern Control / Mixed-Signal / SPICE" Click="OnRunModCtrlModule" Padding="10,6" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                                <Button Content="Observer · SMC · Kurtogram (AB3)" Click="OnRunTab11bAb3ModernCtrl" Padding="8,6" Margin="0,0,0,4" />
+                                                <Button Content="Observer · SMC · Kurtogram (AB3)" Click="OnRunTab11bAb3ModernCtrl" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Cart-Pole + Signal-ML PCA/KNN (AF1)" Click="OnRunTab11bCartPoleMlAf1" Padding="8,6" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>

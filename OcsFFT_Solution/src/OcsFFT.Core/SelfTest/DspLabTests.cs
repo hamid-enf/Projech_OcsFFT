@@ -64,6 +64,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseAC1AC2AC3();
             TestPhaseAD1AD2AD3();
             TestPhaseAE0AE1AE2AE3();
+            TestPhaseAF0AF1AF2AF3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1774,6 +1775,41 @@ namespace Enf.OcsFFT.Core
                 && ibvs.PixelErrPx[39] < ibvs.PixelErrPx[0] && ibvs.ReprojectionErrPx < 1.0
                 && iso30.CycleAxis.Length == 30 && iso30.ExpandedUncertaintyU95Mm > 0.0 && iso30.Ros2PackageManifest.Contains("rclcpp"),
                 "Phase AE3 [Open Layer-3 Robotics]: Multi-Topology/Yoshikawa, Zhang+Live IBVS & 30-Cycle ISO9283/GUM+ROS2");
+        }
+
+        private static void TestPhaseAF0AF1AF2AF3()
+        {
+            // AF1 Master Layer-1 (AST Expr + Flip-Slide + OpAmp, Multi-Node Monte Carlo, Q1.N + Swept SpecAn, Multi-Line Verilog + CMOS VTC, CartPole + PCA/KNN)
+            SignalsFlipSlideAndAnalogOpAmpAf1Result sig = DspPhaseAF1MasterLabEngine.RunSignalsAstConvAndOpAmpAf1("0.8*sin(2*pi*120*t)+0.4*cos(2*pi*350*t)", 0.55, 1.2);
+            MultiNodeMnaMonteCarloAf1Result mc = DspPhaseAF1MasterLabEngine.RunMultiNodeMonteCarloSpiceAf1(470.0, 1.0, 5.0);
+            QuantizedFilterAndSweptSpecAf1Result qf = DspPhaseAF1MasterLabEngine.RunFixedPointFilterAndSweptSpecAf1(10, 45.0, 25.0);
+            MultiLineVerilogAndCmosVtcAf1Result rtl = DspPhaseAF1MasterLabEngine.RunMultiLineVerilogAndCmosVtcAf1(null, 3.3);
+            CartPoleSignalMlAnd4fAf1Result ml = DspPhaseAF1MasterLabEngine.RunCartPoleSignalMlAnd4fAf1(8.5, 1850.0);
+            SelfTest.Check(sig.ConvYt.Length == 128 && sig.AnalogGbwErrorPct >= 0.0
+                && mc.YieldPassPct >= 0.0 && mc.WorstMaxMagDb[0] >= mc.WorstMinMagDb[0]
+                && qf.PoleMaxRadius < 1.0 && qf.AnalogSweptSpecDb.Length == 96
+                && rtl.ParsedAssignCount >= 1 && rtl.NoiseMarginHighV > 1.0
+                && !string.IsNullOrEmpty(ml.PredictedBearingFault) && ml.Optical4fMask2D[12, 12] > 0.5,
+                "Phase AF1 [Master Layer-1 DSP]: AST+FlipSlide+OpAmp, MonteCarlo N=50, Q1.10+SweptSpecAn, MultiLine RTL+VTC & CartPole+PCA/KNN");
+
+            // AF2 Master Layer-2 (E12 SMD + Touchstone .s2p, 2D FDTD Matrix + AM/FM vs QPSK, 2D Range-Doppler + CISPR32 + ITU-T G.652)
+            Enf.OcsFFT.Core.Rf.SmdE24AndTouchstoneVnaAf2Result smd = Enf.OcsFFT.Core.Rf.RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(3.1, 1.4, null);
+            Enf.OcsFFT.Core.Rf.FdtdMatrixAndCommsCompareAf2Result fdtd = Enf.OcsFFT.Core.Rf.RfPhaseAF2MasterLabEngine.RunFdtdMatrixAndAnalogDigitalCommsAf2(4.4, 75.0);
+            Enf.OcsFFT.Core.Rf.Radar2dEmcAndOpticalSsfmAf2Result rad = Enf.OcsFFT.Core.Rf.RfPhaseAF2MasterLabEngine.RunRadar2dEmcAndOpticalSsfmAf2(1.8, true, 80.0);
+            SelfTest.Check(smd.TouchstonePointsParsed == 3 && smd.SnappedInductorNh > 0.0
+                && fdtd.EzField2D[18, 18] != 0.0 && fdtd.AnalogFmSnrOutDb[29] > fdtd.AnalogAmSnrOutDb[29]
+                && rad.RangeDoppler2dMap[8, 17] > rad.RangeDoppler2dMap[0, 0] && rad.Pulse100KmMw[32] > 0.0,
+                "Phase AF2 [Master Layer-2 RF]: E12 SMD+Touchstone .s2p, 2D FDTD+AM/FM vs QPSK & 2D Range-Doppler/CISPR32/G.652");
+
+            // AF3 Master Layer-3 + AF4 Certificate (Custom DH + Payload I2t, Wrist IBVS + ISO15066 Body, Complete ROS2/URDF/KRL/RAPID + Cert HTML)
+            Enf.OcsFFT.Core.Robotics.CustomDhAndMotorThermalAf3Result dh = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAF3MasterLabEngine.RunCustomDhPayloadAndAnalogServoAf3(null, null, 5.5, 0.14);
+            Enf.OcsFFT.Core.Robotics.WristIbvsOpticalAndIso15066Af3Result vis = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAF3MasterLabEngine.RunWristIbvsOpticalAndIso15066Af3(1, 0.45, 8.0);
+            Enf.OcsFFT.Core.Robotics.OfflineRos2AndUrdfAf3Result ros = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAF3MasterLabEngine.BuildCompleteOfflineRos2AndIndustrialPackAf3("ocsfft_arm", 0.42, 0.38);
+            string cert = Enf.OcsFFT.Core.Education.LabCertificateAf4Engine.BuildOfflineCertificateHtml("Test", "Eng", "IEEE 1241", 10.5, 9.0, "ENOB", true);
+            SelfTest.Check(dh.JointTorqueNm.Length == 60 && dh.ThermalI2tPct > 0.0
+                && vis.Corner1ErrPx[39] < vis.Corner1ErrPx[0] && vis.Iso15066PermittedForceN == 140.0
+                && ros.GeneratedUrdfXml.Contains("<robot") && ros.KukaKrlSrc.Contains("PTP") && cert.Contains("PASS"),
+                "Phase AF3/AF4 [Master Layer-3 Robotics & Offline Cert]: Custom DH+I2t, Wrist IBVS+ISO15066, ROS2/URDF/KRL & HTML Cert");
         }
     }
 }

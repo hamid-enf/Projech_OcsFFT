@@ -243,7 +243,8 @@
                                             <Button Content="Slotted-Line &amp; IEEE 287 (Y2)" Click="OnRunRfTab1Y2Std" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Double-Stub · Bode-Fano · SMD (Z2)" Click="OnRunRfTab1Z2Research" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Slotted Challenge Grade (AA2)" Click="OnRunRfTab1Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Diff PCB · Balun · Slotted (AD2)" Click="OnRunRfTab1Ad2DiffPcb" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Diff PCB · Balun · Slotted (AD2)" Click="OnRunRfTab1Ad2DiffPcb" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Smith Ladder + Slotted (AF0)" Click="OnRunRfTab1SmithLadderAf0" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                         <DockPanel Margin="0,4,0,0">
                                             <TextBlock Text="Slotted Probe (λ):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -346,7 +347,8 @@
                                             <Button Content="Bode-Fano · Substrate · SMD (Z2)" Click="OnRunRfTab2Z2Research" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Klopfenstein Taper (AA2)" Click="OnRunRfTab2Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="SMD ESR/ESL/SRF · Wilkinson (AD2)" Click="OnRunRfTab2Ad2SmdMatch" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="PCB Stackup + Gerber (AE0)" Click="OnRunRfTab2Ae0CadStackup" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="PCB Stackup + Gerber (AE0)" Click="OnRunRfTab2Ae0CadStackup" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="E12 SMD + Touchstone SOLT (AF2)" Click="OnRunRfTab2SmdTouchstoneAf2" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -698,7 +700,8 @@
                                             <Button Content="GNSS C/A + RBW SpecAn (AA2)" Click="OnRunRfTab5Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="OFDM 3GPP · PAPR · Costas (AC2)" Click="OnRunRfTab5Ac2Ofdm" Padding="8,5" Margin="0,0,5,4" />
                                             <TextBox x:Name="RfTab5TextBox" Text="IEEE-5G-OFFLINE" Width="125" FontFamily="Consolas" FontSize="11" Margin="0,0,5,4" VerticalContentAlignment="Center" />
-                                            <Button Content="Bit Tx/Rx + SSFM Fiber (AE2)" Click="OnRunRfTab5Ae2BitTxRx" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Bit Tx/Rx + SSFM Fiber (AE2)" Click="OnRunRfTab5Ae2BitTxRx" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="AM/FM vs QPSK + FDTD 2D (AF2)" Click="OnRunRfTab5AnalogDigitalAf2" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -940,7 +943,8 @@
                                             <Button Content="SAR · Kalman · CISPR 3m · ESD (Z2)" Click="OnRunRfTab7Z2Research" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="CRT PRF · 2D STAP · CISPR17 (AA2)" Click="OnRunRfTab7Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="77GHz Radar · CISPR32 · MoM (AD2)" Click="OnRunRfTab7Ad2RadarEmc" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="2D Yee FDTD + Multi-CFAR (AE2)" Click="OnRunRfTab7Ae2FdtdCfar" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="2D Yee FDTD + Multi-CFAR (AE2)" Click="OnRunRfTab7Ae2FdtdCfar" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="2D Range-Doppler · CISPR32 · SSFM (AF2)" Click="OnRunRfTab7Radar2dSsfmAf2" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>

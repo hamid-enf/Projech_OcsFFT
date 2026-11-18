@@ -2540,5 +2540,71 @@ namespace Enf.OcsFFT.App.Views
             }
             if (PhdReadoutBox != null) PhdReadoutBox.Text = fdtd.Summary + "\r\n" + cfar.Summary;
         }
+
+        private void OnRunRfTab1SmithLadderAf0(object sender, RoutedEventArgs e)
+        {
+            if (Tab1InteractiveSmith != null)
+            {
+                Tab1InteractiveSmith.Visibility = Visibility.Visible;
+                Tab1InteractiveSmith.ClearMatchingLadder();
+                string m1 = Tab1InteractiveSmith.AddMatchingStep("SeriesL", 3.3, 2.4e9);
+                string m2 = Tab1InteractiveSmith.AddMatchingStep("ShuntC", 1.8, 2.4e9);
+                string sl = Tab1InteractiveSmith.SolveSlottedLineUnknownZl(2.4, 0.16);
+                if (TxReadoutBox != null) TxReadoutBox.Text = m1 + "\r\n" + m2 + "\r\n" + sl;
+            }
+        }
+
+        private void OnRunRfTab2SmdTouchstoneAf2(object sender, RoutedEventArgs e)
+        {
+            SmdE24AndTouchstoneVnaAf2Result res = RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(3.1, 1.4, null);
+            if (MatchSweepChart != null)
+            {
+                MatchSweepChart.ClearAll();
+                MatchSweepChart.SetParametricData(0, res.FreqGhz, res.IdealMatchS11Db);
+                MatchSweepChart.SetParametricData(1, res.FreqGhz, res.RealSmdE24S11Db);
+                MatchSweepChart.SetParametricData(2, res.FreqGhz, res.CalibratedS21Db);
+                MatchSweepChart.ZoomExtents();
+            }
+            if (MatchReadoutBox != null) MatchReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab5AnalogDigitalAf2(object sender, RoutedEventArgs e)
+        {
+            FdtdMatrixAndCommsCompareAf2Result res = RfPhaseAF2MasterLabEngine.RunFdtdMatrixAndAnalogDigitalCommsAf2(4.4, 75.0);
+            if (RfModSpecChart != null)
+            {
+                RfModSpecChart.ClearAll();
+                RfModSpecChart.SetParametricData(0, res.SnrDbAxis, res.AnalogFmSnrOutDb);
+                RfModSpecChart.SetParametricData(1, res.SnrDbAxis, res.AnalogAmSnrOutDb);
+                RfModSpecChart.ZoomExtents();
+            }
+            if (RfConstChart != null)
+            {
+                RfConstChart.ClearAll();
+                RfConstChart.SetParametricData(0, res.SnrDbAxis, res.DigitalQpskBer);
+                RfConstChart.ZoomExtents();
+            }
+            if (RfModReadoutBox != null) RfModReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab7Radar2dSsfmAf2(object sender, RoutedEventArgs e)
+        {
+            Radar2dEmcAndOpticalSsfmAf2Result res = RfPhaseAF2MasterLabEngine.RunRadar2dEmcAndOpticalSsfmAf2(1.8, true, 80.0);
+            if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
+            if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
+            if (PhdHeatmapChart != null)
+            {
+                PhdHeatmapChart.Visibility = Visibility.Visible;
+                PhdHeatmapChart.SetData(res.RangeDoppler2dMap, 0.0, 1.0, 0.0, 1.0);
+            }
+            if (PhdBotChart != null)
+            {
+                PhdBotChart.ClearAll();
+                PhdBotChart.SetParametricData(0, res.EmcFreqMhz, res.PcbLoopEmcDbuvM);
+                PhdBotChart.SetParametricData(1, res.EmcFreqMhz, res.Cispr32LimitDbuvM);
+                PhdBotChart.ZoomExtents();
+            }
+            if (PhdReadoutBox != null) PhdReadoutBox.Text = res.Summary;
+        }
     }
 }

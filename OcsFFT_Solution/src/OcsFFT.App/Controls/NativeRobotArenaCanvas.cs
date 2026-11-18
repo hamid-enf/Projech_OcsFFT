@@ -29,6 +29,8 @@ namespace Enf.OcsFFT.App.Controls
         private double _ibvsErrPx = 18.4;
         private double _cbfMinDistM = 0.65;
         private double _lastPathLengthM = 12.8;
+        private readonly bool[,] _discoveredSlamMap = new bool[GridN, GridN];
+        private int _discoveredCount;
 
         private static readonly Brush BgBrush = Freeze(new SolidColorBrush(Color.FromRgb(12, 17, 25)));
         private static readonly Brush LightBgBrush = Freeze(new SolidColorBrush(Color.FromRgb(249, 251, 255)));
@@ -284,6 +286,31 @@ namespace Enf.OcsFFT.App.Controls
             InvalidateVisual();
             EventHandler hnd = ArenaObstaclesChanged;
             if (hnd != null) hnd(this, EventArgs.Empty);
+        }
+
+        public string StepSlamDiscovery(double robotNormX, double robotNormY)
+        {
+            int rx = Math.Max(1, Math.Min(GridN - 2, (int)(robotNormX * GridN)));
+            int ry = Math.Max(1, Math.Min(GridN - 2, (int)(robotNormY * GridN)));
+            for (int r = 0; r < 36; r++)
+            {
+                double ang = 2.0 * Math.PI * r / 36.0;
+                for (int step = 1; step <= 14; step++)
+                {
+                    int gx = rx + (int)Math.Round(step * Math.Cos(ang));
+                    int gy = ry + (int)Math.Round(step * Math.Sin(ang));
+                    if (gx < 0 || gx >= GridN || gy < 0 || gy >= GridN) break;
+                    if (_grid[gx, gy])
+                    {
+                        if (!_discoveredSlamMap[gx, gy]) { _discoveredSlamMap[gx, gy] = true; _discoveredCount++; }
+                        break;
+                    }
+                }
+            }
+            InvalidateVisual();
+            return string.Format(CultureInfo.InvariantCulture,
+                "[AF0 Live Occupancy SLAM] Robot=({0},{1}) | Discovered Occupied Cells={2} via 36-ray LiDAR.",
+                rx, ry, _discoveredCount);
         }
 
         private static Brush Freeze(Brush b) { b.Freeze(); return b; }

@@ -236,6 +236,66 @@ namespace Enf.OcsFFT.App.Controls
             if (h != null) h(this, EventArgs.Empty);
         }
 
+        public string AddMatchingStep(string elemKind, double valueVal, double freqHz)
+        {
+            // IEEE Std 287 interactive Smith Chart Ladder Matching (Series L/C, Shunt L/C, Stub)
+            Complex zNorm = (Complex.One + _gamma) / Complex.Max(1e-6, (Complex.One - _gamma));
+            Complex zOhms = zNorm * _z0;
+            double w = 2.0 * Math.PI * Math.Max(1e6, freqHz);
+            string kind = (elemKind ?? "SeriesL").ToUpperInvariant();
+            if (kind == "SERIESL") zOhms += new Complex(0.0, w * valueVal * 1e-9);
+            else if (kind == "SERIESC") zOhms += new Complex(0.0, -1.0 / (w * Math.Max(0.01, valueVal) * 1e-12));
+            else if (kind == "SHUNTC")
+            {
+                Complex y = Complex.One / Complex.Max(1e-6, zOhms);
+                y += new Complex(0.0, w * valueVal * 1e-12);
+                zOhms = Complex.One / y;
+            }
+            else if (kind == "SHUNTL")
+            {
+                Complex y = Complex.One / Complex.Max(1e-6, zOhms);
+                y += new Complex(0.0, -1.0 / (w * Math.Max(0.01, valueVal) * 1e-9));
+                zOhms = Complex.One / y;
+            }
+
+            Complex gNew = (zOhms - _z0) / (zOhms + _z0);
+            var reList = new double[_overlayRe.Length + 2];
+            var imList = new double[_overlayIm.Length + 2];
+            for (int i = 0; i < _overlayRe.Length; i++) { reList[i] = _overlayRe[i]; imList[i] = _overlayIm[i]; }
+            reList[reList.Length - 2] = _gamma.Real; imList[imList.Length - 2] = _gamma.Imaginary;
+            reList[reList.Length - 1] = gNew.Real; imList[imList.Length - 1] = gNew.Imaginary;
+            _overlayRe = reList;
+            _overlayIm = imList;
+            _gamma = gNew;
+            InvalidateVisual();
+
+            double vswr = (1.0 + gNew.Magnitude) / Math.Max(1e-4, 1.0 - gNew.Magnitude);
+            return string.Format(CultureInfo.InvariantCulture,
+                "[AF0 IEEE 287 Smith Ladder] +{0}({1:F2}) -> Z={2:F1}{3:+0.0;-0.0}j Ohm | |Gamma|={4:F3} | VSWR={5:F2}:1",
+                elemKind, valueVal, zOhms.Real, zOhms.Imaginary, gNew.Magnitude, vswr);
+        }
+
+        public void ClearMatchingLadder()
+        {
+            _overlayRe = new double[0];
+            _overlayIm = new double[0];
+            InvalidateVisual();
+        }
+
+        public string SolveSlottedLineUnknownZl(double vswr, double dMinOverLambda)
+        {
+            double s = Math.Max(1.0, vswr);
+            double gammaMag = (s - 1.0) / (s + 1.0);
+            double phi = Math.PI - 4.0 * Math.PI * dMinOverLambda;
+            Complex g = Complex.FromPolarCoordinates(gammaMag, phi);
+            Complex z = _z0 * (Complex.One + g) / (Complex.One - g);
+            _gamma = g;
+            InvalidateVisual();
+            return string.Format(CultureInfo.InvariantCulture,
+                "[AF0 Slotted-Line IEEE 287] VSWR={0:F2}, d_min/lam={1:F3} -> Z_L = {2:F2}{3:+0.00;-0.00}j Ohm",
+                s, dMinOverLambda, z.Real, z.Imaginary);
+        }
+
         private static Brush Freeze(Brush b) { b.Freeze(); return b; }
         private static Pen FreezePen(Pen p) { p.Freeze(); return p; }
     }

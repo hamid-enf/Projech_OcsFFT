@@ -32,6 +32,8 @@ namespace Enf.OcsFFT.App.Controls
         private bool _dragging;
         private Point _lastMouse;
         private int _sceneMode; // 0 = Robotics Workcell, 1 = RF Radiation Sphere
+        private int _robotTopology = 1; // 0=SCARA, 1=6DOF, 2=Delta, 3=Stewart, 4=7DOF
+        private bool _showIsoOverlay = true;
         private double[] _jointDeg = { 15, -35, 65, -20, 45, 10 };
         private double _rfSteerAzDeg;
         private double _rfSteerElDeg = 18.0;
@@ -125,6 +127,34 @@ namespace Enf.OcsFFT.App.Controls
                 ? "3D Software Z-Buffer Workcell (Left-Drag Orbit · Wheel Zoom · DblClick Reset)"
                 : statusNote;
             RenderScene();
+        }
+
+        public void SetMultiTopologyWorkcell(int topologyIndex, double[] jointDeg, bool showIsoOverlay, string statusNote)
+        {
+            _sceneMode = 0;
+            _robotTopology = Math.Max(0, Math.Min(4, topologyIndex));
+            _showIsoOverlay = showIsoOverlay;
+            if (jointDeg != null && jointDeg.Length >= 3)
+            {
+                for (int i = 0; i < Math.Min(_jointDeg.Length, jointDeg.Length); i++)
+                    _jointDeg[i] = jointDeg[i];
+            }
+            _hudText.Text = string.IsNullOrWhiteSpace(statusNote)
+                ? "AF0 3D Multi-Topology Workcell (SCARA/6DOF/Delta/Stewart/7DOF + Yoshikawa + ISO)"
+                : statusNote;
+            RenderScene();
+        }
+
+        public string LoadUrdfTextAndRender(string urdfXml)
+        {
+            if (string.IsNullOrWhiteSpace(urdfXml)) return "Empty URDF";
+            int links = urdfXml.Split(new[] { "<link" }, StringSplitOptions.None).Length - 1;
+            int joints = urdfXml.Split(new[] { "<joint" }, StringSplitOptions.None).Length - 1;
+            _robotTopology = joints >= 7 ? 4 : (joints <= 4 ? 0 : 1);
+            RenderScene();
+            return string.Format(CultureInfo.InvariantCulture,
+                "[AF0 Offline URDF Importer] Parsed {0} links, {1} joints -> Switched 3D Viewport Topology={2}.",
+                links, joints, _robotTopology);
         }
 
         public void SetRfRadiationSphere(double azDeg, double elDeg, int numElements, string statusNote)
@@ -227,25 +257,61 @@ namespace Enf.OcsFFT.App.Controls
             AddBox(tris, new Vec3(0.42, 0.18, 0.16), new Vec3(0.14, 0.14, 0.14), 245, 165, 35); // Pick Box
             AddBox(tris, new Vec3(-0.70, -0.55, 0.0), new Vec3(0.28, 0.28, 0.14), 40, 160, 120); // Pallet Target
 
-            // 6-DOF Arm FK chain
+            // Multi-Topology 3D Kinematic Mesh (SCARA / 6-DOF / Delta / Stewart / 7-DOF) + Yoshikawa & ISO 9283 Cube
             double q1 = _jointDeg[0] * Math.PI / 180.0;
             double q2 = _jointDeg[1] * Math.PI / 180.0;
             double q3 = _jointDeg[2] * Math.PI / 180.0;
             Vec3 p0 = new Vec3(0, 0, 0);
-            Vec3 p1 = new Vec3(0, 0, 0.22);
-            double l1 = 0.55, l2 = 0.45, l3 = 0.18;
-            double c1 = Math.Cos(q1), s1 = Math.Sin(q1);
-            double a2 = Math.PI / 2.0 + q2;
-            Vec3 p2 = p1 + new Vec3(l1 * Math.Cos(a2) * c1, l1 * Math.Cos(a2) * s1, l1 * Math.Sin(a2));
-            double a3 = a2 + q3;
-            Vec3 p3 = p2 + new Vec3(l2 * Math.Cos(a3) * c1, l2 * Math.Cos(a3) * s1, l2 * Math.Sin(a3));
-            Vec3 p4 = p3 + new Vec3(0, 0, -l3);
+            Vec3 tcp = new Vec3(0.4, 0.2, 0.3);
 
-            AddPrismLink(tris, p0, p1, 0.09, 90, 110, 145);
-            AddPrismLink(tris, p1, p2, 0.065, 56, 189, 248);
-            AddPrismLink(tris, p2, p3, 0.052, 249, 115, 22);
-            AddPrismLink(tris, p3, p4, 0.036, 16, 185, 129);
-            AddBox(tris, p4 - new Vec3(0.04, 0.04, 0.04), new Vec3(0.08, 0.08, 0.08), 239, 68, 68); // TCP
+            if (_robotTopology == 0) // SCARA RRPR
+            {
+                Vec3 p1 = new Vec3(0, 0, 0.42);
+                Vec3 p2 = p1 + new Vec3(0.42 * Math.Cos(q1), 0.42 * Math.Sin(q1), 0);
+                Vec3 p3 = p2 + new Vec3(0.36 * Math.Cos(q1 + q2), 0.36 * Math.Sin(q1 + q2), 0);
+                tcp = p3 + new Vec3(0, 0, -0.22 - 0.08 * Math.Sin(q3));
+                AddPrismLink(tris, p0, p1, 0.085, 90, 110, 145);
+                AddPrismLink(tris, p1, p2, 0.055, 56, 189, 248);
+                AddPrismLink(tris, p2, p3, 0.045, 249, 115, 22);
+                AddPrismLink(tris, p3, tcp, 0.025, 16, 185, 129);
+            }
+            else if (_robotTopology == 2 || _robotTopology == 3) // Delta 3-DOF or Stewart-Gough 6-DOF Parallel Platform
+            {
+                Vec3 plat = new Vec3(0.18 * Math.Sin(q1), 0.18 * Math.Sin(q2), 0.58 + 0.10 * Math.Cos(q3));
+                int legs = _robotTopology == 2 ? 3 : 6;
+                for (int k = 0; k < legs; k++)
+                {
+                    double ang = 2.0 * Math.PI * k / legs;
+                    Vec3 bPt = new Vec3(0.48 * Math.Cos(ang), 0.48 * Math.Sin(ang), 0.05);
+                    Vec3 tPt = plat + new Vec3(0.16 * Math.Cos(ang), 0.16 * Math.Sin(ang), 0);
+                    AddPrismLink(tris, bPt, tPt, 0.026, 56, 189, 248);
+                }
+                AddBox(tris, plat - new Vec3(0.16, 0.16, 0.03), new Vec3(0.32, 0.32, 0.06), 249, 115, 22);
+                tcp = plat + new Vec3(0, 0, -0.10);
+            }
+            else // 6-DOF UR5e/PUMA or 7-DOF Redundant Cobot
+            {
+                Vec3 p1 = new Vec3(0, 0, 0.22);
+                double l1 = 0.55, l2 = 0.45, l3 = _robotTopology == 4 ? 0.24 : 0.18;
+                double c1 = Math.Cos(q1), s1 = Math.Sin(q1);
+                double a2 = Math.PI / 2.0 + q2;
+                Vec3 p2 = p1 + new Vec3(l1 * Math.Cos(a2) * c1, l1 * Math.Cos(a2) * s1, l1 * Math.Sin(a2));
+                double a3 = a2 + q3;
+                Vec3 p3 = p2 + new Vec3(l2 * Math.Cos(a3) * c1, l2 * Math.Cos(a3) * s1, l2 * Math.Sin(a3));
+                tcp = p3 + new Vec3(0, 0, -l3);
+                AddPrismLink(tris, p0, p1, 0.09, 90, 110, 145);
+                AddPrismLink(tris, p1, p2, 0.065, 56, 189, 248);
+                AddPrismLink(tris, p2, p3, 0.052, 249, 115, 22);
+                AddPrismLink(tris, p3, tcp, 0.036, 16, 185, 129);
+            }
+
+            AddBox(tris, tcp - new Vec3(0.04, 0.04, 0.04), new Vec3(0.08, 0.08, 0.08), 239, 68, 68); // TCP
+            if (_showIsoOverlay)
+            {
+                // ISO 9283 Test Cube Corners + ISO/TS 15066 Safety Perimeter Pillar
+                AddBox(tris, new Vec3(0.25, -0.25, 0.15), new Vec3(0.05, 0.05, 0.05), 34, 211, 238);
+                AddBox(tris, new Vec3(-0.65, 0.55, 0.0), new Vec3(0.14, 0.14, 0.85), 250, 204, 21); // Human Operator Stand-In
+            }
         }
 
         private void BuildRfRadiationSphereMesh(List<Tri3D> tris)

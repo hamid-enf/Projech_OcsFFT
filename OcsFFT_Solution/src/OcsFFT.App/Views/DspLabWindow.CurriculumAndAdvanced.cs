@@ -4049,5 +4049,97 @@ namespace Enf.OcsFFT.App.Views
             }
             if (SigSysReadoutBox != null) SigSysReadoutBox.Text = res.Summary;
         }
+
+        private void OnTab1MonteCarloAf1(object sender, RoutedEventArgs e)
+        {
+            MultiNodeMnaMonteCarloAf1Result res = DspPhaseAF1MasterLabEngine.RunMultiNodeMonteCarloSpiceAf1(470.0, 1.0, 5.0);
+            if (CircuitBodeChart != null)
+            {
+                CircuitBodeChart.ClearAll();
+                CircuitBodeChart.SetParametricData(0, res.FreqHz, res.NominalMagDb);
+                CircuitBodeChart.SetParametricData(1, res.FreqHz, res.WorstMinMagDb);
+                CircuitBodeChart.SetParametricData(2, res.FreqHz, res.WorstMaxMagDb);
+                CircuitBodeChart.ZoomExtents();
+            }
+            string cert = Enf.OcsFFT.Core.Education.LabCertificateAf4Engine.BuildOfflineCertificateHtml(
+                "Layer-1 Analog MNA Monte Carlo", "Lab Engineer", "IEEE Std 315 / IEC 60617", res.YieldPassPct, 90.0, "%", res.YieldPassPct >= 70.0);
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = res.Summary + "\r\n[AF4 Cert HTML Ready: " + cert.Length + " chars]";
+        }
+
+        private void OnRunTab4QuantSweptAf1(object sender, RoutedEventArgs e)
+        {
+            QuantizedFilterAndSweptSpecAf1Result res = DspPhaseAF1MasterLabEngine.RunFixedPointFilterAndSweptSpecAf1(10, 45.0, 25.0);
+            if (FilterMagChart != null)
+            {
+                FilterMagChart.ClearAll();
+                FilterMagChart.SetParametricData(0, res.FreqHz, res.FloatIirDb);
+                FilterMagChart.SetParametricData(1, res.FreqHz, res.FixedQBitIirDb);
+                FilterMagChart.SetParametricData(2, res.FreqHz, res.AnalogSallenKeyE24Db);
+                FilterMagChart.ZoomExtents();
+            }
+            if (FilterAuxChart != null)
+            {
+                FilterAuxChart.ClearAll();
+                FilterAuxChart.SetParametricData(0, res.FreqHz, res.RealtimeFftDb);
+                FilterAuxChart.SetParametricData(1, res.FreqHz, res.AnalogSweptSpecDb);
+                FilterAuxChart.ZoomExtents();
+            }
+            if (FilterSummaryBox != null) FilterSummaryBox.Text = res.Summary;
+        }
+
+        private void OnRunTab6MultiLineRtlAf1(object sender, RoutedEventArgs e)
+        {
+            MultiLineVerilogAndCmosVtcAf1Result res = DspPhaseAF1MasterLabEngine.RunMultiLineVerilogAndCmosVtcAf1(
+                "module cnt4(input clk, output reg [3:0] q);\n  assign y = a ^ b;\n  always @(posedge clk) q <= q + 1;\nendmodule", 3.3);
+            if (Tab6aVcdWave != null)
+            {
+                if (XfftMainChart != null) XfftMainChart.Visibility = Visibility.Collapsed;
+                Tab6aVcdWave.Visibility = Visibility.Visible;
+                if (Tab6aShowVcdBtn != null) Tab6aShowVcdBtn.IsChecked = true;
+                Tab6aVcdWave.SetDigitalTraces("AF1 Multi-Line RTL (clk / q)", res.ClockAxis, res.ClockAxis, res.RtlOutWave, res.RtlOutWave);
+            }
+            if (XfftReportBox != null) XfftReportBox.Text = res.Summary + "\r\n\r\n" + res.VcdText;
+        }
+
+        private void OnRunTab11aFlipSlideAf1(object sender, RoutedEventArgs e)
+        {
+            string expr = (Tab8ExprBox != null && !string.IsNullOrWhiteSpace(Tab8ExprBox.Text))
+                ? Tab8ExprBox.Text : "0.8*sin(2*pi*120*t)+0.4*cos(2*pi*350*t)";
+            SignalsFlipSlideAndAnalogOpAmpAf1Result res = DspPhaseAF1MasterLabEngine.RunSignalsAstConvAndOpAmpAf1(expr, 0.55, 1.2);
+            if (SigSysTopChart != null)
+            {
+                SigSysTopChart.ClearAll();
+                SigSysTopChart.SetParametricData(0, res.TimeSec, res.SignalXt);
+                SigSysTopChart.SetParametricData(1, res.TimeSec, res.SlideKernelHt);
+                SigSysTopChart.ZoomExtents();
+            }
+            if (SigSysBotChart != null)
+            {
+                SigSysBotChart.ClearAll();
+                SigSysBotChart.SetParametricData(0, res.TimeSec, res.ConvYt);
+                SigSysBotChart.SetParametricData(1, res.TimeSec, res.AnalogOpAmpYt);
+                SigSysBotChart.ZoomExtents();
+            }
+            if (SigSysReadoutBox != null) SigSysReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11bCartPoleMlAf1(object sender, RoutedEventArgs e)
+        {
+            CartPoleSignalMlAnd4fAf1Result res = DspPhaseAF1MasterLabEngine.RunCartPoleSignalMlAnd4fAf1(8.5, 1850.0);
+            if (ModCtrlTopChart != null)
+            {
+                ModCtrlTopChart.ClearAll();
+                ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.CartPoleAngleDeg);
+                ModCtrlTopChart.SetParametricData(1, res.TimeSec, res.AnalogPidVolts);
+                ModCtrlTopChart.ZoomExtents();
+            }
+            if (ModCtrlBotChart != null)
+            {
+                ModCtrlBotChart.ClearAll();
+                ModCtrlBotChart.SetParametricData(0, res.TimeSec, res.LqrControlN);
+                ModCtrlBotChart.ZoomExtents();
+            }
+            if (ModCtrlReadoutBox != null) ModCtrlReadoutBox.Text = res.Summary;
+        }
     }
 }

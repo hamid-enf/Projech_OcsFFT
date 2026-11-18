@@ -389,20 +389,43 @@ namespace Enf.OcsFFT.App.Controls
             Children.Add(new Line { X1 = px1, Y1 = railTop + 8, X2 = px1, Y2 = railBot - 8, Stroke = Brushes.Gold, StrokeThickness = 1.8, StrokeDashArray = new DoubleCollection { 3, 2 } });
             Children.Add(new Line { X1 = px2, Y1 = railTop + 8, X2 = px2, Y2 = railBot - 8, Stroke = Brushes.Cyan, StrokeThickness = 1.4, StrokeDashArray = new DoubleCollection { 2, 2 } });
 
+            double pWatts = (_supplyV * (iMa * 1e-3));
+            bool thermalWarn = pWatts > 0.25;
             string psuTag = ccTrip ? "PSU[CC LIMIT TRIP!]" : "PSU[CV " + _supplyV.ToString("F1", CultureInfo.InvariantCulture) + "V]";
             string modeTag = _wireDrawMode ? (_wireStartCol < 0 ? "[WIRE: Click Start]" : "[WIRE: Click End Col " + _wireStartCol + "->?]") : "[PROBE: L=CH1 R=CH2]";
             var lbl = new TextBlock
             {
                 Text = string.Format(CultureInfo.InvariantCulture,
-                    "{0} {1} CH1={2}({3:F2}V) CH2={4} I={5:F1}mA {6}",
-                    psuTag, modeTag, _probeColumn, vNode, _probe2Column, iMa,
-                    warn || ccTrip ? "IEC 61010 OVERCURRENT!" : "SAFE"),
-                Foreground = (warn || ccTrip) ? Brushes.OrangeRed : fg,
+                    "{0} {1} CH1={2}({3:F2}V) I={4:F1}mA P={5:F2}W {6}",
+                    psuTag, modeTag, _probeColumn, vNode, iMa, pWatts,
+                    (warn || ccTrip || thermalWarn) ? "IEC 61010 THERMAL/OVERCURRENT!" : "SAFE"),
+                Foreground = (warn || ccTrip || thermalWarn) ? Brushes.OrangeRed : fg,
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 10.0
             };
             Canvas.SetLeft(lbl, 10); Canvas.SetTop(lbl, 8);
             Children.Add(lbl);
+        }
+
+        public string ExportBreadboardSpiceNetlist()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("* AF0 Auto-Exported IEEE 315 SPICE Netlist from Breadboard");
+            sb.AppendFormat(CultureInfo.InvariantCulture, "V1 n_vcc 0 DC {0:F2}\r\n", _supplyV);
+            int idx = 1;
+            for (int i = 0; i < _parts.Count; i++)
+            {
+                BreadboardPart p = _parts[i];
+                if (p.Kind == "R")
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "R{0} col{1} col{2} {3:F1}\r\n", idx++, p.ColA, p.ColB, Math.Max(1.0, p.ValueOhms));
+                else if (p.Kind == "CAP")
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "C{0} col{1} col{2} 1e-6\r\n", idx++, p.ColA, p.ColB);
+                else if (p.Kind == "D" || p.Kind == "LED")
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "D{0} col{1} col{2} D1N4148\r\n", idx++, p.ColA, p.ColB);
+            }
+            sb.AppendLine(".model D1N4148 D(Is=2.52n Rs=0.568 N=1.752)");
+            sb.AppendLine(".tran 1u 10m\r\n.end");
+            return sb.ToString();
         }
     }
 }
