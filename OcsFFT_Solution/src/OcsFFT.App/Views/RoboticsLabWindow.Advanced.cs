@@ -2111,10 +2111,30 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRobTab1ArbitraryDhAg3(object sender, RoutedEventArgs e)
         {
             double[] aLinks = ParseRobCsv(RobTab1DhABox != null ? RobTab1DhABox.Text : null, new[] { 0.42, 0.38, 0.18 });
+            double[] alphaDeg = ParseRobCsv(RobTab1DhAlphaBox != null ? RobTab1DhAlphaBox.Text : null, new[] { 90.0, 0.0, 0.0 });
+            double[] dLinks = ParseRobCsv(RobTab1DhDBox != null ? RobTab1DhDBox.Text : null, new[] { 0.22, 0.0, 0.0 });
             double[] thDeg = ParseRobCsv(RobTab1DhThetaBox != null ? RobTab1DhThetaBox.Text : null, new[] { 35.0, 48.0, -25.0 });
             double payload = ParseRobDouble(RobTab1PayloadBox != null ? RobTab1PayloadBox.Text : null, 5.5);
-            ArbitraryDhTableAg3Result res = RoboticsPhaseAG3ParametricEngine.SolveArbitraryDhTableAg3(aLinks, null, null, thDeg, payload);
+            ArbitraryDhTableAg3Result res = RoboticsPhaseAG3ParametricEngine.SolveArbitraryDhTableAg3(aLinks, alphaDeg, dLinks, thDeg, payload);
             if (Rob2dReadoutBox != null) Rob2dReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRobTab1RneAh3(object sender, RoutedEventArgs e)
+        {
+            double[] aLinks = ParseRobCsv(RobTab1DhABox != null ? RobTab1DhABox.Text : null, new[] { 0.42, 0.38, 0.18 });
+            double[] alphaDeg = ParseRobCsv(RobTab1DhAlphaBox != null ? RobTab1DhAlphaBox.Text : null, new[] { 90.0, 0.0, 0.0 });
+            double[] dLinks = ParseRobCsv(RobTab1DhDBox != null ? RobTab1DhDBox.Text : null, new[] { 0.22, 0.0, 0.0 });
+            double[] thDeg = ParseRobCsv(RobTab1DhThetaBox != null ? RobTab1DhThetaBox.Text : null, new[] { 35.0, 48.0, -25.0 });
+            double payload = ParseRobDouble(RobTab1PayloadBox != null ? RobTab1PayloadBox.Text : null, 5.5);
+            GeneralNLinkRneAh3Result rne = RoboticsPhaseAH3ZeroGapEngine.RunGeneralNLinkRneDynamicsAh3(aLinks, alphaDeg, dLinks, thDeg, payload);
+            if (Rob2dTrajChart != null)
+            {
+                Rob2dTrajChart.ClearAll();
+                Rob2dTrajChart.SetParametricData(0, rne.JointIndex, rne.RneTorqueNm);
+                Rob2dTrajChart.SetParametricData(1, rne.JointIndex, rne.GravityComponentNm);
+                Rob2dTrajChart.ZoomExtents();
+            }
+            if (Rob2dReadoutBox != null) Rob2dReadoutBox.Text = rne.Summary;
         }
 
         private void OnRunRobTab2MultiTopo3dAf0(object sender, RoutedEventArgs e)
@@ -2226,6 +2246,47 @@ namespace Enf.OcsFFT.App.Views
                 File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
                 if (RobAdvReadoutBox != null) RobAdvReadoutBox.Text = "[AG0 Robotics Cert Saved] -> " + dlg.FileName;
             }
+        }
+
+        private DispatcherTimer _slamAnimTimerAh3;
+        private int _slamTickAh3;
+
+        private void OnRunRobTab3ZhangSvdAh3(object sender, RoutedEventArgs e)
+        {
+            ZhangCalibSvdAh3Result res = RoboticsPhaseAH3ZeroGapEngine.RunRealZhangSvdCalibrationAh3(8, 0.25);
+            if (RobArHudText != null)
+                RobArHudText.Text = string.Format(CultureInfo.InvariantCulture, "Zhang K: fx={0:F1}, fy={1:F1}, Reproj={2:F3}px",
+                    res.FxPx, res.FyPx, res.MeanReprojErrPx);
+            if (RobSpatialReadoutBox != null) RobSpatialReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRobTab4PlaySlamAckermannAh3(object sender, RoutedEventArgs e)
+        {
+            AckermannNav2Ah3Result ack = RoboticsPhaseAH3ZeroGapEngine.RunAckermannMpcAndNav2InflationAh3(null, 28.0, 4.2);
+            if (RobPidChart != null)
+            {
+                RobPidChart.ClearAll();
+                RobPidChart.SetParametricData(0, ack.AckermannX, ack.AckermannY);
+                RobPidChart.SetParametricData(1, ack.StepAxis, ack.SteerAngleDeg);
+                RobPidChart.ZoomExtents();
+            }
+            if (_slamAnimTimerAh3 != null) _slamAnimTimerAh3.Stop();
+            _slamTickAh3 = 0;
+            _slamAnimTimerAh3 = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            _slamAnimTimerAh3.Tick += delegate
+            {
+                _slamTickAh3++;
+                if (RobArenaCanvas != null)
+                {
+                    double rx = 0.18 + 0.07 * (_slamTickAh3 % 10);
+                    double ry = 0.25 + 0.05 * (_slamTickAh3 % 10);
+                    string msg = RobArenaCanvas.StepSlamDiscovery(rx, ry);
+                    if (RobMobReadoutBox != null) RobMobReadoutBox.Text = ack.Summary + "\r\n" + msg;
+                }
+                if (_slamTickAh3 >= 10) _slamAnimTimerAh3.Stop();
+            };
+            _slamAnimTimerAh3.Start();
+            if (RobMobReadoutBox != null) RobMobReadoutBox.Text = ack.Summary;
         }
     }
 }

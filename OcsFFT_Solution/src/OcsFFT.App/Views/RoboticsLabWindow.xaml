@@ -121,7 +121,8 @@
                                         </ComboBox>
                                         <Button Content="Topology · Singularity (AE3)" Click="OnRunRobTab1Ae3Topo" Padding="9,5" Margin="0,0,6,4" />
                                         <Button Content="Custom D-H + Payload I2t (AF3)" Click="OnRunRobTab1CustomDhAf3" Padding="9,5" Margin="0,0,6,4" />
-                                        <Button Content="Solve Arbitrary N-DOF D-H (AG3)" Click="OnRunRobTab1ArbitraryDhAg3" Padding="9,5" Margin="0,0,0,4" />
+                                        <Button Content="Solve Arbitrary N-DOF D-H (AG3)" Click="OnRunRobTab1ArbitraryDhAg3" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="N-Link RNE Dynamics (AH3)" Click="OnRunRobTab1RneAh3" Padding="9,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                     <Grid Margin="0,4,0,0">
                                         <Grid.ColumnDefinitions>
@@ -130,14 +131,22 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="46" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="42" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="D-H a(m):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                        <TextBox Grid.Column="1" x:Name="RobTab1DhABox" Text="0.42,0.38,0.18" FontFamily="Consolas" FontSize="10.5" Margin="0,0,6,0" />
-                                        <TextBlock Grid.Column="2" Text="θ(deg):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                        <TextBox Grid.Column="3" x:Name="RobTab1DhThetaBox" Text="35,48,-25" FontFamily="Consolas" FontSize="10.5" Margin="0,0,6,0" />
-                                        <TextBlock Grid.Column="4" Text="Pay(kg):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                        <TextBox Grid.Column="5" x:Name="RobTab1PayloadBox" Text="5.5" FontFamily="Consolas" FontSize="10.5" />
+                                        <TextBlock Grid.Column="0" Text="a:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="1" x:Name="RobTab1DhABox" Text="0.42,0.38,0.18" FontFamily="Consolas" FontSize="10" Margin="0,0,4,0" />
+                                        <TextBlock Grid.Column="2" Text="α:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="3" x:Name="RobTab1DhAlphaBox" Text="90,0,0" FontFamily="Consolas" FontSize="10" Margin="0,0,4,0" />
+                                        <TextBlock Grid.Column="4" Text="d:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="5" x:Name="RobTab1DhDBox" Text="0.22,0,0" FontFamily="Consolas" FontSize="10" Margin="0,0,4,0" />
+                                        <TextBlock Grid.Column="6" Text="θ:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="7" x:Name="RobTab1DhThetaBox" Text="35,48,-25" FontFamily="Consolas" FontSize="10" Margin="0,0,4,0" />
+                                        <TextBlock Grid.Column="8" Text="Pay:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="9" x:Name="RobTab1PayloadBox" Text="5.5" FontFamily="Consolas" FontSize="10" />
                                     </Grid>
                                 </StackPanel>
                             </GroupBox>
@@ -386,7 +395,8 @@
                                         </ComboBox>
                                         <TextBox x:Name="RobTab3SpeedBox" Text="0.45" Width="38" FontSize="10.5" Margin="0,0,4,4" ToolTip="Robot Speed m/s" />
                                         <TextBox x:Name="RobTab3ExpMsBox" Text="8.0" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="Exposure ms" />
-                                        <Button Content="Wrist IBVS + ISO15066 Body (AF3)" Click="OnRunRobTab3WristIsoAf3" Padding="9,5" Margin="0,0,0,4" />
+                                        <Button Content="Wrist IBVS + ISO15066 Body (AF3)" Click="OnRunRobTab3WristIsoAf3" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="Zhang SVD Calib (AH3)" Click="OnRunRobTab3ZhangSvdAh3" Padding="9,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -494,7 +504,8 @@
                                         <Button Content="Export Path CSV..." Click="OnExportMobileCsv" Padding="8,5" Margin="0,0,6,2" />
                                         <Button Content="Hybrid-A* · MPPI · SLAM · Swarm (AD3)" Click="OnRunRobTab4Ad3NavSwarm" Padding="8,5" Margin="0,0,6,2" />
                                         <Button Content="Live Occupancy SLAM (AF0)" Click="OnRunRobTab4SlamStepAf0" Padding="8,5" Margin="0,0,6,2" />
-                                        <Button Content="SLAM Loop + UAV + Swarm CBF (AG3)" Click="OnRunRobTab4LiveSlamSwarmAg3" Padding="8,5" Margin="0,0,0,2" />
+                                        <Button Content="SLAM Loop + UAV + Swarm CBF (AG3)" Click="OnRunRobTab4LiveSlamSwarmAg3" Padding="8,5" Margin="0,0,6,2" />
+                                        <Button Content="▶ Play SLAM + Ackermann Nav2 (AH3)" Click="OnRunRobTab4PlaySlamAckermannAh3" Padding="8,5" Margin="0,0,0,2" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -531,7 +542,9 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <controls:NativeLinePlot x:Name="RobPidChart" Grid.Column="0" />
+                                        <controls:DetachableHost Grid.Column="0" HostId="RobPidAndSlamHost" Title="Mobile PID / SLAM / Ackermann Monitor">
+                                            <controls:NativeLinePlot x:Name="RobPidChart" />
+                                        </controls:DetachableHost>
                                     <controls:NativeRobotArenaCanvas x:Name="RobArenaCanvas" Grid.Column="1" Width="280" Margin="6,0,0,0" />
                                 </Grid>
                             </Grid>

@@ -28,6 +28,7 @@ namespace Enf.OcsFFT.App.Controls
         private double[] _circle2Im = new double[0];
         private bool _dragging;
         private bool _showAdmittanceCircles = true;
+        private readonly System.Collections.Generic.List<Complex> _gammaHistory = new System.Collections.Generic.List<Complex>();
 
         private static readonly Brush BgBrush = Freeze(new SolidColorBrush(Color.FromRgb(13, 18, 26)));
         private static readonly Brush LightBgBrush = Freeze(new SolidColorBrush(Color.FromRgb(250, 252, 255)));
@@ -238,27 +239,49 @@ namespace Enf.OcsFFT.App.Controls
 
         public string AddMatchingStep(string elemKind, double valueVal, double freqHz)
         {
-            // IEEE Std 287 interactive Smith Chart Ladder Matching (Series L/C, Shunt L/C, Stub)
+            // IEEE Std 287 interactive Smith Chart Ladder Matching (Lumped + Open/Short Stubs + TxLine)
+            _gammaHistory.Add(_gamma);
             Complex zNorm = (Complex.One + _gamma) / Complex.Max(1e-6, (Complex.One - _gamma));
             Complex zOhms = zNorm * _z0;
             double w = 2.0 * Math.PI * Math.Max(1e6, freqHz);
             string kind = (elemKind ?? "SeriesL").ToUpperInvariant();
-            if (kind == "SERIESL") zOhms += new Complex(0.0, w * valueVal * 1e-9);
-            else if (kind == "SERIESC") zOhms += new Complex(0.0, -1.0 / (w * Math.Max(0.01, valueVal) * 1e-12));
-            else if (kind == "SHUNTC")
+            Complex gNew = _gamma;
+            if (kind == "SERIESTXLINE")
             {
-                Complex y = Complex.One / Complex.Max(1e-6, zOhms);
-                y += new Complex(0.0, w * valueVal * 1e-12);
-                zOhms = Complex.One / y;
+                // Rotate on constant |Gamma| circle by electrical length valueVal (wavelengths)
+                double theta = 2.0 * Math.PI * valueVal;
+                gNew = _gamma * Complex.FromPolarCoordinates(1.0, -2.0 * theta);
+                zOhms = _z0 * (Complex.One + gNew) / Complex.Max(1e-6, (Complex.One - gNew));
             }
-            else if (kind == "SHUNTL")
+            else if (kind == "OPENSTUB" || kind == "SHORTSTUB")
             {
-                Complex y = Complex.One / Complex.Max(1e-6, zOhms);
-                y += new Complex(0.0, -1.0 / (w * Math.Max(0.01, valueVal) * 1e-9));
-                zOhms = Complex.One / y;
+                // Shunt admittance stub: B_open = Y0 * tan(2*pi*len), B_short = -Y0 * cot(2*pi*len)
+                double betaL = 2.0 * Math.PI * Math.Max(0.01, Math.Min(0.49, valueVal));
+                double bNorm = (kind == "OPENSTUB") ? Math.Tan(betaL) : (-1.0 / Math.Tan(betaL));
+                Complex yNorm = Complex.One / Complex.Max(1e-6, zNorm);
+                yNorm += new Complex(0.0, bNorm);
+                zOhms = _z0 / yNorm;
+                gNew = (zOhms - _z0) / (zOhms + _z0);
+            }
+            else
+            {
+                if (kind == "SERIESL") zOhms += new Complex(0.0, w * valueVal * 1e-9);
+                else if (kind == "SERIESC") zOhms += new Complex(0.0, -1.0 / (w * Math.Max(0.01, valueVal) * 1e-12));
+                else if (kind == "SHUNTC")
+                {
+                    Complex y = Complex.One / Complex.Max(1e-6, zOhms);
+                    y += new Complex(0.0, w * valueVal * 1e-12);
+                    zOhms = Complex.One / y;
+                }
+                else if (kind == "SHUNTL")
+                {
+                    Complex y = Complex.One / Complex.Max(1e-6, zOhms);
+                    y += new Complex(0.0, -1.0 / (w * Math.Max(0.01, valueVal) * 1e-9));
+                    zOhms = Complex.One / y;
+                }
+                gNew = (zOhms - _z0) / (zOhms + _z0);
             }
 
-            Complex gNew = (zOhms - _z0) / (zOhms + _z0);
             var reList = new double[_overlayRe.Length + 2];
             var imList = new double[_overlayIm.Length + 2];
             for (int i = 0; i < _overlayRe.Length; i++) { reList[i] = _overlayRe[i]; imList[i] = _overlayIm[i]; }
@@ -271,12 +294,32 @@ namespace Enf.OcsFFT.App.Controls
 
             double vswr = (1.0 + gNew.Magnitude) / Math.Max(1e-4, 1.0 - gNew.Magnitude);
             return string.Format(CultureInfo.InvariantCulture,
-                "[AF0 IEEE 287 Smith Ladder] +{0}({1:F2}) -> Z={2:F1}{3:+0.0;-0.0}j Ohm | |Gamma|={4:F3} | VSWR={5:F2}:1",
+                "[AH0 IEEE 287 Smith] +{0}({1:F3}) -> Z={2:F1}{3:+0.0;-0.0}j Ohm | |Gamma|={4:F3} | VSWR={5:F2}:1",
                 elemKind, valueVal, zOhms.Real, zOhms.Imaginary, gNew.Magnitude, vswr);
+        }
+
+        public void UndoLastMatchingStep()
+        {
+            if (_gammaHistory.Count > 0)
+            {
+                _gamma = _gammaHistory[_gammaHistory.Count - 1];
+                _gammaHistory.RemoveAt(_gammaHistory.Count - 1);
+            }
+            if (_overlayRe.Length >= 2)
+            {
+                var r = new double[_overlayRe.Length - 2];
+                var im = new double[_overlayIm.Length - 2];
+                Array.Copy(_overlayRe, r, r.Length);
+                Array.Copy(_overlayIm, im, im.Length);
+                _overlayRe = r;
+                _overlayIm = im;
+            }
+            InvalidateVisual();
         }
 
         public void ClearMatchingLadder()
         {
+            _gammaHistory.Clear();
             _overlayRe = new double[0];
             _overlayIm = new double[0];
             InvalidateVisual();

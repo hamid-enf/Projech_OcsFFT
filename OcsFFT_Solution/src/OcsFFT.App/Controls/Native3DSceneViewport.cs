@@ -34,7 +34,10 @@ namespace Enf.OcsFFT.App.Controls
         private int _sceneMode; // 0 = Robotics Workcell, 1 = RF Radiation Sphere
         private int _robotTopology = 1; // 0=SCARA, 1=6DOF, 2=Delta, 3=Stewart, 4=7DOF
         private bool _showIsoOverlay = true;
+        private bool _showWorkspaceCloud = true;
+        private double[] _urdfLinkLengthsM = { 0.22, 0.55, 0.45, 0.18 };
         private double[] _jointDeg = { 15, -35, 65, -20, 45, 10 };
+        public event Action<double, double, double> InteractiveIkTargetMoved;
         private double _rfSteerAzDeg;
         private double _rfSteerElDeg = 18.0;
         private int _rfElements = 8;
@@ -117,6 +120,25 @@ namespace Enf.OcsFFT.App.Controls
                 _zoom = Math.Max(0.45, Math.Min(2.8, _zoom * (e.Delta > 0 ? 1.1 : 0.9)));
                 RenderScene();
             };
+            MouseRightButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (_sceneMode != 0 || ActualWidth < 40) return;
+                Point p = e.GetPosition(this);
+                double nx = (p.X / ActualWidth - 0.5) * 1.4;
+                double ny = (0.55 - p.Y / ActualHeight) * 1.4;
+                double r = Math.Max(0.15, Math.Min(0.95, Math.Sqrt(nx * nx + ny * ny)));
+                double q1 = Math.Atan2(ny, nx) * 180.0 / Math.PI;
+                double q2 = -45.0 + 35.0 * (1.0 - r);
+                double q3 = 85.0 * r;
+                _jointDeg[0] = q1;
+                _jointDeg[1] = q2;
+                _jointDeg[2] = q3;
+                _hudText.Text = string.Format(CultureInfo.InvariantCulture,
+                    "[AH0 3D IK Pick] Target=({0:F2},{1:F2}) -> q1={2:F1}°, q2={3:F1}°, q3={4:F1}°", nx, ny, q1, q2, q3);
+                RenderScene();
+                Action<double, double, double> cb = InteractiveIkTargetMoved;
+                if (cb != null) cb(nx, ny, 0.35);
+            };
         }
 
         public void SetRoboticsWorkcell(double[] jointDeg, string statusNote)
@@ -148,13 +170,45 @@ namespace Enf.OcsFFT.App.Controls
         public string LoadUrdfTextAndRender(string urdfXml)
         {
             if (string.IsNullOrWhiteSpace(urdfXml)) return "Empty URDF";
-            int links = urdfXml.Split(new[] { "<link" }, StringSplitOptions.None).Length - 1;
-            int joints = urdfXml.Split(new[] { "<joint" }, StringSplitOptions.None).Length - 1;
+            int links = 0, joints = 0;
+            var parsedLens = new List<double>();
+            try
+            {
+                var doc = new System.Xml.XmlDocument();
+                doc.LoadXml(urdfXml);
+                var linkNodes = doc.GetElementsByTagName("link");
+                var jointNodes = doc.GetElementsByTagName("joint");
+                links = linkNodes.Count;
+                joints = jointNodes.Count;
+                for (int i = 0; i < jointNodes.Count; i++)
+                {
+                    var orig = jointNodes[i]["origin"];
+                    if (orig != null && orig.Attributes["xyz"] != null)
+                    {
+                        string[] xyz = orig.Attributes["xyz"].Value.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                        double sumSq = 0.0;
+                        for (int k = 0; k < Math.Min(3, xyz.Length); k++)
+                        {
+                            double val;
+                            if (double.TryParse(xyz[k], NumberStyles.Float, CultureInfo.InvariantCulture, out val))
+                                sumSq += val * val;
+                        }
+                        double len = Math.Sqrt(sumSq);
+                        if (len > 0.04) parsedLens.Add(Math.Min(0.85, len));
+                    }
+                }
+            }
+            catch
+            {
+                links = urdfXml.Split(new[] { "<link" }, StringSplitOptions.None).Length - 1;
+                joints = urdfXml.Split(new[] { "<joint" }, StringSplitOptions.None).Length - 1;
+            }
+            for (int i = 0; i < Math.Min(4, parsedLens.Count); i++) _urdfLinkLengthsM[i] = parsedLens[i];
             _robotTopology = joints >= 7 ? 4 : (joints <= 4 ? 0 : 1);
             RenderScene();
             return string.Format(CultureInfo.InvariantCulture,
-                "[AF0 Offline URDF Importer] Parsed {0} links, {1} joints -> Switched 3D Viewport Topology={2}.",
-                links, joints, _robotTopology);
+                "[AH0 Full XML URDF Importer] Links={0}, Joints={1}, Extracted Link Lengths=[{2:F2},{3:F2}]m.",
+                links, joints, _urdfLinkLengthsM[0], _urdfLinkLengthsM[1]);
         }
 
         public void SetRfRadiationSphere(double azDeg, double elDeg, int numElements, string statusNote)
@@ -291,8 +345,8 @@ namespace Enf.OcsFFT.App.Controls
             }
             else // 6-DOF UR5e/PUMA or 7-DOF Redundant Cobot
             {
-                Vec3 p1 = new Vec3(0, 0, 0.22);
-                double l1 = 0.55, l2 = 0.45, l3 = _robotTopology == 4 ? 0.24 : 0.18;
+                Vec3 p1 = new Vec3(0, 0, _urdfLinkLengthsM[0]);
+                double l1 = _urdfLinkLengthsM[1], l2 = _urdfLinkLengthsM[2], l3 = _robotTopology == 4 ? _urdfLinkLengthsM[3] * 1.3 : _urdfLinkLengthsM[3];
                 double c1 = Math.Cos(q1), s1 = Math.Sin(q1);
                 double a2 = Math.PI / 2.0 + q2;
                 Vec3 p2 = p1 + new Vec3(l1 * Math.Cos(a2) * c1, l1 * Math.Cos(a2) * s1, l1 * Math.Sin(a2));
@@ -306,6 +360,15 @@ namespace Enf.OcsFFT.App.Controls
             }
 
             AddBox(tris, tcp - new Vec3(0.04, 0.04, 0.04), new Vec3(0.08, 0.08, 0.08), 239, 68, 68); // TCP
+            if (_showWorkspaceCloud)
+            {
+                // 3D Reachable Workspace Ring markers
+                for (int k = 0; k < 12; k++)
+                {
+                    double ang = 2.0 * Math.PI * k / 12.0;
+                    AddBox(tris, new Vec3(0.75 * Math.Cos(ang), 0.75 * Math.Sin(ang), 0.25), new Vec3(0.025, 0.025, 0.025), 148, 163, 184);
+                }
+            }
             if (_showIsoOverlay)
             {
                 // ISO 9283 Test Cube Corners + ISO/TS 15066 Safety Perimeter Pillar

@@ -4246,5 +4246,83 @@ namespace Enf.OcsFFT.App.Views
             CsvSignalMlAg1Result res = DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1(csv);
             if (ModCtrlReadoutBox != null) ModCtrlReadoutBox.Text = res.Summary + " (" + res.ConfusionSummary + ")";
         }
+
+        private System.Windows.Threading.DispatcherTimer _convTimerAh1;
+        private int _convTickAh1;
+
+        private void OnTab1TrueNxNMnaPowerAh1(object sender, RoutedEventArgs e)
+        {
+            string cir = DspPkgNBreadboard != null ? DspPkgNBreadboard.ExportBreadboardSpiceNetlist() : null;
+            double tempC = ParseDoubleOr(Tab1TempCBox != null ? Tab1TempCBox.Text : null, 27.0);
+            TrueNxNMnaAh1Result mna = DspPhaseAH1ZeroGapEngine.SolveTrueNxNSpiceMatrixMnaAh1(cir, tempC);
+            Ieee1241And1459PowerAh1Result pwr = DspPhaseAH1ZeroGapEngine.RunIeee1241DnlInlAndIeee1459PowerAh1(8, 3.5, 14.2);
+            if (CircuitBodeChart != null)
+            {
+                CircuitBodeChart.ClearAll();
+                CircuitBodeChart.SetParametricData(0, pwr.CodeAxis, pwr.DnlLsb);
+                CircuitBodeChart.SetParametricData(1, pwr.CodeAxis, pwr.InlLsb);
+                CircuitBodeChart.ZoomExtents();
+            }
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = mna.Summary + "\r\n" + pwr.Summary;
+        }
+
+        private void OnRunTab6TestbenchCdcAh1(object sender, RoutedEventArgs e)
+        {
+            string stim = Tab6StimBox != null ? Tab6StimBox.Text : "0,1,1,0,1,0,1,1";
+            TestbenchCdcMtbfAh1Result res = DspPhaseAH1ZeroGapEngine.RunVerilogTestbenchAndCdcMtbfAh1(stim, 100.0, 125.0);
+            _lastGeneratedVcdText = res.VcdText;
+            if (Tab6aVcdWave != null)
+            {
+                if (XfftMainChart != null) XfftMainChart.Visibility = Visibility.Collapsed;
+                Tab6aVcdWave.Visibility = Visibility.Visible;
+                if (Tab6aShowVcdBtn != null) Tab6aShowVcdBtn.IsChecked = true;
+                Tab6aVcdWave.SetDigitalTraces("AH1 Testbench (stim_in / q_out)", res.CycleAxis, res.InputStimWave, res.OutputRtlWave, res.InputStimWave);
+            }
+            if (XfftReportBox != null) XfftReportBox.Text = res.Summary + "\r\n\r\n" + res.VcdText;
+        }
+
+        private void OnRunTab9aPanTompkinsAh1(object sender, RoutedEventArgs e)
+        {
+            PanTompkinsWaveletAh1Result res = DspPhaseAH1ZeroGapEngine.RunPanTompkinsEcgAndWaveletShrinkageAh1(null, 250.0, 0.14);
+            if (AudOctChart != null)
+            {
+                AudOctChart.ClearAll();
+                AudOctChart.SetParametricData(0, res.TimeSec, res.PanTompkinsEnergy);
+                AudOctChart.ZoomExtents();
+            }
+            if (AudTimeChart != null)
+            {
+                AudTimeChart.ClearAll();
+                AudTimeChart.SetParametricData(0, res.TimeSec, res.RawSignal);
+                AudTimeChart.SetParametricData(1, res.TimeSec, res.DenoisedSignal);
+                AudTimeChart.ZoomExtents();
+            }
+            if (AudReadoutBox != null) AudReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11aPlayConvRocAh1(object sender, RoutedEventArgs e)
+        {
+            double[] numB = DspPhaseAG1ParametricEngine.ParseCoeffCsv(Tab11aNumBox != null ? Tab11aNumBox.Text : null, new[] { 10.0, 20.0 });
+            double[] denA = DspPhaseAG1ParametricEngine.ParseCoeffCsv(Tab11aDenBox != null ? Tab11aDenBox.Text : null, new[] { 1.0, 5.0, 6.0 });
+            PartialFractionRocAh1Result pfe = DspPhaseAH1ZeroGapEngine.ComputePartialFractionAndRocAh1(numB, denA, true);
+
+            if (_convTimerAh1 != null) _convTimerAh1.Stop();
+            _convTickAh1 = 0;
+            _convTimerAh1 = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
+            _convTimerAh1.Tick += delegate
+            {
+                _convTickAh1++;
+                if (Tab11aSlideSlider != null)
+                {
+                    double next = 0.12 + 0.06 * (_convTickAh1 % 14);
+                    Tab11aSlideSlider.Value = next;
+                }
+                OnRunTab11aFlipSlideAf1(null, null);
+                if (SigSysReadoutBox != null) SigSysReadoutBox.Text = pfe.Summary + "\r\n" + pfe.ExpansionText;
+                if (_convTickAh1 >= 12) _convTimerAh1.Stop();
+            };
+            _convTimerAh1.Start();
+            if (SigSysReadoutBox != null) SigSysReadoutBox.Text = pfe.Summary + "\r\n" + pfe.ExpansionText;
+        }
     }
 }

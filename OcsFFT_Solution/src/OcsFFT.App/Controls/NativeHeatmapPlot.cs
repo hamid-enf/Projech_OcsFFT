@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Controls / NativeHeatmapPlot.cs
 // ---------------------------------------------------------------------
 // SciChart-free 2D heatmap control wrapping Enf.OcsFFT.Charting.Native
@@ -11,6 +11,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.Charting.Native;
 
@@ -22,6 +23,9 @@ namespace Enf.OcsFFT.App.Controls
         private readonly TextBlock _xTitleText;
         private readonly TextBlock _yTitleText;
         private readonly TextBlock _rangeText;
+        private int[,] _paintGrid;
+        private int _paintBrushVal = 1;
+        public event Action<double, double> HeatmapClicked;
 
         public NativeHeatmapPlot()
         {
@@ -46,6 +50,11 @@ namespace Enf.OcsFFT.App.Controls
             _surface = new NativeHeatmapSurface();
             Grid.SetRow(_surface, 0);
             Grid.SetColumn(_surface, 1);
+            _surface.MouseLeftButtonDown += OnSurfaceClickOrDrag;
+            _surface.MouseMove += delegate(object s, MouseEventArgs e)
+            {
+                if (e.LeftButton == MouseButtonState.Pressed) OnSurfaceClickOrDrag(s, e);
+            };
             Children.Add(_surface);
 
             var botBar = new DockPanel { Margin = new Thickness(4, 2, 4, 0) };
@@ -161,6 +170,34 @@ namespace Enf.OcsFFT.App.Controls
             {
                 _rangeText.Text = "Heatmap rejected: " + ex.Message;
             }
+        }
+
+        public void SetInteractivePaintGrid(int[,] grid, int brushMaterial)
+        {
+            _paintGrid = grid;
+            _paintBrushVal = brushMaterial;
+        }
+
+        private void OnSurfaceClickOrDrag(object sender, MouseEventArgs e)
+        {
+            double w = _surface.ActualWidth, h = _surface.ActualHeight;
+            if (w < 10 || h < 10) return;
+            Point p = e.GetPosition(_surface);
+            double nx = Math.Max(0.0, Math.Min(1.0, p.X / w));
+            double ny = Math.Max(0.0, Math.Min(1.0, 1.0 - p.Y / h));
+
+            if (_paintGrid != null)
+            {
+                int rows = _paintGrid.GetLength(0);
+                int cols = _paintGrid.GetLength(1);
+                int r = Math.Max(1, Math.Min(rows - 2, (int)(ny * (rows - 1))));
+                int c = Math.Max(1, Math.Min(cols - 2, (int)(nx * (cols - 1))));
+                _paintGrid[r, c] = _paintBrushVal;
+                _paintGrid[r + 1, c] = _paintBrushVal;
+            }
+
+            Action<double, double> cb = HeatmapClicked;
+            if (cb != null) cb(nx, ny);
         }
     }
 }

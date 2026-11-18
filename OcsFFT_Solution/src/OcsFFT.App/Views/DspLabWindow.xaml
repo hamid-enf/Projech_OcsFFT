@@ -447,7 +447,8 @@
                                         <TextBlock Text="T(°C):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,2,0" />
                                         <TextBox x:Name="Tab1TempCBox" Text="27" Width="34" FontSize="10.5" Margin="0,0,4,0" />
                                         <Button Content="Breadboard→MNA (AG1)" Click="OnTab1BreadboardToMnaAg1" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="Save Cert .html" Click="OnTab1SaveCertHtmlAg0" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
+                                        <Button Content="Save Cert .html" Click="OnTab1SaveCertHtmlAg0" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
+                                        <Button Content="True NxN MNA · IEEE 1459/1241 (AH1)" Click="OnTab1TrueNxNMnaPowerAh1" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
                                         <TextBlock x:Name="CircuitCursorReadout" Text="■ Vin  ■ Vout  ■ Hardware  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -1766,9 +1767,12 @@
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
                                             <Button DockPanel.Dock="Right" Content="Save .vcd" Click="OnTab6SaveVcdAg0" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
+                                            <Button DockPanel.Dock="Right" Content="Testbench + CDC MTBF (AH1)" Click="OnRunTab6TestbenchCdcAh1" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="Multi-Line RTL + VTC (AF1)" Click="OnRunTab6MultiLineRtlAf1" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="RTL Eval .vcd (AE1)" Click="OnRunTab6Ae1VerilogSim" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
-                                            <TextBox x:Name="Tab6RtlEditorBox" DockPanel.Dock="Left" Width="280" FontFamily="Consolas" FontSize="10"
+                                            <TextBox x:Name="Tab6StimBox" DockPanel.Dock="Left" Width="125" FontFamily="Consolas" FontSize="10"
+                                                     Text="0,1,1,0,1,0,1,1,0,1,1,1" ToolTip="Stimulus Testbench Vector" Margin="0,0,4,0" />
+                                            <TextBox x:Name="Tab6RtlEditorBox" DockPanel.Dock="Left" Width="210" FontFamily="Consolas" FontSize="10"
                                                      Text="module cnt4(input clk, output reg [3:0] q); assign y=a^b; always @(posedge clk) q&lt;=q+1; endmodule" Margin="0,0,6,0" />
                                             <Button DockPanel.Dock="Right" Content="Verilog RTL .vcd · TI-ADC (AD1)" Click="OnRunTab6Ad1RtlConverters" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="Systolic FIR · $readmemh (AC2)" Click="OnRunTab6Ac2Systolic" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
@@ -2635,7 +2639,8 @@
                                                 <Button Content="ECG · Beamform · BS.1770 (AB2)" Click="OnRunTab9aAb2AudioBio" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Speech YIN · HRTF · EMG (AC2)" Click="OnRunTab9aAc2Speech" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="G.711 · Klippel · FastICA (AD1)" Click="OnRunTab9aAd1CodecsIca" Padding="8,5" Margin="0,0,5,4" />
-                                                <Button Content="IEEE 1057 Fit · Room Modes (AE1)" Click="OnRunTab9aAe1AdcRoom" Padding="8,5" Margin="0,0,0,4" />
+                                                <Button Content="IEEE 1057 Fit · Room Modes (AE1)" Click="OnRunTab9aAe1AdcRoom" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Pan-Tompkins ECG · Wavelet (AH1)" Click="OnRunTab9aPanTompkinsAh1" Padding="8,5" Margin="0,0,0,4" />
                                                 <Button Content="Load Audio File…" Click="OnLoadAudioWav" Padding="8,5" Margin="0,0,5,4"
                                                         ToolTip="Load WAV, .enfcap capture, or CSV audio waveform" />
                                                 <Button Content="Load .cal…" Click="OnLoadMicCal" Padding="8,5" Margin="0,0,5,4" />
@@ -4187,6 +4192,7 @@
                                                 <Button Content="2D Shepp-Logan FBP · EMD (AE1)" Click="OnRunTab11aAe1RadonEmd" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="AST Flip-Slide + OpAmp (AF1)" Click="OnRunTab11aFlipSlideAf1" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="Solve H(s) + 2D 4f (AG1)" Click="OnRunTab11aArbitraryHsAg1" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="▶ Play Conv + ROC PFE (AH1)" Click="OnRunTab11aPlayConvRocAh1" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="Load Image/CSV…" Click="OnTab11aLoadImageOrCsvAg0" Padding="8,6" Margin="0,0,0,4" />
                                             </WrapPanel>
                                             <Grid Margin="0,4,0,0">

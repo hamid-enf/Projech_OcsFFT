@@ -245,14 +245,18 @@
                                             <Button Content="Slotted Challenge Grade (AA2)" Click="OnRunRfTab1Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Diff PCB · Balun · Slotted (AD2)" Click="OnRunRfTab1Ad2DiffPcb" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Smith Ladder + Slotted (AF0)" Click="OnRunRfTab1SmithLadderAf0" Padding="8,5" Margin="0,0,5,4" />
-                                            <ComboBox x:Name="RfTab1ElemKindCombo" SelectedIndex="0" Width="82" FontSize="10.5" Margin="0,0,4,4">
+                                            <ComboBox x:Name="RfTab1ElemKindCombo" SelectedIndex="0" Width="92" FontSize="10.5" Margin="0,0,4,4">
                                                 <ComboBoxItem Content="SeriesL" />
                                                 <ComboBoxItem Content="SeriesC" />
                                                 <ComboBoxItem Content="ShuntC" />
                                                 <ComboBoxItem Content="ShuntL" />
+                                                <ComboBoxItem Content="OpenStub" />
+                                                <ComboBoxItem Content="ShortStub" />
+                                                <ComboBoxItem Content="SeriesTxLine" />
                                             </ComboBox>
-                                            <TextBox x:Name="RfTab1ElemValBox" Text="3.3" Width="40" FontSize="10.5" Margin="0,0,4,4" ToolTip="nH or pF" />
+                                            <TextBox x:Name="RfTab1ElemValBox" Text="3.3" Width="40" FontSize="10.5" Margin="0,0,4,4" ToolTip="nH, pF, or lambda" />
                                             <TextBox x:Name="RfTab1FreqGhzBox" Text="2.4" Width="38" FontSize="10.5" Margin="0,0,4,4" ToolTip="Freq GHz" />
+                                            <Button Content="Undo Smith" Click="OnRunRfTab1UndoSmithAh0" Padding="6,4" FontSize="10.5" Margin="0,0,4,4" />
                                             <Button Content="Clear Smith" Click="OnRunRfTab1ClearSmithAg0" Padding="6,4" FontSize="10.5" Margin="0,0,4,4" />
                                             <Button Content="Save .s1p" Click="OnRunRfTab1SaveS1pAg0" Padding="6,4" FontSize="10.5" Margin="0,0,0,4" />
                                         </WrapPanel>
@@ -449,6 +453,8 @@
                                                 <ComboBoxItem Content="4. THRU+Apply" />
                                             </ComboBox>
                                             <Button Content="Run VNA Step (AG2)" Click="OnRunRfTab3VnaWizardAg2" Padding="7,4" FontSize="10.5" Margin="0,0,4,4" />
+                                            <Button Content="TRL + Edge-Coupled BPF (AH2)" Click="OnRunRfTab3TrlBpfAh2" Padding="7,4" FontSize="10.5" Margin="0,0,4,4" />
+                                            <Button Content="Save .s2p" Click="OnRunRfTab3SaveS2pAh0" Padding="7,4" FontSize="10.5" Margin="0,0,4,4" />
                                             <Button Content="Load .s2p…" Click="OnRunRfTab3LoadS2pAg0" Padding="7,4" FontSize="10.5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                         <Grid Margin="0,4,0,0">
@@ -508,7 +514,9 @@
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" x:Name="RfSparamChartTitle" Text="S-PARAMETERS / TDR / STABILITY" FontWeight="SemiBold" FontSize="11.5"
                                                Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" VerticalAlignment="Center" />
-                                    <controls:NativeLinePlot x:Name="RfSparamChart" Grid.Row="1" />
+                                            <controls:DetachableHost Grid.Row="1" HostId="RfVnaSparamHost" Title="VNA S-Parameters &amp; TRL/SOLT">
+                                                <controls:NativeLinePlot x:Name="RfSparamChart" />
+                                            </controls:DetachableHost>
                                 </Grid>
                             </Border>
                         </Grid>
@@ -729,7 +737,8 @@
                                             <TextBox x:Name="RfTab5FmDevBox" Text="75" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="FM Dev kHz" />
                                             <Button Content="Bit Tx/Rx + SSFM Fiber (AE2)" Click="OnRunRfTab5Ae2BitTxRx" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="AM/FM vs QPSK + FDTD 2D (AF2)" Click="OnRunRfTab5AnalogDigitalAf2" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Run Configurable 5G (AG2)" Click="OnRunRfTab5Config5gAg2" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Run Configurable 5G (AG2)" Click="OnRunRfTab5Config5gAg2" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="MIMO Water-Fill + Ambiguity (AH2)" Click="OnRunRfTab5MimoAmbiguityAh2" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -978,7 +987,8 @@
                                             <TextBox x:Name="RfTab7LoopAreaBox" Text="1.8" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="PCB Loop cm2" />
                                             <CheckBox x:Name="RfTab7FerriteCheck" Content="Ferrite" IsChecked="True" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,4" />
                                             <TextBox x:Name="RfTab7FiberKmBox" Text="80" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="Fiber km" />
-                                            <Button Content="Custom Targets + FDTD Grid (AG2)" Click="OnRunRfTab7UserGridAg2" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Custom Targets + FDTD Grid (AG2)" Click="OnRunRfTab7UserGridAg2" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="▶ Play Live 2D FDTD Wave (AH0)" Click="OnRunRfTab7PlayLiveFdtdAh0" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>

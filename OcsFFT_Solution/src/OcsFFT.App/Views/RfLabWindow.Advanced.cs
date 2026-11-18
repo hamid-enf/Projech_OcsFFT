@@ -2705,12 +2705,13 @@ namespace Enf.OcsFFT.App.Views
             string targets = RfTab7TargetsBox != null ? RfTab7TargetsBox.Text : "65,14;145,-18";
             double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 4.4);
             UserTargetsRangeDopplerAg2Result rd = RfPhaseAG2ParametricEngine.RunUserTargetsRangeDopplerCfarAg2(targets, 1e-4);
-            Fdtd2dSandboxAe2Result fdtd = RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(null, epsR, 55);
+            Fdtd2dSandboxAe2Result fdtd = RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(_fdtdUserGridAh0, epsR, 55);
             if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
             if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
             if (PhdHeatmapChart != null)
             {
                 PhdHeatmapChart.Visibility = Visibility.Visible;
+                PhdHeatmapChart.SetInteractivePaintGrid(_fdtdUserGridAh0, 1);
                 PhdHeatmapChart.SetData(rd.RangeDopplerMap24, 0.0, 1.0, 0.0, 1.0);
             }
             if (PhdBotChart != null)
@@ -2720,6 +2721,89 @@ namespace Enf.OcsFFT.App.Views
                 PhdBotChart.ZoomExtents();
             }
             if (PhdReadoutBox != null) PhdReadoutBox.Text = rd.Summary + "\r\n" + fdtd.Summary;
+        }
+
+        private readonly int[,] _fdtdUserGridAh0 = new int[36, 36];
+        private System.Windows.Threading.DispatcherTimer _fdtdAnimTimerAh0;
+        private int _fdtdStepAh0;
+
+        private void OnRunRfTab1UndoSmithAh0(object sender, RoutedEventArgs e)
+        {
+            if (Tab1InteractiveSmith != null)
+            {
+                Tab1InteractiveSmith.UndoLastMatchingStep();
+                if (TxReadoutBox != null) TxReadoutBox.Text = "[AH0 Smith Step Undone]";
+            }
+        }
+
+        private void OnRunRfTab3TrlBpfAh2(object sender, RoutedEventArgs e)
+        {
+            double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 3.55);
+            TrlAndEdgeCoupledFilterAh2Result res = RfPhaseAH2ZeroGapEngine.RunTrlAndEdgeCoupledFilterAh2(28.0, 12.0, epsR);
+            if (RfSparamChart != null)
+            {
+                RfSparamChart.ClearAll();
+                RfSparamChart.SetParametricData(0, res.FreqGhz, res.EdgeCoupledS21Db);
+                RfSparamChart.SetParametricData(1, res.FreqGhz, res.TrlCalibratedS21Db);
+                RfSparamChart.ZoomExtents();
+            }
+            if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab3SaveS2pAh0(object sender, RoutedEventArgs e)
+        {
+            SParameterSet set = _loadedTouchstone ?? TouchstoneParser.Parse(
+                "# GHz S MA R 50\n1.0 0.12 -35 0.92 -45 0.92 -45 0.12 -35\n5.0 0.18 -90 0.85 -110 0.85 -110 0.18 -90", 2);
+            string s2p = TouchstoneParser.Write(set);
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "Touchstone S2P (*.s2p)|*.s2p", FileName = "calibrated_dut.s2p" };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, s2p, Encoding.ASCII);
+                if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = "[AH0 Calibrated .s2p Saved] -> " + dlg.FileName;
+            }
+        }
+
+        private void OnRunRfTab5MimoAmbiguityAh2(object sender, RoutedEventArgs e)
+        {
+            MimoWaterfillAndAmbiguityAh2Result res = RfPhaseAH2ZeroGapEngine.RunMimoWaterfillCfoAndAmbiguityAh2(4, 15.0, 2);
+            if (RfModSpecChart != null)
+            {
+                RfModSpecChart.ClearAll();
+                RfModSpecChart.SetParametricData(0, res.SnrDbAxis, res.MimoCapacityBpsHz);
+                RfModSpecChart.SetParametricData(1, res.SnrDbAxis, res.SisoCapacityBpsHz);
+                RfModSpecChart.ZoomExtents();
+            }
+            if (RfConstChart != null)
+            {
+                RfConstChart.ClearAll();
+                RfConstChart.SetParametricData(0, res.ConstRotatedI, res.ConstRotatedQ);
+                RfConstChart.ZoomExtents();
+            }
+            if (RfModReadoutBox != null) RfModReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab7PlayLiveFdtdAh0(object sender, RoutedEventArgs e)
+        {
+            double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 4.4);
+            if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
+            if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
+            if (PhdHeatmapChart != null)
+            {
+                PhdHeatmapChart.Visibility = Visibility.Visible;
+                PhdHeatmapChart.SetInteractivePaintGrid(_fdtdUserGridAh0, 1);
+            }
+            if (_fdtdAnimTimerAh0 != null) _fdtdAnimTimerAh0.Stop();
+            _fdtdStepAh0 = 20;
+            _fdtdAnimTimerAh0 = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            _fdtdAnimTimerAh0.Tick += delegate
+            {
+                _fdtdStepAh0 += 4;
+                Fdtd2dSandboxAe2Result snap = RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(_fdtdUserGridAh0, epsR, _fdtdStepAh0);
+                if (PhdHeatmapChart != null) PhdHeatmapChart.SetData(snap.EzFieldSnapshot, 0.0, 1.0, 0.0, 1.0);
+                if (PhdReadoutBox != null) PhdReadoutBox.Text = "[AH0 Live FDTD Paintable Wave Step=" + _fdtdStepAh0 + "] " + snap.Summary;
+                if (_fdtdStepAh0 >= 68) _fdtdAnimTimerAh0.Stop();
+            };
+            _fdtdAnimTimerAh0.Start();
         }
     }
 }

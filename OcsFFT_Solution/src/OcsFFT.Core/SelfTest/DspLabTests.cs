@@ -66,6 +66,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseAE0AE1AE2AE3();
             TestPhaseAF0AF1AF2AF3();
             TestPhaseAG0AG1AG2AG3();
+            TestPhaseAH0AH1AH2AH3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1844,6 +1845,39 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(dh.JointCount == 3 && dh.YoshikawaIndex > 0.0 && dh.PeakJointTorqueNm > 0.0
                 && slam.CoveragePct > 10.0 && slam.SwarmMinSepM[20] >= 0.85 && slam.QuadAltM[39] > 3.5,
                 "Phase AG3 [Parametric Layer-3 Robotics]: Arbitrary N-DOF D-H, Live Occupancy SLAM + UAV SE(3) + Swarm CBF");
+        }
+
+        private static void TestPhaseAH0AH1AH2AH3()
+        {
+            // AH1 Zero-Gap Layer-1 (True NxN MNA, Partial Fraction + ROC, IEEE 1241 DNL/INL + IEEE 1459, Testbench + CDC MTBF, Pan-Tompkins + Wavelet)
+            TrueNxNMnaAh1Result mna = DspPhaseAH1ZeroGapEngine.SolveTrueNxNSpiceMatrixMnaAh1(null, 35.0);
+            PartialFractionRocAh1Result pfe = DspPhaseAH1ZeroGapEngine.ComputePartialFractionAndRocAh1(new[] { 10.0, 20.0 }, new[] { 1.0, 5.0, 6.0 }, true);
+            Ieee1241And1459PowerAh1Result pwr = DspPhaseAH1ZeroGapEngine.RunIeee1241DnlInlAndIeee1459PowerAh1(8, 3.5, 14.2);
+            TestbenchCdcMtbfAh1Result tb = DspPhaseAH1ZeroGapEngine.RunVerilogTestbenchAndCdcMtbfAh1("0,1,1,0,1,0,1,1", 100.0, 125.0);
+            PanTompkinsWaveletAh1Result ecg = DspPhaseAH1ZeroGapEngine.RunPanTompkinsEcgAndWaveletShrinkageAh1(null, 250.0, 0.12);
+            SelfTest.Check(mna.NodeCount >= 3 && mna.NewtonSteps >= 1
+                && pfe.Residues.Length == 2 && pfe.RocRegion.Contains("Re(s)")
+                && pwr.MaxDnlLsb < 1.0 && pwr.Ieee1459PowerFactor > 0.85
+                && tb.CdcMtbfYears > 1.0 && tb.VcdText.Contains("$timescale")
+                && ecg.DetectedQrsCount >= 1 && ecg.SnrImprovementDb > 0.0,
+                "Phase AH1 [Zero-Gap Layer-1 DSP]: True NxN MNA, Partial-Fraction ROC, IEEE1241/1459, Testbench+CDC & Pan-Tompkins+Wavelet");
+
+            // AH2 Zero-Gap Layer-2 (TRL + Edge-Coupled BPF, MIMO Water-Fill + CFO + Ambiguity Surface)
+            Enf.OcsFFT.Core.Rf.TrlAndEdgeCoupledFilterAh2Result trl = Enf.OcsFFT.Core.Rf.RfPhaseAH2ZeroGapEngine.RunTrlAndEdgeCoupledFilterAh2(28.0, 12.0, 3.55);
+            Enf.OcsFFT.Core.Rf.MimoWaterfillAndAmbiguityAh2Result mimo = Enf.OcsFFT.Core.Rf.RfPhaseAH2ZeroGapEngine.RunMimoWaterfillCfoAndAmbiguityAh2(4, 15.0, 2);
+            SelfTest.Check(trl.SectionGapMm[0] > 0.0 && trl.EdgeCoupledS21Db.Length == 80
+                && mimo.MimoCapacityBpsHz[31] > mimo.SisoCapacityBpsHz[31] && mimo.PeakSidelobeDb < -20.0,
+                "Phase AH2 [Zero-Gap Layer-2 RF]: IEEE287 TRL+EdgeCoupled BPF, 4x4 MIMO Water-Fill & Barker-13 Ambiguity");
+
+            // AH3 Zero-Gap Layer-3 (N-Link RNE, Zhang Calibration SVD, Ackermann + Nav2 Costmap Inflation)
+            Enf.OcsFFT.Core.Robotics.GeneralNLinkRneAh3Result rne = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAH3ZeroGapEngine.RunGeneralNLinkRneDynamicsAh3(
+                new[] { 0.42, 0.38, 0.18 }, null, null, new[] { 35.0, 48.0, -25.0 }, 5.5);
+            Enf.OcsFFT.Core.Robotics.ZhangCalibSvdAh3Result zh = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAH3ZeroGapEngine.RunRealZhangSvdCalibrationAh3(8, 0.25);
+            Enf.OcsFFT.Core.Robotics.AckermannNav2Ah3Result ack = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAH3ZeroGapEngine.RunAckermannMpcAndNav2InflationAh3(null, 28.0, 4.2);
+            SelfTest.Check(rne.RneTorqueNm[0] > rne.RneTorqueNm[2] && rne.TotalKineticEnergyJ > 0.0
+                && zh.FxPx > 700.0 && zh.MeanReprojErrPx < 2.0
+                && ack.MinTurningRadiusM > 2.0 && ack.InflatedCostmap24[10, 11] > 50.0,
+                "Phase AH3 [Zero-Gap Layer-3 Robotics]: N-Link RNE, Zhang SVD Calibration & Ackermann+Nav2 Inflation");
         }
     }
 }
