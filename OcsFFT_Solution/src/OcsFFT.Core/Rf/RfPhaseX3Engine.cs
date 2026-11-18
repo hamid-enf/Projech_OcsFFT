@@ -435,7 +435,7 @@ namespace Enf.OcsFFT.Core.Rf
                 otfsBer[i] = Math.Max(1e-5, 0.5 * Math.Exp(-0.85 * lin));
             }
 
-            string s4p = PhaseX1OfflineVaultAndNotebookEngine.BuildOfflineDifferentialS4pSample();
+            string s4p = Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.BuildOfflineDifferentialS4pSample();
             double sdd21 = -6.8; // from 10GHz differential insertion loss (approx 20*log10(0.61-0.075))
             double nextDb = -26.4;
 

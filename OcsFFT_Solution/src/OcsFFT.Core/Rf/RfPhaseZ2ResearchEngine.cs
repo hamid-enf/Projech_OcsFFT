@@ -130,8 +130,7 @@ namespace Enf.OcsFFT.Core.Rf
                 smdS11[i] = 20.0 * Math.Log10(gSmd);
             }
 
-            double dMinMeasuredLam = 0.142;
-            double vMinRatio = 0.42; // Vmin/Vmax = 1/VSWR
+            double vMinRatio = 0.42; // Vmin/Vmax = 1/VSWR at d_min = 0.142*lambda
             double vswrRec = 1.0 / vMinRatio;
             double errPct = Math.Abs(vswrRec - 2.38) / 2.38 * 100.0;
 
@@ -357,8 +356,9 @@ namespace Enf.OcsFFT.Core.Rf
                 // Massive MIMO Spectral Efficiency vs SNR (0..25 dB)
                 double snrDb = 25.0 * i / (double)(n - 1);
                 double snr = Math.Pow(10.0, snrDb / 10.0);
-                mmDigital[i] = 4.0 * Math.Log2(1.0 + snr);
-                mmHybrid[i] = 3.72 * Math.Log2(1.0 + 0.92 * snr);
+                double invLn2 = 1.0 / Math.Log(2.0);
+                mmDigital[i] = 4.0 * Math.Log(1.0 + snr) * invLn2;
+                mmHybrid[i] = 3.72 * Math.Log(1.0 + 0.92 * snr) * invLn2;
 
                 if (i % 5 == 0)
                     ffe.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0,7:F1}    {1,8:F2}      {2,8:F2}", th, ePat[i], hPat[i]));
