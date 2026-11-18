@@ -4916,5 +4916,15 @@ namespace Enf.OcsFFT.App.Views
                 SimExportStatusText.Text = "Sent " + count.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
                     + recipe.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz to DSP Lab.";
         }
+
+        private void OnRunSigLabAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var conv = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunConvolutionStepperAndRocAa1(0.65, true, fault ? 1.05 : 0.72);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("SignalLab", twin, fault, 2e6, 50e3);
+            if (EditingLayerStatusText != null)
+                EditingLayerStatusText.Text = "[AA3 SignalLab] BIBO=" + conv.IsBiboStable + " | " + audit;
+        }
     }
 }

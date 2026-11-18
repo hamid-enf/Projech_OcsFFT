@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (103 files, 108,404 lines)
+### OcsFFT.App (103 files, 109,006 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -59,7 +59,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/ArbWaveEditorWindow.NativeTime.cs | 40 | ArbWaveEditorWindow |
 | OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | 2,496 | ArbWaveEditorWindow |
 | OcsFFT.App/Views/AudioAnalyzerWindow.xaml.cs | 831 | AudioAnalyzerWindow |
-| OcsFFT.App/Views/CanAnalyzerWindow.xaml.cs | 405 | CanAnalyzerWindow |
+| OcsFFT.App/Views/CanAnalyzerWindow.xaml.cs | 413 | CanAnalyzerWindow |
 | OcsFFT.App/Views/ChartLabAnalysis.cs | 477 | ChartLabAnalysis, LabSpectrumPages, LabStftMesh, LabStftOwnershipComparison |
 | OcsFFT.App/Views/ChartLabProtocol.cs | 336 | ChartLabProtocol, LabI2cComparison, LabProtocolSnapshot, LabUartComparison |
 | OcsFFT.App/Views/ChartLabSamples.cs | 259 | ChartLabSamples |
@@ -71,50 +71,50 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.Motors.cs | 1,120 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.RackFile.cs | 230 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.RackPlan.cs | 173 | DigitalScopeWindow |
-| OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
+| OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,278 | DigitalScopeWindow |
 | OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,092 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,596 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 3,087 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 3,290 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 423 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,650 | DspLabWindow |
-| OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
+| OcsFFT.App/Views/EresWindow.xaml.cs | 255 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 518 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 5,151 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 5,161 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 288 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 329 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 499 | ImpedanceAnalyzerWindow |
 | OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | 3,146 | LabExpansionHubWindow |
-| OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 514 | LabPlayerWindow |
+| OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 525 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,692 | DecodeRowItem, LogicAnalyzerWindow |
-| OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,536 | MeasurementSuiteWindow |
+| OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,549 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
-| OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 3,893 | MixedSignalWindow |
+| OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 3,903 | MixedSignalWindow |
 | OcsFFT.App/Views/ModulationAnalyzerWindow.xaml.cs | 424 | ModulationAnalyzerWindow |
-| OcsFFT.App/Views/MotorAnalyzerWindow.xaml.cs | 485 | MotorAnalyzerWindow |
+| OcsFFT.App/Views/MotorAnalyzerWindow.xaml.cs | 504 | MotorAnalyzerWindow |
 | OcsFFT.App/Views/NativeChartLabWindow.cs | 1,893 | NativeChartLabWindow |
 | OcsFFT.App/Views/NativeDigitalPreviewWindow.cs | 128 | NativeDigitalPreviewWindow |
 | OcsFFT.App/Views/NativeFilterPreviewWindow.cs | 249 | NativeFilterPreviewSource, NativeFilterPreviewWindow |
 | OcsFFT.App/Views/NativeSpectrumPreviewWindow.cs | 93 | NativeSpectrumPreviewWindow |
 | OcsFFT.App/Views/NativeTimePreviewWindow.cs | 132 | NativeTimePreviewWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 21,157 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 21,167 | OscilloscopeWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 424 | PatternOutWindow |
-| OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
+| OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 319 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 900 | PowerAnalyzerWindow |
-| OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 619 | PowerProfilerWindow |
-| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 2,137 | RfLabWindow |
+| OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 638 | PowerProfilerWindow |
+| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 2,350 | RfLabWindow |
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,289 | RfLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 1,975 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,033 | RoboticsLabWindow |
 | OcsFFT.App/Views/ScalogramWindow.xaml.cs | 259 | ScalogramWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 104 | ScpiConsoleWindow |
-| OcsFFT.App/Views/ScriptLabWindow.xaml.cs | 366 | ScriptLabWindow |
+| OcsFFT.App/Views/ScriptLabWindow.xaml.cs | 383 | ScriptLabWindow |
 | OcsFFT.App/Views/SendPanel.xaml.cs | 431 | SendPanel |
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 186 | SignalLabWindow |
-| OcsFFT.App/Views/SignalLabWindow.xaml.cs | 4,920 | SignalLabWindow |
-| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,095 | SpectrogramWindow |
+| OcsFFT.App/Views/SignalLabWindow.xaml.cs | 4,930 | SignalLabWindow |
+| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,105 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 433 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 260 | WelchPsdWindow |
@@ -186,7 +186,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (509 files, 230,369 lines)
+### OcsFFT.Core (512 files, 231,685 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -368,6 +368,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfPhaseW3Engine.cs | 518 | CompleteTransceiverResult, GmpDpdSarStapSdrResult, MultiStageCascadeSpurResult, PcbAndPracticalAntennaResult, RfPhaseW3Engine, VnaTouchstoneCalResult |
 | OcsFFT.Core/Rf/RfPhaseX3Engine.cs | 565 | CisprEmcPreComplianceResult, FiberNlseAndItuPathResult, MicrowavePassiveDxfResult, RadarMicroDopplerOtfsResult, RfAnalogTwinX3Result, RfPhaseX3Engine, ... |
 | OcsFFT.Core/Rf/RfPhaseY2SubLabsEngine.cs | 364 | BeamSquintAndCouplingResult, IsacAndOsCfarResult, LineCodeAndAnalogDemodResult, LnaStabilityAndTdrBounceResult, MultiSectionFiniteQMatchResult, RfPhaseY2SubLabsEngine, ... |
+| OcsFFT.Core/Rf/RfPhaseZ2ResearchEngine.cs | 469 | AntennaRadomeMimoAndFfeResult, DoubleStubBodeFanoAndSmdResult, LnaNoiseGainVna12AndDohertyResult, PropagationLeoFecAndSuperhetResult, RfPhaseZ2ResearchEngine, SarRcmcTrackEwAndRadiatedEmcResult |
 | OcsFFT.Core/Rf/RfStandardClosureEngine.cs | 349 | ArrayCouplingAndHybridBfResult, CircularWgAndSkinDepthResult, CoaxAndStandingWaveResult, JakesWaterFillScFdmaResult, LoadPullAndColpittsResult, RfStandardClosureEngine, ... |
 | OcsFFT.Core/Rf/SpectrumMetrics.cs | 159 | ObwResult, SpectrumMetrics |
 | OcsFFT.Core/Rf/TouchstoneFile.cs | 621 | SParameterSet, TouchstoneParseException, TouchstoneParser |
@@ -412,7 +413,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,609 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,644 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |
@@ -552,6 +553,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DspPhaseW2Engine.cs | 909 | Acoustic2dAndSstResult, BlockDiagramSimResult, BreadboardComponentNode, CustomSchematicMnaResult, DspPhaseW2Engine, DtftAndSincResult, ... |
 | OcsFFT.Core/Signals/DspPhaseX2Engine.cs | 697 | AnalogTwinX2Result, DigitalLogicSuiteResult, DspPhaseX2Engine, FixedPointCycleAuditResult, MultiratePolyphaseQmfResult, SignalTheoremsResult, ... |
 | OcsFFT.Core/Signals/DspPhaseY1SubLabsEngine.cs | 502 | ActiveQPointAndOpAmpResult, AnalogSallenKeyFilterResult, ControlRouthNyquistResult, DspPhaseY1SubLabsEngine, FpgaVcdAndResourceResult, Ieee1241AdcAuditResult, ... |
+| OcsFFT.Core/Signals/DspPhaseZ1ResearchEngine.cs | 670 | BiomedDrLAndBearingOrderResult, DigitalSiProtocolAndTiAdcResult, DspPhaseZ1ResearchEngine, NonlinearControlAndSmithPredResult, SemiconductorCurveAndSvpwmResult, SosQuantAndSignalsRocResult, ... |
 | OcsFFT.Core/Signals/DspStandardClosureEngine.cs | 546 | BreadboardSafetyResult, ControlRouthAckermannResult, DigitalLogicTrainerResult, DspStandardClosureEngine, Electronics123BenchResult, EquirippleAndFixedIirResult, ... |
 | OcsFFT.Core/Signals/DualChannelSource.cs | 337 | DualChannelSource |
 | OcsFFT.Core/Signals/EdgeTrigger.cs | 403 | CoupledEdgeDetector, EdgeTrigger, TriggerCoupling, TriggerEdge |
@@ -622,6 +624,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/PhaseV1OfflineAndSpiceEngine.cs | 407 | AnalogComponentSpec, AnalogPartCategory, PhaseV1OfflineAndSpiceEngine, SpiceCircuitTopology, SpiceNonlinearResult |
 | OcsFFT.Core/Signals/PhaseW1OfflineAndBatchEngine.cs | 548 | BilingualLabGuide, ComplianceBadgeResult, ComplianceLevel, ExtendedOfflineAsset, FullLabWorkspaceBundle, OfflineBatchGradeReport, ... |
 | OcsFFT.Core/Signals/PhaseX1OfflineVaultAndNotebookEngine.cs | 370 | CourseCurriculumNode, LabRunComparisonResult, LabRunRecord, OfflineExamPackage, PhaseX1OfflineVaultAndNotebookEngine, SpiceComponentModel |
+| OcsFFT.Core/Signals/PhaseZ3OfflineBenchAndScpiEngine.cs | 142 | ArbStandardPulseResult, PhaseZ3OfflineBenchAndScpiEngine |
 | OcsFFT.Core/Signals/PointWave.cs | 258 | PointInterpolation, PointWave, WavePoint |
 | OcsFFT.Core/Signals/PoleZeroSystem.cs | 84 | PoleZeroSystem |
 | OcsFFT.Core/Signals/PrbsGenerator.cs | 121 | PrbsGenerator |

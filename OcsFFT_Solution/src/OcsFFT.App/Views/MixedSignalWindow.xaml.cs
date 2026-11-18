@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // Enf.OcsFFT — App / Views / MixedSignalWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R167 / R177 / R179 / R180: UNIFIED MIXED-SIGNAL OSCILLOSCOPE (MSO) —
@@ -3888,6 +3888,16 @@ namespace Enf.OcsFFT.App.Views
                 + ActiveDigitalLaneLimit().ToString(CultureInfo.InvariantCulture) + " available)  \u00b7  "
                 + _sourceNote;
             UpdateDepthSummary();
+        }
+
+        private void OnRunMsoAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var hw = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunFpgaCsdGrayFifoAndBitGrowthAa1(32, 16);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("MixedSignal", twin, fault, 1e6, hw.SafeBusWidthBits);
+            if (StatusText != null)
+                StatusText.Text = "[AA3 MSO Twin] CSD LUT Save=" + hw.LutSavingPct.ToString("F1") + "% | Bus=" + hw.SafeBusWidthBits + "b | " + audit;
         }
     }
 }

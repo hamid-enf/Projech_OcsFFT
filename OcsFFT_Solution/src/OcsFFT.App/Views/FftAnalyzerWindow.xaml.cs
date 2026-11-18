@@ -5147,5 +5147,15 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void OnRunFftAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var ieee = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(2, fault ? 28.0 : 72.0, 0.0);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("FftAnalyzer", twin, fault, 1e6, 25e3);
+            if (HintText != null)
+                HintText.Text = "[AA3 IEEE 1241] " + ieee.Summary + " | " + audit;
+        }
+
     }
 }

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - App / Views / CanAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R142 (E4.3, the CAN pack UI): DBC load (the frame dictionary), one-frame
@@ -391,6 +391,14 @@ namespace Enf.OcsFFT.App.Views
             public string Raw { get; set; }
             public string Value { get; set; }
             public string Label { get; set; }
+        }
+
+        private void OnRunCanAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("CanAnalyzer", twin, fault, 500000.0, fault ? 0.35 : 0.03);
+            SetStatus("[AA3 ISO 11898-1 / J1939 Twin] " + audit, fault ? WarnBrush : PassBrush);
         }
 
         private sealed class LogListRow

@@ -141,6 +141,21 @@ namespace Enf.OcsFFT.App.Views
                 Tab3PoleZeroCanvas.SetPresetZDomain(0.75, 35.0);
                 Tab3PoleZeroCanvas.PolesZerosChanged += delegate { if (IsLoaded && !_suppressUiSync) OnRunTab3Y1Std(null, null); };
             }
+            if (Tab2CircuitCanvas != null)
+            {
+                Tab2CircuitCanvas.SetCircuitState("Active OpAmp / BJT Stage", "R1 + R2 + C1", 12.0, 6.2, 4.5, CircuitTopologyKind.RcSeries);
+                Tab2CircuitCanvas.ProbeNodeChanged += delegate { if (IsLoaded && !_suppressUiSync) OnRunTab2Aa1Frontier(null, null); };
+            }
+            if (Tab4PoleZeroCanvas != null)
+            {
+                Tab4PoleZeroCanvas.IsZDomain = true;
+                Tab4PoleZeroCanvas.SetPresetZDomain(0.82, 42.0);
+                Tab4PoleZeroCanvas.PolesZerosChanged += delegate { if (IsLoaded && !_suppressUiSync) OnRunTab4Aa1Frontier(null, null); };
+            }
+            if (Tab9bCircuitCanvas != null)
+            {
+                Tab9bCircuitCanvas.SetCircuitState("RIAA / LR4 Crossover", "50kΩ + 63.7nF", 1.0, 0.71, 0.2, CircuitTopologyKind.RcSeries);
+            }
             if (DspPkgNTopChart != null)
             {
                 SetupChart(DspPkgNTopChart, "Time / Freq / Bit", "Volts / Mag / Gain", AxisTickStyle.Plain, AxisTickStyle.Plain);
@@ -3082,6 +3097,194 @@ namespace Enf.OcsFFT.App.Views
             }
             if (SigSysReadoutBox != null)
                 SigSysReadoutBox.Text = res.Summary;
+        }
+
+        // =====================================================================
+        // PHASE AA1: FRONTIER GRAPHICS & LIVE IEEE 10A-10E / FOC / UKF / ROC
+        // =====================================================================
+        private void OnToggleTab2Schematic(object sender, RoutedEventArgs e)
+        {
+            if (Tab2CircuitCanvas != null && Tab2ShowSchematicBtn != null)
+                Tab2CircuitCanvas.Visibility = Tab2ShowSchematicBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnRunTab2Aa1Frontier(object sender, RoutedEventArgs e)
+        {
+            LdoFlybackAndFocMotorResult res = DspPhaseAA1FrontierEngine.RunLdoFlybackAndFocMotorAa1(2.5, 0.35, 8.0);
+            if (ActTopChart != null)
+            {
+                ActTopChart.ClearAll();
+                ActTopChart.SetParametricData(0, res.AlphaClarke, res.BetaClarke);
+                ActTopChart.ZoomExtents();
+            }
+            if (ActBottomChart != null)
+            {
+                ActBottomChart.ClearAll();
+                ActBottomChart.SetParametricData(0, res.FreqHz, res.LdoPsrrDb);
+                ActBottomChart.ZoomExtents();
+            }
+            if (Tab2CircuitCanvas != null)
+                Tab2CircuitCanvas.SetCircuitState("LDO + Flyback + FOC", res.Ieee1159EventClass, 12.0, 3.3, 2500.0, CircuitTopologyKind.RcSeries);
+            if (ActMetricsBox != null)
+                ActMetricsBox.Text = res.Summary;
+        }
+
+        private void OnToggleTab4Pz(object sender, RoutedEventArgs e)
+        {
+            if (Tab4PoleZeroCanvas != null && Tab4ShowPzBtn != null)
+                Tab4PoleZeroCanvas.Visibility = Tab4ShowPzBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnRunTab4Aa1Frontier(object sender, RoutedEventArgs e)
+        {
+            if (Tab4PoleZeroCanvas == null) return;
+            double[] nf, magDb;
+            Tab4PoleZeroCanvas.ComputeFrequencyResponse(out nf, out magDb);
+            if (FilterMagChart != null)
+            {
+                FilterMagChart.ClearAll();
+                FilterMagChart.SetParametricData(0, nf, magDb);
+                FilterMagChart.ZoomExtents();
+            }
+            if (FilterSummaryBox != null)
+                FilterSummaryBox.Text = "Interactive Z-Plane Pole/Zero response updated live (" + nf.Length + " bins). Drag poles/zeros on the Z-plane canvas.";
+        }
+
+        private void OnToggleTab6aVcd(object sender, RoutedEventArgs e)
+        {
+            bool showVcd = Tab6aShowVcdBtn != null && Tab6aShowVcdBtn.IsChecked == true;
+            if (XfftMainChart != null) XfftMainChart.Visibility = showVcd ? Visibility.Collapsed : Visibility.Visible;
+            if (Tab6aVcdWave != null) Tab6aVcdWave.Visibility = showVcd ? Visibility.Visible : Visibility.Collapsed;
+            if (showVcd) OnRunTab6Aa1Frontier(null, null);
+        }
+
+        private void OnRunTab6Aa1Frontier(object sender, RoutedEventArgs e)
+        {
+            FpgaCsdGrayFifoResult res = DspPhaseAA1FrontierEngine.RunFpgaCsdGrayFifoAndBitGrowthAa1(32, 16);
+            if (Tab6aVcdWave != null)
+            {
+                Tab6aVcdWave.SetDigitalTraces("IEEE 1364 Async Gray FIFO (wr_clk / rd_clk / gray_ptr)", res.TimeNs, res.WrClk, res.RdClk, res.GrayPtrSync);
+                Tab6aVcdWave.Visibility = Visibility.Visible;
+                if (XfftMainChart != null) XfftMainChart.Visibility = Visibility.Collapsed;
+                if (Tab6aShowVcdBtn != null) Tab6aShowVcdBtn.IsChecked = true;
+            }
+            if (XfftReportBox != null)
+                XfftReportBox.Text = res.Summary;
+        }
+
+        private void OnToggleTab9bSchematic(object sender, RoutedEventArgs e)
+        {
+            if (Tab9bCircuitCanvas != null && Tab9bShowSchematicBtn != null)
+                Tab9bCircuitCanvas.Visibility = Tab9bShowSchematicBtn.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnToggleTab9c3d(object sender, RoutedEventArgs e)
+        {
+            bool show3d = Tab9cShow3dBtn != null && Tab9cShow3dBtn.IsChecked == true;
+            if (Tab9cRoom3dScene != null)
+            {
+                Tab9cRoom3dScene.Visibility = show3d ? Visibility.Visible : Visibility.Collapsed;
+                if (show3d)
+                    Tab9cRoom3dScene.SetRfRadiationSphere(28.0, 14.0, 8, "3D Acoustic Room Source/Mic Reflection Field");
+            }
+            if (AudRoomBotChart != null) AudRoomBotChart.Visibility = show3d ? Visibility.Collapsed : Visibility.Visible;
+            if (AudRoomHeatmapChart != null && show3d) AudRoomHeatmapChart.Visibility = Visibility.Collapsed;
+        }
+
+        private void OnTab10aSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || Tab10aJitterSlider == null) return;
+            Ieee10InteractiveBenchResult res = DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(0, Tab10aJitterSlider.Value, 25.0);
+            if (Ieee1241TopChart != null) { Ieee1241TopChart.ClearAll(); Ieee1241TopChart.SetParametricData(0, res.XAxis, res.TraceA); Ieee1241TopChart.ZoomExtents(); }
+            if (Ieee1241BotChart != null) { Ieee1241BotChart.ClearAll(); Ieee1241BotChart.SetParametricData(0, res.XAxis, res.TraceB); Ieee1241BotChart.ZoomExtents(); }
+            if (Ieee1241ReadoutBox != null) Ieee1241ReadoutBox.Text = res.Summary;
+        }
+
+        private void OnTab10bSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || Tab10bBitsSlider == null) return;
+            Ieee10InteractiveBenchResult res = DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(1, Tab10bBitsSlider.Value, 0.0);
+            if (Ieee754TopChart != null) { Ieee754TopChart.ClearAll(); Ieee754TopChart.SetParametricData(0, res.XAxis, res.TraceA); Ieee754TopChart.SetParametricData(1, res.XAxis, res.TraceB); Ieee754TopChart.ZoomExtents(); }
+            if (Ieee754ReadoutBox != null) Ieee754ReadoutBox.Text = res.Summary;
+        }
+
+        private void OnTab10cSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || Tab10cSnrSlider == null) return;
+            Ieee10InteractiveBenchResult res = DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(2, Tab10cSnrSlider.Value, 0.0);
+            if (IeeeSpecTopChart != null) { IeeeSpecTopChart.ClearAll(); IeeeSpecTopChart.SetParametricData(0, res.XAxis, res.TraceA); IeeeSpecTopChart.SetParametricData(1, res.XAxis, res.TraceB); IeeeSpecTopChart.ZoomExtents(); }
+            if (IeeeSpecReadoutBox != null) IeeeSpecReadoutBox.Text = res.Summary;
+        }
+
+        private void OnTab10dSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || Tab10dMorletSlider == null) return;
+            Ieee10InteractiveBenchResult res = DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(3, Tab10dMorletSlider.Value, 0.0);
+            if (IeeeTfBotChart != null) { IeeeTfBotChart.ClearAll(); IeeeTfBotChart.SetParametricData(0, res.XAxis, res.TraceA); IeeeTfBotChart.SetParametricData(1, res.XAxis, res.TraceB); IeeeTfBotChart.ZoomExtents(); }
+            if (IeeeTfReadoutBox != null) IeeeTfReadoutBox.Text = res.Summary;
+        }
+
+        private void OnTab10eSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || Tab10eSkinSlider == null) return;
+            Ieee10InteractiveBenchResult res = DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(4, Tab10eSkinSlider.Value, 0.0);
+            if (Ieee181TopChart != null) { Ieee181TopChart.ClearAll(); Ieee181TopChart.SetParametricData(0, res.XAxis, res.TraceA); Ieee181TopChart.ZoomExtents(); }
+            if (Ieee181BotChart != null) { Ieee181BotChart.ClearAll(); Ieee181BotChart.SetParametricData(0, res.XAxis, res.TraceB); Ieee181BotChart.ZoomExtents(); }
+            if (Ieee181ReadoutBox != null) Ieee181ReadoutBox.Text = res.Summary;
+        }
+
+        private void OnTab11aConvOrRocChanged(object sender, RoutedEventArgs e)
+        {
+            if (IsLoaded) UpdateTab11aConvAndRoc();
+        }
+
+        private void OnTab11aConvSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (IsLoaded) UpdateTab11aConvAndRoc();
+        }
+
+        private void UpdateTab11aConvAndRoc()
+        {
+            double tau = Tab11aConvTauSlider != null ? Tab11aConvTauSlider.Value : 0.65;
+            bool causal = Tab11aCausalRocCheck == null || Tab11aCausalRocCheck.IsChecked == true;
+            ConvStepperAndRocResult res = DspPhaseAA1FrontierEngine.RunConvolutionStepperAndRocAa1(tau, causal, 0.72);
+            if (SigSysTopChart != null)
+            {
+                SigSysTopChart.ClearAll();
+                SigSysTopChart.SetParametricData(0, res.TimeAxis, res.XTau);
+                SigSysTopChart.SetParametricData(1, res.TimeAxis, res.HShifted);
+                SigSysTopChart.SetParametricData(2, res.TimeAxis, res.OverlapProduct);
+                SigSysTopChart.ZoomExtents();
+            }
+            if (SigSysBotChart != null)
+            {
+                SigSysBotChart.ClearAll();
+                SigSysBotChart.SetParametricData(0, res.TimeAxis, res.ConvOutputCurve);
+                SigSysBotChart.SetParametricData(1, res.TimeAxis, res.ZohDacOut);
+                SigSysBotChart.ZoomExtents();
+            }
+            if (SigSysReadoutBox != null) SigSysReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11CAa1Frontier(object sender, RoutedEventArgs e)
+        {
+            UkfParticleAndFastIcaResult res = DspPhaseAA1FrontierEngine.RunUkfParticleAndFastIcaAa1(0.12, 0.25);
+            if (PhdDspTopChart != null)
+            {
+                PhdDspTopChart.ClearAll();
+                PhdDspTopChart.SetParametricData(0, res.StepIndex, res.TrueState);
+                PhdDspTopChart.SetParametricData(1, res.StepIndex, res.UkfEstimate);
+                PhdDspTopChart.SetParametricData(2, res.StepIndex, res.ParticleEstimate);
+                PhdDspTopChart.ZoomExtents();
+            }
+            if (PhdDspBotChart != null)
+            {
+                PhdDspBotChart.ClearAll();
+                PhdDspBotChart.SetParametricData(0, res.StepIndex, res.MixedCh1);
+                PhdDspBotChart.SetParametricData(1, res.StepIndex, res.IcaRecoveredSrc1);
+                PhdDspBotChart.ZoomExtents();
+            }
+            if (PhdDspReadoutBox != null) PhdDspReadoutBox.Text = res.Summary;
         }
     }
 }

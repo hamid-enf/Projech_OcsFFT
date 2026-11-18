@@ -241,7 +241,8 @@
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Export .s1p" Click="OnExportTxLineS1p" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Slotted-Line &amp; IEEE 287 (Y2)" Click="OnRunRfTab1Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Double-Stub · Bode-Fano · SMD (Z2)" Click="OnRunRfTab1Z2Research" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Double-Stub · Bode-Fano · SMD (Z2)" Click="OnRunRfTab1Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Slotted Challenge Grade (AA2)" Click="OnRunRfTab1Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                         <DockPanel Margin="0,4,0,0">
                                             <TextBlock Text="Slotted Probe (λ):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -341,7 +342,8 @@
                                             <Button Content="Synthesize &amp; Sweep Match" Click="OnRunMatch" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="3-Sec Binomial/Cheby + Q (Y2)" Click="OnRunRfTab2Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Bode-Fano · Substrate · SMD (Z2)" Click="OnRunRfTab2Z2Research" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Bode-Fano · Substrate · SMD (Z2)" Click="OnRunRfTab2Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Klopfenstein Taper (AA2)" Click="OnRunRfTab2Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -364,11 +366,14 @@
                                     <DockPanel DockPanel.Dock="Top" Margin="4,0,4,4">
                                         <ToggleButton x:Name="MatchSmith3DToggle" DockPanel.Dock="Right" Content="3D Smith"
                                                       Padding="7,2" FontSize="10.5" Click="OnMatchSmithModeToggle" />
+                                        <ToggleButton x:Name="Tab2DragSmithToggle" DockPanel.Dock="Right" Content="Interactive Z+Q"
+                                                      Padding="7,2" FontSize="10.5" Margin="0,0,4,0" Click="OnToggleTab2DragSmith" />
                                         <TextBlock Text="MATCHING TRAJECTORY ON SMITH CHART" FontWeight="SemiBold" FontSize="11.5"
                                                    Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
                                     </DockPanel>
                                     <Grid>
                                         <Canvas x:Name="MatchSmithCanvas" ClipToBounds="True" SizeChanged="OnMatchSmithResized" />
+                                        <controls:NativeSmithChartControl x:Name="Tab2InteractiveSmith" Visibility="Collapsed" />
                                         <controls:NativeMesh3DPlot x:Name="MatchSmith3DPlot" Visibility="Collapsed" />
                                     </Grid>
                                 </DockPanel>
@@ -417,7 +422,8 @@
                                             <Button Content="Save .s2p…" Click="OnSaveTouchstone" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="ABCD De-Embed" Click="OnRunDeembed" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Gonzalez K/μ &amp; TDR Bounce (Y2)" Click="OnRunRfTab3Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="LNA NF · 12-Term VNA · Doherty (Z2)" Click="OnRunRfTab3Z2Research" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="LNA NF · 12-Term VNA · Doherty (Z2)" Click="OnRunRfTab3Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Mason SFG · Via LNA · Class-F (AA2)" Click="OnRunRfTab3Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                         <Grid Margin="0,4,0,0">
                                             <Grid.ColumnDefinitions>
@@ -454,11 +460,14 @@
                                     <DockPanel DockPanel.Dock="Top" Margin="4,0,4,4">
                                         <ToggleButton x:Name="SparamSmith3DToggle" DockPanel.Dock="Right" Content="3D Smith"
                                                       Padding="7,2" FontSize="10.5" Click="OnSparamSmithModeToggle" />
+                                        <ToggleButton x:Name="Tab3DragSmithToggle" DockPanel.Dock="Right" Content="LNA NF+Gain"
+                                                      Padding="7,2" FontSize="10.5" Margin="0,0,4,0" Click="OnToggleTab3DragSmith" />
                                         <TextBlock Text="SMITH CHART (S11 / S22)" FontWeight="SemiBold" FontSize="11.5"
                                                    Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
                                     </DockPanel>
                                     <Grid>
                                         <Canvas x:Name="RfSparamSmithCanvas" ClipToBounds="True" SizeChanged="OnSparamSmithResized" />
+                                        <controls:NativeSmithChartControl x:Name="Tab3InteractiveSmith" Visibility="Collapsed" />
                                         <controls:NativeMesh3DPlot x:Name="SparamSmith3DPlot" Visibility="Collapsed" />
                                     </Grid>
                                 </DockPanel>
@@ -679,7 +688,8 @@
                                             <Button Content="Export IQ WAV" Click="OnExportIqWav" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Send I -> DAC1" Click="OnSendRfDac" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Line Codes · FM · IQ IRR (Y2)" Click="OnRunRfTab5Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Viterbi/LDPC/Polar · Leeson (Z2)" Click="OnRunRfTab5Z2Research" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Viterbi/LDPC/Polar · Leeson (Z2)" Click="OnRunRfTab5Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="GNSS C/A + RBW SpecAn (AA2)" Click="OnRunRfTab5Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -703,9 +713,13 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Text="IQ CONSTELLATION DIAGRAM (■ Received  ■ Ideal Grid)" FontWeight="SemiBold" FontSize="11.5"
-                                               Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" VerticalAlignment="Center" />
+                                    <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                        <ToggleButton x:Name="Tab5EyeHeatmapToggle" DockPanel.Dock="Right" Content="Eye Heatmap" Padding="7,2" FontSize="10.5" Click="OnToggleTab5EyeHeatmap" />
+                                        <TextBlock Text="IQ CONSTELLATION DIAGRAM (■ Received  ■ Ideal Grid)" FontWeight="SemiBold" FontSize="11.5"
+                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                    </DockPanel>
                                     <controls:NativeLinePlot x:Name="RfConstChart" Grid.Row="1" />
+                                    <controls:NativeHeatmapPlot x:Name="Tab5EyeHeatmap" Grid.Row="1" Visibility="Collapsed" />
                                 </Grid>
                             </Border>
                             <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
@@ -774,7 +788,7 @@
                                             </StackPanel>
                                         </Grid>
                                         <WrapPanel Margin="0,6,0,0">
-                                            <ComboBox x:Name="Tab6AntennaTypeCombo" Width="130" SelectedIndex="0" Margin="0,0,5,4">
+                                            <ComboBox x:Name="Tab6AntennaTypeCombo" Width="130" SelectedIndex="0" Margin="0,0,5,4" SelectionChanged="OnTab6AntennaTypeChanged">
                                                 <ComboBoxItem Content="Half-Wave Dipole" />
                                                 <ComboBoxItem Content="Microstrip Patch" />
                                                 <ComboBoxItem Content="Pyramidal Horn" />
@@ -784,7 +798,8 @@
                                             <Button Content="Run Phased Array &amp; MIMO" Click="OnRunPhasedArray" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="Squint (TTD) &amp; Z_mn (Y2)" Click="OnRunRfTab6Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Radome · SAR · .ffe (Z2)" Click="OnRunRfTab6Z2Research" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Radome · SAR · .ffe (Z2)" Click="OnRunRfTab6Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="UPA (u,v) · Pol · Cavity (AA2)" Click="OnRunRfTab6Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -912,7 +927,8 @@
                                             <Button Content="Run PhD / Postdoc Simulation" Click="OnRunPhdLab" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="ISAC + OS-CFAR (Y2)" Click="OnRunRfTab7Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="SAR · Kalman · CISPR 3m · ESD (Z2)" Click="OnRunRfTab7Z2Research" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="SAR · Kalman · CISPR 3m · ESD (Z2)" Click="OnRunRfTab7Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="CRT PRF · 2D STAP · CISPR17 (AA2)" Click="OnRunRfTab7Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -939,6 +955,8 @@
                                     <DockPanel Grid.Row="0" Margin="0,0,0,4">
                                         <ToggleButton x:Name="Phd3DToggle" DockPanel.Dock="Right" Content="3D Surface"
                                                       Padding="7,2" FontSize="10.5" Visibility="Collapsed" Click="OnPhdModeToggle" />
+                                        <ToggleButton x:Name="Tab7PpiToggle" DockPanel.Dock="Right" Content="PPI Scope"
+                                                      Padding="7,2" FontSize="10.5" Margin="0,0,4,0" Click="OnToggleTab7Ppi" />
                                         <TextBlock x:Name="PhdTopTitle" Text="SUBSPACE DOA PSEUDOSPECTRUM / RADAR / DPD" FontWeight="SemiBold" FontSize="11.5"
                                                    Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
                                     </DockPanel>
@@ -946,6 +964,7 @@
                                         <controls:NativeLinePlot x:Name="PhdTopChart" />
                                         <controls:NativeHeatmapPlot x:Name="PhdHeatmapChart" Visibility="Collapsed" />
                                         <controls:NativeMesh3DPlot x:Name="PhdRadar3DPlot" Visibility="Collapsed" />
+                                        <Canvas x:Name="Tab7PpiCanvas" ClipToBounds="True" Visibility="Collapsed" Background="#071510" />
                                     </Grid>
                                 </Grid>
                             </Border>

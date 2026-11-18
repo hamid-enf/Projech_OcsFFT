@@ -23,6 +23,8 @@ using System.Numerics;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Pipeline;
@@ -2132,6 +2134,217 @@ namespace Enf.OcsFFT.App.Views
                 PhdBotChart.ZoomExtents();
             }
             if (PhdReadoutBox != null) PhdReadoutBox.Text = res.Summary;
+        }
+
+        // =====================================================================
+        // PHASE AA2: FRONTIER RF GRAPHICS (SMITH, EYE HEATMAP, 3D ANT, PPI)
+        // =====================================================================
+        private bool _tab2SmithHooked;
+        private bool _tab3SmithHooked;
+
+        private void OnRunRfTab1Aa2Frontier(object sender, RoutedEventArgs e)
+        {
+            double z0 = RfAdvParseDouble(TxZ0Box != null ? TxZ0Box.Text : "50", 50.0);
+            double rl = RfAdvParseDouble(TxRlBox != null ? TxRlBox.Text : "75", 75.0);
+            double xl = RfAdvParseDouble(TxXlBox != null ? TxXlBox.Text : "35", 35.0);
+            KlopfensteinAndSlottedGradeResult res = RfPhaseAA2FrontierEngine.RunKlopfensteinAndSlottedChallengeAa2(z0, Math.Max(15.0, rl), 0.08, rl, xl);
+            if (TxSwrChart != null)
+            {
+                TxSwrChart.ClearAll();
+                TxSwrChart.SetParametricData(0, res.NormFreqBetaL, res.KlopfensteinGammaDb);
+                TxSwrChart.SetParametricData(1, res.NormFreqBetaL, res.ExponentialGammaDb);
+                TxSwrChart.ZoomExtents();
+            }
+            if (TxReadoutBox != null) TxReadoutBox.Text = res.Summary;
+        }
+
+        private void OnToggleTab2DragSmith(object sender, RoutedEventArgs e)
+        {
+            if (!_tab2SmithHooked && Tab2InteractiveSmith != null)
+            {
+                _tab2SmithHooked = true;
+                Tab2InteractiveSmith.ShowAdmittanceCircles = true;
+                Tab2InteractiveSmith.ImpedanceChanged += delegate
+                {
+                    if (!IsLoaded) return;
+                    Complex g = Tab2InteractiveSmith.Gamma;
+                    Complex z = 50.0 * (Complex.One + g) / (Complex.One - g);
+                    if (MatchRlBox != null) MatchRlBox.Text = z.Real.ToString("F2", CultureInfo.InvariantCulture);
+                    if (MatchXlBox != null) MatchXlBox.Text = z.Imaginary.ToString("F2", CultureInfo.InvariantCulture);
+                    OnRunRfTab2Aa2Frontier(null, null);
+                };
+            }
+            bool drag = Tab2DragSmithToggle != null && Tab2DragSmithToggle.IsChecked == true;
+            if (Tab2InteractiveSmith != null) Tab2InteractiveSmith.Visibility = drag ? Visibility.Visible : Visibility.Collapsed;
+            if (MatchSmithCanvas != null) MatchSmithCanvas.Visibility = drag ? Visibility.Collapsed : Visibility.Visible;
+            if (MatchSmith3DPlot != null && drag) MatchSmith3DPlot.Visibility = Visibility.Collapsed;
+        }
+
+        private void OnRunRfTab2Aa2Frontier(object sender, RoutedEventArgs e)
+        {
+            double z0 = RfAdvParseDouble(MatchZ0Box != null ? MatchZ0Box.Text : "50", 50.0);
+            double rl = RfAdvParseDouble(MatchRlBox != null ? MatchRlBox.Text : "18", 18.0);
+            double xl = RfAdvParseDouble(MatchXlBox != null ? MatchXlBox.Text : "-24", -24.0);
+            KlopfensteinAndSlottedGradeResult res = RfPhaseAA2FrontierEngine.RunKlopfensteinAndSlottedChallengeAa2(z0, Math.Max(10.0, rl), 0.08, rl, xl);
+            if (MatchSweepChart != null)
+            {
+                MatchSweepChart.ClearAll();
+                MatchSweepChart.SetParametricData(0, res.NormFreqBetaL, res.KlopfensteinGammaDb);
+                MatchSweepChart.SetParametricData(1, res.NormFreqBetaL, res.ExponentialGammaDb);
+                MatchSweepChart.ZoomExtents();
+            }
+            if (MatchReadoutBox != null) MatchReadoutBox.Text = res.Summary;
+        }
+
+        private void OnToggleTab3DragSmith(object sender, RoutedEventArgs e)
+        {
+            if (!_tab3SmithHooked && Tab3InteractiveSmith != null)
+            {
+                _tab3SmithHooked = true;
+                Tab3InteractiveSmith.ShowAdmittanceCircles = true;
+                Tab3InteractiveSmith.ImpedanceChanged += delegate { if (IsLoaded) OnRunRfTab3Aa2Frontier(null, null); };
+            }
+            bool drag = Tab3DragSmithToggle != null && Tab3DragSmithToggle.IsChecked == true;
+            if (Tab3InteractiveSmith != null) Tab3InteractiveSmith.Visibility = drag ? Visibility.Visible : Visibility.Collapsed;
+            if (RfSparamSmithCanvas != null) RfSparamSmithCanvas.Visibility = drag ? Visibility.Collapsed : Visibility.Visible;
+            if (SparamSmith3DPlot != null && drag) SparamSmith3DPlot.Visibility = Visibility.Collapsed;
+            if (drag) OnRunRfTab3Aa2Frontier(null, null);
+        }
+
+        private void OnRunRfTab3Aa2Frontier(object sender, RoutedEventArgs e)
+        {
+            MasonViaLnaAndClassFAa2ResultBridge res = RfPhaseAA2FrontierEngine.RunMasonSfgViaLnaAndClassFAa2(0.45, 4.5);
+            if (RfSparamChart != null)
+            {
+                RfSparamChart.ClearAll();
+                RfSparamChart.SetParametricData(0, res.FreqGhz, res.RollettKWithVia);
+                RfSparamChart.SetParametricData(1, res.FreqGhz, res.RollettKZeroVia);
+                RfSparamChart.ZoomExtents();
+            }
+            if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary;
+        }
+
+        private void OnToggleTab5EyeHeatmap(object sender, RoutedEventArgs e)
+        {
+            bool showEye = Tab5EyeHeatmapToggle != null && Tab5EyeHeatmapToggle.IsChecked == true;
+            if (Tab5EyeHeatmap != null) Tab5EyeHeatmap.Visibility = showEye ? Visibility.Visible : Visibility.Collapsed;
+            if (RfConstChart != null) RfConstChart.Visibility = showEye ? Visibility.Collapsed : Visibility.Visible;
+            if (showEye) OnRunRfTab5Aa2Frontier(null, null);
+        }
+
+        private void OnRunRfTab5Aa2Frontier(object sender, RoutedEventArgs e)
+        {
+            GnssSpecAnAndRayTraceResult res = RfPhaseAA2FrontierEngine.RunGnssGoldCodeAndSpectrumAnalyzerAa2(7, 1.2, 30.0);
+            if (RfModSpecChart != null)
+            {
+                RfModSpecChart.ClearAll();
+                RfModSpecChart.SetParametricData(0, res.FreqMhz, res.SpecAnRbwTraceDbm);
+                RfModSpecChart.SetParametricData(1, res.FreqMhz, res.ReciprocalMixFloorDbm);
+                RfModSpecChart.ZoomExtents();
+            }
+            if (Tab5EyeHeatmap != null && Tab5EyeHeatmapToggle != null && Tab5EyeHeatmapToggle.IsChecked == true)
+            {
+                Tab5EyeHeatmap.SetAxisTitles("Unit Interval (UI)", "Amplitude (V)");
+                Tab5EyeHeatmap.SetColorRange(0.0, 1.6);
+                Tab5EyeHeatmap.SetData(res.EyeDensityHeatmap, 0.0, 1.0 / 48.0, -1.3, 2.6 / 32.0);
+                Tab5EyeHeatmap.FitToHome();
+            }
+            if (RfModReadoutBox != null) RfModReadoutBox.Text = res.Summary;
+        }
+
+        private void OnTab6AntennaTypeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && Tab6Arr3dScene != null && Tab6Sphere3DToggle != null && Tab6Sphere3DToggle.IsChecked == true)
+            {
+                int idx = Tab6AntennaTypeCombo != null ? Tab6AntennaTypeCombo.SelectedIndex : 0;
+                int elems = idx == 3 ? 16 : (idx == 4 ? 12 : (idx == 2 ? 8 : 4));
+                Tab6Arr3dScene.SetRfRadiationSphere(20.0, idx * 8.0, elems, "3D Antenna Pattern Kind #" + (idx + 1));
+            }
+        }
+
+        private void OnRunRfTab6Aa2Frontier(object sender, RoutedEventArgs e)
+        {
+            double dLam = RfAdvParseDouble(ArrDlamBox != null ? ArrDlamBox.Text : "0.75", 0.75);
+            double steer = RfAdvParseDouble(ArrSteerBox != null ? ArrSteerBox.Text : "25", 25.0);
+            UpaUvPolarizationAndCavityResult res = RfPhaseAA2FrontierEngine.RunUpaUvGratingPolarizationAndCavityAa2(dLam, steer, 2.2, 2.2);
+            if (ArrPatChart != null)
+            {
+                ArrPatChart.ClearAll();
+                ArrPatChart.SetParametricData(0, res.UAxis, res.UpaUvCutDb);
+                ArrPatChart.ZoomExtents();
+            }
+            if (MimoCapChart != null)
+            {
+                MimoCapChart.ClearAll();
+                MimoCapChart.SetParametricData(0, res.PolX, res.PolY);
+                MimoCapChart.ZoomExtents();
+            }
+            if (ArrReadoutBox != null) ArrReadoutBox.Text = res.Summary;
+        }
+
+        private void OnToggleTab7Ppi(object sender, RoutedEventArgs e)
+        {
+            bool showPpi = Tab7PpiToggle != null && Tab7PpiToggle.IsChecked == true;
+            if (Tab7PpiCanvas != null) Tab7PpiCanvas.Visibility = showPpi ? Visibility.Visible : Visibility.Collapsed;
+            if (PhdTopChart != null) PhdTopChart.Visibility = showPpi ? Visibility.Collapsed : Visibility.Visible;
+            if (PhdHeatmapChart != null && showPpi) PhdHeatmapChart.Visibility = Visibility.Collapsed;
+            if (PhdRadar3DPlot != null && showPpi) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
+            if (showPpi) OnRunRfTab7Aa2Frontier(null, null);
+        }
+
+        private void OnRunRfTab7Aa2Frontier(object sender, RoutedEventArgs e)
+        {
+            RadarCrtStap2dAndCispr17Result res = RfPhaseAA2FrontierEngine.RunRadar2dSarStapCrtAndCispr17Aa2(10.5, 13.0, 4.7, 4.7);
+            if (Tab7PpiToggle != null && Tab7PpiToggle.IsChecked == true && Tab7PpiCanvas != null)
+            {
+                DrawTab7PpiRadarScope(res);
+            }
+            else if (PhdHeatmapChart != null)
+            {
+                PhdHeatmapChart.Visibility = Visibility.Visible;
+                if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;
+                if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
+                PhdHeatmapChart.SetAxisTitles("Normalized Angle sin(θ)", "Normalized Doppler f_d");
+                PhdHeatmapChart.SetColorRange(0.0, 40.0);
+                PhdHeatmapChart.SetData(res.StapAngleDopplerDb, -1.0, 2.0 / 32.0, -1.0, 2.0 / 24.0);
+                PhdHeatmapChart.FitToHome();
+            }
+            if (PhdBotChart != null)
+            {
+                PhdBotChart.ClearAll();
+                PhdBotChart.SetParametricData(0, res.AngleDeg, res.SpatialSmoothMusicDb);
+                PhdBotChart.SetParametricData(1, res.AngleDeg, res.StandardMusicDb);
+                PhdBotChart.ZoomExtents();
+            }
+            if (PhdReadoutBox != null) PhdReadoutBox.Text = res.Summary;
+        }
+
+        private void DrawTab7PpiRadarScope(RadarCrtStap2dAndCispr17Result res)
+        {
+            if (Tab7PpiCanvas == null) return;
+            Tab7PpiCanvas.Children.Clear();
+            double w = Tab7PpiCanvas.ActualWidth > 40 ? Tab7PpiCanvas.ActualWidth : 420.0;
+            double h = Tab7PpiCanvas.ActualHeight > 40 ? Tab7PpiCanvas.ActualHeight : 240.0;
+            double cx = w * 0.5, cy = h * 0.5, rad = Math.Min(w, h) * 0.44;
+            for (int r = 1; r <= 4; r++)
+            {
+                double rr = rad * r / 4.0;
+                var ring = new Ellipse { Width = 2 * rr, Height = 2 * rr, Stroke = Brushes.ForestGreen, StrokeThickness = 1.0 };
+                Canvas.SetLeft(ring, cx - rr);
+                Canvas.SetTop(ring, cy - rr);
+                Tab7PpiCanvas.Children.Add(ring);
+            }
+            for (int i = 0; i < res.PpiTargetRangeKm.Length; i++)
+            {
+                double rr = rad * (res.PpiTargetRangeKm[i] / 250.0);
+                double a = (res.PpiTargetAzDeg[i] - 90.0) * Math.PI / 180.0;
+                double px = cx + rr * Math.Cos(a);
+                double py = cy + rr * Math.Sin(a);
+                var blip = new Ellipse { Width = 8, Height = 8, Fill = Brushes.Lime };
+                Canvas.SetLeft(blip, px - 4);
+                Canvas.SetTop(blip, py - 4);
+                Tab7PpiCanvas.Children.Add(blip);
+            }
         }
     }
 }

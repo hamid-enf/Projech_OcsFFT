@@ -49,6 +49,10 @@
                     Content="UNCAL · 3.300V NOM" FontFamily="Consolas" FontSize="11.5" FontWeight="SemiBold"
                     Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
                     ToolTip="Hardware Metrology Calibration status — click to open the VREFINT / 2-Point / .enfcal Calibration Studio." />
+            <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+            <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+            <Button Content="IEEE 181 Twin (AA3)" MinHeight="34" Padding="10,0" Margin="8,0,0,0" Click="OnRunOscAa3Twin"
+                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
         </StackPanel>
 
         <!-- ======================= Acquisition deck (collapsible; R67: the knob lives HERE, docked left) ======================= -->

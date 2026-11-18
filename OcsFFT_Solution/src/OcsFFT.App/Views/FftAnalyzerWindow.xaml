@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.FftAnalyzerWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.FftAnalyzerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -38,6 +38,10 @@
                     Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel TOP" />
             <Button x:Name="OptionsDockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsBottom"
                     Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel BOTTOM" />
+            <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+            <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+            <Button Content="IEEE 1241 Spec (AA3)" MinHeight="34" Padding="10,0" Margin="8,0,0,0" Click="OnRunFftAa3Twin"
+                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
         </StackPanel>
 
         <!-- ======================= R70: 5x5 dock grid =======================

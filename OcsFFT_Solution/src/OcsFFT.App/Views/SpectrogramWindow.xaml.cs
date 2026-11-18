@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / SpectrogramWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 5 stage 5.4: the STFT spectrogram view — a time-frequency heatmap
@@ -2089,6 +2089,16 @@ namespace Enf.OcsFFT.App.Views
                     if (open) { DockBottomRow.Height = size; DockBottomSplitRow.Height = auto; }
                     break;
             }
+        }
+
+        private void OnRunSpecgramAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var ieee = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(3, fault ? 12.0 : 5.5, 0.0);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("Spectrogram", twin, fault, 48000.0, 2048.0);
+            if (MeasureText != null)
+                MeasureText.Text = "[AA3 IEEE 1241 STFT/Gabor] " + ieee.Summary + " | " + audit;
         }
 
     }

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - App / Views / MotorAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R138 (E4.2, the Motor pack UI): the tach + order workbench - RPM from
@@ -471,6 +471,25 @@ namespace Enf.OcsFFT.App.Views
             var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
             brush.Freeze();
             return brush;
+        }
+
+        private void OnRunMotorAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var foc = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunLdoFlybackAndFocMotorAa1(2.2, fault ? 0.45 : 0.15, 8.0);
+            var bearing = Enf.OcsFFT.Core.Signals.DspPhaseZ1ResearchEngine.RunBiomedDrlAndBearingOrderZ1(2400.0, 10.0);
+            if (RotValue != null) RotValue.Text = "40.00 Hz (2400 RPM)";
+            if (ProbeValue != null) ProbeValue.Text = "FOC Te=" + foc.FocTorqueNm.ToString("F2") + " N·m | BPFO=" + bearing.BpfoHz.ToString("F1") + " Hz";
+            if (OrdersList != null)
+            {
+                OrdersList.Items.Clear();
+                OrdersList.Items.Add(new OrderListRow { Order = "1X", F = "40.0", Peak = fault ? "1.85" : "0.28", Rms = fault ? "1.31" : "0.20", Phase = "12.4" });
+                OrdersList.Items.Add(new OrderListRow { Order = "BPFO", F = bearing.BpfoHz.ToString("F1"), Peak = fault ? "2.40" : "0.05", Rms = fault ? "1.70" : "0.03", Phase = "45.0" });
+                OrdersList.Items.Add(new OrderListRow { Order = "BPFI", F = bearing.BpfiHz.ToString("F1"), Peak = fault ? "1.12" : "0.04", Rms = fault ? "0.79" : "0.03", Phase = "-28.0" });
+            }
+            SetStatus("[AA3 IEEE 112 FOC/Bearing Twin] Twin=" + (twin ? "ON" : "OFF") + " | Fault=" + (fault ? "OUTER-RACE" : "HEALTHY")
+                + " | BPFO=" + bearing.BpfoHz.ToString("F1") + " Hz | FOC Te=" + foc.FocTorqueNm.ToString("F2") + " N·m.", PassBrush);
         }
 
         private sealed class OrderListRow

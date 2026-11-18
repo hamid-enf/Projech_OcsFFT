@@ -21144,6 +21144,16 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void OnRunOscAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var ieee = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(0, fault ? 2.5 : 0.25, 25.0);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("Oscilloscope", twin, fault, 10e6, 125e3);
+            if (ConfigHint != null)
+                ConfigHint.Text = "[AA3 IEEE 181/1241] " + ieee.Summary + " | " + audit;
+        }
+
         private static void SaveAppConfigQuiet(App app)
         {
             try

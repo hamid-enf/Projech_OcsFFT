@@ -503,6 +503,17 @@ namespace Enf.OcsFFT.App.Views
             return brush;
         }
 
+        private void OnRunLabPlayerAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            var pkg = Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.CreateSignedExamPackage(
+                "IEEE-AA3-01", "DSP/RF", "IEEE Std 1241 / 181", 104, 11.45, "OcsFFT-Offline-Key");
+            bool verified = Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.VerifyExamPackage(pkg, "OcsFFT-Offline-Key");
+            if (LabNameText != null) LabNameText.Text = "IEEE 181/1241 Offline Lab Twin";
+            if (LabDescText != null) LabDescText.Text = "HMAC-SHA256 Verified=" + verified + " | FaultCode=" + pkg.HiddenFaultCode + " | " + pkg.PromptEn;
+            SetStatus("[AA3 Offline Lab Twin] Twin=" + (twin ? "ON" : "OFF") + " | Signed Exam HMAC Valid=" + verified + ".", PassBrush);
+        }
+
         private sealed class StepRow
         {
             public string Num { get; set; }

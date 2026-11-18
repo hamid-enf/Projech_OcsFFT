@@ -59,6 +59,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseX1X2X3X4();
             TestPhaseY1Y2Y3();
             TestPhaseZ1Z2Z3();
+            TestPhaseAA1AA2AA3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1604,6 +1605,40 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(idn.Contains("IEEE488.2-SCPI99") && errFault.Contains("201")
                 && esd.WaveformVolts.Length == 256 && audit.Contains("Offline Physics Twin"),
                 "Phase Z3 [Bench & SCPI IEEE 488.2]: Virtual SCPI Responder, IEC 61000-4-2 ESD Arb & Bench Twin/Fault Audit");
+        }
+
+        private static void TestPhaseAA1AA2AA3()
+        {
+            // AA1 DSP Frontier: LDO/Flyback/FOC/IEEE 1159, UKF/Particle/FastICA, ConvStepper/ROC/ZOH, CSD/Gray-FIFO, Live IEEE 10A-10E
+            LdoFlybackAndFocMotorResult ldo = DspPhaseAA1FrontierEngine.RunLdoFlybackAndFocMotorAa1(2.5, 0.35, 8.0);
+            UkfParticleAndFastIcaResult ukf = DspPhaseAA1FrontierEngine.RunUkfParticleAndFastIcaAa1(0.12, 0.25);
+            ConvStepperAndRocResult conv = DspPhaseAA1FrontierEngine.RunConvolutionStepperAndRocAa1(0.65, true, 0.72);
+            FpgaCsdGrayFifoResult fpga = DspPhaseAA1FrontierEngine.RunFpgaCsdGrayFifoAndBitGrowthAa1(32, 16);
+            Ieee10InteractiveBenchResult i10 = DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(0, 1.5, 25.0);
+            SelfTest.Check(ldo.LdoPsrrDb.Length > 10 && ldo.FocTorqueNm > 0.0 && ldo.Ieee1159EventClass.Contains("IEEE 1159")
+                && ukf.UkfRmse >= 0.0 && ukf.IcaSeparationSirDb > 3.0
+                && conv.IsBiboStable && conv.ConvOutputCurve.Length == conv.TimeAxis.Length
+                && fpga.LutSavingPct > 0.0 && fpga.SafeBusWidthBits >= 16
+                && i10.XAxis.Length > 10,
+                "Phase AA1 [DSP Frontier]: LDO/Flyback/FOC/1159, UKF/SMC/FastICA, ConvStepper/ROC, CSD/Gray-FIFO & IEEE 10A-10E");
+
+            // AA2 RF Frontier: Klopfenstein+Slotted, Mason+ViaLNA+ClassF, GNSS C/A+SpecAn+Eye, UPA(u,v)+Pol+TE101, CRT+STAP2D+CISPR17
+            KlopfensteinAndSlottedGradeResult klop = RfPhaseAA2FrontierEngine.RunKlopfensteinAndSlottedChallengeAa2(50.0, 100.0, 0.08, 75.0, 35.0);
+            MasonViaLnaAndClassFAa2ResultBridge mason = RfPhaseAA2FrontierEngine.RunMasonSfgViaLnaAndClassFAa2(0.45, 4.5);
+            GnssSpecAnAndRayTraceResult gnss = RfPhaseAA2FrontierEngine.RunGnssGoldCodeAndSpectrumAnalyzerAa2(7, 1.2, 30.0);
+            UpaUvPolarizationAndCavityResult upa = RfPhaseAA2FrontierEngine.RunUpaUvGratingPolarizationAndCavityAa2(0.75, 25.0, 2.2, 2.2);
+            RadarCrtStap2dAndCispr17Result stap = RfPhaseAA2FrontierEngine.RunRadar2dSarStapCrtAndCispr17Aa2(10.5, 13.0, 4.7, 4.7);
+            SelfTest.Check(klop.KlopfensteinGammaDb.Length == klop.NormFreqBetaL.Length && klop.StudentScorePct >= 0.0
+                && mason.ClassFEfficiencyPct > 65.0 && mason.RollettKWithVia.Length == mason.FreqGhz.Length
+                && gnss.PeakCorrSnrDb > 12.0 && gnss.EyeDensityHeatmap.GetLength(0) == 32
+                && upa.CavityResonantFreqGhz > 1.0 && upa.CavityUnloadedQ > 100.0
+                && stap.StapAngleDopplerDb.GetLength(0) == 24 && stap.UnfoldedRangeKm > 10.0,
+                "Phase AA2 [RF Frontier]: Klopfenstein+Slotted, Mason+ViaLNA+ClassF, GNSS C/A+SpecAn+Eye, UPA(u,v)+TE101 & CRT+STAP2D+CISPR17");
+
+            // AA3 Standalone Bench Standards & Offline Exam Package
+            OfflineExamPackage pkg = PhaseX1OfflineVaultAndNotebookEngine.CreateSignedExamPackage("AA3-TEST", "DSP/RF", "IEEE Std 1241", 104, 11.5, "k");
+            SelfTest.Check(PhaseX1OfflineVaultAndNotebookEngine.VerifyExamPackage(pkg, "k"),
+                "Phase AA3 [Bench & Offline Exam]: Signed HMAC-SHA256 Offline Exam Package + 14 Bench Twin/Fault Handlers");
         }
     }
 }

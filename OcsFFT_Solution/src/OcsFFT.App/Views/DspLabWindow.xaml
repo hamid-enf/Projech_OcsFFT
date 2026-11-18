@@ -587,7 +587,8 @@
                                         <Button Content="Simulate Active Circuit" Click="OnRunActiveLab" Padding="10,5" Margin="0,0,6,4"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         <Button Content="Q-Point · Miller · Thermal (Y1)" Click="OnRunTab2Y1Std" Padding="8,5" Margin="0,0,6,4" />
-                                        <Button Content="Curve Tracer + SVPWM (Z1)" Click="OnRunTab2Z1Research" Padding="8,5" Margin="0,0,0,4" />
+                                        <Button Content="Curve Tracer + SVPWM (Z1)" Click="OnRunTab2Z1Research" Padding="8,5" Margin="0,0,6,4" />
+                                        <Button Content="LDO · Flyback · FOC (AA1)" Click="OnRunTab2Aa1Frontier" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -780,10 +781,18 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                    <ToggleButton x:Name="Tab2ShowSchematicBtn" DockPanel.Dock="Right" Content="Active Schematic" IsChecked="True" Click="OnToggleTab2Schematic" Padding="7,2" FontSize="10.5" />
                                     <TextBlock x:Name="ActBottomTitleText" Text="FREQUENCY RESPONSE / DYNAMIC RESISTANCE / FILTERED DC"
                                                FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
                                 </DockPanel>
-                                <controls:NativeLinePlot x:Name="ActBottomChart" Grid.Row="1" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="ActBottomChart" Grid.Column="0" />
+                                    <controls:NativeCircuitCanvas x:Name="Tab2CircuitCanvas" Grid.Column="1" Width="240" Margin="6,0,0,0" />
+                                </Grid>
                             </Grid>
                         </Border>
                     </Grid>
@@ -1212,7 +1221,8 @@
                                 <Button Content="Send -&gt; Audio ANC (9G)" Click="OnSendFilterToAudioAnc" Padding="9,5"
                                         Background="#1B5E20" Foreground="White" FontWeight="SemiBold" Margin="0,0,5,4" />
                                 <Button Content="Bessel / Elliptic / E96 Sallen-Key (Y1)" Click="OnRunTab4Y1Std" Padding="9,5" Margin="0,0,5,4" />
-                                <Button Content="DF-I vs SOS Quantization (Z1)" Click="OnRunTab4Z1Research" Padding="9,5" Margin="0,0,0,4" />
+                                <Button Content="DF-I vs SOS Quantization (Z1)" Click="OnRunTab4Z1Research" Padding="9,5" Margin="0,0,5,4" />
+                                <Button Content="Interactive Z-Plane (AA1)" Click="OnRunTab4Aa1Frontier" Padding="9,5" Margin="0,0,0,4" />
                             </WrapPanel>
 
                             <GroupBox Header="FIXED-POINT QUANTIZATION &amp; VIVADO / C / PYTHON EXPORT">
@@ -1346,11 +1356,19 @@
                                         </ComboBox>
                                         <CheckBox x:Name="FltStemCheck" Content="Stem Plot" IsChecked="True" Margin="8,0,0,0" VerticalAlignment="Center"
                                                   Checked="OnFilterOverlayChanged" Unchecked="OnFilterOverlayChanged" />
+                                        <ToggleButton x:Name="Tab4ShowPzBtn" Content="Drag Z-Plane" IsChecked="True" Click="OnToggleTab4Pz" Padding="6,2" FontSize="10.5" Margin="8,0,0,0" />
                                         <TextBlock x:Name="FilterAuxLegendText" Text="■ Impulse h[n]  ■ Quantized"
                                                    FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="10,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
-                                <controls:NativeLinePlot x:Name="FilterAuxChart" Grid.Row="1" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="FilterAuxChart" Grid.Column="0" />
+                                    <controls:NativePoleZeroCanvas x:Name="Tab4PoleZeroCanvas" Grid.Column="1" Width="210" Margin="6,0,0,0" />
+                                </Grid>
                             </Grid>
                         </Border>
                     </Grid>
@@ -1655,8 +1673,9 @@
                                                 <Button Content="Optimize SCALE_SCH" Click="OnOptimizeXfftScaleSch" Padding="9,4" Margin="0,0,5,4" />
                                                 <Button Content="Gen XFFT TB (.v)" Click="OnGenerateXfftTestbench" Padding="9,4" Margin="0,0,5,4" />
                                                 <Button Content="Export Stim…" Click="OnExportXfftStimulus" Padding="9,4" Margin="0,0,5,4" />
-                                                <Button Content="Load XFFT Out…" Click="OnImportXfftOutput" Padding="9,4" Margin="0,0,5,4" />
-                                                <Button Content="Sim Quant Target" Click="OnSimulateXfftTarget" Padding="9,4" Margin="0,0,0,4" />
+                                            <Button Content="Load XFFT Out…" Click="OnImportXfftOutput" Padding="9,4" Margin="0,0,5,4" />
+                                            <Button Content="Sim Quant Target" Click="OnSimulateXfftTarget" Padding="9,4" Margin="0,0,5,4" />
+                                            <Button Content="CSD · Gray FIFO (AA1)" Click="OnRunTab6Aa1Frontier" Padding="9,4" Margin="0,0,0,4" />
                                             </WrapPanel>
                                             <TextBlock x:Name="XfftStatusText" Text="Run reference or load Vivado XFFT output."
                                                        FontSize="11" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" Margin="0,3,0,0" />
@@ -1711,6 +1730,7 @@
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <ToggleButton x:Name="Tab6aShowVcdBtn" DockPanel.Dock="Right" Content="Gray-FIFO VCD" IsChecked="False" Click="OnToggleTab6aVcd" Padding="7,2" FontSize="10.5" />
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <TextBlock x:Name="XfftTopChartTitle" Text="FFT MAGNITUDE SPECTRUM (dB vs Hz)"
                                                            FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,10,0" />
@@ -1719,6 +1739,7 @@
                                             </StackPanel>
                                         </DockPanel>
                                         <controls:NativeLinePlot x:Name="XfftMainChart" Grid.Row="1" />
+                                        <controls:NativeVcdWaveCanvas x:Name="Tab6aVcdWave" Grid.Row="1" Visibility="Collapsed" />
                                     </Grid>
                                 </Border>
 
@@ -2767,10 +2788,18 @@
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <ToggleButton x:Name="Tab9bShowSchematicBtn" DockPanel.Dock="Right" Content="RIAA/LR4 Schematic" IsChecked="True" Click="OnToggleTab9bSchematic" Padding="7,2" FontSize="10.5" />
                                             <TextBlock x:Name="AudAnalogTopTitle" Text="ANALOG AUDIO PRIMARY RESPONSE" FontWeight="SemiBold" FontSize="11.5"
                                                        Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
                                         </DockPanel>
-                                        <controls:NativeLinePlot x:Name="AudAnalogTopChart" Grid.Row="1" />
+                                        <Grid Grid.Row="1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <controls:NativeLinePlot x:Name="AudAnalogTopChart" Grid.Column="0" />
+                                            <controls:NativeCircuitCanvas x:Name="Tab9bCircuitCanvas" Grid.Column="1" Width="230" Margin="6,0,0,0" />
+                                        </Grid>
                                     </Grid>
                                 </Border>
                                 <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
@@ -2896,12 +2925,14 @@
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <ToggleButton x:Name="Tab9cShow3dBtn" DockPanel.Dock="Right" Content="3D Room View" IsChecked="False" Click="OnToggleTab9c3d" Padding="7,2" FontSize="10.5" />
                                             <TextBlock x:Name="AudRoomBotTitle" Text="FARINA ESS DECONVOLVED IR (t&lt;0 Harmonics, t&gt;=0 Linear IR)" FontWeight="SemiBold" FontSize="11.5"
                                                        Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <Grid Grid.Row="1">
                                             <controls:NativeLinePlot x:Name="AudRoomBotChart" />
                                             <controls:NativeHeatmapPlot x:Name="AudRoomHeatmapChart" Visibility="Collapsed" />
+                                            <controls:Native3DSceneViewport x:Name="Tab9cRoom3dScene" Visibility="Collapsed" />
                                         </Grid>
                                     </Grid>
                                 </Border>
@@ -3615,6 +3646,10 @@
                                             <CheckBox x:Name="IeeeCoherentCheck" Content="Coherent Sampling (Prime Cycles)" IsChecked="False" Margin="0,4" />
                                             <Button Content="Run IEEE 1241 / 1057 / 1658" Click="OnRunIeee1241Lab" Padding="10,5"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <DockPanel Margin="0,6,0,0">
+                                                <TextBlock Text="Live Jitter (ps):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <Slider x:Name="Tab10aJitterSlider" Minimum="0.5" Maximum="50.0" Value="8.0" ValueChanged="OnTab10aSliderChanged" />
+                                            </DockPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="IEEE 1241 / 1057 / 1658 Metrics">
@@ -3690,6 +3725,10 @@
                                             </Grid>
                                             <Button Content="Run IEEE 754 / Lattice / Limit Cycle" Click="OnRunIeee754Lab" Padding="10,5" Margin="0,6,0,0"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <DockPanel Margin="0,6,0,0">
+                                                <TextBlock Text="Mantissa Bits:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <Slider x:Name="Tab10bBitsSlider" Minimum="4" Maximum="23" Value="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnTab10bSliderChanged" />
+                                            </DockPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="Precision, SNR &amp; Limit Cycle Report">
@@ -3777,6 +3816,10 @@
                                             </Grid>
                                             <Button Content="Run Spectral Estimators" Click="OnRunIeeeSpectralLab" Padding="10,5" Margin="0,6,0,0"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <DockPanel Margin="0,6,0,0">
+                                                <TextBlock Text="MUSIC SNR (dB):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <Slider x:Name="Tab10cSnrSlider" Minimum="0" Maximum="40" Value="18" ValueChanged="OnTab10cSliderChanged" />
+                                            </DockPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="Welch CI · DPSS · Burg · MUSIC Readout">
@@ -3864,6 +3907,10 @@
                                             </Grid>
                                             <Button Content="Run CWT / Hilbert / Cepstrum / Coherence" Click="OnRunIeeeTfLab" Padding="10,5" Margin="0,6,0,0"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <DockPanel Margin="0,6,0,0">
+                                                <TextBlock Text="Morlet ω0:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <Slider x:Name="Tab10dMorletSlider" Minimum="3" Maximum="12" Value="6" ValueChanged="OnTab10dSliderChanged" />
+                                            </DockPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="CWT · DWT · Cepstrum · Coherence Metrics">
@@ -3951,6 +3998,10 @@
                                             </Grid>
                                             <Button Content="Run IEEE 181 / Eye / RLS / Kalman" Click="OnRunIeee181Lab" Padding="10,5" Margin="0,6,0,0"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <DockPanel Margin="0,6,0,0">
+                                                <TextBlock Text="PCB Trace (in):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <Slider x:Name="Tab10eSkinSlider" Minimum="1" Maximum="30" Value="10" ValueChanged="OnTab10eSliderChanged" />
+                                            </DockPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="IEEE 181 · RJ/PJ/TJ · RLS · Kalman · Farrow">
@@ -4050,6 +4101,11 @@
                                                     ValueChanged="OnSigSysSliderChanged" Margin="0,6,0,2" />
                                             <CheckBox x:Name="SigSysInteractivePzCheck" Content="Interactive s/z Drag Canvas (click/drag conjugate pole)"
                                                       IsChecked="True" Margin="0,4,0,2" Checked="OnSigSysParamChanged" Unchecked="OnSigSysParamChanged" />
+                                            <DockPanel Margin="0,4,0,2">
+                                                <CheckBox x:Name="Tab11aCausalRocCheck" Content="Causal ROC" IsChecked="True" Margin="0,0,8,0" VerticalAlignment="Center" Checked="OnTab11aConvOrRocChanged" Unchecked="OnTab11aConvOrRocChanged" />
+                                                <TextBlock Text="Conv t:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                                <Slider x:Name="Tab11aConvTauSlider" Minimum="-1.0" Maximum="3.0" Value="0.65" ValueChanged="OnTab11aConvSliderChanged" />
+                                            </DockPanel>
                                             <WrapPanel Margin="0,4,0,0">
                                                 <Button Content="Run Signals &amp; Systems Module" Click="OnRunSigSysModule" Padding="10,6" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
@@ -4272,8 +4328,11 @@
                                                     <TextBox x:Name="PhdDspJamDegBox" Text="-40" Width="82" />
                                                 </StackPanel>
                                             </Grid>
-                                            <Button Content="Run PhD DSP / Audio Lab" Click="OnRunPhdDspModule" Padding="10,6" Margin="0,6,0,0"
-                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <WrapPanel Margin="0,6,0,0">
+                                                <Button Content="Run PhD DSP / Audio Lab" Click="OnRunPhdDspModule" Padding="10,6" Margin="0,0,5,4"
+                                                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                                <Button Content="UKF · Particle · FastICA (AA1)" Click="OnRunTab11CAa1Frontier" Padding="8,6" Margin="0,0,0,4" />
+                                            </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="IEEE / Acoustic Telemetry">

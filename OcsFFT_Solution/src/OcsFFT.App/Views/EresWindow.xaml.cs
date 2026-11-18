@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / EresWindow.xaml.cs
 // Offline single-channel capture prefix only; never a live acquisition mode.
 // =====================================================================
@@ -238,6 +238,18 @@ namespace Enf.OcsFFT.App.Views
                 _saving = false;
                 if (!_closed) SaveButton.IsEnabled = _result != null && _result.Values.Length > 0;
             }
+        }
+
+        private void OnRunEresAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var ieee = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(1, fault ? 10.0 : 14.0, 0.0);
+            double osr = 16.0;
+            double eresGainBits = 0.5 * Math.Log(osr) / Math.Log(2.0);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("EresWindow", twin, fault, osr, eresGainBits);
+            if (HintText != null)
+                HintText.Text = "[AA3 IEEE 1241 ERES] +ERES(16x)=+" + eresGainBits.ToString("F2") + " bits | " + ieee.Summary + " | " + audit;
         }
     }
 }

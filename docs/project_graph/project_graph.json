@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 769,
-      "text_files": 761,
-      "lines": 402434,
+      "files": 772,
+      "text_files": 764,
+      "lines": 404490,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 691
+          "files": 694
         },
         {
           "ext": "xaml",
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 103,
-        "cs_lines": 108404,
+        "cs_lines": 109006,
         "xaml_files": 53,
-        "xaml_lines": 19256,
+        "xaml_lines": 19394,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -697,7 +697,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/CanAnalyzerWindow.xaml.cs",
-            "lines": 405,
+            "lines": 413,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "CanAnalyzerWindow"
@@ -799,7 +799,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs",
-            "lines": 2268,
+            "lines": 2278,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DigitalScopeWindow"
@@ -823,7 +823,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs",
-            "lines": 3087,
+            "lines": 3290,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -847,7 +847,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/EresWindow.xaml.cs",
-            "lines": 243,
+            "lines": 255,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "EresWindow"
@@ -871,7 +871,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 5151,
+            "lines": 5161,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -911,7 +911,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LabPlayerWindow.xaml.cs",
-            "lines": 514,
+            "lines": 525,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LabPlayerWindow"
@@ -936,7 +936,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs",
-            "lines": 2536,
+            "lines": 2549,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "MeasurementSuiteWindow"
@@ -952,7 +952,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
-            "lines": 3893,
+            "lines": 3903,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "MixedSignalWindow"
@@ -968,7 +968,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/MotorAnalyzerWindow.xaml.cs",
-            "lines": 485,
+            "lines": 504,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "MotorAnalyzerWindow"
@@ -1017,7 +1017,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 21157,
+            "lines": 21167,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -1033,7 +1033,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs",
-            "lines": 292,
+            "lines": 319,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "PolyPhaseAnalyzerWindow"
@@ -1049,7 +1049,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PowerProfilerWindow.xaml.cs",
-            "lines": 619,
+            "lines": 638,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "PowerProfilerWindow"
@@ -1057,7 +1057,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs",
-            "lines": 2137,
+            "lines": 2350,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -1105,7 +1105,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ScriptLabWindow.xaml.cs",
-            "lines": 366,
+            "lines": 383,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ScriptLabWindow"
@@ -1137,7 +1137,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs",
-            "lines": 4920,
+            "lines": 4930,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SignalLabWindow"
@@ -1145,7 +1145,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs",
-            "lines": 2095,
+            "lines": 2105,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SpectrogramWindow"
@@ -1824,8 +1824,8 @@
           "System.Web.Extensions"
         ],
         "binary_references": [],
-        "cs_files": 509,
-        "cs_lines": 230369,
+        "cs_files": 512,
+        "cs_lines": 231685,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1857,7 +1857,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1507,
+          "class": 1522,
           "enum": 149,
           "interface": 18,
           "struct": 27
@@ -3710,6 +3710,19 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfPhaseZ2ResearchEngine.cs",
+            "lines": 469,
+            "namespace": "Enf.OcsFFT.Core.Rf",
+            "public_types": [
+              "AntennaRadomeMimoAndFfeResult",
+              "DoubleStubBodeFanoAndSmdResult",
+              "LnaNoiseGainVna12AndDohertyResult",
+              "PropagationLeoFecAndSuperhetResult",
+              "RfPhaseZ2ResearchEngine",
+              "SarRcmcTrackEwAndRadiatedEmcResult"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfStandardClosureEngine.cs",
             "lines": 349,
             "namespace": "Enf.OcsFFT.Core.Rf",
@@ -4172,7 +4185,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 1609,
+            "lines": 1644,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -5653,6 +5666,20 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspPhaseZ1ResearchEngine.cs",
+            "lines": 670,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "BiomedDrLAndBearingOrderResult",
+              "DigitalSiProtocolAndTiAdcResult",
+              "DspPhaseZ1ResearchEngine",
+              "NonlinearControlAndSmithPredResult",
+              "SemiconductorCurveAndSvpwmResult",
+              "SosQuantAndSignalsRocResult",
+              "TransformerAndSensitivityResult"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspStandardClosureEngine.cs",
             "lines": 546,
             "namespace": "Enf.OcsFFT.Core.Signals",
@@ -6385,6 +6412,15 @@
               "OfflineExamPackage",
               "PhaseX1OfflineVaultAndNotebookEngine",
               "SpiceComponentModel"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/PhaseZ3OfflineBenchAndScpiEngine.cs",
+            "lines": 142,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "ArbStandardPulseResult",
+              "PhaseZ3OfflineBenchAndScpiEngine"
             ]
           },
           {
@@ -10432,7 +10468,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 103,
-        "cs_lines": 108404,
+        "cs_lines": 109006,
         "lang_version": [
           "7.3"
         ],
@@ -10479,8 +10515,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 509,
-        "cs_lines": 230369,
+        "cs_files": 512,
+        "cs_lines": 231685,
         "lang_version": [
           "7.3"
         ],
@@ -10698,9 +10734,9 @@
         "id": "sub.OcsFFT.Core.Rf",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
-        "files": 18,
-        "lines": 10408,
-        "public_types": 124
+        "files": 19,
+        "lines": 10877,
+        "public_types": 130
       },
       {
         "id": "sub.OcsFFT.Core.Robotics",
@@ -10715,16 +10751,16 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 92,
-        "lines": 65127,
+        "lines": 65162,
         "public_types": 263
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
-        "files": 194,
-        "lines": 85379,
-        "public_types": 646
+        "files": 196,
+        "lines": 86191,
+        "public_types": 655
       },
       {
         "id": "sub.OcsFFT.Core.Streams",
@@ -10795,7 +10831,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 62,
-        "lines": 94534,
+        "lines": 95136,
         "public_types": 70
       },
       {
@@ -11825,9 +11861,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3626,
+    "tracked_files": 3629,
     "nodes": 140,
     "edges": 157
   },
-  "content_hash": "179cdc6fd6df061c5934afc789b066e65db0d10ca7111032a0af95db0df264e6"
+  "content_hash": "5f471864319f06ade7d3ec477e56fa259305800a380a1f9d5886037ceeab1968"
 }

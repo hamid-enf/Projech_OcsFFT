@@ -34,6 +34,12 @@
             <Button DockPanel.Dock="Right" x:Name="OutputDockToggle" MinWidth="148" MinHeight="30" Click="OnToggleOutputDock"
                     Content="&#10005; Output &amp; Capture" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
                     ToolTip="Show / hide the right-side STM32H743 DAC Output, Capture/File &amp; Audio Audition dock." />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Brush.Text}" />
+                <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Brush.Text}" />
+                <Button Content="IEEE 1241 Lab Twin (AA3)" MinHeight="30" Padding="9,0" Click="OnRunSigLabAa3Twin"
+                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+            </StackPanel>
         </DockPanel>
 
         <!-- Outer 3-column workspace: [5x5 Editor+Preview (*)] [Splitter] [Right Output & Capture Dock (328)] -->
