@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
@@ -773,14 +773,14 @@ namespace Enf.OcsFFT.Core
         private static void TestAuditV7Regressions()
         {
             // 1. RF Metrics: Asymmetric passive 2-port Jacobi eigenvalue sign & MIMO complex capacity
-            var spAsym = new TouchstoneSParameters { PortCount = 2, ReferenceOhms = 50.0, FreqHz = new[] { 1e9 } };
-            spAsym.S = new Complex[1, 2, 2];
+            var spAsym = new SParameterSet { Ports = 2, RefZ = new[] { 50.0, 50.0 }, FreqHz = new[] { 1e9 }, S = new Complex[1, 2, 2] };
             spAsym.S[0, 0, 0] = new Complex(0.1, 0.05);
             spAsym.S[0, 0, 1] = new Complex(0.85, -0.10);
             spAsym.S[0, 1, 0] = new Complex(0.05, 0.12);
             spAsym.S[0, 1, 1] = new Complex(0.2, -0.05);
-            SParamPassivityReport pass = RfMetrics.CheckPassivity(spAsym);
-            SelfTest.Check(pass.IsPassive && pass.MaxSingularValue < 1.0,
+            bool isPassive = RfMetrics.CheckPassivity(spAsym);
+            double maxSig = RfMetrics.MaxSingularValue(spAsym, 0);
+            SelfTest.Check(isPassive && maxSig < 1.0,
                 "Audit v7 [RF]: Asymmetric S-param Hermitian Jacobi passivity check");
 
             // 2. RF Engine: OIP3 power-sum cascade law (two 0 dB stages at 10 dBm -> 10 - 1.505 = 8.495 dBm)

@@ -788,7 +788,7 @@ namespace Enf.OcsFFT.Core.Robotics
             if (wpX == null || wpY == null || wpX.Length < 2 || wpY.Length != wpX.Length)
                 throw new ArgumentException("Need >=2 matching waypoints.");
             if (obstacles == null || obstacles.Length == 0)
-                return SimulateDifferentialDrive(wpX, wpY, lookaheadM, speedMps, dt, maxSteps);
+                return SimulateDifferentialDrive(wpX, wpY, lookaheadM, speedMps, dt);
 
             double rx = wpX[0], ry = wpY[0];
             double th = Math.Atan2(wpY[1] - wpY[0], wpX[1] - wpX[0]);
