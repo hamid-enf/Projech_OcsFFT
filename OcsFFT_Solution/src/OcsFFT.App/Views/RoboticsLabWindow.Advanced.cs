@@ -24,6 +24,7 @@ using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Robotics;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Transport;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -138,6 +139,100 @@ namespace Enf.OcsFFT.App.Views
             RobAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture, "Live ScopeTapHub Servo/Current Capture: {0} samples @ {1:F0} Hz", n, hdr.SampleRateHz);
         }
 
+        private void OnPullLiveEnfDeviceRob(object sender, RoutedEventArgs e)
+        {
+            EnfDevice dev = BoardSession.UsableDevice;
+            if (dev == null || !BoardSession.IsOpen)
+            {
+                RobAdvReadoutBox.Text = "EnfDevice not attached in BoardSession — connect STM32/DAQ board or use Live HW Tap / ROSBridge v2.";
+                return;
+            }
+            ScopeTapRunHeader hdr = ScopeTapHub.Current;
+            double sr = hdr != null && hdr.SampleRateHz > 0.0 ? hdr.SampleRateHz : 10000.0;
+            RobAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                "EnfDevice Attached: BoardSession Open | SampleRate={0:F0} Hz | Channels={1}",
+                sr, ScopeTapHub.Channels.Length);
+        }
+
+        private void OnConnectRosBridgeRob(object sender, RoutedEventArgs e)
+        {
+            int port = OnlineLabGatewayEngine.StartPersistentGateway(18760);
+            string rosPub = OnlineLabSessionPlatform.BuildRosBridgePublishFrame(
+                "/joint_states", "sensor_msgs/JointState", new[] { 0.44, -0.61, 1.22, -0.61, 0.78, 0.0 });
+            string rosSub = OnlineLabSessionPlatform.BuildRosBridgeSubscribeFrame("/cmd_vel", "geometry_msgs/Twist");
+            RobAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                "ROSBridge v2.0 + IEEE 1876 Persistent Daemon LIVE on ws://127.0.0.1:{0}/ws\nPublish: {1}\nSubscribe: {2}",
+                port, rosPub, rosSub);
+            if (RobAdvKpiBar != null)
+                RobAdvKpiBar.SetCard(3, "ROSBRIDGE", "PORT " + port, KpiStatusKind.Pass);
+        }
+
+        private void OnRobAdvSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            if (RobAdvSearchBox == null || RobAdvModeCombo == null) return;
+            string q = (RobAdvSearchBox.Text ?? "").Trim();
+            for (int i = 0; i < RobAdvModeCombo.Items.Count; i++)
+            {
+                var ci = RobAdvModeCombo.Items[i] as ComboBoxItem;
+                if (ci == null) continue;
+                string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                bool match = q.Length == 0 || txt.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                ci.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (q.Length > 0)
+            {
+                for (int i = 0; i < RobAdvModeCombo.Items.Count; i++)
+                {
+                    var ci = RobAdvModeCombo.Items[i] as ComboBoxItem;
+                    if (ci != null && ci.Visibility == Visibility.Visible)
+                    {
+                        RobAdvModeCombo.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+        }
+
+        private void UpdateRobAdvContextLabels(int mode)
+        {
+            if (RobAdvParam1Label == null) return;
+            if (mode == 31)
+            {
+                RobAdvParam1Label.Text = "Line Kp / Kd / Max:";
+                RobAdvParam2Label.Text = "Track Scale / IMU:";
+                RobAdvParam3Label.Text = "Payload / Bias:";
+                RobAdvParam4Label.Text = "Sensor Noise:";
+            }
+            else if (mode == 32)
+            {
+                RobAdvParam1Label.Text = "Target X / Y / Z (m):";
+                RobAdvParam2Label.Text = "DLS λ / Microstep:";
+                RobAdvParam3Label.Text = "Load (kg) / Stiff:";
+                RobAdvParam4Label.Text = "Obstacle Margin:";
+            }
+            else if (mode == 33)
+            {
+                RobAdvParam1Label.Text = "Room Pose X / Y / Z:";
+                RobAdvParam2Label.Text = "LiDAR Rays / FoV:";
+                RobAdvParam3Label.Text = "Particles / Loops:";
+                RobAdvParam4Label.Text = "Odometry Noise:";
+            }
+            else if (mode == 34)
+            {
+                RobAdvParam1Label.Text = "Quad X / Y / Z (m):";
+                RobAdvParam2Label.Text = "Attitude R / P / Y:";
+                RobAdvParam3Label.Text = "Load (kg) / K_stiff:";
+                RobAdvParam4Label.Text = "Teleop Delay (ms):";
+            }
+            else
+            {
+                RobAdvParam1Label.Text = "Pose X / Y / Z (m):";
+                RobAdvParam2Label.Text = "Roll / Pitch / Yaw (°):";
+                RobAdvParam3Label.Text = "True Load (kg) / Stiff:";
+                RobAdvParam4Label.Text = "Odom Noise / Gust (N):";
+            }
+        }
+
         private void InitializeRobAdvCharts()
         {
             if (RobAdvTopChart == null) return;
@@ -174,6 +269,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (RobAdvModeCombo == null || RobAdvTopChart == null) return;
             int mode = Math.Max(0, RobAdvModeCombo.SelectedIndex);
+            UpdateRobAdvContextLabels(mode);
             double x = RobAdvClamp(RobAdvParse(RobAdvXBox != null ? RobAdvXBox.Text : "0.42", 0.42), -0.85, 0.85);
             double y = RobAdvClamp(RobAdvParse(RobAdvYBox != null ? RobAdvYBox.Text : "0.18", 0.18), -0.85, 0.85);
             double z = RobAdvClamp(RobAdvParse(RobAdvZBox != null ? RobAdvZBox.Text : "0.34", 0.34), 0.05, 0.90);
@@ -795,6 +891,88 @@ namespace Enf.OcsFFT.App.Views
                     RobAdvKpiBar.SetCard(1, "ISO 9283 RP", res.Iso9283RepeatabilityRpMm.ToString("F3", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
                 }
             }
+            else if (mode == 31) // S2 K-12 Line Arena + Arduino .ino & IMU Allan/Madgwick
+            {
+                LineArenaAndImuResult res = RoboticsPhaseS2Engine.RunLineArenaAndImuAllan(2.4, 0.8 * noise);
+                RobAdvTopTitle.Text = "S2 LINE-FOLLOWER TRACK (■ Track  ■ Robot Path)";
+                RobAdvTopChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TrackX, res.TrackY);
+                RobAdvTopChart.SetParametricData(1, res.RobotX, res.RobotY);
+                RobAdvBotTitle.Text = "IMU ALLAN DEVIATION σ(τ) (°/√h)";
+                RobAdvBotChart.SetAxisStyle("Cluster τ (s)", "Allan σ", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.AllanTauSec, res.AllanSigmaDegHr);
+                RobAdvReadoutBox.Text = res.Summary + "\n\n" + res.ArduinoInoCode;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "MADGWICK DRIFT", res.MadgwickDriftDeg.ToString("F2", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+            }
+            else if (mode == 32) // S2 B.Sc. Stepper Microstepping & 7-DOF DLS IK
+            {
+                StepperMicrostepAnd7DofIkResult res = RoboticsPhaseS2Engine.RunStepperAnd7DofDlsIk(0.05 * noise);
+                RobAdvTopTitle.Text = "STEPPER MICROSTEPPING TORQUE RIPPLE (%)";
+                RobAdvTopChart.SetAxisStyle("Microstep 1/N", "Ripple (%)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.MicrostepDiv, res.RippleTorquePct);
+                RobAdvBotTitle.Text = "7-DOF DLS IK CONVERGENCE ERROR (mm)";
+                RobAdvBotChart.SetAxisStyle("Iteration", "Error (mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                var it = new double[res.IkIterErrorMm.Length];
+                for (int i = 0; i < it.Length; i++) it[i] = i;
+                RobAdvBotChart.SetParametricData(1, it, res.IkIterErrorMm);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "CLEARANCE", res.MinObstacleClearanceM.ToString("F3", CultureInfo.InvariantCulture) + " m", KpiStatusKind.Pass);
+            }
+            else if (mode == 33) // S2 M.Sc. AMCL LiDAR Raycast & Pose-Graph SLAM
+            {
+                AmclLidarAndPoseGraphResult res = RoboticsPhaseS2Engine.RunAmclLidarAndPoseGraphSlam(72);
+                RobAdvTopTitle.Text = "AMCL 360° LIDAR RAYCAST RANGE (m)";
+                RobAdvTopChart.SetAxisStyle("Angle (deg)", "Range (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.LidarAngleDeg, res.LidarRangeM);
+                RobAdvBotTitle.Text = "POSE-GRAPH SLAM ATE DRIFT: ■ Odometry  ■ Loop Closure";
+                RobAdvBotChart.SetAxisStyle("Keyframe", "ATE (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                var kf = new double[res.PoseErrBeforeM.Length];
+                for (int i = 0; i < kf.Length; i++) kf[i] = i;
+                RobAdvBotChart.SetParametricData(1, kf, res.PoseErrBeforeM);
+                RobAdvBotChart.SetParametricData(2, kf, res.PoseErrAfterLoopClosureM);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(0, "AMCL ESS", res.AmclEssParticles.ToString("F0", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+            }
+            else if (mode >= 34) // S2 Ph.D./ISO Quad SE(3) + ISO 13849-1 + Wave Teleoperation
+            {
+                QuadSe3SafetyAndAnalogTeleopResult res = RoboticsPhaseS2Engine.RunQuadSe3IsoSafetyAndTeleop(45.0 * noise);
+                RobAdvTopTitle.Text = "QUADROTOR SE(3) ATTITUDE TRACKING ERROR (deg)";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Error (deg)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.QuadAttitudeErrDeg);
+                RobAdvBotTitle.Text = "BILATERAL WAVE TELEOPERATION: ■ Master F (N)  ■ Slave F (N)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Force (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(1, res.TimeSec, res.TeleopForceMasterN);
+                RobAdvBotChart.SetParametricData(2, res.TimeSec, res.TeleopForceSlaveN);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(0, "ISO 13849", res.PerformanceLevel, KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(1, "MTTFd", res.Iso13849MttfdYears.ToString("F1", CultureInfo.InvariantCulture) + " y", KpiStatusKind.Pass);
+                }
+            }
+
+            // Update 3D Shaded Surface (Workspace Potential / Collision Energy Field)
+            if (RobAdvMesh3d != null)
+            {
+                const int mN = 20;
+                var surf = new double[mN, mN];
+                double mn = double.MaxValue, mx = double.MinValue;
+                for (int r = 0; r < mN; r++)
+                {
+                    double rx = -0.8 + 1.6 * r / (mN - 1);
+                    for (int c = 0; c < mN; c++)
+                    {
+                        double ry = -0.8 + 1.6 * c / (mN - 1);
+                        double dTgt = Math.Sqrt((rx - x) * (rx - x) + (ry - y) * (ry - y));
+                        double dObs = Math.Sqrt((rx + 0.25) * (rx + 0.25) + (ry - 0.15) * (ry - 0.15)) + 0.18;
+                        double v = loadKg * dTgt + (0.45 / dObs);
+                        surf[r, c] = v;
+                        if (v < mn) mn = v;
+                        if (v > mx) mx = v;
+                    }
+                }
+                RobAdvMesh3d.SetSurfaceData(surf, mn, mx, "J");
+            }
 
             RobAdvTopChart.ZoomExtents();
             RobAdvBotChart.ZoomExtents();
@@ -903,7 +1081,8 @@ namespace Enf.OcsFFT.App.Views
 
         private static void DrawLabelBanner(Canvas cv, double w, double h, string text)
         {
-            var lbl = new TextBlock { Text = text, Foreground = Brushes.LightGray, FontSize = 10.5, FontFamily = new FontFamily("Consolas") };
+            Brush fg = (Application.Current != null ? Application.Current.TryFindResource("Brush.Text") as Brush : null) ?? Brushes.SlateGray;
+            var lbl = new TextBlock { Text = text, Foreground = fg, FontSize = 10.5, FontFamily = new FontFamily("Consolas") };
             Canvas.SetLeft(lbl, 6); Canvas.SetTop(lbl, 4);
             cv.Children.Add(lbl);
         }

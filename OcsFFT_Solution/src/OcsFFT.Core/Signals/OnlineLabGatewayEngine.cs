@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / OnlineLabGatewayEngine.cs
 // ---------------------------------------------------------------------
 // Package A — Standards-Grounded Online Lab Platform Infrastructure:
@@ -140,21 +140,32 @@ namespace Enf.OcsFFT.Core.Signals
 
                             Func<double[]> hwTap = OnlineLabGatewayEngine.LiveHardwareTapProvider;
                             double[] hwSamples = hwTap != null ? hwTap() : null;
-                            double hwPeak = 0.0;
-                            if (hwSamples != null && hwSamples.Length > 0)
-                            {
-                                for (int k = 0; k < hwSamples.Length; k++)
-                                    if (Math.Abs(hwSamples[k]) > hwPeak) hwPeak = Math.Abs(hwSamples[k]);
-                            }
                             EndToEndDspChainResult liveChain = OnlineUnifiedWorkbenchEngine.RunEndToEndDspChain(wsFreqHz, 10, 0.045);
-                            string msg = string.Format(CultureInfo.InvariantCulture,
-                                "{{\"stream\":\"live_afe_dsp\",\"tick\":{0},\"freqHz\":{1:F1},\"afeSnrDb\":{2:F2},\"postDspSnrDb\":{3:F2},\"enob\":{4:F2},\"hwSource\":\"{5}\",\"hwPeakV\":{6:F3}}}",
-                                tick, wsFreqHz, liveChain.AfeSnrDb, liveChain.PostDspSnrDb, liveChain.AdcEffectiveEnob,
-                                OnlineLabGatewayEngine.LiveHardwareTapSource ?? "Synthetic", hwPeak);
+                            double[] activeSamples = (hwSamples != null && hwSamples.Length >= 8) ? hwSamples : liveChain.DspFilteredV;
+                            var fftDb = new double[32];
+                            for (int fi = 0; fi < 32; fi++)
+                            {
+                                double re = 0.0, im = 0.0;
+                                int mLen = Math.Min(64, activeSamples.Length);
+                                for (int k = 0; k < mLen; k++)
+                                {
+                                    double ang = 2.0 * Math.PI * fi * k / mLen;
+                                    re += activeSamples[k] * Math.Cos(ang);
+                                    im -= activeSamples[k] * Math.Sin(ang);
+                                }
+                                fftDb[fi] = 20.0 * Math.Log10(Math.Sqrt(re * re + im * im) / Math.Max(1, mLen) + 1e-6);
+                            }
+                            double gRe = 0.38 * Math.Cos(wsFreqHz * 0.008);
+                            double gIm = -0.38 * Math.Sin(wsFreqHz * 0.008);
+                            double j1 = 25.0 + 35.0 * Math.Sin(tick * 0.25 + wsFreqHz * 0.003);
+                            double j2 = 40.0 + 25.0 * Math.Cos(tick * 0.25);
+                            string msg = OnlineLabSessionPlatform.BuildRealTimeTelemetryFrame(
+                                tick, wsFreqHz, activeSamples, fftDb, gRe, gIm, j1, j2,
+                                OnlineLabGatewayEngine.LiveHardwareTapSource ?? "Synthetic");
                             byte[] frame = OnlineCloudFederationEngine.BuildWebSocketTextFrame(msg);
                             ns.Write(frame, 0, frame.Length);
                             ns.Flush();
-                            if (tick == 0) Thread.Sleep(40); // First frame already delivered; quick poll then pace
+                            if (tick == 0) Thread.Sleep(40);
                             else Thread.Sleep(50);
                         }
                         return;
@@ -204,9 +215,38 @@ namespace Enf.OcsFFT.Core.Signals
                 if (rpcMethod == "end2end.run")
                 {
                     EndToEndDspChainResult e2e = OnlineUnifiedWorkbenchEngine.RunEndToEndDspChain(250.0, 10, 0.045);
+                    string frame = OnlineLabSessionPlatform.BuildRealTimeTelemetryFrame(
+                        0, 250.0, e2e.DspFilteredV, null, 0.35, -0.25, 35.0, 48.0, "E2E-Sim");
                     return string.Format(CultureInfo.InvariantCulture,
-                        "{{\"jsonrpc\":\"2.0\",\"result\":{{\"afeSnrDb\":{0:F2},\"postDspSnrDb\":{1:F2},\"effEnob\":{2:F2}}}}}",
-                        e2e.AfeSnrDb, e2e.PostDspSnrDb, e2e.AdcEffectiveEnob);
+                        "{{\"jsonrpc\":\"2.0\",\"result\":{0}}}", frame);
+                }
+                if (rpcMethod == "auth.login")
+                {
+                    string roleStr = ExtractJsonField(body, "role");
+                    int rVal = 0;
+                    int.TryParse(roleStr, out rVal);
+                    LabAuthSession ses = OnlineLabSessionPlatform.IssueSessionToken(student, (LabUserRole)Math.Max(0, Math.Min(2, rVal)), "ocsfft-rbac");
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "{{\"jsonrpc\":\"2.0\",\"result\":{{\"userId\":\"{0}\",\"role\":\"{1}\",\"token\":\"{2}\"}}}}",
+                        ses.UserId, ses.Role, ses.Token);
+                }
+                if (rpcMethod == "hw.lease")
+                {
+                    HardwareLeaseResult lease = OnlineLabSessionPlatform.RequestHardwareLease(student, 300.0);
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "{{\"jsonrpc\":\"2.0\",\"result\":{{\"granted\":{0},\"leaseId\":\"{1}\",\"queuePos\":{2},\"msg\":\"{3}\"}}}}",
+                        lease.Granted ? "true" : "false", lease.LeaseId, lease.QueuePosition, lease.StatusMessage);
+                }
+                if (rpcMethod == "hw.release")
+                {
+                    bool rel = OnlineLabSessionPlatform.ReleaseHardwareLease(student);
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "{{\"jsonrpc\":\"2.0\",\"result\":{{\"released\":{0}}}}}", rel ? "true" : "false");
+                }
+                if (rpcMethod == "ros.publish")
+                {
+                    string rosJson = OnlineLabSessionPlatform.BuildRosBridgePublishFrame("/joint_states", "std_msgs/Float64MultiArray", new[] { 0.1, -0.4, 0.8, 0.0, 0.5, 0.0 });
+                    return "{\"jsonrpc\":\"2.0\",\"result\":" + rosJson + "}";
                 }
                 if (rpcMethod == "gum.budget")
                 {
@@ -283,8 +323,52 @@ namespace Enf.OcsFFT.Core.Signals
 
     public static class OnlineLabGatewayEngine
     {
+        private static readonly object _daemonLock = new object();
+        private static Ieee1876HttpGateway _persistentDaemon;
         public static Func<double[]> LiveHardwareTapProvider;
         public static string LiveHardwareTapSource = "Synthetic (No USB/Audio Device Attached)";
+
+        public static bool IsPersistentDaemonRunning
+        {
+            get { lock (_daemonLock) { return _persistentDaemon != null && _persistentDaemon.IsRunning; } }
+        }
+
+        public static int PersistentDaemonPort
+        {
+            get { lock (_daemonLock) { return _persistentDaemon != null ? _persistentDaemon.Port : 0; } }
+        }
+
+        public static int StartPersistentGateway(int port = 18760)
+        {
+            lock (_daemonLock)
+            {
+                if (_persistentDaemon != null && _persistentDaemon.IsRunning)
+                    return _persistentDaemon.Port;
+                try { _persistentDaemon = new Ieee1876HttpGateway(port); }
+                catch { _persistentDaemon = new Ieee1876HttpGateway(0); }
+                return _persistentDaemon.Port;
+            }
+        }
+
+        public static void StopPersistentGateway()
+        {
+            lock (_daemonLock)
+            {
+                if (_persistentDaemon != null)
+                {
+                    _persistentDaemon.Dispose();
+                    _persistentDaemon = null;
+                }
+            }
+        }
+
+        public static string BuildLtiAgsScoreJson(OnlineLabPackage pkg, double maxScore = 100.0)
+        {
+            if (pkg == null) throw new ArgumentNullException("pkg");
+            return string.Format(CultureInfo.InvariantCulture,
+                "{{\"userId\":\"{0}\",\"scoreGiven\":{1:F2},\"scoreMaximum\":{2:F2},\"activityProgress\":\"Completed\",\"gradingProgress\":\"FullyGraded\",\"timestamp\":\"{3:O}\",\"comment\":\"IEEE/ABET SHA256={4}\"}}",
+                pkg.StudentId, pkg.ScorePct, maxScore, DateTime.UtcNow, pkg.Sha256Hash);
+        }
 
         public static string VerifyStudentSubmissionAndAbetNotebook(
             OnlineLabPackage pkg, double[] repeatedMeasV, double typeBUncertaintyV, string hmacSecret, string expectedHmac)

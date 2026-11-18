@@ -165,10 +165,48 @@ namespace Enf.OcsFFT.App.Views
             AnnounceRf("Tab 8 Advanced RF Module updated");
         }
 
+        private void OnRfAdvSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            if (RfAdvSearchBox == null || RfAdvModeCombo == null) return;
+            string q = (RfAdvSearchBox.Text ?? "").Trim();
+            for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
+            {
+                var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
+                if (ci == null) continue;
+                string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                bool match = q.Length == 0 || txt.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                ci.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (q.Length > 0)
+            {
+                for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
+                {
+                    var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
+                    if (ci != null && ci.Visibility == Visibility.Visible)
+                    {
+                        RfAdvModeCombo.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+        }
+
+        private void UpdateRfAdvContextLabels(int mode)
+        {
+            if (RfAdvFreqLabel == null || RfAdvParamALabel == null || RfAdvParamBLabel == null) return;
+            if (mode == 40) { RfAdvFreqLabel.Text = "Mod Freq (kHz):"; RfAdvParamALabel.Text = "AM Index m:"; RfAdvParamBLabel.Text = "FM Beta β:"; }
+            else if (mode == 41) { RfAdvFreqLabel.Text = "Z0 (Ω):"; RfAdvParamALabel.Text = "Z_Load (Ω):"; RfAdvParamBLabel.Text = "Sections (N):"; }
+            else if (mode == 42) { RfAdvFreqLabel.Text = "Center f (GHz):"; RfAdvParamALabel.Text = "3GPP TDL Tap:"; RfAdvParamBLabel.Text = "Cal Error:"; }
+            else if (mode == 43) { RfAdvFreqLabel.Text = "SAR BW (MHz):"; RfAdvParamALabel.Text = "OTFS N_D:"; RfAdvParamBLabel.Text = "SEM Offset:"; }
+            else if (mode == 44) { RfAdvFreqLabel.Text = "Xtal f0 (MHz):"; RfAdvParamALabel.Text = "PIN Bias (mA):"; RfAdvParamBLabel.Text = "IF MHz:"; }
+            else { RfAdvFreqLabel.Text = "Freq (GHz / MHz):"; RfAdvParamALabel.Text = "Param A (Order/SNR/BW):"; RfAdvParamBLabel.Text = "Param B (Q/Steer°/Tol%):"; }
+        }
+
         private void RunRfAdvModule()
         {
             if (RfAdvModeCombo == null || RfAdvTopChart == null) return;
             int mode = Math.Max(0, RfAdvModeCombo.SelectedIndex);
+            UpdateRfAdvContextLabels(mode);
             int sub = RfAdvSubCombo != null ? Math.Max(0, RfAdvSubCombo.SelectedIndex) : 1;
             double fVal = RfAdvClampDouble(RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "10.0", 10.0), 0.1, 100.0);
             double pA = RfAdvClampDouble(RfAdvParseDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : "24.0", 24.0), 1.0, 500.0);
@@ -805,6 +843,71 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetAxisStyle("SNR (dB)", "Spectral Efficiency (bps/Hz)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(1, res.SnrDb, res.DigitalBfRate);
                 RfAdvBotChart.SetParametricData(0, res.SnrDb, res.HybridOmpBfRate);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 40) // S2 K-12 AM/DSB/SSB/FM Complete + Carson BW
+            {
+                AnalogModulationBenchResult res = RfPhaseS2Engine.RunAnalogModulationBench(0.7, 2.5, Math.Max(500.0, freqGhz * 250.0));
+                RfAdvTopTitle.Text = "ANALOG MODULATION: ■ AM Waveform  ■ FM Waveform";
+                RfAdvTopChart.SetAxisStyle("Time (us)", "Amplitude (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.TimeUs, res.AmWaveform);
+                RfAdvTopChart.SetParametricData(1, res.TimeUs, res.FmWaveform);
+                RfAdvBotTitle.Text = "SSB SUPPRESSED-CARRIER SPECTRUM (dB)";
+                RfAdvBotChart.SetAxisStyle("Bin", "Level (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                var bins = new double[res.SsbSpectrumDb.Length];
+                for (int i = 0; i < bins.Length; i++) bins[i] = i;
+                RfAdvBotChart.SetParametricData(2, bins, res.SsbSpectrumDb);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 41) // S2 B.Sc. Binomial/Chebyshev + Costas/Gardner
+            {
+                MultiSectionAndSyncResult res = RfPhaseS2Engine.RunMultiSectionAndCarrierSync(50.0, 120.0, 3);
+                RfAdvTopTitle.Text = "MULTI-SECTION TRANSFORMER |S11| (dB): ■ Binomial  ■ Chebyshev";
+                RfAdvTopChart.SetAxisStyle("Freq (GHz)", "|S11| (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.BinomialS11Db);
+                RfAdvTopChart.SetParametricData(1, res.FreqGhz, res.ChebyshevS11Db);
+                RfAdvBotTitle.Text = "COSTAS PHASE LOCK (deg) & GARDNER TIMING ERROR";
+                RfAdvBotChart.SetAxisStyle("Symbol", "Phase / Timing Err", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                var sym = new double[res.CostasPhaseErrDeg.Length];
+                for (int i = 0; i < sym.Length; i++) sym[i] = i;
+                RfAdvBotChart.SetParametricData(2, sym, res.CostasPhaseErrDeg);
+                RfAdvBotChart.SetParametricData(3, sym, res.GardnerTimingErr);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 42) // S2 M.Sc. 2-Port SOLT + mu/mu' + Kuroda + 3GPP TDL
+            {
+                TwoPortSoltMuChannelResult res = RfPhaseS2Engine.RunTwoPortSoltMuAnd3gppTdl(Math.Max(0.5, freqGhz));
+                RfAdvTopTitle.Text = "EDWARDS-SINSKY STABILITY: ■ μ (Source)  ■ μ' (Load)";
+                RfAdvTopChart.SetAxisStyle("Freq (GHz)", "μ / μ'", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.MuSource);
+                RfAdvTopChart.SetParametricData(1, res.FreqGhz, res.MuPrimeLoad);
+                RfAdvBotTitle.Text = "3GPP TR 38.901 TDL-A FREQUENCY SELECTIVE RESPONSE (dB)";
+                RfAdvBotChart.SetAxisStyle("Freq (GHz)", "|H(f)| (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.FreqGhz, res.TdlChannelMagDb);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 43) // S2 Ph.D. SAR LFM + OTFS + .cf32 + ETSI SEM
+            {
+                RadarSarOtfsSemResult res = RfPhaseS2Engine.RunSarOtfsSemAndCf32(Math.Max(20.0, paramA * 5.0));
+                RfAdvTopTitle.Text = "SAR LFM CHIRP MATCHED-FILTER RANGE PROFILE (dB)";
+                RfAdvTopChart.SetAxisStyle("Range (m)", "Compression (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.RangeBinsM, res.SarMatchedFilterDb);
+                RfAdvBotTitle.Text = "ETSI EN 300 328 / 3GPP SEM: ■ Limit  ■ Measured";
+                RfAdvBotChart.SetAxisStyle("Offset (MHz)", "Power (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.SemOffsetMhz, res.SemLimitDbm);
+                RfAdvBotChart.SetParametricData(2, res.SemOffsetMhz, res.SemMeasuredDbm);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else // S2 Analog Pierce/Hartley/Clapp + PIN AGC + Superhet
+            {
+                RfAnalogEquivalentsS2Result res = RfPhaseS2Engine.RunRfAnalogEquivalentsS2(Math.Max(5.0, freqGhz * 2.4));
+                RfAdvTopTitle.Text = "PIERCE CRYSTAL OSCILLATOR BARKHAUSEN LOOP GAIN (dB)";
+                RfAdvTopChart.SetAxisStyle("Freq (MHz)", "Loop Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqMhz, res.PierceLoopGainDb);
+                RfAdvBotTitle.Text = "PIN DIODE AGC ATTENUATION (dB) & SUPERHET IMAGE REJECTION";
+                RfAdvBotChart.SetAxisStyle("Freq (MHz)", "dB", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.FreqMhz, res.PinAgcAttenDb);
+                RfAdvBotChart.SetParametricData(2, res.FreqMhz, res.SuperhetImageRejDb);
                 RfAdvReadoutBox.Text = res.Summary;
             }
 

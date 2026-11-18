@@ -251,11 +251,12 @@ namespace Enf.OcsFFT.App.Views
             DrawCircleMarker(SigSysPzCanvas, zx, zy1, Brushes.LimeGreen, 5);
             DrawCircleMarker(SigSysPzCanvas, zx, zy2, Brushes.LimeGreen, 5);
 
+            Brush stableBr = (Application.Current != null ? Application.Current.TryFindResource("Brush.Accent") as Brush : null) ?? Brushes.DeepSkyBlue;
             var lbl = new TextBlock
             {
                 Text = string.Format(CultureInfo.InvariantCulture, "r={0:F2}, θ=±{1:F0}° ({2})",
                     _interactivePoleRadius, _interactivePoleAngleDeg, _interactivePoleRadius < 1.0 ? "BIBO Stable" : "UNSTABLE"),
-                Foreground = _interactivePoleRadius < 1.0 ? Brushes.LightGreen : Brushes.Salmon,
+                Foreground = _interactivePoleRadius < 1.0 ? stableBr : Brushes.IndianRed,
                 FontSize = 10.5, FontFamily = new FontFamily("Consolas")
             };
             Canvas.SetLeft(lbl, 6); Canvas.SetTop(lbl, 4);
@@ -1444,10 +1445,49 @@ namespace Enf.OcsFFT.App.Views
             DspPkgNTopChart.ZoomExtents();
         }
 
+        private void OnDspPkgNSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            if (DspPkgNSearchBox == null || DspPkgNModeCombo == null) return;
+            string q = (DspPkgNSearchBox.Text ?? "").Trim();
+            for (int i = 0; i < DspPkgNModeCombo.Items.Count; i++)
+            {
+                var ci = DspPkgNModeCombo.Items[i] as ComboBoxItem;
+                if (ci == null) continue;
+                string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                bool match = q.Length == 0 || txt.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                ci.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (q.Length > 0)
+            {
+                for (int i = 0; i < DspPkgNModeCombo.Items.Count; i++)
+                {
+                    var ci = DspPkgNModeCombo.Items[i] as ComboBoxItem;
+                    if (ci != null && ci.Visibility == Visibility.Visible)
+                    {
+                        DspPkgNModeCombo.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+        }
+
+        private void UpdateDspPkgNContextLabels(int mode)
+        {
+            if (DspPkgNParamALabel == null || DspPkgNParamBLabel == null) return;
+            if (mode == 12) { DspPkgNParamALabel.Text = "Supply V (0..30V):"; DspPkgNParamBLabel.Text = "Series R (Ω):"; }
+            else if (mode == 13) { DspPkgNParamALabel.Text = "Pole Angle (deg):"; DspPkgNParamBLabel.Text = "Fs (Hz):"; }
+            else if (mode == 14) { DspPkgNParamALabel.Text = "Image Size (N):"; DspPkgNParamBLabel.Text = "DCT Threshold:"; }
+            else if (mode == 15) { DspPkgNParamALabel.Text = "Noise Sigma:"; DspPkgNParamBLabel.Text = "EEG Gain:"; }
+            else if (mode == 16) { DspPkgNParamALabel.Text = "Graph Nodes (N):"; DspPkgNParamBLabel.Text = "Q15 Scale:"; }
+            else if (mode == 17) { DspPkgNParamALabel.Text = "Temp (K):"; DspPkgNParamBLabel.Text = "Resistor R (Ω):"; }
+            else { DspPkgNParamALabel.Text = "Param A (V/f/Taps/BPM):"; DspPkgNParamBLabel.Text = "Param B (R/Pole/SNR):"; }
+        }
+
         private void RunDspPkgNModule()
         {
             if (DspPkgNModeCombo == null || DspPkgNTopChart == null) return;
             int mode = Math.Max(0, DspPkgNModeCombo.SelectedIndex);
+            UpdateDspPkgNContextLabels(mode);
             int sub = DspPkgNSubCombo != null ? Math.Max(0, DspPkgNSubCombo.SelectedIndex) : 0;
             double pA = DspAdvClampDouble(DspAdvParseDouble(DspPkgNParamABox != null ? DspPkgNParamABox.Text : "5.0", 5.0), 0.1, 10000.0);
             double pB = DspAdvClampDouble(DspAdvParseDouble(DspPkgNParamBBox != null ? DspPkgNParamBBox.Text : "1000", 1000.0), 0.1, 1e6);
@@ -1530,7 +1570,7 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNReadoutBox.Text = res.Summary;
                 DspPkgNKpiBar.SetCard(0, "IMF MODES", "IMF1 + IMF2", KpiStatusKind.Pass);
             }
-            else
+            else if (mode == 10 || mode == 11)
             {
                 PanTompkinsHrvAndRtlResult res = DspStandardClosureEngine.RunPanTompkinsHrvAndVerilogRtl(Math.Max(45.0, Math.Min(160.0, pA * 14.0)));
                 DspPkgNTopChart.SetParametricData(0, res.TimeSec, res.EcgRaw);
@@ -1538,6 +1578,72 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNReadoutBox.Text = res.Summary + "\r\n\r\n" + res.VerilogRtlFir;
                 DspPkgNKpiBar.SetCard(0, "MEAN HR", res.MeanHrBpm.ToString("F1", CultureInfo.InvariantCulture) + " BPM", KpiStatusKind.Pass);
                 DspPkgNKpiBar.SetCard(1, "RMSSD", res.RmssdMs.ToString("F1", CultureInfo.InvariantCulture) + " ms", KpiStatusKind.Pass);
+            }
+            else if (mode == 12)
+            {
+                InteractiveBreadboardDmmResult res = DspPhaseS2Engine.SimulateInteractiveBreadboardAndDmm(pA, pB, 330.0, sub != 2, sub);
+                DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                DspPkgNCircuit.Visibility = Visibility.Visible;
+                DspPkgNCircuit.SetCircuitState("S2 Physical Breadboard + 4.5-Digit DMM", res.DmmRange, pA, res.NodeVoltageV, res.CurrentMa, CircuitTopologyKind.BreadboardPhysical);
+                DspPkgNBotChart.SetParametricData(0, res.SensorTempSweepC, res.AdcCodes);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "DMM", res.DmmReading.ToString("F4", CultureInfo.InvariantCulture) + " " + res.DmmUnit, KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "FUSE", res.FuseBlown ? "TRIPPED" : "OK", res.FuseBlown ? KpiStatusKind.Violation : KpiStatusKind.Pass);
+            }
+            else if (mode == 13)
+            {
+                double rPole = Math.Min(0.98, Math.Max(0.2, _interactivePoleRadius));
+                double th = (pA > 5.0 ? pA : _interactivePoleAngleDeg) * Math.PI / 180.0;
+                var poles = new[] { Complex.FromPolarCoordinates(rPole, th), Complex.FromPolarCoordinates(rPole, -th) };
+                var zeros = new[] { new Complex(-1.0, 0.0), new Complex(1.0, 0.0) };
+                PoleZeroFilterEvalResult res = DspPhaseS2Engine.EvaluateArbitraryPoleZeroFilter(poles, zeros, pB > 100.0 ? pB : 10000.0);
+                DspPkgNTopChart.SetParametricData(0, res.FreqNorm, res.MagDb);
+                DspPkgNBotChart.SetParametricData(1, res.FreqNorm, res.GroupDelaySamples);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "MAX |P|", res.MaxPoleRadius.ToString("F3", CultureInfo.InvariantCulture), res.BiboStable ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                DspPkgNKpiBar.SetCard(1, "STABILITY", res.BiboStable ? "BIBO OK" : "UNSTABLE", res.BiboStable ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+            }
+            else if (mode == 14)
+            {
+                Image2dDspResult res = DspPhaseS2Engine.Run2dImageFftAndDct((int)Math.Max(12, Math.Min(36, pA * 4)));
+                DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                DspPkgNHeatmap.Visibility = Visibility.Visible;
+                DspPkgNHeatmap.SetMatrix(res.SpatialSobelEdge, 0.0, 500.0);
+                var xs = new double[res.RowProfileBefore.Length];
+                for (int i = 0; i < xs.Length; i++) xs[i] = i;
+                DspPkgNBotChart.SetParametricData(0, xs, res.RowProfileBefore);
+                DspPkgNBotChart.SetParametricData(1, xs, res.RowProfileAfter);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "2D-DCT PSNR", res.CompressionPsnrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+            }
+            else if (mode == 15)
+            {
+                MultirateWienerEegResult res = DspPhaseS2Engine.RunMultirateQmfAndWienerEeg(Math.Min(1.5, Math.Max(0.05, pA * 0.05)));
+                DspPkgNTopChart.SetParametricData(0, res.FreqNorm, res.QmfTotalMagDb);
+                DspPkgNBotChart.SetParametricData(1, res.EegBandLabels, res.EegBandPowerUv2);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "QMF ERR", res.QmfReconstructionErrorDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+            }
+            else if (mode == 16)
+            {
+                GspAndSystolicRtlResult res = DspPhaseS2Engine.RunGspAndBitTrueSystolicFir((int)Math.Max(4, Math.Min(16, pA)));
+                var idx = new double[res.BitTrueOutput.Length];
+                for (int i = 0; i < idx.Length; i++) idx[i] = i;
+                DspPkgNTopChart.SetParametricData(0, res.GraphEigenvalues, res.GraphSpectrum);
+                DspPkgNBotChart.SetParametricData(1, idx, res.FloatRefOutput);
+                DspPkgNBotChart.SetParametricData(2, idx, res.BitTrueOutput);
+                DspPkgNReadoutBox.Text = res.Summary + "\r\n\r\n" + res.SystemVerilogTb + "\r\n\r\n" + res.VcdWaveform;
+                DspPkgNKpiBar.SetCard(0, "IEEE 519 THD", res.Ieee519ThdPct.ToString("F1", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "CISPR32 QP", res.CisprPeakDbuv.ToString("F1", CultureInfo.InvariantCulture) + " dBuV", KpiStatusKind.Pass);
+            }
+            else
+            {
+                DspAnalogEquivalentsS2Result res = DspPhaseS2Engine.RunDspAnalogEquivalentsS2(Math.Max(100.0, pB), Math.Max(77.0, pA * 60.0));
+                DspPkgNTopChart.SetParametricData(0, res.LorenzX, res.LorenzZ);
+                DspPkgNBotChart.SetParametricData(1, res.KhnNotchFreqHz, res.KhnNotchMagDb);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "THERMAL NOISE", res.TotalInputNoiseNvrthz.ToString("F2", CultureInfo.InvariantCulture) + " nV/rtHz", KpiStatusKind.Neutral);
+                DspPkgNKpiBar.SetCard(1, "STAGE NF", res.AnalogStageNfDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
             }
             DspPkgNTopChart.ZoomExtents();
             DspPkgNBotChart.ZoomExtents();

@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico"
+<Window Icon="/Resources/app.ico"
         x:Class="Enf.OcsFFT.App.Views.RfLabWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -911,6 +911,8 @@
                             <StackPanel>
                                 <GroupBox Header="ADVANCED RF MODULE SELECTOR">
                                     <StackPanel>
+                                        <TextBox x:Name="RfAdvSearchBox" ToolTip="Search 45 RF modules (e.g. Carson, Binomial, SOLT, SAR, OTFS, Pierce)"
+                                                 TextChanged="OnRfAdvSearchChanged" Margin="0,0,0,4" />
                                         <ComboBox x:Name="RfAdvModeCombo" SelectedIndex="0" SelectionChanged="OnRfAdvParamChanged" Margin="0,2">
                                             <ComboBoxItem Content="1. Interactive Smith Ladder Builder" />
                                             <ComboBoxItem Content="2. Rectangular Waveguide (TE_mn / TM_mn)" />
@@ -952,6 +954,11 @@
                                             <ComboBoxItem Content="38. [4G/5G] SC-FDMA vs OFDMA PAPR CCDF Envelope" />
                                             <ComboBoxItem Content="39. [Ph.D.] Dolph-Chebyshev Array Mutual Coupling Z_mn Sidelobes" />
                                             <ComboBoxItem Content="40. [Ph.D.] 3GPP TR 38.901 mmWave Hybrid OMP Beamforming" />
+                                            <ComboBoxItem Content="41. [S2 K-12] AM / DSB-SC / SSB / FM Complete + Carson BW" />
+                                            <ComboBoxItem Content="42. [S2 B.Sc.] Binomial &amp; Chebyshev Transformers + Costas/Gardner" />
+                                            <ComboBoxItem Content="43. [S2 M.Sc.] 2-Port SOLT + μ/μ' Stability + Kuroda + 3GPP TDL" />
+                                            <ComboBoxItem Content="44. [S2 Ph.D.] SAR LFM Pulse Comp + OTFS + .cf32 + ETSI SEM" />
+                                            <ComboBoxItem Content="45. [S2 Analog] Pierce/Hartley/Clapp Osc + PIN AGC + Superhet" />
                                         </ComboBox>
                                         <Grid Margin="0,5,0,0">
                                             <Grid.ColumnDefinitions>
@@ -964,11 +971,11 @@
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
-                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Freq (GHz / MHz):" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="RfAdvFreqLabel" Grid.Row="0" Grid.Column="0" Text="Freq (GHz / MHz):" VerticalAlignment="Center" />
                                             <TextBox Grid.Row="0" Grid.Column="1" x:Name="RfAdvFreqBox" Text="10.0" Margin="0,2" />
-                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Param A (Order/SNR/BW):" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="RfAdvParamALabel" Grid.Row="1" Grid.Column="0" Text="Param A (Order/SNR/BW):" VerticalAlignment="Center" />
                                             <TextBox Grid.Row="1" Grid.Column="1" x:Name="RfAdvParamABox" Text="24.0" Margin="0,2" />
-                                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Param B (Q/Steer°/Tol%):" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="RfAdvParamBLabel" Grid.Row="2" Grid.Column="0" Text="Param B (Q/Steer°/Tol%):" VerticalAlignment="Center" />
                                             <TextBox Grid.Row="2" Grid.Column="1" x:Name="RfAdvParamBBox" Text="25.0" Margin="0,2" />
                                             <TextBlock Grid.Row="3" Grid.Column="0" Text="Sub-Preset / Channel:" VerticalAlignment="Center" />
                                             <ComboBox Grid.Row="3" Grid.Column="1" x:Name="RfAdvSubCombo" SelectedIndex="1" Margin="0,2">

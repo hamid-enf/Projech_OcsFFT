@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / OnlineCloudFederationEngine.cs
 // ---------------------------------------------------------------------
 // Package L + Q — True Online Digital Lab Federation:
@@ -182,7 +182,7 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         // ==============================================================
-        // 4. 3-DOMAIN HTML5 + BIDIRECTIONAL WEBSOCKET WEB WORKBENCH
+        // 4. 3-DOMAIN HTML5 + REAL-DATA BIDIRECTIONAL WEBSOCKET PORTAL
         // ==============================================================
         public static string BuildFullOnlineLabWebHtml(int port)
         {
@@ -192,19 +192,24 @@ namespace Enf.OcsFFT.Core.Signals
             sb.AppendLine("<style>body{font-family:Segoe UI,sans-serif;background:#10151e;color:#e6edf3;margin:16px;}");
             sb.AppendLine(".tabs button{background:#1e293b;color:#cbd5e1;border:1px solid #334155;padding:8px 14px;cursor:pointer;margin-right:4px;}");
             sb.AppendLine(".tabs button.active{background:#2563eb;color:#fff;} .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;}");
-            sb.AppendLine(".card{background:#18202c;border:1px solid #2e3b4e;border-radius:8px;padding:12px;}canvas{width:100%;height:210px;background:#0b1017;border-radius:4px;}</style></head><body>");
-            sb.AppendLine("<h2>ENF OcsFFT 3-Domain Cloud Lab (DSP · RF Smith · Robotics · RFC 6455 Live Hardware)</h2>");
-            sb.AppendLine("<div class='tabs'><button class='active' onclick='setTab(0,this)'>1. DSP &amp; Scope</button><button onclick='setTab(1,this)'>2. RF Smith Chart</button><button onclick='setTab(2,this)'>3. Robotics 2D Arm</button></div>");
-            sb.AppendLine("<div class='card' style='margin-top:10px'>Student ID: <input id='sid' value='student_01'/> Freq (Hz): <input id='freq' type='range' min='50' max='1000' value='250' oninput='sendWsFreq(this.value)'/> ");
-            sb.AppendLine("<button onclick='runRpc(\"end2end.run\")'>Run E2E Chain</button> <button onclick='runRpc(\"gum.budget\")'>GUM Budget</button> <button onclick='runRpc(\"hw.stream\")'>Live HW Tap</button> <button onclick='connectWs()'>Connect 60fps WS</button></div>");
-            sb.AppendLine("<div class='grid'><div class='card'><h3 id='cvTitle'>Live Signal / Smith / Arm Canvas</h3><canvas id='cv' width='520' height='210'></canvas></div>");
-            sb.AppendLine("<div class='card'><h3>IEEE 1876 Telemetry &amp; GUM</h3><pre id='out'>Ready on port " + port.ToString(CultureInfo.InvariantCulture) + "</pre></div></div>");
-            sb.AppendLine("<script>let tab=0,ws=null;");
-            sb.AppendLine("function setTab(t,b){tab=t;document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('active'));b.classList.add('active');draw(250);}");
-            sb.AppendLine("async function runRpc(m){const r=await fetch('/rpc',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',method:m,studentId:document.getElementById('sid').value})});document.getElementById('out').innerText=await r.text();draw(parseFloat(document.getElementById('freq').value));}");
-            sb.AppendLine("function connectWs(){ws=new WebSocket('ws://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + "/ws');ws.onmessage=e=>{document.getElementById('out').innerText=e.data;draw(parseFloat(document.getElementById('freq').value));};ws.onopen=()=>ws.send('stream.start');}");
-            sb.AppendLine("function sendWsFreq(v){if(ws&&ws.readyState===1)ws.send('set_freq:'+v);draw(parseFloat(v));}");
-            sb.AppendLine("function draw(f){const ctx=document.getElementById('cv').getContext('2d');ctx.clearRect(0,0,520,210);ctx.strokeStyle='#4ec9d4';if(tab===0){ctx.beginPath();for(let x=0;x<520;x++){const y=105+72*Math.sin(x*0.0002*f);x?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();}else if(tab===1){ctx.beginPath();ctx.arc(260,105,85,0,6.28);ctx.stroke();ctx.fillStyle='#f59e0b';ctx.beginPath();ctx.arc(260+35*Math.cos(f*0.01),105-35*Math.sin(f*0.01),6,0,6.28);ctx.fill();}else{const a1=f*0.003,a2=a1*1.4;const x1=260+65*Math.cos(a1),y1=170-65*Math.sin(a1),x2=x1+55*Math.cos(a2),y2=y1-55*Math.sin(a2);ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(260,170);ctx.lineTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.lineWidth=1;}}draw(250);</script></body></html>");
+            sb.AppendLine(".card{background:#18202c;border:1px solid #2e3b4e;border-radius:8px;padding:12px;}canvas{width:100%;height:220px;background:#0b1017;border-radius:4px;}</style></head><body>");
+            sb.AppendLine("<h2>ENF OcsFFT Persistent 3-Domain Cloud Lab (RBAC · Hardware Lease · RFC 6455 Live Arrays)</h2>");
+            sb.AppendLine("<div class='tabs'><button class='active' onclick='setTab(0,this)'>1. DSP Scope + FFT</button><button onclick='setTab(1,this)'>2. RF Smith Chart</button><button onclick='setTab(2,this)'>3. Robotics 2D Arm</button></div>");
+            sb.AppendLine("<div class='card' style='margin-top:10px'>User: <input id='sid' value='student_01' size='12'/> Role: <select id='role'><option value='0'>Student</option><option value='1'>TA</option><option value='2'>Instructor</option></select> ");
+            sb.AppendLine("Freq (Hz): <input id='freq' type='range' min='50' max='1000' value='250' oninput='sendWsFreq(this.value)'/> ");
+            sb.AppendLine("<button onclick='runRpc(\"auth.login\")'>Login RBAC</button> <button onclick='runRpc(\"hw.lease\")'>Reserve HW</button> <button onclick='runRpc(\"hw.release\")'>Release HW</button> ");
+            sb.AppendLine("<button onclick='runRpc(\"end2end.run\")'>Run E2E</button> <button onclick='runRpc(\"gum.budget\")'>GUM</button> <button onclick='connectWs()'>Connect Live WS</button></div>");
+            sb.AppendLine("<div class='grid'><div class='card'><h3 id='cvTitle'>Live Telemetry Canvas (WebSocket / JSON-RPC Real Data)</h3><canvas id='cv' width='520' height='220'></canvas></div>");
+            sb.AppendLine("<div class='card'><h3>IEEE 1876 Telemetry, Lease &amp; GUM</h3><pre id='out'>Ready on port " + port.ToString(CultureInfo.InvariantCulture) + "</pre></div></div>");
+            sb.AppendLine("<script>let tab=0,ws=null,lastFrame={samples:[],fftDb:[],gammaRe:0.35,gammaIm:-0.25,j1Deg:35,j2Deg:48};");
+            sb.AppendLine("function setTab(t,b){tab=t;document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('active'));b.classList.add('active');renderRealData();}");
+            sb.AppendLine("async function runRpc(m){const r=await fetch('/rpc',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',method:m,studentId:document.getElementById('sid').value,role:document.getElementById('role').value})});const txt=await r.text();document.getElementById('out').innerText=txt;try{const j=JSON.parse(txt);if(j.result&&j.result.samples){lastFrame=j.result;renderRealData();}}catch{}}");
+            sb.AppendLine("function connectWs(){ws=new WebSocket('ws://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + "/ws');ws.onmessage=e=>{document.getElementById('out').innerText=e.data;try{lastFrame=JSON.parse(e.data);renderRealData();}catch{}};ws.onopen=()=>ws.send('stream.start');}");
+            sb.AppendLine("function sendWsFreq(v){if(ws&&ws.readyState===1)ws.send('set_freq:'+v);}");
+            sb.AppendLine("function renderRealData(){const ctx=document.getElementById('cv').getContext('2d');ctx.clearRect(0,0,520,220);");
+            sb.AppendLine("if(tab===0){const s=lastFrame.samples||[];if(s.length>1){let mn=Math.min(...s),mx=Math.max(...s);if(mx-mn<1e-6){mx+=1;mn-=1;}ctx.strokeStyle='#4ec9d4';ctx.beginPath();for(let i=0;i<s.length;i++){const x=i*520/(s.length-1),y=195-((s[i]-mn)/(mx-mn))*170;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();}const f=lastFrame.fftDb||[];if(f.length>1){ctx.strokeStyle='#f59e0b';ctx.beginPath();for(let i=0;i<f.length;i++){const x=i*520/(f.length-1),y=200-Math.max(0,Math.min(180,(f[i]+80)*2));i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();}}");
+            sb.AppendLine("else if(tab===1){ctx.strokeStyle='#60a5fa';ctx.beginPath();ctx.arc(260,110,88,0,6.28);ctx.stroke();const gr=lastFrame.gammaRe||0,gi=lastFrame.gammaIm||0;ctx.fillStyle='#f59e0b';ctx.beginPath();ctx.arc(260+gr*88,110-gi*88,6,0,6.28);ctx.fill();}");
+            sb.AppendLine("else{const a1=(lastFrame.j1Deg||30)*Math.PI/180,a2=(lastFrame.j2Deg||45)*Math.PI/180;const x1=260+65*Math.cos(a1),y1=175-65*Math.sin(a1),x2=x1+55*Math.cos(a1+a2),y2=y1-55*Math.sin(a1+a2);ctx.strokeStyle='#34d399';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(260,175);ctx.lineTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.lineWidth=1;}}renderRealData();</script></body></html>");
             return sb.ToString();
         }
     }

@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RoboticsLabWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RoboticsLabWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
@@ -101,11 +101,11 @@
                             <RowDefinition Height="6" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <Border Grid.Row="0" Background="#0D121A" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
                             <Grid>
                                 <Canvas x:Name="Rob2dCanvas" Background="Transparent" MouseLeftButtonDown="OnRob2dCanvasClick" SizeChanged="OnRob2dCanvasResize" />
                                 <TextBlock Text="2D WORKSPACE · YOSHIKAWA MANIPULABILITY ELLIPSOID · CLICK TO SET TARGET"
-                                           FontSize="10.5" FontFamily="Consolas" Foreground="#8CA5C3" Margin="8,6" IsHitTestVisible="False" />
+                                           FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Margin="8,6" IsHitTestVisible="False" />
                             </Grid>
                         </Border>
                         <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />
@@ -245,13 +245,7 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <Border Grid.Column="1" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Color="#0D1626" Offset="0.0" />
-                                <GradientStop Color="#070B13" Offset="1.0" />
-                            </LinearGradientBrush>
-                        </Border.Background>
+                    <Border Grid.Column="1" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -263,7 +257,7 @@
                                 <Button Content="Front" Click="OnCam3dFront" Padding="8,2" Margin="0,0,4,2" />
                                 <Button Content="Side" Click="OnCam3dSide" Padding="8,2" Margin="0,0,8,2" />
                                 <TextBlock Text="Left-Drag: Orbit 360° · Wheel: Zoom · Metallic Cylinders + Floor Shadows + Parallel Gripper"
-                                           FontSize="10.5" FontFamily="Consolas" Foreground="#94B3D7" VerticalAlignment="Center" />
+                                           FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                             </WrapPanel>
                             <Viewport3D x:Name="Rob3dViewport" Grid.Row="1"
                                         MouseLeftButtonDown="OnRob3dMouseDown" MouseLeftButtonUp="OnRob3dMouseUp"
@@ -334,13 +328,7 @@
                             <RowDefinition Height="6" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <Border Grid.Row="0" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#0D192B" Offset="0.0" />
-                                    <GradientStop Color="#050911" Offset="1.0" />
-                                </LinearGradientBrush>
-                            </Border.Background>
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
                             <Grid>
                                 <!-- Single Studio / Wrist Camera Viewport -->
                                 <Viewport3D x:Name="RobArViewport"
@@ -369,18 +357,18 @@
                                     </Border>
                                 </Grid>
                                 <Border x:Name="RobArHudPanel" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="10"
-                                        Background="#B00F172A" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="4" Padding="8,5" IsHitTestVisible="False">
-                                    <TextBlock x:Name="RobArHudText" FontFamily="Consolas" FontSize="10.5" Foreground="#7DD3FC"
+                                        Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1" CornerRadius="4" Padding="8,5" IsHitTestVisible="False">
+                                    <TextBlock x:Name="RobArHudText" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource Brush.Accent}"
                                                Text="AR/VR SPATIAL HUD · Tag#101 · Tag#204 · Tag#308" />
                                 </Border>
                             </Grid>
                         </Border>
                         <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
-                        <Border Grid.Row="2" Background="#0D121A" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
                             <Grid>
                                 <Canvas x:Name="RobLidarCanvas" SizeChanged="OnLidarCanvasResize" />
                                 <TextBlock Text="360° 2D LiDAR OCCUPANCY SCAN + ISO/TS 15066 SAFETY RINGS (GREEN SAFE · YELLOW SLOW · RED E-STOP)"
-                                           FontSize="10" FontFamily="Consolas" Foreground="#8CA5C3" Margin="8,5" IsHitTestVisible="False" />
+                                           FontSize="10" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Margin="8,5" IsHitTestVisible="False" />
                             </Grid>
                         </Border>
                     </Grid>
@@ -445,11 +433,11 @@
                             <RowDefinition Height="6" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <Border Grid.Row="0" Background="#0D121A" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
                             <Grid>
                                 <Canvas x:Name="RobMobCanvas" SizeChanged="OnMobCanvasResize" />
                                 <TextBlock Text="DIFFERENTIAL-DRIVE COULTER PURE-PURSUIT PATH TRACKING (DASHED = WAYPOINTS, CYAN = ROBOT PATH)"
-                                           FontSize="10" FontFamily="Consolas" Foreground="#8CA5C3" Margin="8,5" IsHitTestVisible="False" />
+                                           FontSize="10" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Margin="8,5" IsHitTestVisible="False" />
                             </Grid>
                         </Border>
                         <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
@@ -479,6 +467,8 @@
                         <StackPanel>
                             <GroupBox Header="Advanced Robotics &amp; Autonomous Module">
                                 <StackPanel>
+                                    <TextBox x:Name="RobAdvSearchBox" ToolTip="Search 35 modules (e.g. SLAM, 7-DOF, AMCL, ISO, Quad, Arduino)"
+                                             TextChanged="OnRobAdvSearchChanged" Margin="0,0,0,4" />
                                     <ComboBox x:Name="RobAdvModeCombo" SelectedIndex="0" SelectionChanged="OnRobAdvParamChanged" Margin="0,2">
                                         <ComboBoxItem Content="1. Full 6-DOF Pose IK (X,Y,Z + RPY) &amp; D-H Matrix" />
                                         <ComboBoxItem Content="2. MoveJ (Joint Quintic) vs MoveL (Cartesian SLERP)" />
@@ -511,6 +501,10 @@
                                         <ComboBoxItem Content="29. [B.Sc.] Thermocouple K-Type + Wheatstone Strain &amp; Hall Tachometer" />
                                         <ComboBoxItem Content="30. [M.Sc.] Hybrid Position/Force Compliance Control (Raibert-Craig)" />
                                         <ComboBoxItem Content="31. [ISO/TS 15066 &amp; ISO 9283] Effective Mass m_R &amp; Pose Repeatability" />
+                                        <ComboBoxItem Content="32. [S2 K-12] Interactive Line Arena + Arduino .ino &amp; IMU Allan/Madgwick" />
+                                        <ComboBoxItem Content="33. [S2 B.Sc.] Stepper 1/32 Microstepping &amp; 7-DOF DLS IK Obstacle Avoid" />
+                                        <ComboBoxItem Content="34. [S2 M.Sc.] AMCL Particle Filter LiDAR Raycast &amp; Pose-Graph SLAM" />
+                                        <ComboBoxItem Content="35. [S2 Ph.D./ISO] Quad SE(3) + ISO 13849-1 PLd + Wave Teleoperation" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>
@@ -523,24 +517,24 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
-                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Pose X / Y / Z (m):" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="RobAdvParam1Label" Grid.Row="0" Grid.Column="0" Text="Pose X / Y / Z (m):" VerticalAlignment="Center" />
                                         <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
                                             <TextBox x:Name="RobAdvXBox" Text="0.42" Width="62" Margin="0,0,4,0" />
                                             <TextBox x:Name="RobAdvYBox" Text="0.18" Width="62" Margin="0,0,4,0" />
                                             <TextBox x:Name="RobAdvZBox" Text="0.34" Width="62" />
                                         </StackPanel>
-                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Roll / Pitch / Yaw (°):" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="RobAdvParam2Label" Grid.Row="1" Grid.Column="0" Text="Roll / Pitch / Yaw (°):" VerticalAlignment="Center" />
                                         <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
                                             <TextBox x:Name="RobAdvRollBox" Text="0" Width="62" Margin="0,0,4,0" />
                                             <TextBox x:Name="RobAdvPitchBox" Text="90" Width="62" Margin="0,0,4,0" />
                                             <TextBox x:Name="RobAdvYawBox" Text="15" Width="62" />
                                         </StackPanel>
-                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="True Load (kg) / Stiff:" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="RobAdvParam3Label" Grid.Row="2" Grid.Column="0" Text="True Load (kg) / Stiff:" VerticalAlignment="Center" />
                                         <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
                                             <TextBox x:Name="RobAdvLoadBox" Text="3.5" Width="94" Margin="0,0,6,0" />
                                             <TextBox x:Name="RobAdvStiffBox" Text="1200" Width="94" />
                                         </StackPanel>
-                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Odom Noise / Gust (N):" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="RobAdvParam4Label" Grid.Row="3" Grid.Column="0" Text="Odom Noise / Gust (N):" VerticalAlignment="Center" />
                                         <TextBox Grid.Row="3" Grid.Column="1" x:Name="RobAdvNoiseBox" Text="1.0" Margin="0,2" />
                                     </Grid>
                                     <WrapPanel Margin="0,6,0,0">
@@ -548,7 +542,9 @@
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         <Button Content="Pin Ref" Click="OnPinRobAdvRef" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Clear Ref" Click="OnClearRobAdvRef" Padding="8,6" Margin="0,0,5,4" />
-                                        <Button Content="Live HW Tap" Click="OnPullLiveHwTapRob" Padding="8,6" Margin="0,0,0,4" />
+                                        <Button Content="Live HW Tap" Click="OnPullLiveHwTapRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Live EnfDevice" Click="OnPullLiveEnfDeviceRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="ROSBridge v2" Click="OnConnectRosBridgeRob" Padding="8,6" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -576,18 +572,25 @@
                                         <ColumnDefinition x:Name="RobAdvSpatialCol" Width="290" />
                                     </Grid.ColumnDefinitions>
                                     <controls:NativeLinePlot x:Name="RobAdvTopChart" Grid.Column="0" />
-                                    <Border Grid.Column="1" Margin="6,0,0,0" Background="#101824" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
+                                    <Border Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
                                         <Canvas x:Name="RobAdvSpatialCanvas" ClipToBounds="True" Background="Transparent" SizeChanged="OnRobAdvSpatialSizeChanged" />
                                     </Border>
                                 </Grid>
                             </Grid>
                         </Border>
-                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
-                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                        <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />
+                        <Border Grid.Row="3" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                 <TextBlock x:Name="RobAdvBotTitle" Grid.Row="0" Text="JOINT VELOCITY / CONTACT FORCE / 3σ COVARIANCE / ATE" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
-                                <controls:NativeLinePlot x:Name="RobAdvBotChart" Grid.Row="1" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="290" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="RobAdvBotChart" Grid.Column="0" />
+                                    <controls:NativeMesh3DPlot x:Name="RobAdvMesh3d" Grid.Column="1" Margin="6,0,0,0" />
+                                </Grid>
                             </Grid>
                         </Border>
                     </Grid>

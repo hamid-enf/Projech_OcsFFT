@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -45,6 +45,9 @@ namespace Enf.OcsFFT.App.Dialogs
             _allItems.Add(new PaletteItem { Tag = "Robotics · B.Sc.", Title = "Ackermann vs Mecanum Drive, Quaternion SLERP & H-Bridge 18A Stall", ActionKey = "robotics:H-Bridge" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · M.Sc.", Title = "Hybrid Position/Force Control (Raibert-Craig) & Industrial Sensors", ActionKey = "robotics:Hybrid" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · ISO", Title = "ISO/TS 15066 Effective Mass m_R & ISO 9283 Pose Repeatability", ActionKey = "robotics:9283" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · S2", Title = "Physical Breadboard + 4.5-Digit DMM, Arbitrary Pole-Zero Drag, 2D DCT, PR-QMF & GSP", ActionKey = "dsp:11E" });
+            _allItems.Add(new PaletteItem { Tag = "RF · S2", Title = "AM/FM Carson BW, Binomial/Chebyshev, 2-Port SOLT μ/μ', SAR LFM, OTFS & Pierce Osc", ActionKey = "rf:Carson" });
+            _allItems.Add(new PaletteItem { Tag = "Robotics · S2", Title = "Line Arena + Arduino .ino, 7-DOF DLS IK, AMCL SLAM, Quad SE(3) & ISO 13849-1", ActionKey = "robotics:AMCL" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Oscilloscope — Live Analog CH1..CH4 (ScopeTapHub Master)", ActionKey = "scope" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "FFT Spectrum Analyzer & EMC Masks", ActionKey = "fft" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Signal Lab — Arbitrary & Modulated Generator", ActionKey = "siglab" });

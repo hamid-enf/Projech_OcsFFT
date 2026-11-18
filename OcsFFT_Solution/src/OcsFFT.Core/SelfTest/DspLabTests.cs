@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
@@ -51,6 +51,7 @@ namespace Enf.OcsFFT.Core
             TestAnalogAndUnifiedPackagesEFGH();
             TestDeepFrontierPackagesIJKL();
             TestStandardClosurePackagesNOPQ();
+            TestPhaseS1S2S3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1174,6 +1175,61 @@ namespace Enf.OcsFFT.Core
             var pipeOrder = pipe.TopologicalSort();
             SelfTest.Check(abetVerify.Contains("HMAC=VALID") && fullPortal.Contains("RF Smith Chart") && pipeOrder.Count == 4,
                 "Package Q (OnlineCloudFederation + Gateway + PipelineGraph): Bidirectional WebSocket Portal, ABET/GUM Notebook & Cross-Domain Pipeline");
+        }
+
+        private static void TestPhaseS1S2S3()
+        {
+            // S1: RBAC HMAC Session, Hardware Lease Queue, Real Telemetry Frame, ROSBridge v2, Persistent Gateway + LTI AGS
+            LabAuthSession sStu = OnlineLabSessionPlatform.IssueSessionToken("stu_01", LabUserRole.Student, "key123");
+            LabAuthSession sIns = OnlineLabSessionPlatform.IssueSessionToken("prof_01", LabUserRole.Instructor, "key123");
+            LabAuthSession vStu = OnlineLabSessionPlatform.ValidateSessionToken(sStu.Token, "key123");
+            LabAuthSession vIns = OnlineLabSessionPlatform.ValidateSessionToken(sIns.Token, "key123");
+            bool stuOk = vStu.Valid
+                && !OnlineLabSessionPlatform.AuthorizeAction(vStu, "grade.override")
+                && vIns.Valid
+                && OnlineLabSessionPlatform.AuthorizeAction(vIns, "grade.override");
+            HardwareLeaseResult l1 = OnlineLabSessionPlatform.RequestHardwareLease("stu_01", 60.0);
+            HardwareLeaseResult l2 = OnlineLabSessionPlatform.RequestHardwareLease("stu_02", 60.0);
+            bool rel = OnlineLabSessionPlatform.ReleaseHardwareLease("stu_01");
+            string wsFrame = OnlineLabSessionPlatform.BuildRealTimeTelemetryFrame(1, 250.0, new[] { 0.1, 0.2, -0.1 }, new[] { -20.0, -35.0 }, 0.2, -0.1, 30.0, 45.0, "TestSrc");
+            string rosFrame = OnlineLabSessionPlatform.BuildRosBridgePublishFrame("/joint_states", "std_msgs/Float64MultiArray", new[] { 0.1, 0.2 });
+            string portalHtml = OnlineCloudFederationEngine.BuildFullOnlineLabWebHtml(18760);
+            string ltiJson = OnlineLabGatewayEngine.BuildLtiAgsScoreJson(new OnlineLabPackage { StudentId = "stu_01", ScorePct = 95.0, Sha256Hash = "abc" });
+            SelfTest.Check(stuOk && l1.Granted && !l2.Granted && l2.QueuePosition >= 1 && rel
+                && wsFrame.Contains("\"samples\":[") && rosFrame.Contains("\"op\":\"publish\"")
+                && portalHtml.Contains("renderRealData") && !portalHtml.Contains("Math.sin") && ltiJson.Contains("scoreGiven"),
+                "Phase S1 (OnlineLabSessionPlatform + Gateway): RBAC HMAC, Hardware Lease Queue, Real Telemetry Array WS, ROSBridge v2 & LTI 1.3 AGS");
+
+            // S2 DSP: Breadboard/DMM, Arbitrary Pole-Zero, 2D DCT, PR-QMF/EEG, GSP/Systolic VCD, Analog Lorenz/KHN
+            InteractiveBreadboardDmmResult bb = DspPhaseS2Engine.SimulateInteractiveBreadboardAndDmm(5.0, 220.0, 330.0);
+            PoleZeroFilterEvalResult pz = DspPhaseS2Engine.EvaluateArbitraryPoleZeroFilter(null, null, 10000.0);
+            Image2dDspResult img2d = DspPhaseS2Engine.Run2dImageFftAndDct(16);
+            MultirateWienerEegResult qmf = DspPhaseS2Engine.RunMultirateQmfAndWienerEeg(0.2);
+            GspAndSystolicRtlResult gsp = DspPhaseS2Engine.RunGspAndBitTrueSystolicFir(8);
+            DspAnalogEquivalentsS2Result anaDsp = DspPhaseS2Engine.RunDspAnalogEquivalentsS2(10000.0, 300.0);
+            SelfTest.Check(bb.LedLit && !bb.FuseBlown && pz.BiboStable && pz.GroupDelaySamples.Length == 128
+                && img2d.CompressionPsnrDb > 10.0 && qmf.QmfTotalMagDb.Length == 64
+                && gsp.VcdWaveform.Contains("$enddefinitions") && anaDsp.LorenzX.Length == 400 && anaDsp.TotalInputNoiseNvrthz > 5.0,
+                "Phase S2 [DSP]: Interactive Breadboard/DMM, Pole-Zero Z-Filter, 2D Sobel/DCT, PR-QMF/EEG, GSP/Systolic .vcd & Analog Lorenz/KHN");
+
+            // S2 RF: AM/FM Carson, Binomial/Chebyshev + Costas, 2-Port SOLT mu/mu' + TDL, SAR/OTFS/SEM, Analog Pierce/PIN/Superhet
+            AnalogModulationBenchResult amfm = RfPhaseS2Engine.RunAnalogModulationBench(0.7, 2.5, 2500.0);
+            MultiSectionAndSyncResult xfm = RfPhaseS2Engine.RunMultiSectionAndCarrierSync(50.0, 120.0, 3);
+            TwoPortSoltMuChannelResult solt = RfPhaseS2Engine.RunTwoPortSoltMuAnd3gppTdl(3.5);
+            RadarSarOtfsSemResult sar = RfPhaseS2Engine.RunSarOtfsSemAndCf32(150.0);
+            RfAnalogEquivalentsS2Result anaRf = RfPhaseS2Engine.RunRfAnalogEquivalentsS2(24.0);
+            SelfTest.Check(amfm.CarsonBandwidthHz > 15000.0 && xfm.SectionImpedancesOhms.Length == 3
+                && solt.MuSource.Length == 48 && sar.SemPass && sar.Cf32ByteLength == 512 && anaRf.PinAgcIip3Dbm > 30.0,
+                "Phase S2 [RF]: AM/DSB/SSB/FM Carson, Binomial/Chebyshev + Costas, SOLT mu/mu' + 3GPP TDL, SAR/OTFS/.cf32/SEM & Pierce/PIN/Superhet");
+
+            // S2 Robotics: Line Arena + Arduino .ino, 7-DOF DLS IK + Stepper, AMCL + Pose-Graph, Quad SE(3) + ISO 13849-1 + Teleop
+            LineArenaAndImuResult arena = RoboticsPhaseS2Engine.RunLineArenaAndImuAllan(2.4, 0.8);
+            StepperMicrostepAnd7DofIkResult ik7 = RoboticsPhaseS2Engine.RunStepperAnd7DofDlsIk(0.05);
+            AmclLidarAndPoseGraphResult amcl = RoboticsPhaseS2Engine.RunAmclLidarAndPoseGraphSlam(72);
+            QuadSe3SafetyAndAnalogTeleopResult quad = RoboticsPhaseS2Engine.RunQuadSe3IsoSafetyAndTeleop(45.0);
+            SelfTest.Check(arena.ArduinoInoCode.Contains("void loop") && ik7.JointAnglesDeg.Length == 7
+                && amcl.LidarRangeM.Length == 72 && quad.Iso13849MttfdYears > 30.0 && quad.ScatteringPassivityMargin > 0.5,
+                "Phase S2 [Robotics]: Line Arena + Arduino .ino, IMU Allan, Stepper + 7-DOF DLS IK, AMCL SLAM, Quad SE(3), ISO 13849-1 & Teleop");
         }
     }
 }

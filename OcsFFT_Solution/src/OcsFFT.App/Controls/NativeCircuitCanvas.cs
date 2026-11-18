@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Controls / NativeCircuitCanvas.cs
 // ---------------------------------------------------------------------
 // Interactive Visual Schematic & Guided Breadboard Probe Canvas:
@@ -24,7 +24,8 @@ namespace Enf.OcsFFT.App.Controls
         OpAmpInverting = 1,
         WheatstoneBridge = 2,
         Ne555Astable = 3,
-        MosfetHBridge = 4
+        MosfetHBridge = 4,
+        BreadboardPhysical = 5
     }
 
     public sealed class NativeCircuitCanvas : FrameworkElement
@@ -170,6 +171,45 @@ namespace Enf.OcsFFT.App.Controls
                 dc.DrawText(new FormattedText(icTag, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 9.5, txtB, dpi),
                     new Point((xNodeA + xNodeB) * 0.5 - 26, yTop - 2));
                 dc.DrawLine(wPen, new Point(xNodeB - 30, yTop + 4), new Point(xLoad, yTop + 4));
+            }
+            else if (_topology == CircuitTopologyKind.BreadboardPhysical)
+            {
+                // Physical Breadboard: +/- power rails, central DIP channel, hole grid, 4-band resistor & LED
+                double bx = w * 0.08, by = 26, bw = w * 0.84, bh = h - 50;
+                Brush boardFill = light ? Freeze(new SolidColorBrush(Color.FromRgb(236, 238, 232)))
+                                        : Freeze(new SolidColorBrush(Color.FromRgb(32, 40, 52)));
+                dc.DrawRectangle(boardFill, cPen, new Rect(bx, by, bw, bh));
+                var railRed = FreezePen(new Pen(Brushes.IndianRed, 2.0));
+                var railBlue = FreezePen(new Pen(Brushes.DodgerBlue, 2.0));
+                dc.DrawLine(railRed, new Point(bx + 10, by + 12), new Point(bx + bw - 10, by + 12));
+                dc.DrawLine(railBlue, new Point(bx + 10, by + bh - 12), new Point(bx + bw - 10, by + bh - 12));
+                dc.DrawRectangle(bgB, null, new Rect(bx + 8, by + bh * 0.46, bw - 16, 10));
+
+                Brush holeB = light ? Brushes.SlateGray : Brushes.DimGray;
+                int cols = 16;
+                for (int c = 0; c < cols; c++)
+                {
+                    double hx = bx + 18 + c * ((bw - 36) / Math.Max(1, cols - 1));
+                    for (int r = 0; r < 4; r++)
+                    {
+                        double hy = by + 22 + r * 11 + (r >= 2 ? bh * 0.25 : 0);
+                        dc.DrawEllipse(holeB, null, new Point(hx, hy), 2.1, 2.1);
+                    }
+                }
+                // 4-band Resistor between A and B
+                double rx = xNodeA + 16, ry = yTop - 6, rw = Math.Max(46, xNodeB - xNodeA - 48);
+                dc.DrawLine(wPen, new Point(xNodeA, yTop), new Point(rx, yTop));
+                dc.DrawRectangle(Freeze(new SolidColorBrush(Color.FromRgb(212, 182, 130))), cPen, new Rect(rx, ry, rw, 12));
+                dc.DrawRectangle(Brushes.Brown, null, new Rect(rx + 8, ry, 4, 12));
+                dc.DrawRectangle(Brushes.Black, null, new Rect(rx + 16, ry, 4, 12));
+                dc.DrawRectangle(Brushes.Red, null, new Rect(rx + 24, ry, 4, 12));
+                dc.DrawLine(wPen, new Point(rx + rw, yTop), new Point(xNodeB, yTop));
+                // LED at Node B
+                bool ledOn = _nodeBVolts >= 1.8 && _currentMa > 0.1;
+                Brush ledBrush = ledOn ? actB : Brushes.Gray;
+                dc.DrawEllipse(ledBrush, cPen, new Point(xNodeB + 22, yTop + 16), 9, 9);
+                dc.DrawText(new FormattedText(ledOn ? "LED ON" : "LED OFF", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 8.5, txtB, dpi),
+                    new Point(xNodeB + 4, yTop + 28));
             }
             else
             {

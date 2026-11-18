@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico"
+<Window Icon="/Resources/app.ico"
         x:Class="Enf.OcsFFT.App.Views.DspLabWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -1412,7 +1412,7 @@
                             <GroupBox Header="3. BLACK-BOX H(f), FAULT DIAGNOSIS &amp; A/B HISTORY">
                                 <StackPanel>
                                     <Border x:Name="VfyVerdictBadge" Padding="8,5" CornerRadius="4" Margin="0,0,0,6"
-                                            Background="#2A2F3A" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                                            Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                                         <TextBlock x:Name="VfyVerdictText" Text="VERDICT: WAITING FOR VIVADO DATA"
                                                    FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
                                     </Border>
@@ -1636,7 +1636,7 @@
                                     <GroupBox Header="XFFT VERIFICATION METRICS">
                                         <StackPanel>
                                             <Border x:Name="XfftVerdictBadge" Padding="8,5" CornerRadius="4" Margin="0,0,0,6"
-                                                    Background="#2A2F3A" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                                                    Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
                                                 <TextBlock x:Name="XfftVerdictText" Text="VERDICT: REFERENCE READY"
                                                            FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
                                             </Border>
@@ -4016,7 +4016,7 @@
                                                 <ColumnDefinition x:Name="SigSysPzCol" Width="280" />
                                             </Grid.ColumnDefinitions>
                                             <controls:NativeLinePlot x:Name="SigSysTopChart" Grid.Column="0" />
-                                            <Border x:Name="SigSysPzBorder" Grid.Column="1" Margin="6,0,0,0" Background="#101824" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Visibility="Collapsed">
+                                            <Border x:Name="SigSysPzBorder" Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Visibility="Collapsed">
                                                 <Canvas x:Name="SigSysPzCanvas" ClipToBounds="True" Background="Transparent"
                                                         MouseLeftButtonDown="OnSigSysPzMouseDown"
                                                         MouseMove="OnSigSysPzMouseMove"
@@ -4325,6 +4325,8 @@
                                 <StackPanel>
                                     <GroupBox Header="Package N — Complete Curriculum &amp; RTL Closure">
                                         <StackPanel>
+                                            <TextBox x:Name="DspPkgNSearchBox" ToolTip="Search 18 modules (e.g. Breadboard, Pole, 2D, QMF, GSP, Lorenz)"
+                                                     TextChanged="OnDspPkgNSearchChanged" Margin="0,0,0,4" />
                                             <ComboBox x:Name="DspPkgNModeCombo" SelectedIndex="0" SelectionChanged="OnDspPkgNParamChanged" Margin="0,2">
                                                 <ComboBoxItem Content="1. [K-12] 4-Band Resistor &amp; IEC 61010 Fault Breadboard" />
                                                 <ComboBoxItem Content="2. [K-12] 74xx / 40xx Logic Gate &amp; Truth-Table Trainer" />
@@ -4338,6 +4340,12 @@
                                                 <ComboBoxItem Content="10. [M.Sc.] Empirical Mode Decomposition (EMD) IMFs" />
                                                 <ComboBoxItem Content="11. [Biomed] Pan-Tompkins ECG QRS &amp; HRV (RMSSD/SDNN)" />
                                                 <ComboBoxItem Content="12. [FPGA/RTL] Synthesizable IEEE Q1.15 FIR Verilog RTL" />
+                                                <ComboBoxItem Content="13. [S2 K-12] Physical Breadboard + 4.5-Digit DMM &amp; NTC ADC" />
+                                                <ComboBoxItem Content="14. [S2 B.Sc.] Arbitrary Pole-Zero Z-Filter (Group Delay + h[n])" />
+                                                <ComboBoxItem Content="15. [S2 B.Sc.] 2D Image Sobel Edge &amp; 8x8 2D-DCT Compaction" />
+                                                <ComboBoxItem Content="16. [S2 M.Sc.] PR-QMF Johnston Filter Bank, Wiener &amp; EEG" />
+                                                <ComboBoxItem Content="17. [S2 Ph.D.] Graph Laplacian (GSP), Systolic FIR (.vcd) &amp; CISPR" />
+                                                <ComboBoxItem Content="18. [S2 Analog] Lorenz Chaos, KHN/Twin-T Notch &amp; Noise Figure" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4349,9 +4357,9 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
-                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Param A (V/f/Taps/BPM):" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="DspPkgNParamALabel" Grid.Row="0" Grid.Column="0" Text="Param A (V/f/Taps/BPM):" VerticalAlignment="Center" />
                                                 <TextBox Grid.Row="0" Grid.Column="1" x:Name="DspPkgNParamABox" Text="5.0" Margin="0,2" />
-                                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Param B (R/Pole/SNR):" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="DspPkgNParamBLabel" Grid.Row="1" Grid.Column="0" Text="Param B (R/Pole/SNR):" VerticalAlignment="Center" />
                                                 <TextBox Grid.Row="1" Grid.Column="1" x:Name="DspPkgNParamBBox" Text="1000" Margin="0,2" />
                                                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Sub-Mode / Gate / Fault:" VerticalAlignment="Center" />
                                                 <ComboBox Grid.Row="2" Grid.Column="1" x:Name="DspPkgNSubCombo" SelectedIndex="0" Margin="0,2">
