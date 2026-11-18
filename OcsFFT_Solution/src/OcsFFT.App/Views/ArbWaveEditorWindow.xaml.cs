@@ -2492,5 +2492,15 @@ namespace Enf.OcsFFT.App.Views
             BuiltTable(useSincComp ? res.SincCompensatedVolts : res.WaveformVolts, fs, res.Summary);
             HintText.Text = res.Summary;
         }
+
+        private void OnLoadAc2WaveletArb(object sender, RoutedEventArgs e)
+        {
+            double fs = 100000.0;
+            TryParseDouble(SampleRateBox.Text, out fs);
+            if (fs < 1000.0) fs = 100000.0;
+            WaveletDenoiseAndMatchedAc2Result res = DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.28, 16.0);
+            BuiltTable(res.DwtVisuShrinkClean, fs, res.Summary);
+            HintText.Text = "AC2 DWT VisuShrink Denoised & Savitzky-Golay Pulse Loaded to ARB Buffer: " + res.Summary;
+        }
     }
 }

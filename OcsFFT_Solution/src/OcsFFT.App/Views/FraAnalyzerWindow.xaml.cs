@@ -325,5 +325,27 @@ namespace Enf.OcsFFT.App.Views
         {
             HintText.Text = PhaseX1OfflineVaultAndNotebookEngine.CompareLastTwoRuns("FraAnalyzer");
         }
+
+        private void OnRunFraAc3NoiseLoop(object sender, RoutedEventArgs e)
+        {
+            AnalogNoiseAndLoopCompAc3Result res = AnalogDigitalPhaseAC3Engine.RunAnalogNoiseAndLoopCompAc3(1000.0, 0.5, 35.0);
+            GainChart.ClearAll();
+            GainChart.SetParametricData(0, res.FreqHz, res.OpenLoopGainDb);
+            GainChart.SetParametricData(1, res.FreqHz, res.CmrrDb);
+            GainChart.ZoomExtents();
+            PhaseChart.ClearAll();
+            PhaseChart.SetParametricData(0, res.FreqHz, res.OpenLoopPhaseDeg);
+            PhaseChart.SetParametricData(1, res.FreqHz, res.InputReferredNoiseNvSqrtHz);
+            PhaseChart.ZoomExtents();
+            if (FraDutCanvas != null)
+            {
+                FraDutCanvas.SetFreeFormTool(Enf.OcsFFT.App.Controls.SchematicPartKind.OpAmp);
+                FraDutCanvas.AddSchematicPart(Enf.OcsFFT.App.Controls.SchematicPartKind.OpAmp, 4, 4, 8, 4, 100000.0);
+                FraDutCanvas.AddSchematicPart(Enf.OcsFFT.App.Controls.SchematicPartKind.Capacitor, 8, 2, 11, 2, 10e-9);
+            }
+            SweepText.Text = string.Format(CultureInfo.InvariantCulture, "[AC3 Type-III FRA] fc={0:F1}kHz | PM={1:F1} deg | Noise={2:F2} nV/rtHz",
+                res.CrossoverFreqKhz, res.CompensatedPhaseMarginDeg, res.ThermalFloorNvSqrtHz);
+            HintText.Text = res.Summary;
+        }
     }
 }

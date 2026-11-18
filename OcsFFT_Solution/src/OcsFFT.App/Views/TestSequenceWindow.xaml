@@ -30,6 +30,7 @@
                     ToolTip="Write the self-contained HTML report of the last run (opens offline in any browser)." />
             <Button Content="Offline Virtual SCPI Twin" MinWidth="155" Margin="8,0,0,0" Click="OnRunOfflineScpiSelfTest"
                     ToolTip="Run IEEE 488.2 / SCPI-99 sequence offline against the virtual physics twin." />
+            <Button Content="IEEE 112/1241 Batch + HTML (AC3)" MinWidth="188" Margin="8,0,0,0" Click="OnRunAc3BatchReport" />
         </StackPanel>
 
         <!-- R206 (the automation epoch's first piece): the RUN-UNTIL

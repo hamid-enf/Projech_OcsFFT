@@ -39,6 +39,7 @@
                     <CheckBox x:Name="WelchTwinCheck" Content="Offline Twin" IsChecked="True" Margin="12,0,0,0" VerticalAlignment="Center" />
                     <CheckBox x:Name="WelchFaultCheck" Content="Course Fault" IsChecked="False" Margin="8,0,0,0" VerticalAlignment="Center" />
                     <Button Content="IEEE Spectral Audit (Z3)" MinWidth="140" Margin="8,0,0,0" Click="OnRunWelchAuditZ3" />
+                    <Button Content="Multitaper DPSS · SCD (AC2)" MinWidth="165" Margin="8,0,0,0" Click="OnRunWelchAc2Dpss" />
                 </WrapPanel>
             </StackPanel>
         </Border>

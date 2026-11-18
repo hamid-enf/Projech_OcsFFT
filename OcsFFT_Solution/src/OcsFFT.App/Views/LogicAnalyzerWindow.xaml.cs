@@ -11688,5 +11688,18 @@ namespace Enf.OcsFFT.App.Views
             if (HintText != null) HintText.Text = res.DecodedProtocolFrame + " | " + res.Summary;
             Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.RecordRun("LogicAnalyzer", "UART+SI+CDC", "IEEE 1364", res.CdcMtbfYears, 180.0, res.Summary);
         }
+
+        private void OnRunLogicAc3I2cFsm(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Signals.MotorTestsBatteryAndBusAc3Result res = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.RunMotorTestsBatteryAndBusAc3(400.0, 3.2, false);
+            if (LogicBoardAc1 != null)
+            {
+                LogicBoardAc1.Mode = Enf.OcsFFT.App.Controls.DigitalGateMode.MooreFsm101;
+                LogicBoardAc1.InvalidateVisual();
+            }
+            if (DecodePanel != null) DecodePanel.Visibility = Visibility.Visible;
+            if (MeasureStatus != null) MeasureStatus.Text = string.Format(CultureInfo.InvariantCulture, "I2C 10k tr={0:F0}ns | UART err={1:F1}%", res.I2c10kRiseNs, res.UartBaudErrorPct);
+            if (HintText != null) HintText.Text = res.Summary;
+        }
     }
 }

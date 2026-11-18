@@ -1,4 +1,4 @@
-﻿<!-- =====================================================================
+<!-- =====================================================================
      Enf.OcsFFT · App / Views / PatternOutWindow.xaml
      ·····································································
      R169 (Epoch 4.7, gap G12): THE DIGITAL PATTERN OUTPUT — the 16-lane
@@ -38,6 +38,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="Hex words:" VerticalAlignment="Center" />
             <TextBox x:Name="HexBox" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
@@ -46,6 +47,7 @@
             <Button x:Name="SetTableButton" Grid.Column="2" Content="Set table" MinWidth="88" Margin="12,0,0,0" Click="OnSetTable" />
             <Button x:Name="WalkingButton" Grid.Column="3" Content="Walking one 16" MinWidth="116" Margin="10,0,0,0" Click="OnWalkingOne" />
             <Button x:Name="CounterButton" Grid.Column="4" Content="Counter 16" MinWidth="96" Margin="10,0,0,0" Click="OnCounter" />
+            <Button Grid.Column="5" Content="74HC163 / FSM 101 (AC1)" MinWidth="148" Margin="10,0,0,0" Click="OnLoadPatternAc1Counter" />
         </Grid>
 
         <!-- the serial row -->

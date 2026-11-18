@@ -514,5 +514,27 @@ namespace Enf.OcsFFT.App.Views
             StatsText.Text = audit;
             HintText.Text = "IEEE 802.3 / ITU-T G.8251 Eye Audit recorded to Offline Lab Notebook.";
         }
+
+        private void OnRunEyeAc2DualDirac(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Signals.DualDiracJitterAndCycloAc2Result res = Enf.OcsFFT.Core.Signals.DspPhaseAC2Engine.RunDualDiracJitterAndCycloAc2(2.8, 16.5, 10.0);
+            int rows = 24;
+            int cols = Math.Min(48, res.BathtubLogBer.Length);
+            var eyeGrid = new double[rows, cols];
+            for (int r = 0; r < rows; r++)
+            {
+                double vNorm = -1.0 + 2.0 * r / (double)(rows - 1);
+                for (int c = 0; c < cols; c++)
+                {
+                    double open = Math.Max(0.1, (-res.BathtubLogBer[c]) / 12.0);
+                    double ideal = Math.Sin(Math.PI * c / (double)Math.Max(1, cols - 1)) * 0.8 * open;
+                    eyeGrid[r, c] = Math.Exp(-Math.Pow((Math.Abs(vNorm) - ideal) / 0.14, 2));
+                }
+            }
+            EyeChart.SetAxisTitles("Unit Interval (UI)", "Eye Amplitude (V)");
+            EyeChart.SetData(eyeGrid, 0.0, 1.0 / cols, -1.0, 2.0 / rows);
+            StatsText.Text = res.Summary;
+            HintText.Text = "AC2 IEEE 2414 / 181 Dual-Dirac Jitter Decomposition (RJ, DJ, TJ @ BER=1e-12) rendered.";
+        }
     }
 }

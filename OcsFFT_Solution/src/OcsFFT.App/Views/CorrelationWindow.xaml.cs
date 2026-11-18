@@ -258,5 +258,16 @@ namespace Enf.OcsFFT.App.Views
             StatsText.Text = audit;
             HintText.Text = "IEEE MSC Coherence Audit recorded to Offline Lab Notebook.";
         }
+
+        private void OnRunCorrAc2Matched(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Signals.WaveletDenoiseAndMatchedAc2Result res = Enf.OcsFFT.Core.Signals.DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.32, 16.0);
+            CorrChart.ClearAll();
+            CorrChart.SetParametricData(0, res.SampleAxis, res.MatchedFilterPeakOut);
+            CorrChart.SetParametricData(1, res.SampleAxis, res.SavitzkyGolayOut);
+            CorrChart.ZoomExtents();
+            StatsText.Text = res.Summary;
+            HintText.Text = "AC2 Matched-Filter SNR Gain & Savitzky-Golay Peak Preservation plotted.";
+        }
     }
 }

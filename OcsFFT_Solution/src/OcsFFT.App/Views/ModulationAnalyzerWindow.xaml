@@ -76,6 +76,8 @@
                         Click="OnRunLineCodesY3" />
                 <Button Content="TIMS 8-TP BER Bench" MinWidth="140" Margin="8,0,0,0"
                         Click="OnRunTimsBenchY3" />
+                <Button Content="OFDM 3GPP · PAPR · Costas (AC2)" MinWidth="175" Margin="8,0,0,0"
+                        Click="OnRunModAc2Ofdm" />
             </WrapPanel>
         </Grid>
 

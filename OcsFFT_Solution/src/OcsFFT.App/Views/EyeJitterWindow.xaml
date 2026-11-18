@@ -61,6 +61,7 @@
                 <CheckBox x:Name="EyeTwinCheck" Content="Offline Twin" IsChecked="True" Margin="10,0,0,4" VerticalAlignment="Center" />
                 <CheckBox x:Name="EyeFaultCheck" Content="Course Fault" IsChecked="False" Margin="8,0,0,4" VerticalAlignment="Center" />
                 <Button Content="IEEE 802.3 Audit (Z3)" MinWidth="128" Margin="8,0,0,4" Click="OnRunEyeAuditZ3" />
+                <Button Content="Dual-Dirac RJ/DJ/TJ (AC2)" MinWidth="156" Margin="8,0,0,4" Click="OnRunEyeAc2DualDirac" />
             </WrapPanel>
         </Grid>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"

@@ -33,6 +33,7 @@
                 <CheckBox x:Name="ScaloTwinCheck" Content="Offline Twin" IsChecked="True" Margin="12,0,0,0" VerticalAlignment="Center" />
                 <CheckBox x:Name="ScaloFaultCheck" Content="Course Fault" IsChecked="False" Margin="8,0,0,0" VerticalAlignment="Center" />
                 <Button Content="CWT/IEEE Audit (Z3)" MinWidth="124" Margin="8,0,0,0" Click="OnRunScaloAuditZ3" />
+                <Button Content="DWT VisuShrink + Matched (AC2)" MinWidth="175" Margin="8,0,0,0" Click="OnRunScaloAc2Wavelet" />
             </StackPanel>
         </Grid>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // Enf.OcsFFT — App / Views / PatternOutWindow.xaml.cs
 // ---------------------------------------------------------------------
 // R169 (G12): the pattern-out window. A thin VIEW over the Core
@@ -419,6 +419,13 @@ namespace Enf.OcsFFT.App.Views
             if (baud >= 1e6) return (baud / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " M";
             if (baud >= 1e3) return (baud / 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " k";
             return baud.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        private void OnLoadPatternAc1Counter(object sender, RoutedEventArgs e)
+        {
+            // 74HC163 synchronous 4-bit counter + Moore 101 detector bit (bit 4)
+            HexBox.Text = "0000 0001 0002 0003 0004 0015 0006 0007 0008 0019 000A 000B 000C 001D 000E 000F";
+            LoadTable(PatternTable.ParseHexWords(HexBox.Text), "AC1 IEEE 91 74HC163 + Moore 101 Sequence");
         }
     }
 }

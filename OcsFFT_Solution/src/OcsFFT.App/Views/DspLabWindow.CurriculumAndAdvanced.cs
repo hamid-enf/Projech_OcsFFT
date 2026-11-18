@@ -3565,5 +3565,254 @@ namespace Enf.OcsFFT.App.Views
             if (GuidedGradeBox != null)
                 GuidedGradeBox.Text = AnalogDigitalPhaseAB3Engine.BuildOfflineTieredCurriculumSummary(tier);
         }
+
+        // -------------------------------------------------------------
+        // Phase AC1 / AC2 / AC3 Workbench Handlers
+        // -------------------------------------------------------------
+        private void OnTab1AddInductor(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            if (Tab1FreeFormBtn != null) Tab1FreeFormBtn.IsChecked = true;
+            Tab1CircuitCanvas.AddSchematicPart(SchematicPartKind.Inductor, 6, 2, 10, 2, 10e-3);
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnTab1AddOpAmp(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            if (Tab1FreeFormBtn != null) Tab1FreeFormBtn.IsChecked = true;
+            Tab1CircuitCanvas.AddSchematicPart(SchematicPartKind.OpAmp, 6, 4, 10, 4, 100000.0);
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnTab1RotateLast(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            Tab1CircuitCanvas.RotateLastPart();
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnTab1UndoLast(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            Tab1CircuitCanvas.UndoLastPart();
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnTab1SolveFreeAcBode(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            double[] fHz, magDb, phDeg;
+            Tab1CircuitCanvas.SolveFreeFormAcBode(out fHz, out magDb, out phDeg);
+            if (CircuitBodeChart != null)
+            {
+                CircuitBodeChart.ClearAll();
+                CircuitBodeChart.SetParametricData(0, fHz, magDb);
+                CircuitBodeChart.SetParametricData(1, fHz, phDeg);
+                CircuitBodeChart.ZoomExtents();
+            }
+            if (CircuitMetricsBox != null)
+                CircuitMetricsBox.Text = "[AC1 Free-Form AC Bode MNA 10Hz..1MHz]\r\n" + Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnTab1SolveFreeTransient(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            double[] tSec, vProbe;
+            Tab1CircuitCanvas.SolveFreeFormTransient(0.015, out tSec, out vProbe);
+            if (CircuitTimeChart != null)
+            {
+                CircuitTimeChart.ClearAll();
+                CircuitTimeChart.SetParametricData(0, tSec, vProbe);
+                CircuitTimeChart.ZoomExtents();
+            }
+            if (CircuitMetricsBox != null)
+                CircuitMetricsBox.Text = "[AC1 Backward-Euler Transient ODE Solver (dt=0.125ms)]\r\n" + Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnTab1ImportSpice(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            if (Tab1FreeFormBtn != null) Tab1FreeFormBtn.IsChecked = true;
+            string sampleCir = "* IEEE 315 RLC Low-Pass Bench\nR1 n1 n2 470\nL1 n2 n3 0.01\nC1 n3 0 1e-6\nD1 n3 0 0.7\n";
+            string msg = Tab1CircuitCanvas.ImportSpiceNetlist(sampleCir);
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = msg + "\r\n" + Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnRunTab2Ac3NoiseFra(object sender, RoutedEventArgs e)
+        {
+            AnalogNoiseAndLoopCompAc3Result res = AnalogDigitalPhaseAC3Engine.RunAnalogNoiseAndLoopCompAc3(1000.0, 0.5, 35.0);
+            if (ActTopChart != null)
+            {
+                ActTopChart.ClearAll();
+                ActTopChart.SetParametricData(0, res.FreqHz, res.OpenLoopGainDb);
+                ActTopChart.SetParametricData(1, res.FreqHz, res.OpenLoopPhaseDeg);
+                ActTopChart.ZoomExtents();
+            }
+            if (ActBottomChart != null)
+            {
+                ActBottomChart.ClearAll();
+                ActBottomChart.SetParametricData(0, res.FreqHz, res.InputReferredNoiseNvSqrtHz);
+                ActBottomChart.SetParametricData(1, res.FreqHz, res.CmrrDb);
+                ActBottomChart.ZoomExtents();
+            }
+            if (ActMetricsBox != null) ActMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab4Ac2Wavelet(object sender, RoutedEventArgs e)
+        {
+            WaveletDenoiseAndMatchedAc2Result res = DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.35, 18.0);
+            if (FilterMagChart != null)
+            {
+                FilterMagChart.ClearAll();
+                FilterMagChart.SetParametricData(0, res.SampleAxis, res.NoisySignal);
+                FilterMagChart.SetParametricData(1, res.SampleAxis, res.DwtVisuShrinkClean);
+                FilterMagChart.SetParametricData(2, res.SampleAxis, res.SavitzkyGolayOut);
+                FilterMagChart.ZoomExtents();
+            }
+            if (FilterAuxChart != null)
+            {
+                FilterAuxChart.ClearAll();
+                FilterAuxChart.SetParametricData(0, res.SampleAxis, res.MatchedFilterPeakOut);
+                FilterAuxChart.ZoomExtents();
+            }
+            if (FilterSummaryBox != null) FilterSummaryBox.Text = res.Summary;
+        }
+
+        private void OnRunTab6Ac2Systolic(object sender, RoutedEventArgs e)
+        {
+            SpeechHrtfEmgAndSystolicAc2Result res = DspPhaseAC2Engine.RunSpeechHrtfEmgAndSystolicAc2(145.0, 35.0, 16);
+            if (XfftMainChart != null)
+            {
+                XfftMainChart.Visibility = Visibility.Visible;
+                if (Tab6aVcdWave != null) Tab6aVcdWave.Visibility = Visibility.Collapsed;
+                if (Tab6aShowVcdBtn != null) Tab6aShowVcdBtn.IsChecked = false;
+                XfftMainChart.ClearAll();
+                XfftMainChart.SetParametricData(0, res.FreqHz, res.LpcEnvelopeDb);
+                XfftMainChart.ZoomExtents();
+            }
+            if (XfftReportBox != null) XfftReportBox.Text = res.Summary + "\r\n\r\n" + res.VerilogMemHex;
+        }
+
+        private void OnTab7LogicModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || Tab7LogicBoard == null || Tab7LogicModeCombo == null) return;
+            int idx = Tab7LogicModeCombo.SelectedIndex;
+            DigitalGateMode[] modes = new[]
+            {
+                DigitalGateMode.CombinationalMuxHazard,
+                DigitalGateMode.XorParityChain,
+                DigitalGateMode.DFlipFlopSync,
+                DigitalGateMode.Counter4Bit74HC163,
+                DigitalGateMode.MooreFsm101,
+                DigitalGateMode.FullAdderAluSlice
+            };
+            if (idx >= 0 && idx < modes.Length)
+            {
+                Tab7LogicBoard.Mode = modes[idx];
+                Tab7LogicBoard.Visibility = Visibility.Visible;
+                if (MixTimeChart != null) MixTimeChart.Visibility = Visibility.Collapsed;
+                if (Tab7LogicBoardBtn != null) Tab7LogicBoardBtn.IsChecked = true;
+            }
+        }
+
+        private void OnRunTab7Ac3BusPhy(object sender, RoutedEventArgs e)
+        {
+            MotorTestsBatteryAndBusAc3Result res = AnalogDigitalPhaseAC3Engine.RunMotorTestsBatteryAndBusAc3(400.0, 3.2, true);
+            if (MixTimeChart != null && (Tab7LogicBoardBtn == null || Tab7LogicBoardBtn.IsChecked != true))
+            {
+                MixTimeChart.ClearAll();
+                MixTimeChart.SetParametricData(0, res.TimeSec, res.I2cRise1kVolts);
+                MixTimeChart.SetParametricData(1, res.TimeSec, res.I2cRise10kVolts);
+                MixTimeChart.ZoomExtents();
+            }
+            if (MixSpecChart != null)
+            {
+                MixSpecChart.ClearAll();
+                MixSpecChart.SetParametricData(0, res.SlipAxis, res.TorqueNm);
+                MixSpecChart.ZoomExtents();
+            }
+            if (MixMetricsBox != null) MixMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab9aAc2Speech(object sender, RoutedEventArgs e)
+        {
+            SpeechHrtfEmgAndSystolicAc2Result res = DspPhaseAC2Engine.RunSpeechHrtfEmgAndSystolicAc2(138.0, 42.0, 16);
+            if (AudOctChart != null)
+            {
+                AudOctChart.ClearAll();
+                AudOctChart.SetParametricData(0, res.FreqHz, res.HrtfLeftDb);
+                AudOctChart.SetParametricData(1, res.FreqHz, res.HrtfRightDb);
+                AudOctChart.ZoomExtents();
+            }
+            if (AudTimeChart != null)
+            {
+                AudTimeChart.ClearAll();
+                AudTimeChart.SetParametricData(0, res.FreqHz, res.LpcEnvelopeDb);
+                AudTimeChart.ZoomExtents();
+            }
+            if (AudReadoutBox != null) AudReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab10eAc2Jitter(object sender, RoutedEventArgs e)
+        {
+            DualDiracJitterAndCycloAc2Result res = DspPhaseAC2Engine.RunDualDiracJitterAndCycloAc2(2.8, 16.5, 10.0);
+            if (Ieee181TopChart != null)
+            {
+                Ieee181TopChart.ClearAll();
+                Ieee181TopChart.SetParametricData(0, res.UnitInterval, res.BathtubLogBer);
+                Ieee181TopChart.ZoomExtents();
+            }
+            if (Ieee181BotChart != null)
+            {
+                Ieee181BotChart.ClearAll();
+                Ieee181BotChart.SetParametricData(0, res.AlphaFreqAxis, res.CycloScdCut);
+                Ieee181BotChart.SetParametricData(1, res.AlphaFreqAxis, res.MultitaperPsdDb);
+                Ieee181BotChart.ZoomExtents();
+            }
+            if (Ieee181ReadoutBox != null) Ieee181ReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11aAc2Block2d(object sender, RoutedEventArgs e)
+        {
+            OverlapBlockAnd2dSignalsAc2Result res = DspPhaseAC2Engine.RunOverlapBlockAnd2dSignalsAc2(64, 50000.0);
+            if (SigSysTopChart != null)
+            {
+                SigSysTopChart.ClearAll();
+                SigSysTopChart.SetParametricData(0, res.SampleAxis, res.DirectConvOutput);
+                SigSysTopChart.SetParametricData(1, res.SampleAxis, res.OverlapAddOutput);
+                SigSysTopChart.ZoomExtents();
+            }
+            if (SigSysBotChart != null)
+            {
+                SigSysBotChart.ClearAll();
+                SigSysBotChart.SetParametricData(0, res.SampleAxis, res.SwitchedCapMagDb);
+                SigSysBotChart.ZoomExtents();
+            }
+            if (SigSysReadoutBox != null) SigSysReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11dAc3ExportOcsproj(object sender, RoutedEventArgs e)
+        {
+            string tier = "B.Sc.";
+            if (Ab3TierCombo != null && Ab3TierCombo.SelectedItem is ComboBoxItem cbi && cbi.Content != null)
+                tier = cbi.Content.ToString();
+            string spice = Tab1CircuitCanvas != null ? Tab1CircuitCanvas.LastSpiceNetlist : "* OcsFFT Default Bench";
+            string report = GuidedGradeBox != null ? GuidedGradeBox.Text : "OcsFFT Offline Lab Verification";
+            string ocsproj = AnalogDigitalPhaseAC3Engine.ExportOfflineUnifiedProjectOcsproj("OcsFFT_UnifiedBench", spice, tier, report);
+            string html = AnalogDigitalPhaseAC3Engine.BuildIeeeAbetHtmlReport("OcsFFT IEEE/ABET Unified Lab Report", tier, report, spice);
+
+            string outDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OcsFFT_Exports");
+            Directory.CreateDirectory(outDir);
+            string projPath = Path.Combine(outDir, "OcsFFT_Project.ocsproj");
+            string htmlPath = Path.Combine(outDir, "OcsFFT_IEEE_Report.html");
+            File.WriteAllText(projPath, ocsproj, Encoding.UTF8);
+            File.WriteAllText(htmlPath, html, Encoding.UTF8);
+            if (GuidedGradeBox != null)
+            {
+                GuidedGradeBox.Text = "[AC3 Offline Package & IEEE/ABET HTML Exported]\r\n" +
+                    "Project: " + projPath + "\r\nReport:  " + htmlPath + "\r\n\r\n" + ocsproj;
+            }
+        }
     }
 }

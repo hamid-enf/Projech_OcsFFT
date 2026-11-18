@@ -100,5 +100,16 @@ namespace Enf.OcsFFT.App.Views
             History.AppendText(line + Environment.NewLine);
             History.ScrollToEnd();
         }
+
+        private void OnExportOcsprojAc3(object sender, RoutedEventArgs e)
+        {
+            string spice = "* OcsFFT SCPI Bench\nR1 in out 1000\nC1 out 0 1e-6\n";
+            string proj = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.ExportOfflineUnifiedProjectOcsproj("SCPI_Session", spice, "Industry / Research", History.Text);
+            string outDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OcsFFT_Exports");
+            System.IO.Directory.CreateDirectory(outDir);
+            string path = System.IO.Path.Combine(outDir, "SCPI_Session.ocsproj");
+            System.IO.File.WriteAllText(path, proj, System.Text.Encoding.UTF8);
+            Append("[AC3 Offline Unified Project Exported] -> " + path);
+        }
     }
 }

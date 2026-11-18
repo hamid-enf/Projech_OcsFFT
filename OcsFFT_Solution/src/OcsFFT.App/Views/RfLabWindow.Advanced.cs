@@ -2346,5 +2346,46 @@ namespace Enf.OcsFFT.App.Views
                 Tab7PpiCanvas.Children.Add(blip);
             }
         }
+
+        private void OnRunRfTab5Ac2Ofdm(object sender, RoutedEventArgs e)
+        {
+            Ofdm3gppChannelAndPaprAc2Result res = RfPhaseAC2Engine.RunOfdm3gppChannelAndPaprAc2(64, 0.08, 18);
+            if (RfModSpecChart != null)
+            {
+                RfModSpecChart.ClearAll();
+                RfModSpecChart.SetParametricData(0, res.SubcarrierIndex, res.TrueChannelMagDb);
+                RfModSpecChart.SetParametricData(1, res.SubcarrierIndex, res.LsEstimatedMagDb);
+                RfModSpecChart.SetParametricData(2, res.SubcarrierIndex, res.LmmseEstimatedMagDb);
+                RfModSpecChart.ZoomExtents();
+            }
+            if (RfConstChart != null)
+            {
+                RfConstChart.ClearAll();
+                RfConstChart.SetParametricData(0, res.PaprDbAxis, res.CcdfOriginal);
+                RfConstChart.SetParametricData(1, res.PaprDbAxis, res.CcdfSlmReduced);
+                RfConstChart.ZoomExtents();
+            }
+            if (RfModReadoutBox != null) RfModReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab6Ac2MimoPll(object sender, RoutedEventArgs e)
+        {
+            MassiveMimoNomaAndAnalogPllAc2Result res = RfPhaseAC2Engine.RunMassiveMimoNomaAndAnalogPllAc2(64, 4.5);
+            if (ArrPatChart != null)
+            {
+                ArrPatChart.ClearAll();
+                ArrPatChart.SetParametricData(0, res.SnrDbAxis, res.MmseSumRateBpsHz);
+                ArrPatChart.SetParametricData(1, res.SnrDbAxis, res.ZfSumRateBpsHz);
+                ArrPatChart.SetParametricData(2, res.SnrDbAxis, res.MrtSumRateBpsHz);
+                ArrPatChart.ZoomExtents();
+            }
+            if (MimoCapChart != null)
+            {
+                MimoCapChart.ClearAll();
+                MimoCapChart.SetParametricData(0, res.TimeUs, res.AnalogPllFreqErrMhz);
+                MimoCapChart.ZoomExtents();
+            }
+            if (ArrReadoutBox != null) ArrReadoutBox.Text = res.Summary;
+        }
     }
 }

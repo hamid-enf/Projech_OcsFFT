@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
@@ -223,6 +224,243 @@ namespace Enf.OcsFFT.App.Controls
             _freeFormMode = true;
             _topology = CircuitTopologyKind.FreeFormSchematic;
             InvalidateVisual();
+        }
+
+        public void UndoLastPart()
+        {
+            if (_parts.Count > 1) _parts.RemoveAt(_parts.Count - 1);
+            SolveFreeFormMna();
+        }
+
+        public void RotateLastPart()
+        {
+            if (_parts.Count == 0) return;
+            SchematicComponentItem p = _parts[_parts.Count - 1];
+            int dx = p.GridX2 - p.GridX1;
+            int dy = p.GridY2 - p.GridY1;
+            p.GridX2 = Math.Max(1, p.GridX1 - dy);
+            p.GridY2 = Math.Max(1, p.GridY1 + dx);
+            InvalidateVisual();
+        }
+
+        public string ImportSpiceNetlist(string cirText)
+        {
+            if (string.IsNullOrWhiteSpace(cirText)) return SolveFreeFormMna();
+            _parts.Clear();
+            _partCounter = 1;
+            int xCursor = 2;
+            string[] lines = cirText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string raw in lines)
+            {
+                string ln = raw.Trim();
+                if (ln.Length == 0 || ln.StartsWith("*") || ln.StartsWith(".")) continue;
+                string[] tok = ln.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (tok.Length < 4) continue;
+                string nm = tok[0].ToUpperInvariant();
+                int n1, n2;
+                if (!int.TryParse(tok[1], out n1)) n1 = 1;
+                if (!int.TryParse(tok[2], out n2)) n2 = 0;
+                double val = ParseSpiceValue(tok[3]);
+                SchematicPartKind kind = nm.StartsWith("V") ? SchematicPartKind.VoltageSource :
+                                         nm.StartsWith("C") ? SchematicPartKind.Capacitor :
+                                         nm.StartsWith("L") ? SchematicPartKind.Inductor :
+                                         nm.StartsWith("D") ? SchematicPartKind.Diode : SchematicPartKind.Resistor;
+                int y1 = n1 == 0 ? 6 : 2;
+                int y2 = n2 == 0 ? 6 : 2;
+                int gx1 = xCursor;
+                int gx2 = (y1 != y2) ? xCursor : xCursor + 3;
+                if (y1 == y2) xCursor += 3;
+                _parts.Add(new SchematicComponentItem
+                {
+                    Name = nm,
+                    Kind = kind,
+                    GridX1 = gx1,
+                    GridY1 = y1,
+                    GridX2 = gx2,
+                    GridY2 = y2,
+                    Node1 = n1,
+                    Node2 = n2,
+                    Value = val,
+                    MaxPowerWatts = 0.25
+                });
+            }
+            _parts.Add(new SchematicComponentItem { Name = "GND", Kind = SchematicPartKind.Ground, GridX1 = 2, GridY1 = 6, GridX2 = 2, GridY2 = 7, Node1 = 0, Node2 = 0 });
+            _freeFormMode = true;
+            _topology = CircuitTopologyKind.FreeFormSchematic;
+            return SolveFreeFormMna();
+        }
+
+        private static double ParseSpiceValue(string token)
+        {
+            string s = token.Trim().ToLowerInvariant();
+            double mul = 1.0;
+            if (s.EndsWith("meg")) { mul = 1e6; s = s.Substring(0, s.Length - 3); }
+            else if (s.EndsWith("k")) { mul = 1e3; s = s.Substring(0, s.Length - 1); }
+            else if (s.EndsWith("m")) { mul = 1e-3; s = s.Substring(0, s.Length - 1); }
+            else if (s.EndsWith("u")) { mul = 1e-6; s = s.Substring(0, s.Length - 1); }
+            else if (s.EndsWith("n")) { mul = 1e-9; s = s.Substring(0, s.Length - 1); }
+            else if (s.EndsWith("p")) { mul = 1e-12; s = s.Substring(0, s.Length - 1); }
+            double v;
+            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v * mul : 1000.0;
+        }
+
+        public void SolveFreeFormAcBode(out double[] freqsHz, out double[] magDb, out double[] phaseDeg)
+        {
+            int nPts = 80;
+            freqsHz = new double[nPts];
+            magDb = new double[nPts];
+            phaseDeg = new double[nPts];
+            int maxNode = 0;
+            foreach (var p in _parts) { if (p.Node1 > maxNode) maxNode = p.Node1; if (p.Node2 > maxNode) maxNode = p.Node2; }
+            if (maxNode <= 0) return;
+
+            int probe = Math.Max(1, Math.Min(maxNode, _selectedGridNode));
+            for (int k = 0; k < nPts; k++)
+            {
+                double f = Math.Pow(10.0, 1.0 + 5.0 * k / (double)(nPts - 1)); // 10 Hz .. 1 MHz
+                freqsHz[k] = f;
+                double w = 2.0 * Math.PI * f;
+                Complex[,] y = new Complex[maxNode, maxNode];
+                Complex[] rhs = new Complex[maxNode];
+                for (int i = 0; i < maxNode; i++) y[i, i] = new Complex(1e-9, 0.0);
+
+                foreach (var p in _parts)
+                {
+                    Complex adm = Complex.Zero;
+                    Complex src = Complex.Zero;
+                    if (p.Kind == SchematicPartKind.Resistor) adm = new Complex(1.0 / Math.Max(0.1, p.Value), 0.0);
+                    else if (p.Kind == SchematicPartKind.Capacitor) adm = new Complex(1e-8, w * Math.Max(1e-13, p.Value));
+                    else if (p.Kind == SchematicPartKind.Inductor) adm = Complex.One / new Complex(0.05, w * Math.Max(1e-9, p.Value));
+                    else if (p.Kind == SchematicPartKind.Wire) adm = new Complex(100.0, 0.0);
+                    else if (p.Kind == SchematicPartKind.VoltageSource) { adm = new Complex(10.0, 0.0); src = new Complex(10.0, 0.0); } // 1 Vac test
+                    else if (p.Kind == SchematicPartKind.Diode || p.Kind == SchematicPartKind.Led) adm = new Complex(1.0 / 25.0, 0.0);
+
+                    if (adm != Complex.Zero)
+                    {
+                        if (p.Node1 > 0) y[p.Node1 - 1, p.Node1 - 1] += adm;
+                        if (p.Node2 > 0) y[p.Node2 - 1, p.Node2 - 1] += adm;
+                        if (p.Node1 > 0 && p.Node2 > 0) { y[p.Node1 - 1, p.Node2 - 1] -= adm; y[p.Node2 - 1, p.Node1 - 1] -= adm; }
+                        if (src != Complex.Zero) { if (p.Node1 > 0) rhs[p.Node1 - 1] += src; if (p.Node2 > 0) rhs[p.Node2 - 1] -= src; }
+                    }
+                }
+                Complex[] sol = SolveComplexGaussian(y, rhs, maxNode);
+                Complex vp = sol[probe - 1];
+                magDb[k] = 20.0 * Math.Log10(Math.Max(1e-7, vp.Magnitude));
+                phaseDeg[k] = vp.Phase * 180.0 / Math.PI;
+            }
+        }
+
+        public void SolveFreeFormTransient(double durationSec, out double[] timeSec, out double[] probeVolts)
+        {
+            int steps = 160;
+            double dur = Math.Max(1e-5, durationSec);
+            double dt = dur / steps;
+            timeSec = new double[steps];
+            probeVolts = new double[steps];
+            int maxNode = 0;
+            foreach (var p in _parts) { if (p.Node1 > maxNode) maxNode = p.Node1; if (p.Node2 > maxNode) maxNode = p.Node2; }
+            if (maxNode <= 0) return;
+
+            int probe = Math.Max(1, Math.Min(maxNode, _selectedGridNode));
+            double[] prevV = new double[maxNode + 1];
+            double[] indI = new double[_parts.Count];
+
+            for (int step = 0; step < steps; step++)
+            {
+                timeSec[step] = step * dt;
+                double[,] g = new double[maxNode, maxNode];
+                double[] rhs = new double[maxNode];
+                for (int i = 0; i < maxNode; i++) g[i, i] += 1e-9;
+
+                for (int pi = 0; pi < _parts.Count; pi++)
+                {
+                    var p = _parts[pi];
+                    double cond = 0.0, srcI = 0.0;
+                    if (p.Kind == SchematicPartKind.Resistor) cond = 1.0 / Math.Max(0.1, p.Value);
+                    else if (p.Kind == SchematicPartKind.Capacitor)
+                    {
+                        double c = Math.Max(1e-12, p.Value);
+                        cond = c / dt;
+                        srcI = cond * (prevV[p.Node1] - prevV[p.Node2]);
+                    }
+                    else if (p.Kind == SchematicPartKind.Inductor)
+                    {
+                        double l = Math.Max(1e-9, p.Value);
+                        cond = dt / l;
+                        srcI = -indI[pi];
+                    }
+                    else if (p.Kind == SchematicPartKind.Wire) cond = 100.0;
+                    else if (p.Kind == SchematicPartKind.VoltageSource)
+                    {
+                        // Step turn-on at step 5 for clear transient observation
+                        double vStep = step >= 5 ? p.Value : 0.0;
+                        cond = 10.0;
+                        srcI = vStep * cond;
+                    }
+                    else if (p.Kind == SchematicPartKind.Diode || p.Kind == SchematicPartKind.Led)
+                    {
+                        double dv = prevV[p.Node1] - prevV[p.Node2];
+                        double vf = p.Kind == SchematicPartKind.Led ? 2.0 : 0.7;
+                        if (dv > vf) { cond = 1.0 / 25.0; srcI = -vf * cond; }
+                        else cond = 1e-6;
+                    }
+
+                    if (cond > 0.0)
+                    {
+                        if (p.Node1 > 0) g[p.Node1 - 1, p.Node1 - 1] += cond;
+                        if (p.Node2 > 0) g[p.Node2 - 1, p.Node2 - 1] += cond;
+                        if (p.Node1 > 0 && p.Node2 > 0) { g[p.Node1 - 1, p.Node2 - 1] -= cond; g[p.Node2 - 1, p.Node1 - 1] -= cond; }
+                        if (Math.Abs(srcI) > 0.0) { if (p.Node1 > 0) rhs[p.Node1 - 1] += srcI; if (p.Node2 > 0) rhs[p.Node2 - 1] -= srcI; }
+                    }
+                }
+                double[] sol = SolveGaussian(g, rhs, maxNode);
+                for (int i = 0; i < maxNode; i++) prevV[i + 1] = sol[i];
+                for (int pi = 0; pi < _parts.Count; pi++)
+                {
+                    if (_parts[pi].Kind == SchematicPartKind.Inductor)
+                    {
+                        double dv = prevV[_parts[pi].Node1] - prevV[_parts[pi].Node2];
+                        indI[pi] += (dt / Math.Max(1e-9, _parts[pi].Value)) * dv;
+                    }
+                }
+                probeVolts[step] = prevV[probe];
+            }
+        }
+
+        private static Complex[] SolveComplexGaussian(Complex[,] a, Complex[] b, int n)
+        {
+            Complex[,] m = (Complex[,])a.Clone();
+            Complex[] r = (Complex[])b.Clone();
+            for (int col = 0; col < n; col++)
+            {
+                int piv = col;
+                double best = m[col, col].Magnitude;
+                for (int row = col + 1; row < n; row++)
+                {
+                    if (m[row, col].Magnitude > best) { best = m[row, col].Magnitude; piv = row; }
+                }
+                if (piv != col)
+                {
+                    for (int k = col; k < n; k++) { Complex t = m[col, k]; m[col, k] = m[piv, k]; m[piv, k] = t; }
+                    Complex tb = r[col]; r[col] = r[piv]; r[piv] = tb;
+                }
+                Complex diag = m[col, col].Magnitude < 1e-12 ? new Complex(1e-12, 0.0) : m[col, col];
+                for (int row = col + 1; row < n; row++)
+                {
+                    Complex f = m[row, col] / diag;
+                    for (int k = col; k < n; k++) m[row, k] -= f * m[col, k];
+                    r[row] -= f * r[col];
+                }
+            }
+            Complex[] x = new Complex[n];
+            for (int row = n - 1; row >= 0; row--)
+            {
+                Complex s = r[row];
+                for (int k = row + 1; k < n; k++) s -= m[row, k] * x[k];
+                Complex d = m[row, row].Magnitude < 1e-12 ? new Complex(1e-12, 0.0) : m[row, row];
+                x[row] = s / d;
+            }
+            return x;
         }
 
         public string SolveFreeFormMna()
@@ -547,6 +785,34 @@ namespace Enf.OcsFFT.App.Controls
                     dc.DrawLine(activePen, new Point(mid.X + 3, mid.Y - 10), new Point(mid.X + 3, mid.Y + 10));
                     dc.DrawText(new FormattedText(p.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 8.5, txtB, dpi),
                         new Point(mid.X - 8, mid.Y - 22));
+                }
+                else if (p.Kind == SchematicPartKind.Inductor)
+                {
+                    for (int c = -1; c <= 1; c++)
+                        dc.DrawEllipse(bgB, activePen, new Point(mid.X + c * 9, mid.Y), 4.5, 4.5);
+                    dc.DrawText(new FormattedText(p.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 8.5, txtB, dpi),
+                        new Point(mid.X - 8, mid.Y - 19));
+                }
+                else if (p.Kind == SchematicPartKind.BjtNpn || p.Kind == SchematicPartKind.MosfetN)
+                {
+                    dc.DrawEllipse(bgB, activePen, mid, 12, 12);
+                    dc.DrawLine(activePen, new Point(mid.X - 4, mid.Y - 6), new Point(mid.X - 4, mid.Y + 6));
+                    dc.DrawText(new FormattedText(p.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 8.5, txtB, dpi),
+                        new Point(mid.X + 14, mid.Y - 6));
+                }
+                else if (p.Kind == SchematicPartKind.OpAmp)
+                {
+                    var tri = new StreamGeometry();
+                    using (StreamGeometryContext g = tri.Open())
+                    {
+                        g.BeginFigure(new Point(mid.X - 14, mid.Y - 13), true, true);
+                        g.LineTo(new Point(mid.X + 16, mid.Y), true, false);
+                        g.LineTo(new Point(mid.X - 14, mid.Y + 13), true, false);
+                    }
+                    tri.Freeze();
+                    dc.DrawGeometry(bgB, activePen, tri);
+                    dc.DrawText(new FormattedText(p.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 8.0, txtB, dpi),
+                        new Point(mid.X - 10, mid.Y - 5));
                 }
                 else if (p.Kind == SchematicPartKind.VoltageSource)
                 {

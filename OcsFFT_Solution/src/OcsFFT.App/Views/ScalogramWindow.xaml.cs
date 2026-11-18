@@ -255,5 +255,20 @@ namespace Enf.OcsFFT.App.Views
             MeasureText.Text = audit;
             HintText.Text = "CWT Time-Frequency IEEE Audit recorded to Offline Lab Notebook.";
         }
+
+        private void OnRunScaloAc2Wavelet(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Signals.WaveletDenoiseAndMatchedAc2Result res = Enf.OcsFFT.Core.Signals.DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.35, 18.0);
+            int rows = 16;
+            int cols = Math.Min(64, res.DwtVisuShrinkClean.Length);
+            var grid = new double[rows, cols];
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                    grid[r, c] = Math.Abs(res.DwtVisuShrinkClean[c]) * (1.0 - r / (double)(rows + 2)) + 0.35 * Math.Abs(res.MatchedFilterPeakOut[c]);
+            HeatChart.SetAxisTitles("Sample (DWT Level Scale)", "Scale / Matched Energy");
+            HeatChart.SetData(grid, 0.0, 1.0, 0.0, 1.0);
+            MeasureText.Text = res.Summary;
+            HintText.Text = "AC2 DWT VisuShrink Hard/Soft Thresholding + Matched Filter Ridge rendered.";
+        }
     }
 }

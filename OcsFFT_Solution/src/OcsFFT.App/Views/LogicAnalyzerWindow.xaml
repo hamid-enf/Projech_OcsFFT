@@ -38,6 +38,7 @@
                         Click="OnOpenNativeLogicPreview"
                         ToolTip="Optional read-only copy of the visible filtered capture (up to 8192 samples). Stop Live first; burst seams remain breaks. SciChart and the capture are unchanged." />
                 <Button Content="Offline UART/SI (Z3)" MinHeight="28" Padding="8,2" Margin="4,0,0,0" Click="OnRunOfflineSiProtocolZ3" />
+                <Button Content="I2C PullUp · FSM 101 (AC3)" MinHeight="28" Padding="8,2" Margin="4,0,0,0" Click="OnRunLogicAc3I2cFsm" />
                 <Button x:Name="QuickEndButton" Content="&#9197; End" MinWidth="60" MinHeight="28" Padding="6,2" Margin="4,0,0,0"
                         Click="OnJumpToRecordEnd"
                         ToolTip="Jump viewport immediately to the latest tail of the record (and resume live follow if running)." />
@@ -1186,6 +1187,9 @@
                         </ListView.View>
                     </ListView>
                     </DockPanel>
+                        </TabItem>
+                        <TabItem Header="IEEE 91 Gate Board (AC1)">
+                            <controls:NativeDigitalGateCanvas x:Name="LogicBoardAc1" Mode="MooreFsm101" MinHeight="240" />
                         </TabItem>
                     </TabControl>
                 </Grid>

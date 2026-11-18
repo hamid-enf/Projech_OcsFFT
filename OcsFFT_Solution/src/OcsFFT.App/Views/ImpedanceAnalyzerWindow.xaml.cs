@@ -495,5 +495,21 @@ namespace Enf.OcsFFT.App.Views
             TsText.Text = PhaseX1OfflineVaultAndNotebookEngine.CompareLastTwoRuns("ImpedanceAnalyzer");
             HintText.Text = "Run History Diff loaded from Offline Lab Notebook.";
         }
+
+        private void OnRunImpAc1Bode(object sender, RoutedEventArgs e)
+        {
+            if (ImpDutCanvas == null) return;
+            ImpDutCanvas.SetFreeFormTool(Enf.OcsFFT.App.Controls.SchematicPartKind.Inductor);
+            double[] fHz, magDb, phDeg;
+            ImpDutCanvas.SolveFreeFormAcBode(out fHz, out magDb, out phDeg);
+            MagnitudeChart.ClearAll();
+            MagnitudeChart.SetParametricData(0, fHz, magDb);
+            MagnitudeChart.ZoomExtents();
+            PhaseChart.ClearAll();
+            PhaseChart.SetParametricData(0, fHz, phDeg);
+            PhaseChart.ZoomExtents();
+            TsText.Text = ImpDutCanvas.LastSpiceNetlist;
+            HintText.Text = "AC1 Complex Nodal MNA Bode Sweep (10 Hz .. 1 MHz) solved directly from IEEE 315 fixture.";
+        }
     }
 }

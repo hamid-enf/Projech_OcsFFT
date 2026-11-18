@@ -39,6 +39,7 @@
                 <CheckBox x:Name="CorrTwinCheck" Content="Offline Twin" IsChecked="True" Margin="12,0,0,0" VerticalAlignment="Center" />
                 <CheckBox x:Name="CorrFaultCheck" Content="Course Fault" IsChecked="False" Margin="8,0,0,0" VerticalAlignment="Center" />
                 <Button Content="IEEE Coherence Audit (Z3)" MinWidth="144" Margin="8,0,0,0" Click="OnRunCorrAuditZ3" />
+                <Button Content="Matched Filter · S-G (AC2)" MinWidth="156" Margin="8,0,0,0" Click="OnRunCorrAc2Matched" />
             </WrapPanel>
         </Grid>
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"

@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseZ1Z2Z3();
             TestPhaseAA1AA2AA3();
             TestPhaseAB1AB2AB3();
+            TestPhaseAC1AC2AC3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1668,6 +1669,37 @@ namespace Enf.OcsFFT.Core
                 && dig.CanEyeHeightV < 1.2 && dig.ProbeStatus.Contains("OVER")
                 && ctl.PhaseMarginDeg > 45.0 && tier.Contains("IEEE 1241"),
                 "Phase AB3 [Analog/Digital/IC Layer-2]: Q-Point/gmId/Pelgrom, Buck CCM/IEEE519, CAN-Term/10X-Probe, Lead-Lag/Kurtogram & Tiered Offline");
+        }
+
+        private static void TestPhaseAC1AC2AC3()
+        {
+            // AC2 DSP Core Engine
+            OverlapBlockAnd2dSignalsAc2Result ovl = DspPhaseAC2Engine.RunOverlapBlockAnd2dSignalsAc2(64, 50000.0);
+            WaveletDenoiseAndMatchedAc2Result dwt = DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.35, 18.0);
+            DualDiracJitterAndCycloAc2Result jit = DspPhaseAC2Engine.RunDualDiracJitterAndCycloAc2(2.8, 16.5, 10.0);
+            SpeechHrtfEmgAndSystolicAc2Result sp = DspPhaseAC2Engine.RunSpeechHrtfEmgAndSystolicAc2(142.0, 35.0, 16);
+            SelfTest.Check(ovl.BlockMaxError < 1e-6 && ovl.RadonPeakAngleDeg > 20.0
+                && dwt.SnrAfterDwtDb > dwt.SnrBeforeDb && dwt.MatchedSnrGainDb > 3.0
+                && jit.TjAt1e12Ps > jit.DjDualDiracPs && jit.SarInlAfterCalLsb < jit.SarInlBeforeLsb
+                && sp.PitchYinHz > 80.0 && sp.SystolicFmaxMhz > 150.0 && sp.VerilogMemHex.Contains("@00"),
+                "Phase AC2 [DSP Deep Engine]: Overlap-Add/Radon/SC, DWT VisuShrink/Matched/S-G, IEEE 2414 Dual-Dirac/SCD/DPSS & Speech/HRTF/EMG/Systolic");
+
+            // AC2 RF/Telecom Core Engine
+            Enf.OcsFFT.Core.Rf.Ofdm3gppChannelAndPaprAc2Result ofdm = Enf.OcsFFT.Core.Rf.RfPhaseAC2Engine.RunOfdm3gppChannelAndPaprAc2(64, 0.08, 18);
+            Enf.OcsFFT.Core.Rf.MassiveMimoNomaAndAnalogPllAc2Result mimo = Enf.OcsFFT.Core.Rf.RfPhaseAC2Engine.RunMassiveMimoNomaAndAnalogPllAc2(64, 4.5);
+            SelfTest.Check(ofdm.PaprReductionDb > 1.0 && ofdm.ChannelMseLmmseDb < 0.0
+                && mimo.MmseSumRateBpsHz[5] > mimo.MrtSumRateBpsHz[5] && mimo.WeaverImageRejectionDb > 25.0 && mimo.NomaSicGainPct > 10.0,
+                "Phase AC2 [RF/Telecom Engine]: 802.11ax/3GPP TDL-A LMMSE, SLM PAPR CCDF, Costas, 64-Ant MMSE/ZF/MRT, NOMA SIC & Analog PLL/Weaver IRR");
+
+            // AC3 Analog Noise, Type-III FRA, IEEE 112 Motor, 2-RC Battery, I2C/UART Phy & .ocsproj / IEEE ABET HTML
+            AnalogNoiseAndLoopCompAc3Result noise = AnalogDigitalPhaseAC3Engine.RunAnalogNoiseAndLoopCompAc3(1000.0, 0.5, 35.0);
+            MotorTestsBatteryAndBusAc3Result bus = AnalogDigitalPhaseAC3Engine.RunMotorTestsBatteryAndBusAc3(400.0, 3.2, true);
+            string ocsproj = AnalogDigitalPhaseAC3Engine.ExportOfflineUnifiedProjectOcsproj("TestProj", "R1 n1 0 1k", "B.Sc.", bus.Summary);
+            string html = AnalogDigitalPhaseAC3Engine.BuildIeeeAbetHtmlReport("TestReport", "B.Sc.", noise.Summary, "R1 n1 0 1k");
+            SelfTest.Check(noise.ThermalFloorNvSqrtHz > 2.0 && noise.CompensatedPhaseMarginDeg > 50.0
+                && bus.BreakdownTorqueNm > 10.0 && bus.I2c10kRiseNs > 1000.0 && bus.UartBaudErrorPct > 2.5
+                && ocsproj.Contains("ENF-OCSPROJ-1.0") && html.Contains("ABET"),
+                "Phase AC3 [Analog/Power/Bus/Project]: Noise/Type-III FRA, IEEE 112 Motor, 2-RC Battery, I2C/UART Phy & Offline .ocsproj + IEEE/ABET HTML");
         }
     }
 }

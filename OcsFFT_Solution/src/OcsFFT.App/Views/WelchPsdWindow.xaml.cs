@@ -256,5 +256,16 @@ namespace Enf.OcsFFT.App.Views
             StatsText.Text = audit;
             HintText.Text = "IEEE Std 1241 Spectral Audit recorded to Offline Lab Notebook.";
         }
+
+        private void OnRunWelchAc2Dpss(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Signals.DualDiracJitterAndCycloAc2Result res = Enf.OcsFFT.Core.Signals.DspPhaseAC2Engine.RunDualDiracJitterAndCycloAc2(2.6, 15.0, 10.0);
+            PsdChart.ClearAll();
+            PsdChart.SetParametricData(0, res.AlphaFreqAxis, res.MultitaperPsdDb);
+            PsdChart.SetParametricData(1, res.AlphaFreqAxis, res.CycloScdCut);
+            PsdChart.ZoomExtents();
+            StatsText.Text = res.Summary;
+            HintText.Text = "AC2 Thomson Multitaper DPSS PSD & Cyclostationary Spectral Correlation Density (SCD) plotted.";
+        }
     }
 }

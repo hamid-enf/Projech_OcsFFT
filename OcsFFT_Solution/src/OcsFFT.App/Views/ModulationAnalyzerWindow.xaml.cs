@@ -420,5 +420,17 @@ namespace Enf.OcsFFT.App.Views
             ReadoutText.Text = tims.Summary;
             HintText.Text = "Y3 TIMS 8-Test-Point TP2 RRC Tx vs TP5 Matched Rx bench executed offline.";
         }
+
+        private void OnRunModAc2Ofdm(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Rf.Ofdm3gppChannelAndPaprAc2Result res = Enf.OcsFFT.Core.Rf.RfPhaseAC2Engine.RunOfdm3gppChannelAndPaprAc2(64, 0.08, 18);
+            ErrorChart.ClearAll();
+            ErrorChart.SetParametricData(0, res.SubcarrierIndex, res.TrueChannelMagDb);
+            ErrorChart.SetParametricData(1, res.SubcarrierIndex, res.LsEstimatedMagDb);
+            ErrorChart.SetParametricData(2, res.SubcarrierIndex, res.LmmseEstimatedMagDb);
+            ErrorChart.ZoomExtents();
+            ReadoutText.Text = res.Summary;
+            HintText.Text = "AC2 IEEE 802.11ax / 3GPP TDL-A OFDM Channel Estimation (LS vs LMMSE) & SLM PAPR CCDF plotted.";
+        }
     }
 }

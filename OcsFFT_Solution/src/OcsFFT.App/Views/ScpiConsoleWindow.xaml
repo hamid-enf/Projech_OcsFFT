@@ -28,11 +28,13 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBox x:Name="Input" KeyDown="OnInputKey" />
             <Button Grid.Column="1" Content="Send" MinWidth="76" Margin="8,0,0,0" Click="OnSend" />
             <Button Grid.Column="2" Content="*IDN?" MinWidth="76" Margin="8,0,0,0" Click="OnIdn" />
             <Button Grid.Column="3" Content="Clear" MinWidth="76" Margin="8,0,0,0" Click="OnClearHistory" />
+            <Button Grid.Column="4" Content="Export .ocsproj (AC3)" MinWidth="136" Margin="8,0,0,0" Click="OnExportOcsprojAc3" />
         </Grid>
     </Grid>
 </Window>

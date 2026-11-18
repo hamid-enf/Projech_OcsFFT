@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 774,
-      "text_files": 766,
-      "lines": 406317,
+      "files": 777,
+      "text_files": 769,
+      "lines": 408179,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 696
+          "files": 699
         },
         {
           "ext": "xaml",
@@ -306,10 +306,10 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 103,
-        "cs_lines": 109839,
+        "cs_files": 104,
+        "cs_lines": 110864,
         "xaml_files": 53,
-        "xaml_lines": 19442,
+        "xaml_lines": 19513,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -319,8 +319,8 @@
           "Enf.OcsFFT.App.Views"
         ],
         "public_type_counts": {
-          "class": 110,
-          "enum": 7
+          "class": 111,
+          "enum": 8
         },
         "files": [
           {
@@ -384,13 +384,22 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeCircuitCanvas.cs",
-            "lines": 655,
+            "lines": 921,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "CircuitTopologyKind",
               "NativeCircuitCanvas",
               "SchematicComponentItem",
               "SchematicPartKind"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeDigitalGateCanvas.cs",
+            "lines": 303,
+            "namespace": "Enf.OcsFFT.App.Controls",
+            "public_types": [
+              "DigitalGateMode",
+              "NativeDigitalGateCanvas"
             ]
           },
           {
@@ -683,7 +692,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs",
-            "lines": 2496,
+            "lines": 2506,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ArbWaveEditorWindow"
@@ -753,7 +762,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/CorrelationWindow.xaml.cs",
-            "lines": 262,
+            "lines": 273,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "CorrelationWindow"
@@ -825,7 +834,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs",
-            "lines": 3569,
+            "lines": 3818,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -857,7 +866,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/EyeJitterWindow.xaml.cs",
-            "lines": 518,
+            "lines": 540,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "EyeJitterWindow"
@@ -889,7 +898,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs",
-            "lines": 329,
+            "lines": 351,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FraAnalyzerWindow"
@@ -897,7 +906,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs",
-            "lines": 499,
+            "lines": 515,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ImpedanceAnalyzerWindow"
@@ -929,7 +938,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 11692,
+            "lines": 11705,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -962,7 +971,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ModulationAnalyzerWindow.xaml.cs",
-            "lines": 424,
+            "lines": 436,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ModulationAnalyzerWindow"
@@ -1027,7 +1036,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PatternOutWindow.xaml.cs",
-            "lines": 424,
+            "lines": 431,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "PatternOutWindow"
@@ -1059,7 +1068,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs",
-            "lines": 2350,
+            "lines": 2391,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -1091,7 +1100,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ScalogramWindow.xaml.cs",
-            "lines": 259,
+            "lines": 274,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ScalogramWindow"
@@ -1099,7 +1108,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs",
-            "lines": 104,
+            "lines": 115,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ScpiConsoleWindow"
@@ -1163,7 +1172,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/TestSequenceWindow.xaml.cs",
-            "lines": 433,
+            "lines": 449,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "TestSequenceWindow"
@@ -1171,7 +1180,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/WelchPsdWindow.xaml.cs",
-            "lines": 260,
+            "lines": 271,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "WelchPsdWindow"
@@ -1826,8 +1835,8 @@
           "System.Web.Extensions"
         ],
         "binary_references": [],
-        "cs_files": 514,
-        "cs_lines": 232631,
+        "cs_files": 516,
+        "cs_lines": 233397,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1859,7 +1868,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1535,
+          "class": 1546,
           "enum": 149,
           "interface": 18,
           "struct": 27
@@ -4201,7 +4210,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 1673,
+            "lines": 1705,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -4993,6 +5002,18 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/AnalogDigitalPhaseAB3Engine.cs",
+            "lines": 330,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "AnalogDigitalPhaseAB3Engine",
+              "CircuitsPowerAndConvertersAb3Result",
+              "ControlLeadLagAndKurtogramAb3Result",
+              "DigitalLogicBusAndProbeAb3Result",
+              "SemiconductorIcAndGmIdAb3Result"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ArbEditStack.cs",
             "lines": 143,
             "namespace": "Enf.OcsFFT.Core.Signals",
@@ -5590,6 +5611,19 @@
               "Ieee10InteractiveBenchResult",
               "LdoFlybackAndFocMotorResult",
               "UkfParticleAndFastIcaResult"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspPhaseAB2StandardEngine.cs",
+            "lines": 404,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "AdaptiveArrayAndEdgeAb2Result",
+              "AudioBiomedAndFpgaAb2Result",
+              "DspPhaseAB2StandardEngine",
+              "FilterAndAnalogLadderAb2Result",
+              "Ieee1241FullHistAndEmDAb2Result",
+              "SignalsSystemsAb2Result"
             ]
           },
           {
@@ -10496,8 +10530,8 @@
         "id": "asm.OcsFFT.App",
         "kind": "assembly",
         "label": "OcsFFT.App",
-        "cs_files": 103,
-        "cs_lines": 109839,
+        "cs_files": 104,
+        "cs_lines": 110864,
         "lang_version": [
           "7.3"
         ],
@@ -10544,8 +10578,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 514,
-        "cs_lines": 232631,
+        "cs_files": 516,
+        "cs_lines": 233397,
         "lang_version": [
           "7.3"
         ],
@@ -10780,16 +10814,16 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 92,
-        "lines": 65191,
+        "lines": 65223,
         "public_types": 263
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
-        "files": 197,
-        "lines": 86667,
-        "public_types": 661
+        "files": 199,
+        "lines": 87401,
+        "public_types": 672
       },
       {
         "id": "sub.OcsFFT.Core.Streams",
@@ -10827,9 +10861,9 @@
         "id": "sub.OcsFFT.App.Controls",
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
-        "files": 13,
-        "lines": 3835,
-        "public_types": 21
+        "files": 14,
+        "lines": 4404,
+        "public_types": 23
       },
       {
         "id": "sub.OcsFFT.App.Dialogs",
@@ -10860,7 +10894,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 62,
-        "lines": 95484,
+        "lines": 95940,
         "public_types": 70
       },
       {
@@ -11890,9 +11924,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3631,
+    "tracked_files": 3634,
     "nodes": 140,
     "edges": 157
   },
-  "content_hash": "5c9b41fba2f377fe511552e6612b7fc16ff83b275b5af3c5f5244f57b7801541"
+  "content_hash": "e7cab7bab4266720e707f675f302fd1b94b47bc23cb30d743731da628268125d"
 }
