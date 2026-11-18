@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (90 files, 98,889 lines)
+### OcsFFT.App (93 files, 100,551 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -64,6 +64,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
 | OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,092 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,596 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 822 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 423 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,650 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
@@ -92,7 +93,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |
 | OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 619 | PowerProfilerWindow |
+| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 364 | RfLabWindow |
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,289 | RfLabWindow |
+| OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 476 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,032 | RoboticsLabWindow |
 | OcsFFT.App/Views/ScalogramWindow.xaml.cs | 250 | ScalogramWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 95 | ScpiConsoleWindow |
@@ -173,7 +176,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (458 files, 204,226 lines)
+### OcsFFT.Core (463 files, 209,337 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -340,6 +343,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Power/SwitchingPowerAnalysis.cs | 279 | SwitchingPairResult, SwitchingPowerAnalysis, SwitchingSampleWindow, SwitchingWindowResult |
 | OcsFFT.Core/Profile.cs | 316 | Profile, ProfileManager |
 | OcsFFT.Core/Rf/Deembedding.cs | 428 | DeembedSweepResult, Deembedding, SoltCalibration, SoltErrorTerms, SoltStandards |
+| OcsFFT.Core/Rf/RfAdvancedLabEngine.cs | 1,504 | BerSweepResult, CoherentDoaResult, FmcwRadarResult, LnaCirclePoint, LnaDesignResult, MemoryPolyDpdResult, ... |
 | OcsFFT.Core/Rf/RfLabEngine.cs | 2,173 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
 | OcsFFT.Core/Rf/RfMetrics.cs | 555 | GroupDelayResult, RfMetrics, TdrResult |
 | OcsFFT.Core/Rf/SpectrumMetrics.cs | 159 | ObwResult, SpectrumMetrics |
@@ -347,6 +351,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Robotics/KinematicsEngine.cs | 332 | DhLink, IkResult2Link, JointPair2Link, KinematicsEngine2Link, NLinkKinematics, Point2D |
 | OcsFFT.Core/Robotics/PidControlAndTuning.cs | 278 | PidController, PidGains, SecondOrderPlant, StepMetrics, StepResponse, ZieglerNichols, ... |
 | OcsFFT.Core/Robotics/RobotSafetyAndTelemetry.cs | 338 | IRobotSceneRenderer, NullRobotSceneRenderer, RobotFrame, RobotSafetyProfile, RobotStatusFlags, RobotTelemetryLog, ... |
+| OcsFFT.Core/Robotics/RoboticsAdvancedLabEngine.cs | 1,215 | ArmDynamicsControllerKind, ArmDynamicsResult, DeltaRobotResult, DhFrameEntry, EkfSlamResult, MoveJvsMoveLResult, ... |
 | OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs | 1,013 | ArFiducialTag, Arm6DofChainResult, IsoSafetyZoneKind, Manipulability6DofResult, MobilePathResult, PickPlaceKeyframe, ... |
 | OcsFFT.Core/Robotics/TrajectoryGenerator.cs | 312 | CartesianTrajectory, JointTrajectory, SCurveProfile, TrapezoidalProfile |
 | OcsFFT.Core/RxAggregator.cs | 164 | RxAggregator, RxBatch |
@@ -373,7 +378,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 924 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 973 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |
@@ -522,6 +527,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/IqSignal.cs | 250 | IqSignal |
 | OcsFFT.Core/Signals/JitterAnalysis.cs | 729 | DualDiracReport, EyeDiagram, EyeResult, JitterClockRecovery, JitterDemo, TieAnalysis, ... |
 | OcsFFT.Core/Signals/JitterDecomposition.cs | 147 | JitterDecomposition, JitterSplit |
+| OcsFFT.Core/Signals/LabCurriculumEngine.cs | 491 | AcademicTierKind, GuidedLabExperiment, LabCurriculumEngine, LabDomainKind, LabGradingResult, MonteCarloEnvelopeResult |
 | OcsFFT.Core/Signals/LaneMeasurements.cs | 806 | LaneMeasurementReport, LaneMeasurements |
 | OcsFFT.Core/Signals/LaneRules.cs | 264 | LaneRules |
 | OcsFFT.Core/Signals/LazyTriggerScan.cs | 78 | LazyTriggerScan |
@@ -543,6 +549,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/MeasurementMath.cs | 787 | MeasurementMath, MeasurementStats |
 | OcsFFT.Core/Signals/MeasurementSuite.cs | 864 | MeasurementDemo, MeasurementLog, MeasurementLogEntry, ThresholdMath, ThresholdSet, TrendSeries, ... |
 | OcsFFT.Core/Signals/MixedCapture.cs | 869 | MixedCapture, MixedCorrelationMath, MixedCorrelationReport, MixedDemo, MixedViewMath |
+| OcsFFT.Core/Signals/ModernControlAndCircuitsEngine.cs | 1,308 | AecDoubleTalkResult, BispectrumResult, CircuitFaultKind, CompressedSensingResult, DiodeRectifierResult, FpgaResourceEstimate, ... |
 | OcsFFT.Core/Signals/ModulatedSignal.cs | 335 | ModulatedSignal, ModulationMode |
 | OcsFFT.Core/Signals/ModulationMath.cs | 465 | ModulationMath, ModulationResult |
 | OcsFFT.Core/Signals/MsoDepthPlanner.cs | 207 | MsoDepthPlanner |
@@ -591,6 +598,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/SignalPresets.cs | 163 | SignalPreset, SignalPresets |
 | OcsFFT.Core/Signals/SignalRecipe.cs | 1,675 | LayeredSampleSource, SequenceAdvanceMode, SequenceAdvanceModeExtensions, SequenceStepRecipe, SignalFactory, SignalLayerRecipe, ... |
 | OcsFFT.Core/Signals/SignalTableParser.cs | 52 | SignalTableParser |
+| OcsFFT.Core/Signals/SignalsSystemsLabEngine.cs | 544 | ConvolutionStepResult, FourierSeriesResult, FourierSeriesWaveKind, LtiPropertyReport, PoleZeroPlaneResult, SignalShapeKind, ... |
 | OcsFFT.Core/Signals/SimDataExporter.cs | 346 | SignalExportOptions, SimDataExporter, SimExportFileFormat, SimNumberFormat |
 | OcsFFT.Core/Signals/SimDataImporter.cs | 331 | SimDataImporter, SimImportOptions, SimImportResult |
 | OcsFFT.Core/Signals/SnrMath.cs | 34 | SnrMath |

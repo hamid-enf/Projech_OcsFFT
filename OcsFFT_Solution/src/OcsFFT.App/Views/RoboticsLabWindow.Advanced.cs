@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / RoboticsLabWindow.Advanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of RoboticsLabWindow for Tab 5:
@@ -18,6 +18,8 @@ using System.Globalization;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.Core.Robotics;
 using Enf.OcsFFT.Core.Signals;
@@ -26,11 +28,28 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class RoboticsLabWindow
     {
+        private Action<Canvas, double, double> _robSpatialRenderer;
+
         private void InitializeRobAdvCharts()
         {
             if (RobAdvTopChart == null) return;
             SetupPlot(RobAdvTopChart, "X / Time", "Y / Angle / Z", AxisTickStyle.Plain, AxisTickStyle.Plain);
             SetupPlot(RobAdvBotChart, "Step / Time", "Error / Force / 3σ", AxisTickStyle.Plain, AxisTickStyle.Plain);
+        }
+
+        private void OnRobAdvSpatialSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            RedrawRobAdvSpatialCanvas();
+        }
+
+        private void RedrawRobAdvSpatialCanvas()
+        {
+            if (RobAdvSpatialCanvas == null) return;
+            RobAdvSpatialCanvas.Children.Clear();
+            double w = RobAdvSpatialCanvas.ActualWidth;
+            double h = RobAdvSpatialCanvas.ActualHeight;
+            if (w < 20 || h < 20 || _robSpatialRenderer == null) return;
+            _robSpatialRenderer(RobAdvSpatialCanvas, w, h);
         }
 
         private void OnRobAdvParamChanged(object sender, SelectionChangedEventArgs e)
@@ -79,6 +98,10 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvTopTitle.Text = "6-DOF POSE IK SIDE-VIEW SKELETON (X vs Z Meters)";
                 RobAdvTopChart.SetAxisStyle("X (m)", "Z (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RobAdvTopChart.SetParametricData(0, ox, oz);
+                var chainPts = new Point3DInfo[res.DhTable.Length + 1];
+                chainPts[0] = new Point3DInfo(0, 0, 0);
+                for (int i = 0; i < res.DhTable.Length; i++) chainPts[i + 1] = res.DhTable[i].Origin;
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawIsometric3DChain(cv, w, h, chainPts, "3D 6-DOF IK Arm Chain"); };
 
                 RobAdvBotTitle.Text = "CONVERGED JOINT ANGLES θ1..θ6 (deg)";
                 RobAdvBotChart.SetAxisStyle("Joint i", "Angle (deg)", AxisTickStyle.Plain, AxisTickStyle.Plain);
@@ -120,6 +143,7 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvBotChart.SetAxisStyle("Time (s)", "Max |q̇| (°/s)", AxisTickStyle.Time, AxisTickStyle.Plain);
                 RobAdvBotChart.SetParametricData(0, res.TimeSec, res.MoveJMaxJointVelDegS);
                 RobAdvBotChart.SetParametricData(3, res.TimeSec, res.MoveLMaxJointVelDegS);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawIsometric3DChain(cv, w, h, res.MoveLTcp, "3D MoveL Cartesian Path"); };
                 RobAdvReadoutBox.Text = res.Summary;
             }
             else if (mode == 2)
@@ -136,6 +160,7 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvBotChart.SetAxisStyle("Time (s)", "Force (N)", AxisTickStyle.Time, AxisTickStyle.Plain);
                 RobAdvBotChart.SetParametricData(3, res.TimeSec, res.ContactForceN);
                 RobAdvBotChart.SetHorizontalGuides(new[] { 140.0 }, new[] { "ISO/TS 15066 140N" }, new[] { true });
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawLabelBanner(cv, w, h, "RNE Dynamics & ISO/TS 15066 Wall"); };
                 RobAdvReadoutBox.Text = res.Summary;
             }
             else if (mode == 3)
@@ -163,6 +188,7 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvBotChart.SetAxisStyle("Step k", "3σ Radius (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RobAdvBotChart.SetParametricData(0, stepIdx, slam.Sigma3MajorM);
                 RobAdvBotChart.SetParametricData(2, stepIdx, slam.Sigma3MinorM);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawSlamAndObstacles(cv, w, h, slam, obstacles); };
                 RobAdvReadoutBox.Text = astar.Summary + "\r\n" + rrt.Summary + "\r\n" + slam.Summary;
             }
             else if (mode == 4)
@@ -186,9 +212,16 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvBotTitle.Text = "QUADROTOR INNER ATTITUDE PITCH θ(t) RESPONSE TO WIND GUST";
                 RobAdvBotChart.SetAxisStyle("Time (s)", "Pitch (deg)", AxisTickStyle.Time, AxisTickStyle.Plain);
                 RobAdvBotChart.SetParametricData(1, uav.TimeSec, uav.PitchDeg);
+                var flightTrail = new Point3DInfo[Math.Max(2, uav.TimeSec.Length / 10)];
+                for (int i = 0; i < flightTrail.Length; i++)
+                {
+                    int idx = Math.Min(uav.TimeSec.Length - 1, i * 10);
+                    flightTrail[i] = new Point3DInfo(uav.PosX[idx] * 0.3, 0.1 * Math.Sin(i * 0.3), uav.AltitudeZ[idx] * 0.4);
+                }
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawIsometric3DChain(cv, w, h, flightTrail, "Quadrotor 3D Flight & Delta Twin"); };
                 RobAdvReadoutBox.Text = urdf.Summary + "\r\n" + delta.Summary + "\r\n" + uav.Summary;
             }
-            else
+            else if (mode == 5)
             {
                 const int nPts = 60;
                 var tArr = new double[nPts];
@@ -231,11 +264,201 @@ namespace Enf.OcsFFT.App.Views
                     sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "[{0}] {1} -> {2} ({3:F0}%)",
                         all[i].Id, all[i].Title, g.VerdictText, g.ScorePct));
                 }
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawLabelBanner(cv, w, h, "Robotics Monte Carlo & ISO/IEC 17025 Grader"); };
                 RobAdvReadoutBox.Text = sb.ToString();
+            }
+            else if (mode == 6)
+            {
+                const string fullUrdf =
+                    "<robot name=\"ur5e_se3_twin\">" +
+                    "<joint name=\"shoulder_pan\" type=\"revolute\"><origin xyz=\"0 0 0.163\" rpy=\"0 0 0\"/><axis xyz=\"0 0 1\"/></joint>" +
+                    "<joint name=\"shoulder_lift\" type=\"revolute\"><origin xyz=\"0 0.138 0\" rpy=\"0 1.5708 0\"/><axis xyz=\"0 1 0\"/></joint>" +
+                    "<joint name=\"elbow\" type=\"revolute\"><origin xyz=\"0 0 0.425\" rpy=\"0 0 0\"/><axis xyz=\"0 1 0\"/></joint>" +
+                    "<joint name=\"wrist_1\" type=\"revolute\"><origin xyz=\"0 0 0.392\" rpy=\"0 1.5708 0\"/><axis xyz=\"0 1 0\"/></joint>" +
+                    "<joint name=\"wrist_2\" type=\"revolute\"><origin xyz=\"0 0.133 0\" rpy=\"0 0 0\"/><axis xyz=\"0 0 1\"/></joint>" +
+                    "<joint name=\"wrist_3\" type=\"revolute\"><origin xyz=\"0 0 0.100\" rpy=\"0 0 0\"/><axis xyz=\"0 1 0\"/></joint>" +
+                    "</robot>";
+                UrdfKinematicChainResult urdf = RoboticsGapClosureEngine.BuildUrdfKinematicChain(
+                    fullUrdf, new[] { yaw, pitch - 90.0, 45.0, -30.0, roll, 15.0 });
+                var jX = new double[urdf.LinkOrigins.Length];
+                var jZ = new double[urdf.LinkOrigins.Length];
+                var jY = new double[urdf.LinkOrigins.Length];
+                for (int i = 0; i < urdf.LinkOrigins.Length; i++)
+                {
+                    jX[i] = urdf.LinkOrigins[i].X;
+                    jY[i] = urdf.LinkOrigins[i].Y;
+                    jZ[i] = urdf.LinkOrigins[i].Z;
+                }
+                RobAdvTopTitle.Text = "URDF 3D SE(3) KINEMATIC CHAIN (X vs Z Meters)";
+                RobAdvTopChart.SetAxisStyle("X (m)", "Z (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, jX, jZ);
+
+                RobAdvBotTitle.Text = "URDF TOP-DOWN PROJECTION (X vs Y Meters)";
+                RobAdvBotChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, jX, jY);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawIsometric3DChain(cv, w, h, urdf.LinkOrigins, "URDF SE(3) 3D Arm Twin"); };
+                RobAdvReadoutBox.Text = urdf.Summary + "\r\n\r\n--- GENERATED URSCRIPT EXPORT ---\r\n" + urdf.UrScriptExport;
+            }
+            else if (mode == 7)
+            {
+                MclLocalizationResult mcl = RoboticsGapClosureEngine.SimulateMclParticleFilter(100, 180);
+                PoseGraphSlamResult pg = RoboticsGapClosureEngine.SimulatePoseGraphSlam(40);
+                RobAdvTopTitle.Text = "POSE-GRAPH LOOP-CLOSURE SLAM: ■ True Loop  ■ Odometry Drift  ■ Gauss-Newton Optimized";
+                RobAdvTopChart.SetAxisStyle("World X (m)", "World Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(4, pg.TrueX, pg.TrueY);
+                RobAdvTopChart.SetParametricData(1, pg.OdomX, pg.OdomY);
+                RobAdvTopChart.SetParametricData(2, pg.OptimizedX, pg.OptimizedY);
+
+                RobAdvBotTitle.Text = "AMCL PARTICLE FILTER GLOBAL LOCALIZATION ERROR (m)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Error (m)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, mcl.TimeSec, mcl.ErrorMeters);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawMclParticles(cv, w, h, mcl); };
+                RobAdvReadoutBox.Text = mcl.Summary + "\r\n" + pg.Summary;
+            }
+            else if (mode == 8)
+            {
+                DwaMovingResult dwa = RoboticsGapClosureEngine.SimulateDwaMovingObstacles(110);
+                IlqrSwingUpResult ilqr = RoboticsGapClosureEngine.SolveNonlinearIlqr(120);
+                RobAdvTopTitle.Text = "DWA MOVING-OBSTACLE PLANNER: ■ Robot Path  ■ Moving Obs 1  ■ Moving Obs 2";
+                RobAdvTopChart.SetAxisStyle("World X (m)", "World Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, dwa.RobotX, dwa.RobotY);
+                RobAdvTopChart.SetParametricData(1, dwa.Obs1X, dwa.Obs1Y);
+                RobAdvTopChart.SetParametricData(3, dwa.Obs2X, dwa.Obs2Y);
+
+                RobAdvBotTitle.Text = "NONLINEAR PENDULUM OPTIMAL SWING-UP (■ Angle θ°  ■ Control Torque Nm)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Deg / Nm", AxisTickStyle.Time, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, ilqr.TimeSec, ilqr.ThetaDeg);
+                RobAdvBotChart.SetParametricData(1, ilqr.TimeSec, ilqr.TorqueNm);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawDwaArena(cv, w, h, dwa); };
+                RobAdvReadoutBox.Text = dwa.Summary + "\r\n" + ilqr.Summary;
+            }
+            else
+            {
+                IbvsServoResult ibvs = RoboticsGapClosureEngine.SimulateIbvsVisualServo(70);
+                MysteryFaultChallenge mf = OnlineLabPlatformEngine.GenerateMysteryFault(LabDomainKind.RoboticsAndMechatronics, 77);
+                RobAdvTopTitle.Text = "EYE-IN-HAND IBVS IMAGE-PLANE TRAJECTORY (■ Corner 0 Path  ■ Target Corners)";
+                RobAdvTopChart.SetAxisStyle("Normalized u", "Normalized v", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, ibvs.FeatureU0, ibvs.FeatureV0);
+                RobAdvTopChart.SetScatterMode(2, true);
+                RobAdvTopChart.SetParametricData(2, ibvs.TargetU, ibvs.TargetV);
+
+                RobAdvBotTitle.Text = "IBVS EXPONENTIAL FEATURE ERROR CONVERGENCE (Pixels RMS)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "RMS Error (px)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(1, ibvs.TimeSec, ibvs.PixelErrorRms);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawIbvsCameraView(cv, w, h, ibvs); };
+                RobAdvReadoutBox.Text = ibvs.Summary + "\r\n\r\n" + mf.SymptomSummary;
             }
 
             RobAdvTopChart.ZoomExtents();
             RobAdvBotChart.ZoomExtents();
+            RedrawRobAdvSpatialCanvas();
+        }
+
+        private static void DrawIsometric3DChain(Canvas cv, double w, double h, Point3DInfo[] pts, string title)
+        {
+            DrawLabelBanner(cv, w, h, title);
+            if (pts == null || pts.Length < 2) return;
+            double cx = w * 0.5, cy = h * 0.72, scale = Math.Min(w, h) * 0.42;
+            Func<Point3DInfo, Point> proj = delegate(Point3DInfo p)
+            {
+                double isoX = (p.X - p.Y) * 0.866;
+                double isoY = (p.X + p.Y) * 0.40 - p.Z;
+                return new Point(cx + isoX * scale, cy + isoY * scale);
+            };
+            for (int i = 0; i < pts.Length - 1; i++)
+            {
+                Point p1 = proj(pts[i]), p2 = proj(pts[i + 1]);
+                cv.Children.Add(new Line { X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y, Stroke = Brushes.DeepSkyBlue, StrokeThickness = 3.0 });
+                var joint = new Ellipse { Width = 7, Height = 7, Fill = i == pts.Length - 2 ? Brushes.LimeGreen : Brushes.Gold };
+                Canvas.SetLeft(joint, p2.X - 3.5); Canvas.SetTop(joint, p2.Y - 3.5);
+                cv.Children.Add(joint);
+            }
+        }
+
+        private static void DrawSlamAndObstacles(Canvas cv, double w, double h, EkfSlamResult slam, SpatialObstacle[] obs)
+        {
+            DrawLabelBanner(cv, w, h, "EKF-SLAM 3σ Ellipses & Obstacles");
+            double scale = Math.Min(w, h) / 3.2, ox = 14, oy = h - 14;
+            for (int i = 0; i < obs.Length; i++)
+            {
+                double rPx = obs[i].Radius * scale;
+                var o = new Ellipse { Width = 2 * rPx, Height = 2 * rPx, Fill = new SolidColorBrush(Color.FromArgb(90, 255, 90, 90)), Stroke = Brushes.Salmon, StrokeThickness = 1 };
+                Canvas.SetLeft(o, ox + obs[i].X * scale - rPx); Canvas.SetTop(o, oy - obs[i].Y * scale - rPx);
+                cv.Children.Add(o);
+            }
+            for (int k = 0; k < slam.EkfX.Length; k += 12)
+            {
+                double rx = Math.Max(3.0, slam.Sigma3MajorM[k] * scale);
+                double ry = Math.Max(3.0, slam.Sigma3MinorM[k] * scale);
+                var el = new Ellipse { Width = 2 * rx, Height = 2 * ry, Stroke = Brushes.Cyan, StrokeThickness = 1, Opacity = 0.65 };
+                Canvas.SetLeft(el, ox + slam.EkfX[k] * scale - rx); Canvas.SetTop(el, oy - slam.EkfY[k] * scale - ry);
+                cv.Children.Add(el);
+            }
+        }
+
+        private static void DrawMclParticles(Canvas cv, double w, double h, MclLocalizationResult mcl)
+        {
+            DrawLabelBanner(cv, w, h, "AMCL Particle Cloud & Pose");
+            double scale = Math.Min(w, h) / 3.2, ox = 14, oy = h - 14;
+            for (int i = 0; i < mcl.ParticleX.Length; i++)
+            {
+                var dot = new Ellipse { Width = 3.5, Height = 3.5, Fill = Brushes.Cyan, Opacity = 0.65 };
+                Canvas.SetLeft(dot, ox + mcl.ParticleX[i] * scale - 1.75); Canvas.SetTop(dot, oy - mcl.ParticleY[i] * scale - 1.75);
+                cv.Children.Add(dot);
+            }
+            if (mcl.TrueX.Length > 0)
+            {
+                int last = mcl.TrueX.Length - 1;
+                var rob = new Ellipse { Width = 9, Height = 9, Fill = Brushes.LimeGreen, Stroke = Brushes.White, StrokeThickness = 1 };
+                Canvas.SetLeft(rob, ox + mcl.TrueX[last] * scale - 4.5); Canvas.SetTop(rob, oy - mcl.TrueY[last] * scale - 4.5);
+                cv.Children.Add(rob);
+            }
+        }
+
+        private static void DrawDwaArena(Canvas cv, double w, double h, DwaMovingResult dwa)
+        {
+            DrawLabelBanner(cv, w, h, "DWA Moving Obstacles & Robot");
+            double scale = Math.Min(w, h) / 3.1, ox = 14, oy = h - 14;
+            for (int k = 0; k < dwa.RobotX.Length; k += 5)
+            {
+                var rp = new Ellipse { Width = 4, Height = 4, Fill = Brushes.DeepSkyBlue };
+                Canvas.SetLeft(rp, ox + dwa.RobotX[k] * scale - 2); Canvas.SetTop(rp, oy - dwa.RobotY[k] * scale - 2);
+                cv.Children.Add(rp);
+            }
+            if (dwa.Obs1X.Length > 0)
+            {
+                int mid = dwa.Obs1X.Length / 2;
+                double rPx = 0.22 * scale;
+                var o1 = new Ellipse { Width = 2 * rPx, Height = 2 * rPx, Fill = Brushes.OrangeRed, Opacity = 0.65 };
+                Canvas.SetLeft(o1, ox + dwa.Obs1X[mid] * scale - rPx); Canvas.SetTop(o1, oy - dwa.Obs1Y[mid] * scale - rPx);
+                cv.Children.Add(o1);
+                var o2 = new Ellipse { Width = 2 * rPx, Height = 2 * rPx, Fill = Brushes.Orange, Opacity = 0.65 };
+                Canvas.SetLeft(o2, ox + dwa.Obs2X[mid] * scale - rPx); Canvas.SetTop(o2, oy - dwa.Obs2Y[mid] * scale - rPx);
+                cv.Children.Add(o2);
+            }
+        }
+
+        private static void DrawIbvsCameraView(Canvas cv, double w, double h, IbvsServoResult ibvs)
+        {
+            DrawLabelBanner(cv, w, h, "IBVS Camera Target Square");
+            double cx = w * 0.5, cy = h * 0.5, scale = Math.Min(w, h) * 0.7;
+            var poly = new Polygon { Stroke = Brushes.LimeGreen, StrokeThickness = 1.8 };
+            for (int i = 0; i < ibvs.TargetU.Length; i++)
+                poly.Points.Add(new Point(cx + ibvs.TargetU[i] * scale, cy - ibvs.TargetV[i] * scale));
+            cv.Children.Add(poly);
+            for (int i = 0; i < ibvs.FeatureU0.Length; i += 3)
+            {
+                var pt = new Ellipse { Width = 3.5, Height = 3.5, Fill = Brushes.OrangeRed };
+                Canvas.SetLeft(pt, cx + ibvs.FeatureU0[i] * scale - 1.75); Canvas.SetTop(pt, cy - ibvs.FeatureV0[i] * scale - 1.75);
+                cv.Children.Add(pt);
+            }
+        }
+
+        private static void DrawLabelBanner(Canvas cv, double w, double h, string text)
+        {
+            var lbl = new TextBlock { Text = text, Foreground = Brushes.LightGray, FontSize = 10.5, FontFamily = new FontFamily("Consolas") };
+            Canvas.SetLeft(lbl, 6); Canvas.SetTop(lbl, 4);
+            cv.Children.Add(lbl);
         }
 
         private static double RobAdvParse(string text, double fallback)

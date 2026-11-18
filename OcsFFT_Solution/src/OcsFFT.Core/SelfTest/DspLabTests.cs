@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
@@ -46,6 +46,7 @@ namespace Enf.OcsFFT.Core
             TestRfLabEngine();
             TestAuditV7Regressions();
             TestRoadmap3LayerEnhancements();
+            TestGapClosure4Packages();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -919,6 +920,54 @@ namespace Enf.OcsFFT.Core
                 && dyn.PidRmseDeg > 0.0 && astar.Found && rrt.Found && slam.EkfAteRmseM < slam.OdomAteRmseM
                 && urdf.JointCount == 1 && delta.Reachable && quad.AltitudeZ[quad.AltitudeZ.Length - 1] > 1.2,
                 "RoboticsAdvancedLabEngine: 6-DOF Pose IK, MoveJ/MoveL, RNE Dynamics, A*/RRT*/EKF-SLAM, URDF, Delta, Quadrotor");
+        }
+
+        private static void TestGapClosure4Packages()
+        {
+            // Package 1: OnlineLabPlatformEngine (IEEE 1876 / LTI 1.3 / Mystery Fault / .ocslab SHA-256)
+            OnlineLabPackage pkg = OnlineLabPlatformEngine.CreateLabPackage("DSP-01", "s123", LabDomainKind.DspSignalsAndControl, 42, 4.5, 100.0, true, "OK");
+            string pkgJson = OnlineLabPlatformEngine.SerializeLabPackageJson(pkg);
+            string ltiJson = OnlineLabPlatformEngine.BuildLti13GradePassbackJson(pkg, "https://lms.edu/lineitems/1");
+            MysteryFaultChallenge mf = OnlineLabPlatformEngine.GenerateMysteryFault(LabDomainKind.DspSignalsAndControl, 77);
+            MysteryFaultGrade mfg = OnlineLabPlatformEngine.GradeMysteryFault(mf, mf.HiddenFault);
+            string rpc = OnlineLabPlatformEngine.HandleIeee1876JsonRpc("hw.reserve", "s123");
+            SelfTest.Check(OnlineLabPlatformEngine.VerifyLabPackageIntegrity(pkg) && pkgJson.Contains("OCSLAB-1.0")
+                && ltiJson.Contains("IMS-LTI-AGS-Score") && mfg.Correct && rpc.Contains("reservationId"),
+                "OnlineLabPlatformEngine: .ocslab SHA-256, LTI 1.3 passback, Mystery Fault & IEEE 1876 JSON-RPC");
+
+            // Package 2: DspGapClosureEngine (SPICE MNA, Interactive Pole-Zero, FastICA, UKF vs Particle Filter)
+            SpiceMnaResult sp = DspGapClosureEngine.SolveSpiceNetlist("V1 1 0 5\nR1 1 2 1k\nC1 2 0 100n", 2, 5.0);
+            PoleZeroPlaneResult pz = DspGapClosureEngine.EvaluateInteractivePoleZero(0.75, 40.0, 1.0, 120.0);
+            FastIcaResult ica = DspGapClosureEngine.RunFastIca(512, 0.02);
+            UkfParticleFilterResult trk = DspGapClosureEngine.RunUkfVsParticleFilter(90, 0.22);
+            SelfTest.Check(sp.Cutoff3DbHz > 1000.0 && sp.Cutoff3DbHz < 2500.0 && pz.BilinearZPoles.Length == 2
+                && ica.SirGainDb > 4.0 && trk.UkfRmseM < 1.0 && trk.PfRmseM < 1.2,
+                "DspGapClosureEngine: SPICE MNA, Interactive Pole-Zero, FastICA BSS, UKF vs SIR Particle Filter");
+
+            // Package 3: RfGapClosureEngine (12-Term SOLT + Mixed-Mode S, Microstrip + Richards-Kuroda, LDPC/Viterbi + Schmidl-Cox, 2D FDTD + ITU-R P.618)
+            SoltAndMixedModeResult solt = RfGapClosureEngine.CalibrateTwoPortSoltAndMixedMode();
+            MicrostripAndKurodaResult ms = RfGapClosureEngine.AnalyzeMicrostripAndRichardsFilter(1.85, 0.813, 3.55, 2.45, 0.0027);
+            CodedOfdmSyncResult fec = RfGapClosureEngine.SimulateCodedBerAndSchmidlCox(0.22);
+            FdtdAndSatelliteResult fdtd = RfGapClosureEngine.SimulateFdtd2DAndItuRainLink(14.25, 35.0);
+            SelfTest.Check(solt.CalibratedS21MagErrPct < 0.5 && solt.CmrrDb > 15.0
+                && ms.CharacteristicZ0Ohms > 42.0 && ms.CharacteristicZ0Ohms < 58.0 && ms.KurodaS21Db.Length == 160
+                && fec.CodingGainAt1e3Db > 3.0 && Math.Abs(fec.DetectedStartIndex - 48) <= 6
+                && fdtd.PeakFdtdEz > 0.1 && fdtd.KaBandRainAttenDb[9] > fdtd.KuBandRainAttenDb[9],
+                "RfGapClosureEngine: 12-Term SOLT, Mixed-Mode S, Hammerstad Microstrip, Richards-Kuroda, LDPC/Schmidl-Cox, 2D FDTD & ITU-R P.618");
+
+            // Package 4: RoboticsGapClosureEngine (URDF SE(3)+URScript, MCL, Pose-Graph SLAM, DWA, iLQR, IBVS)
+            UrdfKinematicChainResult urdfChain = RoboticsGapClosureEngine.BuildUrdfKinematicChain(
+                "<robot name=\"t\"><joint name=\"j1\" type=\"revolute\"><origin xyz=\"0 0 0.2\" rpy=\"0 0 0\"/><axis xyz=\"0 0 1\"/></joint><joint name=\"j2\" type=\"revolute\"><origin xyz=\"0.3 0 0\" rpy=\"0 0 0\"/><axis xyz=\"0 1 0\"/></joint></robot>",
+                new[] { 30.0, 45.0 });
+            MclLocalizationResult mcl = RoboticsGapClosureEngine.SimulateMclParticleFilter(80, 150);
+            PoseGraphSlamResult pg = RoboticsGapClosureEngine.SimulatePoseGraphSlam(36);
+            DwaMovingResult dwa = RoboticsGapClosureEngine.SimulateDwaMovingObstacles(100);
+            IlqrSwingUpResult ilqr = RoboticsGapClosureEngine.SolveNonlinearIlqr(120);
+            IbvsServoResult ibvs = RoboticsGapClosureEngine.SimulateIbvsVisualServo(65);
+            SelfTest.Check(urdfChain.LinkOrigins.Length == 3 && urdfChain.UrScriptExport.Contains("movej")
+                && mcl.FinalErrorMeters < mcl.ErrorMeters[0] && pg.OptimizedRmseM < pg.OdomRmseM
+                && dwa.MinClearanceM > 0.0 && ilqr.FinalAngleErrorDeg < 25.0 && ibvs.FinalPixelError < ibvs.InitialPixelError * 0.2,
+                "RoboticsGapClosureEngine: URDF SE(3)+URScript, AMCL, Pose-Graph SLAM, DWA, iLQR, IBVS");
         }
     }
 }

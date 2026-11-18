@@ -3967,13 +3967,15 @@
                                             </Grid>
                                             <Slider x:Name="SigSysNSlider" Minimum="1" Maximum="45" Value="16" TickFrequency="1" IsSnapToTickEnabled="True"
                                                     ValueChanged="OnSigSysSliderChanged" Margin="0,6,0,2" />
+                                            <CheckBox x:Name="SigSysInteractivePzCheck" Content="Interactive s/z Drag Canvas (click/drag conjugate pole)"
+                                                      IsChecked="True" Margin="0,4,0,2" Checked="OnSigSysParamChanged" Unchecked="OnSigSysParamChanged" />
                                             <Button Content="Run Signals &amp; Systems Module" Click="OnRunSigSysModule" Padding="10,6" Margin="0,4,0,0"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="IEEE / Analytical Readout">
                                         <TextBox x:Name="SigSysReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                                 FontFamily="Consolas" FontSize="11" Height="300" VerticalScrollBarVisibility="Auto" />
+                                                 FontFamily="Consolas" FontSize="11" Height="280" VerticalScrollBarVisibility="Auto" />
                                     </GroupBox>
                                 </StackPanel>
                             </ScrollViewer>
@@ -3987,7 +3989,20 @@
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                         <TextBlock x:Name="SigSysTopTitle" Grid.Row="0" Text="CONVOLUTION / FOURIER / POLE-ZERO PLOT" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
-                                        <controls:NativeLinePlot x:Name="SigSysTopChart" Grid.Row="1" />
+                                        <Grid Grid.Row="1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition x:Name="SigSysPzCol" Width="280" />
+                                            </Grid.ColumnDefinitions>
+                                            <controls:NativeLinePlot x:Name="SigSysTopChart" Grid.Column="0" />
+                                            <Border x:Name="SigSysPzBorder" Grid.Column="1" Margin="6,0,0,0" Background="#101824" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Visibility="Collapsed">
+                                                <Canvas x:Name="SigSysPzCanvas" ClipToBounds="True" Background="Transparent"
+                                                        MouseLeftButtonDown="OnSigSysPzMouseDown"
+                                                        MouseMove="OnSigSysPzMouseMove"
+                                                        MouseLeftButtonUp="OnSigSysPzMouseUp"
+                                                        SizeChanged="OnSigSysPzSizeChanged" />
+                                            </Border>
+                                        </Grid>
                                     </Grid>
                                 </Border>
                                 <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
@@ -4020,6 +4035,7 @@
                                                 <ComboBoxItem Content="Monte Carlo RLC Tolerance Envelope (50 runs)" />
                                                 <ComboBoxItem Content="IEEE 1241 ΣΔ Modulator vs SAR ADC Trace" />
                                                 <ComboBoxItem Content="FPGA Artix-7 Resource Est + Vivado Tcl" />
+                                                <ComboBoxItem Content="SPICE Netlist MNA Solver (AC + Transient)" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4052,7 +4068,11 @@
                                                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Disturbance / Load Ω:" VerticalAlignment="Center" />
                                                 <TextBox Grid.Row="3" Grid.Column="1" x:Name="ModCtrlDistBox" Text="1.2" Margin="0,2" />
                                             </Grid>
-                                            <Button Content="Simulate Modern Control / Mixed-Signal" Click="OnRunModCtrlModule" Padding="10,6" Margin="0,6,0,0"
+                                            <TextBlock Text="SPICE Netlist (.cir: R/L/C/V lines):" FontSize="11" Margin="0,4,0,2" />
+                                            <TextBox x:Name="ModCtrlSpiceNetlistBox" AcceptsReturn="True" Height="74" FontFamily="Consolas" FontSize="10.5"
+                                                     VerticalScrollBarVisibility="Auto"
+                                                     Text="* 2nd-Order RLC Filter&#x0a;V1 1 0 5&#x0a;R1 1 2 100&#x0a;L1 2 3 10m&#x0a;C1 3 0 100n" />
+                                            <Button Content="Simulate Modern Control / Mixed-Signal / SPICE" Click="OnRunModCtrlModule" Padding="10,6" Margin="0,6,0,0"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         </StackPanel>
                                     </GroupBox>
@@ -4104,6 +4124,8 @@
                                                 <ComboBoxItem Content="Allen-Berkley Image-Source Room RIR (RT60/D50/C80)" />
                                                 <ComboBoxItem Content="MVDR 4-Mic Acoustic Beamformer Polar Nulls" />
                                                 <ComboBoxItem Content="NLMS + Geigel Double-Talk AEC (ERLE)" />
+                                                <ComboBoxItem Content="FastICA Blind Source Separation (2x2 Cocktail Party)" />
+                                                <ComboBoxItem Content="Nonlinear Tracking: Julier-Uhlmann UKF vs Particle Filter" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4168,30 +4190,51 @@
                     <TabItem Header="11D. Unified Guided Lab &amp; IEEE Auto-Grader">
                         <Grid Margin="6">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="420" />
+                                <ColumnDefinition Width="430" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                                <GroupBox Header="Guided Engineering Mission (DSP · RF · Robotics · All Tiers)">
-                                    <StackPanel>
-                                        <ComboBox x:Name="GuidedMissionCombo" SelectedIndex="0" SelectionChanged="OnGuidedMissionChanged" Margin="0,2" />
-                                        <TextBox x:Name="GuidedObjectiveBox" IsReadOnly="True" TextWrapping="Wrap"
-                                                 FontFamily="Consolas" FontSize="11" Height="210" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" />
-                                        <WrapPanel Margin="0,8,0,0">
-                                            <Button Content="Run &amp; Auto-Grade Mission" Click="OnRunAndGradeMission" Padding="11,6"
-                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
-                                            <Button Content="Export Markdown Report" Click="OnExportGuidedMarkdown" Padding="10,6" Margin="0,0,0,4" />
-                                        </WrapPanel>
-                                    </StackPanel>
-                                </GroupBox>
-                                <GroupBox Header="Auto-Grader Score &amp; IEEE/ISO Rubric Checks">
-                                    <TextBox x:Name="GuidedGradeBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" Height="270" VerticalScrollBarVisibility="Auto" />
-                                </GroupBox>
-                            </StackPanel>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="Guided Engineering Mission (DSP · RF · Robotics · All Tiers)">
+                                        <StackPanel>
+                                            <ComboBox x:Name="GuidedMissionCombo" SelectedIndex="0" SelectionChanged="OnGuidedMissionChanged" Margin="0,2" />
+                                            <TextBox x:Name="GuidedObjectiveBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                     FontFamily="Consolas" FontSize="11" Height="165" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" />
+                                            <WrapPanel Margin="0,6,0,0">
+                                                <Button Content="Run &amp; Auto-Grade Mission" Click="OnRunAndGradeMission" Padding="10,5"
+                                                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
+                                                <Button Content="Export Markdown Report" Click="OnExportGuidedMarkdown" Padding="9,5" Margin="0,0,6,4" />
+                                                <Button Content="Export .ocslab (SHA-256)" Click="OnExportOcslabPackage" Padding="9,5" Margin="0,0,0,4" />
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="IEEE 1876 Mystery Fault Diagnosis &amp; LTI 1.3 / HW Queue" Margin="0,6,0,0">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                <ComboBox x:Name="MysteryDomainCombo" SelectedIndex="0" Width="150" Margin="0,0,6,0">
+                                                    <ComboBoxItem Content="DSP / Mixed-Signal" />
+                                                    <ComboBoxItem Content="RF / Microwave" />
+                                                    <ComboBoxItem Content="Robotics / Servo" />
+                                                </ComboBox>
+                                                <Button Content="Generate Blind Fault" Click="OnGenerateMysteryFault" Padding="8,4" Margin="0,0,6,0" />
+                                                <Button Content="IEEE 1876 RPC + Queue" Click="OnRunOnlinePlatformDemo" Padding="8,4" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
+                                                <ComboBox x:Name="MysteryGuessCombo" SelectedIndex="0" Width="260" Margin="0,0,6,0" />
+                                                <Button Content="Submit Diagnosis" Click="OnGradeMysteryFault" Padding="8,4"
+                                                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Auto-Grader Score &amp; IEEE/ISO Rubric Checks" Margin="0,6,0,0">
+                                        <TextBox x:Name="GuidedGradeBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="220" VerticalScrollBarVisibility="Auto" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
                             <Border Grid.Column="1" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="8">
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Top" Text="GENERATED LAB REPORT PREVIEW (MARKDOWN / IEEE AUDIT TRAIL)"
+                                    <TextBlock DockPanel.Dock="Top" Text="GENERATED LAB REPORT / .OCSLAB MANIFEST / LTI 1.3 PASSBACK PREVIEW"
                                                FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,6" />
                                     <TextBox x:Name="GuidedReportPreviewBox" IsReadOnly="True" TextWrapping="Wrap"
                                              FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto" />

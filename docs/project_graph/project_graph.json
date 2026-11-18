@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 704,
-      "text_files": 696,
-      "lines": 365937,
+      "files": 712,
+      "text_files": 704,
+      "lines": 372770,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 627
+          "files": 635
         },
         {
           "ext": "xaml",
@@ -306,10 +306,10 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 90,
-        "cs_lines": 98889,
+        "cs_files": 93,
+        "cs_lines": 100551,
         "xaml_files": 52,
-        "xaml_lines": 18503,
+        "xaml_lines": 18563,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -736,6 +736,14 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs",
+            "lines": 822,
+            "namespace": "Enf.OcsFFT.App.Views",
+            "public_types": [
+              "DspLabWindow"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.IeeeLab.cs",
             "lines": 423,
             "namespace": "Enf.OcsFFT.App.Views",
@@ -962,11 +970,27 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs",
+            "lines": 364,
+            "namespace": "Enf.OcsFFT.App.Views",
+            "public_types": [
+              "RfLabWindow"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.xaml.cs",
             "lines": 1289,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs",
+            "lines": 476,
+            "namespace": "Enf.OcsFFT.App.Views",
+            "public_types": [
+              "RoboticsLabWindow"
             ]
           },
           {
@@ -1714,8 +1738,8 @@
           "System.Web.Extensions"
         ],
         "binary_references": [],
-        "cs_files": 458,
-        "cs_lines": 204226,
+        "cs_files": 463,
+        "cs_lines": 209337,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1747,8 +1771,8 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1184,
-          "enum": 124,
+          "class": 1228,
+          "enum": 135,
           "interface": 18,
           "struct": 27
         },
@@ -3383,6 +3407,29 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfAdvancedLabEngine.cs",
+            "lines": 1504,
+            "namespace": "Enf.OcsFFT.Core.Rf",
+            "public_types": [
+              "BerSweepResult",
+              "CoherentDoaResult",
+              "FmcwRadarResult",
+              "LnaCirclePoint",
+              "LnaDesignResult",
+              "MemoryPolyDpdResult",
+              "OfdmLinkResult",
+              "PlanarArray3DResult",
+              "RfAdvancedLabEngine",
+              "RfChannelKind",
+              "RfDigitalModScheme",
+              "RfFilterResult",
+              "SmithElementKind",
+              "SmithStepSpec",
+              "SmithTrajectoryResult",
+              "WaveguideResult"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfLabEngine.cs",
             "lines": 2173,
             "namespace": "Enf.OcsFFT.Core.Rf",
@@ -3472,6 +3519,24 @@
               "RobotStatusFlags",
               "RobotTelemetryLog",
               "SafetyCheckResult"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/RoboticsAdvancedLabEngine.cs",
+            "lines": 1215,
+            "namespace": "Enf.OcsFFT.Core.Robotics",
+            "public_types": [
+              "ArmDynamicsControllerKind",
+              "ArmDynamicsResult",
+              "DeltaRobotResult",
+              "DhFrameEntry",
+              "EkfSlamResult",
+              "MoveJvsMoveLResult",
+              "PlannedPathResult",
+              "Pose6DofIkResult",
+              "QuadrotorSimResult",
+              "RoboticsAdvancedLabEngine",
+              "UrdfModelSummary"
             ]
           },
           {
@@ -3700,7 +3765,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 924,
+            "lines": 973,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -5239,6 +5304,19 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/LabCurriculumEngine.cs",
+            "lines": 491,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "AcademicTierKind",
+              "GuidedLabExperiment",
+              "LabCurriculumEngine",
+              "LabDomainKind",
+              "LabGradingResult",
+              "MonteCarloEnvelopeResult"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/LaneMeasurements.cs",
             "lines": 806,
             "namespace": "Enf.OcsFFT.Core.Signals",
@@ -5435,6 +5513,28 @@
               "MixedCorrelationReport",
               "MixedDemo",
               "MixedViewMath"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ModernControlAndCircuitsEngine.cs",
+            "lines": 1308,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "AecDoubleTalkResult",
+              "BispectrumResult",
+              "CircuitFaultKind",
+              "CompressedSensingResult",
+              "DiodeRectifierResult",
+              "FpgaResourceEstimate",
+              "ImageSourceRoomResult",
+              "MicBeamformerResult",
+              "ModernControlAndCircuitsEngine",
+              "ModernControlResult",
+              "NonlinearMpcResult",
+              "PhysicalPlantKind",
+              "RectifierTopologyKind",
+              "SarAdcTraceResult",
+              "SigmaDeltaAdcResult"
             ]
           },
           {
@@ -5900,6 +6000,20 @@
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "SignalTableParser"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/SignalsSystemsLabEngine.cs",
+            "lines": 544,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "ConvolutionStepResult",
+              "FourierSeriesResult",
+              "FourierSeriesWaveKind",
+              "LtiPropertyReport",
+              "PoleZeroPlaneResult",
+              "SignalShapeKind",
+              "SignalsSystemsLabEngine"
             ]
           },
           {
@@ -9615,8 +9729,8 @@
         "id": "asm.OcsFFT.App",
         "kind": "assembly",
         "label": "OcsFFT.App",
-        "cs_files": 90,
-        "cs_lines": 98889,
+        "cs_files": 93,
+        "cs_lines": 100551,
         "lang_version": [
           "7.3"
         ],
@@ -9663,8 +9777,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 458,
-        "cs_lines": 204226,
+        "cs_files": 463,
+        "cs_lines": 209337,
         "lang_version": [
           "7.3"
         ],
@@ -9874,33 +9988,33 @@
         "id": "sub.OcsFFT.Core.Rf",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
-        "files": 5,
-        "lines": 3936,
-        "public_types": 28
+        "files": 6,
+        "lines": 5440,
+        "public_types": 44
       },
       {
         "id": "sub.OcsFFT.Core.Robotics",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Robotics",
-        "files": 5,
-        "lines": 2273,
-        "public_types": 37
+        "files": 6,
+        "lines": 3488,
+        "public_types": 48
       },
       {
         "id": "sub.OcsFFT.Core.SelfTest",
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 92,
-        "lines": 64442,
+        "lines": 64491,
         "public_types": 263
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
-        "files": 169,
-        "lines": 72147,
-        "public_types": 477
+        "files": 172,
+        "lines": 74490,
+        "public_types": 505
       },
       {
         "id": "sub.OcsFFT.Core.Streams",
@@ -9970,9 +10084,9 @@
         "id": "sub.OcsFFT.App.Views",
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
-        "files": 59,
-        "lines": 87131,
-        "public_types": 67
+        "files": 62,
+        "lines": 88793,
+        "public_types": 70
       },
       {
         "id": "sub.OcsFFT.Transport.root",
@@ -10995,9 +11109,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3561,
+    "tracked_files": 3569,
     "nodes": 139,
     "edges": 156
   },
-  "content_hash": "30bbea17ad7758e1a9e7674679814de5e4fe64281b820c44329a11ae253597a6"
+  "content_hash": "e72fb90de771137ac7facb8c3323a0869d19d47997a42148cdcad081b045cfd9"
 }

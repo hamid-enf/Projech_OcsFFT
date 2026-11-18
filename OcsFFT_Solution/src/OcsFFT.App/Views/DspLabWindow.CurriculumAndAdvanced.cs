@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.CurriculumAndAdvanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of DspLabWindow for Tab 11:
@@ -20,6 +20,9 @@ using System.Numerics;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.Core.Signals;
 using Microsoft.Win32;
@@ -30,6 +33,11 @@ namespace Enf.OcsFFT.App.Views
     {
         private GuidedLabExperiment[] _guidedExperiments = new GuidedLabExperiment[0];
         private string _lastGuidedReportMd = "";
+        private double _interactivePoleRadius = 0.78;
+        private double _interactivePoleAngleDeg = 42.0;
+        private bool _draggingPzPole;
+        private MysteryFaultChallenge _activeMysteryFault;
+        private OnlineLabPackage _lastLabPackage;
 
         private void InitializeDspAdvLabCharts()
         {
@@ -56,6 +64,13 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (GuidedMissionCombo.Items.Count > 0) GuidedMissionCombo.SelectedIndex = 0;
             }
+            if (MysteryGuessCombo != null && MysteryGuessCombo.Items.Count == 0)
+            {
+                MysteryGuessCombo.Items.Add("DspOpenCapacitor");
+                MysteryGuessCombo.Items.Add("DspShortedCapacitor");
+                MysteryGuessCombo.Items.Add("DspDriftedResistor50");
+                MysteryGuessCombo.SelectedIndex = 0;
+            }
         }
 
         private void OnDspAdvSubTabChanged(object sender, SelectionChangedEventArgs e)
@@ -79,11 +94,119 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // 11A: SIGNALS & SYSTEMS
+        // 11A: SIGNALS & SYSTEMS + INTERACTIVE S/Z POLE-ZERO DRAG CANVAS
         // ==================================================================
-        private void OnSigSysParamChanged(object sender, SelectionChangedEventArgs e)
+        private void OnSigSysParamChanged(object sender, RoutedEventArgs e)
         {
             if (IsLoaded && !_suppressUiSync) RunSigSysModule();
+        }
+
+        private void OnSigSysPzSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (SigSysPzBorder != null && SigSysPzBorder.Visibility == Visibility.Visible)
+                RedrawSigSysPzCanvas();
+        }
+
+        private void OnSigSysPzMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (SigSysPzCanvas == null) return;
+            _draggingPzPole = true;
+            SigSysPzCanvas.CaptureMouse();
+            UpdateInteractivePoleFromMouse(e.GetPosition(SigSysPzCanvas));
+        }
+
+        private void OnSigSysPzMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_draggingPzPole || SigSysPzCanvas == null) return;
+            UpdateInteractivePoleFromMouse(e.GetPosition(SigSysPzCanvas));
+        }
+
+        private void OnSigSysPzMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_draggingPzPole || SigSysPzCanvas == null) return;
+            _draggingPzPole = false;
+            SigSysPzCanvas.ReleaseMouseCapture();
+            UpdateInteractivePoleFromMouse(e.GetPosition(SigSysPzCanvas));
+        }
+
+        private void UpdateInteractivePoleFromMouse(Point pt)
+        {
+            if (SigSysPzCanvas == null) return;
+            double w = SigSysPzCanvas.ActualWidth;
+            double h = SigSysPzCanvas.ActualHeight;
+            if (w < 20 || h < 20) return;
+            double cx = w * 0.5, cy = h * 0.5;
+            double rPx = Math.Min(w, h) * 0.36;
+            double re = (pt.X - cx) / rPx;
+            double im = (cy - pt.Y) / rPx;
+            double rad = Math.Sqrt(re * re + im * im);
+            double angDeg = Math.Atan2(Math.Abs(im), re) * 180.0 / Math.PI;
+            _interactivePoleRadius = DspAdvClampDouble(rad, 0.08, 1.10);
+            _interactivePoleAngleDeg = DspAdvClampDouble(angDeg, 3.0, 177.0);
+            if (SigSysModeCombo != null && SigSysModeCombo.SelectedIndex != 2)
+                SigSysModeCombo.SelectedIndex = 2;
+            else
+                RunSigSysModule();
+        }
+
+        private void RedrawSigSysPzCanvas()
+        {
+            if (SigSysPzCanvas == null) return;
+            SigSysPzCanvas.Children.Clear();
+            double w = SigSysPzCanvas.ActualWidth;
+            double h = SigSysPzCanvas.ActualHeight;
+            if (w < 20 || h < 20) return;
+            double cx = w * 0.5, cy = h * 0.5;
+            double rPx = Math.Min(w, h) * 0.36;
+
+            SigSysPzCanvas.Children.Add(new Line { X1 = 6, Y1 = cy, X2 = w - 6, Y2 = cy, Stroke = Brushes.DimGray, StrokeThickness = 1 });
+            SigSysPzCanvas.Children.Add(new Line { X1 = cx, Y1 = 6, X2 = cx, Y2 = h - 6, Stroke = Brushes.DimGray, StrokeThickness = 1 });
+            var uc = new Ellipse
+            {
+                Width = 2.0 * rPx, Height = 2.0 * rPx,
+                Stroke = Brushes.DeepSkyBlue, StrokeThickness = 1.4,
+                StrokeDashArray = new DoubleCollection { 4, 3 }
+            };
+            Canvas.SetLeft(uc, cx - rPx); Canvas.SetTop(uc, cy - rPx);
+            SigSysPzCanvas.Children.Add(uc);
+
+            double ang = _interactivePoleAngleDeg * Math.PI / 180.0;
+            double px = cx + _interactivePoleRadius * rPx * Math.Cos(ang);
+            double py1 = cy - _interactivePoleRadius * rPx * Math.Sin(ang);
+            double py2 = cy + _interactivePoleRadius * rPx * Math.Sin(ang);
+            Brush pBrush = _interactivePoleRadius < 1.0 ? Brushes.OrangeRed : Brushes.Red;
+            DrawCross(SigSysPzCanvas, px, py1, pBrush, 6);
+            DrawCross(SigSysPzCanvas, px, py2, pBrush, 6);
+
+            // Conjugate zeros on unit circle at +/- 120 deg
+            double zx = cx + rPx * Math.Cos(2.0 * Math.PI / 3.0);
+            double zy1 = cy - rPx * Math.Sin(2.0 * Math.PI / 3.0);
+            double zy2 = cy + rPx * Math.Sin(2.0 * Math.PI / 3.0);
+            DrawCircleMarker(SigSysPzCanvas, zx, zy1, Brushes.LimeGreen, 5);
+            DrawCircleMarker(SigSysPzCanvas, zx, zy2, Brushes.LimeGreen, 5);
+
+            var lbl = new TextBlock
+            {
+                Text = string.Format(CultureInfo.InvariantCulture, "r={0:F2}, θ=±{1:F0}° ({2})",
+                    _interactivePoleRadius, _interactivePoleAngleDeg, _interactivePoleRadius < 1.0 ? "BIBO Stable" : "UNSTABLE"),
+                Foreground = _interactivePoleRadius < 1.0 ? Brushes.LightGreen : Brushes.Salmon,
+                FontSize = 10.5, FontFamily = new FontFamily("Consolas")
+            };
+            Canvas.SetLeft(lbl, 6); Canvas.SetTop(lbl, 4);
+            SigSysPzCanvas.Children.Add(lbl);
+        }
+
+        private static void DrawCross(Canvas c, double x, double y, Brush b, double s)
+        {
+            c.Children.Add(new Line { X1 = x - s, Y1 = y - s, X2 = x + s, Y2 = y + s, Stroke = b, StrokeThickness = 2 });
+            c.Children.Add(new Line { X1 = x - s, Y1 = y + s, X2 = x + s, Y2 = y - s, Stroke = b, StrokeThickness = 2 });
+        }
+
+        private static void DrawCircleMarker(Canvas c, double x, double y, Brush b, double r)
+        {
+            var e = new Ellipse { Width = 2 * r, Height = 2 * r, Stroke = b, StrokeThickness = 2 };
+            Canvas.SetLeft(e, x - r); Canvas.SetTop(e, y - r);
+            c.Children.Add(e);
         }
 
         private void OnSigSysSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -110,6 +233,13 @@ namespace Enf.OcsFFT.App.Views
 
             SigSysTopChart.ClearAll();
             SigSysBotChart.ClearAll();
+
+            bool showInteractivePz = (mode == 2) && (SigSysInteractivePzCheck == null || SigSysInteractivePzCheck.IsChecked == true);
+            if (SigSysPzBorder != null && SigSysPzCol != null)
+            {
+                SigSysPzBorder.Visibility = showInteractivePz ? Visibility.Visible : Visibility.Collapsed;
+                SigSysPzCol.Width = showInteractivePz ? new GridLength(280.0) : new GridLength(0.0);
+            }
 
             if (mode == 0)
             {
@@ -145,9 +275,19 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 2)
             {
-                double wc = 2.0 * Math.PI * fc;
-                Complex[] sPoles = { new Complex(-0.7071 * wc, 0.7071 * wc), new Complex(-0.7071 * wc, -0.7071 * wc) };
-                PoleZeroPlaneResult res = SignalsSystemsLabEngine.MapSPlaneBilinearToZPlane(new Complex[0], sPoles, wc * wc, fs, fc);
+                PoleZeroPlaneResult res;
+                if (showInteractivePz)
+                {
+                    res = DspGapClosureEngine.EvaluateInteractivePoleZero(
+                        _interactivePoleRadius, _interactivePoleAngleDeg, 1.0, 120.0);
+                    RedrawSigSysPzCanvas();
+                }
+                else
+                {
+                    double wc = 2.0 * Math.PI * fc;
+                    Complex[] sPoles = { new Complex(-0.7071 * wc, 0.7071 * wc), new Complex(-0.7071 * wc, -0.7071 * wc) };
+                    res = SignalsSystemsLabEngine.MapSPlaneBilinearToZPlane(new Complex[0], sPoles, wc * wc, fs, fc);
+                }
 
                 const int ucN = 65;
                 var ucRe = new double[ucN]; var ucIm = new double[ucN];
@@ -332,7 +472,7 @@ namespace Enf.OcsFFT.App.Views
                 ModCtrlBotChart.SetParametricData(2, sar.StepIndex, sar.DacTrialVolts);
                 ModCtrlReadoutBox.Text = sd.Summary + "\r\n\r\n" + sar.Summary;
             }
-            else
+            else if (mode == 5)
             {
                 FpgaResourceEstimate fpga = ModernControlAndCircuitsEngine.EstimateFpgaIpResources(64, 16, 18, 1024);
                 ModCtrlTopTitle.Text = "ARTIX-7 XC7A100T RESOURCE UTILIZATION (%)";
@@ -343,6 +483,21 @@ namespace Enf.OcsFFT.App.Views
                 ModCtrlBotChart.SetAxisStyle("Metric", "MHz", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 ModCtrlBotChart.SetParametricData(2, new[] { 0.0, 1.0 }, new[] { fpga.EstMaxClockMhz, fpga.EstMaxClockMhz });
                 ModCtrlReadoutBox.Text = fpga.Summary + "\r\n\r\n--- GENERATED VIVADO BATCH TCL ---\r\n" + fpga.VivadoTclScript;
+            }
+            else
+            {
+                string netlist = ModCtrlSpiceNetlistBox != null && !string.IsNullOrWhiteSpace(ModCtrlSpiceNetlistBox.Text)
+                    ? ModCtrlSpiceNetlistBox.Text
+                    : "V1 1 0 5\nR1 1 2 100\nL1 2 3 10m\nC1 3 0 100n";
+                SpiceMnaResult sp = DspGapClosureEngine.SolveSpiceNetlist(netlist, 3, 5.0);
+                ModCtrlTopTitle.Text = "SPICE MNA AC SWEEP BODE MAGNITUDE (dB)";
+                ModCtrlTopChart.SetAxisStyle("Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, sp.FreqHz, sp.AcMagDb);
+
+                ModCtrlBotTitle.Text = "SPICE MNA BACKWARD-EULER TRANSIENT STEP RESPONSE (V)";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Node Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, sp.TimeSec, sp.TransientNodeV);
+                ModCtrlReadoutBox.Text = sp.Summary;
             }
 
             ModCtrlTopChart.ZoomExtents();
@@ -438,7 +593,7 @@ namespace Enf.OcsFFT.App.Views
                 PhdDspBotChart.SetParametricData(2, res.AnglesDeg, diff);
                 PhdDspReadoutBox.Text = res.Summary;
             }
-            else
+            else if (mode == 4)
             {
                 AecDoubleTalkResult res = ModernControlAndCircuitsEngine.SimulateAcousticEchoCanceller(16000.0);
                 PhdDspTopTitle.Text = "ACOUSTIC ECHO CANCELLER: ■ Mic Input (Echo+NearEnd)  ■ Residual Error e[n]";
@@ -450,6 +605,35 @@ namespace Enf.OcsFFT.App.Views
                 PhdDspBotChart.SetAxisStyle("Time (s)", "ERLE (dB)", AxisTickStyle.Time, AxisTickStyle.Plain);
                 PhdDspBotChart.SetParametricData(2, res.TimeSec, res.ErleDb);
                 PhdDspReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 5)
+            {
+                FastIcaResult ica = DspGapClosureEngine.RunFastIca(512, 0.02);
+                PhdDspTopTitle.Text = "FASTICA BLIND SOURCE SEPARATION: ■ Mixed Mic 1  ■ Mixed Mic 2";
+                PhdDspTopChart.SetAxisStyle("Time (s)", "Mixed Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(4, ica.TimeSec, ica.MixedCh1);
+                PhdDspTopChart.SetParametricData(1, ica.TimeSec, ica.MixedCh2);
+
+                PhdDspBotTitle.Text = "UNMIXED INDEPENDENT SOURCE 1 vs TRUE SOURCE 1 (■ Separated  ■ True)";
+                PhdDspBotChart.SetAxisStyle("Time (s)", "Normalized Amp", AxisTickStyle.Time, AxisTickStyle.Plain);
+                PhdDspBotChart.SetParametricData(0, ica.TimeSec, ica.Separated1);
+                PhdDspBotChart.SetParametricData(2, ica.TimeSec, ica.TrueSource1);
+                PhdDspReadoutBox.Text = ica.Summary;
+            }
+            else
+            {
+                UkfParticleFilterResult trk = DspGapClosureEngine.RunUkfVsParticleFilter(100, 0.22);
+                PhdDspTopTitle.Text = "NONLINEAR BEARING-RANGE TRACKING: ■ True  ■ Julier-Uhlmann UKF  ■ SIR Particle Filter";
+                PhdDspTopChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(4, trk.TrueX, trk.TrueY);
+                PhdDspTopChart.SetParametricData(0, trk.UkfX, trk.UkfY);
+                PhdDspTopChart.SetParametricData(2, trk.PfX, trk.PfY);
+
+                PhdDspBotTitle.Text = "POSITION TRACKING ERROR OVER TIME (■ UKF Error  ■ Particle Filter Error)";
+                PhdDspBotChart.SetAxisStyle("Time (s)", "Error (m)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                PhdDspBotChart.SetParametricData(0, trk.TimeSec, trk.UkfErrM);
+                PhdDspBotChart.SetParametricData(2, trk.TimeSec, trk.PfErrM);
+                PhdDspReadoutBox.Text = trk.Summary;
             }
 
             PhdDspTopChart.ZoomExtents();
@@ -514,12 +698,87 @@ namespace Enf.OcsFFT.App.Views
             }
 
             LabGradingResult grade = LabCurriculumEngine.GradeExperiment(exp, measured, "Evaluated directly from live Core solver.");
+            _lastLabPackage = OnlineLabPlatformEngine.CreateLabPackage(
+                exp.Id, "student_local", exp.Domain, 42, measured, grade.ScorePct, grade.Passed, grade.Feedback);
             GuidedGradeBox.Text = string.Format(CultureInfo.InvariantCulture,
-                "VERDICT: {0}\r\nSCORE: {1:F1}%\r\nMEASURED: {2:G5} {3}\r\n\r\n{4}",
-                grade.VerdictText, grade.ScorePct, grade.MeasuredValue, exp.TargetMetricUnit, grade.Feedback);
+                "VERDICT: {0}\r\nSCORE: {1:F1}%\r\nMEASURED: {2:G5} {3}\r\nSHA-256: {4}\r\n\r\n{5}",
+                grade.VerdictText, grade.ScorePct, grade.MeasuredValue, exp.TargetMetricUnit,
+                _lastLabPackage.Sha256Hash.Substring(0, 16) + "...", grade.Feedback);
 
             _lastGuidedReportMd = grade.MarkdownReport;
             GuidedReportPreviewBox.Text = _lastGuidedReportMd;
+        }
+
+        private void OnExportOcslabPackage(object sender, RoutedEventArgs e)
+        {
+            if (_lastLabPackage == null) RunAndGradeSelectedMission();
+            string pkgJson = OnlineLabPlatformEngine.SerializeLabPackageJson(_lastLabPackage);
+            string ltiJson = OnlineLabPlatformEngine.BuildLti13GradePassbackJson(_lastLabPackage, "https://lms.edu/lti/lineitems/ocsfft");
+            GuidedReportPreviewBox.Text = "=== .OCSLAB REPRODUCIBLE PACKAGE ===\r\n" + pkgJson
+                + "\r\n\r\n=== IMS LTI 1.3 GRADE PASSBACK ===\r\n" + ltiJson;
+            var dlg = new SaveFileDialog
+            {
+                Filter = "OcsFFT Reproducible Lab Package (*.ocslab)|*.ocslab|JSON (*.json)|*.json",
+                FileName = (_lastLabPackage.ExperimentId ?? "OcsFFT") + ".ocslab"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                File.WriteAllText(dlg.FileName, pkgJson, Encoding.UTF8);
+                AnnounceSim("Exported .ocslab SHA-256 package");
+            }
+        }
+
+        private void OnGenerateMysteryFault(object sender, RoutedEventArgs e)
+        {
+            int dIdx = MysteryDomainCombo != null ? Math.Max(0, MysteryDomainCombo.SelectedIndex) : 0;
+            LabDomainKind domain = dIdx == 0 ? LabDomainKind.DspSignalsAndControl
+                : (dIdx == 1 ? LabDomainKind.RfMicrowaveAndRadar : LabDomainKind.RoboticsAndMechatronics);
+            int seed = (int)(DateTime.UtcNow.Ticks % 10000);
+            _activeMysteryFault = OnlineLabPlatformEngine.GenerateMysteryFault(domain, seed);
+            if (MysteryGuessCombo != null)
+            {
+                MysteryGuessCombo.Items.Clear();
+                for (int i = 0; i < _activeMysteryFault.CandidateLabels.Length; i++)
+                    MysteryGuessCombo.Items.Add(_activeMysteryFault.CandidateLabels[i]);
+                if (MysteryGuessCombo.Items.Count > 0) MysteryGuessCombo.SelectedIndex = 0;
+            }
+            GuidedGradeBox.Text = _activeMysteryFault.SymptomSummary;
+            var sb = new StringBuilder();
+            sb.AppendLine("MYSTERY FAULT CHALLENGE: " + _activeMysteryFault.ChallengeId);
+            sb.AppendLine(_activeMysteryFault.SymptomSummary);
+            sb.AppendLine();
+            sb.AppendLine("SAMPLE TRACE (Index, Nominal, MeasuredFaulted):");
+            int step = Math.Max(1, _activeMysteryFault.AxisX.Length / 24);
+            for (int i = 0; i < _activeMysteryFault.AxisX.Length; i += step)
+            {
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  x={0,8:G4} | Nominal={1,8:F3} | Faulted={2,8:F3}",
+                    _activeMysteryFault.AxisX[i], _activeMysteryFault.NominalY[i], _activeMysteryFault.MeasuredFaultedY[i]));
+            }
+            GuidedReportPreviewBox.Text = sb.ToString();
+        }
+
+        private void OnGradeMysteryFault(object sender, RoutedEventArgs e)
+        {
+            if (_activeMysteryFault == null) OnGenerateMysteryFault(sender, e);
+            string pick = MysteryGuessCombo != null && MysteryGuessCombo.SelectedItem != null
+                ? MysteryGuessCombo.SelectedItem.ToString() : "DspOpenCapacitor";
+            MysteryFaultCategory guess;
+            if (!Enum.TryParse(pick, out guess)) guess = MysteryFaultCategory.DspOpenCapacitor;
+            MysteryFaultGrade g = OnlineLabPlatformEngine.GradeMysteryFault(_activeMysteryFault, guess);
+            GuidedGradeBox.Text = g.Verdict + "\r\n" + g.Explanation;
+        }
+
+        private void OnRunOnlinePlatformDemo(object sender, RoutedEventArgs e)
+        {
+            string r1 = OnlineLabPlatformEngine.HandleIeee1876JsonRpc("lab.ping", "student_01");
+            string r2 = OnlineLabPlatformEngine.HandleIeee1876JsonRpc("lab.list", "student_01");
+            string r3 = OnlineLabPlatformEngine.HandleIeee1876JsonRpc("hw.reserve", "student_01");
+            GuidedReportPreviewBox.Text = "=== IEEE 1876-2019 REMOTE LAB JSON-RPC DISPATCH ===\r\n"
+                + "-> lab.ping:\r\n" + r1 + "\r\n\r\n"
+                + "-> lab.list:\r\n" + r2 + "\r\n\r\n"
+                + "-> hw.reserve:\r\n" + r3;
+            AnnounceSim("IEEE 1876 JSON-RPC & STM32 Hardware Queue dispatched");
         }
 
         private void OnExportGuidedMarkdown(object sender, RoutedEventArgs e)

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / RfLabWindow.Advanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of RfLabWindow for Tab 8:
@@ -215,7 +215,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetParametricData(0, doa.AnglesDeg, doa.SmoothedMusicDb);
                 RfAdvReadoutBox.Text = dpd.Summary + "\r\n\r\n" + doa.Summary;
             }
-            else // Monte Carlo + RF Auto-Grader
+            else if (mode == 9) // Monte Carlo + RF Auto-Grader
             {
                 RfFilterResult nomFlt = RfAdvancedLabEngine.SynthesizeRfLowpassFilter(5, false, 500e6, 50.0, pB);
                 double tolFrac = Math.Max(0.01, Math.Min(0.25, pB / 200.0));
@@ -250,6 +250,85 @@ namespace Enf.OcsFFT.App.Views
                         all[i].Id, all[i].Title, g.VerdictText, g.ScorePct));
                 }
                 RfAdvReadoutBox.Text = sb.ToString();
+            }
+            else if (mode == 10) // 2-Port 12-Term SOLT + 4-Port Mixed-Mode S-Params
+            {
+                RfAdvTopChart.ClearAll();
+                RfAdvBotChart.ClearAll();
+                SoltAndMixedModeResult res = RfGapClosureEngine.CalibrateTwoPortSoltAndMixedMode();
+                RfAdvTopTitle.Text = "4-PORT MIXED-MODE S-PARAMS (■ Sdd21 Differential  ■ Sdd11 Return  ■ Scd21 Mode Conv)";
+                RfAdvTopChart.SetAxisStyle("Frequency (GHz)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.Sdd21Db);
+                RfAdvTopChart.SetParametricData(1, res.FreqGhz, res.Sdd11Db);
+                RfAdvTopChart.SetParametricData(2, res.FreqGhz, res.Scd21Db);
+
+                var cmrrArr = new double[res.FreqGhz.Length];
+                for (int i = 0; i < cmrrArr.Length; i++) cmrrArr[i] = res.Sdd21Db[i] - res.Scd21Db[i];
+                RfAdvBotTitle.Text = "DIFFERENTIAL CMRR (Sdd21 - Scd21 dB) & 12-TERM SOLT RESIDUAL";
+                RfAdvBotChart.SetAxisStyle("Frequency (GHz)", "CMRR (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(3, res.FreqGhz, cmrrArr);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 11) // Hammerstad-Jensen Microstrip + Richards-Kuroda Stub LPF
+            {
+                RfAdvTopChart.ClearAll();
+                RfAdvBotChart.ClearAll();
+                MicrostripAndKurodaResult res = RfGapClosureEngine.AnalyzeMicrostripAndRichardsFilter(1.85, 0.813, 3.55, fVal, 0.0027);
+                RfAdvTopTitle.Text = "RICHARDS-KURODA 3RD-ORDER COMMENSURATE STUB LPF (■ S21 dB  ■ S11 dB)";
+                RfAdvTopChart.SetAxisStyle("Frequency (GHz)", "S-Param (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.KurodaS21Db);
+                RfAdvTopChart.SetParametricData(1, res.FreqGhz, res.KurodaS11Db);
+
+                RfAdvBotTitle.Text = "MICROSTRIP ATTENUATION BREAKDOWN (Conductor vs Dielectric dB/m)";
+                RfAdvBotChart.SetAxisStyle("Loss Type (0:αc  1:αd  2:Total)", "Attenuation (dB/m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, new[] { 0.0, 1.0, 2.0 },
+                    new[] { res.ConductorLossDbPerM, res.DielectricLossDbPerM, res.ConductorLossDbPerM + res.DielectricLossDbPerM });
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 12) // LDPC / Viterbi BER + Schmidl-Cox Sync
+            {
+                RfAdvTopChart.ClearAll();
+                RfAdvBotChart.ClearAll();
+                CodedOfdmSyncResult res = RfGapClosureEngine.SimulateCodedBerAndSchmidlCox(0.22);
+                var uLog = new double[res.EbN0Db.Length];
+                var vLog = new double[res.EbN0Db.Length];
+                var lLog = new double[res.EbN0Db.Length];
+                for (int i = 0; i < res.EbN0Db.Length; i++)
+                {
+                    uLog[i] = Math.Log10(Math.Max(1e-7, res.UncodedBer[i]));
+                    vLog[i] = Math.Log10(Math.Max(1e-7, res.ViterbiBer[i]));
+                    lLog[i] = Math.Log10(Math.Max(1e-7, res.LdpcBer[i]));
+                }
+                RfAdvTopTitle.Text = "FEC WATERFALL BER: ■ Uncoded  ■ Rate-1/2 Viterbi (K=7)  ■ Rate-1/2 LDPC";
+                RfAdvTopChart.SetAxisStyle("Eb/N0 (dB)", "log10(BER)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(4, res.EbN0Db, uLog);
+                RfAdvTopChart.SetParametricData(0, res.EbN0Db, vLog);
+                RfAdvTopChart.SetParametricData(2, res.EbN0Db, lLog);
+
+                RfAdvBotTitle.Text = "IEEE 802.11 SCHMIDL-COX PREAMBLE TIMING METRIC M(d)";
+                RfAdvBotChart.SetAxisStyle("Sample Index d", "Timing Metric M(d)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(3, res.SampleIndex, res.SchmidlCoxMetricM);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 13) // 2D Yee-Cell FDTD + ITU-R P.618/838 Rain Fade
+            {
+                RfAdvTopChart.ClearAll();
+                RfAdvBotChart.ClearAll();
+                FdtdAndSatelliteResult res = RfGapClosureEngine.SimulateFdtd2DAndItuRainLink(fVal, Math.Max(10.0, Math.Min(85.0, pA)));
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                RfAdvHeatmap.Visibility = Visibility.Visible;
+                RfAdvTopTitle.Text = "2D YEE-CELL FDTD WAVEGUIDE APERTURE Ez FIELD (64x48)";
+                RfAdvHeatmap.SetAxisTitles("Grid X (Δx)", "Grid Y (Δy)");
+                double lim = Math.Max(0.2, res.PeakFdtdEz);
+                RfAdvHeatmap.SetColorRange(-lim, lim);
+                RfAdvHeatmap.SetSignedData(res.FdtdFieldEz, 0.0, 1.0, 0.0, 1.0);
+                RfAdvHeatmap.FitToHome();
+
+                RfAdvBotTitle.Text = "ITU-R P.618 / P.838 SATELLITE SLANT-PATH RAIN ATTENUATION (■ Ku 14GHz  ■ Ka 28GHz)";
+                RfAdvBotChart.SetAxisStyle("Rain Rate R (mm/h)", "Attenuation (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.RainRateMmHr, res.KuBandRainAttenDb);
+                RfAdvBotChart.SetParametricData(1, res.RainRateMmHr, res.KaBandRainAttenDb);
+                RfAdvReadoutBox.Text = res.Summary;
             }
 
             RfAdvTopChart.ZoomExtents();
