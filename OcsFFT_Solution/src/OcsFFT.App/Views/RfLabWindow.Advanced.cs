@@ -2471,5 +2471,74 @@ namespace Enf.OcsFFT.App.Views
             }
             if (PhdReadoutBox != null) PhdReadoutBox.Text = res.Summary;
         }
+
+        private void OnRunRfTab2Ae0CadStackup(object sender, RoutedEventArgs e)
+        {
+            if (RfAdvCadLayout != null)
+            {
+                RfAdvCadLayout.Visibility = Visibility.Visible;
+                RfAdvCadLayout.SetStackupAndLayout(Controls.RfCadMode.DiffMicrostrip, 0.28, 0.22, 3.55, 0.254);
+                string gerber = RfAdvCadLayout.ExportGerberRs274x();
+                if (MatchReadoutBox != null)
+                    MatchReadoutBox.Text = "[AE0 IPC-2141 PCB Stackup & RS-274X Gerber Export]\r\n" + gerber;
+            }
+        }
+
+        private void OnRunRfTab3Ae2VnaCal(object sender, RoutedEventArgs e)
+        {
+            VnaCalAnd2xThruAe2Result res = RfPhaseAE2OpenLabEngine.RunReal12TermVnaCalAnd2xThruAe2(38.0, 26.0, 0.16);
+            if (RfSparamChart != null)
+            {
+                RfSparamChart.ClearAll();
+                RfSparamChart.SetParametricData(0, res.FreqGhz, res.RawMeasuredS21Db);
+                RfSparamChart.SetParametricData(1, res.FreqGhz, res.CalibratedDutS21Db);
+                RfSparamChart.SetParametricData(2, res.FreqGhz, res.ThruFixtureErrorDb);
+                RfSparamChart.ZoomExtents();
+            }
+            if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab5Ae2BitTxRx(object sender, RoutedEventArgs e)
+        {
+            string payload = (RfTab5TextBox != null && !string.IsNullOrWhiteSpace(RfTab5TextBox.Text))
+                ? RfTab5TextBox.Text : "IEEE-5G-OFFLINE";
+            BitByBit5gAndSsfmAe2Result res = RfPhaseAE2OpenLabEngine.RunBitByBit5gOfdmAndSsfmFiberAe2(payload, 14.0, 65.0);
+            if (RfModSpecChart != null)
+            {
+                RfModSpecChart.ClearAll();
+                RfModSpecChart.SetParametricData(0, res.FiberDistKm, res.SolitonPeakPowerMw);
+                RfModSpecChart.ZoomExtents();
+            }
+            if (RfConstChart != null)
+            {
+                RfConstChart.ClearAll();
+                RfConstChart.SetParametricData(0, res.RxConstellationI, res.RxConstellationQ);
+                RfConstChart.ZoomExtents();
+            }
+            if (RfModReadoutBox != null) RfModReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab7Ae2FdtdCfar(object sender, RoutedEventArgs e)
+        {
+            Fdtd2dSandboxAe2Result fdtd = RfPhaseAE2OpenLabEngine.RunInteractive2dFdtdSandboxAe2(true, 4.4, true, 55);
+            MultiTargetCfarRadarAe2Result cfar = RfPhaseAE2OpenLabEngine.RunMultiTargetRadarCfarAe2(64.0, 148.0, 1e-4);
+            if (PhdTopChart != null)
+            {
+                PhdTopChart.Visibility = Visibility.Visible;
+                if (PhdHeatmapChart != null) PhdHeatmapChart.Visibility = Visibility.Collapsed;
+                if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
+                PhdTopChart.ClearAll();
+                PhdTopChart.SetParametricData(0, fdtd.FreqGhz, fdtd.S21TransferDb);
+                PhdTopChart.ZoomExtents();
+            }
+            if (PhdBotChart != null)
+            {
+                PhdBotChart.ClearAll();
+                PhdBotChart.SetParametricData(0, cfar.RangeM, cfar.EchoProfileDb);
+                PhdBotChart.SetParametricData(1, cfar.RangeM, cfar.CfarThresholdDb);
+                PhdBotChart.ZoomExtents();
+            }
+            if (PhdReadoutBox != null) PhdReadoutBox.Text = fdtd.Summary + "\r\n" + cfar.Summary;
+        }
     }
 }

@@ -441,7 +441,8 @@
                                         <Button Content="Solve .cir" Click="OnTab1SolveFreeMna" Padding="6,2" FontSize="10.5" Margin="0,0,2,0" />
                                         <Button Content="AC Bode" Click="OnTab1SolveFreeAcBode" Padding="6,2" FontSize="10.5" Margin="0,0,2,0" />
                                         <Button Content="Transient" Click="OnTab1SolveFreeTransient" Padding="6,2" FontSize="10.5" Margin="0,0,2,0" />
-                                        <Button Content="Import .cir" Click="OnTab1ImportSpice" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
+                                        <Button Content="Import .cir" Click="OnTab1ImportSpice" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
+                                        <Button Content="Nonlinear NR · BJT IV (AE0)" Click="OnTab1RunNonlinearNrAe0" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
                                         <TextBlock x:Name="CircuitCursorReadout" Text="■ Vin  ■ Vout  ■ Hardware  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -1751,6 +1752,7 @@
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Content="RTL Eval .vcd (AE1)" Click="OnRunTab6Ae1VerilogSim" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="Verilog RTL .vcd · TI-ADC (AD1)" Click="OnRunTab6Ad1RtlConverters" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="Systolic FIR · $readmemh (AC2)" Click="OnRunTab6Ac2Systolic" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="AXI4-Stream + DA FIR (AB2)" Click="OnRunTab6Ab2Fpga" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
@@ -2290,7 +2292,8 @@
                                             <ComboBoxItem Content="Full Adder ALU" />
                                         </ComboBox>
                                         <Button Content="TTL/CMOS · CAN · Probe (AB3)" Click="OnRunTab7Ab3Digital" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
-                                        <Button Content="I2C PullUp · UART (AC3)" Click="OnRunTab7Ac3BusPhy" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
+                                        <Button Content="I2C PullUp · UART (AC3)" Click="OnRunTab7Ac3BusPhy" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
+                                        <Button Content="Free Gate + Verilog (AE0)" Click="OnRunTab7Ae0GateVerilog" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
                                         <TextBlock x:Name="MixCursorReadout" Text="■ Analog  ■ ZOH  ■ Recon  ● Samples"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -2408,7 +2411,9 @@
 
                             <Button Content="Run End-to-End DSP Pipeline" Click="OnRunSandboxPipeline" Padding="10,6" Margin="0,0,0,6"
                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                            <Button Content="Solve Offline Flow-Graph (AD0)" Click="OnRunTab8FlowGraphAd0" Padding="10,5" Margin="0,0,0,8" />
+                            <Button Content="Solve Offline Flow-Graph (AD0)" Click="OnRunTab8FlowGraphAd0" Padding="10,5" Margin="0,0,0,6" />
+                            <TextBox x:Name="Tab8ExprBox" Text="0.8*sin(2*pi*1000*t)+0.4*cos(2*pi*3200*t)" FontFamily="Consolas" FontSize="11" Margin="0,0,0,4" />
+                            <Button Content="Eval User x(t) · H(s) (AE1)" Click="OnRunTab8UserExprAe1" Padding="10,5" Margin="0,0,0,8" />
 
                             <GroupBox Header="STAGE-BY-STAGE SNR / ENOB / THD / SFDR BUDGET">
                                 <TextBox x:Name="SbxMetricsBox" IsReadOnly="True" TextWrapping="Wrap"
@@ -2612,7 +2617,8 @@
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                                 <Button Content="ECG · Beamform · BS.1770 (AB2)" Click="OnRunTab9aAb2AudioBio" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Speech YIN · HRTF · EMG (AC2)" Click="OnRunTab9aAc2Speech" Padding="8,5" Margin="0,0,5,4" />
-                                                <Button Content="G.711 · Klippel · FastICA (AD1)" Click="OnRunTab9aAd1CodecsIca" Padding="8,5" Margin="0,0,0,4" />
+                                                <Button Content="G.711 · Klippel · FastICA (AD1)" Click="OnRunTab9aAd1CodecsIca" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="IEEE 1057 Fit · Room Modes (AE1)" Click="OnRunTab9aAe1AdcRoom" Padding="8,5" Margin="0,0,0,4" />
                                                 <Button Content="Load Audio File…" Click="OnLoadAudioWav" Padding="8,5" Margin="0,0,5,4"
                                                         ToolTip="Load WAV, .enfcap capture, or CSV audio waveform" />
                                                 <Button Content="Load .cal…" Click="OnLoadMicCal" Padding="8,5" Margin="0,0,5,4" />
@@ -4160,7 +4166,8 @@
                                                 <Button Content="Clear Drawn" Click="OnClearDrawnSignal" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="Oppenheim LTI · ROC · Fourier (Z1)" Click="OnRunTab11AZ1Research" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="Gibbs · Parseval · ZIR+ZSR (AB2)" Click="OnRunTab11aAb2SigSys" Padding="8,6" Margin="0,0,5,4" />
-                                                <Button Content="Overlap-Add · 2D · SC (AC2)" Click="OnRunTab11aAc2Block2d" Padding="8,6" Margin="0,0,0,4" />
+                                                <Button Content="Overlap-Add · 2D · SC (AC2)" Click="OnRunTab11aAc2Block2d" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="2D Shepp-Logan FBP · EMD (AE1)" Click="OnRunTab11aAe1RadonEmd" Padding="8,6" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>

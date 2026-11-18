@@ -3946,5 +3946,108 @@ namespace Enf.OcsFFT.App.Views
             }
             if (AudReadoutBox != null) AudReadoutBox.Text = res.Summary;
         }
+
+        private void OnTab1RunNonlinearNrAe0(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            Tab1CircuitCanvas.SetLabSupplyVolts(12.0, -12.0);
+            double[] tSec, vOut, vce, ic10, ic30, ic50;
+            int nrIters;
+            string msg = Tab1CircuitCanvas.SolveFreeFormTransientNonlinear(0.02, out tSec, out vOut, out nrIters);
+            Tab1CircuitCanvas.SweepTransistorIvFamily(out vce, out ic10, out ic30, out ic50);
+
+            if (CircuitTimeChart != null)
+            {
+                CircuitTimeChart.ClearAll();
+                CircuitTimeChart.SetParametricData(0, tSec, vOut);
+                CircuitTimeChart.ZoomExtents();
+            }
+            if (CircuitBodeChart != null)
+            {
+                CircuitBodeChart.ClearAll();
+                CircuitBodeChart.SetParametricData(0, vce, ic10);
+                CircuitBodeChart.SetParametricData(1, vce, ic30);
+                CircuitBodeChart.SetParametricData(2, vce, ic50);
+                CircuitBodeChart.ZoomExtents();
+            }
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = msg + "\r\nBJT Ic-Vce Sweep plotted on right chart (Ib = 10, 30, 50 uA).";
+        }
+
+        private void OnRunTab6Ae1VerilogSim(object sender, RoutedEventArgs e)
+        {
+            VerilogRtlEvalAe1Result res = DspPhaseAE1OpenLabEngine.RunVerilogRtlCycleEvalAe1("always @(posedge clk) count <= count + 1;", 32);
+            if (Tab6aVcdWave != null)
+            {
+                if (XfftMainChart != null) XfftMainChart.Visibility = Visibility.Collapsed;
+                Tab6aVcdWave.Visibility = Visibility.Visible;
+                if (Tab6aShowVcdBtn != null) Tab6aShowVcdBtn.IsChecked = true;
+                Tab6aVcdWave.SetDigitalTraces("AE1 IEEE 1364 RTL Sim (clk / q_out)", res.CycleAxis, res.ClockWave, res.SignalOutBits, res.ClockWave);
+            }
+            if (XfftReportBox != null) XfftReportBox.Text = res.Summary + "\r\n\r\n" + res.VcdText;
+        }
+
+        private void OnRunTab7Ae0GateVerilog(object sender, RoutedEventArgs e)
+        {
+            if (Tab7LogicBoard == null) return;
+            Tab7LogicBoard.Visibility = Visibility.Visible;
+            Tab7LogicBoard.AddUserGate("XOR");
+            if (MixMetricsBox != null) MixMetricsBox.Text = Tab7LogicBoard.BuildTruthTableAndVerilog();
+        }
+
+        private void OnRunTab8UserExprAe1(object sender, RoutedEventArgs e)
+        {
+            string expr = (Tab8ExprBox != null && !string.IsNullOrWhiteSpace(Tab8ExprBox.Text))
+                ? Tab8ExprBox.Text
+                : "0.8*sin(2*pi*1000*t)+0.4*cos(2*pi*3200*t)";
+            OpenSignalAndTransferAe1Result res = DspPhaseAE1OpenLabEngine.EvaluateUserSignalAndTransferAe1(expr, 45.0, 0.35);
+            if (SbxTimeChart != null)
+            {
+                SbxTimeChart.ClearAll();
+                SbxTimeChart.SetParametricData(0, res.TimeSec, res.UserSignalXt);
+                SbxTimeChart.SetParametricData(1, res.TimeSec, res.SystemStepYt);
+                SbxTimeChart.ZoomExtents();
+            }
+            if (SbxSpecChart != null)
+            {
+                SbxSpecChart.Visibility = Visibility.Visible;
+                if (SbxHeatmapChart != null) SbxHeatmapChart.Visibility = Visibility.Collapsed;
+                SbxSpecChart.ClearAll();
+                SbxSpecChart.SetParametricData(0, res.FreqHz, res.SpectrumDb);
+                SbxSpecChart.ZoomExtents();
+            }
+            if (SbxMetricsBox != null) SbxMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab9aAe1AdcRoom(object sender, RoutedEventArgs e)
+        {
+            Adc1057AndRoomModeAe1Result res = DspPhaseAE1OpenLabEngine.RunRealAdc1057SineFitAndRoomAe1(null, 48000.0, 6.2, 4.4, 0.22);
+            if (AudOctChart != null)
+            {
+                AudOctChart.ClearAll();
+                AudOctChart.SetParametricData(0, res.RoomFreqHz, res.RoomModalResponseDb);
+                AudOctChart.ZoomExtents();
+            }
+            if (AudTimeChart != null)
+            {
+                AudTimeChart.ClearAll();
+                AudTimeChart.SetParametricData(0, res.SampleAxis, res.FittedResidual);
+                AudTimeChart.ZoomExtents();
+            }
+            if (AudReadoutBox != null) AudReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11aAe1RadonEmd(object sender, RoutedEventArgs e)
+        {
+            Radon2dAndEmdAe1Result res = DspPhaseAE1OpenLabEngine.RunTrue2dRadonAndEmdAe1(128, 0.08);
+            if (SigSysTopChart != null)
+            {
+                SigSysTopChart.ClearAll();
+                SigSysTopChart.SetParametricData(0, res.SampleAxis, res.InputSignal);
+                SigSysTopChart.SetParametricData(1, res.SampleAxis, res.EmdImf1);
+                SigSysTopChart.SetParametricData(2, res.SampleAxis, res.EmdImf2);
+                SigSysTopChart.ZoomExtents();
+            }
+            if (SigSysReadoutBox != null) SigSysReadoutBox.Text = res.Summary;
+        }
     }
 }

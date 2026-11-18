@@ -111,7 +111,15 @@
                                         <Button Content="Solve IK &amp; Ellipsoid" Click="OnSolve2dArm" Padding="10,5"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
                                         <Button Content="Animate Trajectory" Click="OnAnimate2dArm" Padding="9,5" Margin="0,0,6,4" />
-                                        <Button Content="Grashof · 7-DOF · LCP · FOC (AD3)" Click="OnRunRobTab1Ad3MechDrive" Padding="9,5" Margin="0,0,0,4" />
+                                        <Button Content="Grashof · 7-DOF · LCP · FOC (AD3)" Click="OnRunRobTab1Ad3MechDrive" Padding="9,5" Margin="0,0,6,4" />
+                                        <ComboBox x:Name="RobTopoCombo" SelectedIndex="1" Width="130" FontSize="11" Margin="0,0,4,4">
+                                            <ComboBoxItem Content="SCARA (RRPR)" />
+                                            <ComboBoxItem Content="6-DOF UR5e/PUMA" />
+                                            <ComboBoxItem Content="Delta 3-DOF" />
+                                            <ComboBoxItem Content="Stewart-Gough" />
+                                            <ComboBoxItem Content="7-DOF Redundant" />
+                                        </ComboBox>
+                                        <Button Content="Topology · Singularity (AE3)" Click="OnRunRobTab1Ae3Topo" Padding="9,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -348,7 +356,8 @@
                                     <WrapPanel Margin="0,6,0,0">
                                         <Button Content="Update VR/AR Twin &amp; 3D LiDAR" Click="OnUpdateSpatialArena" Padding="10,5" Margin="0,0,6,4"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                        <Button Content="Zhang · IBVS · ESKF · ISO15066 (AD3)" Click="OnRunRobTab3Ad3VisionSafety" Padding="9,5" Margin="0,0,0,4" />
+                                        <Button Content="Zhang · IBVS · ESKF · ISO15066 (AD3)" Click="OnRunRobTab3Ad3VisionSafety" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="Zhang + Live IBVS Loop (AE3)" Click="OnRunRobTab3Ae3ZhangIbvs" Padding="9,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -635,6 +644,7 @@
                                         <Button Content="Guide FA/EN" Click="OnShowBilingualGuideRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Batch Grade" Click="OnOfflineBatchGradeRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Slotine-Li · ISO 9283 · Code (AD3)" Click="OnRunRobTab5Ad3IsoCodegen" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="30-Cycle ISO 9283 · ROS2 (AE3)" Click="OnRunRobTab5Ae3IsoRos2" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Pull CrossLab Bus" Click="OnPullCrossLabBusRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button x:Name="RobAdvPlayBtn" Content="▶ Play Arena" Click="OnToggleRobArenaAnim" Padding="8,6" Margin="0,0,0,4" />
                                     </WrapPanel>

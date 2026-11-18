@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseAB1AB2AB3();
             TestPhaseAC1AC2AC3();
             TestPhaseAD1AD2AD3();
+            TestPhaseAE0AE1AE2AE3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1739,6 +1740,40 @@ namespace Enf.OcsFFT.Core
                 && nav.MppiClearanceM > 0.8 && nav.LoopClosureErrorCm < 10.0 && nav.CbfMinInterRobotDistM >= 0.75
                 && iso.SlotineLiAdaptiveErrDeg[99] < iso.ComputedTorqueErrDeg[99] && iso.EtherCatJitterUs < 5.0 && iso.IndustrialCodePack.Contains("KUKA KRL"),
                 "Phase AD3 [Robotics Layer-3]: Grashof/7DOF/LCP/FOC, Zhang/IBVS/ESKF/ISO15066, MPPI/GraphSLAM/SE3/CBF & Slotine-Li/ISO9283/Codegen");
+        }
+
+        private static void TestPhaseAE0AE1AE2AE3()
+        {
+            // AE1 Open Layer-1 DSP (User Expr H(s), IEEE 1364 RTL Evaluator, 2D Shepp-Logan/EMD, IEEE 1057 Sine-Fit + ISO 3382)
+            OpenSignalAndTransferAe1Result sig = DspPhaseAE1OpenLabEngine.EvaluateUserSignalAndTransferAe1("0.8*sin(2*pi*50*t)+0.4*cos(2*pi*140*t)", 45.0, 0.35);
+            VerilogRtlEvalAe1Result rtl = DspPhaseAE1OpenLabEngine.RunVerilogRtlCycleEvalAe1("always @(posedge clk) count <= count + 1;", 32);
+            Radon2dAndEmdAe1Result r2d = DspPhaseAE1OpenLabEngine.RunTrue2dRadonAndEmdAe1(128, 0.05);
+            Adc1057AndRoomModeAe1Result adc = DspPhaseAE1OpenLabEngine.RunRealAdc1057SineFitAndRoomAe1(null, 48000.0, 6.2, 4.4, 0.22);
+            SelfTest.Check(sig.UserSignalXt.Length == 128 && sig.SystemStepYt[127] > 0.5
+                && rtl.VcdText.Contains("$timescale") && rtl.FinalRegisterValue > 0
+                && r2d.SheppLoganSlice[12, 12] >= 0.0 && r2d.FbpReconstructionPnsrDb > 20.0
+                && adc.SineFitEnobBits > 8.0 && adc.Rt60SabineSec > 0.1,
+                "Phase AE1 [Open Layer-1 DSP]: Custom Expr+H(s), IEEE1364 RTL Eval, 2D Shepp-Logan/EMD & IEEE1057 Sine-Fit/ISO3382");
+
+            // AE2 Open Layer-2 RF (2D Yee FDTD, IEEE 370 2x-Thru VNA Cal, Bit-by-Bit 5G/SSFM Fiber, Multi-Target CA-CFAR)
+            Enf.OcsFFT.Core.Rf.Fdtd2dSandboxAe2Result fdtd = Enf.OcsFFT.Core.Rf.RfPhaseAE2OpenLabEngine.RunInteractive2dFdtdSandboxAe2(true, 4.4, true, 50);
+            Enf.OcsFFT.Core.Rf.VnaCalAnd2xThruAe2Result cal = Enf.OcsFFT.Core.Rf.RfPhaseAE2OpenLabEngine.RunReal12TermVnaCalAnd2xThruAe2(38.0, 26.0, 0.16);
+            Enf.OcsFFT.Core.Rf.BitByBit5gAndSsfmAe2Result tx = Enf.OcsFFT.Core.Rf.RfPhaseAE2OpenLabEngine.RunBitByBit5gOfdmAndSsfmFiberAe2("IEEE-5G-OFFLINE", 18.0, 60.0);
+            Enf.OcsFFT.Core.Rf.MultiTargetCfarRadarAe2Result cfar = Enf.OcsFFT.Core.Rf.RfPhaseAE2OpenLabEngine.RunMultiTargetRadarCfarAe2(64.0, 148.0, 1e-4);
+            SelfTest.Check(fdtd.PeakEzAmplitude > 0.0 && fdtd.S21TransferDb.Length == 64
+                && cal.CalibratedDutS21Db[99] > cal.RawMeasuredS21Db[99]
+                && tx.TransmittedBits == 120 && tx.ReceivedText == "IEEE-5G-OFFLINE"
+                && cfar.DetectedTargetsCount >= 2,
+                "Phase AE2 [Open Layer-2 RF]: 2D Yee FDTD, IEEE370 2x-Thru VNA Cal, Bit-by-Bit Tx/Rx+SSFM & IEEE686 CA-CFAR");
+
+            // AE3 Open Layer-3 Robotics (5-Topology Kinematics, Zhang+Live IBVS, 30-Cycle ISO 9283 + ROS 2 Package)
+            Enf.OcsFFT.Core.Robotics.MultiRobotTopologyAe3Result topo = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAE3OpenLabEngine.RunMultiRobotTopology3dAe3(1, 30.0, 42.0, -18.0);
+            Enf.OcsFFT.Core.Robotics.ZhangCalibAndIbvsLiveAe3Result ibvs = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAE3OpenLabEngine.RunZhangCalibAndLiveIbvsAe3(0.95, 110.0);
+            Enf.OcsFFT.Core.Robotics.Iso9283Cube30AndRos2PackAe3Result iso30 = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAE3OpenLabEngine.RunFull30CycleIso9283AndRos2PackAe3(0.24, 0.12, 3.5);
+            SelfTest.Check(topo.YoshikawaManipulability > 0.0 && topo.DhTableText.Contains("ISO 9787")
+                && ibvs.PixelErrPx[39] < ibvs.PixelErrPx[0] && ibvs.ReprojectionErrPx < 1.0
+                && iso30.CycleAxis.Length == 30 && iso30.ExpandedUncertaintyU95Mm > 0.0 && iso30.Ros2PackageManifest.Contains("rclcpp"),
+                "Phase AE3 [Open Layer-3 Robotics]: Multi-Topology/Yoshikawa, Zhang+Live IBVS & 30-Cycle ISO9283/GUM+ROS2");
         }
     }
 }

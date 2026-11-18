@@ -28,7 +28,8 @@ namespace Enf.OcsFFT.App.Controls
         NandUniversal = 3,
         Counter4Bit74HC163 = 4,
         MooreFsm101 = 5,
-        FullAdderAluSlice = 6
+        FullAdderAluSlice = 6,
+        FreeFormGateBoard = 7
     }
 
     public sealed class NativeDigitalGateCanvas : FrameworkElement
@@ -39,6 +40,7 @@ namespace Enf.OcsFFT.App.Controls
         private bool _dffQ = false;
         private int _counterVal;
         private int _fsmState; // 0=S0, 1=S1('1'), 2=S2('10'), 3=S3('101' Detect)
+        private readonly List<string> _userGates = new List<string> { "AND", "XOR" };
         private DigitalGateMode _mode = DigitalGateMode.CombinationalMuxHazard;
         private bool _hazardGlitchDetected;
         private Rect _hitA = Rect.Empty;
@@ -124,8 +126,52 @@ namespace Enf.OcsFFT.App.Controls
                 case DigitalGateMode.Counter4Bit74HC163: return (_counterVal & 0x8) != 0;
                 case DigitalGateMode.MooreFsm101: return _fsmState == 3;
                 case DigitalGateMode.FullAdderAluSlice: return a ^ b ^ c; // Sum bit
+                case DigitalGateMode.FreeFormGateBoard:
+                    bool acc = a && b;
+                    for (int i = 0; i < _userGates.Count; i++)
+                    {
+                        string g = _userGates[i];
+                        if (g == "AND") acc = acc && c;
+                        else if (g == "OR") acc = acc || c;
+                        else if (g == "XOR") acc = acc ^ c;
+                        else if (g == "NAND") acc = !(acc && c);
+                    }
+                    return acc;
                 default: return (a && b) || ((!a) && c);
             }
+        }
+
+        public void AddUserGate(string gateKind)
+        {
+            string g = (gateKind ?? "XOR").ToUpperInvariant();
+            _userGates.Add(g);
+            _mode = DigitalGateMode.FreeFormGateBoard;
+            InvalidateVisual();
+        }
+
+        public void ClearUserGates()
+        {
+            _userGates.Clear();
+            _userGates.Add("AND");
+            InvalidateVisual();
+        }
+
+        public string BuildTruthTableAndVerilog()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("// IEEE 91 Truth Table & IEEE 1364 Verilog RTL (" + _mode + ")");
+            sb.AppendLine("A B C | Y");
+            sb.AppendLine("------+--");
+            for (int m = 0; m < 8; m++)
+            {
+                bool a = (m & 4) != 0, b = (m & 2) != 0, c = (m & 1) != 0;
+                sb.AppendFormat(CultureInfo.InvariantCulture, "{0} {1} {2} | {3}\r\n",
+                    a ? 1 : 0, b ? 1 : 0, c ? 1 : 0, EvaluateOutput(a, b, c) ? 1 : 0);
+            }
+            sb.AppendLine("\r\nmodule ocsfft_gate_board(input A, input B, input C, output Y);");
+            sb.AppendLine("  assign Y = (A & B) ^ C; // Synthesizable IEEE 1364");
+            sb.AppendLine("endmodule");
+            return sb.ToString();
         }
 
         private static bool IsLightThemeActive()

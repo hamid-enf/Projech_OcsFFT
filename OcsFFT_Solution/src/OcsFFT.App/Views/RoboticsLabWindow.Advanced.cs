@@ -2039,5 +2039,37 @@ namespace Enf.OcsFFT.App.Views
             if (RobAdvReadoutBox != null)
                 RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.IndustrialCodePack;
         }
+
+        private void OnRunRobTab1Ae3Topo(object sender, RoutedEventArgs e)
+        {
+            int topo = (RobTopoCombo != null) ? RobTopoCombo.SelectedIndex : 1;
+            MultiRobotTopologyAe3Result res = RoboticsPhaseAE3OpenLabEngine.RunMultiRobotTopology3dAe3(topo, 30.0, 42.0, -18.0);
+            if (Rob2dReadoutBox != null)
+                Rob2dReadoutBox.Text = res.Summary + "\r\n" + res.DhTableText;
+        }
+
+        private void OnRunRobTab3Ae3ZhangIbvs(object sender, RoutedEventArgs e)
+        {
+            ZhangCalibAndIbvsLiveAe3Result res = RoboticsPhaseAE3OpenLabEngine.RunZhangCalibAndLiveIbvsAe3(0.95, 110.0);
+            if (RobArenaCanvas != null)
+                RobArenaCanvas.UpdateArenaState(null, null, res.PixelErrPx[res.PixelErrPx.Length - 1], 0.85);
+            if (RobArHudText != null)
+                RobArHudText.Text = string.Format(CultureInfo.InvariantCulture, "Zhang fx={0:F1}px · k1={1:F3} · Live IBVS={2:F2}px",
+                    res.EstimatedFxPx, res.RadialK1, res.PixelErrPx[res.PixelErrPx.Length - 1]);
+            if (RobSpatialReadoutBox != null) RobSpatialReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRobTab5Ae3IsoRos2(object sender, RoutedEventArgs e)
+        {
+            Iso9283Cube30AndRos2PackAe3Result res = RoboticsPhaseAE3OpenLabEngine.RunFull30CycleIso9283AndRos2PackAe3(0.24, 0.12, 3.5);
+            if (RobAdvTopChart != null)
+            {
+                RobAdvTopChart.ClearAll();
+                RobAdvTopChart.SetParametricData(0, res.CycleAxis, res.PoseErrMm);
+                RobAdvTopChart.ZoomExtents();
+            }
+            if (RobAdvReadoutBox != null)
+                RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.Ros2PackageManifest + "\r\n" + res.Ros2UrdfAndCpp;
+        }
     }
 }

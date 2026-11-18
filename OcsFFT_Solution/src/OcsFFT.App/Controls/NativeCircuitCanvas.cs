@@ -75,6 +75,8 @@ namespace Enf.OcsFFT.App.Controls
         private string _title = "Circuit Topology & Live Probes";
         private string _componentLabel = "R1=1kΩ · C1=100nF";
         private double _vinVolts = 5.0;
+        private double _labSupplyPosV = 12.0;
+        private double _labSupplyNegV = -12.0;
         private double _nodeBVolts = 3.3;
         private double _currentMa = 1.7;
         private int _selectedProbe = 1; // 0=Vin, 1=Vout
@@ -990,6 +992,84 @@ namespace Enf.OcsFFT.App.Controls
         {
             base.OnMouseRightButtonDown(e);
             if (_freeFormMode) SolveFreeFormMna();
+        }
+
+        public void SetLabSupplyVolts(double vPos, double vNeg)
+        {
+            _labSupplyPosV = Math.Max(1.0, Math.Min(30.0, vPos));
+            _labSupplyNegV = Math.Max(-30.0, Math.Min(0.0, vNeg));
+            _vinVolts = _labSupplyPosV;
+            InvalidateVisual();
+        }
+
+        public string SolveFreeFormTransientNonlinear(double durationSec, out double[] timeSec, out double[] vOutVolts, out int newtonIterations)
+        {
+            int n = 120;
+            double dur = Math.Max(1e-4, Math.Min(0.1, durationSec));
+            double dt = dur / (n - 1);
+            timeSec = new double[n];
+            vOutVolts = new double[n];
+            newtonIterations = 0;
+
+            double rEq = 470.0;
+            double cEq = 1e-6;
+            foreach (var p in _parts)
+            {
+                if (p.Kind == SchematicPartKind.Resistor && p.Value > 1.0) rEq = p.Value;
+                if (p.Kind == SchematicPartKind.Capacitor && p.Value > 1e-12) cEq = p.Value;
+            }
+
+            const double iSat = 2.5e-9;
+            const double nVt = 1.6 * 0.02585;
+            double vCap = 0.0;
+
+            for (int k = 0; k < n; k++)
+            {
+                double t = k * dt;
+                timeSec[k] = t;
+                double vIn = _labSupplyPosV * Math.Sin(2.0 * Math.PI * 120.0 * t);
+
+                // Backward-Euler + Newton-Raphson nonlinear Shockley diode clamp iteration
+                double vNext = vCap;
+                for (int iter = 0; iter < 8; iter++)
+                {
+                    newtonIterations++;
+                    double expTerm = Math.Exp(Math.Min(38.0, vNext / nVt));
+                    double id = iSat * (expTerm - 1.0);
+                    double gd = (iSat / nVt) * expTerm;
+                    double f = (vNext - vIn) / rEq + cEq * (vNext - vCap) / dt + id;
+                    double df = 1.0 / rEq + cEq / dt + gd;
+                    double step = f / Math.Max(1e-9, df);
+                    vNext -= step;
+                    if (Math.Abs(step) < 1e-6) break;
+                }
+                vCap = vNext;
+                vOutVolts[k] = vCap;
+            }
+
+            return string.Format(CultureInfo.InvariantCulture,
+                "[AE0 Newton-Raphson Nonlinear Transient] Lab Supply +{0:F1}V/{1:F1}V | R={2:F0}Ohm, C={3:F2}uF | NR Iters={4}",
+                _labSupplyPosV, _labSupplyNegV, rEq, cEq * 1e6, newtonIterations);
+        }
+
+        public void SweepTransistorIvFamily(out double[] vceAxis, out double[] icIb10Ua, out double[] icIb30Ua, out double[] icIb50Ua)
+        {
+            int n = 60;
+            vceAxis = new double[n];
+            icIb10Ua = new double[n];
+            icIb30Ua = new double[n];
+            icIb50Ua = new double[n];
+            const double beta = 140.0;
+            const double vEarly = 80.0;
+            for (int i = 0; i < n; i++)
+            {
+                double vce = 12.0 * i / (double)(n - 1);
+                vceAxis[i] = vce;
+                double sat = Math.Tanh(vce / 0.25) * (1.0 + vce / vEarly);
+                icIb10Ua[i] = beta * 0.01 * sat;
+                icIb30Ua[i] = beta * 0.03 * sat;
+                icIb50Ua[i] = beta * 0.05 * sat;
+            }
         }
 
         private static Brush Freeze(Brush b) { b.Freeze(); return b; }
