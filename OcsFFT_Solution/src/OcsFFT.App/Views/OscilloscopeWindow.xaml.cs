@@ -21154,6 +21154,14 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "[AA3 IEEE 181/1241] " + ieee.Summary + " | " + audit;
         }
 
+        private void OnRunOscAb3ProbeComp(object sender, RoutedEventArgs e)
+        {
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var res = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAB3Engine.RunDigitalLogicBusAndProbeAb3(false, fault ? 1.38 : 1.00);
+            if (ConfigHint != null)
+                ConfigHint.Text = "[AB3 10X Probe] " + res.ProbeStatus + " (" + res.ProbeOvershootPct.ToString("+0.0;-0.0;0.0") + "%) | " + res.Summary;
+        }
+
         private static void SaveAppConfigQuiet(App app)
         {
             try

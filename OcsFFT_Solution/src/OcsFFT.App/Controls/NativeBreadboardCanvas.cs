@@ -42,9 +42,11 @@ namespace Enf.OcsFFT.App.Controls
 
         private int _probeColumn = 6;
         private int _probe2Column = 10;
+        private int _hoverColumn = -1;
         private int _wireStartCol = -1;
         private bool _wireDrawMode;
         private double _supplyV = 5.0;
+        private double _currentLimitMa = 100.0;
         private int _faultInjectMode;
         private CustomSchematicMnaResult _lastMna = new CustomSchematicMnaResult();
         public event EventHandler BreadboardChanged;
@@ -56,9 +58,12 @@ namespace Enf.OcsFFT.App.Controls
             SizeChanged += delegate { Redraw(); };
             MouseLeftButtonDown += OnBoardLeftClick;
             MouseRightButtonDown += OnBoardRightClick;
+            MouseMove += OnBoardMouseMove;
+            MouseLeave += delegate { _hoverColumn = -1; Redraw(); };
         }
 
         public double SupplyVoltage { get { return _supplyV; } set { _supplyV = value; Redraw(); } }
+        public double CurrentLimitMa { get { return _currentLimitMa; } set { _currentLimitMa = Math.Max(5.0, value); Redraw(); } }
         public int ProbeColumn { get { return _probeColumn; } }
         public int Probe2Column { get { return _probe2Column; } }
         public bool WireDrawMode { get { return _wireDrawMode; } set { _wireDrawMode = value; _wireStartCol = -1; Redraw(); } }
@@ -93,6 +98,21 @@ namespace Enf.OcsFFT.App.Controls
         public void AddDipIc(string icName)
         {
             _parts.Add(new BreadboardPart { Kind = "DIP", Label = string.IsNullOrWhiteSpace(icName) ? "LM741" : icName, ColA = 5, ColB = 9, ValueOhms = 1000.0 });
+            Redraw();
+            if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
+        }
+
+        public void AddPotentiometer(double wiperRatio)
+        {
+            double ratio = Math.Max(0.05, Math.Min(0.95, wiperRatio));
+            _parts.Add(new BreadboardPart { Kind = "POT", Label = "10k POT", ColA = 4, ColB = 8, ValueOhms = 10000.0 * ratio });
+            Redraw();
+            if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
+        }
+
+        public void AddSevenSegment()
+        {
+            _parts.Add(new BreadboardPart { Kind = "SEG7", Label = "7-SEG", ColA = 9, ColB = 13, ValueOhms = 330.0 });
             Redraw();
             if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
         }
@@ -201,6 +221,34 @@ namespace Enf.OcsFFT.App.Controls
             if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
         }
 
+        private void OnBoardMouseMove(object sender, MouseEventArgs e)
+        {
+            if (ActualWidth < 60) return;
+            int c = HitTestColumn(e.GetPosition(this));
+            if (c != _hoverColumn)
+            {
+                _hoverColumn = c;
+                Redraw();
+            }
+        }
+
+        private static Brush ColorBand(int digit)
+        {
+            switch (digit % 10)
+            {
+                case 0: return Brushes.Black;
+                case 1: return Brushes.SaddleBrown;
+                case 2: return Brushes.Red;
+                case 3: return Brushes.Orange;
+                case 4: return Brushes.Gold;
+                case 5: return Brushes.Green;
+                case 6: return Brushes.Blue;
+                case 7: return Brushes.Violet;
+                case 8: return Brushes.Gray;
+                default: return Brushes.White;
+            }
+        }
+
         public void Redraw()
         {
             Children.Clear();
@@ -224,6 +272,16 @@ namespace Enf.OcsFFT.App.Controls
             double iMa;
             bool warn;
             double vNode = MeasureProbeVoltage(out iMa, out warn);
+            bool ccTrip = iMa > _currentLimitMa || _lastMna.ShortCircuitFault;
+
+            // Highlight connected vertical tie-strip bus under hovered column
+            if (_hoverColumn >= 1 && _hoverColumn <= 14)
+            {
+                double hx = padX + (_hoverColumn - 1) * stepX;
+                var busRect = new Rectangle { Width = 12, Height = railBot - railTop - 28, Fill = new SolidColorBrush(Color.FromArgb(45, 72, 210, 140)), RadiusX = 4, RadiusY = 4 };
+                Canvas.SetLeft(busRect, hx - 6); Canvas.SetTop(busRect, railTop + 14);
+                Children.Add(busRect);
+            }
 
             for (int c = 1; c <= 14; c++)
             {
@@ -231,9 +289,9 @@ namespace Enf.OcsFFT.App.Controls
                 for (int r = 0; r < 5; r++)
                 {
                     double y = railTop + 24.0 + r * ((railBot - railTop - 48.0) / 4.0);
-                    Brush holeFill = c == _probeColumn ? Brushes.Gold : (c == _probe2Column ? Brushes.Cyan : (c == _wireStartCol ? Brushes.Orange : border));
-                    var hole = new Ellipse { Width = 5.5, Height = 5.5, Fill = holeFill };
-                    Canvas.SetLeft(hole, x - 2.75); Canvas.SetTop(hole, y - 2.75);
+                    Brush holeFill = c == _probeColumn ? Brushes.Gold : (c == _probe2Column ? Brushes.Cyan : (c == _hoverColumn ? Brushes.LimeGreen : (c == _wireStartCol ? Brushes.Orange : border)));
+                    var hole = new Ellipse { Width = c == _hoverColumn ? 7.0 : 5.5, Height = c == _hoverColumn ? 7.0 : 5.5, Fill = holeFill };
+                    Canvas.SetLeft(hole, x - (c == _hoverColumn ? 3.5 : 2.75)); Canvas.SetTop(hole, y - (c == _hoverColumn ? 3.5 : 2.75));
                     Children.Add(hole);
                 }
             }
@@ -252,24 +310,48 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 if (pt.Kind == "DIP")
                 {
-                    double bw = Math.Max(46.0, Math.Abs(x2 - x1));
+                    double bw = Math.Max(58.0, Math.Abs(x2 - x1));
                     double bx = Math.Min(x1, x2);
-                    var ic = new Rectangle { Width = bw, Height = 28, Fill = Brushes.Black, Stroke = Brushes.DimGray, RadiusX = 3, RadiusY = 3 };
-                    Canvas.SetLeft(ic, bx); Canvas.SetTop(ic, yMid - 14);
+                    var ic = new Rectangle { Width = bw, Height = 30, Fill = Brushes.Black, Stroke = Brushes.DimGray, RadiusX = 3, RadiusY = 3 };
+                    Canvas.SetLeft(ic, bx); Canvas.SetTop(ic, yMid - 15);
                     Children.Add(ic);
-                    var icTxt = new TextBlock { Text = string.IsNullOrEmpty(pt.Label) ? "DIP-8" : pt.Label, Foreground = Brushes.WhiteSmoke, FontSize = 9.5, FontFamily = new FontFamily("Consolas") };
-                    Canvas.SetLeft(icTxt, bx + 6); Canvas.SetTop(icTxt, yMid - 7);
+                    string pinTip = (pt.Label ?? "").Contains("555") ? "NE555 [1:GND 2:TRIG 3:OUT 4:RST 8:VCC]" : "LM741 [2:-IN 3:+IN 4:V- 6:OUT 7:V+]";
+                    var icTxt = new TextBlock { Text = (string.IsNullOrEmpty(pt.Label) ? "DIP-8" : pt.Label) + " · " + pinTip, Foreground = Brushes.WhiteSmoke, FontSize = 8.5, FontFamily = new FontFamily("Consolas") };
+                    Canvas.SetLeft(icTxt, bx + 4); Canvas.SetTop(icTxt, yMid - 7);
                     Children.Add(icTxt);
+                    continue;
+                }
+                if (pt.Kind == "SEG7")
+                {
+                    double bx = 0.5 * (x1 + x2) - 16;
+                    var segBox = new Rectangle { Width = 32, Height = 42, Fill = Brushes.Black, Stroke = Brushes.DimGray, RadiusX = 2, RadiusY = 2 };
+                    Canvas.SetLeft(segBox, bx); Canvas.SetTop(segBox, yp - 21);
+                    Children.Add(segBox);
+                    var digitTxt = new TextBlock { Text = iMa > 1.0 ? "8." : "0", Foreground = iMa > 1.0 ? Brushes.Red : Brushes.DarkRed, FontSize = 24, FontWeight = FontWeights.Bold, FontFamily = new FontFamily("Consolas") };
+                    Canvas.SetLeft(digitTxt, bx + 6); Canvas.SetTop(digitTxt, yp - 17);
+                    Children.Add(digitTxt);
                     continue;
                 }
 
                 Children.Add(new Line { X1 = x1, Y1 = yp, X2 = x2, Y2 = yp, Stroke = Brushes.Silver, StrokeThickness = 2.0 });
                 if (pt.Kind == "LED")
                 {
-                    Brush ledBrush = warn ? Brushes.OrangeRed : Brushes.LimeGreen;
+                    if (!warn && iMa > 0.5)
+                    {
+                        var halo = new Ellipse { Width = 24, Height = 24, Fill = new SolidColorBrush(Color.FromArgb(90, 50, 255, 110)) };
+                        Canvas.SetLeft(halo, 0.5 * (x1 + x2) - 12); Canvas.SetTop(halo, yp - 12);
+                        Children.Add(halo);
+                    }
+                    Brush ledBrush = warn ? Brushes.OrangeRed : (iMa > 0.5 ? Brushes.LimeGreen : Brushes.DarkGreen);
                     var led = new Ellipse { Width = 14, Height = 14, Fill = ledBrush, Stroke = warn ? Brushes.Yellow : Brushes.White, StrokeThickness = 1.4 };
                     Canvas.SetLeft(led, 0.5 * (x1 + x2) - 7); Canvas.SetTop(led, yp - 7);
                     Children.Add(led);
+                }
+                else if (pt.Kind == "POT")
+                {
+                    var pot = new Ellipse { Width = 20, Height = 20, Fill = Brushes.DarkSlateBlue, Stroke = Brushes.LightSkyBlue, StrokeThickness = 1.5 };
+                    Canvas.SetLeft(pot, 0.5 * (x1 + x2) - 10); Canvas.SetTop(pot, yp - 10);
+                    Children.Add(pot);
                 }
                 else if (pt.Kind == "CAP")
                 {
@@ -285,9 +367,20 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 else
                 {
-                    var body = new Rectangle { Width = 28, Height = 10, Fill = Brushes.Peru, Stroke = Brushes.SaddleBrown, RadiusX = 2, RadiusY = 2 };
-                    Canvas.SetLeft(body, 0.5 * (x1 + x2) - 14); Canvas.SetTop(body, yp - 5);
+                    // 4-band real resistor color code
+                    double cx = 0.5 * (x1 + x2) - 16;
+                    var body = new Rectangle { Width = 32, Height = 11, Fill = Brushes.Tan, Stroke = Brushes.SaddleBrown, RadiusX = 2, RadiusY = 2 };
+                    Canvas.SetLeft(body, cx); Canvas.SetTop(body, yp - 5.5);
                     Children.Add(body);
+                    int exp = Math.Max(0, (int)Math.Floor(Math.Log10(Math.Max(10.0, pt.ValueOhms))) - 1);
+                    int sig = (int)Math.Round(pt.ValueOhms / Math.Pow(10.0, exp));
+                    int d1 = Math.Max(1, sig / 10), d2 = sig % 10;
+                    foreach (var b in new[] { Tuple.Create(5.0, ColorBand(d1)), Tuple.Create(11.0, ColorBand(d2)), Tuple.Create(17.0, ColorBand(exp)), Tuple.Create(25.0, Brushes.Gold) })
+                    {
+                        var band = new Rectangle { Width = 3, Height = 11, Fill = b.Item2 };
+                        Canvas.SetLeft(band, cx + b.Item1); Canvas.SetTop(band, yp - 5.5);
+                        Children.Add(band);
+                    }
                 }
             }
 
@@ -296,16 +389,17 @@ namespace Enf.OcsFFT.App.Controls
             Children.Add(new Line { X1 = px1, Y1 = railTop + 8, X2 = px1, Y2 = railBot - 8, Stroke = Brushes.Gold, StrokeThickness = 1.8, StrokeDashArray = new DoubleCollection { 3, 2 } });
             Children.Add(new Line { X1 = px2, Y1 = railTop + 8, X2 = px2, Y2 = railBot - 8, Stroke = Brushes.Cyan, StrokeThickness = 1.4, StrokeDashArray = new DoubleCollection { 2, 2 } });
 
-            string modeTag = _wireDrawMode ? (_wireStartCol < 0 ? "[WIRE: Click Start]" : "[WIRE: Click End Col " + _wireStartCol + "->?]") : "[PROBE: L-Click CH1 | R-Click CH2]";
+            string psuTag = ccTrip ? "PSU[CC LIMIT TRIP!]" : "PSU[CV " + _supplyV.ToString("F1", CultureInfo.InvariantCulture) + "V]";
+            string modeTag = _wireDrawMode ? (_wireStartCol < 0 ? "[WIRE: Click Start]" : "[WIRE: Click End Col " + _wireStartCol + "->?]") : "[PROBE: L=CH1 R=CH2]";
             var lbl = new TextBlock
             {
                 Text = string.Format(CultureInfo.InvariantCulture,
-                    "{0} CH1={1} ({2:F3}V) | CH2={3} | I={4:F2}mA | Err={5:F2}% | {6}",
-                    modeTag, _probeColumn, vNode, _probe2Column, iMa, _lastMna.DmmLoadingErrorPct,
-                    warn ? "IEC 61010 OVERCURRENT/THERMAL!" : "SAFE"),
-                Foreground = warn ? Brushes.OrangeRed : fg,
+                    "{0} {1} CH1={2}({3:F2}V) CH2={4} I={5:F1}mA {6}",
+                    psuTag, modeTag, _probeColumn, vNode, _probe2Column, iMa,
+                    warn || ccTrip ? "IEC 61010 OVERCURRENT!" : "SAFE"),
+                Foreground = (warn || ccTrip) ? Brushes.OrangeRed : fg,
                 FontFamily = new FontFamily("Consolas"),
-                FontSize = 10.5
+                FontSize = 10.0
             };
             Canvas.SetLeft(lbl, 10); Canvas.SetTop(lbl, 8);
             Children.Add(lbl);

@@ -62,6 +62,8 @@
                         Click="OnComputeAnalogY3" />
                 <Button Content="Run History Diff" MinWidth="110" Margin="8,0,0,0"
                         Click="OnShowFilterDiffY3" />
+                <Button Content="Remez + LC Ladder (AB2)" MinWidth="165" Margin="8,0,0,0"
+                        Click="OnRunFltAb2Remez" />
                 <TextBlock x:Name="SummaryText" Margin="14,0,0,0" VerticalAlignment="Center"
                            FontFamily="Consolas" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" Text="no design yet" />

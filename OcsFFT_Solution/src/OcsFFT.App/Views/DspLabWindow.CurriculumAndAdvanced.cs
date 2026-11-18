@@ -3286,5 +3286,284 @@ namespace Enf.OcsFFT.App.Views
             }
             if (PhdDspReadoutBox != null) PhdDspReadoutBox.Text = res.Summary;
         }
+
+        // =====================================================================
+        // PHASE AB1 / AB2 / AB3: REAL CIRCUIT EDITOR + DEEP DSP + ANALOG/IC
+        // =====================================================================
+        private void OnToggleTab1FreeForm(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            bool free = Tab1FreeFormBtn != null && Tab1FreeFormBtn.IsChecked == true;
+            if (free)
+            {
+                Tab1CircuitCanvas.Visibility = Visibility.Visible;
+                if (Tab1ShowSchematicBtn != null) Tab1ShowSchematicBtn.IsChecked = true;
+                Tab1CircuitCanvas.SetFreeFormTool(SchematicPartKind.Resistor);
+                string cir = Tab1CircuitCanvas.SolveFreeFormMna();
+                if (CircuitMetricsBox != null) CircuitMetricsBox.Text = cir;
+            }
+            else
+            {
+                Tab1CircuitCanvas.SetCircuitState("Passive Circuit & Probes", "R1=1kΩ · C1=100nF", 5.0, 3.3, 1.7, CircuitTopologyKind.RcSeries);
+            }
+        }
+
+        private void OnTab1AddResistor(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            if (Tab1FreeFormBtn != null) Tab1FreeFormBtn.IsChecked = true;
+            Tab1CircuitCanvas.AddSchematicPart(SchematicPartKind.Resistor, 6, 4, 10, 4, 470.0);
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnTab1AddCap(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            if (Tab1FreeFormBtn != null) Tab1FreeFormBtn.IsChecked = true;
+            Tab1CircuitCanvas.AddSchematicPart(SchematicPartKind.Capacitor, 8, 2, 8, 6, 100e-9);
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnTab1AddLed(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            if (Tab1FreeFormBtn != null) Tab1FreeFormBtn.IsChecked = true;
+            Tab1CircuitCanvas.AddSchematicPart(SchematicPartKind.Led, 10, 2, 13, 2, 2.0);
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = Tab1CircuitCanvas.LastSpiceNetlist;
+        }
+
+        private void OnTab1SolveFreeMna(object sender, RoutedEventArgs e)
+        {
+            if (Tab1CircuitCanvas == null) return;
+            if (Tab1FreeFormBtn != null) Tab1FreeFormBtn.IsChecked = true;
+            Tab1CircuitCanvas.SetFreeFormTool(SchematicPartKind.Resistor);
+            string cir = Tab1CircuitCanvas.SolveFreeFormMna();
+            if (CircuitMetricsBox != null) CircuitMetricsBox.Text = cir;
+        }
+
+        private void OnRunTab2Ab3Semiconductor(object sender, RoutedEventArgs e)
+        {
+            SemiconductorIcAndGmIdAb3Result res = AnalogDigitalPhaseAB3Engine.RunSemiconductorIcAndGmIdAb3(12.0, 1000.0, 25.0);
+            if (ActTopChart != null)
+            {
+                ActTopChart.ClearAll();
+                ActTopChart.SetParametricData(0, res.VceVolts, res.IcCurveMa);
+                ActTopChart.SetParametricData(1, res.VceVolts, res.DcLoadLineMa);
+                ActTopChart.ZoomExtents();
+            }
+            if (ActBottomChart != null)
+            {
+                ActBottomChart.ClearAll();
+                ActBottomChart.SetParametricData(0, res.GmIdAxis, res.FtGhz);
+                ActBottomChart.ZoomExtents();
+            }
+            if (ActMetricsBox != null) ActMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab2Ab3Power(object sender, RoutedEventArgs e)
+        {
+            CircuitsPowerAndConvertersAb3Result res = AnalogDigitalPhaseAB3Engine.RunCircuitsPowerAndConvertersAb3(0.45, 5.0, false);
+            if (ActTopChart != null)
+            {
+                ActTopChart.ClearAll();
+                ActTopChart.SetParametricData(0, res.TimeUs, res.InductorCurrentA);
+                ActTopChart.SetParametricData(1, res.TimeUs, res.SwitchVdsVolts);
+                ActTopChart.ZoomExtents();
+            }
+            if (ActBottomChart != null)
+            {
+                ActBottomChart.ClearAll();
+                ActBottomChart.SetParametricData(0, res.HarmonicOrders, res.HarmonicPct);
+                ActBottomChart.ZoomExtents();
+            }
+            if (ActMetricsBox != null) ActMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab3Ab3Control(object sender, RoutedEventArgs e)
+        {
+            ControlLeadLagAndKurtogramAb3Result res = AnalogDigitalPhaseAB3Engine.RunControlLeadLagAndKurtogramAb3(0.35, 1650.0);
+            if (CtrlStepChart != null)
+            {
+                CtrlStepChart.ClearAll();
+                CtrlStepChart.SetParametricData(0, res.TimeSec, res.PlantStepLeadLag);
+                CtrlStepChart.SetParametricData(1, res.TimeSec, res.AnalogOpAmpPidOut);
+                CtrlStepChart.ZoomExtents();
+            }
+            if (CtrlBodeChart != null)
+            {
+                CtrlBodeChart.ClearAll();
+                CtrlBodeChart.SetParametricData(0, res.TimeSec, res.ObserverStateError);
+                CtrlBodeChart.ZoomExtents();
+            }
+            if (CtrlMetricsBox != null) CtrlMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab4Ab2Filter(object sender, RoutedEventArgs e)
+        {
+            FilterAndAnalogLadderAb2Result res = DspPhaseAB2StandardEngine.RunFilterAndAnalogLadderAb2(41, 0.22, 5.0);
+            if (FilterMagChart != null)
+            {
+                FilterMagChart.ClearAll();
+                FilterMagChart.SetParametricData(0, res.NormFreq, res.ButterworthMagDb);
+                FilterMagChart.SetParametricData(1, res.NormFreq, res.RemezEquirippleMagDb);
+                FilterMagChart.SetParametricData(2, res.NormFreq, res.AnalogLcWorstCaseDb);
+                FilterMagChart.ZoomExtents();
+            }
+            if (FilterAuxChart != null)
+            {
+                FilterAuxChart.ClearAll();
+                FilterAuxChart.SetParametricData(0, res.NormFreq, res.BesselGroupDelay);
+                FilterAuxChart.ZoomExtents();
+            }
+            if (FilterSummaryBox != null) FilterSummaryBox.Text = res.Summary;
+        }
+
+        private void OnRunTab6Ab2Fpga(object sender, RoutedEventArgs e)
+        {
+            AudioBiomedAndFpgaAb2Result res = DspPhaseAB2StandardEngine.RunAudioBiomedAndFpgaAb2(72.0, true);
+            if (Tab6aVcdWave != null)
+            {
+                Tab6aVcdWave.SetDigitalTraces("IEEE 1364 AXI4-Stream (TVALID / TREADY / Backpressure)", res.TimeSec, res.AxiValidStream, res.AxiReadyStream, res.AxiValidStream);
+                Tab6aVcdWave.Visibility = Visibility.Visible;
+                if (XfftMainChart != null) XfftMainChart.Visibility = Visibility.Collapsed;
+                if (Tab6aShowVcdBtn != null) Tab6aShowVcdBtn.IsChecked = true;
+            }
+            if (XfftReportBox != null) XfftReportBox.Text = res.Summary + "\r\n\r\n" + res.CmsisDspHeader;
+        }
+
+        private void OnToggleTab7LogicBoard(object sender, RoutedEventArgs e)
+        {
+            bool show = Tab7LogicBoardBtn != null && Tab7LogicBoardBtn.IsChecked == true;
+            if (Tab7LogicBoard != null) Tab7LogicBoard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (MixTimeChart != null) MixTimeChart.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void OnRunTab7Ab3Digital(object sender, RoutedEventArgs e)
+        {
+            DigitalLogicBusAndProbeAb3Result res = AnalogDigitalPhaseAB3Engine.RunDigitalLogicBusAndProbeAb3(true, 1.25);
+            if (MixTimeChart != null && (Tab7LogicBoardBtn == null || Tab7LogicBoardBtn.IsChecked != true))
+            {
+                MixTimeChart.ClearAll();
+                MixTimeChart.SetParametricData(0, res.VinVolts, res.CmosVoutVolts);
+                MixTimeChart.SetParametricData(1, res.VinVolts, res.TtlVoutVolts);
+                MixTimeChart.ZoomExtents();
+            }
+            if (MixSpecChart != null)
+            {
+                MixSpecChart.ClearAll();
+                MixSpecChart.SetParametricData(0, res.TimeUs, res.CanDiffVolts);
+                MixSpecChart.SetParametricData(1, res.TimeUs, res.ProbeStepVolts);
+                MixSpecChart.ZoomExtents();
+            }
+            if (MixMetricsBox != null) MixMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab9aAb2AudioBio(object sender, RoutedEventArgs e)
+        {
+            AudioBiomedAndFpgaAb2Result res = DspPhaseAB2StandardEngine.RunAudioBiomedAndFpgaAb2(74.0, false);
+            if (AudOctChart != null)
+            {
+                AudOctChart.ClearAll();
+                AudOctChart.SetParametricData(0, res.TimeSec, res.BeamformerBeampatternDb);
+                AudOctChart.ZoomExtents();
+            }
+            if (AudTimeChart != null)
+            {
+                AudTimeChart.ClearAll();
+                AudTimeChart.SetParametricData(0, res.TimeSec, res.EcgSyntheticMv);
+                AudTimeChart.SetParametricData(1, res.TimeSec, res.PanTompkinsIntegrated);
+                AudTimeChart.ZoomExtents();
+            }
+            if (AudReadoutBox != null) AudReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab10aAb2FullHist(object sender, RoutedEventArgs e)
+        {
+            Ieee1241FullHistAndEmDAb2Result res = DspPhaseAB2StandardEngine.RunIeee1241FullHistAndEmDAb2(8, 16384, 0.10);
+            if (Ieee1241TopChart != null)
+            {
+                Ieee1241TopChart.ClearAll();
+                Ieee1241TopChart.SetParametricData(0, res.CodeBins, res.DnlLsb);
+                Ieee1241TopChart.SetParametricData(1, res.CodeBins, res.InlLsb);
+                Ieee1241TopChart.ZoomExtents();
+            }
+            if (Ieee1241BotChart != null)
+            {
+                Ieee1241BotChart.ClearAll();
+                Ieee1241BotChart.SetParametricData(0, res.GccPhatTauMs, res.GccPhatCorr);
+                Ieee1241BotChart.ZoomExtents();
+            }
+            if (Ieee1241ReadoutBox != null) Ieee1241ReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11aAb2SigSys(object sender, RoutedEventArgs e)
+        {
+            int nHarm = SigSysNSlider != null ? (int)Math.Round(SigSysNSlider.Value) : 15;
+            SignalsSystemsAb2Result res = DspPhaseAB2StandardEngine.RunSignalsSystemsAb2(nHarm, 10000.0, 1200.0);
+            if (SigSysTopChart != null)
+            {
+                SigSysTopChart.ClearAll();
+                SigSysTopChart.SetParametricData(0, res.TimeAxis, res.SquareGibbsApprox);
+                SigSysTopChart.SetParametricData(1, res.TimeAxis, res.ZirVolts);
+                SigSysTopChart.SetParametricData(2, res.TimeAxis, res.TotalResponse);
+                SigSysTopChart.ZoomExtents();
+            }
+            if (SigSysBotChart != null)
+            {
+                SigSysBotChart.ClearAll();
+                SigSysBotChart.SetParametricData(0, res.TimeAxis, res.AnalogSallenKeyMagDb);
+                SigSysBotChart.SetParametricData(1, res.TimeAxis, res.BilinearDigitalMagDb);
+                SigSysBotChart.ZoomExtents();
+            }
+            if (SigSysReadoutBox != null) SigSysReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11bAb3ModernCtrl(object sender, RoutedEventArgs e)
+        {
+            ControlLeadLagAndKurtogramAb3Result res = AnalogDigitalPhaseAB3Engine.RunControlLeadLagAndKurtogramAb3(0.40, 1850.0);
+            if (ModCtrlTopChart != null)
+            {
+                ModCtrlTopChart.ClearAll();
+                ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.PlantStepLeadLag);
+                ModCtrlTopChart.SetParametricData(1, res.TimeSec, res.SmcChatterReduced);
+                ModCtrlTopChart.ZoomExtents();
+            }
+            if (ModCtrlBotChart != null)
+            {
+                ModCtrlBotChart.ClearAll();
+                ModCtrlBotChart.SetParametricData(0, res.FreqHz, res.EnvelopeKurtosisSpectrum);
+                ModCtrlBotChart.ZoomExtents();
+            }
+            if (ModCtrlReadoutBox != null) ModCtrlReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11cAb2Adaptive(object sender, RoutedEventArgs e)
+        {
+            AdaptiveArrayAndEdgeAb2Result res = DspPhaseAB2StandardEngine.RunAdaptiveArrayAndEdgeAb2(0.04, 24);
+            if (PhdDspTopChart != null)
+            {
+                PhdDspTopChart.ClearAll();
+                PhdDspTopChart.SetParametricData(0, res.IterationAxis, res.LmsMseDb);
+                PhdDspTopChart.SetParametricData(1, res.IterationAxis, res.NlmsMseDb);
+                PhdDspTopChart.SetParametricData(2, res.IterationAxis, res.RlsMseDb);
+                PhdDspTopChart.ZoomExtents();
+            }
+            if (PhdDspBotChart != null)
+            {
+                PhdDspBotChart.ClearAll();
+                PhdDspBotChart.SetParametricData(0, res.IterationAxis, res.GilbertAnalogMseDb);
+                PhdDspBotChart.ZoomExtents();
+            }
+            if (PhdDspReadoutBox != null) PhdDspReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunTab11dAb3TieredLab(object sender, RoutedEventArgs e)
+        {
+            string tier = "B.Sc.";
+            if (Ab3TierCombo != null && Ab3TierCombo.SelectedItem is ComboBoxItem cbi && cbi.Content != null)
+                tier = cbi.Content.ToString();
+            if (GuidedGradeBox != null)
+                GuidedGradeBox.Text = AnalogDigitalPhaseAB3Engine.BuildOfflineTieredCurriculumSummary(tier);
+        }
     }
 }

@@ -896,5 +896,12 @@ namespace Enf.OcsFFT.App.Views
             StatusText.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "[{0}] {1}", twin ? "Offline Twin" : "Hardware", sv.Summary);
             Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("PowerAnalyzer", twin, fault, sv.Ieee519ThdPct, sv.DiffPairCmrrDb);
         }
+
+        private void OnRunPwrAb3Converter(object sender, RoutedEventArgs e)
+        {
+            bool fault = PowFaultCheck != null && PowFaultCheck.IsChecked == true;
+            var res = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAB3Engine.RunCircuitsPowerAndConvertersAb3(0.42, 4.5, fault);
+            StatusText.Text = "[AB3 Buck & IEEE 519] " + res.Summary;
+        }
     }
 }

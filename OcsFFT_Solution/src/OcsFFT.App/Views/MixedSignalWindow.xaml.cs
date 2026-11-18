@@ -3899,5 +3899,13 @@ namespace Enf.OcsFFT.App.Views
             if (StatusText != null)
                 StatusText.Text = "[AA3 MSO Twin] CSD LUT Save=" + hw.LutSavingPct.ToString("F1") + "% | Bus=" + hw.SafeBusWidthBits + "b | " + audit;
         }
+
+        private void OnRunMsoAb3Logic(object sender, RoutedEventArgs e)
+        {
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var res = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAB3Engine.RunDigitalLogicBusAndProbeAb3(fault, 1.0);
+            if (StatusText != null)
+                StatusText.Text = "[AB3 TTL/CMOS VTC + CAN] " + res.Summary;
+        }
     }
 }

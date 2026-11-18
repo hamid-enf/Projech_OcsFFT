@@ -37,6 +37,7 @@
             <CheckBox x:Name="PowTwinCheck" Content="Offline Twin" IsChecked="True" Margin="10,0,0,0" VerticalAlignment="Center" />
             <CheckBox x:Name="PowFaultCheck" Content="Course Fault" IsChecked="False" Margin="6,0,0,0" VerticalAlignment="Center" />
             <Button Content="SVPWM + IEEE 519 (Z3)" MinHeight="26" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnRunPowerSvpwmZ3" />
+            <Button Content="Buck CCM/DCM · IEEE 519 (AB3)" MinHeight="26" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center" Click="OnRunPwrAb3Converter" />
         </StackPanel>
 
         <CheckBox x:Name="AssumeAlignedCheck" DockPanel.Dock="Top" Margin="0,0,0,4"

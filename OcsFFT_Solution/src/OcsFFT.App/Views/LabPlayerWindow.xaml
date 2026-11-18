@@ -26,6 +26,14 @@
                 <CheckBox x:Name="Aa3TwinCheck" Content="Offline Exam Twin" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0" />
                 <Button Content="Load IEEE Offline Lab (AA3)" MinHeight="26" Padding="8,0" Margin="6,0,0,0" VerticalAlignment="Center" Click="OnRunLabPlayerAa3Twin"
                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                <ComboBox x:Name="Ab3TierCombo" SelectedIndex="1" Width="125" Margin="6,0,0,0" VerticalAlignment="Center">
+                    <ComboBoxItem Content="Associate" />
+                    <ComboBoxItem Content="B.Sc." />
+                    <ComboBoxItem Content="M.Sc." />
+                    <ComboBoxItem Content="Ph.D." />
+                    <ComboBoxItem Content="Industry" />
+                </ComboBox>
+                <Button Content="Tiered Lab (AB3)" MinHeight="26" Padding="8,0" Margin="4,0,0,0" VerticalAlignment="Center" Click="OnRunLabAb3Tier" />
                 <TextBlock x:Name="LabNameText" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="Bold" Text="—" />
                 <TextBlock Text="student:" VerticalAlignment="Center" Margin="18,0,6,0" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" />

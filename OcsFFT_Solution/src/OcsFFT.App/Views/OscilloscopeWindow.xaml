@@ -53,6 +53,7 @@
             <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.Text}" />
             <Button Content="IEEE 181 Twin (AA3)" MinHeight="34" Padding="10,0" Margin="8,0,0,0" Click="OnRunOscAa3Twin"
                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+            <Button Content="10X Probe Comp (AB3)" MinHeight="34" Padding="10,0" Margin="6,0,0,0" Click="OnRunOscAb3ProbeComp" />
         </StackPanel>
 
         <!-- ======================= Acquisition deck (collapsible; R67: the knob lives HERE, docked left) ======================= -->

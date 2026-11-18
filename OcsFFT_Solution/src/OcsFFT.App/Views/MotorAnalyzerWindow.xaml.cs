@@ -492,6 +492,13 @@ namespace Enf.OcsFFT.App.Views
                 + " | BPFO=" + bearing.BpfoHz.ToString("F1") + " Hz | FOC Te=" + foc.FocTorqueNm.ToString("F2") + " N·m.", PassBrush);
         }
 
+        private void OnRunMotAb3Kurtogram(object sender, RoutedEventArgs e)
+        {
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var res = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAB3Engine.RunControlLeadLagAndKurtogramAb3(0.35, fault ? 2450.0 : 1200.0);
+            SetStatus("[AB3 Lead-Lag & Kurtogram] " + res.Summary, fault ? WarnBrush : PassBrush);
+        }
+
         private sealed class OrderListRow
         {
             public string Order { get; set; }

@@ -64,6 +64,7 @@
                             <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="5,0,0,0" Foreground="{DynamicResource Brush.Text}" />
                             <Button Content="Mixed Twin (AA3)" Height="24" Padding="8,0" Margin="6,0,0,0" Click="OnRunMsoAa3Twin"
                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                            <Button Content="TTL/CMOS VTC + Hazard (AB3)" Height="24" Padding="8,0" Margin="5,0,0,0" Click="OnRunMsoAb3Logic" />
                         </StackPanel>
                     </Border>
 

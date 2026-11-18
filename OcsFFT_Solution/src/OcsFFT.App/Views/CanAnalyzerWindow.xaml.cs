@@ -401,6 +401,13 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("[AA3 ISO 11898-1 / J1939 Twin] " + audit, fault ? WarnBrush : PassBrush);
         }
 
+        private void OnRunCanAb3Phy(object sender, RoutedEventArgs e)
+        {
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var res = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAB3Engine.RunDigitalLogicBusAndProbeAb3(fault, 1.0);
+            SetStatus("[AB3 CAN Physical Diff] " + res.Summary, fault ? WarnBrush : PassBrush);
+        }
+
         private sealed class LogListRow
         {
             public string Line { get; set; }

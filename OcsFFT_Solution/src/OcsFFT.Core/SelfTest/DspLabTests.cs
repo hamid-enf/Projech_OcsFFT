@@ -60,6 +60,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseY1Y2Y3();
             TestPhaseZ1Z2Z3();
             TestPhaseAA1AA2AA3();
+            TestPhaseAB1AB2AB3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1639,6 +1640,34 @@ namespace Enf.OcsFFT.Core
             OfflineExamPackage pkg = PhaseX1OfflineVaultAndNotebookEngine.CreateSignedExamPackage("AA3-TEST", "DSP/RF", "IEEE Std 1241", 104, 11.5, "k");
             SelfTest.Check(PhaseX1OfflineVaultAndNotebookEngine.VerifyExamPackage(pkg, "k"),
                 "Phase AA3 [Bench & Offline Exam]: Signed HMAC-SHA256 Offline Exam Package + 14 Bench Twin/Fault Handlers");
+        }
+
+        private static void TestPhaseAB1AB2AB3()
+        {
+            // AB2 Layer-1 DSP: Signals&Systems (Gibbs/Parseval/ZIR+ZSR/Bilinear), Filters (Remez/LimitCycle/LC Ladder), IEEE 1241 DNL/INL+PHAT, Adaptive/ESPRIT, Audio/Biomed/AXI4
+            SignalsSystemsAb2Result sig = DspPhaseAB2StandardEngine.RunSignalsSystemsAb2(25, 10000.0, 1200.0);
+            FilterAndAnalogLadderAb2Result flt = DspPhaseAB2StandardEngine.RunFilterAndAnalogLadderAb2(41, 0.22, 5.0);
+            Ieee1241FullHistAndEmDAb2Result hist = DspPhaseAB2StandardEngine.RunIeee1241FullHistAndEmDAb2(8, 16384, 0.10);
+            AdaptiveArrayAndEdgeAb2Result adp = DspPhaseAB2StandardEngine.RunAdaptiveArrayAndEdgeAb2(0.04, 24);
+            AudioBiomedAndFpgaAb2Result abf = DspPhaseAB2StandardEngine.RunAudioBiomedAndFpgaAb2(74.0, true);
+            SelfTest.Check(sig.GibbsOvershootPct > 6.0 && sig.ParsevalEnergyErrorPct < 5.0
+                && flt.SosLimitCycleRms < flt.DirectFormLimitCycleRms
+                && hist.DnlLsb.Length == 256 && Math.Abs(hist.EstimatedTdoaMs - 1.75) < 0.25
+                && adp.RlsMseDb[40] < adp.LmsMseDb[40]
+                && Math.Abs(abf.MeasuredHrBpm - 74.0) < 0.1 && abf.CmsisDspHeader.Contains("arm_math.h"),
+                "Phase AB2 [DSP IEEE Layer-1]: Gibbs+ZIR/ZSR+Bilinear, Remez+LimitCycle+LC, IEEE1241 DNL/INL+PHAT, RLS/ESPRIT & ECG/AXI4-Stream");
+
+            // AB3 Layer-2 Analog/IC/Power/Digital/Control/Tiered Offline Curriculum
+            SemiconductorIcAndGmIdAb3Result ic = AnalogDigitalPhaseAB3Engine.RunSemiconductorIcAndGmIdAb3(12.0, 1000.0, 25.0);
+            CircuitsPowerAndConvertersAb3Result pwr = AnalogDigitalPhaseAB3Engine.RunCircuitsPowerAndConvertersAb3(0.45, 5.0, false);
+            DigitalLogicBusAndProbeAb3Result dig = AnalogDigitalPhaseAB3Engine.RunDigitalLogicBusAndProbeAb3(true, 1.25);
+            ControlLeadLagAndKurtogramAb3Result ctl = AnalogDigitalPhaseAB3Engine.RunControlLeadLagAndKurtogramAb3(0.35, 1650.0);
+            string tier = AnalogDigitalPhaseAB3Engine.BuildOfflineTieredCurriculumSummary("M.Sc.");
+            SelfTest.Check(ic.QPointVceV > 5.0 && ic.PelgromSigmaVthMv > 0.1
+                && pwr.IsCcmMode && pwr.Ieee519ThdPct > 0.0
+                && dig.CanEyeHeightV < 1.2 && dig.ProbeStatus.Contains("OVER")
+                && ctl.PhaseMarginDeg > 45.0 && tier.Contains("IEEE 1241"),
+                "Phase AB3 [Analog/Digital/IC Layer-2]: Q-Point/gmId/Pelgrom, Buck CCM/IEEE519, CAN-Term/10X-Probe, Lead-Lag/Kurtogram & Tiered Offline");
         }
     }
 }

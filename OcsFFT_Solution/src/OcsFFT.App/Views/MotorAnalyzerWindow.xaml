@@ -67,6 +67,7 @@
                         <CheckBox x:Name="Aa3FaultCheck" Content="Bearing Fault" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <Button Content="FOC &amp; IEEE 112 Order Twin (AA3)" MinHeight="26" Padding="10,0" Click="OnRunMotorAa3Twin"
                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                        <Button Content="Lead-Lag &amp; Kurtogram (AB3)" MinHeight="26" Padding="8,0" Margin="6,0,0,0" Click="OnRunMotAb3Kurtogram" />
                     </StackPanel>
                     <Grid Grid.Row="1">
                         <Grid.ColumnDefinitions>

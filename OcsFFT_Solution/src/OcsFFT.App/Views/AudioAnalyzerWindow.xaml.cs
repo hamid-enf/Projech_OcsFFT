@@ -827,5 +827,13 @@ namespace Enf.OcsFFT.App.Views
             StatusText.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "[{0}] {1}", twin ? "Offline Twin" : "Hardware", res.Summary);
             AcousticsText.Text = res.Summary;
         }
+
+        private void OnRunAudAb2Biomed(object sender, RoutedEventArgs e)
+        {
+            bool fault = AudFaultCheck != null && AudFaultCheck.IsChecked == true;
+            var res = Enf.OcsFFT.Core.Signals.DspPhaseAB2StandardEngine.RunAudioBiomedAndFpgaAb2(fault ? 128.0 : 72.0, false);
+            StatusText.Text = "[AB2 Biomed/Audio] " + res.Summary;
+            AcousticsText.Text = res.Summary;
+        }
     }
 }

@@ -284,5 +284,18 @@ namespace Enf.OcsFFT.App.Views
             AnchorText.Text = diff;
             HintText.Text = "Run History Diff updated from offline LabNotebookStore.";
         }
+
+        private void OnRunFltAb2Remez(object sender, RoutedEventArgs e)
+        {
+            var res = DspPhaseAB2StandardEngine.RunFilterAndAnalogLadderAb2(41, 0.22, 5.0);
+            ResponseChart.ClearAll();
+            ResponseChart.SetParametricData(0, res.NormFreq, res.RemezEquirippleMagDb);
+            ResponseChart.SetParametricData(1, res.NormFreq, res.AnalogLcWorstCaseDb);
+            ResponseChart.ZoomExtents();
+            SummaryText.Text = "AB2 Remez vs Analog LC +/-5%";
+            AnchorText.Text = res.Summary;
+            FormulaText.Text = "Parks-McClellan Equiripple FIR vs 4th-Order LC Ladder Monte Carlo";
+            HintText.Text = "Plotted Remez FIR (slot 0) vs Analog LC Ladder Worst-Case (slot 1).";
+        }
     }
 }

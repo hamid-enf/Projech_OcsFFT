@@ -514,6 +514,17 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("[AA3 Offline Lab Twin] Twin=" + (twin ? "ON" : "OFF") + " | Signed Exam HMAC Valid=" + verified + ".", PassBrush);
         }
 
+        private void OnRunLabAb3Tier(object sender, RoutedEventArgs e)
+        {
+            string tier = "B.Sc.";
+            if (Ab3TierCombo != null && Ab3TierCombo.SelectedItem is ComboBoxItem cbi && cbi.Content != null)
+                tier = cbi.Content.ToString();
+            string summary = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAB3Engine.BuildOfflineTieredCurriculumSummary(tier);
+            if (LabNameText != null) LabNameText.Text = "Offline Tiered Lab [" + tier + "]";
+            if (LabDescText != null) LabDescText.Text = summary.Replace("\r\n", "  |  ");
+            SetStatus("[AB3 Offline Tiered Curriculum] Loaded " + tier + " module.", PassBrush);
+        }
+
         private sealed class StepRow
         {
             public string Num { get; set; }

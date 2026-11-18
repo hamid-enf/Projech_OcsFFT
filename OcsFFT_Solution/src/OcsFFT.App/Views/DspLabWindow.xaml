@@ -429,7 +429,12 @@
                                         <Button Content="Pin Ghost" Click="OnPinCircuitGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
                                         <Button Content="Export CSV" Click="OnExportCircuitCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
                                         <Button Content="PNG" Click="OnExportCircuitTimePng" Padding="7,2" FontSize="11" Margin="0,0,6,0" />
-                                        <ToggleButton x:Name="Tab1ShowSchematicBtn" Content="Schematic" IsChecked="True" Click="OnToggleTab1Schematic" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                        <ToggleButton x:Name="Tab1ShowSchematicBtn" Content="Schematic" IsChecked="True" Click="OnToggleTab1Schematic" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
+                                        <ToggleButton x:Name="Tab1FreeFormBtn" Content="Free-Form MNA" IsChecked="False" Click="OnToggleTab1FreeForm" Padding="6,2" FontSize="10.5" Margin="0,0,4,0" />
+                                        <Button Content="+R" Click="OnTab1AddResistor" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
+                                        <Button Content="+C" Click="OnTab1AddCap" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
+                                        <Button Content="+LED" Click="OnTab1AddLed" Padding="5,2" FontSize="10.5" Margin="0,0,2,0" />
+                                        <Button Content="Solve .cir" Click="OnTab1SolveFreeMna" Padding="6,2" FontSize="10.5" Margin="0,0,8,0" />
                                         <TextBlock x:Name="CircuitCursorReadout" Text="■ Vin  ■ Vout  ■ Hardware  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -588,7 +593,9 @@
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         <Button Content="Q-Point · Miller · Thermal (Y1)" Click="OnRunTab2Y1Std" Padding="8,5" Margin="0,0,6,4" />
                                         <Button Content="Curve Tracer + SVPWM (Z1)" Click="OnRunTab2Z1Research" Padding="8,5" Margin="0,0,6,4" />
-                                        <Button Content="LDO · Flyback · FOC (AA1)" Click="OnRunTab2Aa1Frontier" Padding="8,5" Margin="0,0,0,4" />
+                                        <Button Content="LDO · Flyback · FOC (AA1)" Click="OnRunTab2Aa1Frontier" Padding="8,5" Margin="0,0,6,4" />
+                                        <Button Content="BJT Q-Pt · CMOS gm/Id (AB3)" Click="OnRunTab2Ab3Semiconductor" Padding="8,5" Margin="0,0,6,4" />
+                                        <Button Content="Buck/Boost · IEEE 519 (AB3)" Click="OnRunTab2Ab3Power" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -942,7 +949,8 @@
                                         <Button Content="Pin Ghost" Click="OnPinControlGhost" Padding="8,5" Margin="0,0,5,4" />
                                         <Button Content="Export CSV" Click="OnExportControlCsv" Padding="8,5" Margin="0,0,5,4" />
                                         <Button Content="Routh · Nyquist · Analog PID (Y1)" Click="OnRunTab3Y1Std" Padding="8,5" Margin="0,0,5,4" />
-                                        <Button Content="Smith Pred · Phase Portrait (Z1)" Click="OnRunTab3Z1Research" Padding="8,5" Margin="0,0,0,4" />
+                                        <Button Content="Smith Pred · Phase Portrait (Z1)" Click="OnRunTab3Z1Research" Padding="8,5" Margin="0,0,5,4" />
+                                        <Button Content="Lead-Lag · Observer (AB3)" Click="OnRunTab3Ab3Control" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -1357,6 +1365,7 @@
                                         <CheckBox x:Name="FltStemCheck" Content="Stem Plot" IsChecked="True" Margin="8,0,0,0" VerticalAlignment="Center"
                                                   Checked="OnFilterOverlayChanged" Unchecked="OnFilterOverlayChanged" />
                                         <ToggleButton x:Name="Tab4ShowPzBtn" Content="Drag Z-Plane" IsChecked="True" Click="OnToggleTab4Pz" Padding="6,2" FontSize="10.5" Margin="8,0,0,0" />
+                                        <Button Content="Remez · LimitCycle · LC (AB2)" Click="OnRunTab4Ab2Filter" Padding="6,2" FontSize="10.5" Margin="6,0,0,0" />
                                         <TextBlock x:Name="FilterAuxLegendText" Text="■ Impulse h[n]  ■ Quantized"
                                                    FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="10,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -1730,6 +1739,7 @@
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Content="AXI4-Stream + DA FIR (AB2)" Click="OnRunTab6Ab2Fpga" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <ToggleButton x:Name="Tab6aShowVcdBtn" DockPanel.Dock="Right" Content="Gray-FIFO VCD" IsChecked="False" Click="OnToggleTab6aVcd" Padding="7,2" FontSize="10.5" />
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <TextBlock x:Name="XfftTopChartTitle" Text="FFT MAGNITUDE SPECTRUM (dB vs Hz)"
@@ -2255,12 +2265,17 @@
                                                    Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
                                         <CheckBox x:Name="MixCursorsCheck" Content="Cursors A/B" Margin="0,0,6,0" VerticalAlignment="Center"
                                                   Checked="OnMixCursorsToggled" Unchecked="OnMixCursorsToggled" />
-                                        <Button Content="PNG" Click="OnExportMixedPng" Padding="6,2" FontSize="10.5" Margin="0,0,8,0" />
+                                        <Button Content="PNG" Click="OnExportMixedPng" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
+                                        <ToggleButton x:Name="Tab7LogicBoardBtn" Content="IEEE 91 Logic Board" IsChecked="False" Click="OnToggleTab7LogicBoard" Padding="6,2" FontSize="10.5" Margin="0,0,6,0" />
+                                        <Button Content="TTL/CMOS · CAN · Probe (AB3)" Click="OnRunTab7Ab3Digital" Padding="6,2" FontSize="10.5" Margin="0,0,8,0" />
                                         <TextBlock x:Name="MixCursorReadout" Text="■ Analog  ■ ZOH  ■ Recon  ● Samples"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
-                                <controls:NativeLinePlot x:Name="MixTimeChart" Grid.Row="1" />
+                                <Grid Grid.Row="1">
+                                    <controls:NativeLinePlot x:Name="MixTimeChart" />
+                                    <controls:NativeDigitalGateCanvas x:Name="Tab7LogicBoard" Visibility="Collapsed" />
+                                </Grid>
                             </Grid>
                         </Border>
 
@@ -2568,6 +2583,7 @@
                                             <WrapPanel Margin="0,4,0,2">
                                                 <Button Content="Analyze Audio" Click="OnRunAudioSpectrumLab" Padding="9,5" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                                <Button Content="ECG · Beamform · BS.1770 (AB2)" Click="OnRunTab9aAb2AudioBio" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Load Audio File…" Click="OnLoadAudioWav" Padding="8,5" Margin="0,0,5,4"
                                                         ToolTip="Load WAV, .enfcap capture, or CSV audio waveform" />
                                                 <Button Content="Load .cal…" Click="OnLoadMicCal" Padding="8,5" Margin="0,0,5,4" />
@@ -3647,6 +3663,7 @@
                                             <Button Content="Run IEEE 1241 / 1057 / 1658" Click="OnRunIeee1241Lab" Padding="10,5"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <DockPanel Margin="0,6,0,0">
+                                                <Button DockPanel.Dock="Right" Content="Full DNL/INL + PHAT (AB2)" Click="OnRunTab10aAb2FullHist" Padding="6,2" FontSize="10.5" Margin="6,0,0,0" />
                                                 <TextBlock Text="Live Jitter (ps):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
                                                 <Slider x:Name="Tab10aJitterSlider" Minimum="0.5" Maximum="50.0" Value="8.0" ValueChanged="OnTab10aSliderChanged" />
                                             </DockPanel>
@@ -4111,7 +4128,8 @@
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                                 <Button Content="Free-Draw Wave -> Parseval (Y1)" Click="OnTestDrawnSignalTheorems" Padding="8,6" Margin="0,0,5,4" />
                                                 <Button Content="Clear Drawn" Click="OnClearDrawnSignal" Padding="8,6" Margin="0,0,5,4" />
-                                                <Button Content="Oppenheim LTI · ROC · Fourier (Z1)" Click="OnRunTab11AZ1Research" Padding="8,6" Margin="0,0,0,4" />
+                                                <Button Content="Oppenheim LTI · ROC · Fourier (Z1)" Click="OnRunTab11AZ1Research" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="Gibbs · Parseval · ZIR+ZSR (AB2)" Click="OnRunTab11aAb2SigSys" Padding="8,6" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
@@ -4244,8 +4262,11 @@
                                                      VerticalScrollBarVisibility="Auto"
                                                      Text="* 2nd-Order RLC Filter&#x0a;V1 1 0 5&#x0a;R1 1 2 100&#x0a;L1 2 3 10m&#x0a;C1 3 0 100n" />
                                             <controls:EngineeringNumericInput x:Name="ModCtrlLiveSweep" Margin="0,4,0,2" />
-                                            <Button Content="Simulate Modern Control / Mixed-Signal / SPICE" Click="OnRunModCtrlModule" Padding="10,6" Margin="0,4,0,0"
-                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            <WrapPanel Margin="0,4,0,0">
+                                                <Button Content="Simulate Modern Control / Mixed-Signal / SPICE" Click="OnRunModCtrlModule" Padding="10,6" Margin="0,0,5,4"
+                                                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                                <Button Content="Observer · SMC · Kurtogram (AB3)" Click="OnRunTab11bAb3ModernCtrl" Padding="8,6" Margin="0,0,0,4" />
+                                            </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="Engineering Metrics &amp; Vivado Tcl Output">
@@ -4331,7 +4352,8 @@
                                             <WrapPanel Margin="0,6,0,0">
                                                 <Button Content="Run PhD DSP / Audio Lab" Click="OnRunPhdDspModule" Padding="10,6" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
-                                                <Button Content="UKF · Particle · FastICA (AA1)" Click="OnRunTab11CAa1Frontier" Padding="8,6" Margin="0,0,0,4" />
+                                                <Button Content="UKF · Particle · FastICA (AA1)" Click="OnRunTab11CAa1Frontier" Padding="8,6" Margin="0,0,5,4" />
+                                                <Button Content="LMS/RLS · ESPRIT · Gilbert (AB2)" Click="OnRunTab11cAb2Adaptive" Padding="8,6" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
@@ -4410,6 +4432,16 @@
                                                 <ComboBox x:Name="MysteryGuessCombo" SelectedIndex="0" Width="260" Margin="0,0,6,0" />
                                                 <Button Content="Submit Diagnosis" Click="OnGradeMysteryFault" Padding="8,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
+                                                <ComboBox x:Name="Ab3TierCombo" SelectedIndex="1" Width="180" Margin="0,0,6,0">
+                                                    <ComboBoxItem Content="Associate (کاردانی)" />
+                                                    <ComboBoxItem Content="B.Sc. (کارشناسی)" />
+                                                    <ComboBoxItem Content="M.Sc. (کارشناسی ارشد)" />
+                                                    <ComboBoxItem Content="Ph.D. (دکترا)" />
+                                                    <ComboBoxItem Content="Industry (صنعت)" />
+                                                </ComboBox>
+                                                <Button Content="Load Offline Tiered Lab (AB3)" Click="OnRunTab11dAb3TieredLab" Padding="8,4" />
                                             </StackPanel>
                                         </StackPanel>
                                     </GroupBox>

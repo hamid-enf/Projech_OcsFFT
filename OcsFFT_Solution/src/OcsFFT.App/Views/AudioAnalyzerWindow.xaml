@@ -28,6 +28,7 @@
                 <CheckBox x:Name="AudTwinCheck" Content="Offline Twin" IsChecked="True" Margin="10,0,0,0" VerticalAlignment="Center" />
                 <CheckBox x:Name="AudFaultCheck" Content="Course Fault" IsChecked="False" Margin="6,0,0,0" VerticalAlignment="Center" />
                 <Button Content="INA128 DRL + Bearing BPFO (Z3)" MinHeight="26" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnRunAudioBiomedZ3" />
+                <Button Content="ECG Pan-Tompkins · BS.1770 (AB2)" MinHeight="26" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center" Click="OnRunAudAb2Biomed" />
                 <TextBlock x:Name="SourceStat" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" Text="—" />
             </StackPanel>
