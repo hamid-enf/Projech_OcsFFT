@@ -4375,9 +4375,7 @@
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                         <TextBlock x:Name="ModCtrlTopTitle" Grid.Row="0" Text="STATE TRAJECTORY / MONTE CARLO ENVELOPE / ΣΔ PSD" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
-                                        <controls:DetachableHost Grid.Row="1" HostId="DspModCtrlTopHost" Title="Modern Control / Cart-Pole / ML Monitor">
-                                            <controls:NativeLinePlot x:Name="ModCtrlTopChart" />
-                                        </controls:DetachableHost>
+                                        <controls:DetachableHost x:Name="DspModCtrlTopHost" Grid.Row="1" HostId="DspModCtrlTopHost" WindowTitle="Modern Control / Cart-Pole / ML Monitor" />
                                         <controls:NativeCircuitCanvas x:Name="ModCtrlCircuitCanvas" Grid.Row="1" Visibility="Collapsed" />
                                     </Grid>
                                 </Border>

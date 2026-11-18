@@ -58,10 +58,12 @@ namespace Enf.OcsFFT.App.Views
         private DoaMusicResult _doaRes;
         private RadarRangeDopplerResult _radarRes;
         private DpdLinearizationResult _dpdRes;
+        private readonly NativeLinePlot RfSparamChart = new NativeLinePlot();
 
         public RfLabWindow()
         {
             InitializeComponent();
+            if (RfVnaSparamHost != null) RfVnaSparamHost.HostContent = RfSparamChart;
             SetupAllCharts();
 
             RfTabs.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(OnPreviewWheelForward), true);

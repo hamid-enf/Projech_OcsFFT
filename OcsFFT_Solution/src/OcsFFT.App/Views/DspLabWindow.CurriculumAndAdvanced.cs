@@ -471,6 +471,7 @@ namespace Enf.OcsFFT.App.Views
 
             ModCtrlTopChart.ClearAll();
             ModCtrlBotChart.ClearAll();
+            if (DspModCtrlTopHost != null) DspModCtrlTopHost.Visibility = Visibility.Visible;
             if (ModCtrlTopChart != null) ModCtrlTopChart.Visibility = Visibility.Visible;
             if (ModCtrlCircuitCanvas != null) ModCtrlCircuitCanvas.Visibility = Visibility.Collapsed;
             if (ModCtrlKpiBar != null)
@@ -763,6 +764,7 @@ namespace Enf.OcsFFT.App.Views
                 ModCtrlReadoutBox.Text = res.Summary + "\r\n\r\n" + res.WiringGuide;
                 if (ModCtrlCircuitCanvas != null && ModCtrlTopChart != null)
                 {
+                    if (DspModCtrlTopHost != null) DspModCtrlTopHost.Visibility = Visibility.Collapsed;
                     ModCtrlTopChart.Visibility = Visibility.Collapsed;
                     ModCtrlCircuitCanvas.Visibility = Visibility.Visible;
                     ModCtrlCircuitCanvas.SetCircuitState("Virtual Breadboard Probe", "R1=1kΩ · C1=100nF", res.SupplyVolts, res.NodeVoltageV, res.BranchCurrentMa);

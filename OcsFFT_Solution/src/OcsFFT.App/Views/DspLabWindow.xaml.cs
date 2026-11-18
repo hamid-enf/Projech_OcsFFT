@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Unified 5-tab DSP Lab workbench:
@@ -123,11 +123,13 @@ namespace Enf.OcsFFT.App.Views
 
         // ---- Signal Lab Bridge cache ----
         private DspLabStimulusPayload _bridgePayload;
+        private readonly NativeLinePlot ModCtrlTopChart = new NativeLinePlot();
 
         public DspLabWindow(PerformanceProfile profile = null)
         {
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
             InitializeComponent();
+            if (DspModCtrlTopHost != null) DspModCtrlTopHost.HostContent = ModCtrlTopChart;
 
             InitializeCharts();
             InitializeCompleteLabCharts();

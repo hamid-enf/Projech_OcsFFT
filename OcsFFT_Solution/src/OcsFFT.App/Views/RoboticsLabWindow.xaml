@@ -542,9 +542,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                        <controls:DetachableHost Grid.Column="0" HostId="RobPidAndSlamHost" Title="Mobile PID / SLAM / Ackermann Monitor">
-                                            <controls:NativeLinePlot x:Name="RobPidChart" />
-                                        </controls:DetachableHost>
+                                        <controls:DetachableHost x:Name="RobPidAndSlamHost" Grid.Column="0" HostId="RobPidAndSlamHost" WindowTitle="Mobile PID / SLAM / Ackermann Monitor" />
                                     <controls:NativeRobotArenaCanvas x:Name="RobArenaCanvas" Grid.Column="1" Width="280" Margin="6,0,0,0" />
                                 </Grid>
                             </Grid>

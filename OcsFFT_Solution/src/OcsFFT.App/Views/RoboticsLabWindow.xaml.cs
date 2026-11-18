@@ -65,10 +65,12 @@ namespace Enf.OcsFFT.App.Views
 
         private MobilePathResult _lastMobileRes;
         private SpatialLidarSafetyResult _lastSpatialRes;
+        private readonly NativeLinePlot RobPidChart = new NativeLinePlot();
 
         public RoboticsLabWindow()
         {
             InitializeComponent();
+            if (RobPidAndSlamHost != null) RobPidAndSlamHost.HostContent = RobPidChart;
             Loaded += delegate
             {
                 SetupPlot(Rob2dTrajChart, "Time (s)", "Angle (deg) / Vel", AxisTickStyle.Time, AxisTickStyle.Plain);

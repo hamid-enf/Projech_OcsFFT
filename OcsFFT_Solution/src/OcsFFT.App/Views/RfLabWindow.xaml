@@ -514,9 +514,7 @@
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" x:Name="RfSparamChartTitle" Text="S-PARAMETERS / TDR / STABILITY" FontWeight="SemiBold" FontSize="11.5"
                                                Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" VerticalAlignment="Center" />
-                                            <controls:DetachableHost Grid.Row="1" HostId="RfVnaSparamHost" Title="VNA S-Parameters &amp; TRL/SOLT">
-                                                <controls:NativeLinePlot x:Name="RfSparamChart" />
-                                            </controls:DetachableHost>
+                                            <controls:DetachableHost x:Name="RfVnaSparamHost" Grid.Row="1" HostId="RfVnaSparamHost" WindowTitle="VNA S-Parameters &amp; TRL/SOLT" />
                                 </Grid>
                             </Border>
                         </Grid>
