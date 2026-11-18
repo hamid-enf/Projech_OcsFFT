@@ -174,13 +174,14 @@ namespace Enf.OcsFFT.Core.Signals
             string low = code.ToLowerInvariant();
             bool isShift = low.Contains("<<") || low.Contains("shift");
             bool isDown = low.Contains("- 1") || low.Contains("-1");
-            int modMask = low.Contains("[2:0]") ? 7 : 15;
+            int bitWidth = low.Contains("[2:0]") ? 3 : (low.Contains("[3:0]") ? 4 : 8);
+            int modMask = (1 << bitWidth) - 1;
 
             int reg = isShift ? 1 : 0;
             var vcd = new StringBuilder();
             vcd.AppendLine("$timescale 1ns $end");
             vcd.AppendLine("$var wire 1 ! clk $end");
-            vcd.AppendLine("$var reg 4 \" q_out $end");
+            vcd.AppendFormat(CultureInfo.InvariantCulture, "$var reg {0} \" q_out $end\n", bitWidth);
             vcd.AppendLine("$enddefinitions $end");
 
             for (int c = 0; c < n; c++)
@@ -189,13 +190,13 @@ namespace Enf.OcsFFT.Core.Signals
                 res.ClockWave[c] = (c % 2 == 0) ? 0.0 : 1.0;
                 if (c % 2 == 1)
                 {
-                    if (isShift) reg = ((reg << 1) | ((reg >> 3) & 1)) & modMask;
+                    if (isShift) reg = ((reg << 1) | ((reg >> (bitWidth - 1)) & 1)) & modMask;
                     else if (isDown) reg = (reg - 1) & modMask;
                     else reg = (reg + 1) & modMask;
                 }
                 res.SignalOutBits[c] = reg;
                 vcd.AppendFormat(CultureInfo.InvariantCulture, "#{0}\n{1}!\nb{2} \"\n",
-                    c * 5, (c % 2), Convert.ToString(reg, 2).PadLeft(4, '0'));
+                    c * 5, (c % 2), Convert.ToString(reg, 2).PadLeft(bitWidth, '0'));
             }
 
             res.FinalRegisterValue = reg;
