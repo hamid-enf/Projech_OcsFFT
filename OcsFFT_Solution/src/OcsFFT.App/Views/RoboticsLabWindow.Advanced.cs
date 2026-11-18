@@ -57,7 +57,7 @@ namespace Enf.OcsFFT.App.Views
             var dlg = new SaveFileDialog { Filter = "KUKA KRL Source (*.src)|*.src|G-Code (*.gcode)|*.gcode", FileName = "OcsFFT_Workcell.src" };
             if (dlg.ShowDialog() == true)
             {
-                bool isGcode = Path.GetExtension(dlg.FileName).Equals(".gcode", StringComparison.OrdinalIgnoreCase);
+                bool isGcode = System.IO.Path.GetExtension(dlg.FileName).Equals(".gcode", StringComparison.OrdinalIgnoreCase);
                 File.WriteAllText(dlg.FileName, isGcode ? res.CircularG02G03Code : res.KukaKrlProgram, Encoding.ASCII);
             }
             if (RobAdvReadoutBox != null) RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.KukaKrlProgram + "\r\n" + res.CircularG02G03Code;

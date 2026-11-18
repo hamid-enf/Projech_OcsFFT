@@ -1511,7 +1511,7 @@ namespace Enf.OcsFFT.App.Views
                 Notes = "Saved Offline-First Workspace"
             };
             var dlg = new SaveFileDialog { Filter = "OcsFFT Project (*.ocsproj)|*.ocsproj", FileName = "OcsFFT_Lab.ocsproj" };
-            string savedPath = Path.Combine(OfflineDiskAndFormatsEngine.GetDefaultAppDataFolder(), "autosave.ocsproj");
+            string savedPath = System.IO.Path.Combine(OfflineDiskAndFormatsEngine.GetDefaultAppDataFolder(), "autosave.ocsproj");
             if (dlg.ShowDialog() == true) savedPath = dlg.FileName;
             OfflineDiskAndFormatsEngine.SaveOcsprojToDisk(savedPath, snap);
             OfflineSyncOutboxItem outItem = OfflineFirstLabPlatform.EnqueueOfflineSubmission("local_student", "DSP-T2", 95.0, "IEEE Std 1241", "offline-secret");
@@ -1536,7 +1536,7 @@ namespace Enf.OcsFFT.App.Views
         {
             var dlg = new OpenFileDialog { Filter = "Clinical EDF / Signal CSV (*.edf;*.csv)|*.edf;*.csv|All files (*.*)|*.*" };
             if (dlg.ShowDialog() != true) return;
-            string ext = Path.GetExtension(dlg.FileName).ToLowerInvariant();
+            string ext = System.IO.Path.GetExtension(dlg.FileName).ToLowerInvariant();
             if (ext == ".edf")
             {
                 byte[] raw = File.ReadAllBytes(dlg.FileName);
@@ -1570,7 +1570,7 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNTopChart.ClearAll();
                 DspPkgNTopChart.SetParametricData(0, imp.X, imp.Y);
                 DspPkgNTopChart.ZoomExtents();
-                DspPkgNReadoutBox.Text = "CSV Loaded: " + imp.Y.Length + " samples from " + Path.GetFileName(dlg.FileName);
+                DspPkgNReadoutBox.Text = "CSV Loaded: " + imp.Y.Length + " samples from " + System.IO.Path.GetFileName(dlg.FileName);
             }
         }
 
@@ -1871,7 +1871,10 @@ namespace Enf.OcsFFT.App.Views
                 Image2dDspResult res = DspPhaseS2Engine.Run2dImageFftAndDct((int)Math.Max(12, Math.Min(36, pA * 4)));
                 DspPkgNTopChart.Visibility = Visibility.Collapsed;
                 DspPkgNHeatmap.Visibility = Visibility.Visible;
-                DspPkgNHeatmap.SetMatrix(res.SpatialSobelEdge, 0.0, 500.0);
+                DspPkgNHeatmap.SetAxisTitles("X Pixel", "Y Pixel");
+                DspPkgNHeatmap.SetColorRange(0.0, 500.0);
+                DspPkgNHeatmap.SetSignedData(res.SpatialSobelEdge, 0.0, 1.0, 0.0, 1.0);
+                DspPkgNHeatmap.FitToHome();
                 var xs = new double[res.RowProfileBefore.Length];
                 for (int i = 0; i < xs.Length; i++) xs[i] = i;
                 DspPkgNBotChart.SetParametricData(0, xs, res.RowProfileBefore);
@@ -1980,7 +1983,10 @@ namespace Enf.OcsFFT.App.Views
                 Image2dMoireFilterResult res = DspPhaseU2Engine.Run2dImageMoireNotchAndSsim(24);
                 DspPkgNTopChart.Visibility = Visibility.Collapsed;
                 DspPkgNHeatmap.Visibility = Visibility.Visible;
-                DspPkgNHeatmap.SetMatrix(res.RestoredImage, 0.0, 255.0);
+                DspPkgNHeatmap.SetAxisTitles("X Pixel", "Y Pixel");
+                DspPkgNHeatmap.SetColorRange(0.0, 255.0);
+                DspPkgNHeatmap.SetSignedData(res.RestoredImage, 0.0, 1.0, 0.0, 1.0);
+                DspPkgNHeatmap.FitToHome();
                 var rowIdx = new double[res.NoisyImage.GetLength(1)];
                 var rowNoisy = new double[rowIdx.Length];
                 var rowRest = new double[rowIdx.Length];

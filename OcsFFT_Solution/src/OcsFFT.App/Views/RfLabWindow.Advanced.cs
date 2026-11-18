@@ -236,7 +236,7 @@ namespace Enf.OcsFFT.App.Views
         {
             var dlg = new OpenFileDialog { Filter = "Touchstone / Raw IQ (*.s2p;*.cf32)|*.s2p;*.cf32|All files (*.*)|*.*" };
             if (dlg.ShowDialog() != true) return;
-            string ext = Path.GetExtension(dlg.FileName).ToLowerInvariant();
+            string ext = System.IO.Path.GetExtension(dlg.FileName).ToLowerInvariant();
             RfAdvTopChart.Visibility = Visibility.Visible;
             RfAdvMesh3D.Visibility = Visibility.Collapsed;
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
@@ -1230,7 +1230,10 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvTopTitle.Text = "IEEE 686 RADAR 2D LFM AMBIGUITY SURFACE |χ(τ, fd)| (dB)";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvHeatmap.Visibility = Visibility.Visible;
-                RfAdvHeatmap.SetMatrix(res.AmbiguityMatrixDb, -40.0, 0.0);
+                RfAdvHeatmap.SetAxisTitles("Delay Bin", "Doppler Bin");
+                RfAdvHeatmap.SetColorRange(-40.0, 0.0);
+                RfAdvHeatmap.SetSignedData(res.AmbiguityMatrixDb, 0.0, 1.0, 0.0, 1.0);
+                RfAdvHeatmap.FitToHome();
                 RfAdvBotTitle.Text = "CFAR COMPARISON: ■ Echo  ■ CA-CFAR  ■ OS-CFAR (Close-Target Immune)";
                 RfAdvBotChart.SetAxisStyle("Range Bin", "Power (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(0, res.RangeBin, res.EchoDb);
@@ -1274,7 +1277,10 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvTopTitle.Text = "WR-90 WAVEGUIDE 2D TRANSVERSE EM FIELD CONTOUR";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvHeatmap.Visibility = Visibility.Visible;
-                RfAdvHeatmap.SetMatrix(res.FieldMatrix, -1.0, 1.0);
+                RfAdvHeatmap.SetAxisTitles("WR-90 X", "WR-90 Y");
+                RfAdvHeatmap.SetColorRange(-1.0, 1.0);
+                RfAdvHeatmap.SetSignedData(res.FieldMatrix, 0.0, 1.0, 0.0, 1.0);
+                RfAdvHeatmap.FitToHome();
                 RfAdvBotTitle.Text = "POLARIZATION LOCUS (Ex vs Ey) — LINEAR / ELLIPTICAL / CIRCULAR";
                 RfAdvBotChart.SetAxisStyle("Ex", "Ey", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(0, res.PolEx, res.PolEy);
@@ -1311,7 +1317,10 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvTopTitle.Text = "2D YEE FDTD Ez(x,y) WAVE SNAPSHOT (Click 'Paint FDTD Wall' to toggle iris)";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvHeatmap.Visibility = Visibility.Visible;
-                RfAdvHeatmap.SetMatrix(res.EzSnapshot, -0.35, 0.35);
+                RfAdvHeatmap.SetAxisTitles("Grid X (Δx)", "Grid Y (Δy)");
+                RfAdvHeatmap.SetColorRange(-0.35, 0.35);
+                RfAdvHeatmap.SetSignedData(res.EzSnapshot, 0.0, 1.0, 0.0, 1.0);
+                RfAdvHeatmap.FitToHome();
                 RfAdvBotTitle.Text = "EXTRACTED BROADBAND S-PARAMS: ■ S21 (dB)  ■ S11 (dB)";
                 RfAdvBotChart.SetAxisStyle("Freq (GHz)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(0, res.FreqGhz, res.S21Db);
