@@ -375,7 +375,7 @@ namespace Enf.OcsFFT.App.Controls
                     int exp = Math.Max(0, (int)Math.Floor(Math.Log10(Math.Max(10.0, pt.ValueOhms))) - 1);
                     int sig = (int)Math.Round(pt.ValueOhms / Math.Pow(10.0, exp));
                     int d1 = Math.Max(1, sig / 10), d2 = sig % 10;
-                    foreach (var b in new[] { Tuple.Create(5.0, ColorBand(d1)), Tuple.Create(11.0, ColorBand(d2)), Tuple.Create(17.0, ColorBand(exp)), Tuple.Create(25.0, Brushes.Gold) })
+                    foreach (var b in new Tuple<double, Brush>[] { Tuple.Create(5.0, ColorBand(d1)), Tuple.Create(11.0, ColorBand(d2)), Tuple.Create(17.0, ColorBand(exp)), Tuple.Create(25.0, (Brush)Brushes.Gold) })
                     {
                         var band = new Rectangle { Width = 3, Height = 11, Fill = b.Item2 };
                         Canvas.SetLeft(band, cx + b.Item1); Canvas.SetTop(band, yp - 5.5);

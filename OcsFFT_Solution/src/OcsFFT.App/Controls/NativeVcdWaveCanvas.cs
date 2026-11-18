@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Controls / NativeVcdWaveCanvas.cs
 // ---------------------------------------------------------------------
 // IEEE Std 1364 Digital Timing & VCD Waveform Viewer:
@@ -9,6 +9,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
@@ -45,6 +46,83 @@ namespace Enf.OcsFFT.App.Controls
             _sigHaz = yHaz ?? new double[0];
             _sigSafe = ySafe ?? new double[0];
             InvalidateVisual();
+        }
+
+        public void SetVcdText(string vcd)
+        {
+            if (string.IsNullOrWhiteSpace(vcd))
+            {
+                SetDigitalTraces("IEEE 1364 VCD (Empty)", new[] { 0.0, 10.0 }, new[] { 0.0, 0.0 }, new[] { 0.0, 0.0 }, new[] { 0.0, 0.0 });
+                return;
+            }
+            var symSlot = new Dictionary<string, int>(StringComparer.Ordinal);
+            var tList = new List<double>();
+            var s0 = new List<double>();
+            var s1 = new List<double>();
+            var s2 = new List<double>();
+            double cur0 = 0.0, cur1 = 0.0, cur2 = 0.0;
+            double curT = 0.0;
+            bool hasStamp = false;
+            string[] lines = vcd.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int li = 0; li < lines.Length; li++)
+            {
+                string line = lines[li].Trim();
+                if (line.Length == 0) continue;
+                if (line.StartsWith("$var ", StringComparison.Ordinal))
+                {
+                    string[] tok = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (tok.Length >= 4 && !symSlot.ContainsKey(tok[3]) && symSlot.Count < 3)
+                        symSlot[tok[3]] = symSlot.Count;
+                    continue;
+                }
+                if (line.StartsWith("$", StringComparison.Ordinal)) continue;
+                if (line.StartsWith("#", StringComparison.Ordinal))
+                {
+                    if (hasStamp)
+                    {
+                        tList.Add(curT); s0.Add(cur0); s1.Add(cur1); s2.Add(cur2);
+                    }
+                    double parsedT;
+                    if (double.TryParse(line.Substring(1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsedT))
+                        curT = parsedT;
+                    hasStamp = true;
+                    continue;
+                }
+                string id = "";
+                double bitVal = 0.0;
+                if (line[0] == 'b' || line[0] == 'B')
+                {
+                    int sp = line.IndexOfAny(new[] { ' ', '\t' });
+                    if (sp > 1 && sp + 1 < line.Length)
+                    {
+                        string bits = line.Substring(1, sp - 1);
+                        id = line.Substring(sp + 1).Trim();
+                        bitVal = bits.IndexOf('1') >= 0 ? 1.0 : 0.0;
+                    }
+                }
+                else if (line.Length >= 2)
+                {
+                    bitVal = line[0] == '1' ? 1.0 : 0.0;
+                    id = line.Substring(1).Trim();
+                }
+                int slot;
+                if (id.Length > 0 && symSlot.TryGetValue(id, out slot))
+                {
+                    if (slot == 0) cur0 = bitVal;
+                    else if (slot == 1) cur1 = bitVal;
+                    else cur2 = bitVal;
+                }
+            }
+            if (hasStamp)
+            {
+                tList.Add(curT); s0.Add(cur0); s1.Add(cur1); s2.Add(cur2);
+            }
+            if (tList.Count < 2)
+            {
+                SetDigitalTraces("IEEE 1364 VCD", new[] { 0.0, 10.0, 20.0 }, new[] { 0.0, 1.0, 0.0 }, new[] { 1.0, 0.0, 1.0 }, new[] { 0.0, 1.0, 1.0 });
+                return;
+            }
+            SetDigitalTraces("IEEE 1364 VCD Waveform", tList.ToArray(), s0.ToArray(), s1.ToArray(), s2.ToArray());
         }
 
         private static bool IsLightTheme()

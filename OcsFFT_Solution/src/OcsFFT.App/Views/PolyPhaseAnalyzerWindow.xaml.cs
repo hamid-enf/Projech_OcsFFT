@@ -268,6 +268,7 @@ namespace Enf.OcsFFT.App.Views
             StatusText.Foreground = brush ?? StatusText.Foreground;
         }
 
+        private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
         private static readonly SolidColorBrush WarnBrush = MakeBrush(0x9A, 0x4B, 0x00);
         private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
 

@@ -2052,7 +2052,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunTab4Y1Std(object sender, RoutedEventArgs e)
         {
-            double fc = DspAdvParseDouble(FilterCutoffBox != null ? FilterCutoffBox.Text : "1000", 1000.0);
+            double fc = DspAdvParseDouble(FltFc1Box != null ? FltFc1Box.Text : "1000", 1000.0);
             AnalogSallenKeyFilterResult res = DspPhaseY1SubLabsEngine.DesignEllipticBesselAndSallenKeyY1(fc);
             if (FilterMagChart != null)
             {
@@ -2795,7 +2795,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 int opA = Math.Max(0, Math.Min(15, (int)Math.Round(pA)));
                 int opB = Math.Max(0, Math.Min(15, (int)Math.Round(pB <= 15.0 ? pB : 5)));
-                DigitalLogicSuiteResult res = DspPhaseX2Engine.RunDigitalLogicSuite(opA, opB, subMode % 4);
+                DigitalLogicSuiteResult res = DspPhaseX2Engine.RunDigitalLogicSuite(opA, opB, sub % 4);
                 DspPkgNTopChart.Visibility = Visibility.Collapsed;
                 if (DspPkgNVcdWave != null)
                 {
@@ -3802,10 +3802,10 @@ namespace Enf.OcsFFT.App.Views
             string ocsproj = AnalogDigitalPhaseAC3Engine.ExportOfflineUnifiedProjectOcsproj("OcsFFT_UnifiedBench", spice, tier, report);
             string html = AnalogDigitalPhaseAC3Engine.BuildIeeeAbetHtmlReport("OcsFFT IEEE/ABET Unified Lab Report", tier, report, spice);
 
-            string outDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OcsFFT_Exports");
+            string outDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OcsFFT_Exports");
             Directory.CreateDirectory(outDir);
-            string projPath = Path.Combine(outDir, "OcsFFT_Project.ocsproj");
-            string htmlPath = Path.Combine(outDir, "OcsFFT_IEEE_Report.html");
+            string projPath = System.IO.Path.Combine(outDir, "OcsFFT_Project.ocsproj");
+            string htmlPath = System.IO.Path.Combine(outDir, "OcsFFT_IEEE_Report.html");
             File.WriteAllText(projPath, ocsproj, Encoding.UTF8);
             File.WriteAllText(htmlPath, html, Encoding.UTF8);
             if (GuidedGradeBox != null)

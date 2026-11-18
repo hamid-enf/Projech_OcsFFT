@@ -237,11 +237,16 @@ namespace Enf.OcsFFT.App.Controls
             if (h != null) h(this, EventArgs.Empty);
         }
 
+        private static Complex SafeNonZero(Complex z)
+        {
+            return z.Magnitude < 1e-6 ? Complex.FromPolarCoordinates(1e-6, z.Phase) : z;
+        }
+
         public string AddMatchingStep(string elemKind, double valueVal, double freqHz)
         {
             // IEEE Std 287 interactive Smith Chart Ladder Matching (Lumped + Open/Short Stubs + TxLine)
             _gammaHistory.Add(_gamma);
-            Complex zNorm = (Complex.One + _gamma) / Complex.Max(1e-6, (Complex.One - _gamma));
+            Complex zNorm = (Complex.One + _gamma) / SafeNonZero(Complex.One - _gamma);
             Complex zOhms = zNorm * _z0;
             double w = 2.0 * Math.PI * Math.Max(1e6, freqHz);
             string kind = (elemKind ?? "SeriesL").ToUpperInvariant();
@@ -251,16 +256,16 @@ namespace Enf.OcsFFT.App.Controls
                 // Rotate on constant |Gamma| circle by electrical length valueVal (wavelengths)
                 double theta = 2.0 * Math.PI * valueVal;
                 gNew = _gamma * Complex.FromPolarCoordinates(1.0, -2.0 * theta);
-                zOhms = _z0 * (Complex.One + gNew) / Complex.Max(1e-6, (Complex.One - gNew));
+                zOhms = _z0 * (Complex.One + gNew) / SafeNonZero(Complex.One - gNew);
             }
             else if (kind == "OPENSTUB" || kind == "SHORTSTUB")
             {
                 // Shunt admittance stub: B_open = Y0 * tan(2*pi*len), B_short = -Y0 * cot(2*pi*len)
                 double betaL = 2.0 * Math.PI * Math.Max(0.01, Math.Min(0.49, valueVal));
                 double bNorm = (kind == "OPENSTUB") ? Math.Tan(betaL) : (-1.0 / Math.Tan(betaL));
-                Complex yNorm = Complex.One / Complex.Max(1e-6, zNorm);
+                Complex yNorm = Complex.One / SafeNonZero(zNorm);
                 yNorm += new Complex(0.0, bNorm);
-                zOhms = _z0 / yNorm;
+                zOhms = _z0 / SafeNonZero(yNorm);
                 gNew = (zOhms - _z0) / (zOhms + _z0);
             }
             else
@@ -269,15 +274,15 @@ namespace Enf.OcsFFT.App.Controls
                 else if (kind == "SERIESC") zOhms += new Complex(0.0, -1.0 / (w * Math.Max(0.01, valueVal) * 1e-12));
                 else if (kind == "SHUNTC")
                 {
-                    Complex y = Complex.One / Complex.Max(1e-6, zOhms);
+                    Complex y = Complex.One / SafeNonZero(zOhms);
                     y += new Complex(0.0, w * valueVal * 1e-12);
-                    zOhms = Complex.One / y;
+                    zOhms = Complex.One / SafeNonZero(y);
                 }
                 else if (kind == "SHUNTL")
                 {
-                    Complex y = Complex.One / Complex.Max(1e-6, zOhms);
+                    Complex y = Complex.One / SafeNonZero(zOhms);
                     y += new Complex(0.0, -1.0 / (w * Math.Max(0.01, valueVal) * 1e-9));
-                    zOhms = Complex.One / y;
+                    zOhms = Complex.One / SafeNonZero(y);
                 }
                 gNew = (zOhms - _z0) / (zOhms + _z0);
             }
