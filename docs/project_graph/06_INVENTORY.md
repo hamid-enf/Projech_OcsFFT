@@ -11,13 +11,13 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (89 files, 98,334 lines)
+### OcsFFT.App (90 files, 98,873 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.App/App.xaml.cs | 506 | App |
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
-| OcsFFT.App/Controls/NativeHeatmapPlot.cs | 154 | NativeHeatmapPlot |
+| OcsFFT.App/Controls/NativeHeatmapPlot.cs | 166 | NativeHeatmapPlot |
 | OcsFFT.App/Controls/NativeLinePlot.cs | 808 | AxisTickStyle, NativeLinePlot |
 | OcsFFT.App/Controls/NativeMesh3DPlot.cs | 189 | NativeMesh3DPlot |
 | OcsFFT.App/Dialogs/AboutDialog.xaml.cs | 34 | AboutDialog |
@@ -31,6 +31,7 @@ here it is not tracked by git.
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
 | OcsFFT.App/MainWindow.xaml.cs | 1,896 | MainWindow |
+| OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 1,915 | NativeChartingTests |
@@ -61,10 +62,10 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.RackFile.cs | 230 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.RackPlan.cs | 173 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
-| OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,090 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,092 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,596 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 423 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,614 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,647 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 507 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
@@ -92,7 +93,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |
 | OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 619 | PowerProfilerWindow |
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,279 | RfLabWindow |
-| OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 931 | RoboticsLabWindow |
+| OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,029 | RoboticsLabWindow |
 | OcsFFT.App/Views/ScalogramWindow.xaml.cs | 250 | ScalogramWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 95 | ScpiConsoleWindow |
 | OcsFFT.App/Views/ScriptLabWindow.xaml.cs | 366 | ScriptLabWindow |
@@ -126,7 +127,7 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/XyTraceChart.xaml.cs | 315 | XyTraceChart |
 | OcsFFT.Charting/Views/ZoomToolbar.xaml.cs | 198 | ZoomToolbar |
 
-### OcsFFT.Charting.Native (41 files, 11,396 lines)
+### OcsFFT.Charting.Native (41 files, 11,401 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -146,7 +147,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeFilterResponse.cs | 87 | NativeFilterResponse, NativeResponseValueKind |
 | OcsFFT.Charting.Native/NativeFrequencyTicks.cs | 58 | NativeFrequencyTicks |
 | OcsFFT.Charting.Native/NativeGestureMath.cs | 146 | NativeAxisMath, NativeCursorMath, NativeGestureMath, NativeLaneWindow |
-| OcsFFT.Charting.Native/NativeHeatmap.cs | 158 | NativeHeatmap, NativeHeatmapCellProjection, NativeHeatmapColumn |
+| OcsFFT.Charting.Native/NativeHeatmap.cs | 163 | NativeHeatmap, NativeHeatmapCellProjection, NativeHeatmapColumn |
 | OcsFFT.Charting.Native/NativeHeatmapSliceSurface.cs | 205 | NativeHeatmapSliceSurface |
 | OcsFFT.Charting.Native/NativeHeatmapSurface.cs | 324 | NativeHeatmapSurface |
 | OcsFFT.Charting.Native/NativeLaneMarks.cs | 257 | NativeLaneMarks |
@@ -172,7 +173,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (458 files, 203,628 lines)
+### OcsFFT.Core (458 files, 204,141 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -187,13 +188,13 @@ here it is not tracked by git.
 | OcsFFT.Core/Assistant/IntentParser.cs | 224 | Intent, IntentKind, IntentParser |
 | OcsFFT.Core/Assistant/LabWizard.cs | 139 | LabWizardSession, LabWizards, WizardStep |
 | OcsFFT.Core/Assistant/RuleEngine.cs | 386 | AssistantLanguage, LabRule, RuleEngine, RuleResult, RuleSeverity, ScopeChannelState, ... |
-| OcsFFT.Core/Audio/ActiveNoiseCanceller.cs | 788 | ActiveNoiseCanceller, AncAlgorithmKind, AncNoiseScenario, AncPostFilterKind, AncProcessConfig, AncProcessResult |
+| OcsFFT.Core/Audio/ActiveNoiseCanceller.cs | 801 | ActiveNoiseCanceller, AncAlgorithmKind, AncNoiseScenario, AncPostFilterKind, AncProcessConfig, AncProcessResult |
 | OcsFFT.Core/Audio/AudioAnalysis.cs | 281 | AudioWeighting, OctaveAnalysis, OctaveBand, OctaveResult, SoundWeighting |
 | OcsFFT.Core/Audio/AudioLabAdvancedEngine.cs | 1,176 | AdaptiveFilterResult, AdvancedRoomResult, AudioLabAdvancedEngine, ClassAbVsClassDResult, DigitalAudioBusResult, ExtendedAudioDiagnostics, ... |
-| OcsFFT.Core/Audio/AudioLabEngine.cs | 1,191 | AudioLabEngine, AudioSignalMetrics, CompressorResult, CrossoverEqResult, DitherNoiseShapingResult, FarinaEssResult, ... |
+| OcsFFT.Core/Audio/AudioLabEngine.cs | 1,202 | AudioLabEngine, AudioSignalMetrics, CompressorResult, CrossoverEqResult, DitherNoiseShapingResult, FarinaEssResult, ... |
 | OcsFFT.Core/Audio/DigitalSignalMixer.cs | 454 | DigitalSignalMixer, MixerChannelConfig, MixerFxConfig, MixerProcessResult, MixerWaveShape |
 | OcsFFT.Core/Audio/LoudnessMeter.cs | 780 | LoudnessMeter, LoudnessMeterSnapshot, LoudnessMeterStream, LoudnessResult |
-| OcsFFT.Core/Audio/RoomAcoustics.cs | 196 | RoomAcoustics, RoomAcousticsResult |
+| OcsFFT.Core/Audio/RoomAcoustics.cs | 204 | RoomAcoustics, RoomAcousticsResult |
 | OcsFFT.Core/Audio/RubAndBuzz.cs | 287 | RubAndBuzz, RubBuzzPoint |
 | OcsFFT.Core/Audio/SpeakerEngine.cs | 584 | SpeakerEngine |
 | OcsFFT.Core/Audio/SpeechIntelligibility.cs | 136 | SpeechIntelligibility, StiResult |
@@ -339,14 +340,14 @@ here it is not tracked by git.
 | OcsFFT.Core/Power/SwitchingPowerAnalysis.cs | 279 | SwitchingPairResult, SwitchingPowerAnalysis, SwitchingSampleWindow, SwitchingWindowResult |
 | OcsFFT.Core/Profile.cs | 316 | Profile, ProfileManager |
 | OcsFFT.Core/Rf/Deembedding.cs | 428 | DeembedSweepResult, Deembedding, SoltCalibration, SoltErrorTerms, SoltStandards |
-| OcsFFT.Core/Rf/RfLabEngine.cs | 2,145 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
+| OcsFFT.Core/Rf/RfLabEngine.cs | 2,173 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
 | OcsFFT.Core/Rf/RfMetrics.cs | 555 | GroupDelayResult, RfMetrics, TdrResult |
 | OcsFFT.Core/Rf/SpectrumMetrics.cs | 159 | ObwResult, SpectrumMetrics |
 | OcsFFT.Core/Rf/TouchstoneFile.cs | 621 | SParameterSet, TouchstoneParseException, TouchstoneParser |
 | OcsFFT.Core/Robotics/KinematicsEngine.cs | 332 | DhLink, IkResult2Link, JointPair2Link, KinematicsEngine2Link, NLinkKinematics, Point2D |
 | OcsFFT.Core/Robotics/PidControlAndTuning.cs | 278 | PidController, PidGains, SecondOrderPlant, StepMetrics, StepResponse, ZieglerNichols, ... |
 | OcsFFT.Core/Robotics/RobotSafetyAndTelemetry.cs | 338 | IRobotSceneRenderer, NullRobotSceneRenderer, RobotFrame, RobotSafetyProfile, RobotStatusFlags, RobotTelemetryLog, ... |
-| OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs | 717 | ArFiducialTag, Arm6DofChainResult, IsoSafetyZoneKind, MobilePathResult, PickPlaceKeyframe, PlanarManipulabilityResult, ... |
+| OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs | 1,013 | ArFiducialTag, Arm6DofChainResult, IsoSafetyZoneKind, Manipulability6DofResult, MobilePathResult, PickPlaceKeyframe, ... |
 | OcsFFT.Core/Robotics/TrajectoryGenerator.cs | 312 | CartesianTrajectory, JointTrajectory, SCurveProfile, TrapezoidalProfile |
 | OcsFFT.Core/RxAggregator.cs | 164 | RxAggregator, RxBatch |
 | OcsFFT.Core/SelfTest/AcPowerCancellationTests.cs | 50 | AcPowerCancellationTests |
@@ -372,7 +373,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 752 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 839 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |
@@ -445,7 +446,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Settings.cs | 578 | AppConfig, AppearanceSettings, CommandSettings, EnfBoardSettings, LicenseSettings, PerformanceSettings, ... |
 | OcsFFT.Core/Signals/AcquisitionProvenance.cs | 471 | AcquisitionProvenance, SampleRepresentation, SpectrumEligibility, SpectrumEligibilityVerdict, WireFamily |
 | OcsFFT.Core/Signals/AdvancedTrigger.cs | 217 | EdgeStreamTrigger, IStreamTrigger, PulseCondition, RuntDirection, WindowEvent, WindowTrigger |
-| OcsFFT.Core/Signals/AnalogActiveLabEngine.cs | 1,125 | ActiveCircuitConfig, ActiveCircuitResult, ActiveCircuitTopology, AnalogActiveLabEngine, ImpedanceAnalyzerResult, NetworkPolarResult, ... |
+| OcsFFT.Core/Signals/AnalogActiveLabEngine.cs | 1,127 | ActiveCircuitConfig, ActiveCircuitResult, ActiveCircuitTopology, AnalogActiveLabEngine, ImpedanceAnalyzerResult, NetworkPolarResult, ... |
 | OcsFFT.Core/Signals/ArbEditStack.cs | 143 | ArbEditEntry, ArbEditStack |
 | OcsFFT.Core/Signals/ArbEditorSession.cs | 138 | ArbEditorChannelData, ArbEditorSession |
 | OcsFFT.Core/Signals/ArbTableOps.cs | 371 | ArbTableOps |
@@ -457,7 +458,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/CircuitLabEngine.cs | 1,129 | CircuitBodeResult, CircuitLabEngine, CircuitMeasuredComparison, CircuitOutputNode, CircuitSimulationResult, CircuitSpec, ... |
 | OcsFFT.Core/Signals/ClassicFilterDesign.cs | 1,215 | ClassicFilterDesign, FilterPassType, ParksMcClellanResult, SosFilter, SosFilterState, SosFrequencyResponse |
 | OcsFFT.Core/Signals/ConditionedMetricFloor.cs | 232 | ConditionedMetricFloor, ConditionedMetricFloorReport |
-| OcsFFT.Core/Signals/ControlSystemLabEngine.cs | 754 | ControlLabConfig, ControlLabResult, ControlLoopKind, ControlPlantPreset, ControlSystemLabEngine |
+| OcsFFT.Core/Signals/ControlSystemLabEngine.cs | 770 | ControlLabConfig, ControlLabResult, ControlLoopKind, ControlPlantPreset, ControlSystemLabEngine |
 | OcsFFT.Core/Signals/CorrelationMath.cs | 268 | CoherenceResult, CorrelationMath, CorrelationResult |
 | OcsFFT.Core/Signals/CursorMath.cs | 81 | CursorMath |
 | OcsFFT.Core/Signals/DacClock.cs | 701 | DacClock, DacClockPlan, PointSelection, WaveShapeKind |
@@ -500,13 +501,13 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DigitalTrigger.cs | 336 | BusPatternMode, BusPatternTrigger, DigitalEdgeTrigger, IWordSource, IWordStreamTrigger, TriggeredWordAcquisition, ... |
 | OcsFFT.Core/Signals/DiskLogger.cs | 196 | DiskLogger |
 | OcsFFT.Core/Signals/DmmAnalysis.cs | 170 | DmmAnalysis, DmmReading |
-| OcsFFT.Core/Signals/DspLabAdvancedEngine.cs | 849 | DspLabAdvancedEngine, FilterHardwareMetrics, FilterSpecEstimate, GoertzelToneResult, SandboxPipelineConfig, SandboxPipelineResult, ... |
+| OcsFFT.Core/Signals/DspLabAdvancedEngine.cs | 855 | DspLabAdvancedEngine, FilterHardwareMetrics, FilterSpecEstimate, GoertzelToneResult, SandboxPipelineConfig, SandboxPipelineResult, ... |
 | OcsFFT.Core/Signals/DualChannelSource.cs | 337 | DualChannelSource |
 | OcsFFT.Core/Signals/EdgeTrigger.cs | 403 | CoupledEdgeDetector, EdgeTrigger, TriggerCoupling, TriggerEdge |
 | OcsFFT.Core/Signals/EresFilter.cs | 172 | EresFilter, EresResult, EresRun |
 | OcsFFT.Core/Signals/ExpressionEvaluator.cs | 712 | ExpressionEvaluator |
 | OcsFFT.Core/Signals/FaultInjection.cs | 209 | FaultInjectionSource |
-| OcsFFT.Core/Signals/FilterCoefficientExporter.cs | 364 | ExportTarget, FilterCoefficientExporter, FilterExportOptions, FixedPointFormat, FixedRoundMode |
+| OcsFFT.Core/Signals/FilterCoefficientExporter.cs | 378 | ExportTarget, FilterCoefficientExporter, FilterExportOptions, FixedPointFormat, FixedRoundMode |
 | OcsFFT.Core/Signals/FilterDesign.cs | 626 | BiquadDesign, FirDesign, RationalFilter |
 | OcsFFT.Core/Signals/FilterVerifier.cs | 267 | FilterVerificationOptions, FilterVerificationResult, FilterVerifier |
 | OcsFFT.Core/Signals/FilteredSource.cs | 136 | FilteredSource |
@@ -514,7 +515,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/FpgaMixedSignalEngine.cs | 1,410 | CicDesignConfig, CicDesignResult, CordicConfig, CordicSimResult, DdcChainConfig, DdcChainResult, ... |
 | OcsFFT.Core/Signals/FraAnalyzer.cs | 230 | FraAnalyzer, FraPoint, FraResult, FraStep |
 | OcsFFT.Core/Signals/HardwareDecode.cs | 976 | DigitalWireBudget, HardwareDecodeTwin, HwDecodeConfig, HwDecodeFrame, HwFrameCodec, HwFrameKind, ... |
-| OcsFFT.Core/Signals/IeeeDspStandardsEngine.cs | 1,551 | Ieee1241AdcResult, Ieee754ArithmeticResult, IeeeDspStandardsEngine, PulseEyeAdaptiveResult, SpectralEstimationResult, TimeFreqAdvancedResult |
+| OcsFFT.Core/Signals/IeeeDspStandardsEngine.cs | 1,560 | Ieee1241AdcResult, Ieee754ArithmeticResult, IeeeDspStandardsEngine, PulseEyeAdaptiveResult, SpectralEstimationResult, TimeFreqAdvancedResult |
 | OcsFFT.Core/Signals/IeeePulseMetrics.cs | 1,992 | DspConditionMode, IeeeCycleRecord, IeeeDualChannelReport, IeeePulseMetrics, IeeePulseReport, IeeeReferenceMode, ... |
 | OcsFFT.Core/Signals/ImpedanceDivider.cs | 68 | ImpedanceDivider |
 | OcsFFT.Core/Signals/ImpedanceMath.cs | 230 | Impedance, ImpedanceMath |
@@ -607,7 +608,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/TriggeredAcquisition.cs | 665 | TriggeredAcquisition, TriggeredCaptureResult |
 | OcsFFT.Core/Signals/TriggeredDecimation.cs | 174 | TriggeredDecimation, TriggeredDecimationPlan |
 | OcsFFT.Core/Signals/VivadoTestbenchGenerator.cs | 438 | VivadoTestbenchGenerator |
-| OcsFFT.Core/Signals/VivadoVerificationEngine.cs | 808 | VivadoFftVerificationReport, VivadoFilterVerificationReport, VivadoVerificationEngine |
+| OcsFFT.Core/Signals/VivadoVerificationEngine.cs | 831 | VivadoFftVerificationReport, VivadoFilterVerificationReport, VivadoVerificationEngine |
 | OcsFFT.Core/Signals/WaveImport.cs | 331 | WaveFile, WaveImport |
 | OcsFFT.Core/Signals/WaveformLibrary.cs | 134 | WaveformLibrary |
 | OcsFFT.Core/Signals/WaveformMask.cs | 185 | MaskSampleFailure, MaskSegment, WaveformMask, WaveformMaskResult |

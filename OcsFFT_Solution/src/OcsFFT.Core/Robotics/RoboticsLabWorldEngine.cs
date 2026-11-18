@@ -119,7 +119,26 @@ namespace Enf.OcsFFT.Core.Robotics
         public double[] CrossTrackErrM = new double[0];
         public double MeanCrossTrackErrM;
         public double FinalGoalDistM;
+        public double MinObstacleClearanceM = 9.99;
         public string Summary = "";
+    }
+
+    public sealed class Manipulability6DofResult
+    {
+        public double YoshikawaIndex;
+        public double SigmaMin;
+        public double SigmaMax;
+        public double ConditionNumber;
+        public bool IsNearSingular;
+    }
+
+    public sealed class QuinticTrajectoryFrame
+    {
+        public double TimeSec;
+        public double[] JointsDeg = new double[6];
+        public double[] VelDegPerSec = new double[6];
+        public double[] AccDegPerSec2 = new double[6];
+        public double MaxTorqueNm;
     }
 
     public static class RoboticsLabWorldEngine
@@ -613,6 +632,283 @@ namespace Enf.OcsFFT.Core.Robotics
                 CrossTrackErrM = cteList.ToArray(),
                 MeanCrossTrackErrM = meanCte,
                 FinalGoalDistM = finalDist,
+                Summary = summary
+            };
+        }
+
+        /// <summary>6-DOF translational Jacobian Yoshikawa manipulability &amp; singularity proximity.</summary>
+        public static Manipulability6DofResult Compute6DofManipulability(
+            double[] jointAnglesDeg,
+            Robot6DofPreset preset = Robot6DofPreset.Ur5eCobot)
+        {
+            double[] q = new double[6];
+            if (jointAnglesDeg != null)
+                for (int i = 0; i < Math.Min(6, jointAnglesDeg.Length); i++) q[i] = jointAnglesDeg[i];
+
+            const double epsDeg = 0.25;
+            const double epsRad = epsDeg * Math.PI / 180.0;
+            double inv = 1.0 / (2.0 * epsRad);
+            var jMat = new double[3, 6];
+
+            for (int c = 0; c < 6; c++)
+            {
+                var qp = (double[])q.Clone(); qp[c] += epsDeg;
+                var qm = (double[])q.Clone(); qm[c] -= epsDeg;
+                Arm6DofChainResult fp = Compute6DofFk(qp, preset, 0.0);
+                Arm6DofChainResult fm = Compute6DofFk(qm, preset, 0.0);
+                jMat[0, c] = (fp.TcpPos.X - fm.TcpPos.X) * inv;
+                jMat[1, c] = (fp.TcpPos.Y - fm.TcpPos.Y) * inv;
+                jMat[2, c] = (fp.TcpPos.Z - fm.TcpPos.Z) * inv;
+            }
+
+            // A = J * J^T (3x3 symmetric PSD)
+            var a = new double[3, 3];
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++)
+                {
+                    double acc = 0.0;
+                    for (int k = 0; k < 6; k++) acc += jMat[r, k] * jMat[c, k];
+                    a[r, c] = acc;
+                }
+
+            // 3x3 symmetric Jacobi eigenvalues
+            for (int it = 0; it < 20; it++)
+            {
+                int p = 0, qIdx = 1;
+                double maxOff = Math.Abs(a[0, 1]);
+                if (Math.Abs(a[0, 2]) > maxOff) { maxOff = Math.Abs(a[0, 2]); p = 0; qIdx = 2; }
+                if (Math.Abs(a[1, 2]) > maxOff) { maxOff = Math.Abs(a[1, 2]); p = 1; qIdx = 2; }
+                if (maxOff < 1e-14) break;
+                double diff = a[qIdx, qIdx] - a[p, p];
+                double phi = Math.Abs(diff) < 1e-14 ? (Math.PI * 0.25) : 0.5 * Math.Atan2(2.0 * a[p, qIdx], diff);
+                double cs = Math.Cos(phi), sn = Math.Sin(phi);
+                double app = a[p, p], aqq = a[qIdx, qIdx], apq = a[p, qIdx];
+                a[p, p] = cs * cs * app - 2.0 * sn * cs * apq + sn * sn * aqq;
+                a[qIdx, qIdx] = sn * sn * app + 2.0 * sn * cs * apq + cs * cs * aqq;
+                a[p, qIdx] = 0.0; a[qIdx, p] = 0.0;
+                for (int r = 0; r < 3; r++)
+                {
+                    if (r == p || r == qIdx) continue;
+                    double arp = a[r, p], arq = a[r, qIdx];
+                    a[r, p] = cs * arp - sn * arq; a[p, r] = a[r, p];
+                    a[r, qIdx] = sn * arp + cs * arq; a[qIdx, r] = a[r, qIdx];
+                }
+            }
+
+            double e0 = Math.Max(0.0, a[0, 0]);
+            double e1 = Math.Max(0.0, a[1, 1]);
+            double e2 = Math.Max(0.0, a[2, 2]);
+            double s0 = Math.Sqrt(e0), s1 = Math.Sqrt(e1), s2 = Math.Sqrt(e2);
+            double sMin = Math.Min(s0, Math.Min(s1, s2));
+            double sMax = Math.Max(s0, Math.Max(s1, s2));
+            double yoshikawa = Math.Sqrt(Math.Max(0.0, e0 * e1 * e2));
+            double cond = sMin > 1e-6 ? (sMax / sMin) : 999.0;
+
+            return new Manipulability6DofResult
+            {
+                YoshikawaIndex = yoshikawa,
+                SigmaMin = sMin,
+                SigmaMax = sMax,
+                ConditionNumber = cond,
+                IsNearSingular = sMin < 0.06 || cond > 25.0
+            };
+        }
+
+        /// <summary>5th-order Quintic polynomial (minimum-jerk) 6-DOF joint-space trajectory planner.</summary>
+        public static QuinticTrajectoryFrame[] PlanQuinticJointTrajectory(
+            double[] startDeg,
+            double[] targetDeg,
+            double durationSec = 2.0,
+            int steps = 60,
+            Robot6DofPreset preset = Robot6DofPreset.Ur5eCobot,
+            double payloadKg = 1.5)
+        {
+            int n = Math.Max(8, steps);
+            double dur = Math.Max(0.2, durationSec);
+            var q0 = new double[6];
+            var q1 = new double[6];
+            for (int j = 0; j < 6; j++)
+            {
+                q0[j] = (startDeg != null && j < startDeg.Length) ? startDeg[j] : 0.0;
+                q1[j] = (targetDeg != null && j < targetDeg.Length) ? targetDeg[j] : 0.0;
+            }
+
+            var frames = new QuinticTrajectoryFrame[n];
+            for (int i = 0; i < n; i++)
+            {
+                double tau = (double)i / (n - 1);
+                double t = tau * dur;
+                // Quintic s(tau) = 10*tau^3 - 15*tau^4 + 6*tau^5
+                double tau2 = tau * tau;
+                double tau3 = tau2 * tau;
+                double s = 10.0 * tau3 - 15.0 * tau3 * tau + 6.0 * tau3 * tau2;
+                double ds = (30.0 * tau2 - 60.0 * tau3 + 30.0 * tau3 * tau) / dur;
+                double dds = (60.0 * tau - 180.0 * tau2 + 120.0 * tau3) / (dur * dur);
+
+                var q = new double[6];
+                var dq = new double[6];
+                var ddq = new double[6];
+                for (int j = 0; j < 6; j++)
+                {
+                    double delta = q1[j] - q0[j];
+                    q[j] = q0[j] + s * delta;
+                    dq[j] = ds * delta;
+                    ddq[j] = dds * delta;
+                }
+                Arm6DofChainResult fk = Compute6DofFk(q, preset, payloadKg);
+                double maxTau = 0.0;
+                for (int j = 0; j < 6; j++)
+                {
+                    // Combine gravity torque with rigid-link inertial estimate (~0.35 kg*m^2 * alpha)
+                    double dynTau = Math.Abs(fk.JointTorquesNm[j]) + 0.35 * Math.Abs(ddq[j] * Math.PI / 180.0);
+                    if (dynTau > maxTau) maxTau = dynTau;
+                }
+                frames[i] = new QuinticTrajectoryFrame
+                {
+                    TimeSec = t,
+                    JointsDeg = q,
+                    VelDegPerSec = dq,
+                    AccDegPerSec2 = ddq,
+                    MaxTorqueNm = maxTau
+                };
+            }
+            return frames;
+        }
+
+        /// <summary>Coulter Pure-Pursuit augmented with Artificial Potential Field (APF) obstacle repulsion.</summary>
+        public static MobilePathResult SimulateMobileWithObstacles(
+            double[] wpX,
+            double[] wpY,
+            SpatialObstacle[] obstacles,
+            double lookaheadM = 0.35,
+            double speedMps = 0.75,
+            double dt = 0.05,
+            int maxSteps = 550)
+        {
+            if (wpX == null || wpY == null || wpX.Length < 2 || wpY.Length != wpX.Length)
+                throw new ArgumentException("Need >=2 matching waypoints.");
+            if (obstacles == null || obstacles.Length == 0)
+                return SimulateDifferentialDrive(wpX, wpY, lookaheadM, speedMps, dt, maxSteps);
+
+            double rx = wpX[0], ry = wpY[0];
+            double th = Math.Atan2(wpY[1] - wpY[0], wpX[1] - wpX[0]);
+            double gx = wpX[wpX.Length - 1], gy = wpY[wpY.Length - 1];
+
+            var tList = new List<double>(maxSteps);
+            var xList = new List<double>(maxSteps);
+            var yList = new List<double>(maxSteps);
+            var thList = new List<double>(maxSteps);
+            var cteList = new List<double>(maxSteps);
+            double sumErr = 0.0;
+            double minClearance = 9.99;
+            int segIdx = 0;
+
+            for (int step = 0; step < maxSteps; step++)
+            {
+                tList.Add(step * dt);
+                xList.Add(rx); yList.Add(ry); thList.Add(th);
+
+                double minD = double.PositiveInfinity;
+                for (int s = 0; s < wpX.Length - 1; s++)
+                {
+                    double d = PointToSegDist(rx, ry, wpX[s], wpY[s], wpX[s + 1], wpY[s + 1]);
+                    if (d < minD) minD = d;
+                }
+                cteList.Add(minD);
+                sumErr += minD;
+
+                for (int o = 0; o < obstacles.Length; o++)
+                {
+                    double clr = Math.Sqrt((rx - obstacles[o].X) * (rx - obstacles[o].X) + (ry - obstacles[o].Y) * (ry - obstacles[o].Y)) - obstacles[o].Radius;
+                    if (clr < minClearance) minClearance = clr;
+                }
+
+                double goalDist = Math.Sqrt((gx - rx) * (gx - rx) + (gy - ry) * (gy - ry));
+                if (goalDist < 0.08 && step > 10) break;
+
+                while (segIdx < wpX.Length - 2)
+                {
+                    double dEnd = Math.Sqrt((wpX[segIdx + 1] - rx) * (wpX[segIdx + 1] - rx) + (wpY[segIdx + 1] - ry) * (wpY[segIdx + 1] - ry));
+                    if (dEnd < lookaheadM * 0.85) segIdx++;
+                    else break;
+                }
+
+                double tx = gx, ty = gy;
+                bool found = false;
+                for (int s = segIdx; s < wpX.Length - 1; s++)
+                {
+                    double dx = wpX[s + 1] - wpX[s], dy = wpY[s + 1] - wpY[s];
+                    double fx = wpX[s] - rx, fy = wpY[s] - ry;
+                    double a = dx * dx + dy * dy;
+                    if (a < 1e-12) continue;
+                    double b = 2.0 * (fx * dx + fy * dy);
+                    double c = fx * fx + fy * fy - lookaheadM * lookaheadM;
+                    double disc = b * b - 4.0 * a * c;
+                    if (disc >= 0.0)
+                    {
+                        double sq = Math.Sqrt(disc);
+                        double t2 = (-b + sq) / (2.0 * a);
+                        double t1 = (-b - sq) / (2.0 * a);
+                        if (t2 >= 0.0 && t2 <= 1.0) { tx = wpX[s] + t2 * dx; ty = wpY[s] + t2 * dy; found = true; break; }
+                        if (t1 >= 0.0 && t1 <= 1.0) { tx = wpX[s] + t1 * dx; ty = wpY[s] + t1 * dy; found = true; break; }
+                    }
+                }
+                if (!found && goalDist > lookaheadM)
+                {
+                    int nextIdx = Math.Min(segIdx + 1, wpX.Length - 1);
+                    tx = wpX[nextIdx]; ty = wpY[nextIdx];
+                }
+
+                // Attractive unit vector toward Pure-Pursuit target + APF repulsive + tangential swirl around obstacles
+                double attX = tx - rx, attY = ty - ry;
+                double attLen = Math.Max(1e-6, Math.Sqrt(attX * attX + attY * attY));
+                double cmdX = attX / attLen, cmdY = attY / attLen;
+                for (int o = 0; o < obstacles.Length; o++)
+                {
+                    double dx = rx - obstacles[o].X;
+                    double dy = ry - obstacles[o].Y;
+                    double dist = Math.Max(1e-4, Math.Sqrt(dx * dx + dy * dy));
+                    double infl = obstacles[o].Radius + 0.36;
+                    if (dist < infl)
+                    {
+                        double clr = Math.Max(0.02, dist - obstacles[o].Radius);
+                        double gain = 0.65 * (1.0 / clr - 1.0 / 0.36);
+                        double nx = dx / dist, ny = dy / dist;
+                        // Tangential direction chosen to preserve forward progress along attractive vector
+                        double cross = (-ny) * cmdX + nx * cmdY;
+                        double swirlSign = cross >= 0.0 ? 1.0 : -1.0;
+                        cmdX += gain * (nx + 0.55 * swirlSign * (-ny));
+                        cmdY += gain * (ny + 0.55 * swirlSign * nx);
+                    }
+                }
+
+                double desiredAngle = Math.Atan2(cmdY, cmdX);
+                double alpha = WrapAngle(desiredAngle - th);
+                double omega = Math.Max(-4.2, Math.Min(4.2, 3.2 * alpha));
+                double stepSpeed = speedMps * Math.Max(0.35, Math.Cos(Math.Min(Math.PI * 0.45, Math.Abs(alpha))));
+
+                rx += stepSpeed * Math.Cos(th) * dt;
+                ry += stepSpeed * Math.Sin(th) * dt;
+                th = WrapAngle(th + omega * dt);
+            }
+
+            double finalDist = Math.Sqrt((gx - rx) * (gx - rx) + (gy - ry) * (gy - ry));
+            double meanCte = sumErr / Math.Max(1, cteList.Count);
+            string summary = string.Format(CultureInfo.InvariantCulture,
+                "APF + Pure-Pursuit (v={0:F2} m/s, Ld={1:F2} m, {2} steps)\r\n" +
+                "Mean CTE = {3:F3} m | Final Goal Err = {4:F3} m | Min Obs Clear = {5:F3} m",
+                speedMps, lookaheadM, tList.Count, meanCte, finalDist, minClearance);
+
+            return new MobilePathResult
+            {
+                TimeSec = tList.ToArray(),
+                RobotX = xList.ToArray(),
+                RobotY = yList.ToArray(),
+                RobotThetaRad = thList.ToArray(),
+                CrossTrackErrM = cteList.ToArray(),
+                MeanCrossTrackErrM = meanCte,
+                FinalGoalDistM = finalDist,
+                MinObstacleClearanceM = minClearance,
                 Summary = summary
             };
         }

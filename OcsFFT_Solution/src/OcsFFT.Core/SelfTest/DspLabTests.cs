@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.Core
             TestDigitalSignalMixer();
             TestActiveNoiseCanceller();
             TestRfLabEngine();
+            TestAuditV7Regressions();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -742,11 +743,97 @@ namespace Enf.OcsFFT.Core
                 && safeRes.SafetyZone == IsoSafetyZoneKind.SafeGreen && safeRes.RayAnglesDeg.Length == 72,
                 "RoboticsLabWorldEngine: 360-deg LiDAR & ISO/TS 15066 safety zones");
 
-            // 4. Mobile Robot Differential Drive Pure-Pursuit
+            // 4. Mobile Robot Differential Drive Pure-Pursuit & APF Obstacle Avoidance
             MobilePathResult mob = RoboticsLabWorldEngine.SimulateDifferentialDrive(
                 new[] { 0.0, 1.0, 2.0 }, new[] { 0.0, 0.5, 1.5 }, 0.35, 0.8, 0.04);
             SelfTest.Check(mob.RobotX.Length > 10 && mob.FinalGoalDistM < 0.15 && mob.MeanCrossTrackErrM < 0.25,
                 "RoboticsLabWorldEngine: Differential-Drive Pure-Pursuit tracking");
+
+            // 5. 6-DOF Manipulability, Quintic Min-Jerk Trajectory & APF Obstacle Avoidance
+            Manipulability6DofResult manip6 = RoboticsLabWorldEngine.Compute6DofManipulability(q, Robot6DofPreset.Ur5eCobot);
+            QuinticTrajectoryFrame[] qTraj = RoboticsLabWorldEngine.PlanQuinticJointTrajectory(
+                q, new[] { 40.0, -35.0, 75.0, -25.0, 50.0, 10.0 }, 1.6, 40, Robot6DofPreset.Ur5eCobot, 1.5);
+            MobilePathResult apfMob = RoboticsLabWorldEngine.SimulateMobileWithObstacles(
+                new[] { 0.0, 1.0, 2.0 }, new[] { 0.0, 0.5, 1.5 },
+                new[] { new SpatialObstacle { Label = "Block", X = 1.0, Y = 0.5, Radius = 0.18 } },
+                0.35, 0.75, 0.04);
+            SelfTest.Check(manip6.YoshikawaIndex > 0.001 && manip6.ConditionNumber < 50.0
+                && qTraj.Length == 40 && Math.Abs(qTraj[0].VelDegPerSec[0]) < 1e-9 && Math.Abs(qTraj[39].AccDegPerSec2[0]) < 1e-6
+                && apfMob.MinObstacleClearanceM > 0.01 && apfMob.FinalGoalDistM < 0.15,
+                "RoboticsLabWorldEngine: 6-DOF Manipulability, Quintic Min-Jerk Trajectory & APF Obstacle Avoidance");
+        }
+
+        private static void TestAuditV7Regressions()
+        {
+            // 1. RF Metrics: Asymmetric passive 2-port Jacobi eigenvalue sign & MIMO complex capacity
+            var spAsym = new TouchstoneSParameters { PortCount = 2, ReferenceOhms = 50.0, FreqHz = new[] { 1e9 } };
+            spAsym.S = new Complex[1, 2, 2];
+            spAsym.S[0, 0, 0] = new Complex(0.1, 0.05);
+            spAsym.S[0, 0, 1] = new Complex(0.85, -0.10);
+            spAsym.S[0, 1, 0] = new Complex(0.05, 0.12);
+            spAsym.S[0, 1, 1] = new Complex(0.2, -0.05);
+            SParamPassivityReport pass = RfMetrics.CheckPassivity(spAsym);
+            SelfTest.Check(pass.IsPassive && pass.MaxSingularValue < 1.0,
+                "Audit v7 [RF]: Asymmetric S-param Hermitian Jacobi passivity check");
+
+            // 2. RF Engine: OIP3 power-sum cascade law (two 0 dB stages at 10 dBm -> 10 - 1.505 = 8.495 dBm)
+            var st = new[]
+            {
+                new RfStageSpec { Name = "Stage1", GainDb = 0.0, NoiseFigureDb = 1.0, Oip3Dbm = 10.0 },
+                new RfStageSpec { Name = "Stage2", GainDb = 0.0, NoiseFigureDb = 3.0, Oip3Dbm = 10.0 }
+            };
+            LinkBudgetResult casc = RfLabEngine.AnalyzeLinkAndCascade(
+                0.0, 0.0, 0.0, 2.4e9, 1.0, 1e6, 290.0, 0.0, RfPropagationModel.FriisFreeSpace, 10.0, 1.5, 2.0, st);
+            SelfTest.Check(casc.CascadeOip3Dbm > 8.2 && casc.CascadeOip3Dbm < 8.8,
+                "Audit v7 [RF]: OIP3 power-sum cascade law");
+
+            // 3. Goertzel DFT phase consistency (cos(w*n + 0.5) => phase +0.5 rad = +28.65 deg)
+            int nG = 128;
+            double fsG = 12800.0;
+            double fG = 1000.0; // exact bin 10
+            var cosSig = new double[nG];
+            for (int i = 0; i < nG; i++) cosSig[i] = Math.Cos(2.0 * Math.PI * fG * i / fsG + 0.5);
+            GoertzelToneResult gz = DspLabAdvancedEngine.ComputeGoertzelAndScalloping(cosSig, fsG, fG);
+            SelfTest.Check(Math.Abs(gz.PhaseDeg - (0.5 * 180.0 / Math.PI)) < 0.1,
+                "Audit v7 [DSP]: Goertzel phase includes e^{-jw(N-1)} DFT alignment");
+
+            // 4. SimDataImporter negative decimal without double sign extension & ExportSos Gain preservation
+            SimImportResult impNeg = SimDataImporter.Import("-123\n456\n", new SimImportOptions
+            {
+                NumFmt = SimNumberFormat.DecimalInt,
+                XColumn = -1,
+                YColumn = 0,
+                FpFmt = new FixedPointFormat { WordBits = 16, FractionalBits = 0, Signed = true }
+            });
+            SosFilter butter = ClassicFilterDesign.Butterworth(4, 1000.0, 48000.0, FilterPassType.LowPass, 0.0);
+            butter.Gain = 0.25;
+            string sosHeader = FilterCoefficientExporter.ExportSos(butter, new FilterExportOptions
+            {
+                Target = ExportTarget.CHeaderPlain,
+                NormalizeToUnity = true
+            });
+            double expB0 = (butter.Sos[0, 0] / butter.Sos[0, 3]) * butter.Gain;
+            double expA1 = butter.Sos[0, 4] / butter.Sos[0, 3];
+            SelfTest.Check(Math.Abs(impNeg.Y[0] - (-123.0)) < 1e-9
+                && sosHeader.Contains(expB0.ToString("G5", CultureInfo.InvariantCulture))
+                && sosHeader.Contains(expA1.ToString("G5", CultureInfo.InvariantCulture)),
+                "Audit v7 [DSP]: Negative decimal import & ExportSos Gain/pole preservation");
+
+            // 5. XFFT rejects NaN inputs as Fail
+            VivadoFftVerificationReport nanRpt = VivadoVerificationEngine.VerifyFftWithVivado(
+                new[] { 1.0, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0, 0.0 }, null,
+                new[] { 0.0, double.NaN, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }, null, 48000.0, false);
+            SelfTest.Check(nanRpt.Verdict == VerdictStatus.Fail,
+                "Audit v7 [DSP]: VerifyFftWithVivado rejects NaN output as Fail");
+
+            // 6. Audio silence returns NaN ENOB/THD & RoomAcoustics reports T20
+            var silence = new double[2048];
+            AudioSignalMetrics silMet = AudioLabEngine.AnalyzeSignalMetrics(silence, 48000.0);
+            var ir = new double[4096];
+            for (int i = 0; i < ir.Length; i++) ir[i] = Math.Exp(-i / 600.0) * Math.Cos(0.2 * i);
+            RoomAcousticsResult rm = RoomAcoustics.Analyze(ir, 48000.0);
+            SelfTest.Check(double.IsNaN(silMet.Enob) && double.IsNaN(silMet.ThdPercent) && !double.IsNaN(rm.T20Seconds),
+                "Audit v7 [Audio]: Silence metrics return NaN & RoomAcoustics computes T20Seconds");
         }
     }
 }

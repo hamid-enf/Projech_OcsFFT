@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / SimDataImporter.cs
 // ---------------------------------------------------------------------
 // LX-05.9: Smart simulation output importer (Vivado FIR Compiler hex,
@@ -312,8 +312,8 @@ namespace Enf.OcsFFT.Core.Signals
                 if (!long.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out rawInt)) return false;
             }
 
-            // Sign extension for bit widths < 64
-            if (fp.Signed && fp.WordBits < 64)
+            // Sign extension for bit widths < 64 (only for raw/non-negative bit patterns; avoid double-extending signed decimals)
+            if (fp.Signed && fp.WordBits > 1 && fp.WordBits < 64 && rawInt >= 0)
             {
                 long signBit = 1L << (fp.WordBits - 1);
                 if ((rawInt & signBit) != 0)

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Rf / RfMetrics.cs
 // ---------------------------------------------------------------------
 // LX-13.2: S-parameter derived RF metrics, Smith chart mapping, TDR
@@ -128,7 +128,7 @@ namespace Enf.OcsFFT.Core.Rf
                 double df = Math.Abs(s.FreqHz[f] - s.FreqHz[f - 1]);
                 if (df > maxDf) maxDf = df;
             }
-            double unambiguous = maxDf > 0.0 ? 0.5 / maxDf : 0.0;
+            double unambiguous = maxDf > 0.0 ? 1.0 / maxDf : 0.0;
 
             var gd = new double[fCount];
             double twoPi = 2.0 * Math.PI;
@@ -282,8 +282,8 @@ namespace Enf.OcsFFT.Core.Rf
                     h[q, k] = Complex.Conjugate(nhkq);
                 }
 
-                h[p, p] = new Complex(app + t * mag, 0.0);
-                h[q, q] = new Complex(aqq - t * mag, 0.0);
+                h[p, p] = new Complex(app - t * mag, 0.0);
+                h[q, q] = new Complex(aqq + t * mag, 0.0);
                 h[p, q] = Complex.Zero;
                 h[q, p] = Complex.Zero;
             }
@@ -395,7 +395,7 @@ namespace Enf.OcsFFT.Core.Rf
             double dfUniform = fMax / (nPos - 1);
             double dt = 1.0 / (nFft * dfUniform);
             double vp = velocityFactor * SpeedOfLight;
-            double impScale = winSum > 0.0 ? (nFft / winSum) : 1.0;
+            double impScale = winSum > 0.0 ? (nFft / (winSum * dt)) : (1.0 / dt);
 
             int outLen = nFft / 2;
             var tArr = new double[outLen];

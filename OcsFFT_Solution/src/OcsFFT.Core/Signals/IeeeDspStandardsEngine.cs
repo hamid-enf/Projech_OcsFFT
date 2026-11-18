@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / IeeeDspStandardsEngine.cs
 // ---------------------------------------------------------------------
 // Tab 10 IEEE Computational Standards & Statistical DSP Engine:
@@ -293,7 +293,8 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 double t = i / fsHz;
                 resT[i] = t;
-                double fitted = sineFit.DcOffset + sineFit.AmplitudePeak * Math.Cos(wFit * t + phRad);
+                // IeeePulseMetrics.AnalyzeSineFit returns phase under sin(w*t + phi)
+                double fitted = sineFit.DcOffset + sineFit.AmplitudePeak * Math.Sin(wFit * t + phRad);
                 resV[i] = adcRecord[i] - fitted;
             }
 
@@ -496,7 +497,7 @@ namespace Enf.OcsFFT.Core.Signals
                      + noiseSigma * NextGaussian(rng);
             }
 
-            // 1. Raw Periodogram (first 512 samples)
+            // 1. Raw Periodogram (first 512 samples, one-sided PSD in V^2/Hz)
             var pRe = new double[fftN];
             var pIm = new double[fftN];
             for (int i = 0; i < fftN; i++) pRe[i] = x[i];
@@ -507,31 +508,35 @@ namespace Enf.OcsFFT.Core.Signals
             for (int k = 0; k < nFreq; k++)
             {
                 freq[k] = k * fsHz / fftN;
-                double p = (pRe[k] * pRe[k] + pIm[k] * pIm[k]) / (fsHz * fftN);
+                double sideScale = (k > 0 && k < nFreq - 1) ? 2.0 : 1.0;
+                double p = sideScale * (pRe[k] * pRe[k] + pIm[k] * pIm[k]) / (fsHz * fftN);
                 perDb[k] = 10.0 * Math.Log10(Math.Max(1e-18, p));
             }
 
-            // 2. Welch PSD (via Core WelchPsd!) + Chi-Square 95% Confidence Bounds
-            WelchPsdResult welch = WelchPsd.Analyze(x, fsHz, 256, 128, WindowKind.Hann, true);
-            // Chi-square dof ~ 2 * K_eff (~ 1.9 * Averages for 50% overlap Hann)
+            // 2. Welch PSD (via Core WelchPsd on matching 512-pt grid!) + Chi-Square 95% Confidence Bounds
+            WelchPsdResult welch = WelchPsd.Analyze(x, fsHz, fftN, fftN / 2, WindowKind.Hann, true);
+            // Chi-square dof ~ 1.85 * Averages for 50% overlap Hann; Wilson-Hilferty approx for exact positive chi2 quantiles
             double dof = Math.Max(2.0, 1.85 * welch.Averages);
-            double z95 = 1.96 * Math.Sqrt(2.0 / dof);
-            double ciLowOffsetDb = 10.0 * Math.Log10(Math.Max(0.15, 1.0 - z95));
-            double ciHighOffsetDb = 10.0 * Math.Log10(1.0 + z95);
+            double whA = 2.0 / (9.0 * dof);
+            double z975 = 1.959964;
+            double chi2Lo = dof * Math.Pow(Math.Max(0.05, 1.0 - whA - z975 * Math.Sqrt(whA)), 3.0);
+            double chi2Hi = dof * Math.Pow(1.0 - whA + z975 * Math.Sqrt(whA), 3.0);
+            double ciLowOffsetDb = 10.0 * Math.Log10(dof / Math.Max(1e-6, chi2Hi));
+            double ciHighOffsetDb = 10.0 * Math.Log10(dof / Math.Max(1e-6, chi2Lo));
 
             var welchDb = new double[nFreq];
             var ciLow = new double[nFreq];
             var ciHigh = new double[nFreq];
             for (int k = 0; k < nFreq; k++)
             {
-                int wk = Math.Min(welch.Density.Length - 1, k / 2);
+                int wk = Math.Min(welch.Density.Length - 1, k);
                 double wDb = 10.0 * Math.Log10(Math.Max(1e-18, welch.Density[wk]));
                 welchDb[k] = wDb;
                 ciLow[k] = wDb + ciLowOffsetDb;
                 ciHigh[k] = wDb + ciHighOffsetDb;
             }
 
-            // 3. Thomson Multitaper (Slepian DPSS) with NW = 3.0, K = 4 tapers on 512 samples
+            // 3. Thomson Multitaper (Slepian DPSS, one-sided PSD) with NW = 3.0, K = 4 tapers on 512 samples
             double[][] tapers = BuildSlepianTapers(fftN, 3.0, 4);
             var mtAccum = new double[nFreq];
             for (int tIdx = 0; tIdx < tapers.Length; tIdx++)
@@ -541,13 +546,16 @@ namespace Enf.OcsFFT.Core.Signals
                 for (int i = 0; i < fftN; i++) mRe[i] = x[i] * tapers[tIdx][i];
                 FftEngine.Forward(mRe, mIm);
                 for (int k = 0; k < nFreq; k++)
-                    mtAccum[k] += (mRe[k] * mRe[k] + mIm[k] * mIm[k]) / fsHz;
+                {
+                    double sideScale = (k > 0 && k < nFreq - 1) ? 2.0 : 1.0;
+                    mtAccum[k] += sideScale * (mRe[k] * mRe[k] + mIm[k] * mIm[k]) / fsHz;
+                }
             }
             var mtDb = new double[nFreq];
             for (int k = 0; k < nFreq; k++)
                 mtDb[k] = 10.0 * Math.Log10(Math.Max(1e-18, mtAccum[k] / tapers.Length));
 
-            // 4. Parametric Burg AR Spectral Estimation
+            // 4. Parametric Burg AR Spectral Estimation (one-sided PSD)
             double sigma2;
             double[] arCoeffs = ComputeBurgAr(x, 0, 512, arOrder, out sigma2);
             var burgDb = new double[nFreq];
@@ -561,7 +569,8 @@ namespace Enf.OcsFFT.Core.Signals
                     denIm -= arCoeffs[p] * Math.Sin(p * w);
                 }
                 double denMag2 = Math.Max(1e-18, denRe * denRe + denIm * denIm);
-                burgDb[k] = 10.0 * Math.Log10(Math.Max(1e-18, sigma2 / (fsHz * denMag2)));
+                double sideScale = (k > 0 && k < nFreq - 1) ? 2.0 : 1.0;
+                burgDb[k] = 10.0 * Math.Log10(Math.Max(1e-18, sideScale * sigma2 / (fsHz * denMag2)));
             }
 
             // 5. Subspace MUSIC Super-Resolution Pseudospectrum (evaluate on fine grid for peak accuracy, downsample to freq for display)

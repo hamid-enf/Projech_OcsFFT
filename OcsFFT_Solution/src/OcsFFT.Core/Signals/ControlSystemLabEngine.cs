@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / ControlSystemLabEngine.cs
 // ---------------------------------------------------------------------
 // Continuous & Discrete (ZOH) Control Systems Laboratory:
@@ -338,7 +338,12 @@ namespace Enf.OcsFFT.Core.Signals
             double heldU = 0.0;
             double yContPrev = 0.0, yDigPrev = 0.0;
 
-            const int subSteps = 4;
+            double maxPoleMag = 10.0;
+            for (int i = 0; i < olPoles.Length; i++)
+                if (olPoles[i].Magnitude > maxPoleMag) maxPoleMag = olPoles[i].Magnitude;
+            for (int i = 0; i < clPoles.Length; i++)
+                if (clPoles[i].Magnitude > maxPoleMag) maxPoleMag = clPoles[i].Magnitude;
+            int subSteps = Math.Max(4, Math.Min(64, (int)Math.Ceiling(maxPoleMag * dt * 16.0)));
             double h = dt / subSteps;
 
             for (int i = 0; i < simN; i++)
@@ -387,11 +392,19 @@ namespace Enf.OcsFFT.Core.Signals
             StepResponse mDig = StepMetrics.Analyze(yDig, dt, 1.0);
 
             PidGains znGains = new PidGains { Kp = cfg.Kp, Ki = cfg.Ki, Kd = cfg.Kd };
+            bool znValid = false;
             try
             {
-                ZnParams zn = ZieglerNichols.FitReactionCurve(yOpen, dt, 1.0);
-                if (zn.T > 1e-6 && zn.StaticGainK > 1e-6)
-                    znGains = ZieglerNichols.PidTuning(zn.L, zn.T, zn.StaticGainK);
+                bool openLoopBounded = yOpen[simN - 1] > 1e-4 && Math.Abs(yOpen[simN - 1]) < 95.0;
+                if (openLoopBounded)
+                {
+                    ZnParams zn = ZieglerNichols.FitReactionCurve(yOpen, dt, 1.0);
+                    if (zn.T > 1e-6 && zn.L > 1e-3 && zn.StaticGainK > 1e-6 && (zn.T / zn.L) < 80.0)
+                    {
+                        znGains = ZieglerNichols.PidTuning(zn.L, zn.T, zn.StaticGainK);
+                        znValid = true;
+                    }
+                }
             }
             catch { }
 
@@ -435,14 +448,16 @@ namespace Enf.OcsFFT.Core.Signals
                 DigitalMetrics = mDig,
                 SuggestedZnGains = znGains,
                 Summary = string.Format(
-                    "Stable={0} | GM={1} | PM={2} | Ms={3:F2} | Cont OS={4:F1}% Ts2%={5:F3}s | Dig(Ts={6:F1}ms) OS={7:F1}% | ZN Suggest: Kp={8:F2}, Ki={9:F2}, Kd={10:F3}",
+                    "Stable={0} | GM={1} | PM={2} | Ms={3:F2} | Cont OS={4:F1}% Ts2%={5:F3}s | Dig(Ts={6:F1}ms) OS={7:F1}% | {8}",
                     stable ? "YES" : "UNSTABLE",
                     double.IsInfinity(gmDb) ? "Inf dB" : gmDb.ToString("F1") + " dB",
                     double.IsNaN(pmDeg) ? "N/A" : pmDeg.ToString("F1") + " deg",
                     peakMs,
                     mCont.OvershootPct, mCont.SettlingTime2Pct,
                     ts * 1000.0, mDig.OvershootPct,
-                    znGains.Kp, znGains.Ki, znGains.Kd)
+                    znValid
+                        ? string.Format(CultureInfo.InvariantCulture, "ZN Suggest: Kp={0:F2}, Ki={1:F2}, Kd={2:F3}", znGains.Kp, znGains.Ki, znGains.Kd)
+                        : "ZN Suggest: N/A (open-loop not S-curve)")
             };
         }
 
@@ -453,7 +468,8 @@ namespace Enf.OcsFFT.Core.Signals
             double ki = cfg.Ki;
             double kd = cfg.Kd;
             double nFilt = Math.Max(2.0, cfg.DerivativeFilterN);
-            double tf = (Math.Abs(kd) > 1e-12 && Math.Abs(kp) > 1e-12) ? Math.Abs(kd) / (Math.Max(1e-6, Math.Abs(kp)) * nFilt) : 0.005;
+            // Matches PidController discrete filter alpha = 1 / (1 + nFilt * dt), i.e. H_d(s) = Kd*s / (1 + s/nFilt)
+            double tf = 1.0 / nFilt;
 
             switch (cfg.ControllerKind)
             {

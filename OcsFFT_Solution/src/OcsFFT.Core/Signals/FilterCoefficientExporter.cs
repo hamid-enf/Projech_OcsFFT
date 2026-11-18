@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / FilterCoefficientExporter.cs
 // ---------------------------------------------------------------------
 // LX-05.7: Multi-target filter coefficient export (CMSIS-DSP C header,
@@ -259,24 +259,38 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>Export SOS sections flattened in CMSIS-DSP biquad cascade order
-        /// ({b0, b1, b2, -a1, -a2} negated feedback) or standard order.</summary>
+        /// ({b0, b1, b2, -a1, -a2} negated feedback) or standard order, preserving SosFilter.Gain on stage 0.</summary>
         public static string ExportSos(SosFilter sos, FilterExportOptions options = null)
         {
             if (sos == null || sos.SectionCount == 0) throw new ArgumentException("SOS filter is empty.", "sos");
             FilterExportOptions opt = options ?? new FilterExportOptions();
             int nSec = sos.SectionCount;
             bool cmsisNegate = opt.Target == ExportTarget.CHeaderCmsisDsp;
+            double gainScale = Math.Abs(sos.Gain) > 0.0 ? sos.Gain : 1.0;
             var flat = new double[nSec * 5];
             for (int s = 0; s < nSec; s++)
             {
                 double a0 = sos.Sos[s, 3];
-                flat[s * 5 + 0] = sos.Sos[s, 0] / a0;
-                flat[s * 5 + 1] = sos.Sos[s, 1] / a0;
-                flat[s * 5 + 2] = sos.Sos[s, 2] / a0;
+                double gStage = s == 0 ? gainScale : 1.0;
+                flat[s * 5 + 0] = (sos.Sos[s, 0] / a0) * gStage;
+                flat[s * 5 + 1] = (sos.Sos[s, 1] / a0) * gStage;
+                flat[s * 5 + 2] = (sos.Sos[s, 2] / a0) * gStage;
                 flat[s * 5 + 3] = (cmsisNegate ? -1.0 : 1.0) * (sos.Sos[s, 4] / a0);
                 flat[s * 5 + 4] = (cmsisNegate ? -1.0 : 1.0) * (sos.Sos[s, 5] / a0);
             }
-            return ExportFir(flat, opt);
+            // Never scale feedback poles (a1, a2) via NormalizeToUnity
+            var safeOpt = new FilterExportOptions
+            {
+                Target = opt.Target,
+                FpFormat = opt.FpFormat,
+                SymbolName = opt.SymbolName,
+                SampleRateHz = opt.SampleRateHz,
+                NormalizeToUnity = false,
+                IncludeHeader = opt.IncludeHeader,
+                CoeRadix = opt.CoeRadix,
+                CoeBlockMemoryFormat = opt.CoeBlockMemoryFormat
+            };
+            return ExportFir(flat, safeOpt);
         }
 
         /// <summary>Parse integer coefficients from a Xilinx .coe file (radix 2, 10, or 16,

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / RfLabWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Comprehensive Multi-Tier RF Engineering & Research Workbench:
@@ -281,7 +281,7 @@ namespace Enf.OcsFFT.App.Views
                 "Link Budget & Cascade RF Front-End\r\n\r\n" +
                 "• Friis Free-Space Path Loss:\r\n  FSPL = 20·log10(4πd/λ) dB\r\n" +
                 "• Friis Noise Figure:\r\n  F_tot = F1 + (F2-1)/G1 + (F3-1)/(G1G2)\r\n" +
-                "• Cascaded OIP3:\r\n  1/OIP3 = 1/OIP3_3 + 1/(G3·OIP3_2) + ...\r\n" +
+                "• Cascaded OIP3 (Power-Sum):\r\n  1/OIP3² = 1/OIP3_3² + 1/(G3·OIP3_2)² + ...\r\n" +
                 "• Thermal Noise:\r\n  N0 = 10·log10(k_B·T·BW·1000) dBm\r\n" +
                 "• SFDR = 2/3 · (IIP3 - (N0 + NF))",
 
@@ -525,7 +525,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 RfTouchstoneBox.Text =
                     "# MHz S RI R 50\n"
-                    + "100   0.04 -0.02   0.96 -0.12   0.96 -0.12   0.04 -0.02\n"
+                    + "100   0.04 -0.02   0.94 -0.12   0.94 -0.12   0.04 -0.02\n"
                     + "500   0.07 -0.08   0.91 -0.48   0.91 -0.48   0.07 -0.08\n"
                     + "1000  0.11 -0.14   0.85 -0.82   0.85 -0.82   0.11 -0.14\n"
                     + "2000  0.17 -0.20   0.75 -1.15   0.75 -1.15   0.17 -0.20\n"
@@ -839,7 +839,7 @@ namespace Enf.OcsFFT.App.Views
             bool ccdf = RfModBotCombo != null && RfModBotCombo.SelectedIndex == 1;
             if (!ccdf)
             {
-                RfModBotTitle.Text = "IF / BASEBAND PSD (■ Spectrum dBm/Hz  ■ FCC Spectral Mask)";
+                RfModBotTitle.Text = "IF / BASEBAND PSD (■ Spectrum dBm/Hz  ■ Illustrative Spectral Mask)";
                 RfModSpecChart.SetAxisStyle("Baseband Offset (Hz)", "PSD (dBm/Hz)", AxisTickStyle.Si, AxisTickStyle.Plain);
                 RfModSpecChart.SetParametricData(1, _modRes.SpecFreqHz, _modRes.SpecDbmHz);
                 if (_modRes.SpecFreqHz != null && _modRes.SpecFreqHz.Length > 4 && _modRes.SpecDbmHz != null && _modRes.SpecDbmHz.Length > 4)
@@ -1086,7 +1086,7 @@ namespace Enf.OcsFFT.App.Views
                 double vStep = _radarRes.VelocityAxisMps.Length > 1 ? _radarRes.VelocityAxisMps[1] - _radarRes.VelocityAxisMps[0] : 1.0;
 
                 PhdHeatmapChart.SetAxisTitles("Range (km)", "Doppler Velocity (m/s)");
-                PhdHeatmapChart.SetData(_radarRes.HeatmapDb, 0.0, rStep, v0, vStep);
+                PhdHeatmapChart.SetSignedData(_radarRes.HeatmapDb, 0.0, rStep, v0, vStep);
                 PhdHeatmapChart.SetColorRange(-50.0, 0.0);
                 PhdHeatmapChart.ShowLegend(true);
                 PhdHeatmapChart.FitToHome();

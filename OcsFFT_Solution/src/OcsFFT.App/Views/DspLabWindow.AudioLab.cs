@@ -619,10 +619,11 @@ namespace Enf.OcsFFT.App.Views
             _audBufFs = fs;
             if (AudFsBox != null) AudFsBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
             string tag = stereo ? "Scope Stereo (CH1+CH2)" : ("Scope CH" + (chIndex + 1));
+            string rateWarn = fs > 192000.0 ? " (high-rate scope stream; audio THD/SINAD covers 20 Hz..20 kHz)" : "";
             if (AudSrcStatusText != null)
-                AudSrcStatusText.Text = tag + ": " + _audBufL.Length + " samples @ " + FormatSiValue(fs, "Hz");
+                AudSrcStatusText.Text = tag + ": " + _audBufL.Length + " samples @ " + FormatSiValue(fs, "Hz") + rateWarn;
             RunAudioSpectrumLab();
-            AnnounceSim("Captured " + tag + " (" + _audBufL.Length + " samples) into Audio Lab");
+            AnnounceSim("Captured " + tag + " (" + _audBufL.Length + " samples) into Audio Lab" + rateWarn);
         }
 
         private static double[] NormalizeAcAndPeak(double[] x)
@@ -1217,7 +1218,8 @@ namespace Enf.OcsFFT.App.Views
             var sb = new StringBuilder();
             sb.AppendLine("=== ROOM ACOUSTICS (ISO 3382 / SCHROEDER EDC) ===");
             sb.AppendLine("EDT=" + (double.IsNaN(_audRoomResult.EdtSeconds) ? "-" : _audRoomResult.EdtSeconds.ToString("F3", CultureInfo.InvariantCulture) + "s")
-                + " | RT60=" + (double.IsNaN(_audRoomResult.Rt60Seconds) ? "-" : _audRoomResult.Rt60Seconds.ToString("F3", CultureInfo.InvariantCulture) + "s")
+                + " | T20=" + (double.IsNaN(_audRoomResult.T20Seconds) ? "-" : _audRoomResult.T20Seconds.ToString("F3", CultureInfo.InvariantCulture) + "s")
+                + " | RT60(T30)=" + (double.IsNaN(_audRoomResult.Rt60Seconds) ? "-" : _audRoomResult.Rt60Seconds.ToString("F3", CultureInfo.InvariantCulture) + "s")
                 + " | C50=" + _audRoomResult.C50Db.ToString("F1", CultureInfo.InvariantCulture) + "dB | C80="
                 + _audRoomResult.C80Db.ToString("F1", CultureInfo.InvariantCulture) + "dB");
             sb.Append("Oct RT60 (125..4k): ");

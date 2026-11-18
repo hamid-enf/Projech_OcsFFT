@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Controls / NativeHeatmapPlot.cs
 // ---------------------------------------------------------------------
 // SciChart-free 2D heatmap control wrapping Enf.OcsFFT.Charting.Native
@@ -99,6 +99,16 @@ namespace Enf.OcsFFT.App.Controls
         /// dimensions to <= 128 cols x 129 rows for NativeHeatmap.</summary>
         public void SetData(double[,] z, double x0, double dx, double y0, double dy)
         {
+            SetHeatmapInternal(z, x0, dx, y0, dy, false, false);
+        }
+
+        public void SetSignedData(double[,] z, double xCenter0, double dx, double yCenter0, double dy)
+        {
+            SetHeatmapInternal(z, xCenter0, dx, yCenter0, dy, true, true);
+        }
+
+        private void SetHeatmapInternal(double[,] z, double x0, double dx, double y0, double dy, bool allowSignedY, bool centerAligned)
+        {
             if (z == null) return;
             int rows = z.GetLength(0);
             int cols = z.GetLength(1);
@@ -113,10 +123,12 @@ namespace Enf.OcsFFT.App.Controls
             if (outR > NativeHeatmap.MaxRows) outR = NativeHeatmap.MaxRows;
             if (outC > NativeHeatmap.MaxColumns) outC = NativeHeatmap.MaxColumns;
 
+            double xStart = centerAligned ? x0 - 0.5 * dx : x0;
+            double yStart = centerAligned ? y0 - 0.5 * dy : y0;
             var tEdges = new double[outC + 1];
             var fEdges = new double[outR + 1];
-            for (int c = 0; c <= outC; c++) tEdges[c] = x0 + Math.Min(cols, c * poolC) * dx;
-            for (int r = 0; r <= outR; r++) fEdges[r] = y0 + Math.Min(rows, r * poolR) * dy;
+            for (int c = 0; c <= outC; c++) tEdges[c] = xStart + Math.Min(cols, c * poolC) * dx;
+            for (int r = 0; r <= outR; r++) fEdges[r] = yStart + Math.Min(rows, r * poolR) * dy;
 
             var pooled = new double[outR, outC];
             for (int r = 0; r < outR; r++)
@@ -142,12 +154,12 @@ namespace Enf.OcsFFT.App.Controls
 
             try
             {
-                var map = new NativeHeatmap(tEdges, fEdges, pooled);
+                var map = new NativeHeatmap(tEdges, fEdges, pooled, allowSignedY);
                 _surface.SetData(map);
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignore degenerate edge bounds safely
+                _rangeText.Text = "Heatmap rejected: " + ex.Message;
             }
         }
     }

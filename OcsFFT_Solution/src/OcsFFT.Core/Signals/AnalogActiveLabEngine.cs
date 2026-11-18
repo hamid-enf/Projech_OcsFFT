@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / AnalogActiveLabEngine.cs
 // ---------------------------------------------------------------------
 // Active analog electronics, nonlinear I-V characterization,
@@ -280,10 +280,12 @@ namespace Enf.OcsFFT.Core.Signals
 
                         case ActiveCircuitTopology.SallenKeyLowPass:
                         {
-                            double dVa = ((vin - x1) / r1 + (x2 - x1) / r2) / c1;
-                            double dVb = ((x1 - x2) / r2) / c2;
-                            x1 += h * dVa;
-                            x2 += h * dVb;
+                            // C1 bootstrapped to Vout (x2): x1 = V(nodeA) - Vout, x2 = Vout
+                            double va = x1 + x2;
+                            double dX2 = x1 / (r2 * c2);
+                            double dX1 = ((vin - va) / r1 - x1 / r2) / c1;
+                            x1 += h * dX1;
+                            x2 += h * dX2;
                             vTargetIdeal = x2;
                             break;
                         }

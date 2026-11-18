@@ -418,12 +418,25 @@ namespace Enf.OcsFFT.Core.Audio
                 for (int r = 0; r < order; r++) kGain[r] = px[r] / Math.Max(1e-12, denom);
                 for (int r = 0; r < order; r++) w[r] += kGain[r] * e;
 
-                // P = (P - k * (Px)^T) / lambda
+                // P = (P - k * (Px)^T) / lambda + periodic symmetrization to prevent floating-point drift
                 for (int r = 0; r < order; r++)
                 {
                     double kr = kGain[r];
                     for (int c = 0; c < order; c++)
                         p[r, c] = (p[r, c] - kr * px[c]) * invLam;
+                }
+                if ((i & 15) == 0)
+                {
+                    for (int r = 0; r < order; r++)
+                    {
+                        p[r, r] = Math.Max(1e-9, p[r, r]);
+                        for (int c = r + 1; c < order; c++)
+                        {
+                            double sym = 0.5 * (p[r, c] + p[c, r]);
+                            p[r, c] = sym;
+                            p[c, r] = sym;
+                        }
+                    }
                 }
 
                 yEst[i] = y;

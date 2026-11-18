@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Rf / RfLabEngine.cs
 // ---------------------------------------------------------------------
 // Multi-tier RF Engineering & Research Engine spanning:
@@ -277,16 +277,19 @@ namespace Enf.OcsFFT.Core.Rf
             var zL = new Complex(rLoad, xLoad);
             var z0C = new Complex(z0, 0.0);
             Complex gammaL = (zL - z0C) / (zL + z0C);
-            if (gammaL.Magnitude > 1.0) gammaL = gammaL / gammaL.Magnitude;
+            bool activeLoad = gammaL.Magnitude > 1.0 + 1e-9 || rLoad < 0.0;
 
             Complex prop2 = Complex.Exp(new Complex(-2.0 * alphaNp * lengthMeters, -2.0 * beta * lengthMeters));
             Complex gammaIn = gammaL * prop2;
-            Complex zIn = z0C * (Complex.One + gammaIn) / (Complex.One - gammaIn);
+            Complex zIn = (Complex.One - gammaIn).Magnitude > 1e-12
+                ? z0C * (Complex.One + gammaIn) / (Complex.One - gammaIn)
+                : new Complex(1e9, 0.0);
 
-            double gMag = Math.Min(0.999999, gammaL.Magnitude);
-            double vswr = (1.0 + gMag) / Math.Max(1e-9, 1.0 - gMag);
+            double gRaw = gammaL.Magnitude;
+            double gMag = activeLoad ? gRaw : Math.Min(0.999999, gRaw);
+            double vswr = activeLoad ? double.PositiveInfinity : (1.0 + gMag) / Math.Max(1e-9, 1.0 - gMag);
             double rlDb = gMag > 1e-12 ? -20.0 * Math.Log10(gMag) : 120.0;
-            double mlDb = (1.0 - gMag * gMag) > 1e-12 ? -10.0 * Math.Log10(1.0 - gMag * gMag) : 120.0;
+            double mlDb = activeLoad ? double.NaN : ((1.0 - gMag * gMag) > 1e-12 ? -10.0 * Math.Log10(1.0 - gMag * gMag) : 120.0);
 
             int trackPts = 128;
             var trackRe = new double[trackPts];
@@ -314,7 +317,7 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             double refPct = 100.0 * gMag * gMag;
-            double transPct = 100.0 - refPct;
+            double transPct = activeLoad ? double.NaN : (100.0 - refPct);
             double elecDeg = (lengthMeters / lambda) * 360.0;
 
             // Hammerstad-Jensen microstrip synthesis on standard FR-4 (er=4.4, h=1.6 mm)
@@ -339,11 +342,12 @@ namespace Enf.OcsFFT.Core.Rf
             double skinDepthUm = Math.Sqrt(1.68e-8 / (Math.PI * freqHz * 4.0 * Math.PI * 1e-7)) * 1e6;
 
             string summary = string.Format(CultureInfo.InvariantCulture,
-                "λ = {0:F4} m | Electrical Len = {1:F1}° ({2:F3} λ)\r\n" +
-                "Γ_load = {3:F4} ∠ {4:F1}° | VSWR = {5:F3}:1 | RL = {6:F2} dB | Mismatch Loss = {7:F3} dB\r\n" +
-                "Reflected Power = {8:F2}% | Transmitted = {9:F2}%\r\n" +
-                "Z_in(l) = {10:F2} {11} j{12:F2} Ω\r\n" +
-                "FR-4 Microstrip (1.6mm, εr=4.4): W = {13:F2} mm (ε_eff={14:F2}) | Cu Skin Depth δ = {15:F2} µm",
+                "{0}λ = {1:F4} m | Electrical Len = {2:F1}° ({3:F3} λ)\r\n" +
+                "Γ_load = {4:F4} ∠ {5:F1}° | VSWR = {6:F3}:1 | RL = {7:F2} dB | Mismatch Loss = {8:F3} dB\r\n" +
+                "Reflected Power = {9:F2}% | Transmitted = {10:F2}%\r\n" +
+                "Z_in(l) = {11:F2} {12} j{13:F2} Ω\r\n" +
+                "FR-4 Microstrip (1.6mm, εr=4.4): W = {14:F2} mm (ε_eff={15:F2}) | Cu Skin Depth δ = {16:F2} µm",
+                activeLoad ? "[ACTIVE / NEGATIVE-R LOAD: |Γ|>1] " : "",
                 lambda, elecDeg, lengthMeters / lambda,
                 gammaL.Magnitude, gammaL.Phase * 180.0 / Math.PI,
                 vswr, rlDb, mlDb, refPct, transPct,
@@ -534,7 +538,7 @@ namespace Enf.OcsFFT.Core.Rf
                     double zT = qwZt;
                     double theta = 0.5 * Math.PI * fr;
                     double tanT = Math.Tan(theta);
-                    if (Math.Abs(Math.Cos(theta)) < 1e-4) zIn = new Complex(zT * zT / Math.Max(0.1, zLoadF.Real), 0.0);
+                    if (Math.Abs(Math.Cos(theta)) < 1e-4) zIn = new Complex(zT * zT, 0.0) / zLoadF;
                     else zIn = zT * (zLoadF + new Complex(0.0, zT * tanT)) / (new Complex(zT, 0.0) + new Complex(0.0, tanT) * zLoadF);
                 }
 
@@ -668,20 +672,17 @@ namespace Enf.OcsFFT.Core.Rf
             double plDb = ComputePathLossDb(model, dM, lambda, antHeightTxM, antHeightRxM, pathExpN) + Math.Max(0.0, rainMarginDb);
             double prxDbm = ptxDbm + gtxDbi + grxDbi - plDb;
 
-            // Cascaded Friis Noise Figure + Cascaded OIP3
+            // Cascaded Friis Noise Figure + Cascaded OIP3 (power-sum law: 1/OIP3_tot^2 = sum 1/(tailGain * OIP3_i)^2)
             double gTotLin = 1.0;
             double fTot = 1.0;
-            double invOip3Tot = 0.0;
+            double invOip3Sq = 0.0;
             if (stages != null && stages.Length > 0)
             {
-                // Work backwards/forwards: F_tot = F1 + (F2-1)/G1 + ...
-                // 1/OIP3_tot = 1/(OIP3_last) + 1/(G_last * OIP3_prev) + ...
                 double cumGain = 1.0;
                 for (int i = 0; i < stages.Length; i++)
                 {
                     double gi = Math.Pow(10.0, stages[i].GainDb / 10.0);
                     double fi = Math.Pow(10.0, stages[i].NoiseFigureDb / 10.0);
-                    double oip3Mw = Math.Pow(10.0, stages[i].Oip3Dbm / 10.0);
                     if (i == 0) fTot = fi;
                     else fTot += (fi - 1.0) / Math.Max(1e-12, cumGain);
                     cumGain *= gi;
@@ -693,13 +694,14 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     double gi = Math.Pow(10.0, stages[i].GainDb / 10.0);
                     double oip3Mw = Math.Pow(10.0, stages[i].Oip3Dbm / 10.0);
-                    invOip3Tot += 1.0 / Math.Max(1e-12, tailGain * oip3Mw);
+                    double term = 1.0 / Math.Max(1e-12, tailGain * oip3Mw);
+                    invOip3Sq += term * term;
                     tailGain *= gi;
                 }
             }
             double cascGainDb = 10.0 * Math.Log10(Math.Max(1e-12, gTotLin));
             double cascNfDb = 10.0 * Math.Log10(Math.Max(1.0, fTot));
-            double cascOip3Dbm = invOip3Tot > 1e-15 ? 10.0 * Math.Log10(1.0 / invOip3Tot) : 60.0;
+            double cascOip3Dbm = invOip3Sq > 1e-24 ? 10.0 * Math.Log10(1.0 / Math.Sqrt(invOip3Sq)) : 60.0;
             double cascIip3Dbm = cascOip3Dbm - cascGainDb;
             double cascP1DbOut = cascOip3Dbm - 9.6;
 
@@ -1141,25 +1143,27 @@ namespace Enf.OcsFFT.Core.Rf
             double dirDbi = 10.0 * Math.Log10(Math.Max(1.0, dirLin));
             bool grating = dOverLambda * (1.0 + Math.Abs(Math.Sin(theta0))) >= 1.0;
 
-            // MIMO Capacity sweep over SNR 0..30 dB (Monte Carlo Rayleigh channel)
+            // MIMO Capacity sweep over SNR 0..30 dB (Monte Carlo complex Rayleigh channel: average per-trial capacity!)
             int snrPts = 31;
             var snrArr = new double[snrPts];
             var capEq = new double[snrPts];
             var capWf = new double[snrPts];
             var capSiso = new double[snrPts];
 
-            // Compute average singular values squared of H (Nr x Nt) over 25 realizations
             int mMin = Math.Min(mimoNt, mimoNr);
-            var avgEig = new double[mMin];
             var rng = new Random(901);
-            int trials = 25;
+            int trials = 30;
+            var trialEigs = new double[trials][];
             for (int tr = 0; tr < trials; tr++)
             {
-                double[,] gram = BuildRayleighGramReal(mimoNr, mimoNt, rng);
-                double[] eig = JacobiSymmetricEigenvalues(gram, mMin);
-                Array.Sort(eig);
-                Array.Reverse(eig);
-                for (int i = 0; i < mMin; i++) avgEig[i] += Math.Max(0.0, eig[i]) / trials;
+                double[,] gram2N = BuildRayleighGramHermitian2N(mimoNr, mimoNt, rng);
+                double[] eig2N = JacobiSymmetricEigenvalues(gram2N, 2 * mMin);
+                Array.Sort(eig2N);
+                Array.Reverse(eig2N);
+                // Complex Hermitian matrix embedded in 2m x 2m real symmetric matrix has paired eigenvalues
+                var eig = new double[mMin];
+                for (int i = 0; i < mMin; i++) eig[i] = Math.Max(0.0, eig2N[2 * i]);
+                trialEigs[tr] = eig;
             }
 
             for (int s = 0; s < snrPts; s++)
@@ -1169,12 +1173,18 @@ namespace Enf.OcsFFT.Core.Rf
                 snrArr[s] = snrDbVal;
                 capSiso[s] = Math.Log(1.0 + snrLin) / Math.Log(2.0);
 
-                double cEq = 0.0;
-                for (int i = 0; i < mMin; i++)
-                    cEq += Math.Log(1.0 + (snrLin / mimoNt) * avgEig[i]) / Math.Log(2.0);
-                capEq[s] = cEq;
-
-                capWf[s] = WaterfillingCapacity(avgEig, snrLin);
+                double sumEq = 0.0, sumWf = 0.0;
+                for (int tr = 0; tr < trials; tr++)
+                {
+                    double[] eig = trialEigs[tr];
+                    double cEq = 0.0;
+                    for (int i = 0; i < mMin; i++)
+                        cEq += Math.Log(1.0 + (snrLin / mimoNt) * eig[i]) / Math.Log(2.0);
+                    sumEq += cEq;
+                    sumWf += WaterfillingCapacity(eig, snrLin);
+                }
+                capEq[s] = sumEq / trials;
+                capWf[s] = sumWf / trials;
             }
 
             string summary = string.Format(CultureInfo.InvariantCulture,
@@ -1393,12 +1403,14 @@ namespace Enf.OcsFFT.Core.Rf
 
             int nRange = 128;
             double fs = chirpBwMhz * 1.5e6;
-            int nPulseSmp = Math.Max(8, Math.Min(48, (int)Math.Round(pulseUs * 1e-6 * fs)));
+            int nPulseSmp = Math.Max(8, Math.Min(512, (int)Math.Round(pulseUs * 1e-6 * fs)));
             double bwHz = chirpBwMhz * 1e6;
             double tau = nPulseSmp / fs;
             double kChirp = bwHz / tau;
             double fc = carrierGhz * 1e9;
             double lambda = SpeedOfLight / Math.Max(1e6, fc);
+            double dr = SpeedOfLight / (2.0 * fs);
+            nRange = Math.Max(128, nPulseSmp + 140);
 
             // Reference LFM pulse (centered baseband chirp)
             var refRe = new double[nPulseSmp];
@@ -1412,9 +1424,17 @@ namespace Enf.OcsFFT.Core.Rf
                 refIm[n] = win * Math.Sin(ph);
             }
 
-            // Three targets: (rangeBin, dopplerVel m/s, amplitude)
+            // Three targets defined in physical range (m) so BW changes preserve target positions
             double priS = priUs * 1e-6;
-            int[] tgtBin = { 28, 62, 88 };
+            int spanBins = Math.Max(60, nRange - nPulseSmp - 12);
+            double maxRangeM = spanBins * dr;
+            double[] tgtRangeM = { maxRangeM * 0.22, maxRangeM * 0.52, maxRangeM * 0.78 };
+            int[] tgtBin =
+            {
+                Math.Max(4, Math.Min(nRange - nPulseSmp - 1, (int)Math.Round(tgtRangeM[0] / dr))),
+                Math.Max(4, Math.Min(nRange - nPulseSmp - 1, (int)Math.Round(tgtRangeM[1] / dr))),
+                Math.Max(4, Math.Min(nRange - nPulseSmp - 1, (int)Math.Round(tgtRangeM[2] / dr)))
+            };
             double[] tgtVel = { 42.0, -28.0, 10.0 };
             double[] tgtAmp = { 1.0, 0.72, 0.55 };
 
@@ -1487,29 +1507,30 @@ namespace Enf.OcsFFT.Core.Rf
             var rangeAxis = new double[nRange];
             var velAxis = new double[nDop];
             var zeroProfile = new double[nRange];
-            double dr = SpeedOfLight / (2.0 * fs);
+            var peakPwrLin = new double[nRange];
             double vUnamb = lambda / (2.0 * priS);
 
             for (int r = 0; r < nRange; r++)
             {
                 rangeAxis[r] = (r * dr) / 1000.0;
+                double maxPwr = 0.0;
                 for (int d = 0; d < nDop; d++)
                 {
+                    double pLin = (magTmp[d, r] / maxVal) * (magTmp[d, r] / maxVal);
+                    if (pLin > maxPwr) maxPwr = pLin;
                     double db = Math.Max(-55.0, 20.0 * Math.Log10(Math.Max(1e-5, magTmp[d, r] / maxVal)));
                     mapDb[d, r] = db;
                 }
-                zeroProfile[r] = mapDb[nDop / 2, r];
-                for (int d = 0; d < nDop; d++)
-                    if (mapDb[d, r] > zeroProfile[r]) zeroProfile[r] = mapDb[d, r];
+                peakPwrLin[r] = maxPwr;
+                zeroProfile[r] = Math.Max(-55.0, 10.0 * Math.Log10(Math.Max(1e-12, maxPwr)));
             }
             for (int d = 0; d < nDop; d++)
                 velAxis[d] = ((double)d / nDop - 0.5) * vUnamb;
 
-            // IEEE Std 686 CA-CFAR adaptive detection threshold (4 guard, 10 ref cells/side, Pfa=1e-4)
+            // CA-CFAR adaptive threshold on unclipped linear power (adapts alpha to actual cell count at edges)
             var cfarDb = new double[nRange];
-            int guard = 3, train = 10, nRef = 2 * train;
+            int guard = 3, train = 10;
             double pfa = 1e-4;
-            double cfarAlpha = nRef * (Math.Pow(pfa, -1.0 / nRef) - 1.0);
             int detections = 0;
             bool inPeak = false;
             for (int r = 0; r < nRange; r++)
@@ -1520,20 +1541,21 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     if (k >= 0 && k < nRange && Math.Abs(k - r) > guard)
                     {
-                        sumPwr += Math.Pow(10.0, zeroProfile[k] / 10.0);
+                        sumPwr += peakPwrLin[k];
                         cnt++;
                     }
                 }
-                double threshLin = (sumPwr / Math.Max(1, cnt)) * cfarAlpha;
+                double effAlpha = cnt > 0 ? cnt * (Math.Pow(pfa, -1.0 / cnt) - 1.0) : 12.0;
+                double threshLin = (sumPwr / Math.Max(1, cnt)) * effAlpha;
                 cfarDb[r] = Math.Max(-55.0, Math.Min(0.0, 10.0 * Math.Log10(Math.Max(1e-12, threshLin))));
-                bool above = zeroProfile[r] > cfarDb[r] && zeroProfile[r] > -25.0;
+                bool above = zeroProfile[r] > cfarDb[r];
                 if (above && !inPeak) { detections++; inPeak = true; }
                 else if (!above) inPeak = false;
             }
 
             double rRes = SpeedOfLight / (2.0 * bwHz);
             double vRes = vUnamb / numPulses;
-            double procGain = 10.0 * Math.Log10(Math.Max(1.0, bwHz * (pulseUs * 1e-6) * numPulses));
+            double procGain = 10.0 * Math.Log10(Math.Max(1.0, bwHz * tau * numPulses));
 
             string summary = string.Format(CultureInfo.InvariantCulture,
                 "LFM Radar (fc={0:F2} GHz, BW={1:F1} MHz, τ={2:F1} µs, M={3} pulses)\r\n" +
@@ -1851,34 +1873,40 @@ namespace Enf.OcsFFT.Core.Rf
             }
         }
 
-        private static double[,] BuildRayleighGramReal(int nr, int nt, Random rng)
+        private static double[,] BuildRayleighGramHermitian2N(int nr, int nt, Random rng)
         {
             int m = Math.Min(nr, nt);
+            int inner = nr <= nt ? nt : nr;
             var hRe = new double[nr, nt];
             var hIm = new double[nr, nt];
             for (int r = 0; r < nr; r++)
                 for (int c = 0; c < nt; c++)
                 {
-                    hRe[r, c] = NextGaussian(rng) * 0.7071;
-                    hIm[r, c] = NextGaussian(rng) * 0.7071;
+                    hRe[r, c] = NextGaussian(rng) * 0.70710678;
+                    hIm[r, c] = NextGaussian(rng) * 0.70710678;
                 }
-            var g = new double[m, m];
+            var g2N = new double[2 * m, 2 * m];
             for (int i = 0; i < m; i++)
+            {
                 for (int j = 0; j < m; j++)
                 {
-                    double acc = 0.0;
-                    int inner = nr <= nt ? nt : nr;
+                    double accRe = 0.0, accIm = 0.0;
                     for (int k = 0; k < inner; k++)
                     {
                         double aR = nr <= nt ? hRe[i, k] : hRe[k, i];
-                        double aI = nr <= nt ? hIm[i, k] : hIm[k, i];
+                        double aI = nr <= nt ? hIm[i, k] : -hIm[k, i];
                         double bR = nr <= nt ? hRe[j, k] : hRe[k, j];
-                        double bI = nr <= nt ? hIm[j, k] : hIm[k, j];
-                        acc += aR * bR + aI * bI;
+                        double bI = nr <= nt ? -hIm[j, k] : hIm[k, j];
+                        accRe += aR * bR - aI * bI;
+                        accIm += aR * bI + aI * bR;
                     }
-                    g[i, j] = acc;
+                    g2N[i, j] = accRe;
+                    g2N[i + m, j + m] = accRe;
+                    g2N[i, j + m] = -accIm;
+                    g2N[i + m, j] = accIm;
                 }
-            return g;
+            }
+            return g2N;
         }
 
         private static double[] JacobiSymmetricEigenvalues(double[,] a, int n)
@@ -2109,13 +2137,13 @@ namespace Enf.OcsFFT.Core.Rf
                 double fm = Math.Pow(10.0, exp);
                 off[i] = fm;
                 logOff[i] = exp;
-                double leesonLin = 0.5 * floorLin * (1.0 + (fLeeson / fm) * (fLeeson / fm)) * (1.0 + flickerCornerHz / fm);
+                double leesonLin = floorLin * (1.0 + (fLeeson / fm) * (fLeeson / fm)) * (1.0 + flickerCornerHz / fm);
                 freeDb[i] = Math.Max(-178.0, 10.0 * Math.Log10(Math.Max(1e-20, leesonLin)));
 
                 double r = fm / pllLoopBwHz;
-                double hHigh = (r * r) / (1.0 + r * r); // VCO high-pass shaped by loop
-                double hLow = 1.0 / (1.0 + r * r);      // PLL reference/CP low-pass floor
-                double closedLin = leesonLin * hHigh * hHigh + pllFloorLin * hLow * hLow;
+                double hHighPwr = (r * r) / (1.0 + r * r); // 1st-order high-pass power gain
+                double hLowPwr = 1.0 / (1.0 + r * r);      // 1st-order low-pass power gain
+                double closedLin = leesonLin * hHighPwr + pllFloorLin * hLowPwr;
                 pllDb[i] = Math.Max(-178.0, 10.0 * Math.Log10(Math.Max(1e-20, closedLin)));
             }
 

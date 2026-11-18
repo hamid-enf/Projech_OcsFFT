@@ -149,7 +149,9 @@
                                                   Checked="OnRobVisualToggle" Unchecked="OnRobVisualToggle" />
                                         <CheckBox x:Name="RobShadowCheck" Content="Floor Shadows" IsChecked="True" Margin="0,2,10,2"
                                                   Checked="OnRobVisualToggle" Unchecked="OnRobVisualToggle" />
-                                        <CheckBox x:Name="RobTrailCheck" Content="TCP Trail" IsChecked="True" Margin="0,2,0,2"
+                                        <CheckBox x:Name="RobTrailCheck" Content="TCP Trail" IsChecked="True" Margin="0,2,10,2"
+                                                  Checked="OnRobVisualToggle" Unchecked="OnRobVisualToggle" />
+                                        <CheckBox x:Name="RobEnvelopeCheck" Content="Work Envelope" IsChecked="False" Margin="0,2,0,2"
                                                   Checked="OnRobVisualToggle" Unchecked="OnRobVisualToggle" />
                                     </WrapPanel>
                                     <WrapPanel Margin="0,6,0,0">
@@ -218,8 +220,11 @@
                                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Target Z (m):" VerticalAlignment="Center" />
                                         <TextBox Grid.Row="2" Grid.Column="1" x:Name="Rob3dIkZBox" Text="0.48" Margin="0,2" />
                                     </Grid>
-                                    <Button Content="Solve 6-DOF Numerical IK" Click="OnSolve6DofIk" Padding="10,5" Margin="0,6,0,0"
-                                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Solve 6-DOF IK" Click="OnSolve6DofIk" Padding="10,5" Margin="0,0,6,2"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <Button Content="Quintic Min-Jerk Move" Click="OnQuinticMoveToTarget" Padding="10,5" Margin="0,0,0,2" />
+                                    </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
 
@@ -390,24 +395,26 @@
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
                                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Lookahead Ld (m):" VerticalAlignment="Center" />
                                         <TextBox Grid.Row="0" Grid.Column="1" x:Name="RobMobLookBox" Text="0.35" Margin="0,2" />
                                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Cruise Speed (m/s):" VerticalAlignment="Center" />
                                         <TextBox Grid.Row="1" Grid.Column="1" x:Name="RobMobSpeedBox" Text="0.75" Margin="0,2" />
-                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="PID Kp / Ki / Kd:" VerticalAlignment="Center" />
-                                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                        <CheckBox Grid.Row="2" Grid.ColumnSpan="2" x:Name="RobMobObsCheck" Content="APF Obstacle Avoidance (3 Obstacles)"
+                                                  IsChecked="True" Margin="0,4" Checked="OnRunMobileAndPid" Unchecked="OnRunMobileAndPid" />
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="PID Kp / Ki / Kd:" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
                                             <TextBox x:Name="RobPidKpBox" Text="18.0" Width="46" Margin="0,0,4,0" />
                                             <TextBox x:Name="RobPidKiBox" Text="24.0" Width="46" Margin="0,0,4,0" />
                                             <TextBox x:Name="RobPidKdBox" Text="2.8" Width="46" />
                                         </StackPanel>
-                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Plant wn / zeta:" VerticalAlignment="Center" />
-                                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Plant wn / zeta:" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
                                             <TextBox x:Name="RobPlantWnBox" Text="6.0" Width="70" Margin="0,0,6,0" />
                                             <TextBox x:Name="RobPlantZetaBox" Text="0.55" Width="70" />
                                         </StackPanel>
-                                        <Button Grid.Row="4" Grid.ColumnSpan="2" Content="Auto-Tune PID (Ziegler-Nichols)" Click="OnAutoTunePid" Margin="0,5,0,0" Padding="8,4" />
+                                        <Button Grid.Row="5" Grid.ColumnSpan="2" Content="Auto-Tune PID (Ziegler-Nichols)" Click="OnAutoTunePid" Margin="0,5,0,0" Padding="8,4" />
                                     </Grid>
                                     <WrapPanel Margin="0,6,0,0">
                                         <Button Content="Simulate Path + PID" Click="OnRunMobileAndPid" Padding="10,5"

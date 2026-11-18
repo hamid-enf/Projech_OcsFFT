@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / CircuitLabEngine.cs
 // ---------------------------------------------------------------------
 // DSP Lab Phase 1: Comprehensive analog circuit simulation & hardware-in-
@@ -698,8 +698,8 @@ namespace Enf.OcsFFT.Core.Signals
                 if (rowSum > norm) norm = rowSum;
             }
             int s = 0;
-            while (norm > 0.25) { norm *= 0.5; s++; }
-            double invPow = 1.0 / (1 << s);
+            while (norm > 0.25 && s < 40) { norm *= 0.5; s++; }
+            double invPow = Math.Pow(0.5, s);
 
             var scaled = new double[3, 3];
             for (int r = 0; r < 3; r++)

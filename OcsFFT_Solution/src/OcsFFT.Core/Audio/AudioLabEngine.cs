@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Audio / AudioLabEngine.cs
 // ---------------------------------------------------------------------
 // Unified Analog + Digital Audio Engineering Laboratory Engine:
@@ -254,27 +254,31 @@ namespace Enf.OcsFFT.Core.Audio
                     fundPow += pow[k];
             }
 
+            bool hasSignal = rms > 1e-12 && fundPow > 1e-24;
             double harmPow = 0.0;
-            for (int h = 2; h <= 10; h++)
+            if (hasSignal)
             {
-                int hBin = (int)Math.Round(fundBin * (double)h);
-                if (hBin + 3 > maxBin) break;
-                for (int k = Math.Max(minBin, hBin - 3); k <= Math.Min(maxBin, hBin + 3); k++)
+                for (int h = 2; h <= 10; h++)
                 {
-                    if (Math.Abs(k - fundBin) > 4)
-                        harmPow += pow[k];
+                    int hBin = (int)Math.Round(fundBin * (double)h);
+                    if (hBin > maxBin) break;
+                    for (int k = Math.Max(minBin, hBin - 3); k <= Math.Min(maxBin, hBin + 3); k++)
+                    {
+                        if (Math.Abs(k - fundBin) > 4)
+                            harmPow += pow[k];
+                    }
                 }
             }
 
             double noiseDistPow = Math.Max(0.0, totalBandPow - fundPow);
-            double thdPct = fundPow > 1e-24 ? 100.0 * Math.Sqrt(harmPow / fundPow) : 0.0;
-            double thdnPct = fundPow > 1e-24 ? 100.0 * Math.Sqrt(noiseDistPow / fundPow) : 0.0;
-            double sinadDb = noiseDistPow > 1e-24 && fundPow > 1e-24
+            double thdPct = hasSignal ? 100.0 * Math.Sqrt(harmPow / fundPow) : double.NaN;
+            double thdnPct = hasSignal ? 100.0 * Math.Sqrt(noiseDistPow / fundPow) : double.NaN;
+            double sinadDb = hasSignal && noiseDistPow > 1e-24
                 ? 10.0 * Math.Log10(fundPow / noiseDistPow)
-                : 120.0;
-            double enob = (sinadDb - 1.76) / 6.02;
+                : (hasSignal ? 120.0 : double.NaN);
+            double enob = hasSignal && !double.IsNaN(sinadDb) ? (sinadDb - 1.76) / 6.02 : double.NaN;
 
-            double yinHz = LoudnessMeter.EstimatePitchYinHz(samples, sampleRateHz, 50.0, 2000.0);
+            double yinHz = hasSignal ? LoudnessMeter.EstimatePitchYinHz(samples, sampleRateHz, 50.0, 2000.0) : double.NaN;
 
             return new AudioSignalMetrics
             {
@@ -287,15 +291,19 @@ namespace Enf.OcsFFT.Core.Audio
                 CrestFactorDb = crestDb,
                 Dbu = dbu,
                 Dbv = dbv,
-                FundamentalHz = fundHz,
+                FundamentalHz = hasSignal ? fundHz : double.NaN,
                 YinPitchHz = yinHz,
                 ThdPercent = thdPct,
                 ThdPlusNoisePercent = thdnPct,
                 SinadDb = sinadDb,
                 Enob = enob,
-                Summary = string.Format(CultureInfo.InvariantCulture,
-                    "RMS={0:F2} dBFS ({1:F2} dBu) | Peak={2:F2} dBFS | Crest={3:F1} dB | f0={4:F1} Hz | THD={5:F4}% | THD+N={6:F4}% | SINAD={7:F1} dB (ENOB {8:F2})",
-                    rmsDbfs, dbu, peakDbfs, crestDb, fundHz, thdPct, thdnPct, sinadDb, enob)
+                Summary = hasSignal
+                    ? string.Format(CultureInfo.InvariantCulture,
+                        "RMS={0:F2} dBFS ({1:F2} dBu) | Peak={2:F2} dBFS | Crest={3:F1} dB | f0={4:F1} Hz | THD={5:F4}% | THD+N={6:F4}% | SINAD={7:F1} dB (ENOB {8:F2})",
+                        rmsDbfs, dbu, peakDbfs, crestDb, fundHz, thdPct, thdnPct, sinadDb, enob)
+                    : string.Format(CultureInfo.InvariantCulture,
+                        "SILENT / NO SIGNAL | RMS={0:F2} dBFS | Peak={1:F2} dBFS | THD=N/A | SINAD=N/A | ENOB=N/A",
+                        rmsDbfs, peakDbfs)
             };
         }
 
@@ -374,7 +382,9 @@ namespace Enf.OcsFFT.Core.Audio
             double a3 = 0.025,
             double slewLimitVPerUs = 5.0)
         {
-            if (sampleRateHz < 44100.0) sampleRateHz = 48000.0;
+            if (!(sampleRateHz > 0.0)) sampleRateHz = 48000.0;
+            if (mode == ImdTestMode.Ccif19k20k && sampleRateHz <= 42000.0) sampleRateHz = 48000.0;
+            else if (sampleRateHz < 16000.0) sampleRateHz = 16000.0;
             const int nfft = 16384;
 
             double f1 = mode == ImdTestMode.Smpte60Hz7kHz ? 60.0 : 19000.0;
@@ -504,7 +514,8 @@ namespace Enf.OcsFFT.Core.Audio
         // ==================================================================
         public static RiaaAnalysisResult AnalyzeRiaaPhono(double sampleRateHz = 48000.0, bool includeIecSubsonic = false)
         {
-            if (sampleRateHz < 44100.0) sampleRateHz = 48000.0;
+            if (!(sampleRateHz > 0.0)) sampleRateHz = 48000.0;
+            else if (sampleRateHz < 8000.0) sampleRateHz = 8000.0;
 
             const double tau1 = 3180e-6; // 50.05 Hz pole
             const double tau2 = 318e-6;  // 500.5 Hz zero

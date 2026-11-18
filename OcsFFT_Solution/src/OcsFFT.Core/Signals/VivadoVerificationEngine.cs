@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / VivadoVerificationEngine.cs
 // ---------------------------------------------------------------------
 // DSP Lab Phase 2 & 3: Smart Vivado FPGA vs OcsFFT Golden Reference
@@ -306,8 +306,19 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentOutOfRangeException("sampleRateHz");
 
             int n = FftEngine.IsPowerOfTwo(inputRe.Length) ? inputRe.Length : FftEngine.NextPowerOfTwo(inputRe.Length);
-            if (vivadoOutRe != null && vivadoOutRe.Length >= 4 && FftEngine.IsPowerOfTwo(vivadoOutRe.Length) && vivadoOutRe.Length < n)
-                n = vivadoOutRe.Length;
+            bool lengthMismatch = vivadoOutRe != null && vivadoOutRe.Length != n;
+            bool hasNonFinite = false;
+            for (int i = 0; i < inputRe.Length; i++)
+                if (double.IsNaN(inputRe[i]) || double.IsInfinity(inputRe[i])) { hasNonFinite = true; break; }
+            if (!hasNonFinite && inputIm != null)
+                for (int i = 0; i < inputIm.Length; i++)
+                    if (double.IsNaN(inputIm[i]) || double.IsInfinity(inputIm[i])) { hasNonFinite = true; break; }
+            if (!hasNonFinite && vivadoOutRe != null)
+                for (int i = 0; i < vivadoOutRe.Length; i++)
+                    if (double.IsNaN(vivadoOutRe[i]) || double.IsInfinity(vivadoOutRe[i])) { hasNonFinite = true; break; }
+            if (!hasNonFinite && vivadoOutIm != null)
+                for (int i = 0; i < vivadoOutIm.Length; i++)
+                    if (double.IsNaN(vivadoOutIm[i]) || double.IsInfinity(vivadoOutIm[i])) { hasNonFinite = true; break; }
 
             var refRe = new double[n];
             var refIm = new double[n];
@@ -457,6 +468,18 @@ namespace Enf.OcsFFT.Core.Signals
             var strengths = new List<string>();
             var findings = new List<string>();
             VerdictStatus verdict = VerdictStatus.Pass;
+
+            if (hasNonFinite)
+            {
+                verdict = VerdictStatus.Fail;
+                findings.Add("Non-finite sample (NaN or Infinity) detected in input or Vivado output.");
+            }
+            if (lengthMismatch)
+            {
+                verdict = VerdictStatus.Fail;
+                findings.Add("Length mismatch: Reference N=" + n.ToString(CultureInfo.InvariantCulture)
+                    + " vs Vivado output length=" + vivadoOutRe.Length.ToString(CultureInfo.InvariantCulture) + ".");
+            }
 
             if (refPeakBin == vivPeakBin)
                 strengths.Add("Peak bin exact match at bin " + refPeakBin.ToString(CultureInfo.InvariantCulture)

@@ -41,10 +41,13 @@ namespace Enf.OcsFFT.App.Views
         private JointTrajectory _animJ2;
         private int _animIdx;
 
-        // 3D Pick & Place animation + TCP trail
+        // 3D Pick & Place animation + Quintic trajectory + TCP trail
         private DispatcherTimer _pickPlaceTimer;
         private PickPlaceKeyframe[] _pickPlaceFrames;
         private int _pickPlaceIdx;
+        private DispatcherTimer _quinticTimer;
+        private QuinticTrajectoryFrame[] _quinticFrames;
+        private int _quinticIdx;
         private bool _carryingWorkpiece;
         private string _pickPlacePhase = "Manual";
         private readonly List<Point3D> _tcpTrail = new List<Point3D>();
@@ -102,6 +105,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_anim2dTimer != null) _anim2dTimer.Stop();
                 if (_pickPlaceTimer != null) _pickPlaceTimer.Stop();
+                if (_quinticTimer != null) _quinticTimer.Stop();
             }
             if (RobEstopBtn != null)
             {
@@ -120,6 +124,7 @@ namespace Enf.OcsFFT.App.Views
             _pickPlacePhase = "Manual";
             _tcpTrail.Clear();
             if (_pickPlaceTimer != null) _pickPlaceTimer.Stop();
+            if (_quinticTimer != null) _quinticTimer.Stop();
             if (RobEstopBtn != null) RobEstopBtn.Content = "E-STOP";
             _suppressSliders = true;
             if (RobJ1Slider != null) RobJ1Slider.Value = 25;
@@ -375,6 +380,43 @@ namespace Enf.OcsFFT.App.Views
             Render3d6DofArm(ik);
         }
 
+        private void OnQuinticMoveToTarget(object sender, RoutedEventArgs e)
+        {
+            if (_eStopActive) return;
+            double x = ParseD(Rob3dIkXBox, 0.45);
+            double y = ParseD(Rob3dIkYBox, 0.22);
+            double z = ParseD(Rob3dIkZBox, 0.48);
+            double payload = Math.Max(0.0, ParseD(Rob3dPayloadBox, 1.5));
+            double[] startQ = Read6DofSliders();
+            Arm6DofChainResult ik = RoboticsLabWorldEngine.Solve6DofPositionIk(x, y, z, startQ, CurrentPreset, payload);
+            _quinticFrames = RoboticsLabWorldEngine.PlanQuinticJointTrajectory(startQ, ik.JointAnglesDeg, 1.6, 48, CurrentPreset, payload);
+            if (_quinticFrames == null || _quinticFrames.Length == 0) return;
+            if (_pickPlaceTimer != null) _pickPlaceTimer.Stop();
+            if (_quinticTimer != null) _quinticTimer.Stop();
+            _quinticIdx = 0;
+            _quinticTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+            _quinticTimer.Tick += delegate
+            {
+                if (_eStopActive || _quinticIdx >= _quinticFrames.Length)
+                {
+                    _quinticTimer.Stop();
+                    return;
+                }
+                QuinticTrajectoryFrame fr = _quinticFrames[_quinticIdx++];
+                _pickPlacePhase = string.Format(CultureInfo.InvariantCulture, "Quintic t={0:F2}s (τ_max={1:F1} N·m)", fr.TimeSec, fr.MaxTorqueNm);
+                _suppressSliders = true;
+                RobJ1Slider.Value = fr.JointsDeg[0];
+                RobJ2Slider.Value = fr.JointsDeg[1];
+                RobJ3Slider.Value = fr.JointsDeg[2];
+                RobJ4Slider.Value = fr.JointsDeg[3];
+                RobJ5Slider.Value = fr.JointsDeg[4];
+                RobJ6Slider.Value = fr.JointsDeg[5];
+                _suppressSliders = false;
+                Render3d6DofArm();
+            };
+            _quinticTimer.Start();
+        }
+
         private void OnPlayPickPlace(object sender, RoutedEventArgs e)
         {
             if (_eStopActive) return;
@@ -500,22 +542,32 @@ namespace Enf.OcsFFT.App.Views
             if (RobTrailCheck == null || RobTrailCheck.IsChecked == true)
                 RoboticsMesh3DBuilder.AddTcpTrail(grp, _tcpTrail, Color.FromRgb(56, 189, 248));
 
+            if (RobEnvelopeCheck != null && RobEnvelopeCheck.IsChecked == true)
+            {
+                double reach = CurrentPreset == Robot6DofPreset.KukaKr6 ? 0.90
+                    : (CurrentPreset == Robot6DofPreset.DesktopArm ? 0.55 : 0.85);
+                RoboticsMesh3DBuilder.AddWorkspaceEnvelopeDome(grp, reach, 0.14);
+            }
+
             Rob3dViewport.Children.Clear();
             Rob3dViewport.Children.Add(new ModelVisual3D { Content = grp });
             UpdateOrbitCamera(Rob3dViewport, _cam3dYaw, _cam3dPitch, _cam3dDist, 0.36);
 
+            Manipulability6DofResult manip = RoboticsLabWorldEngine.Compute6DofManipulability(q, CurrentPreset);
+
             if (Rob3dReadoutBox != null)
             {
                 Rob3dReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
-                    "Mode: {0} | Collision Clearance: {1:F3} m {2}\r\n" +
+                    "Mode: {0} | Clearance: {1:F3} m {2}\r\n" +
                     "TCP Pos (m)   : ({3:F3}, {4:F3}, {5:F3}) | IK err={6:F4} m\r\n" +
-                    "Gravity Torque: J1={7:F1} J2={8:F1} J3={9:F1} J4={10:F1} J5={11:F1} N·m\r\n" +
-                    "Joints (deg)  : [{12:F1}, {13:F1}, {14:F1}, {15:F1}, {16:F1}, {17:F1}]",
+                    "Manipulability: μ={7:F4} | σmin={8:F3} | κ={9:F1} {10}\r\n" +
+                    "Gravity Torque: J1={11:F1} J2={12:F1} J3={13:F1} J4={14:F1} J5={15:F1} N·m",
                     _pickPlacePhase, fk.MinCollisionClearanceM,
                     fk.CollidingLinkIndex >= 0 ? "[LINK " + fk.CollidingLinkIndex + " COLLISION!]" : "[CLEAR]",
                     fk.TcpPos.X, fk.TcpPos.Y, fk.TcpPos.Z, fk.IkErrorMeters,
-                    fk.JointTorquesNm[0], fk.JointTorquesNm[1], fk.JointTorquesNm[2], fk.JointTorquesNm[3], fk.JointTorquesNm[4],
-                    q[0], q[1], q[2], q[3], q[4], q[5]);
+                    manip.YoshikawaIndex, manip.SigmaMin, manip.ConditionNumber,
+                    manip.IsNearSingular ? "[SINGULAR!]" : "[OK]",
+                    fk.JointTorquesNm[0], fk.JointTorquesNm[1], fk.JointTorquesNm[2], fk.JointTorquesNm[3], fk.JointTorquesNm[4]);
             }
         }
 
@@ -820,13 +872,26 @@ namespace Enf.OcsFFT.App.Views
             RobFooterText.Text = "Exported mobile robot path CSV -> " + System.IO.Path.GetFileName(dlg.FileName);
         }
 
+        private static SpatialObstacle[] GetMobileObstacles()
+        {
+            return new[]
+            {
+                new SpatialObstacle { Label = "Crate A", X = 1.25, Y = 0.42, Z = 0.0, Radius = 0.20 },
+                new SpatialObstacle { Label = "Pillar B", X = 2.38, Y = 1.32, Z = 0.0, Radius = 0.22 },
+                new SpatialObstacle { Label = "Rack C", X = 1.55, Y = 2.38, Z = 0.0, Radius = 0.20 }
+            };
+        }
+
         private void RunMobileAndPid()
         {
             double ld = ParseD(RobMobLookBox, 0.35);
             double spd = ParseD(RobMobSpeedBox, 0.75);
             double[] wx = { 0.0, 0.8, 1.8, 2.5, 2.2, 1.0, 0.3 };
             double[] wy = { 0.0, 0.1, 0.8, 1.8, 2.5, 2.3, 1.4 };
-            _lastMobileRes = RoboticsLabWorldEngine.SimulateDifferentialDrive(wx, wy, ld, spd, 0.04);
+            bool useApf = RobMobObsCheck != null && RobMobObsCheck.IsChecked == true;
+            _lastMobileRes = useApf
+                ? RoboticsLabWorldEngine.SimulateMobileWithObstacles(wx, wy, GetMobileObstacles(), ld, spd, 0.04)
+                : RoboticsLabWorldEngine.SimulateDifferentialDrive(wx, wy, ld, spd, 0.04);
             DrawMobilePath();
 
             double kp = ParseD(RobPidKpBox, 18.0), ki = ParseD(RobPidKiBox, 24.0), kd = ParseD(RobPidKdBox, 2.8);
@@ -879,6 +944,39 @@ namespace Enf.OcsFFT.App.Views
 
             double[] wx = { 0.0, 0.8, 1.8, 2.5, 2.2, 1.0, 0.3 };
             double[] wy = { 0.0, 0.1, 0.8, 1.8, 2.5, 2.3, 1.4 };
+            if (RobMobObsCheck != null && RobMobObsCheck.IsChecked == true)
+            {
+                SpatialObstacle[] obs = GetMobileObstacles();
+                for (int i = 0; i < obs.Length; i++)
+                {
+                    double rPx = obs[i].Radius * scale;
+                    double oxPx = ox + obs[i].X * scale;
+                    double oyPx = oy - obs[i].Y * scale;
+                    var halo = new Ellipse
+                    {
+                        Width = 2.0 * (rPx + 0.18 * scale),
+                        Height = 2.0 * (rPx + 0.18 * scale),
+                        Stroke = new SolidColorBrush(Color.FromArgb(90, 249, 115, 22)),
+                        StrokeThickness = 1.0,
+                        StrokeDashArray = new DoubleCollection { 3, 3 }
+                    };
+                    Canvas.SetLeft(halo, oxPx - (rPx + 0.18 * scale));
+                    Canvas.SetTop(halo, oyPx - (rPx + 0.18 * scale));
+                    c.Children.Add(halo);
+
+                    var disc = new Ellipse
+                    {
+                        Width = 2.0 * rPx,
+                        Height = 2.0 * rPx,
+                        Fill = new SolidColorBrush(Color.FromArgb(165, 220, 38, 38)),
+                        Stroke = new SolidColorBrush(Color.FromRgb(252, 165, 165)),
+                        StrokeThickness = 1.5
+                    };
+                    Canvas.SetLeft(disc, oxPx - rPx);
+                    Canvas.SetTop(disc, oyPx - rPx);
+                    c.Children.Add(disc);
+                }
+            }
             var refPoly = new Polyline { Stroke = new SolidColorBrush(Color.FromRgb(148, 163, 184)), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 5, 4 } };
             for (int i = 0; i < wx.Length; i++) refPoly.Points.Add(new Point(ox + wx[i] * scale, oy - wy[i] * scale));
             c.Children.Add(refPoly);

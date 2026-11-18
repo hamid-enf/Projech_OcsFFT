@@ -103,7 +103,7 @@ namespace Enf.OcsFFT.App.Controls
                     else
                     {
                         double clamped = Math.Min(1.0, mag);
-                        double z = -0.95 + 1.80 * Math.Pow(clamped, 0.85);
+                        double z = -1.0 + 2.0 * Math.Pow(clamped, 0.85);
                         if (trackRe != null && trackIm != null)
                         {
                             double minD2 = 1e9;
@@ -114,7 +114,7 @@ namespace Enf.OcsFFT.App.Controls
                                 double d2 = dr * dr + di * di;
                                 if (d2 < minD2) minD2 = d2;
                             }
-                            if (minD2 < 0.014) z = Math.Min(1.0, z + 0.28 * Math.Exp(-minD2 / 0.004));
+                            if (minD2 < 0.014) z = Math.Min(1.0, z + 0.25 * Math.Exp(-minD2 / 0.004));
                         }
                         h[r, c] = Math.Max(-1.0, Math.Min(1.0, z));
                     }

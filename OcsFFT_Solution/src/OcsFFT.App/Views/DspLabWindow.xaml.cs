@@ -116,6 +116,10 @@ namespace Enf.OcsFFT.App.Views
         private bool _paramsDockExpanded = true;
         private bool _schematicDockExpanded = true;
 
+        // ---- Scope subscription & HIL DAC command generation ----
+        private readonly ScopeTapHub.Tap _scopeTap;
+        private int _hilDacCmdGen;
+
         // ---- Signal Lab Bridge cache ----
         private DspLabStimulusPayload _bridgePayload;
 
@@ -126,6 +130,7 @@ namespace Enf.OcsFFT.App.Views
 
             InitializeCharts();
             InitializeCompleteLabCharts();
+            _scopeTap = ScopeTapHub.Subscribe();
 
             // Route mouse-wheel smoothly across read-only metric TextBoxes so
             // left-hand control ScrollViewers never lock up while scrolling.
@@ -148,6 +153,7 @@ namespace Enf.OcsFFT.App.Views
                 StopControlHilPid();
                 StopAudioLabResources();
                 _hwTimer.Stop();
+                if (_scopeTap != null) _scopeTap.Dispose();
                 DspLabBridge.StimulusPublished -= OnBridgeStimulusPublished;
             };
 
@@ -918,17 +924,20 @@ namespace Enf.OcsFFT.App.Views
 
             var app = Application.Current as App;
             EnfBoardSettings link = app != null && app.Config != null ? app.Config.EnfBoard : new EnfBoardSettings();
+            int cmdGen = Interlocked.Increment(ref _hilDacCmdGen);
             _hilDacBusy = true;
             HilSendDacBtn.IsEnabled = false;
             HilStatusText.Text = "Uploading stimulus (" + FormatSiHz(sqFreq) + ") to STM32H743 DAC" + (dacCh + 1) + "…";
 
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string verdict;
+                string verdict = "DAC upload cancelled.";
                 bool ok = false;
                 try
                 {
                     EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
+                    if (Interlocked.CompareExchange(ref _hilDacCmdGen, 0, 0) != cmdGen)
+                        return;
                     EnfDacEcho echo = board.SetDacWaveform(dacCh, plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
                     ok = echo.Received == echo.Points;
                     verdict = "DAC" + (dacCh + 1) + (dacCh == 0 ? " (PA4)" : " (PA5)")
@@ -938,13 +947,19 @@ namespace Enf.OcsFFT.App.Views
                 {
                     verdict = "DAC upload failed: " + ex.Message;
                 }
-                Dispatcher.BeginInvoke(new Action(delegate
+                finally
                 {
-                    _hilDacBusy = false;
-                    HilSendDacBtn.IsEnabled = true;
-                    HilStatusText.Text = verdict;
-                    if (ok) ScopeTapHub.ReportAwgLive(dacCh, plan.ClockPlan.Fout, plan.ClockPlan.Path == "exact");
-                }));
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (Interlocked.CompareExchange(ref _hilDacCmdGen, 0, 0) == cmdGen)
+                        {
+                            _hilDacBusy = false;
+                            HilSendDacBtn.IsEnabled = true;
+                            HilStatusText.Text = verdict;
+                            if (ok) ScopeTapHub.ReportAwgLive(dacCh, plan.ClockPlan.Fout, plan.ClockPlan.Path == "exact");
+                        }
+                    }));
+                }
             });
         }
 
@@ -953,12 +968,19 @@ namespace Enf.OcsFFT.App.Views
             EnfDevice board = BoardSession.Device;
             if (board == null) { HilStatusText.Text = "Board not connected."; return; }
             int dacCh = HilDacPinCombo != null ? HilDacPinCombo.SelectedIndex : 0;
+            int cmdGen = Interlocked.Increment(ref _hilDacCmdGen);
+            _hilDacBusy = false;
+            HilSendDacBtn.IsEnabled = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string msg;
                 try { board.SetDacStop(dacCh); msg = "DAC" + (dacCh + 1) + " stopped."; }
                 catch (Exception ex) { msg = "DAC stop failed: " + ex.Message; }
-                Dispatcher.BeginInvoke(new Action(delegate { HilStatusText.Text = msg; }));
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (Interlocked.CompareExchange(ref _hilDacCmdGen, 0, 0) == cmdGen)
+                        HilStatusText.Text = msg;
+                }));
             });
         }
 
@@ -1010,14 +1032,16 @@ namespace Enf.OcsFFT.App.Views
             if (twoCh)
             {
                 if (_hilVinBuf == null || _hilVinBuf.Length != want) _hilVinBuf = new double[want];
+                // Read both channels back-to-back in same UI tick and crop from common tail
                 int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatest(_hilVinBuf);
-                if (gotIn >= 32)
+                int gotOut2 = ScopeTapHub.Channels[voutCh].SnapshotLatest(_hilScopeBuf);
+                if (gotIn >= 32 && gotOut2 >= 32)
                 {
-                    int n = Math.Min(gotIn, gotOut);
+                    int n = Math.Min(gotIn, gotOut2);
                     var vinSlice = new double[n];
                     var voutMatched = new double[n];
                     Array.Copy(_hilVinBuf, gotIn - n, vinSlice, 0, n);
-                    Array.Copy(voutSlice, gotOut - n, voutMatched, 0, n);
+                    Array.Copy(_hilScopeBuf, gotOut2 - n, voutMatched, 0, n);
                     _hilLastVinSlice = vinSlice;
                     _hilLastVoutSlice = voutMatched;
 
@@ -2110,9 +2134,10 @@ namespace Enf.OcsFFT.App.Views
             bool isInv = XfftModeCombo != null && XfftModeCombo.SelectedIndex == 1;
             WindowKind win = ReadXfftWindow();
 
+            bool hasTarget = _xfftVivOutRe != null && _xfftVivOutRe.Length == nfft;
             double[] targetRe = _xfftVivOutRe;
             double[] targetIm = _xfftVivOutIm;
-            if (targetRe == null || targetRe.Length != nfft)
+            if (!hasTarget)
             {
                 targetRe = (double[])_xfftInRe.Clone();
                 targetIm = (double[])_xfftInIm.Clone();
@@ -2131,10 +2156,18 @@ namespace Enf.OcsFFT.App.Views
 
             _xfftReport = VivadoVerificationEngine.VerifyFftWithVivado(
                 _xfftInRe, _xfftInIm, targetRe, targetIm, fs, isInv, win,
-                XfftBitRevCheck != null && XfftBitRevCheck.IsChecked == true,
-                XfftAutoScaleCheck == null || XfftAutoScaleCheck.IsChecked == true);
+                hasTarget && XfftBitRevCheck != null && XfftBitRevCheck.IsChecked == true,
+                !hasTarget || XfftAutoScaleCheck == null || XfftAutoScaleCheck.IsChecked == true);
 
-            RenderXfftChartsAndReport(_xfftVivOutRe != null && _xfftVivOutRe.Length == nfft);
+            if (!hasTarget)
+            {
+                _xfftReport.Verdict = VerdictStatus.Suspect;
+                _xfftReport.Strengths.Clear();
+                _xfftReport.Findings.Clear();
+                _xfftReport.Findings.Add("No Vivado XFFT target output loaded — showing IEEE-754 reference spectrum only.");
+            }
+
+            RenderXfftChartsAndReport(hasTarget);
         }
 
         private void OnOptimizeXfftScaleSch(object sender, RoutedEventArgs e)

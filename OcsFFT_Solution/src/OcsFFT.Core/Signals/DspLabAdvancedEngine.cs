@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / DspLabAdvancedEngine.cs
 // ---------------------------------------------------------------------
 // Advanced R&D capabilities for DSP Lab:
@@ -408,8 +408,14 @@ namespace Enf.OcsFFT.Core.Signals
                 s2 = s1;
                 s1 = s0;
             }
-            double re = s1 - s2 * Math.Cos(omega);
-            double im = s2 * Math.Sin(omega);
+            double zRe = s1 - s2 * Math.Cos(omega);
+            double zIm = s2 * Math.Sin(omega);
+            // Multiply by e^{-j*omega*(N-1)} so Goertzel matches DFT X(w) = sum x[n] e^{-j*w*n}
+            double rotAngle = omega * (n - 1);
+            double cRot = Math.Cos(rotAngle);
+            double sRot = Math.Sin(rotAngle);
+            double re = zRe * cRot + zIm * sRot;
+            double im = zIm * cRot - zRe * sRot;
             double mag = 2.0 * Math.Sqrt(re * re + im * im) / n;
             double magDb = mag > 1e-12 ? 20.0 * Math.Log10(mag) : -120.0;
             double phDeg = Math.Atan2(im, re) * (180.0 / Math.PI);

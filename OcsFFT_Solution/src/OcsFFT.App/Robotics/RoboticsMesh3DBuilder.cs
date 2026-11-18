@@ -373,6 +373,15 @@ namespace Enf.OcsFFT.App.Robotics
                 grp.Children.Add(CreateSmoothCylinder(trail[i - 1], trail[i], 0.0045, 0.0045, 8, mat));
         }
 
+        public static void AddWorkspaceEnvelopeDome(Model3DGroup grp, double reachRadius, double baseHeightZ)
+        {
+            Material ringMat = new DiffuseMaterial(new SolidColorBrush(Color.FromArgb(95, 56, 189, 248)));
+            // Floor reach boundary + 2 elevation latitude rings
+            grp.Children.Add(CreateTorusRing(new Point3D(0, 0, 0.012), reachRadius, 0.0045, 48, ringMat));
+            grp.Children.Add(CreateTorusRing(new Point3D(0, 0, baseHeightZ + reachRadius * 0.45), reachRadius * 0.89, 0.0035, 44, ringMat));
+            grp.Children.Add(CreateTorusRing(new Point3D(0, 0, baseHeightZ + reachRadius * 0.80), reachRadius * 0.60, 0.0035, 36, ringMat));
+        }
+
         private static Point3D ProjectShadow(Point3D p)
         {
             // Light dir ~ (-0.45, 0.55, -1.0) -> shadow offset per meter height

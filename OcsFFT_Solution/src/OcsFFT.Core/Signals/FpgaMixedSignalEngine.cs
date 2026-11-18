@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / FpgaMixedSignalEngine.cs
 // ---------------------------------------------------------------------
 // Advanced FPGA DSP IP & Mixed-Signal Verification Engines:
@@ -928,8 +928,8 @@ namespace Enf.OcsFFT.Core.Signals
             double fAlias = Math.Abs(f1 - kFold * fs);
             bool isAliased = f1 > fs * 0.5;
 
-            // ZOH sinc droop at primary tone (or alias tone)
-            double fEval = Math.Min(f1, fs * 0.499);
+            // ZOH sinc droop at output alias frequency (if aliased, energy sits at fAlias)
+            double fEval = Math.Max(0.0, Math.Min(fAlias, fs * 0.99));
             double xSinc = Math.PI * fEval / fs;
             double sincMag = xSinc > 1e-6 ? Math.Abs(Math.Sin(xSinc) / xSinc) : 1.0;
             double zohDroopDb = 20.0 * Math.Log10(Math.Max(1e-6, sincMag));
@@ -985,7 +985,7 @@ namespace Enf.OcsFFT.Core.Signals
                 EffectiveEnob = enob,
                 ZohDroopAtSignalDb = zohDroopDb,
                 Summary = string.Format(
-                    "f1={0:F1} Hz, fs={1:F1} Hz -> {2} (f_alias={3:F1} Hz) | {4}-bit ADC SQNR={5:F1} dB | Meas={6:F1} dB (ENOB={7:F2}) | ZOH Droop={8:F2} dB",
+                    "f1={0:F1} Hz, fs={1:F1} Hz -> {2} (f_alias={3:F1} Hz) | {4}-bit ADC SQNR={5:F1} dB | Quant SNR={6:F1} dB (ENOB={7:F2}) | ZOH Droop={8:F2} dB",
                     f1, fs, isAliased ? "ALIASED!" : "Nyquist OK", fAlias, bits, theoSqnr, measSinad, enob, zohDroopDb)
             };
         }

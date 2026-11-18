@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 703,
-      "text_files": 695,
-      "lines": 364320,
+      "files": 704,
+      "text_files": 696,
+      "lines": 365384,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 626
+          "files": 627
         },
         {
           "ext": "xaml",
@@ -242,14 +242,14 @@
     {
       "id": "root",
       "label": "Repository root",
-      "files": 36,
-      "text_files": 24,
-      "lines": 34316,
+      "files": 37,
+      "text_files": 25,
+      "lines": 35895,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "txt",
-          "files": 20
+          "files": 21
         },
         {
           "ext": "zip",
@@ -306,10 +306,10 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 89,
-        "cs_lines": 98334,
+        "cs_files": 90,
+        "cs_lines": 98873,
         "xaml_files": 52,
-        "xaml_lines": 18044,
+        "xaml_lines": 18051,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -319,7 +319,7 @@
           "Enf.OcsFFT.App.Views"
         ],
         "public_type_counts": {
-          "class": 94,
+          "class": 95,
           "enum": 4
         },
         "files": [
@@ -341,7 +341,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeHeatmapPlot.cs",
-            "lines": 154,
+            "lines": 166,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeHeatmapPlot"
@@ -451,6 +451,14 @@
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "MainWindow"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs",
+            "lines": 394,
+            "namespace": "Enf.OcsFFT.App.Robotics",
+            "public_types": [
+              "RoboticsMesh3DBuilder"
             ]
           },
           {
@@ -713,7 +721,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.AudioLab.cs",
-            "lines": 2090,
+            "lines": 2092,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -737,7 +745,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.xaml.cs",
-            "lines": 2614,
+            "lines": 2647,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -963,7 +971,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RoboticsLabWindow.xaml.cs",
-            "lines": 931,
+            "lines": 1029,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RoboticsLabWindow"
@@ -1081,7 +1089,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 41,
-        "cs_lines": 11396,
+        "cs_lines": 11401,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1241,7 +1249,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeHeatmap.cs",
-            "lines": 158,
+            "lines": 163,
             "namespace": "Enf.OcsFFT.Charting.Native",
             "public_types": [
               "NativeHeatmap",
@@ -1707,7 +1715,7 @@
         ],
         "binary_references": [],
         "cs_files": 458,
-        "cs_lines": 203628,
+        "cs_lines": 204141,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1739,7 +1747,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1182,
+          "class": 1184,
           "enum": 124,
           "interface": 18,
           "struct": 27
@@ -1861,7 +1869,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Audio/ActiveNoiseCanceller.cs",
-            "lines": 788,
+            "lines": 801,
             "namespace": "Enf.OcsFFT.Core.Audio",
             "public_types": [
               "ActiveNoiseCanceller",
@@ -1903,7 +1911,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Audio/AudioLabEngine.cs",
-            "lines": 1191,
+            "lines": 1202,
             "namespace": "Enf.OcsFFT.Core.Audio",
             "public_types": [
               "AudioLabEngine",
@@ -1944,7 +1952,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Audio/RoomAcoustics.cs",
-            "lines": 196,
+            "lines": 204,
             "namespace": "Enf.OcsFFT.Core.Audio",
             "public_types": [
               "RoomAcoustics",
@@ -3376,7 +3384,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfLabEngine.cs",
-            "lines": 2145,
+            "lines": 2173,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "ArrayTaperKind",
@@ -3468,16 +3476,18 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs",
-            "lines": 717,
+            "lines": 1013,
             "namespace": "Enf.OcsFFT.Core.Robotics",
             "public_types": [
               "ArFiducialTag",
               "Arm6DofChainResult",
               "IsoSafetyZoneKind",
+              "Manipulability6DofResult",
               "MobilePathResult",
               "PickPlaceKeyframe",
               "PlanarManipulabilityResult",
               "Point3DInfo",
+              "QuinticTrajectoryFrame",
               "Robot6DofPreset",
               "RoboticsLabWorldEngine",
               "SpatialLidarSafetyResult",
@@ -3690,7 +3700,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 752,
+            "lines": 839,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -4464,7 +4474,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/AnalogActiveLabEngine.cs",
-            "lines": 1125,
+            "lines": 1127,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "ActiveCircuitConfig",
@@ -4592,7 +4602,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ControlSystemLabEngine.cs",
-            "lines": 754,
+            "lines": 770,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "ControlLabConfig",
@@ -4999,7 +5009,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspLabAdvancedEngine.cs",
-            "lines": 849,
+            "lines": 855,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "DspLabAdvancedEngine",
@@ -5058,7 +5068,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/FilterCoefficientExporter.cs",
-            "lines": 364,
+            "lines": 378,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "ExportTarget",
@@ -5154,7 +5164,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/IeeeDspStandardsEngine.cs",
-            "lines": 1551,
+            "lines": 1560,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "Ieee1241AdcResult",
@@ -6048,7 +6058,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/VivadoVerificationEngine.cs",
-            "lines": 808,
+            "lines": 831,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "VivadoFftVerificationReport",
@@ -9605,8 +9615,8 @@
         "id": "asm.OcsFFT.App",
         "kind": "assembly",
         "label": "OcsFFT.App",
-        "cs_files": 89,
-        "cs_lines": 98334,
+        "cs_files": 90,
+        "cs_lines": 98873,
         "lang_version": [
           "7.3"
         ],
@@ -9622,7 +9632,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Charting.Native",
         "cs_files": 41,
-        "cs_lines": 11396,
+        "cs_lines": 11401,
         "lang_version": [
           "7.3"
         ],
@@ -9654,7 +9664,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 458,
-        "cs_lines": 203628,
+        "cs_lines": 204141,
         "lang_version": [
           "7.3"
         ],
@@ -9761,7 +9771,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Audio",
         "files": 14,
-        "lines": 7417,
+        "lines": 7449,
         "public_types": 55
       },
       {
@@ -9865,7 +9875,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 5,
-        "lines": 3908,
+        "lines": 3936,
         "public_types": 28
       },
       {
@@ -9873,15 +9883,15 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Robotics",
         "files": 5,
-        "lines": 1977,
-        "public_types": 35
+        "lines": 2273,
+        "public_types": 37
       },
       {
         "id": "sub.OcsFFT.Core.SelfTest",
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 92,
-        "lines": 64270,
+        "lines": 64357,
         "public_types": 263
       },
       {
@@ -9889,7 +9899,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 169,
-        "lines": 72077,
+        "lines": 72147,
         "public_types": 477
       },
       {
@@ -9929,7 +9939,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
         "files": 4,
-        "lines": 1388,
+        "lines": 1400,
         "public_types": 5
       },
       {
@@ -9939,6 +9949,14 @@
         "files": 8,
         "lines": 1037,
         "public_types": 9
+      },
+      {
+        "id": "sub.OcsFFT.App.Robotics",
+        "kind": "subsystem",
+        "label": "OcsFFT.App / Robotics",
+        "files": 2,
+        "lines": 863,
+        "public_types": 3
       },
       {
         "id": "sub.OcsFFT.App.Services",
@@ -9953,7 +9971,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 59,
-        "lines": 86982,
+        "lines": 87115,
         "public_types": 67
       },
       {
@@ -9985,7 +10003,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Charting.Native / (root)",
         "files": 41,
-        "lines": 11396,
+        "lines": 11401,
         "public_types": 102
       },
       {
@@ -10874,6 +10892,12 @@
       },
       {
         "from": "asm.OcsFFT.App",
+        "to": "sub.OcsFFT.App.Robotics",
+        "kind": "contains",
+        "note": ""
+      },
+      {
+        "from": "asm.OcsFFT.App",
         "to": "sub.OcsFFT.App.Services",
         "kind": "contains",
         "note": ""
@@ -10971,9 +10995,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3559,
-    "nodes": 138,
-    "edges": 155
+    "tracked_files": 3561,
+    "nodes": 139,
+    "edges": 156
   },
-  "content_hash": "3d0e807da183d640718ee69852ff64ec7b7b2fd27306593be5f96cd9a6cda9a5"
+  "content_hash": "c79eb74c889ecb9697ce516d17c867a209bc8d91b2aca491e90239a9110da3b2"
 }
