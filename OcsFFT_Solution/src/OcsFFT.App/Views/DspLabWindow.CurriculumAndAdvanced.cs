@@ -48,6 +48,8 @@ namespace Enf.OcsFFT.App.Views
             SetupChart(ModCtrlBotChart, "Time / Sample", "Effort / Error", AxisTickStyle.Plain, AxisTickStyle.Plain);
             SetupChart(PhdDspTopChart, "Index / Angle", "Amplitude / dB", AxisTickStyle.Plain, AxisTickStyle.Plain);
             SetupChart(PhdDspBotChart, "Time / Iter", "Value / dB", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            if (MysteryFaultChart != null)
+                SetupChart(MysteryFaultChart, "Time / Freq", "Nominal vs Faulted", AxisTickStyle.Plain, AxisTickStyle.Plain);
 
             var all = new List<GuidedLabExperiment>();
             all.AddRange(LabCurriculumEngine.GetStandardExperiments(LabDomainKind.DspSignalsAndControl));
@@ -499,6 +501,64 @@ namespace Enf.OcsFFT.App.Views
                 ModCtrlBotChart.SetParametricData(2, sp.TimeSec, sp.TransientNodeV);
                 ModCtrlReadoutBox.Text = sp.Summary;
             }
+            if (mode == 7)
+            {
+                ModCtrlTopChart.ClearAll();
+                ModCtrlBotChart.ClearAll();
+                NonlinearSpiceResult nr = DspFrontierEngine.SolveNonlinearSpiceCircuit((NonlinearCircuitKind)Math.Min(2, preset), 5.0, 1000.0);
+                ModCtrlTopTitle.Text = "NONLINEAR SPICE NEWTON-RAPHSON TRANSIENT (■ Vin  ■ Vout)";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(4, nr.TimeSec, nr.VinVolts);
+                ModCtrlTopChart.SetParametricData(0, nr.TimeSec, nr.VoutVolts);
+
+                ModCtrlBotTitle.Text = "NONLINEAR DC TRANSFER CHARACTERISTIC (Vout vs Vin)";
+                ModCtrlBotChart.SetAxisStyle("Vin (V)", "Vout (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, nr.DcSweepIn, nr.DcSweepOut);
+                ModCtrlReadoutBox.Text = nr.Summary;
+            }
+            else if (mode == 8)
+            {
+                ModCtrlTopChart.ClearAll();
+                ModCtrlBotChart.ClearAll();
+                NyquistRootLocusResult nyq = DspFrontierEngine.AnalyzeControlNyquistAndRootLocus(qWeight * 0.25, Math.Max(0.5, rWeight * 2.0));
+                ModCtrlTopTitle.Text = "IEEE CONTROL NYQUIST CONTOUR L(jω) (■ Locus  ■ Critical (-1,0) Marker)";
+                ModCtrlTopChart.SetAxisStyle("Re(L)", "Im(L)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, nyq.NyquistRe, nyq.NyquistIm);
+                ModCtrlTopChart.SetScatterMode(1, true);
+                ModCtrlTopChart.SetParametricData(1, new[] { -1.0 }, new[] { 0.0 });
+
+                ModCtrlBotTitle.Text = "ROOT LOCUS BRANCHES AS GAIN K VARIES (■ Pole 1  ■ Pole 2)";
+                ModCtrlBotChart.SetAxisStyle("Re(s)", "Im(s)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, nyq.LocusPole1Re, nyq.LocusPole1Im);
+                ModCtrlBotChart.SetParametricData(3, nyq.LocusPole2Re, nyq.LocusPole2Im);
+                ModCtrlReadoutBox.Text = nyq.Summary;
+            }
+            else if (mode == 9)
+            {
+                ModCtrlTopChart.ClearAll();
+                ModCtrlBotChart.ClearAll();
+                double[] fir = new double[21];
+                double sum = 0.0;
+                for (int i = 0; i < fir.Length; i++)
+                {
+                    double x = i - 10.0;
+                    double w = 0.54 - 0.46 * Math.Cos(2.0 * Math.PI * i / (fir.Length - 1));
+                    fir[i] = w * (Math.Abs(x) < 1e-9 ? 0.25 : Math.Sin(0.25 * Math.PI * x) / (Math.PI * x));
+                    sum += fir[i];
+                }
+                for (int i = 0; i < fir.Length; i++) fir[i] /= sum;
+                var idx = new double[fir.Length];
+                for (int i = 0; i < idx.Length; i++) idx[i] = i;
+                string cCode = OnlineLabGatewayEngine.GenerateCmsisDspCCode("ocsfft_lpf", fir, 48000.0);
+
+                ModCtrlTopTitle.Text = "ARM CMSIS-DSP Q1.15 FIR IMPULSE COEFFICIENTS";
+                ModCtrlTopChart.SetAxisStyle("Tap k", "h[k]", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, idx, fir);
+                ModCtrlBotTitle.Text = "NORMALIZED FIR TAP MAGNITUDE";
+                ModCtrlBotChart.SetAxisStyle("Tap k", "|h[k]|", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, idx, fir);
+                ModCtrlReadoutBox.Text = cCode;
+            }
 
             ModCtrlTopChart.ZoomExtents();
             ModCtrlBotChart.ZoomExtents();
@@ -620,7 +680,7 @@ namespace Enf.OcsFFT.App.Views
                 PhdDspBotChart.SetParametricData(2, ica.TimeSec, ica.TrueSource1);
                 PhdDspReadoutBox.Text = ica.Summary;
             }
-            else
+            else if (mode == 6)
             {
                 UkfParticleFilterResult trk = DspGapClosureEngine.RunUkfVsParticleFilter(100, 0.22);
                 PhdDspTopTitle.Text = "NONLINEAR BEARING-RANGE TRACKING: ■ True  ■ Julier-Uhlmann UKF  ■ SIR Particle Filter";
@@ -634,6 +694,51 @@ namespace Enf.OcsFFT.App.Views
                 PhdDspBotChart.SetParametricData(0, trk.TimeSec, trk.UkfErrM);
                 PhdDspBotChart.SetParametricData(2, trk.TimeSec, trk.PfErrM);
                 PhdDspReadoutBox.Text = trk.Summary;
+            }
+            else if (mode == 7)
+            {
+                GraphSignalResult gsp = DspFrontierEngine.RunGraphSignalProcessing(16, 0.35);
+                PhdDspTopTitle.Text = "IEEE TSP GRAPH SIGNAL DENOISING (■ Clean  ■ Noisy  ■ GFT Low-Pass Filtered)";
+                PhdDspTopChart.SetAxisStyle("Graph Node i", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(4, gsp.NodeIndex, gsp.CleanSignal);
+                PhdDspTopChart.SetParametricData(1, gsp.NodeIndex, gsp.NoisySignal);
+                PhdDspTopChart.SetParametricData(0, gsp.NodeIndex, gsp.FilteredSignal);
+
+                PhdDspBotTitle.Text = "GRAPH FOURIER TRANSFORM SPECTRUM |x̂(λ_k)| vs LAPLACIAN MODE k";
+                PhdDspBotChart.SetAxisStyle("Mode k", "|x̂(λ_k)|", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                PhdDspBotChart.SetParametricData(2, gsp.NodeIndex, gsp.GftSpectrumMag);
+                PhdDspReadoutBox.Text = gsp.Summary;
+            }
+            else if (mode == 8)
+            {
+                AdmmBasisPursuitResult admm = DspFrontierEngine.RunAdmmBasisPursuit(64, Math.Min(60, ompM), ompK);
+                PhdDspTopTitle.Text = "CONVEX ADMM L1 BASIS PURSUIT (■ True Sparse  ■ ADMM Recovered)";
+                PhdDspTopChart.SetAxisStyle("Coefficient Index", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(4, admm.Index, admm.TrueSparse);
+                PhdDspTopChart.SetParametricData(0, admm.Index, admm.AdmmRecovered);
+
+                var itIdx = new double[admm.ObjectiveHistory.Length];
+                for (int i = 0; i < itIdx.Length; i++) itIdx[i] = i;
+                PhdDspBotTitle.Text = "ADMM CONVEX OBJECTIVE CONVERGENCE ½‖Ax-b‖² + λ‖x‖₁";
+                PhdDspBotChart.SetAxisStyle("Iteration", "Objective", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                PhdDspBotChart.SetParametricData(2, itIdx, admm.ObjectiveHistory);
+                PhdDspReadoutBox.Text = admm.Summary;
+            }
+            else
+            {
+                StandardEcgBenchmarkResult ecg = DspFrontierEngine.RunStandardEcgBenchmark(72.0);
+                PhdDspTopTitle.Text = "MIT-BIH 360Hz ECG BENCHMARK (■ Raw + 50Hz/Wander  ■ Notch+HP Filtered)";
+                PhdDspTopChart.SetAxisStyle("Time (s)", "ECG (mV)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                PhdDspTopChart.SetParametricData(1, ecg.TimeSec, ecg.RawNoisyEcg);
+                PhdDspTopChart.SetParametricData(0, ecg.TimeSec, ecg.FilteredEcg);
+
+                var beatY = new double[ecg.DetectedBeatTimesSec.Length];
+                for (int i = 0; i < beatY.Length; i++) beatY[i] = 1.0;
+                PhdDspBotTitle.Text = "PAN-TOMPKINS DETECTED R-PEAKS OVER TIME";
+                PhdDspBotChart.SetAxisStyle("Time (s)", "R-Peak Trigger", AxisTickStyle.Time, AxisTickStyle.Plain);
+                PhdDspBotChart.SetScatterMode(2, true);
+                PhdDspBotChart.SetParametricData(2, ecg.DetectedBeatTimesSec, beatY);
+                PhdDspReadoutBox.Text = ecg.Summary;
             }
 
             PhdDspTopChart.ZoomExtents();
@@ -713,9 +818,13 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_lastLabPackage == null) RunAndGradeSelectedMission();
             string pkgJson = OnlineLabPlatformEngine.SerializeLabPackageJson(_lastLabPackage);
+            string hmacSig = OnlineLabGatewayEngine.SignLabPackageHmac(_lastLabPackage, "ocsfft-2026-hmac");
             string ltiJson = OnlineLabPlatformEngine.BuildLti13GradePassbackJson(_lastLabPackage, "https://lms.edu/lti/lineitems/ocsfft");
+            string ltiJwt = OnlineLabGatewayEngine.BuildLti13SignedJwt(_lastLabPackage, "https://ocsfft.edu", "lti13-secret");
             GuidedReportPreviewBox.Text = "=== .OCSLAB REPRODUCIBLE PACKAGE ===\r\n" + pkgJson
-                + "\r\n\r\n=== IMS LTI 1.3 GRADE PASSBACK ===\r\n" + ltiJson;
+                + "\r\nHMAC-SHA256 Signature: " + hmacSig
+                + "\r\n\r\n=== IMS LTI 1.3 GRADE PASSBACK + RFC 7519 JWT ===\r\n" + ltiJson
+                + "\r\n\r\nJWT (HS256): " + ltiJwt;
             var dlg = new SaveFileDialog
             {
                 Filter = "OcsFFT Reproducible Lab Package (*.ocslab)|*.ocslab|JSON (*.json)|*.json",
@@ -743,6 +852,15 @@ namespace Enf.OcsFFT.App.Views
                 if (MysteryGuessCombo.Items.Count > 0) MysteryGuessCombo.SelectedIndex = 0;
             }
             GuidedGradeBox.Text = _activeMysteryFault.SymptomSummary;
+            if (MysteryFaultChart != null)
+            {
+                MysteryFaultChart.ClearAll();
+                MysteryFaultChartTitle.Text = "VISUAL MYSTERY FAULT [" + _activeMysteryFault.ChallengeId + "] (■ Nominal Healthy  ■ Measured Faulted)";
+                MysteryFaultChart.SetAxisStyle("Time / Freq", "Amplitude / dB / Deg", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                MysteryFaultChart.SetParametricData(2, _activeMysteryFault.AxisX, _activeMysteryFault.NominalY);
+                MysteryFaultChart.SetParametricData(1, _activeMysteryFault.AxisX, _activeMysteryFault.MeasuredFaultedY);
+                MysteryFaultChart.ZoomExtents();
+            }
             var sb = new StringBuilder();
             sb.AppendLine("MYSTERY FAULT CHALLENGE: " + _activeMysteryFault.ChallengeId);
             sb.AppendLine(_activeMysteryFault.SymptomSummary);
@@ -779,6 +897,54 @@ namespace Enf.OcsFFT.App.Views
                 + "-> lab.list:\r\n" + r2 + "\r\n\r\n"
                 + "-> hw.reserve:\r\n" + r3;
             AnnounceSim("IEEE 1876 JSON-RPC & STM32 Hardware Queue dispatched");
+        }
+
+        private void OnRunSeededStudentVariant(object sender, RoutedEventArgs e)
+        {
+            string sid = OnlineStudentIdBox != null && !string.IsNullOrWhiteSpace(OnlineStudentIdBox.Text)
+                ? OnlineStudentIdBox.Text.Trim() : "student_01";
+            StudentLabVariant v = OnlineLabGatewayEngine.GenerateStudentLabVariant(sid, "DSP-01", "2026-COHORT");
+            HardwareWatchdogDecision wdOk = OnlineLabGatewayEngine.EvaluateHardwareWatchdog(5.0, 0.45, 2.1);
+            HardwareWatchdogDecision wdTrip = OnlineLabGatewayEngine.EvaluateHardwareWatchdog(32.0, 3.8, 42.0);
+            GuidedGradeBox.Text = v.AssignmentPrompt + "\r\nWatchdog Nominal: " + wdOk.TripReason;
+            GuidedReportPreviewBox.Text = "=== ANTI-PLAGIARISM DETERMINISTIC STUDENT VARIANT ===\r\n"
+                + v.AssignmentPrompt + "\r\n\r\n=== IEC 61010 / ISO-TS 15066 HARDWARE SAFETY WATCHDOG ===\r\n"
+                + "Nominal Bench Test -> " + wdOk.TripReason + "\r\n"
+                + "Overload Trip Test -> " + wdTrip.TripReason + " (Trip Latency=" + wdTrip.TripLatencyMs.ToString("F1", CultureInfo.InvariantCulture) + " ms)";
+            AnnounceSim("Per-student anti-plagiarism seed & watchdog verified");
+        }
+
+        private void OnTestIeee1876HttpGateway(object sender, RoutedEventArgs e)
+        {
+            string sid = OnlineStudentIdBox != null && !string.IsNullOrWhiteSpace(OnlineStudentIdBox.Text)
+                ? OnlineStudentIdBox.Text.Trim() : "student_01";
+            using (var gw = new Ieee1876HttpGateway(0))
+            {
+                string health = SendLoopbackHttp(gw.Port, "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+                string rpcBody = "{\"jsonrpc\":\"2.0\",\"method\":\"exp.run_seeded\",\"studentId\":\"" + sid + "\"}";
+                string rpcReq = "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: "
+                    + Encoding.UTF8.GetByteCount(rpcBody).ToString(CultureInfo.InvariantCulture)
+                    + "\r\nConnection: close\r\n\r\n" + rpcBody;
+                string rpcResp = SendLoopbackHttp(gw.Port, rpcReq);
+                GuidedReportPreviewBox.Text = "=== LIVE IEEE 1876-2019 TCP/HTTP GATEWAY (127.0.0.1:" + gw.Port + ") ===\r\n"
+                    + "GET /health:\r\n" + health + "\r\n\r\nPOST /rpc (exp.run_seeded):\r\n" + rpcResp;
+                AnnounceSim("IEEE 1876 HTTP Gateway verified on loopback port " + gw.Port);
+            }
+        }
+
+        private static string SendLoopbackHttp(int port, string rawHttp)
+        {
+            using (var client = new System.Net.Sockets.TcpClient("127.0.0.1", port))
+            {
+                client.ReceiveTimeout = 2000;
+                byte[] outBytes = Encoding.UTF8.GetBytes(rawHttp);
+                System.Net.Sockets.NetworkStream ns = client.GetStream();
+                ns.Write(outBytes, 0, outBytes.Length);
+                ns.Flush();
+                var buf = new byte[4096];
+                int n = ns.Read(buf, 0, buf.Length);
+                return n > 0 ? Encoding.UTF8.GetString(buf, 0, n) : "";
+            }
         }
 
         private void OnExportGuidedMarkdown(object sender, RoutedEventArgs e)

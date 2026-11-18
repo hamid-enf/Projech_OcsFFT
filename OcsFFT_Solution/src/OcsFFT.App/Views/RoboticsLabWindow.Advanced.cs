@@ -332,7 +332,7 @@ namespace Enf.OcsFFT.App.Views
                 _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawDwaArena(cv, w, h, dwa); };
                 RobAdvReadoutBox.Text = dwa.Summary + "\r\n" + ilqr.Summary;
             }
-            else
+            else if (mode == 9)
             {
                 IbvsServoResult ibvs = RoboticsGapClosureEngine.SimulateIbvsVisualServo(70);
                 MysteryFaultChallenge mf = OnlineLabPlatformEngine.GenerateMysteryFault(LabDomainKind.RoboticsAndMechatronics, 77);
@@ -347,6 +347,102 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvBotChart.SetParametricData(1, ibvs.TimeSec, ibvs.PixelErrorRms);
                 _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawIbvsCameraView(cv, w, h, ibvs); };
                 RobAdvReadoutBox.Text = ibvs.Summary + "\r\n\r\n" + mf.SymptomSummary;
+            }
+            else if (mode == 10)
+            {
+                double[] q = { yaw, pitch - 90.0, 45.0, -30.0, roll, 15.0 };
+                JacobianSingularityResult js = RoboticsFrontierEngine.AnalyzeJacobianStaticsAndSingularity(q, -25.0);
+                var jIdx = new[] { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 };
+                RobAdvTopTitle.Text = "6-DOF GEOMETRIC JACOBIAN STATIC TORQUES τ = J^T F (Nm)";
+                RobAdvTopChart.SetAxisStyle("Joint i", "Torque τ_i (Nm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, jIdx, js.StaticJointTorquesNm);
+
+                RobAdvBotTitle.Text = "YOSHIKAWA MANIPULABILITY & SELF-COLLISION CLEARANCE";
+                RobAdvBotChart.SetAxisStyle("Metric (0:w*100  1:σ_min  2:Clear m)", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, new[] { 0.0, 1.0, 2.0 },
+                    new[] { js.ManipulabilityYoshikawa * 100.0, js.MinSingularValue, js.SelfCollisionClearanceM });
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawLabelBanner(cv, w, h, "Jacobian Statics & Singularity"); };
+                RobAdvReadoutBox.Text = js.Summary;
+            }
+            else if (mode == 11)
+            {
+                NmpcAvoidanceResult nmpc = RoboticsFrontierEngine.SolveFullStateNmpc(90);
+                RobAdvTopTitle.Text = "FULL-STATE NMPC RECEDING-HORIZON OBSTACLE AVOIDANCE (X vs Y m)";
+                RobAdvTopChart.SetAxisStyle("World X (m)", "World Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, nmpc.PathX, nmpc.PathY);
+
+                RobAdvBotTitle.Text = "NMPC OPTIMAL INPUTS (■ Linear v m/s  ■ Angular ω rad/s)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Control Effort", AxisTickStyle.Time, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, nmpc.TimeSec, nmpc.ControlV);
+                RobAdvBotChart.SetParametricData(1, nmpc.TimeSec, nmpc.ControlW);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h)
+                {
+                    DrawLabelBanner(cv, w, h, "NMPC Obstacle Avoidance");
+                    double sc = Math.Min(w, h) / 3.0, ox = 14, oy = h - 14;
+                    double rPx = nmpc.ObsRadiusM * sc;
+                    var obsEl = new Ellipse { Width = 2 * rPx, Height = 2 * rPx, Fill = Brushes.OrangeRed, Opacity = 0.6 };
+                    Canvas.SetLeft(obsEl, ox + nmpc.ObsCenterX * sc - rPx); Canvas.SetTop(obsEl, oy - nmpc.ObsCenterY * sc - rPx);
+                    cv.Children.Add(obsEl);
+                    for (int k = 0; k < nmpc.PathX.Length; k += 4)
+                    {
+                        var dot = new Ellipse { Width = 4, Height = 4, Fill = Brushes.Cyan };
+                        Canvas.SetLeft(dot, ox + nmpc.PathX[k] * sc - 2); Canvas.SetTop(dot, oy - nmpc.PathY[k] * sc - 2);
+                        cv.Children.Add(dot);
+                    }
+                };
+                RobAdvReadoutBox.Text = nmpc.Summary;
+            }
+            else if (mode == 12)
+            {
+                ZmpLipmWalkerResult zmp = RoboticsFrontierEngine.SimulateZmpLipmWalker(0.80, 0.60);
+                RobAdvTopTitle.Text = "IEEE RAS BIPEDAL LIPM WALKING: ■ CoM Lateral y(t)  ■ ZMP Actual  ■ ZMP Ref";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Lateral Y (m)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, zmp.TimeSec, zmp.ComY);
+                RobAdvTopChart.SetParametricData(2, zmp.TimeSec, zmp.ZmpActualY);
+                RobAdvTopChart.SetParametricData(4, zmp.TimeSec, zmp.ZmpRefY);
+
+                RobAdvBotTitle.Text = "BIPEDAL FORWARD PROGRESSION CoM X(t) vs Y(t)";
+                RobAdvBotChart.SetAxisStyle("CoM X (m)", "CoM Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(3, zmp.ComX, zmp.ComY);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawLabelBanner(cv, w, h, "LIPM Bipedal ZMP Foot Polygon"); };
+                RobAdvReadoutBox.Text = zmp.Summary;
+            }
+            else if (mode == 13)
+            {
+                IcpAndVioResult icp = RoboticsFrontierEngine.RunIcpPointCloudAndVio();
+                RobAdvTopTitle.Text = "3D POINT-CLOUD ARUN-HORN SVD ICP: ■ Misaligned Src  ■ Aligned  ■ Target";
+                RobAdvTopChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetScatterMode(1, true);
+                RobAdvTopChart.SetScatterMode(2, true);
+                RobAdvTopChart.SetScatterMode(4, true);
+                RobAdvTopChart.SetParametricData(1, icp.SrcX, icp.SrcY);
+                RobAdvTopChart.SetParametricData(2, icp.AlignedX, icp.AlignedY);
+                RobAdvTopChart.SetParametricData(4, icp.TargetX, icp.TargetY);
+
+                RobAdvBotTitle.Text = "VIO vs IMU-ONLY DRIFT COMPARISON (RMSE m)";
+                RobAdvBotChart.SetAxisStyle("Method (0:ICP Init 1:ICP Final 2:IMU 3:VIO)", "RMSE (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, new[] { 0.0, 1.0, 2.0, 3.0 },
+                    new[] { icp.IcpInitialRmseM, icp.IcpFinalRmseM, icp.ImuOnlyDriftM, icp.VioFusedRmseM });
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawLabelBanner(cv, w, h, "ICP Point-Cloud & VIO Fusion"); };
+                RobAdvReadoutBox.Text = icp.Summary;
+            }
+            else
+            {
+                double[] q = { yaw, pitch - 90.0, 45.0, -30.0, roll, 15.0 };
+                Ros2AndVendorExportResult exp = RoboticsFrontierEngine.BuildRos2BridgeAndVendorCode(q, loadKg * 18.0, 1.2);
+                RobAdvTopTitle.Text = "COBOT CONTACT FORCE & ISO/TS 15066 REGIONAL THRESHOLDS (N)";
+                RobAdvTopChart.SetAxisStyle("Region (0:Applied 1:Skull 2:Chest 3:Hand)", "Force Limit (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { loadKg * 18.0, 130.0, 140.0, 140.0 });
+
+                RobAdvBotTitle.Text = "JOINT ANGLES EXPORTED TO ROS 2 / KUKA / ABB / FANUC (deg)";
+                RobAdvBotChart.SetAxisStyle("Joint i", "Angle (deg)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, new[] { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 }, q);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawLabelBanner(cv, w, h, "ROS 2 + Multi-Vendor + ISO 15066"); };
+                RobAdvReadoutBox.Text = exp.Summary + "\r\n\r\n" + exp.Iso15066SafetyReport
+                    + "\r\n--- ROS 2 /joint_states ---\r\n" + exp.Ros2JointStateJson
+                    + "\r\n\r\n--- KUKA KRL ---\r\n" + exp.KukaKrlCode
+                    + "\r\n\r\n--- ABB RAPID ---\r\n" + exp.AbbRapidCode
+                    + "\r\n\r\n--- FANUC TP ---\r\n" + exp.FanucTpCode;
             }
 
             RobAdvTopChart.ZoomExtents();

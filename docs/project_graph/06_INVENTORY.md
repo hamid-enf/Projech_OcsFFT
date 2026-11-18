@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (93 files, 100,551 lines)
+### OcsFFT.App (93 files, 100,890 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -64,7 +64,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
 | OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,092 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,596 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 822 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 988 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 423 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,650 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
@@ -93,9 +93,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |
 | OcsFFT.App/Views/PowerProfilerWindow.xaml.cs | 619 | PowerProfilerWindow |
-| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 364 | RfLabWindow |
+| OcsFFT.App/Views/RfLabWindow.Advanced.cs | 441 | RfLabWindow |
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,289 | RfLabWindow |
-| OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 476 | RoboticsLabWindow |
+| OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 572 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,032 | RoboticsLabWindow |
 | OcsFFT.App/Views/ScalogramWindow.xaml.cs | 250 | ScalogramWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 95 | ScpiConsoleWindow |
@@ -176,7 +176,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (463 files, 209,337 lines)
+### OcsFFT.Core (467 files, 211,724 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -344,6 +344,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Profile.cs | 316 | Profile, ProfileManager |
 | OcsFFT.Core/Rf/Deembedding.cs | 428 | DeembedSweepResult, Deembedding, SoltCalibration, SoltErrorTerms, SoltStandards |
 | OcsFFT.Core/Rf/RfAdvancedLabEngine.cs | 1,504 | BerSweepResult, CoherentDoaResult, FmcwRadarResult, LnaCirclePoint, LnaDesignResult, MemoryPolyDpdResult, ... |
+| OcsFFT.Core/Rf/RfGapClosureEngine.cs | 442 | CodedOfdmSyncResult, FdtdAndSatelliteResult, MicrostripAndKurodaResult, RfGapClosureEngine, SoltAndMixedModeResult |
 | OcsFFT.Core/Rf/RfLabEngine.cs | 2,173 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
 | OcsFFT.Core/Rf/RfMetrics.cs | 555 | GroupDelayResult, RfMetrics, TdrResult |
 | OcsFFT.Core/Rf/SpectrumMetrics.cs | 159 | ObwResult, SpectrumMetrics |
@@ -352,6 +353,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Robotics/PidControlAndTuning.cs | 278 | PidController, PidGains, SecondOrderPlant, StepMetrics, StepResponse, ZieglerNichols, ... |
 | OcsFFT.Core/Robotics/RobotSafetyAndTelemetry.cs | 338 | IRobotSceneRenderer, NullRobotSceneRenderer, RobotFrame, RobotSafetyProfile, RobotStatusFlags, RobotTelemetryLog, ... |
 | OcsFFT.Core/Robotics/RoboticsAdvancedLabEngine.cs | 1,215 | ArmDynamicsControllerKind, ArmDynamicsResult, DeltaRobotResult, DhFrameEntry, EkfSlamResult, MoveJvsMoveLResult, ... |
+| OcsFFT.Core/Robotics/RoboticsGapClosureEngine.cs | 683 | DwaMovingResult, IbvsServoResult, IlqrSwingUpResult, MclLocalizationResult, PoseGraphSlamResult, RoboticsGapClosureEngine, ... |
 | OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs | 1,013 | ArFiducialTag, Arm6DofChainResult, IsoSafetyZoneKind, Manipulability6DofResult, MobilePathResult, PickPlaceKeyframe, ... |
 | OcsFFT.Core/Robotics/TrajectoryGenerator.cs | 312 | CartesianTrajectory, JointTrajectory, SCurveProfile, TrapezoidalProfile |
 | OcsFFT.Core/RxAggregator.cs | 164 | RxAggregator, RxBatch |
@@ -378,7 +380,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 973 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 1,025 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |
@@ -506,6 +508,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/DigitalTrigger.cs | 336 | BusPatternMode, BusPatternTrigger, DigitalEdgeTrigger, IWordSource, IWordStreamTrigger, TriggeredWordAcquisition, ... |
 | OcsFFT.Core/Signals/DiskLogger.cs | 196 | DiskLogger |
 | OcsFFT.Core/Signals/DmmAnalysis.cs | 170 | DmmAnalysis, DmmReading |
+| OcsFFT.Core/Signals/DspGapClosureEngine.cs | 866 | DspGapClosureEngine, FastIcaResult, SpiceMnaResult, UkfParticleFilterResult |
 | OcsFFT.Core/Signals/DspLabAdvancedEngine.cs | 855 | DspLabAdvancedEngine, FilterHardwareMetrics, FilterSpecEstimate, GoertzelToneResult, SandboxPipelineConfig, SandboxPipelineResult, ... |
 | OcsFFT.Core/Signals/DualChannelSource.cs | 337 | DualChannelSource |
 | OcsFFT.Core/Signals/EdgeTrigger.cs | 403 | CoupledEdgeDetector, EdgeTrigger, TriggerCoupling, TriggerEdge |
@@ -560,6 +563,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/MsoSignalPeeler.cs | 3,973 | LockQuality, MsoPeelerMode, MsoPeelerRequest, MsoPeelerResult, MsoSignalPeeler |
 | OcsFFT.Core/Signals/MsoSnapshotTelemetry.cs | 151 | MsoSnapshotCounters, MsoSnapshotStamp, MsoSnapshotTelemetry, MsoViewFreshness |
 | OcsFFT.Core/Signals/MsoTapSnapshotGuard.cs | 60 | MsoTapSnapshotGuard |
+| OcsFFT.Core/Signals/OnlineLabPlatformEngine.cs | 344 | HardwareReservationSlot, MysteryFaultCategory, MysteryFaultChallenge, MysteryFaultGrade, OnlineLabPackage, OnlineLabPlatformEngine |
 | OcsFFT.Core/Signals/OutputRack.cs | 192 | OutputLineConfig, OutputLineMode, OutputRack |
 | OcsFFT.Core/Signals/PatternFormula.cs | 373 | PatternFormula, PatternFormulaException |
 | OcsFFT.Core/Signals/PatternOut.cs | 266 | PatternTable, SerialPattern |

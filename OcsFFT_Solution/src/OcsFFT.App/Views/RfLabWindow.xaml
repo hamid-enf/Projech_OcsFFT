@@ -913,6 +913,11 @@
                                             <ComboBoxItem Content="12. Hammerstad-Jensen Microstrip &amp; Richards-Kuroda Stub LPF" />
                                             <ComboBoxItem Content="13. LDPC / Viterbi Coded BER + IEEE 802.11 Schmidl-Cox Sync" />
                                             <ComboBoxItem Content="14. 2D Yee-Cell FDTD EM Wave + ITU-R P.618 Satellite Rain" />
+                                            <ComboBoxItem Content="15. IBIS Touchstone .s2p Export/Parse + Engen-Hoer TRL VNA Cal" />
+                                            <ComboBoxItem Content="16. Analog FM Modulation + Type-II PLL Carrier Lock" />
+                                            <ComboBoxItem Content="17. 3GPP 5G NR Numerology/ACLR + Alamouti 2x1 MIMO (TDL Rayleigh)" />
+                                            <ComboBoxItem Content="18. 2D UPML-FDTD Waveguide + IEEE 145 Wire Dipole MoM" />
+                                            <ComboBoxItem Content="19. Visual RF Mystery Fault Diagnosis (Nominal vs Faulted S11)" />
                                         </ComboBox>
                                         <Grid Margin="0,5,0,0">
                                             <Grid.ColumnDefinitions>

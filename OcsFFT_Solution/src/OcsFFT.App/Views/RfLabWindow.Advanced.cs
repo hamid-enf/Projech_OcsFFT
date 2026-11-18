@@ -330,6 +330,83 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetParametricData(1, res.RainRateMmHr, res.KaBandRainAttenDb);
                 RfAdvReadoutBox.Text = res.Summary;
             }
+            else if (mode == 14) // Touchstone .s2p + Engen-Hoer TRL VNA Calibration
+            {
+                TouchstoneTrlResult res = RfFrontierEngine.RunTouchstoneAndTrlCalibration();
+                RfAdvTopTitle.Text = "IBIS TOUCHSTONE .S2P ROUND-TRIP (■ S21 dB  ■ S11 dB)";
+                RfAdvTopChart.SetAxisStyle("Frequency (GHz)", "S-Param (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.S21Db);
+                RfAdvTopChart.SetParametricData(1, res.FreqGhz, res.S11Db);
+
+                RfAdvBotTitle.Text = "ENGEN-HOER TRL VNA FIXTURE DE-EMBEDDING ERROR (%)";
+                RfAdvBotChart.SetAxisStyle("State (0:Raw  1:TRL Calibrated)", "Error (%)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, new[] { 0.0, 1.0 }, new[] { res.TrlRawErrorPct, res.TrlCalibratedErrorPct });
+                RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.TouchstoneText.Substring(0, Math.Min(600, res.TouchstoneText.Length));
+            }
+            else if (mode == 15) // Analog FM + Type-II PLL Carrier Lock
+            {
+                AnalogModPllResult res = RfFrontierEngine.SimulateAnalogModAndPll(Math.Max(20.0, pA * 5.0));
+                RfAdvTopTitle.Text = "ANALOG FM MODULATED CARRIER & BASEBAND MESSAGE (■ Message  ■ FM Carrier)";
+                RfAdvTopChart.SetAxisStyle("Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(4, res.TimeSec, res.BasebandMsg);
+                RfAdvTopChart.SetParametricData(0, res.TimeSec, res.ModulatedCarrier);
+
+                RfAdvBotTitle.Text = "TYPE-II PLL PHASE ERROR TRACKING e_φ(t) (rad)";
+                RfAdvBotChart.SetAxisStyle("Time (s)", "Phase Error (rad)", AxisTickStyle.Time, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.TimeSec, res.PllPhaseErrorRad);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 16) // 3GPP 5G NR Spectrum/ACLR + Alamouti 2x1 MIMO
+            {
+                Nr5GAlamoutiResult res = RfFrontierEngine.Simulate5gNrAndAlamoutiMimo(sub % 3);
+                RfAdvTopTitle.Text = "3GPP TS 38.211 / 38.101 5G NR CHANNEL PSD & ACLR";
+                RfAdvTopChart.SetAxisStyle("Offset Freq (MHz)", "PSD (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqOffsetMhz, res.NrPsdDb);
+
+                var sisoLog = new double[res.EbN0Db.Length];
+                var alamLog = new double[res.EbN0Db.Length];
+                for (int i = 0; i < res.EbN0Db.Length; i++)
+                {
+                    sisoLog[i] = Math.Log10(Math.Max(1e-5, res.SisoRayleighBer[i]));
+                    alamLog[i] = Math.Log10(Math.Max(1e-5, res.Alamouti2x1Ber[i]));
+                }
+                RfAdvBotTitle.Text = "3GPP TDL RAYLEIGH FADING BER: ■ SISO  ■ Alamouti 2x1 STBC Diversity";
+                RfAdvBotChart.SetAxisStyle("Eb/N0 (dB)", "log10(BER)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.EbN0Db, sisoLog);
+                RfAdvBotChart.SetParametricData(2, res.EbN0Db, alamLog);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 17) // 2D UPML-FDTD + IEEE 145 Wire Dipole MoM
+            {
+                PmlFdtdAndMomResult res = RfFrontierEngine.SimulateFdtdPmlAndWireMom(0.5);
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                RfAdvHeatmap.Visibility = Visibility.Visible;
+                RfAdvTopTitle.Text = "2D UPML-ABSORBED FDTD RADIATION Ez FIELD (64x48)";
+                RfAdvHeatmap.SetAxisTitles("Grid X (Δx)", "Grid Y (Δy)");
+                RfAdvHeatmap.SetColorRange(-1.0, 1.0);
+                RfAdvHeatmap.SetSignedData(res.FdtdPmlEz, 0.0, 1.0, 0.0, 1.0);
+                RfAdvHeatmap.FitToHome();
+
+                RfAdvBotTitle.Text = "IEEE STD 145 WIRE DIPOLE MoM E-PLANE RADIATION PATTERN (dB)";
+                RfAdvBotChart.SetAxisStyle("Elevation θ (deg)", "Normalized Pattern (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.ThetaDeg, res.EPlanePatternDb);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 18) // Visual RF Mystery Fault
+            {
+                MysteryFaultChallenge mf = OnlineLabPlatformEngine.GenerateMysteryFault(LabDomainKind.RfMicrowaveAndRadar, 404);
+                RfAdvTopTitle.Text = "VISUAL RF MYSTERY FAULT [" + mf.ChallengeId + "] (■ Nominal Healthy S11  ■ Faulted S11)";
+                RfAdvTopChart.SetAxisStyle("Frequency (GHz)", "S11 (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(2, mf.AxisX, mf.NominalY);
+                RfAdvTopChart.SetParametricData(1, mf.AxisX, mf.MeasuredFaultedY);
+
+                var diff = new double[mf.AxisX.Length];
+                for (int i = 0; i < diff.Length; i++) diff[i] = mf.MeasuredFaultedY[i] - mf.NominalY[i];
+                RfAdvBotTitle.Text = "RESIDUAL S11 DEVIATION ΔS11 (Faulted - Nominal dB)";
+                RfAdvBotChart.SetAxisStyle("Frequency (GHz)", "ΔS11 (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(3, mf.AxisX, diff);
+                RfAdvReadoutBox.Text = mf.SymptomSummary + "\r\nHidden Fault Class: " + mf.HiddenFault;
+            }
 
             RfAdvTopChart.ZoomExtents();
             RfAdvBotChart.ZoomExtents();

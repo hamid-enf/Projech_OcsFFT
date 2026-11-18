@@ -480,6 +480,11 @@
                                         <ComboBoxItem Content="8. Monte Carlo Localization (AMCL) &amp; Pose-Graph Loop-Closure SLAM" />
                                         <ComboBoxItem Content="9. DWA Moving-Obstacle Planner &amp; Nonlinear iLQR Swing-Up" />
                                         <ComboBoxItem Content="10. Eye-in-Hand Visual Servoing (IBVS) + Mystery Fault" />
+                                        <ComboBoxItem Content="11. 6-DOF Jacobian Statics (τ=J^T F), SVD Singularity &amp; Self-Collision" />
+                                        <ComboBoxItem Content="12. Full-State NMPC Obstacle Avoidance (Receding Horizon)" />
+                                        <ComboBoxItem Content="13. Bipedal ZMP / LIPM Walking Stability (IEEE RAS)" />
+                                        <ComboBoxItem Content="14. 3D Point-Cloud Arun-Horn ICP &amp; VIO Drift Fusion" />
+                                        <ComboBoxItem Content="15. ROS 2 rosbridge JSON + KUKA/ABB/FANUC + ISO/TS 15066" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>

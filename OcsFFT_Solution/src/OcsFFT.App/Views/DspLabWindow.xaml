@@ -4036,6 +4036,9 @@
                                                 <ComboBoxItem Content="IEEE 1241 ΣΔ Modulator vs SAR ADC Trace" />
                                                 <ComboBoxItem Content="FPGA Artix-7 Resource Est + Vivado Tcl" />
                                                 <ComboBoxItem Content="SPICE Netlist MNA Solver (AC + Transient)" />
+                                                <ComboBoxItem Content="Nonlinear SPICE Newton-Raphson (Diode / NMOS / BJT)" />
+                                                <ComboBoxItem Content="IEEE Control Nyquist Contour, Margins &amp; Root Locus" />
+                                                <ComboBoxItem Content="ARM CMSIS-DSP Q1.15 Embedded C Code Generator" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4126,6 +4129,9 @@
                                                 <ComboBoxItem Content="NLMS + Geigel Double-Talk AEC (ERLE)" />
                                                 <ComboBoxItem Content="FastICA Blind Source Separation (2x2 Cocktail Party)" />
                                                 <ComboBoxItem Content="Nonlinear Tracking: Julier-Uhlmann UKF vs Particle Filter" />
+                                                <ComboBoxItem Content="IEEE TSP Graph Signal Processing (Normalized Laplacian GFT)" />
+                                                <ComboBoxItem Content="Convex Optimization: ADMM L1 Basis Pursuit Denoising" />
+                                                <ComboBoxItem Content="MIT-BIH 360Hz ECG Denoising &amp; Pan-Tompkins R-Peak Benchmark" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4208,9 +4214,15 @@
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
-                                    <GroupBox Header="IEEE 1876 Mystery Fault Diagnosis &amp; LTI 1.3 / HW Queue" Margin="0,6,0,0">
+                                    <GroupBox Header="IEEE 1876 Web Gateway, Anti-Plagiarism Seed &amp; Mystery Fault" Margin="0,6,0,0">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                <TextBlock Text="Student ID:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <TextBox x:Name="OnlineStudentIdBox" Text="student_01" Width="130" Margin="0,0,6,0" />
+                                                <Button Content="Seed + Watchdog" Click="OnRunSeededStudentVariant" Padding="8,4" Margin="0,0,6,0" />
+                                                <Button Content="HTTP Gateway" Click="OnTestIeee1876HttpGateway" Padding="8,4" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
                                                 <ComboBox x:Name="MysteryDomainCombo" SelectedIndex="0" Width="150" Margin="0,0,6,0">
                                                     <ComboBoxItem Content="DSP / Mixed-Signal" />
                                                     <ComboBoxItem Content="RF / Microwave" />
@@ -4228,18 +4240,33 @@
                                     </GroupBox>
                                     <GroupBox Header="Auto-Grader Score &amp; IEEE/ISO Rubric Checks" Margin="0,6,0,0">
                                         <TextBox x:Name="GuidedGradeBox" IsReadOnly="True" TextWrapping="Wrap"
-                                                 FontFamily="Consolas" FontSize="11" Height="220" VerticalScrollBarVisibility="Auto" />
+                                                 FontFamily="Consolas" FontSize="11" Height="190" VerticalScrollBarVisibility="Auto" />
                                     </GroupBox>
                                 </StackPanel>
                             </ScrollViewer>
-                            <Border Grid.Column="1" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="8">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Top" Text="GENERATED LAB REPORT / .OCSLAB MANIFEST / LTI 1.3 PASSBACK PREVIEW"
-                                               FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,6" />
-                                    <TextBox x:Name="GuidedReportPreviewBox" IsReadOnly="True" TextWrapping="Wrap"
-                                             FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto" />
-                                </DockPanel>
-                            </Border>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="230" />
+                                    <RowDefinition Height="6" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                        <TextBlock x:Name="MysteryFaultChartTitle" Grid.Row="0" Text="VISUAL MYSTERY FAULT BENCH (■ Nominal Healthy  ■ Measured Faulted)" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                        <controls:NativeLinePlot x:Name="MysteryFaultChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="8">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Top" Text="GENERATED LAB REPORT / .OCSLAB HMAC / LTI 1.3 JWT / GATEWAY PREVIEW"
+                                                   FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,6" />
+                                        <TextBox x:Name="GuidedReportPreviewBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto" />
+                                    </DockPanel>
+                                </Border>
+                            </Grid>
                         </Grid>
                     </TabItem>
                 </TabControl>

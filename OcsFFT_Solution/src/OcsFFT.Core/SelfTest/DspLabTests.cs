@@ -47,6 +47,7 @@ namespace Enf.OcsFFT.Core
             TestAuditV7Regressions();
             TestRoadmap3LayerEnhancements();
             TestGapClosure4Packages();
+            TestFrontierPackagesABCD();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -968,6 +969,57 @@ namespace Enf.OcsFFT.Core
                 && mcl.FinalErrorMeters < mcl.ErrorMeters[0] && pg.OptimizedRmseM < pg.OdomRmseM
                 && dwa.MinClearanceM > 0.0 && ilqr.FinalAngleErrorDeg < 25.0 && ibvs.FinalPixelError < ibvs.InitialPixelError * 0.2,
                 "RoboticsGapClosureEngine: URDF SE(3)+URScript, AMCL, Pose-Graph SLAM, DWA, iLQR, IBVS");
+        }
+
+        private static void TestFrontierPackagesABCD()
+        {
+            // Package A: OnlineLabGatewayEngine (Watchdog, Deterministic Anti-Plagiarism Seed, HMAC-SHA256, LTI 1.3 JWT, CMSIS-DSP C, IEEE 1876 TCP/HTTP Gateway)
+            HardwareWatchdogDecision wdSafe = OnlineLabGatewayEngine.EvaluateHardwareWatchdog(5.0, 0.5, 4.0);
+            HardwareWatchdogDecision wdTrip = OnlineLabGatewayEngine.EvaluateHardwareWatchdog(30.0, 4.0, 40.0);
+            StudentLabVariant v1 = OnlineLabGatewayEngine.GenerateStudentLabVariant("s001", "DSP-01", "2026");
+            StudentLabVariant v2 = OnlineLabGatewayEngine.GenerateStudentLabVariant("s002", "DSP-01", "2026");
+            OnlineLabPackage pkg = OnlineLabPlatformEngine.CreateLabPackage("DSP-01", "s001", LabDomainKind.DspSignalsAndControl, v1.Seed, 4.2, 100.0, true, "OK");
+            string hmac = OnlineLabGatewayEngine.SignLabPackageHmac(pkg, "secret-key");
+            string jwt = OnlineLabGatewayEngine.BuildLti13SignedJwt(pkg, "https://ocsfft.edu", "secret-key");
+            string cmsis = OnlineLabGatewayEngine.GenerateCmsisDspCCode("lpf", new[] { 0.25, 0.5, 0.25 }, 48000.0);
+            int gwPort = 0;
+            using (var gw = new Ieee1876HttpGateway(0)) { gwPort = gw.Port; }
+            SelfTest.Check(wdSafe.Safe && !wdTrip.Safe && v1.Seed != v2.Seed
+                && OnlineLabGatewayEngine.VerifyLabPackageHmac(pkg, "secret-key", hmac)
+                && jwt.Split('.').Length == 3 && cmsis.Contains("arm_fir_q15") && gwPort > 0,
+                "Package A (OnlineLabGatewayEngine): IEC Watchdog, Student Seed, HMAC-SHA256, LTI 1.3 JWT, CMSIS-DSP C & IEEE 1876 HTTP Gateway");
+
+            // Package B: DspFrontierEngine (Nonlinear SPICE NR, Nyquist/Root Locus, Graph Signal Processing, ADMM Basis Pursuit, MIT-BIH ECG)
+            NonlinearSpiceResult diode = DspFrontierEngine.SolveNonlinearSpiceCircuit(NonlinearCircuitKind.ShockleyDiodeClipper, 5.0, 1000.0);
+            NonlinearSpiceResult nmos = DspFrontierEngine.SolveNonlinearSpiceCircuit(NonlinearCircuitKind.NmosCommonSourceAmp, 5.0, 1000.0);
+            NyquistRootLocusResult nyq = DspFrontierEngine.AnalyzeControlNyquistAndRootLocus(2.5, 2.0);
+            GraphSignalResult gsp = DspFrontierEngine.RunGraphSignalProcessing(16, 0.35);
+            AdmmBasisPursuitResult admm = DspFrontierEngine.RunAdmmBasisPursuit(64, 36, 4);
+            StandardEcgBenchmarkResult ecg = DspFrontierEngine.RunStandardEcgBenchmark(72.0);
+            SelfTest.Check(diode.NewtonIterations > 0 && nmos.DcOperatingVout > 0.0 && nyq.PhaseMarginDeg > 0.0
+                && gsp.SnrAfterDb > gsp.SnrBeforeDb && admm.ReconstructionSnrDb > 10.0 && ecg.SnrImprovementDb > 4.0,
+                "Package B (DspFrontierEngine): Nonlinear SPICE NR (Diode/NMOS/BJT), Nyquist/Root Locus, IEEE TSP GFT, ADMM & MIT-BIH ECG");
+
+            // Package C: RfFrontierEngine (Touchstone .s2p + TRL, Analog FM + PLL, 5G NR ACLR + Alamouti 2x1 MIMO, 2D UPML-FDTD + Wire MoM)
+            TouchstoneTrlResult trl = RfFrontierEngine.RunTouchstoneAndTrlCalibration();
+            AnalogModPllResult pll = RfFrontierEngine.SimulateAnalogModAndPll(120.0);
+            Nr5GAlamoutiResult nr = RfFrontierEngine.Simulate5gNrAndAlamoutiMimo(1);
+            PmlFdtdAndMomResult pml = RfFrontierEngine.SimulateFdtdPmlAndWireMom(0.5);
+            SelfTest.Check(trl.ParsedFreqCount == 41 && trl.TrlCalibratedErrorPct < 0.1
+                && pll.LockTimeSec < 0.09 && nr.AclrDb > 35.0 && nr.Alamouti2x1Ber[6] < nr.SisoRayleighBer[6]
+                && Math.Abs(pml.InputImpedanceOhms.Real - 73.13) < 5.0,
+                "Package C (RfFrontierEngine): Touchstone .s2p + TRL, Analog FM/PLL, 3GPP 5G NR + Alamouti MIMO, UPML-FDTD & Wire MoM");
+
+            // Package D: RoboticsFrontierEngine (Jacobian Statics/SVD/Collision, Full-State NMPC, LIPM ZMP Walker, Arun-Horn ICP/VIO, ROS2 + Multi-Vendor + ISO 15066)
+            JacobianSingularityResult jac = RoboticsFrontierEngine.AnalyzeJacobianStaticsAndSingularity(new[] { 15.0, -35.0, 70.0, -35.0, 45.0, 0.0 }, -25.0);
+            NmpcAvoidanceResult nmpc = RoboticsFrontierEngine.SolveFullStateNmpc(90);
+            ZmpLipmWalkerResult zmp = RoboticsFrontierEngine.SimulateZmpLipmWalker(0.80, 0.60);
+            IcpAndVioResult icp = RoboticsFrontierEngine.RunIcpPointCloudAndVio();
+            Ros2AndVendorExportResult ros = RoboticsFrontierEngine.BuildRos2BridgeAndVendorCode(new[] { 10.0, -20.0, 30.0, 0.0, 45.0, 0.0 }, 50.0, 1.0);
+            SelfTest.Check(jac.ManipulabilityYoshikawa > 0.0 && nmpc.MinObstacleClearanceM > 0.0
+                && zmp.MaxZmpTrackingErrM < 0.08 && icp.IcpFinalRmseM < icp.IcpInitialRmseM * 0.25
+                && ros.Ros2JointStateJson.Contains("/joint_states") && ros.KukaKrlCode.Contains("PTP") && ros.AbbRapidCode.Contains("MoveAbsJ") && ros.IsoSafetyCompliant,
+                "Package D (RoboticsFrontierEngine): Jacobian tau=J^T*F & Singularity, NMPC, ZMP Walker, ICP/VIO, ROS2 + KRL/RAPID/FANUC + ISO 15066");
         }
     }
 }

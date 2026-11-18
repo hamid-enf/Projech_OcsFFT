@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Robotics / RoboticsAdvancedLabEngine.cs
 // ---------------------------------------------------------------------
 // International-Standard (IEEE RAS / ISO-TS 15066 / Craig / Siciliano):
@@ -983,8 +983,8 @@ namespace Enf.OcsFFT.Core.Robotics
             };
         }
 
-        // ---- Private Kinematics/Dynamics Helpers ----
-        private static double[,] ComputeT06(double[] qDeg, Robot6DofPreset preset)
+        // ---- Shared Kinematics Helpers ----
+        public static double[,] ComputeT06(double[] qDeg, Robot6DofPreset preset)
         {
             DhFrameEntry[] dh = BuildDhTable(qDeg, preset);
             double[,] t = Identity4();
@@ -993,7 +993,7 @@ namespace Enf.OcsFFT.Core.Robotics
             return t;
         }
 
-        private static DhFrameEntry[] BuildDhTable(double[] qDeg, Robot6DofPreset preset)
+        public static DhFrameEntry[] BuildDhTable(double[] qDeg, Robot6DofPreset preset)
         {
             double[] d, a, alpha;
             if (preset == Robot6DofPreset.KukaKr6)
