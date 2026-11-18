@@ -108,10 +108,12 @@ namespace Enf.OcsFFT.Core.Signals
                     int bodyIdx = req.IndexOf("\r\n\r\n", StringComparison.Ordinal);
                     if (bodyIdx >= 0) body = req.Substring(bodyIdx + 4);
 
-                    string jsonResp = RouteRequest(method, path, body);
-                    byte[] payload = Encoding.UTF8.GetBytes(jsonResp);
+                    bool isHtml = (method == "GET") && (path == "/" || path.StartsWith("/web", StringComparison.OrdinalIgnoreCase));
+                    string respText = isHtml ? OnlineUnifiedWorkbenchEngine.BuildEmbeddedWebLabHtml(_port) : RouteRequest(method, path, body);
+                    byte[] payload = Encoding.UTF8.GetBytes(respText);
+                    string ctype = isHtml ? "text/html; charset=utf-8" : "application/json; charset=utf-8";
                     string hdr = "HTTP/1.1 200 OK\r\n"
-                        + "Content-Type: application/json; charset=utf-8\r\n"
+                        + "Content-Type: " + ctype + "\r\n"
                         + "Access-Control-Allow-Origin: *\r\n"
                         + "Content-Length: " + payload.Length.ToString(CultureInfo.InvariantCulture) + "\r\n"
                         + "Connection: close\r\n\r\n";
@@ -146,6 +148,13 @@ namespace Enf.OcsFFT.Core.Signals
                     return string.Format(CultureInfo.InvariantCulture,
                         "{{\"jsonrpc\":\"2.0\",\"result\":{{\"seed\":{0},\"rOhms\":{1:F2},\"cNf\":{2:F2},\"fcHz\":{3:F2}}}}}",
                         v.Seed, v.NominalParamA, v.NominalParamB, v.TargetFrequencyHz);
+                }
+                if (rpcMethod == "end2end.run")
+                {
+                    EndToEndDspChainResult e2e = OnlineUnifiedWorkbenchEngine.RunEndToEndDspChain(250.0, 10, 0.045);
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "{{\"jsonrpc\":\"2.0\",\"result\":{{\"afeSnrDb\":{0:F2},\"postDspSnrDb\":{1:F2},\"effEnob\":{2:F2}}}}}",
+                        e2e.AfeSnrDb, e2e.PostDspSnrDb, e2e.AdcEffectiveEnob);
                 }
                 return OnlineLabPlatformEngine.HandleIeee1876JsonRpc(rpcMethod, student);
             }

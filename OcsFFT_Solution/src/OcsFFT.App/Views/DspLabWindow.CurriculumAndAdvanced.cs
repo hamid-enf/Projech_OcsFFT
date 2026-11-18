@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.CurriculumAndAdvanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of DspLabWindow for Tab 11:
@@ -559,6 +559,108 @@ namespace Enf.OcsFFT.App.Views
                 ModCtrlBotChart.SetParametricData(2, idx, fir);
                 ModCtrlReadoutBox.Text = cCode;
             }
+            else if (mode == 10) // Hybrid Nonlinear SPICE MNA
+            {
+                string net = "V1 1 0 3.3\nD1 1 2 1N4148\nR1 2 0 1000\nC1 2 0 1e-6\n";
+                HybridSpiceResult res = DspAnalogEquivalentsEngine.SolveGeneralHybridSpice(net, 2, 3.3);
+                ModCtrlTopTitle.Text = "HYBRID NONLINEAR SPICE MNA TRANSIENT (■ Vin  ■ Vout Probe Node 2)";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "Node Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.VinVolts);
+                ModCtrlTopChart.SetParametricData(2, res.TimeSec, res.VoutVolts);
+                ModCtrlBotTitle.Text = "AC SMALL-SIGNAL FREQUENCY SWEEP MAGNITUDE (dB)";
+                ModCtrlBotChart.SetAxisStyle("Freq (Hz)", "|H(jω)| (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(1, res.FreqHz, res.AcMagDb);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 11) // Non-Ideal Op-Amp AFE
+            {
+                OpAmpAfeResult res = DspAnalogEquivalentsEngine.SimulateNonIdealOpAmpAfe(10.0, 2.0e6, 1.2, 8.5);
+                var logF = new double[res.FreqHz.Length];
+                for (int i = 0; i < logF.Length; i++) logF[i] = Math.Log10(Math.Max(1.0, res.FreqHz[i]));
+                ModCtrlTopTitle.Text = "NON-IDEAL OP-AMP BODE & GBP ROLL-OFF (■ Ideal  ■ Real GBP)";
+                ModCtrlTopChart.SetAxisStyle("log10(Freq Hz)", "Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, logF, res.IdealGainDb);
+                ModCtrlTopChart.SetParametricData(1, logF, res.RealGbpGainDb);
+                ModCtrlBotTitle.Text = "SLEW-LIMITED LARGE-SIGNAL STEP & NOISE FLOOR";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Vout (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(3, res.TimeSec, res.SlewLimitedOutV);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 12) // Instrumentation 3-OpAmp INA + Wheatstone + 4-20mA
+            {
+                InstrumentationBridgeResult res = DspAnalogEquivalentsEngine.SimulateInstrumentationBridge(5.0, 100.0, 0.1);
+                ModCtrlTopTitle.Text = "WHEATSTONE STRAIN BRIDGE -> 3-OPAMP INA OUTPUT (V)";
+                ModCtrlTopChart.SetAxisStyle("Strain (με)", "INA Output (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.StrainMicro, res.InaOutVolts);
+                ModCtrlBotTitle.Text = "INDUSTRIAL 4-20 mA CURRENT LOOP TRANSMITTER (IEC 60381-1)";
+                ModCtrlBotChart.SetAxisStyle("Strain (με)", "Loop Current (mA)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, res.StrainMicro, res.LoopCurrentMa);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 13) // Wien-Bridge Oscillator + Analog Type-II PLL
+            {
+                AnalogOscillatorPllResult res = DspAnalogEquivalentsEngine.SimulateAnalogOscillatorAndPll(10000.0, 15.9e-9);
+                ModCtrlTopTitle.Text = "WIEN-BRIDGE ANALOG OSCILLATOR STARTUP + JFET AGC";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "Vout (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.OscOutputV);
+                ModCtrlBotTitle.Text = "ANALOG TYPE-II PLL VCO CONTROL & PHASE LOCK (■ Vctrl  ■ Phase Err)";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Voltage (V) / Error (rad)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, res.TimeSec, res.PllControlV);
+                ModCtrlBotChart.SetParametricData(1, res.TimeSec, res.PllPhaseErrRad);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 14) // DC-DC Buck Converter + Analog vs Digital PID
+            {
+                DcDcAndAnalogPidResult res = DspAnalogEquivalentsEngine.SimulateDcDcBuckAndAnalogPid(12.0, 0.42, 5.0);
+                ModCtrlTopTitle.Text = "DC-DC BUCK CONVERTER (■ Vout V  ■ Inductor Current A)";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "V / A", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.BuckVout);
+                ModCtrlTopChart.SetParametricData(3, res.TimeSec, res.InductorCurrentA);
+                ModCtrlBotTitle.Text = "CONTINUOUS ANALOG OP-AMP PID vs ZOH DIGITAL PID STEP";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Plant Output (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, res.TimeSec, res.AnalogPidStep);
+                ModCtrlBotChart.SetParametricData(1, res.TimeSec, res.DigitalPidStep);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 15) // Analog IC Suite (gm/ID, Bandgap, Miller)
+            {
+                AnalogIcDesignResult res = DspAnalogEquivalentsEngine.AnalyzeAnalogIcDesign();
+                ModCtrlTopTitle.Text = "ANALOG IC gm/ID INVERSION CURVE (S/A vs Vov)";
+                ModCtrlTopChart.SetAxisStyle("Vov = Vgs - Vth (V)", "gm/ID (S/A)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.VovVolts, res.GmOverId);
+                ModCtrlBotTitle.Text = "BROKAW BANDGAP REFERENCE Vref(T) ZERO-TC CURVATURE";
+                ModCtrlBotChart.SetAxisStyle("Temperature (°C)", "Vref (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(1, res.TempC, res.BandgapVref);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 16) // Unified End-to-End Mixed-Signal Chain
+            {
+                EndToEndDspChainResult res = OnlineUnifiedWorkbenchEngine.RunEndToEndDspChain(250.0, 10, 0.045);
+                ModCtrlTopTitle.Text = "UNIFIED END-TO-END: ■ AFE Noisy Signal  ■ IEEE 1241 ADC Quantized";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(1, res.TimeSec, res.AfeNoisySignalV);
+                ModCtrlTopChart.SetParametricData(3, res.TimeSec, res.AdcQuantizedV);
+                ModCtrlBotTitle.Text = "POST-DSP OUTPUT: ■ FIR Filtered  ■ ZOH DAC Actuator Response";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, res.TimeSec, res.DspFilteredV);
+                ModCtrlBotChart.SetParametricData(0, res.TimeSec, res.ActuatorResponseV);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 17) // K-12/Diploma Virtual Breadboard Workshop
+            {
+                BreadboardWorkshopResult res = OnlineUnifiedWorkbenchEngine.RunBreadboardWorkshop(
+                    BreadboardCircuitPreset.RcChargeTiming, 5.0, 1000.0, 100e-9);
+                ModCtrlTopTitle.Text = "VIRTUAL BREADBOARD WORKSHOP: MULTIMETER & SCOPE PROBE";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "Scope Probe (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.ProbeTimeSec, res.ProbeScopeV);
+                var refLine = new double[res.ProbeTimeSec.Length];
+                for (int i = 0; i < refLine.Length; i++) refLine[i] = res.SupplyVolts;
+                ModCtrlBotTitle.Text = "BREADBOARD SUPPLY RAIL vs PROBE NODE (■ Vs  ■ V_node)";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, res.ProbeTimeSec, refLine);
+                ModCtrlBotChart.SetParametricData(3, res.ProbeTimeSec, res.ProbeScopeV);
+                ModCtrlReadoutBox.Text = res.Summary + "\r\n\r\n" + res.WiringGuide;
+            }
 
             ModCtrlTopChart.ZoomExtents();
             ModCtrlBotChart.ZoomExtents();
@@ -921,14 +1023,16 @@ namespace Enf.OcsFFT.App.Views
             using (var gw = new Ieee1876HttpGateway(0))
             {
                 string health = SendLoopbackHttp(gw.Port, "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
-                string rpcBody = "{\"jsonrpc\":\"2.0\",\"method\":\"exp.run_seeded\",\"studentId\":\"" + sid + "\"}";
+                string webUi = SendLoopbackHttp(gw.Port, "GET /web HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+                string rpcBody = "{\"jsonrpc\":\"2.0\",\"method\":\"end2end.run\",\"studentId\":\"" + sid + "\"}";
                 string rpcReq = "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: "
                     + Encoding.UTF8.GetByteCount(rpcBody).ToString(CultureInfo.InvariantCulture)
                     + "\r\nConnection: close\r\n\r\n" + rpcBody;
                 string rpcResp = SendLoopbackHttp(gw.Port, rpcReq);
-                GuidedReportPreviewBox.Text = "=== LIVE IEEE 1876-2019 TCP/HTTP GATEWAY (127.0.0.1:" + gw.Port + ") ===\r\n"
-                    + "GET /health:\r\n" + health + "\r\n\r\nPOST /rpc (exp.run_seeded):\r\n" + rpcResp;
-                AnnounceSim("IEEE 1876 HTTP Gateway verified on loopback port " + gw.Port);
+                string htmlPreview = webUi.Length > 180 ? webUi.Substring(0, 180) + "... (" + webUi.Length + " bytes HTML5 UI)" : webUi;
+                GuidedReportPreviewBox.Text = "=== LIVE IEEE 1876-2019 TCP/HTTP GATEWAY + WEB LAB (127.0.0.1:" + gw.Port + ") ===\r\n"
+                    + "GET /health ->\r\n" + health + "\r\n\r\nGET /web ->\r\n" + htmlPreview + "\r\n\r\nPOST /rpc (end2end.run) ->\r\n" + rpcResp;
+                AnnounceSim("IEEE 1876 HTTP Gateway + Embedded HTML5 Web Lab verified");
             }
         }
 

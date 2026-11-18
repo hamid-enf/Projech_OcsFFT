@@ -485,6 +485,11 @@
                                         <ComboBoxItem Content="13. Bipedal ZMP / LIPM Walking Stability (IEEE RAS)" />
                                         <ComboBoxItem Content="14. 3D Point-Cloud Arun-Horn ICP &amp; VIO Drift Fusion" />
                                         <ComboBoxItem Content="15. ROS 2 rosbridge JSON + KUKA/ABB/FANUC + ISO/TS 15066" />
+                                        <ComboBoxItem Content="16. Coupled BLDC-FOC (Clarke/Park) + SVPWM Dead-Time &amp; Thermal Tj" />
+                                        <ComboBoxItem Content="17. Analog Servo Sensors (LVDT Demod · Resolver R/D · Load-Cell)" />
+                                        <ComboBoxItem Content="18. Electro-Hydraulic Servo-Valve + Soft Pneumatic PCC Arm" />
+                                        <ComboBoxItem Content="19. LuGre Stribeck Friction + Diploma IR Line-Follower Rover" />
+                                        <ComboBoxItem Content="20. Sim-to-Real Domain-Randomized RL + Live rosbridge JSON" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>

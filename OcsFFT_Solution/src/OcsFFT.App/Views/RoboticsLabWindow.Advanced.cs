@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / RoboticsLabWindow.Advanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of RoboticsLabWindow for Tab 5:
@@ -443,6 +443,78 @@ namespace Enf.OcsFFT.App.Views
                     + "\r\n\r\n--- KUKA KRL ---\r\n" + exp.KukaKrlCode
                     + "\r\n\r\n--- ABB RAPID ---\r\n" + exp.AbbRapidCode
                     + "\r\n\r\n--- FANUC TP ---\r\n" + exp.FanucTpCode;
+            }
+            else if (mode == 15) // Coupled BLDC-FOC + SVPWM + Thermal Tj
+            {
+                MotorSvpwmThermalResult res = RoboticsAnalogEquivalentsEngine.SimulateMotorDriveAndSvpwm(1500.0, 0.85, 24.0);
+                RobAdvTopTitle.Text = "BLDC-FOC SPEED & q-AXIS CURRENT: ■ Speed (RPM/100)  ■ Iq (A)";
+                var rpmScaled = new double[res.SpeedRpm.Length];
+                for (int i = 0; i < rpmScaled.Length; i++) rpmScaled[i] = res.SpeedRpm[i] / 100.0;
+                RobAdvTopChart.SetAxisStyle("Time (s)", "RPM/100 & Iq (A)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, rpmScaled);
+                RobAdvTopChart.SetParametricData(2, res.TimeSec, res.CurrentQAmps);
+
+                RobAdvBotTitle.Text = "INVERTER REGEN DC BUS (V) & MOSFET JUNCTION TEMP Tj (°C)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Vbus (V) / Tj (°C)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(3, res.TimeSec, res.DcBusVolts);
+                RobAdvBotChart.SetParametricData(1, res.TimeSec, res.MosfetTempC);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 16) // Analog Servo Sensors (LVDT, Resolver R/D, Load-Cell)
+            {
+                AnalogRoboticsSensorsResult res = RoboticsAnalogEquivalentsEngine.SimulateAnalogRoboticsSensors();
+                RobAdvTopTitle.Text = "RESOLVER TYPE-II R/D TRACKING: ■ True Angle (deg)  ■ Tracked (deg)";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Angle (deg)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.TrueAngleDeg);
+                RobAdvTopChart.SetParametricData(2, res.TimeSec, res.ResolverTrackedDeg);
+
+                RobAdvBotTitle.Text = "LVDT SYNCHRONOUS DEMOD (V) & 50Hz BESSEL FORCE FILTER (N)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "LVDT (V) / Force (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(3, res.TimeSec, res.LvdtDemodVolts);
+                RobAdvBotChart.SetParametricData(1, res.TimeSec, res.FilteredForceN);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 17) // Electro-Hydraulic Servo-Valve + Soft Pneumatic PCC Arm
+            {
+                HydraulicAndSoftRobotResult res = RoboticsAnalogEquivalentsEngine.SimulateHydraulicAndSoftRobot(140.0);
+                RobAdvTopTitle.Text = "ELECTRO-HYDRAULIC SERVO-VALVE: ■ Piston Position (m)  ■ Pressure (bar/100)";
+                var pScaled = new double[res.ChamberPressureBar.Length];
+                for (int i = 0; i < pScaled.Length; i++) pScaled[i] = res.ChamberPressureBar[i] / 100.0;
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Pos (m) / P (100 bar)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.PistonPosM);
+                RobAdvTopChart.SetParametricData(1, res.TimeSec, pScaled);
+
+                RobAdvBotTitle.Text = "SOFT PNEUMATIC CONTINUUM (PCC) BACKBONE ARC (X vs Z m)";
+                RobAdvBotChart.SetAxisStyle("Arc X (m)", "Arc Z (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.SoftArmX, res.SoftArmZ);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 18) // LuGre Stribeck Friction + Diploma IR Line-Follower
+            {
+                LuGreAndLineFollowerResult res = RoboticsAnalogEquivalentsEngine.SimulateLuGreAndLineFollower();
+                RobAdvTopTitle.Text = "LUGRE DYNAMIC STRIBECK FRICTION CURVE (N vs Velocity m/s)";
+                RobAdvTopChart.SetAxisStyle("Velocity (m/s)", "Friction Force (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(1, res.VelocityMps, res.LuGreFrictionN);
+
+                RobAdvBotTitle.Text = "K-12/DIPLOMA PID IR LINE-FOLLOWER TRAJECTORY (X vs Y m)";
+                RobAdvBotChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.RoverPathX, res.RoverPathY);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 19) // Sim-to-Real Domain-Randomized RL + Live rosbridge JSON
+            {
+                SimToRealRlResult res = RoboticsAnalogEquivalentsEngine.RunSimToRealRlAndRosBridge(60);
+                RobAdvTopTitle.Text = "SIM-TO-REAL RL REWARD: ■ Nominal Policy  ■ Domain-Randomized Policy";
+                RobAdvTopChart.SetAxisStyle("Episode", "Return", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(1, res.Episode, res.NominalReward);
+                RobAdvTopChart.SetParametricData(2, res.Episode, res.DomainRandReward);
+
+                var delta = new double[res.Episode.Length];
+                for (int i = 0; i < delta.Length; i++) delta[i] = res.DomainRandReward[i] - res.NominalReward[i];
+                RobAdvBotTitle.Text = "DOMAIN RANDOMIZATION GENERALIZATION ADVANTAGE";
+                RobAdvBotChart.SetAxisStyle("Episode", "Reward Gain", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, res.Episode, delta);
+                RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n--- Live rosbridge Frame ---\r\n" + res.RosBridgePublishFrame;
             }
 
             RobAdvTopChart.ZoomExtents();

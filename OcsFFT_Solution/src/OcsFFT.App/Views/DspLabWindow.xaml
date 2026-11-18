@@ -4039,6 +4039,14 @@
                                                 <ComboBoxItem Content="Nonlinear SPICE Newton-Raphson (Diode / NMOS / BJT)" />
                                                 <ComboBoxItem Content="IEEE Control Nyquist Contour, Margins &amp; Root Locus" />
                                                 <ComboBoxItem Content="ARM CMSIS-DSP Q1.15 Embedded C Code Generator" />
+                                                <ComboBoxItem Content="Hybrid Nonlinear SPICE MNA (R/L/C/V/D/Q/M/E)" />
+                                                <ComboBoxItem Content="Non-Ideal Op-Amp AFE (GBP · Slew-Rate · Johnson/1f Noise)" />
+                                                <ComboBoxItem Content="Instrumentation 3-OpAmp INA + Wheatstone + 4-20 mA Loop" />
+                                                <ComboBoxItem Content="Wien-Bridge Analog Oscillator + Analog Type-II PLL" />
+                                                <ComboBoxItem Content="DC-DC Buck Converter (CCM/DCM) + Analog vs Digital PID" />
+                                                <ComboBoxItem Content="Analog IC Suite (gm/ID · Bandgap Vref · Miller PM)" />
+                                                <ComboBoxItem Content="Unified End-to-End Chain (AFE -&gt; ADC -&gt; FIR -&gt; DAC -&gt; Actuator)" />
+                                                <ComboBoxItem Content="K-12 / Diploma Virtual Breadboard &amp; Multimeter Workshop" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>

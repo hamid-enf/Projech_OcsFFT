@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / RfLabWindow.Advanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of RfLabWindow for Tab 8:
@@ -406,6 +406,94 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetAxisStyle("Frequency (GHz)", "ΔS11 (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(3, mf.AxisX, diff);
                 RfAdvReadoutBox.Text = mf.SymptomSummary + "\r\nHidden Fault Class: " + mf.HiddenFault;
+            }
+            else if (mode == 19) // RF Power Amplifier Classes + Saleh AM-AM / AM-PM
+            {
+                RfPaClassResult paA = RfAnalogEquivalentsEngine.SimulateRfPaClasses(RfPaClassKind.ClassA, 16.0);
+                RfPaClassResult paAB = RfAnalogEquivalentsEngine.SimulateRfPaClasses(RfPaClassKind.ClassAB, 16.0);
+                RfPaClassResult paE = RfAnalogEquivalentsEngine.SimulateRfPaClasses(RfPaClassKind.ClassE, 16.0);
+                RfAdvTopTitle.Text = "RF PA SALEH AM-AM COMPRESSION: ■ Class A  ■ Class AB  ■ Class E";
+                RfAdvTopChart.SetAxisStyle("Pin (dBm)", "Pout (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, paA.PinDbm, paA.PoutDbm);
+                RfAdvTopChart.SetParametricData(2, paAB.PinDbm, paAB.PoutDbm);
+                RfAdvTopChart.SetParametricData(1, paE.PinDbm, paE.PoutDbm);
+
+                RfAdvBotTitle.Text = "POWER-ADDED EFFICIENCY PAE (%): ■ Class A  ■ Class AB  ■ Class E";
+                RfAdvBotChart.SetAxisStyle("Pin (dBm)", "PAE (%)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, paA.PinDbm, paA.PaePct);
+                RfAdvBotChart.SetParametricData(2, paAB.PinDbm, paAB.PaePct);
+                RfAdvBotChart.SetParametricData(1, paE.PinDbm, paE.PaePct);
+                RfAdvReadoutBox.Text = paA.Summary + "\r\n" + paAB.Summary + "\r\n" + paE.Summary;
+            }
+            else if (mode == 20) // Analog Gilbert Mixer + Spur Chart + I/Q Imbalance
+            {
+                RfMixerSpurResult res = RfAnalogEquivalentsEngine.SimulateAnalogMixerAndSpurs(2.4, 2.1, 0.35, 2.5);
+                RfAdvTopTitle.Text = "ANALOG MIXER INTERMODULATION SPUR CHART (m*f_RF ± n*f_LO)";
+                RfAdvTopChart.SetAxisStyle("Frequency (GHz)", "Spur Level (dBc)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(1, res.FreqGhz, res.SpurLevelDbc);
+
+                var spurIdx = new double[res.SpurLevelDbc.Length];
+                for (int i = 0; i < spurIdx.Length; i++) spurIdx[i] = i + 1;
+                RfAdvBotTitle.Text = "MIXER SPUR INDEX MAGNITUDE PROFILE (dBc)";
+                RfAdvBotChart.SetAxisStyle("Spur Harmonic Index", "Level (dBc)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(3, spurIdx, res.SpurLevelDbc);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 21) // Microwave 3/4-Port Passive Networks
+            {
+                RfPassiveNetworkResult wilk = RfAnalogEquivalentsEngine.AnalyzePassiveRfNetworks(RfPassiveNetworkKind.WilkinsonDivider, 2.4);
+                RfPassiveNetworkResult hyb = RfAnalogEquivalentsEngine.AnalyzePassiveRfNetworks(RfPassiveNetworkKind.BranchLine90Hybrid, 2.4);
+                RfAdvTopTitle.Text = "WILKINSON POWER DIVIDER: ■ S21/S31 Through  ■ S11 Return  ■ S32 Isolation";
+                RfAdvTopChart.SetAxisStyle("Freq (GHz)", "|Sij| (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, wilk.FreqGhz, wilk.ThroughS21Db);
+                RfAdvTopChart.SetParametricData(2, wilk.FreqGhz, wilk.ReturnS11Db);
+                RfAdvTopChart.SetParametricData(1, wilk.FreqGhz, wilk.IsolationS41Db);
+
+                RfAdvBotTitle.Text = "90° BRANCH-LINE HYBRID: ■ S21 Through  ■ S31 Coupled  ■ S41 Isolated";
+                RfAdvBotChart.SetAxisStyle("Freq (GHz)", "|Sij| (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, hyb.FreqGhz, hyb.ThroughS21Db);
+                RfAdvBotChart.SetParametricData(3, hyb.FreqGhz, hyb.CoupledS31Db);
+                RfAdvBotChart.SetParametricData(1, hyb.FreqGhz, hyb.IsolationS41Db);
+                RfAdvReadoutBox.Text = wilk.Summary + "\r\n" + hyb.Summary;
+            }
+            else if (mode == 22) // Fractional-N Sigma-Delta MASH PLL Synthesizer
+            {
+                FractionalNPllResult res = RfAnalogEquivalentsEngine.SimulateFractionalNPll(2.45, 120.0);
+                var logOffset = new double[res.OffsetKhz.Length];
+                for (int i = 0; i < logOffset.Length; i++) logOffset[i] = Math.Log10(Math.Max(0.1, res.OffsetKhz[i]));
+                RfAdvTopTitle.Text = "FRACTIONAL-N ΣΔ MASH-1-1-1 PLL SSB PHASE NOISE L(f)";
+                RfAdvTopChart.SetAxisStyle("log10(Offset kHz)", "Phase Noise (dBc/Hz)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, logOffset, res.PhaseNoiseDbcHz);
+
+                RfAdvBotTitle.Text = "LINEAR OFFSET PLL NOISE SPECTRUM (dBc/Hz)";
+                RfAdvBotChart.SetAxisStyle("Offset (kHz)", "L(f) (dBc/Hz)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.OffsetKhz, res.PhaseNoiseDbcHz);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 23) // IEEE 145 Patch/Yagi Antenna + Schottky Detector
+            {
+                PatchYagiSwrResult res = RfAnalogEquivalentsEngine.AnalyzePatchYagiAndSwrDetector(2.45, 4.4, 1.6);
+                RfAdvTopTitle.Text = "IEEE 145 RADIATION PATTERN: ■ Microstrip Patch  ■ 5-El Yagi-Uda";
+                RfAdvTopChart.SetAxisStyle("Angle θ (deg)", "Gain Pattern (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.AngleDeg, res.PatchPatternDb);
+                RfAdvTopChart.SetParametricData(2, res.AngleDeg, res.YagiPatternDb);
+
+                RfAdvBotTitle.Text = "ANALOG SCHOTTKY DIODE RF ENVELOPE DETECTOR TRANSFER (mV)";
+                RfAdvBotChart.SetAxisStyle("Pin (dBm)", "V_det (mV)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(3, res.DetectorPinDbm, res.DetectorOutMv);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 24) // End-to-End Integrated RF Chain
+            {
+                EndToEndRfChainResult res = RfAnalogEquivalentsEngine.RunEndToEndRfChain(6.0, 2.5, 1.8);
+                RfAdvTopTitle.Text = "END-TO-END RF CHAIN STAGE-BY-STAGE SNR (OFDM->IQ->BPF->PA->Ch->LNA)";
+                RfAdvTopChart.SetAxisStyle("Chain Stage (1..6)", "Stage SNR (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.StageIdx, res.StageSnrDb);
+
+                RfAdvBotTitle.Text = "RX EQUALIZED 16-QAM CONSTELLATION (Post-PA + Friis LNA)";
+                RfAdvBotChart.SetAxisStyle("In-Phase I", "Quadrature Q", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.RxConstI, res.RxConstQ);
+                RfAdvReadoutBox.Text = res.Summary;
             }
 
             RfAdvTopChart.ZoomExtents();

@@ -918,6 +918,12 @@
                                             <ComboBoxItem Content="17. 3GPP 5G NR Numerology/ACLR + Alamouti 2x1 MIMO (TDL Rayleigh)" />
                                             <ComboBoxItem Content="18. 2D UPML-FDTD Waveguide + IEEE 145 Wire Dipole MoM" />
                                             <ComboBoxItem Content="19. Visual RF Mystery Fault Diagnosis (Nominal vs Faulted S11)" />
+                                            <ComboBoxItem Content="20. RF Power Amplifier Classes (A/AB/B/C/E) + Saleh AM-AM/AM-PM" />
+                                            <ComboBoxItem Content="21. Analog Gilbert Mixer, Spur Chart &amp; I/Q Imbalance IRR" />
+                                            <ComboBoxItem Content="22. Microwave 3/4-Port Passive (Wilkinson/Hybrid/Rat-Race/Circulator)" />
+                                            <ComboBoxItem Content="23. Fractional-N ΣΔ MASH PLL Synthesizer &amp; Phase Noise Jitter" />
+                                            <ComboBoxItem Content="24. IEEE 145 Patch/Yagi Antenna + Analog Schottky SWR Detector" />
+                                            <ComboBoxItem Content="25. End-to-End Integrated RF Chain (OFDM-&gt;IQ-&gt;BPF-&gt;PA-&gt;Ch-&gt;LNA)" />
                                         </ComboBox>
                                         <Grid Margin="0,5,0,0">
                                             <Grid.ColumnDefinitions>

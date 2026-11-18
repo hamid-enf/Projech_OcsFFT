@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
@@ -48,6 +48,7 @@ namespace Enf.OcsFFT.Core
             TestRoadmap3LayerEnhancements();
             TestGapClosure4Packages();
             TestFrontierPackagesABCD();
+            TestAnalogAndUnifiedPackagesEFGH();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1020,6 +1021,51 @@ namespace Enf.OcsFFT.Core
                 && zmp.MaxZmpTrackingErrM < 0.08 && icp.IcpFinalRmseM < icp.IcpInitialRmseM * 0.25
                 && ros.Ros2JointStateJson.Contains("/joint_states") && ros.KukaKrlCode.Contains("PTP") && ros.AbbRapidCode.Contains("MoveAbsJ") && ros.IsoSafetyCompliant,
                 "Package D (RoboticsFrontierEngine): Jacobian tau=J^T*F & Singularity, NMPC, ZMP Walker, ICP/VIO, ROS2 + KRL/RAPID/FANUC + ISO 15066");
+        }
+
+        private static void TestAnalogAndUnifiedPackagesEFGH()
+        {
+            // Package E: DspAnalogEquivalentsEngine
+            HybridSpiceResult spice = DspAnalogEquivalentsEngine.SolveGeneralHybridSpice("V1 1 0 3.3\nD1 1 2 1N4148\nR1 2 0 1000\nC1 2 0 1e-6\n", 2, 3.3);
+            OpAmpAfeResult afe = DspAnalogEquivalentsEngine.SimulateNonIdealOpAmpAfe(10.0, 2.0e6, 1.2, 8.5);
+            InstrumentationBridgeResult ina = DspAnalogEquivalentsEngine.SimulateInstrumentationBridge(5.0, 100.0, 0.1);
+            AnalogOscillatorPllResult osc = DspAnalogEquivalentsEngine.SimulateAnalogOscillatorAndPll(10000.0, 15.9e-9);
+            DcDcAndAnalogPidResult buck = DspAnalogEquivalentsEngine.SimulateDcDcBuckAndAnalogPid(12.0, 0.42, 5.0);
+            AnalogIcDesignResult ic = DspAnalogEquivalentsEngine.AnalyzeAnalogIcDesign();
+            SelfTest.Check(spice.NodeCount >= 2 && spice.VoutVolts.Length > 10 && afe.IntegratedRmsNoiseUv > 0.0
+                && ina.LoopCurrentMa[ina.LoopCurrentMa.Length - 1] >= 4.0 && ina.LoopCurrentMa[ina.LoopCurrentMa.Length - 1] <= 20.0
+                && osc.OscOutputV.Length > 50 && buck.BuckVout.Length > 50 && ic.BandgapVref.Length > 10,
+                "Package E (DspAnalogEquivalentsEngine): Hybrid SPICE MNA, Non-Ideal Op-Amp AFE, 3-OpAmp INA + 4-20mA, Wien/PLL, Buck/PID & Analog IC");
+
+            // Package F: RfAnalogEquivalentsEngine
+            RfPaClassResult pa = RfAnalogEquivalentsEngine.SimulateRfPaClasses(RfPaClassKind.ClassAB, 16.0);
+            RfMixerSpurResult mix = RfAnalogEquivalentsEngine.SimulateAnalogMixerAndSpurs(2.4, 2.1, 0.4, 3.5);
+            RfPassiveNetworkResult net = RfAnalogEquivalentsEngine.AnalyzePassiveRfNetworks(RfPassiveNetworkKind.WilkinsonDivider, 2.45);
+            FractionalNPllResult fpll = RfAnalogEquivalentsEngine.SimulateFractionalNPll(2.45, 120.0);
+            PatchYagiSwrResult ant = RfAnalogEquivalentsEngine.AnalyzePatchYagiAndSwrDetector(2.45, 4.4, 1.6);
+            EndToEndRfChainResult rfChain = RfAnalogEquivalentsEngine.RunEndToEndRfChain(6.0, 2.5, 1.8);
+            SelfTest.Check(pa.P1dBDbm > 0.0 && mix.ImageRejectionDb > 20.0 && net.ThroughS21Db.Length > 10
+                && fpll.RmsJitterPs > 0.0 && ant.PatchWidthMm > 20.0 && rfChain.CascadeNfDb > 0.0 && rfChain.EndToEndEvmPct > 0.0,
+                "Package F (RfAnalogEquivalentsEngine): RF PA Classes, Mixer Spurs/IQ, Wilkinson/Hybrid, Fractional-N PLL, IEEE 145 Patch/Yagi & E2E RF Chain");
+
+            // Package G: RoboticsAnalogEquivalentsEngine
+            MotorSvpwmThermalResult mot = RoboticsAnalogEquivalentsEngine.SimulateMotorDriveAndSvpwm(1500.0, 0.85, 24.0);
+            AnalogRoboticsSensorsResult sens = RoboticsAnalogEquivalentsEngine.SimulateAnalogRoboticsSensors();
+            HydraulicAndSoftRobotResult hyd = RoboticsAnalogEquivalentsEngine.SimulateHydraulicAndSoftRobot(140.0);
+            LuGreAndLineFollowerResult lug = RoboticsAnalogEquivalentsEngine.SimulateLuGreAndLineFollower();
+            SimToRealRlResult rl = RoboticsAnalogEquivalentsEngine.RunSimToRealRlAndRosBridge(60);
+            SelfTest.Check(mot.PeakTempC > 28.0 && sens.ResolverTrackingRmseDeg < 15.0
+                && hyd.PistonPosM.Length > 20 && lug.LuGreFrictionN.Length > 20
+                && rl.RosBridgePublishFrame.Contains("\"op\":\"publish\""),
+                "Package G (RoboticsAnalogEquivalentsEngine): BLDC-FOC SVPWM Thermal, LVDT/Resolver/Load-Cell, Hydraulic/Soft PCC, LuGre/Rover & Sim2Real RL");
+
+            // Package H: OnlineUnifiedWorkbenchEngine + HTTP Gateway /web
+            EndToEndDspChainResult e2e = OnlineUnifiedWorkbenchEngine.RunEndToEndDspChain(250.0, 10, 0.045);
+            BreadboardWorkshopResult bb = OnlineUnifiedWorkbenchEngine.RunBreadboardWorkshop(BreadboardCircuitPreset.VoltageDivider, 5.0, 1000.0, 2200.0);
+            string html = OnlineUnifiedWorkbenchEngine.BuildEmbeddedWebLabHtml(18760);
+            SelfTest.Check(e2e.PostDspSnrDb > e2e.AfeSnrDb && e2e.AdcEffectiveEnob > 5.0
+                && bb.ProbeScopeV.Length > 10 && html.Contains("IEEE Std 1876-2019") && html.Contains("end2end.run"),
+                "Package H (OnlineUnifiedWorkbenchEngine): Unified E2E Mixed-Signal Chain, K-12 Virtual Breadboard & Embedded Web Lab HTML5");
         }
     }
 }
