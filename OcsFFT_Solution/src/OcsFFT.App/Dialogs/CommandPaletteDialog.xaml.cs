@@ -54,6 +54,9 @@ namespace Enf.OcsFFT.App.Dialogs
             _allItems.Add(new PaletteItem { Tag = "DSP · U1/U2", Title = "Disk .ocsproj/.edf/.csv, Buck/Boost CCM/DCM, 2D-FFT Moire, Backlash N(X) & IEEE 1241 ADC LUT", ActionKey = "dsp:11E" });
             _allItems.Add(new PaletteItem { Tag = "RF · U1/U2", Title = "Disk .s2p/.cf32/.dxf/.kicad_mod, Superhet IMD3, Text 16-QAM Hamming & 2D Ambiguity OS-CFAR", ActionKey = "rf:Superhet" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · U1/U2", Title = "Disk .urdf/.ino/.gcode, Interactive Draw-Walls SLAM & Full Analog Lead-Lag + Class AB + Tach Servo", ActionKey = "robotics:Draw-Walls" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · V1/V2", Title = "Nonlinear SPICE NR + IC Vault, Free Breadboard, Drag Pole-Zero s/z, Convolution, ISO 10816 & IEC 61000", ActionKey = "dsp:11E" });
+            _allItems.Add(new PaletteItem { Tag = "RF · V3", Title = "Audio Modem + OTDR, PCM/Fresnel, EM Contour, .s2p LNA, Custom FDTD->S21, 6G THz Squint & Gerber", ActionKey = "rf:OTDR" });
+            _allItems.Add(new PaletteItem { Tag = "Robotics · V4", Title = "Analog Braitenberg Rover, H-Bridge X4, Dynamic URDF, Real Grid A* SLAM, RK4 Wrench, LCP & KRL", ActionKey = "robotics:Braitenberg" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Oscilloscope — Live Analog CH1..CH4 (ScopeTapHub Master)", ActionKey = "scope" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "FFT Spectrum Analyzer & EMC Masks", ActionKey = "fft" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Signal Lab — Arbitrary & Modulated Generator", ActionKey = "siglab" });

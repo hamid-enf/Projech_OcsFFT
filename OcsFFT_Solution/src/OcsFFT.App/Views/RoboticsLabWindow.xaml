@@ -512,6 +512,13 @@
                                         <ComboBoxItem Content="40. [U2 IEEE RAS] Parsed URDF XML Chain + 3D FK Sync" />
                                         <ComboBoxItem Content="41. [U2 IEEE RAS] Interactive Draw-Walls SLAM + LiDAR Raycast" />
                                         <ComboBoxItem Content="42. [U2 IEEE Std] Full Analog Lead-Lag + Class AB + Tach Servo vs ZOH" />
+                                        <ComboBoxItem Content="43. [V4 K-12] Pure Analog Braitenberg / LDR Bridge Rover (No MCU)" />
+                                        <ComboBoxItem Content="44. [V4 B.Sc.] MOSFET H-Bridge Dead-Time / Flyback + Quad X4" />
+                                        <ComboBoxItem Content="45. [V4 B.Sc.] Dynamic URDF Parser (&lt;origin&gt;/&lt;axis&gt;/&lt;limit&gt;) + 3D" />
+                                        <ComboBoxItem Content="46. [V4 M.Sc.] Real Grid A* on User Walls + Log-Odds SLAM" />
+                                        <ComboBoxItem Content="47. [V4 M.Sc.] Real-Time RK4 Arm Dynamics + External Wrench Push" />
+                                        <ComboBoxItem Content="48. [V4 Ph.D.] LCP Coulomb Friction Grasp + Wave-Variable Teleop" />
+                                        <ComboBoxItem Content="49. [V4 Industry] ISO/TS 15066 Safety Zones + KUKA KRL &amp; G02/G03" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>
@@ -557,6 +564,8 @@
                                         <Button Content="Export .ino" Click="OnExportInoRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Export .gcode" Click="OnExportGcodeRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Clear Walls" Click="OnClearWallsRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Export KRL" Click="OnExportKrlRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="HTML+SVG Report" Click="OnExportHtmlReportRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Pull CrossLab Bus" Click="OnPullCrossLabBusRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button x:Name="RobAdvPlayBtn" Content="▶ Play Arena" Click="OnToggleRobArenaAnim" Padding="8,6" Margin="0,0,0,4" />
                                     </WrapPanel>

@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseS1S2S3();
             TestPhaseT1T2T3();
             TestPhaseU1U2U3();
+            TestPhaseV1V2V3V4();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1347,6 +1348,57 @@ namespace Enf.OcsFFT.Core
             FullAnalogTachInaServoResult srv = RoboticsPhaseU2Engine.SimulateFullAnalogServoVsDigital(20.0);
             SelfTest.Check(urdf.JointCount == 6 && slam.RayEndX.Length == 72 && srv.AnalogOvershootPct < srv.DigitalOvershootPct,
                 "Phase U2 [Robotics]: URDF XML Parser, Draw-Walls SLAM Sandbox & Full Analog Lead-Lag/Class-AB/Tach Servo");
+        }
+
+        private static void TestPhaseV1V2V3V4()
+        {
+            // V1: Analog Vault, Nonlinear Newton-Raphson SPICE, Unified Autosave & HTML+SVG / LaTeX TikZ Exporters
+            AnalogComponentSpec[] vault = PhaseV1OfflineAndSpiceEngine.GetAnalogComponentVault();
+            SpiceNonlinearResult spice = PhaseV1OfflineAndSpiceEngine.SimulateNonlinearSpice(SpiceCircuitTopology.FullWaveBridgeRectifier, 12.0, 470.0, 35.0);
+            string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport("V1 Report", "IEEE Std 315", spice.Summary, spice.TimeMs, spice.VoutV, "t (ms)", "Vout (V)");
+            string tex = PhaseV1OfflineAndSpiceEngine.ExportIeeeLatexTikzPlot("SPICE Bridge", "t (ms)", "Vout (V)", spice.TimeMs, spice.VoutV);
+            SelfTest.Check(vault.Length >= 10 && spice.NewtonIterationsTotal > 50 && spice.DcOperatingPointV > 5.0
+                && html.Contains("<svg") && tex.Contains("\\begin{tikzpicture}"),
+                "Phase V1 (Offline+SPICE): Component Vault, Newton-Raphson MNA, HTML+SVG & LaTeX TikZ");
+
+            // V2 DSP: Rectifier+NE555, Convolution+Fourier, Multi-Stage Temp, Sequential VCD, NLMS/ARX, ISO 10816 + IEC 61000, Pelgrom MC
+            Rectifier555PowerResult pwr = DspPhaseV2Engine.SimulateRectifierRegulatorAnd555(220.0, 4700.0, 10000.0, 0.1);
+            ConvolutionAndFourierResult conv = DspPhaseV2Engine.ComputeAnimatedConvolutionAndFourier(1.2, 7);
+            MultiStageTempSweepResult amp = DspPhaseV2Engine.AnalyzeMultiStageAmpAndTempSweep(2200.0, 12.0);
+            SequentialTimingVcdResult fsm = DspPhaseV2Engine.SimulateSequentialFsmAndTiming(1.0);
+            LmsSystemIdAndScBiquadResult sysId = DspPhaseV2Engine.RunLmsAdaptiveAndArxSystemId(0.25);
+            BearingAndPowerQualityResult pq = DspPhaseV2Engine.RunIso10816BearingAndIec61000Pq(1800.0);
+            PelgromMismatchResult pel = DspPhaseV2Engine.RunPelgromMismatchMonteCarlo(4.0, 5.0);
+            SelfTest.Check(pwr.Ne555FreqHz > 100.0 && conv.GibbsOvershootPct > 4.0 && amp.MidbandGainDb > 20.0
+                && fsm.SetupOrHoldViolation && fsm.Ieee1364Vcd.Contains("$enddefinitions") && sysId.ArxFitPct > 70.0
+                && pq.BpfoHz > 80.0 && pq.CbemaPass && pel.Yield3SigmaPct >= 90.0,
+                "Phase V2 [DSP]: 7805/NE555, Animated Conv+Fourier, CE-CC Temp Sweep, FSM VCD, NLMS/ARX, ISO 10816/IEC 61000 & Pelgrom MC");
+
+            // V3 RF: Audio Modem + OTDR, PCM/Fresnel, Waveguide EM Field, .s2p LNA + Zero-IF, Custom FDTD->S21, 6G THz Squint, Pre-Compliance + Gerber
+            AudioModemAndOtdrResult otdr = RfPhaseV2Engine.SimulateAudioModemAndOtdr(0.85, 18.5);
+            PcmDeltaAndFresnelResult fres = RfPhaseV2Engine.RunPcmDeltaAndFresnel(4.2, 0.14);
+            WaveguideFieldAndPolarizationResult em = RfPhaseV2Engine.ComputeWaveguideEmFieldAndPolarization(1, 0, 90.0);
+            RealS2pLnaAndZeroIfResult lna = RfPhaseV2Engine.DesignLnaFromRealS2pAndZeroIf(null, 45.0);
+            CustomFdtdSParamResult fdtd = RfPhaseV2Engine.RunCustomGeometryFdtdToSParams(null, 4.4);
+            ThzBeamSquintIsacResult thz = RfPhaseV2Engine.AnalyzeThzBeamSquintAndIsac(35.0, 15.0);
+            RfPreComplianceGerberResult gbr = RfPhaseV2Engine.RunRfPreComplianceAndGerber(2.45);
+            SelfTest.Check(otdr.OtdrBackscatterDb.Length == 100 && fres.BrewsterAngleDeg > 55.0 && em.AxialRatioDb < 3.0
+                && lna.MinStabilityK > 1.0 && fdtd.S21Db.Length == 32 && thz.SquintShiftDeg > 1.0
+                && gbr.GerberRs274x.Contains("%FSLAX36Y36*%"),
+                "Phase V3 [RF]: Audio Modem + OTDR, PCM/Fresnel, Waveguide Field, .s2p LNA, Custom FDTD, 6G THz Squint & Gerber RS-274X");
+
+            // V4 Robotics: Analog Braitenberg, H-Bridge X4, Full Dynamic URDF, Real A* SLAM, RK4 Wrench, LCP + Wave Teleop, ISO 15066 + KRL
+            AnalogBraitenbergRoverResult br = RoboticsPhaseV2Engine.StepAnalogBraitenbergAndTrack(2.2);
+            HBridgeAndQuadratureResult hb = RoboticsPhaseV2Engine.SimulateHBridgeDeadTimeAndEncoder(65.0, 180.0);
+            FullDynamicUrdfResult dynUrdf = RoboticsPhaseV2Engine.ParseFullUrdfModel(null, new[] { 10.0, -20.0, 30.0, 0.0, 15.0, 0.0 });
+            RealAStarAndLogOddsSlamResult astar = RoboticsPhaseV2Engine.RunRealAStarAndIncrementalSlam(0.8, 1.0, 4.3, 3.2, null);
+            Rk4DisturbanceDynamicsResult rk4 = RoboticsPhaseV2Engine.StepRk4ArmWithDisturbance(18.0);
+            LcpGraspAndWaveTeleopResult lcp = RoboticsPhaseV2Engine.SimulateLcpGraspAndWaveTeleop(0.45, 60.0);
+            IsoSafetyZonesAndKrlResult krl = RoboticsPhaseV2Engine.ExportIndustrialKrlAndIsoZones(0.85);
+            SelfTest.Check(br.TrackingErrorMm < 500.0 && hb.X4EdgeCount > 10 && dynUrdf.Joints.Length == 6
+                && astar.PathFound && astar.PathX.Length > 4 && rk4.MaxRecoveryErrDeg > 0.0
+                && lcp.ForceClosureStable && lcp.PassivityPreserved && krl.KukaKrlProgram.Contains("DEF OCSFFT_WORKCELL"),
+                "Phase V4 [Robotics]: Analog Braitenberg, H-Bridge X4, Dynamic URDF, Real A* SLAM, RK4 Wrench, LCP/Wave & KRL/G02-G03");
         }
     }
 }

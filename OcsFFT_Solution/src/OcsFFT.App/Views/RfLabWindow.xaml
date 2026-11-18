@@ -973,7 +973,18 @@
                                             <ComboBoxItem Content="50. [U2 IEEE 287] Superhet Spur Plan + Two-Tone IMD3 / SFDR" />
                                             <ComboBoxItem Content="51. [U2 IEEE 802.11] Real Text Payload 16-QAM + Hamming(7,4)" />
                                             <ComboBoxItem Content="52. [U2 IEEE 686] Radar 2D Ambiguity Surface + OS-CFAR vs CA-CFAR" />
+                                            <ComboBoxItem Content="53. [V3 TVET] Audio AM/FM Envelope vs Sync + Fiber OTDR" />
+                                            <ComboBoxItem Content="54. [V3 B.Sc.] PCM u-Law + Delta Mod + Fresnel Brewster (IEEE 211)" />
+                                            <ComboBoxItem Content="55. [V3 B.Sc.] Waveguide 2D EM Field Contour + Polarization AR" />
+                                            <ComboBoxItem Content="56. [V3 M.Sc.] Real .s2p LNA Stability (K,Δ) + Zero-IF IIP2" />
+                                            <ComboBoxItem Content="57. [V3 Ph.D.] Interactive 2D Yee FDTD -&gt; Broadband S11/S21" />
+                                            <ComboBoxItem Content="58. [V3 Ph.D.] 6G THz Beam Squint (Phase Shifter vs TTD)" />
+                                            <ComboBoxItem Content="59. [V3 Industry] Pre-Compliance (ACLR/OBW/CISPR) + Gerber RS-274X" />
                                         </ComboBox>
+                                        <DockPanel Margin="0,4,0,0">
+                                            <TextBlock Text="Smith L/C Slide:" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <Slider x:Name="RfSmithTuneSlider" Minimum="0.2" Maximum="15.0" Value="2.8" ValueChanged="OnRfSmithTuneChanged" VerticalAlignment="Center" />
+                                        </DockPanel>
                                         <Grid Margin="0,5,0,0">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="130" />
@@ -1016,7 +1027,10 @@
                                             <Button Content="+Shunt C" Click="OnAddSmithShuntCRf" Padding="6,5" Margin="0,0,4,4" />
                                             <Button Content="+Stub" Click="OnAddSmithStubRf" Padding="6,5" Margin="0,0,4,4" />
                                             <Button Content="Undo Match" Click="OnUndoSmithStepRf" Padding="6,5" Margin="0,0,4,4" />
-                                            <Button Content="Reset Match" Click="OnResetSmithStepsRf" Padding="6,5" Margin="0,0,0,4" />
+                                            <Button Content="Reset Match" Click="OnResetSmithStepsRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="Export Gerber" Click="OnExportGerberRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="Paint FDTD Wall" Click="OnToggleFdtdBarrierRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="HTML+SVG Report" Click="OnExportHtmlReportRf" Padding="6,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>

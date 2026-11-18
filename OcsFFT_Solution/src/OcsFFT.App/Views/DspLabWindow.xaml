@@ -4362,6 +4362,14 @@
                                                 <ComboBoxItem Content="24. [U2 ISO 10918] 2D Image Moire Notch 2D-FFT + PSNR/SSIM" />
                                                 <ComboBoxItem Content="25. [U2 IEEE Control] Nyquist Locus + Backlash Describing N(X)" />
                                                 <ComboBoxItem Content="26. [U2 IEEE 1241] ADC DNL/INL/Jitter + Digital LUT Calibration" />
+                                                <ComboBoxItem Content="27. [V1 SPICE NR] Nonlinear Diode/BJT/MOSFET + Real IC Vault" />
+                                                <ComboBoxItem Content="28. [V2 K-12] Bridge Rectifier + 7805 + NE555 + Free Breadboard" />
+                                                <ComboBoxItem Content="29. [V2 B.Sc.] Animated Flip-Shift Convolution &amp; Fourier Synth" />
+                                                <ComboBoxItem Content="30. [V2 B.Sc.] Interactive Drag Pole-Zero s/z Plane + |H(w)|" />
+                                                <ComboBoxItem Content="31. [V2 B.Sc.] 2-Stage CE-CC Amp + Miller Cap &amp; Temp Sweep" />
+                                                <ComboBoxItem Content="32. [V2 B.Sc.] Sequential D-FF FSM + Setup/Hold Timing (.vcd)" />
+                                                <ComboBoxItem Content="33. [V2 M.Sc.] NLMS Adaptive + ARX System ID + Tow-Thomas SC" />
+                                                <ComboBoxItem Content="34. [V2 Ind/PhD] ISO 10816 Bearing + IEC 61000 PQ + Pelgrom MC" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4398,7 +4406,11 @@
                                                 <Button Content="Load .ocsproj" Click="OnLoadOcsprojDsp" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="+ MNA R" Click="OnAddMnaResistorDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="+ MNA C" Click="OnAddMnaCapacitorDsp" Padding="7,5" Margin="0,0,4,4" />
-                                                <Button Content="Reset MNA" Click="OnResetMnaDsp" Padding="7,5" Margin="0,0,0,4" />
+                                                <Button Content="Reset MNA" Click="OnResetMnaDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="+BB R" Click="OnAddBreadboardResDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Reset BB" Click="OnResetBreadboardDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="HTML+SVG Report" Click="OnExportHtmlReportDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="LaTeX TikZ" Click="OnExportLatexTikzDsp" Padding="7,5" Margin="0,0,0,4" />
                                             </WrapPanel>
                                         </StackPanel>
                                     </GroupBox>
@@ -4424,6 +4436,8 @@
                                         <controls:NativeCircuitCanvas x:Name="DspPkgNCircuit" Grid.Row="1" Visibility="Collapsed" />
                                         <controls:NativeHeatmapPlot x:Name="DspPkgNHeatmap" Grid.Row="1" Visibility="Collapsed" />
                                         <controls:NativeVcdWaveCanvas x:Name="DspPkgNVcdWave" Grid.Row="1" Visibility="Collapsed" />
+                                        <controls:NativePoleZeroCanvas x:Name="DspPkgNPoleZero" Grid.Row="1" Visibility="Collapsed" />
+                                        <controls:NativeBreadboardCanvas x:Name="DspPkgNBreadboard" Grid.Row="1" Visibility="Collapsed" />
                                     </Grid>
                                 </Border>
                                 <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />

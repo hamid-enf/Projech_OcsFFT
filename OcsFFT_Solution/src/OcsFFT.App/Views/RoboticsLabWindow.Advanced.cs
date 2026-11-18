@@ -47,6 +47,31 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<WallSegment2D> _customSlamWalls = new List<WallSegment2D>();
         private Point? _slamWallAnchor;
         private string _loadedUrdfXml;
+        private double[] _lastRobX = { 0.0, 1.0 };
+        private double[] _lastRobY = { 0.0, 0.0 };
+
+        private void OnExportKrlRob(object sender, RoutedEventArgs e)
+        {
+            double opDist = Math.Max(0.2, RobAdvClamp(RobAdvParse(RobAdvXBox != null ? RobAdvXBox.Text : "0.85", 0.85), 0.2, 2.5));
+            IsoSafetyZonesAndKrlResult res = RoboticsPhaseV2Engine.ExportIndustrialKrlAndIsoZones(opDist);
+            var dlg = new SaveFileDialog { Filter = "KUKA KRL Source (*.src)|*.src|G-Code (*.gcode)|*.gcode", FileName = "OcsFFT_Workcell.src" };
+            if (dlg.ShowDialog() == true)
+            {
+                bool isGcode = Path.GetExtension(dlg.FileName).Equals(".gcode", StringComparison.OrdinalIgnoreCase);
+                File.WriteAllText(dlg.FileName, isGcode ? res.CircularG02G03Code : res.KukaKrlProgram, Encoding.ASCII);
+            }
+            if (RobAdvReadoutBox != null) RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.KukaKrlProgram + "\r\n" + res.CircularG02G03Code;
+        }
+
+        private void OnExportHtmlReportRob(object sender, RoutedEventArgs e)
+        {
+            string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
+                "ENF OcsFFT Robotics & Mechatronics Report", "IEEE RAS / ISO 9283 / ISO/TS 15066 / ISO 13849-1",
+                RobAdvReadoutBox != null ? RobAdvReadoutBox.Text : "", _lastRobX, _lastRobY, "Time / X / Dist", "Pose / Force / Speed");
+            var dlg = new SaveFileDialog { Filter = "Self-Contained HTML Report (*.html)|*.html", FileName = "OcsFFT_Robotics_Report.html" };
+            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
+            if (RobAdvReadoutBox != null) RobAdvReadoutBox.Text = "Self-Contained Robotics HTML+SVG Offline Report Exported (" + html.Length + " bytes).";
+        }
 
         private void SyncRob3dViewportFromAngles(double[] qDeg, string phaseLabel)
         {
@@ -131,8 +156,8 @@ namespace Enf.OcsFFT.App.Views
                 });
                 _slamWallAnchor = new Point(wx, wy);
             }
-            if (RobAdvModeCombo != null && RobAdvModeCombo.SelectedIndex != 40)
-                RobAdvModeCombo.SelectedIndex = 40;
+            if (RobAdvModeCombo != null && RobAdvModeCombo.SelectedIndex != 40 && RobAdvModeCombo.SelectedIndex != 45)
+                RobAdvModeCombo.SelectedIndex = 45;
             else
                 RunRobAdvModule();
         }
@@ -1257,9 +1282,10 @@ namespace Enf.OcsFFT.App.Views
                 };
                 RobAdvReadoutBox.Text = res.Summary;
             }
-            else // U2 Full Analog Lead-Lag + Class AB + Tach Servo vs Digital ZOH
+            else if (mode == 41) // U2 Full Analog Lead-Lag + Class AB + Tach Servo vs Digital ZOH
             {
                 FullAnalogTachInaServoResult res = RoboticsPhaseU2Engine.SimulateFullAnalogServoVsDigital(Math.Max(5.0, 20.0 * noise));
+                _lastRobX = res.TimeMs; _lastRobY = res.AnalogLeadLagClassAbDeg;
                 RobAdvTopTitle.Text = "FULL ANALOG SERVO (Lead-Lag + Class AB + Tach) vs DIGITAL ZOH (deg)";
                 RobAdvTopChart.SetAxisStyle("Time (ms)", "Angle (deg)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RobAdvTopChart.SetParametricData(0, res.TimeMs, res.AnalogLeadLagClassAbDeg);
@@ -1269,9 +1295,140 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvBotChart.SetParametricData(2, res.TimeMs, res.BesselStrainForceN);
                 RobAdvReadoutBox.Text = res.Summary;
             }
+            else if (mode == 42) // V4 K-12: Pure Analog Braitenberg / LDR Bridge Rover (No MCU)
+            {
+                AnalogBraitenbergRoverResult res = RoboticsPhaseV2Engine.StepAnalogBraitenbergAndTrack(Math.Max(0.5, loadKg));
+                _lastRobX = res.RoverX; _lastRobY = res.RoverY;
+                RobAdvTopTitle.Text = "PURE ANALOG BRAITENBERG ROVER (Wheatstone LDR + LM358, No MCU)";
+                RobAdvTopChart.SetAxisStyle("Arena X (m)", "Arena Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.RoverX, res.RoverY);
+                var sIdx = new double[res.LeftBridgeV.Length];
+                for (int i = 0; i < sIdx.Length; i++) sIdx[i] = i;
+                RobAdvBotTitle.Text = "DIFFERENTIAL WHEATSTONE BRIDGE VOLTAGES (V_L vs V_R)";
+                RobAdvBotChart.SetAxisStyle("Step #", "Bridge (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(1, sIdx, res.LeftBridgeV);
+                RobAdvBotChart.SetParametricData(2, sIdx, res.RightBridgeV);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 43) // V4 B.Sc.: MOSFET H-Bridge Dead-Time / Flyback + Quad X4
+            {
+                HBridgeAndQuadratureResult res = RoboticsPhaseV2Engine.SimulateHBridgeDeadTimeAndEncoder(Math.Max(15.0, Math.Min(90.0, pitch)), Math.Max(40.0, noise * 150.0));
+                _lastRobX = res.TimeUs; _lastRobY = res.MotorCurrentA;
+                RobAdvTopTitle.Text = "H-BRIDGE MOSFET DEAD-TIME, FLYBACK & MOTOR CURRENT (A)";
+                RobAdvTopChart.SetAxisStyle("Time (us)", "Current (A) / Bemf (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeUs, res.MotorCurrentA);
+                RobAdvTopChart.SetParametricData(1, res.TimeUs, res.BackEmfV);
+                RobAdvBotTitle.Text = "QUADRATURE X4 OPTICAL ENCODER EDGE ACCUMULATION";
+                RobAdvBotChart.SetAxisStyle("Time (us)", "X4 Counts", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.TimeUs, res.EncoderQuadX4);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 44) // V4 B.Sc.: Full Dynamic URDF Parser (<origin>/<axis>/<limit>) + 3D Sync
+            {
+                double[] qArr = { yaw, pitch - 90.0, 45.0, -30.0, roll, 15.0 };
+                FullDynamicUrdfResult res = RoboticsPhaseV2Engine.ParseFullUrdfModel(_loadedUrdfXml, qArr);
+                _lastRobX = res.LinkX; _lastRobY = res.LinkZ;
+                var jPts = new Point3DInfo[res.LinkX.Length];
+                for (int i = 0; i < res.LinkX.Length; i++) jPts[i] = new Point3DInfo(res.LinkX[i], res.LinkY[i], res.LinkZ[i]);
+                SyncRob3dViewportFromAngles(qArr, "Dyn URDF: " + res.RobotName);
+                RobAdvTopTitle.Text = "DYNAMIC URDF 3D KINEMATIC CHAIN (<origin>/<axis>/<limit>): " + res.RobotName;
+                RobAdvTopChart.SetAxisStyle("X (m)", "Z (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.LinkX, res.LinkZ);
+                RobAdvBotTitle.Text = "DYNAMIC URDF TOP-DOWN PROJECTION (X vs Y Meters)";
+                RobAdvBotChart.SetAxisStyle("X (m)", "Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.LinkX, res.LinkY);
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawIsometric3DChain(cv, w, h, jPts, res.RobotName); };
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 45) // V4 M.Sc.: Real Grid A* on User Walls + Incremental Log-Odds SLAM
+            {
+                double rx = Math.Max(0.4, Math.Min(4.5, 0.8 + x));
+                double ry = Math.Max(0.4, Math.Min(3.5, 1.0 + y));
+                RealAStarAndLogOddsSlamResult res = RoboticsPhaseV2Engine.RunRealAStarAndIncrementalSlam(rx, ry, 4.3, 3.2, _customSlamWalls.ToArray());
+                _lastRobX = res.PathX; _lastRobY = res.PathY;
+                RobAdvTopTitle.Text = "REAL GRID A* ON USER WALLS (Click Right Canvas to Draw/Block!)";
+                RobAdvTopChart.SetAxisStyle("World X (m)", "World Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.RayEndX, res.RayEndY);
+                if (res.PathX.Length > 0) RobAdvTopChart.SetParametricData(2, res.PathX, res.PathY);
+                RobAdvBotTitle.Text = "REAL-TIME A* WAYPOINTS & LOG-ODDS MAP PROGRESS";
+                RobAdvBotChart.SetAxisStyle("Path X (m)", "Path Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                if (res.PathX.Length > 0) RobAdvBotChart.SetParametricData(1, res.PathX, res.PathY);
+                if (RobAdvMesh3d != null) RobAdvMesh3d.SetSurfaceData(res.LogOddsGrid, 0.0, 2.5, "LogOdds");
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h)
+                {
+                    DrawLabelBanner(cv, w, h, "Click to Draw Walls -> Real A* (" + (res.PathFound ? "PATH OK" : "BLOCKED!") + ")");
+                    for (int k = 0; k < _customSlamWalls.Count; k++)
+                    {
+                        WallSegment2D ws = _customSlamWalls[k];
+                        cv.Children.Add(new Line
+                        {
+                            X1 = ws.X1 / 5.0 * w, Y1 = h - ws.Y1 / 4.0 * h,
+                            X2 = ws.X2 / 5.0 * w, Y2 = h - ws.Y2 / 4.0 * h,
+                            Stroke = Brushes.OrangeRed, StrokeThickness = 3.0
+                        });
+                    }
+                    for (int i = 0; i < res.PathX.Length - 1; i++)
+                    {
+                        cv.Children.Add(new Line
+                        {
+                            X1 = res.PathX[i] / 5.0 * w, Y1 = h - res.PathY[i] / 4.0 * h,
+                            X2 = res.PathX[i + 1] / 5.0 * w, Y2 = h - res.PathY[i + 1] / 4.0 * h,
+                            Stroke = Brushes.LimeGreen, StrokeThickness = 2.5
+                        });
+                    }
+                };
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 46) // V4 M.Sc.: Real-Time RK4 Arm Dynamics + External Wrench Push
+            {
+                Rk4DisturbanceDynamicsResult res = RoboticsPhaseV2Engine.StepRk4ArmWithDisturbance(Math.Max(2.0, loadKg * 5.0));
+                _lastRobX = res.TimeSec; _lastRobY = res.PidErrorDeg;
+                RobAdvTopTitle.Text = "RK4 ARM + EXTERNAL IMPACT PUSH: ■ PID Err  ■ Computed-Torque Err";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Tracking Error (°)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.PidErrorDeg);
+                RobAdvTopChart.SetParametricData(1, res.TimeSec, res.ComputedTorqueErrorDeg);
+                RobAdvBotTitle.Text = "ISO COMPLIANT IMPEDANCE CONTACT FORCE (N)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Force (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.TimeSec, res.ImpedanceForceN);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 47) // V4 Ph.D.: LCP Coulomb Friction Grasp + Wave-Variable Teleop
+            {
+                LcpGraspAndWaveTeleopResult res = RoboticsPhaseV2Engine.SimulateLcpGraspAndWaveTeleop(Math.Max(0.15, Math.Min(1.0, noise * 0.45)), Math.Max(10.0, pitch));
+                _lastRobX = res.TimeSec; _lastRobY = res.TangentialFrictionN;
+                RobAdvTopTitle.Text = "LCP COULOMB FRICTION CONE: ■ Normal Force (N)  ■ Tangential Friction (N)";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Force (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.NormalForceN);
+                RobAdvTopChart.SetParametricData(1, res.TimeSec, res.TangentialFrictionN);
+                RobAdvBotTitle.Text = "WAVE-VARIABLE PASSIVITY ENERGY STORE (J >= 0)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Stored Energy (J)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.TimeSec, res.WaveEnergyStore);
+                RobAdvReadoutBox.Text = res.Summary;
+            }
+            else // V4 Industry: ISO/TS 15066 Dynamic Safety Zones + KUKA KRL & G02/G03
+            {
+                IsoSafetyZonesAndKrlResult res = RoboticsPhaseV2Engine.ExportIndustrialKrlAndIsoZones(Math.Max(0.25, Math.Abs(x) + 0.45));
+                _lastRobX = res.DistanceM; _lastRobY = res.MaxSafeSpeedMs;
+                RobAdvTopTitle.Text = "ISO/TS 15066 DYNAMIC SSM SAFE ROBOT SPEED vs OPERATOR DISTANCE";
+                RobAdvTopChart.SetAxisStyle("Separation Distance (m)", "Max Safe Speed (m/s)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.DistanceM, res.MaxSafeSpeedMs);
+                RobAdvBotTitle.Text = "SPEED ENVELOPE ZONE AUDIT";
+                RobAdvBotChart.SetAxisStyle("Distance (m)", "Speed (m/s)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(1, res.DistanceM, res.MaxSafeSpeedMs);
+                RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.KukaKrlProgram + "\r\n" + res.CircularG02G03Code;
+                if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(1, "ISO 15066", res.ActiveZone, res.ActiveZone.StartsWith("RED") ? KpiStatusKind.Warning : KpiStatusKind.Pass);
+            }
+
+            PhaseV1OfflineAndSpiceEngine.SaveUnifiedAutosave(new LabWorkspaceSnapshot
+            {
+                ProjectName = "OcsFFT_Unified_Session",
+                Domain = "DSP+RF+Robotics",
+                RoboticsPayloadKg = loadKg,
+                ActiveStandardRef = "IEEE RAS / ISO 9283 / ISO/TS 15066"
+            });
 
             // Update 3D Shaded Surface (Workspace Potential / Collision Energy Field) unless SLAM Costmap already set it
-            if (RobAdvMesh3d != null && mode != 36 && mode != 40)
+            if (RobAdvMesh3d != null && mode != 36 && mode != 40 && mode != 45)
             {
                 const int mN = 20;
                 var surf = new double[mN, mN];

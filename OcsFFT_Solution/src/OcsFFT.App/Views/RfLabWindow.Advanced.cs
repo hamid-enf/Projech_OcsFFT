@@ -171,6 +171,66 @@ namespace Enf.OcsFFT.App.Views
 
         private int _rfOfflineCycle;
         private readonly List<T2SmithStepElement> _customSmithSteps = new List<T2SmithStepElement>();
+        private string _loadedS2pText;
+        private bool[,] _customFdtdPec;
+        private int _fdtdBarrierStage;
+        private double[] _lastRfX = { 0.0, 1.0 };
+        private double[] _lastRfY = { 0.0, 0.0 };
+
+        private void OnRfSmithTuneChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || RfSmithTuneSlider == null) return;
+            if (_customSmithSteps.Count == 0)
+            {
+                _customSmithSteps.Add(new T2SmithStepElement { Kind = T2SmithElementKind.ShuntCapacitor, Value = 1.6 });
+                _customSmithSteps.Add(new T2SmithStepElement { Kind = T2SmithElementKind.SeriesInductor, Value = RfSmithTuneSlider.Value });
+            }
+            else
+            {
+                _customSmithSteps[_customSmithSteps.Count - 1].Value = RfSmithTuneSlider.Value;
+            }
+            if (RfAdvModeCombo != null && RfAdvModeCombo.SelectedIndex != 45)
+                RfAdvModeCombo.SelectedIndex = 45;
+            else
+                RunRfAdvModule();
+        }
+
+        private void OnToggleFdtdBarrierRf(object sender, RoutedEventArgs e)
+        {
+            _customFdtdPec = new bool[24, 32];
+            _fdtdBarrierStage = (_fdtdBarrierStage + 1) % 3;
+            if (_fdtdBarrierStage == 1)
+            {
+                for (int r = 0; r < 24; r++)
+                    if (r < 9 || r > 14) _customFdtdPec[r, 15] = true; // Single-slit iris
+            }
+            else if (_fdtdBarrierStage == 2)
+            {
+                for (int r = 0; r < 24; r++)
+                    if (r != 7 && r != 16) _customFdtdPec[r, 15] = true; // Double-slit metamaterial iris
+            }
+            if (RfAdvModeCombo != null) RfAdvModeCombo.SelectedIndex = 56;
+            RunRfAdvModule();
+        }
+
+        private void OnExportGerberRf(object sender, RoutedEventArgs e)
+        {
+            double fGhz = RfAdvClampDouble(RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "2.45", 2.45), 0.3, 40.0);
+            RfPreComplianceGerberResult res = RfPhaseV2Engine.RunRfPreComplianceAndGerber(fGhz);
+            var dlg = new SaveFileDialog { Filter = "Gerber RS-274X (*.gbr)|*.gbr", FileName = "MicrostripPatch.gbr" };
+            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, res.GerberRs274x, Encoding.ASCII);
+            if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.GerberRs274x;
+        }
+
+        private void OnExportHtmlReportRf(object sender, RoutedEventArgs e)
+        {
+            string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
+                "ENF OcsFFT RF & Microwave Report", "IEEE Std 287 / IEEE 145 / IEEE 802.11 / CISPR 32",
+                RfAdvReadoutBox != null ? RfAdvReadoutBox.Text : "", _lastRfX, _lastRfY, "Freq / Offset / Angle", "Magnitude / dB");
+            var dlg = new SaveFileDialog { Filter = "Self-Contained HTML Report (*.html)|*.html", FileName = "OcsFFT_RF_Report.html" };
+            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
+            if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "Self-Contained RF HTML+SVG Offline Report Exported (" + html.Length + " bytes).";
+        }
 
         private void OnOpenS2pOrCf32Rf(object sender, RoutedEventArgs e)
         {
@@ -187,10 +247,12 @@ namespace Enf.OcsFFT.App.Views
 
             if (ext == ".s2p")
             {
-                ParsedTouchstoneS2pResult s2p = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(File.ReadAllText(dlg.FileName, Encoding.UTF8));
+                _loadedS2pText = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                ParsedTouchstoneS2pResult s2p = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(_loadedS2pText);
+                _lastRfX = s2p.FreqGhz; _lastRfY = s2p.S21Db;
                 RfAdvTopChart.SetParametricData(0, s2p.FreqGhz, s2p.S21Db);
                 RfAdvBotChart.SetParametricData(1, s2p.FreqGhz, s2p.S11Db);
-                RfAdvReadoutBox.Text = s2p.Summary;
+                RfAdvReadoutBox.Text = s2p.Summary + " (Ready for Mode 56 LNA Design)";
             }
             else
             {
@@ -350,6 +412,13 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 49) { RfAdvFreqLabel.Text = "RF f (GHz):"; RfAdvParamALabel.Text = "IF (MHz):"; RfAdvParamBLabel.Text = "Tone (dBm):"; }
             else if (mode == 50) { RfAdvFreqLabel.Text = "Carrier (GHz):"; RfAdvParamALabel.Text = "Eb/N0 (dB):"; RfAdvParamBLabel.Text = "FEC:"; }
             else if (mode == 51) { RfAdvFreqLabel.Text = "Radar f (GHz):"; RfAdvParamALabel.Text = "Chirp BW:"; RfAdvParamBLabel.Text = "CFAR k:"; }
+            else if (mode == 52) { RfAdvFreqLabel.Text = "Fiber Dist (km):"; RfAdvParamALabel.Text = "AM Index m:"; RfAdvParamBLabel.Text = "Fault km:"; }
+            else if (mode == 53) { RfAdvFreqLabel.Text = "Eps_r2:"; RfAdvParamALabel.Text = "Delta Step:"; RfAdvParamBLabel.Text = "PCM Bits:"; }
+            else if (mode == 54) { RfAdvFreqLabel.Text = "Mode m/n:"; RfAdvParamALabel.Text = "Pol Phase (°):"; RfAdvParamBLabel.Text = "WR-90 a:"; }
+            else if (mode == 55) { RfAdvFreqLabel.Text = "LNA f (GHz):"; RfAdvParamALabel.Text = "IIP2 (dBm):"; RfAdvParamBLabel.Text = "NF Spec:"; }
+            else if (mode == 56) { RfAdvFreqLabel.Text = "Slab Eps_r:"; RfAdvParamALabel.Text = "FDTD Steps:"; RfAdvParamBLabel.Text = "Iris Mode:"; }
+            else if (mode == 57) { RfAdvFreqLabel.Text = "THz Steer (°):"; RfAdvParamALabel.Text = "Frac BW (%):"; RfAdvParamBLabel.Text = "Elements:"; }
+            else if (mode == 58) { RfAdvFreqLabel.Text = "Patch f (GHz):"; RfAdvParamALabel.Text = "ACLR Target:"; RfAdvParamBLabel.Text = "Sub Eps_r:"; }
             else { RfAdvFreqLabel.Text = "Freq (GHz / MHz):"; RfAdvParamALabel.Text = "Param A (Order/SNR/BW):"; RfAdvParamBLabel.Text = "Param B (Q/Steer°/Tol%):"; }
         }
 
@@ -1154,9 +1223,10 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "EVM", res.EvmPct.ToString("F2", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
             }
-            else // U2 Radar 2D Ambiguity Surface |chi(tau,fd)| + OS-CFAR vs CA-CFAR
+            else if (mode == 51) // U2 Radar 2D Ambiguity Surface |chi(tau,fd)| + OS-CFAR vs CA-CFAR
             {
                 RadarAmbiguityOsCfarResult res = RfPhaseU2Engine.ComputeRadarAmbiguitySurfaceAndOsCfar(Math.Max(20.0, pA * 4.0));
+                _lastRfX = res.RangeBin; _lastRfY = res.EchoDb;
                 RfAdvTopTitle.Text = "IEEE 686 RADAR 2D LFM AMBIGUITY SURFACE |χ(τ, fd)| (dB)";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvHeatmap.Visibility = Visibility.Visible;
@@ -1168,6 +1238,122 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetParametricData(2, res.RangeBin, res.OsCfarDb);
                 RfAdvReadoutBox.Text = res.Summary;
             }
+            else if (mode == 52) // V3 TVET: Audio AM/FM Envelope vs Sync + ITU-T G.652 Fiber OTDR
+            {
+                AudioModemAndOtdrResult res = RfPhaseV2Engine.SimulateAudioModemAndOtdr(Math.Max(0.2, Math.Min(1.4, pA * 0.04)), Math.Max(4.0, Math.Min(34.0, pB * 0.7)));
+                _lastRfX = res.FiberKm; _lastRfY = res.OtdrBackscatterDb;
+                RfAdvTopTitle.Text = "AUDIO AM MODEM: ■ Original Audio  ■ Envelope Demod  ■ Sync Demod";
+                RfAdvTopChart.SetAxisStyle("Time (ms)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.TimeMs, res.BasebandAudio);
+                RfAdvTopChart.SetParametricData(1, res.TimeMs, res.EnvelopeDemod);
+                RfAdvTopChart.SetParametricData(2, res.TimeMs, res.SyncDemod);
+                RfAdvBotTitle.Text = "ITU-T G.652 FIBER OTDR BACKSCATTER TRACE (dB vs km)";
+                RfAdvBotChart.SetAxisStyle("Distance (km)", "Backscatter (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.FiberKm, res.OtdrBackscatterDb);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 53) // V3 B.Sc.: PCM u-Law + Delta Mod + Fresnel Brewster (IEEE 211)
+            {
+                PcmDeltaAndFresnelResult res = RfPhaseV2Engine.RunPcmDeltaAndFresnel(Math.Max(1.2, Math.Min(12.0, fVal)), Math.Max(0.04, Math.Min(0.45, pA * 0.008)));
+                _lastRfX = res.AngleDeg; _lastRfY = res.GammaTmAbs;
+                RfAdvTopTitle.Text = "IEEE 211 FRESNEL REFLECTION |Γ_TE| vs |Γ_TM| (BREWSTER ANGLE)";
+                RfAdvTopChart.SetAxisStyle("Incidence Angle (°)", "|Γ|", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.AngleDeg, res.GammaTeAbs);
+                RfAdvTopChart.SetParametricData(1, res.AngleDeg, res.GammaTmAbs);
+                RfAdvBotTitle.Text = "PCM μ-LAW QUANTIZED vs DELTA MODULATION STAIRCASE";
+                RfAdvBotChart.SetAxisStyle("Sample #", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.SampleIdx, res.PcmMuLaw);
+                RfAdvBotChart.SetParametricData(3, res.SampleIdx, res.DeltaModWave);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "BREWSTER", res.BrewsterAngleDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+            }
+            else if (mode == 54) // V3 B.Sc.: Waveguide 2D EM Field Contour & Elliptical Polarization
+            {
+                WaveguideFieldAndPolarizationResult res = RfPhaseV2Engine.ComputeWaveguideEmFieldAndPolarization(1 + (sub % 2), sub >= 2 ? 1 : 0, pA * 3.5);
+                _lastRfX = res.PolEx; _lastRfY = res.PolEy;
+                RfAdvTopTitle.Text = "WR-90 WAVEGUIDE 2D TRANSVERSE EM FIELD CONTOUR";
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                RfAdvHeatmap.Visibility = Visibility.Visible;
+                RfAdvHeatmap.SetMatrix(res.FieldMatrix, -1.0, 1.0);
+                RfAdvBotTitle.Text = "POLARIZATION LOCUS (Ex vs Ey) — LINEAR / ELLIPTICAL / CIRCULAR";
+                RfAdvBotChart.SetAxisStyle("Ex", "Ey", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.PolEx, res.PolEy);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "AR (dB)", res.AxialRatioDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+            }
+            else if (mode == 55) // V3 M.Sc.: Real .s2p LNA Stability (K, Δ) + RFIC Zero-IF IIP2
+            {
+                RealS2pLnaAndZeroIfResult res = RfPhaseV2Engine.DesignLnaFromRealS2pAndZeroIf(_loadedS2pText, Math.Max(20.0, pA * 2.0));
+                _lastRfX = res.FreqGhz; _lastRfY = res.RollettK;
+                RfAdvTopTitle.Text = "REAL .S2P LNA NOISE CIRCLE ON SMITH CHART (IEEE 287)";
+                if (RfAdvSmithChart != null)
+                {
+                    RfAdvTopChart.Visibility = Visibility.Collapsed;
+                    RfAdvSmithChart.Visibility = Visibility.Visible;
+                    RfAdvSmithChart.SetImpedancePoint(new Complex(res.NoiseCircleRe[0], res.NoiseCircleIm[0]));
+                    RfAdvSmithChart.SetOverlayTrajectories(res.NoiseCircleRe, res.NoiseCircleIm);
+                }
+                else
+                {
+                    RfAdvTopChart.SetParametricData(0, res.NoiseCircleRe, res.NoiseCircleIm);
+                }
+                RfAdvBotTitle.Text = "ROLLETT STABILITY K(f) & MAXIMUM STABLE GAIN MSG (dB)";
+                RfAdvBotChart.SetAxisStyle("Freq (GHz)", "K / dB", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.FreqGhz, res.RollettK);
+                RfAdvBotChart.SetParametricData(1, res.FreqGhz, res.MaxGainDb);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "K_MIN", res.MinStabilityK.ToString("F2", CultureInfo.InvariantCulture), res.MinStabilityK > 1.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+            }
+            else if (mode == 56) // V3 Ph.D.: Interactive 2D Yee FDTD -> Broadband S11(f), S21(f)
+            {
+                CustomFdtdSParamResult res = RfPhaseV2Engine.RunCustomGeometryFdtdToSParams(_customFdtdPec, Math.Max(1.0, Math.Min(12.0, fVal)));
+                _lastRfX = res.FreqGhz; _lastRfY = res.S21Db;
+                RfAdvTopTitle.Text = "2D YEE FDTD Ez(x,y) WAVE SNAPSHOT (Click 'Paint FDTD Wall' to toggle iris)";
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                RfAdvHeatmap.Visibility = Visibility.Visible;
+                RfAdvHeatmap.SetMatrix(res.EzSnapshot, -0.35, 0.35);
+                RfAdvBotTitle.Text = "EXTRACTED BROADBAND S-PARAMS: ■ S21 (dB)  ■ S11 (dB)";
+                RfAdvBotChart.SetAxisStyle("Freq (GHz)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.FreqGhz, res.S21Db);
+                RfAdvBotChart.SetParametricData(1, res.FreqGhz, res.S11Db);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 57) // V3 Ph.D.: 6G THz Beam Squint (Phase Shifter vs TTD) + ISAC
+            {
+                ThzBeamSquintIsacResult res = RfPhaseV2Engine.AnalyzeThzBeamSquintAndIsac(Math.Max(-45.0, Math.Min(45.0, pB)), Math.Max(2.0, Math.Min(40.0, pA)));
+                _lastRfX = res.AngleDeg; _lastRfY = res.TrueTimeDelayGainDb;
+                RfAdvTopTitle.Text = "6G THz BEAM SQUINT: ■ Phase Shifter (Drifted)  ■ True-Time-Delay (Aligned)";
+                RfAdvTopChart.SetAxisStyle("Angle θ (°)", "Array Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.AngleDeg, res.PhaseShifterGainDb);
+                RfAdvTopChart.SetParametricData(1, res.AngleDeg, res.TrueTimeDelayGainDb);
+                RfAdvBotTitle.Text = "SQUINT-COMPENSATED TTD PATTERN VS ANGLE";
+                RfAdvBotChart.SetAxisStyle("Angle θ (°)", "Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.AngleDeg, res.TrueTimeDelayGainDb);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SQUINT", res.SquintShiftDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+            }
+            else // V3 Industry: Pre-Compliance (ACLR/OBW/CISPR 32) + Gerber RS-274X
+            {
+                RfPreComplianceGerberResult res = RfPhaseV2Engine.RunRfPreComplianceAndGerber(Math.Max(0.4, fVal));
+                _lastRfX = res.FreqOffsetMhz; _lastRfY = res.PsdDbm;
+                RfAdvTopTitle.Text = "ETSI / CISPR 32 PRE-COMPLIANCE: ■ Tx PSD (dBm)  ■ Regulatory Mask";
+                RfAdvTopChart.SetAxisStyle("Offset (MHz)", "PSD (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqOffsetMhz, res.PsdDbm);
+                RfAdvTopChart.SetParametricData(1, res.FreqOffsetMhz, res.CisprLimitDbm);
+                RfAdvBotTitle.Text = "MICROSTRIP PATCH GERBER RS-274X VERIFICATION";
+                RfAdvBotChart.SetAxisStyle("Offset (MHz)", "Margin (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.FreqOffsetMhz, res.PsdDbm);
+                RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.GerberRs274x;
+                if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "ACLR", res.AclrDb.ToString("F1", CultureInfo.InvariantCulture) + " dBc", res.MaskPass ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+            }
+
+            PhaseV1OfflineAndSpiceEngine.SaveUnifiedAutosave(new LabWorkspaceSnapshot
+            {
+                ProjectName = "OcsFFT_Unified_Session",
+                Domain = "DSP+RF+Robotics",
+                RfCenterGhz = fVal,
+                ActiveStandardRef = "IEEE Std 287 / IEEE 145 / IEEE 802.11"
+            });
 
             RfAdvTopChart.ZoomExtents();
             RfAdvBotChart.ZoomExtents();

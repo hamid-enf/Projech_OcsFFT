@@ -12,10 +12,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 98 | 104,424 | 53 | 108 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 100 | 105,198 | 53 | 110 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,366 | 7 | 23 |
 | OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,487 | 0 | 102 |
-| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 491 | 221,482 | 0 | 1578 |
+| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 495 | 222,725 | 0 | 1597 |
 | OcsFFT.Core.Tests | Exe | net472 | 7.3 | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0, net472 | 7.3 | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,485 | 0 | 49 |
@@ -80,12 +80,12 @@ One row per source folder, so a change can be located before it is made.
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
 | (root) | 5 | 2,696 | 5 |
-| Controls | 8 | 2,217 | 12 |
-| Dialogs | 9 | 1,146 | 11 |
+| Controls | 10 | 2,432 | 14 |
+| Dialogs | 9 | 1,149 | 11 |
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 1,915 | 1 |
 | Services | 11 | 3,889 | 22 |
-| Views | 62 | 91,698 | 70 |
+| Views | 62 | 92,254 | 70 |
 
 ### OcsFFT.Charting
 
@@ -123,10 +123,10 @@ One row per source folder, so a change can be located before it is made.
 | Motor | 2 | 447 | 7 |
 | Pipeline | 2 | 607 | 13 |
 | Power | 11 | 2,812 | 36 |
-| Rf | 13 | 8,157 | 91 |
-| Robotics | 13 | 6,043 | 89 |
-| SelfTest | 92 | 64,870 | 263 |
-| Signals | 185 | 80,777 | 583 |
+| Rf | 14 | 8,427 | 95 |
+| Robotics | 14 | 6,306 | 94 |
+| SelfTest | 92 | 64,922 | 263 |
+| Signals | 187 | 81,435 | 593 |
 | Streams | 6 | 1,823 | 15 |
 | Ui | 6 | 935 | 11 |
 | Units | 3 | 443 | 5 |

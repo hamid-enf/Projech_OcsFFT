@@ -1441,6 +1441,9 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < xs.Length; i++) xs[i] = i;
             DspPkgNCircuit.Visibility = Visibility.Collapsed;
             DspPkgNHeatmap.Visibility = Visibility.Collapsed;
+            if (DspPkgNVcdWave != null) DspPkgNVcdWave.Visibility = Visibility.Collapsed;
+            if (DspPkgNPoleZero != null) DspPkgNPoleZero.Visibility = Visibility.Collapsed;
+            if (DspPkgNBreadboard != null) DspPkgNBreadboard.Visibility = Visibility.Collapsed;
             DspPkgNTopChart.Visibility = Visibility.Visible;
             DspPkgNTopChart.SetParametricData(0, xs, samples);
             DspPkgNTopChart.ZoomExtents();
@@ -1488,6 +1491,8 @@ namespace Enf.OcsFFT.App.Views
             DspPkgNCircuit.Visibility = Visibility.Collapsed;
             DspPkgNHeatmap.Visibility = Visibility.Collapsed;
             if (DspPkgNVcdWave != null) DspPkgNVcdWave.Visibility = Visibility.Collapsed;
+            if (DspPkgNPoleZero != null) DspPkgNPoleZero.Visibility = Visibility.Collapsed;
+            if (DspPkgNBreadboard != null) DspPkgNBreadboard.Visibility = Visibility.Collapsed;
             DspPkgNTopChart.Visibility = Visibility.Visible;
             DspPkgNTopChart.ClearAll();
             DspPkgNTopChart.SetParametricData(0, ds.AxisX, ds.ValuesY);
@@ -1542,6 +1547,8 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNCircuit.Visibility = Visibility.Collapsed;
                 DspPkgNHeatmap.Visibility = Visibility.Collapsed;
                 if (DspPkgNVcdWave != null) DspPkgNVcdWave.Visibility = Visibility.Collapsed;
+                if (DspPkgNPoleZero != null) DspPkgNPoleZero.Visibility = Visibility.Collapsed;
+                if (DspPkgNBreadboard != null) DspPkgNBreadboard.Visibility = Visibility.Collapsed;
                 DspPkgNTopChart.Visibility = Visibility.Visible;
                 DspPkgNTopChart.ClearAll();
                 DspPkgNTopChart.SetParametricData(0, xs, edf.Samples);
@@ -1557,6 +1564,8 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNCircuit.Visibility = Visibility.Collapsed;
                 DspPkgNHeatmap.Visibility = Visibility.Collapsed;
                 if (DspPkgNVcdWave != null) DspPkgNVcdWave.Visibility = Visibility.Collapsed;
+                if (DspPkgNPoleZero != null) DspPkgNPoleZero.Visibility = Visibility.Collapsed;
+                if (DspPkgNBreadboard != null) DspPkgNBreadboard.Visibility = Visibility.Collapsed;
                 DspPkgNTopChart.Visibility = Visibility.Visible;
                 DspPkgNTopChart.ClearAll();
                 DspPkgNTopChart.SetParametricData(0, imp.X, imp.Y);
@@ -1598,6 +1607,81 @@ namespace Enf.OcsFFT.App.Views
             _customMnaElements.Clear();
             if (DspPkgNModeCombo != null) DspPkgNModeCombo.SelectedIndex = 18;
             RunDspPkgNModule();
+        }
+
+        private bool _pkgNInteractiveHooked;
+
+        private void EnsurePkgNInteractiveHooks()
+        {
+            if (_pkgNInteractiveHooked) return;
+            _pkgNInteractiveHooked = true;
+            if (DspPkgNPoleZero != null)
+            {
+                DspPkgNPoleZero.PolesZerosChanged += delegate
+                {
+                    double[] nf, mdb;
+                    DspPkgNPoleZero.ComputeFrequencyResponse(out nf, out mdb);
+                    _lastDspBusSignal = mdb;
+                    if (DspPkgNBotChart != null)
+                    {
+                        DspPkgNBotChart.ClearAll();
+                        DspPkgNBotChart.SetParametricData(0, nf, mdb);
+                        DspPkgNBotChart.ZoomExtents();
+                    }
+                };
+            }
+            if (DspPkgNBreadboard != null)
+            {
+                DspPkgNBreadboard.BreadboardChanged += delegate
+                {
+                    double iMa;
+                    bool warn;
+                    double v = DspPkgNBreadboard.MeasureProbeVoltage(out iMa, out warn);
+                    if (DspPkgNReadoutBox != null)
+                        DspPkgNReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                            "Interactive Breadboard Probe (Col {0}): V_node={1:F3}V | I_loop={2:F2}mA {3}",
+                            DspPkgNBreadboard.ProbeColumn, v, iMa, warn ? "[OVERCURRENT WARNING!]" : "[SAFE]");
+                };
+            }
+        }
+
+        private void OnAddBreadboardResDsp(object sender, RoutedEventArgs e)
+        {
+            if (DspPkgNBreadboard != null) DspPkgNBreadboard.AddSeriesResistor(Math.Max(47.0, DspAdvParseDouble(DspPkgNParamBBox != null ? DspPkgNParamBBox.Text : "330", 330.0)));
+            if (DspPkgNModeCombo != null) DspPkgNModeCombo.SelectedIndex = 27;
+            RunDspPkgNModule();
+        }
+
+        private void OnResetBreadboardDsp(object sender, RoutedEventArgs e)
+        {
+            if (DspPkgNBreadboard != null) DspPkgNBreadboard.ResetParts();
+            if (DspPkgNModeCombo != null) DspPkgNModeCombo.SelectedIndex = 27;
+            RunDspPkgNModule();
+        }
+
+        private void OnExportHtmlReportDsp(object sender, RoutedEventArgs e)
+        {
+            double[] y = _lastDspBusSignal ?? new[] { 0.0, 1.0 };
+            var x = new double[y.Length];
+            for (int i = 0; i < x.Length; i++) x[i] = i;
+            string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
+                "ENF OcsFFT DSP Lab Report", "IEEE Std 1241 / IEEE Std 519 / IEC 61000-4-30",
+                DspPkgNReadoutBox != null ? DspPkgNReadoutBox.Text : "", x, y, "Sample / Step", "Magnitude");
+            var dlg = new SaveFileDialog { Filter = "Self-Contained HTML Report (*.html)|*.html", FileName = "OcsFFT_DSP_Report.html" };
+            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
+            if (DspPkgNReadoutBox != null) DspPkgNReadoutBox.Text = "Self-Contained HTML+SVG Offline Report Generated (" + html.Length + " bytes).";
+        }
+
+        private void OnExportLatexTikzDsp(object sender, RoutedEventArgs e)
+        {
+            double[] y = _lastDspBusSignal ?? new[] { 0.0, 1.0 };
+            var x = new double[y.Length];
+            for (int i = 0; i < x.Length; i++) x[i] = i;
+            string tex = PhaseV1OfflineAndSpiceEngine.ExportIeeeLatexTikzPlot(
+                "ENF OcsFFT IEEE Measurement", "Sample Index", "Amplitude", x, y);
+            var dlg = new SaveFileDialog { Filter = "LaTeX TikZ Figure (*.tex)|*.tex", FileName = "OcsFFT_Figure.tex" };
+            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, tex, Encoding.UTF8);
+            if (DspPkgNReadoutBox != null) DspPkgNReadoutBox.Text = tex;
         }
 
         private void OnPublishDspToBus(object sender, RoutedEventArgs e)
@@ -1647,12 +1731,21 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 19) { DspPkgNParamALabel.Text = "Triac α (deg):"; DspPkgNParamBLabel.Text = "Load R (Ω):"; }
             else if (mode == 20) { DspPkgNParamALabel.Text = "Gate t_pd (ns):"; DspPkgNParamBLabel.Text = "Clock (MHz):"; }
             else if (mode == 21) { DspPkgNParamALabel.Text = "Max Gain K:"; DspPkgNParamBLabel.Text = "Digital Ts (ms):"; }
+            else if (mode == 26) { DspPkgNParamALabel.Text = "Amplitude (V):"; DspPkgNParamBLabel.Text = "Load R (Ω):"; }
+            else if (mode == 27) { DspPkgNParamALabel.Text = "NE555 R1 (Ω):"; DspPkgNParamBLabel.Text = "Load R (Ω):"; }
+            else if (mode == 28) { DspPkgNParamALabel.Text = "Conv Shift t (s):"; DspPkgNParamBLabel.Text = "Harmonics N:"; }
+            else if (mode == 29) { DspPkgNParamALabel.Text = "Pole Angle (°):"; DspPkgNParamBLabel.Text = "Pole Radius r:"; }
+            else if (mode == 30) { DspPkgNParamALabel.Text = "Collector Rc (Ω):"; DspPkgNParamBLabel.Text = "Miller C (pF):"; }
+            else if (mode == 31) { DspPkgNParamALabel.Text = "Data Skew (ns):"; DspPkgNParamBLabel.Text = "Clock (MHz):"; }
+            else if (mode == 32) { DspPkgNParamALabel.Text = "NLMS Step μ:"; DspPkgNParamBLabel.Text = "Plant Gain:"; }
+            else if (mode == 33) { DspPkgNParamALabel.Text = "Shaft RPM:"; DspPkgNParamBLabel.Text = "Area W*L (μm²):"; }
             else { DspPkgNParamALabel.Text = "Param A (V/f/Taps/BPM):"; DspPkgNParamBLabel.Text = "Param B (R/Pole/SNR):"; }
         }
 
         private void RunDspPkgNModule()
         {
             if (DspPkgNModeCombo == null || DspPkgNTopChart == null) return;
+            EnsurePkgNInteractiveHooks();
             int mode = Math.Max(0, DspPkgNModeCombo.SelectedIndex);
             UpdateDspPkgNContextLabels(mode);
             int sub = DspPkgNSubCombo != null ? Math.Max(0, DspPkgNSubCombo.SelectedIndex) : 0;
@@ -1665,6 +1758,8 @@ namespace Enf.OcsFFT.App.Views
             DspPkgNCircuit.Visibility = Visibility.Collapsed;
             DspPkgNHeatmap.Visibility = Visibility.Collapsed;
             if (DspPkgNVcdWave != null) DspPkgNVcdWave.Visibility = Visibility.Collapsed;
+            if (DspPkgNPoleZero != null) DspPkgNPoleZero.Visibility = Visibility.Collapsed;
+            if (DspPkgNBreadboard != null) DspPkgNBreadboard.Visibility = Visibility.Collapsed;
             UpdateDspTheoryDrawer();
 
             if (mode == 0)
@@ -1905,7 +2000,7 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNKpiBar.SetCard(0, "GM", res.GainMarginDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
                 DspPkgNKpiBar.SetCard(1, "PM", res.PhaseMarginDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
             }
-            else // U2 IEEE 1241 ADC DNL/INL/Jitter + LUT Calibration
+            else if (mode == 25) // U2 IEEE 1241 ADC DNL/INL/Jitter + LUT Calibration
             {
                 AdcCalibrationIeee1241Result res = DspPhaseU2Engine.RunIeee1241AdcDnlInlCalibration(Math.Max(1.0, pA * 3.0));
                 DspPkgNTopChart.SetParametricData(0, res.CodeAxis, res.RawInlLsb);
@@ -1914,6 +2009,124 @@ namespace Enf.OcsFFT.App.Views
                 DspPkgNReadoutBox.Text = res.Summary;
                 DspPkgNKpiBar.SetCard(0, "ENOB CAL", res.EnobAfter.ToString("F2", CultureInfo.InvariantCulture) + " b", KpiStatusKind.Pass);
             }
+            else if (mode == 26) // V1 Nonlinear SPICE Newton-Raphson MNA + Component Vault
+            {
+                SpiceNonlinearResult res = PhaseV1OfflineAndSpiceEngine.SimulateNonlinearSpice((SpiceCircuitTopology)(sub % 4), Math.Max(5.0, pA), Math.Max(50.0, pB), 45.0);
+                _lastDspBusSignal = res.VoutV;
+                DspPkgNTopChart.SetParametricData(0, res.TimeMs, res.VinV);
+                DspPkgNTopChart.SetParametricData(1, res.TimeMs, res.VoutV);
+                DspPkgNBotChart.SetParametricData(2, res.FreqHz, res.AcMagDb);
+                DspPkgNReadoutBox.Text = res.Summary + "\r\nVault: 1N4148, 2N2222, IRLZ44N, TL072, LM358, INA128";
+                DspPkgNKpiBar.SetCard(0, "NR ITERS", res.NewtonIterationsTotal.ToString(CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "Tj", res.JunctionTempC.ToString("F1", CultureInfo.InvariantCulture) + " °C", KpiStatusKind.Neutral);
+            }
+            else if (mode == 27) // V2 K-12/TVET: Bridge Rectifier + 7805 + NE555 + Interactive Breadboard
+            {
+                Rectifier555PowerResult res = DspPhaseV2Engine.SimulateRectifierRegulatorAnd555(Math.Max(50.0, pB), Math.Max(470.0, pA * 500.0));
+                _lastDspBusSignal = res.RectifiedCapV;
+                if (DspPkgNBreadboard != null)
+                {
+                    DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                    DspPkgNBreadboard.Visibility = Visibility.Visible;
+                    DspPkgNBreadboard.SupplyVoltage = Math.Max(3.3, Math.Min(12.0, pA));
+                    DspPkgNBreadboard.Redraw();
+                }
+                else
+                {
+                    DspPkgNTopChart.SetParametricData(0, res.TimeMs, res.RectifiedCapV);
+                }
+                DspPkgNBotChart.SetParametricData(1, res.TimeMs, res.Regulated5V);
+                DspPkgNBotChart.SetParametricData(2, res.TimeMs, res.Ne555OutV);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "RIPPLE", res.RippleVpp.ToString("F2", CultureInfo.InvariantCulture) + " Vpp", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "NE555", res.Ne555FreqHz.ToString("F0", CultureInfo.InvariantCulture) + " Hz", KpiStatusKind.Neutral);
+            }
+            else if (mode == 28) // V2 B.Sc.: Animated Flip-Shift Convolution & Harmonic Fourier Synth
+            {
+                ConvolutionAndFourierResult res = DspPhaseV2Engine.ComputeAnimatedConvolutionAndFourier(Math.Max(-1.0, Math.Min(3.5, pA * 0.25)), Math.Max(1, Math.Min(25, (int)pB)));
+                _lastDspBusSignal = res.ConvolutionY;
+                DspPkgNTopChart.SetParametricData(0, res.TauAxis, res.SignalX);
+                DspPkgNTopChart.SetParametricData(1, res.TauAxis, res.ShiftedH);
+                DspPkgNTopChart.SetParametricData(2, res.TauAxis, res.ConvolutionY);
+                DspPkgNBotChart.SetParametricData(3, res.TauAxis, res.FourierWave);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "GIBBS OS", res.GibbsOvershootPct.ToString("F1", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Neutral);
+            }
+            else if (mode == 29) // V2 B.Sc.: Interactive Drag Pole-Zero s/z Plane + Real-Time |H(w)|
+            {
+                if (DspPkgNPoleZero != null)
+                {
+                    DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                    DspPkgNPoleZero.Visibility = Visibility.Visible;
+                    DspPkgNPoleZero.IsZDomain = (sub % 2 == 0);
+                    DspPkgNPoleZero.SetPresetZDomain(Math.Max(0.2, Math.Min(1.15, pB * 0.0008)), pA * 8.0);
+                    double[] nf, mdb;
+                    DspPkgNPoleZero.ComputeFrequencyResponse(out nf, out mdb);
+                    _lastDspBusSignal = mdb;
+                    DspPkgNBotChart.SetParametricData(0, nf, mdb);
+                    DspPkgNReadoutBox.Text = "Interactive Pole-Zero Drag active: drag × or ○ on top canvas to update |H(ω)| in real time (IEEE Core).";
+                }
+            }
+            else if (mode == 30) // V2 B.Sc.: 2-Stage CE-CC Amp + Miller Cap & Temp Sweep (JEDEC)
+            {
+                MultiStageTempSweepResult res = DspPhaseV2Engine.AnalyzeMultiStageAmpAndTempSweep(Math.Max(470.0, pA * 200.0), Math.Max(2.0, Math.Min(100.0, pB * 0.02)));
+                _lastDspBusSignal = res.Gain25CDb;
+                DspPkgNTopChart.SetParametricData(0, res.FreqHz, res.Gain25CDb);
+                DspPkgNTopChart.SetParametricData(1, res.FreqHz, res.Gain85CDb);
+                DspPkgNBotChart.SetParametricData(2, res.TempAxisC, res.IcDriftMa);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "MID GAIN", res.MidbandGainDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+            }
+            else if (mode == 31) // V2 B.Sc.: Sequential D-FF FSM + Setup/Hold Violation (.vcd)
+            {
+                SequentialTimingVcdResult res = DspPhaseV2Engine.SimulateSequentialFsmAndTiming(Math.Max(0.2, Math.Min(4.0, pA * 0.3)));
+                _lastDspBusSignal = res.FsmOutQ;
+                if (DspPkgNVcdWave != null)
+                {
+                    DspPkgNTopChart.Visibility = Visibility.Collapsed;
+                    DspPkgNVcdWave.Visibility = Visibility.Visible;
+                    DspPkgNVcdWave.SetDigitalTraces("Sequential FSM Timing (Setup/Hold)", res.TimeNs, res.ClkSignal, res.DataSignal, res.FsmOutQ);
+                }
+                else
+                {
+                    DspPkgNTopChart.SetParametricData(0, res.TimeNs, res.ClkSignal);
+                }
+                DspPkgNBotChart.SetParametricData(1, res.TimeNs, res.FsmOutQ);
+                DspPkgNReadoutBox.Text = res.Summary + "\r\n\r\n" + res.Ieee1364Vcd;
+                DspPkgNKpiBar.SetCard(0, "TIMING", res.SetupOrHoldViolation ? "VIOLATION" : "PASS", res.SetupOrHoldViolation ? KpiStatusKind.Warning : KpiStatusKind.Pass);
+            }
+            else if (mode == 32) // V2 M.Sc.: NLMS Adaptive + ARX RLS System ID + Tow-Thomas vs SC
+            {
+                LmsSystemIdAndScBiquadResult res = DspPhaseV2Engine.RunLmsAdaptiveAndArxSystemId(Math.Max(0.05, Math.Min(0.85, pA * 0.05)));
+                _lastDspBusSignal = res.ArxIdentifiedY;
+                DspPkgNTopChart.SetParametricData(0, res.SampleIdx, res.TruePlantY);
+                DspPkgNTopChart.SetParametricData(1, res.SampleIdx, res.ArxIdentifiedY);
+                DspPkgNBotChart.SetParametricData(2, res.SampleIdx, res.TowThomasAnalog);
+                DspPkgNBotChart.SetParametricData(3, res.SampleIdx, res.SwitchedCapFeedthrough);
+                DspPkgNReadoutBox.Text = res.Summary;
+                DspPkgNKpiBar.SetCard(0, "ARX FIT", res.ArxFitPct.ToString("F1", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+            }
+            else // V2 Ind/Ph.D.: ISO 10816 Bearing + IEC 61000-4-30 PQ + Pelgrom Mismatch MC
+            {
+                BearingAndPowerQualityResult bRes = DspPhaseV2Engine.RunIso10816BearingAndIec61000Pq(Math.Max(600.0, pA * 300.0));
+                PelgromMismatchResult pRes = DspPhaseV2Engine.RunPelgromMismatchMonteCarlo(Math.Max(1.0, pB * 0.004), 5.0);
+                _lastDspBusSignal = bRes.EnvelopeSpectrumDb;
+                DspPkgNTopChart.SetParametricData(0, bRes.FreqHz, bRes.EnvelopeSpectrumDb);
+                DspPkgNBotChart.SetParametricData(1, pRes.RunIdx, pRes.OffsetMv);
+                DspPkgNReadoutBox.Text = bRes.Summary + "\r\n" + pRes.Summary;
+                DspPkgNKpiBar.SetCard(0, "BPFO", bRes.BpfoHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz", KpiStatusKind.Pass);
+                DspPkgNKpiBar.SetCard(1, "PELGROM 3σ", pRes.Yield3SigmaPct.ToString("F1", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+            }
+
+            // Offline-First Unified Crash-Safe Auto-Save
+            PhaseV1OfflineAndSpiceEngine.SaveUnifiedAutosave(new LabWorkspaceSnapshot
+            {
+                ProjectName = "OcsFFT_Unified_Session",
+                Domain = "DSP+RF+Robotics",
+                DspFreqHz = pA,
+                ActiveStandardRef = "IEEE Std 1241 / IEEE 287 / ISO 9283"
+            });
+
             DspPkgNTopChart.ZoomExtents();
             DspPkgNBotChart.ZoomExtents();
         }
