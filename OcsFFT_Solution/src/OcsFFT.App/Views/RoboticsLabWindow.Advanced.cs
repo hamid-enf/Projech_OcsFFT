@@ -388,6 +388,7 @@ namespace Enf.OcsFFT.App.Views
                     || (t == 4 && (txt.IndexOf("ISO", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("Industry", StringComparison.OrdinalIgnoreCase) >= 0));
                 ci.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             }
+            RefreshRobCatalogList();
         }
 
         private void OnShowBilingualGuideRob(object sender, RoutedEventArgs e)
@@ -435,6 +436,77 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+            RefreshRobCatalogList();
+        }
+
+        private bool _syncingRobCatalog;
+
+        private void RefreshRobCatalogList()
+        {
+            if (RobAdvCatalogList == null || RobAdvModeCombo == null) return;
+            _syncingRobCatalog = true;
+            try
+            {
+                RobAdvCatalogList.Items.Clear();
+                int activeMode = RobAdvModeCombo.SelectedIndex;
+                for (int i = 0; i < RobAdvModeCombo.Items.Count; i++)
+                {
+                    var ci = RobAdvModeCombo.Items[i] as ComboBoxItem;
+                    if (ci == null || ci.Visibility != Visibility.Visible) continue;
+                    string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                    var item = new ListBoxItem { Content = txt, Tag = i, Padding = new Thickness(4, 2, 4, 2) };
+                    RobAdvCatalogList.Items.Add(item);
+                    if (i == activeMode) RobAdvCatalogList.SelectedItem = item;
+                }
+            }
+            finally { _syncingRobCatalog = false; }
+        }
+
+        private void OnRobAdvCatalogSelected(object sender, SelectionChangedEventArgs e)
+        {
+            if (_syncingRobCatalog || RobAdvCatalogList == null || RobAdvModeCombo == null) return;
+            var li = RobAdvCatalogList.SelectedItem as ListBoxItem;
+            if (li == null || !(li.Tag is int)) return;
+            int idx = (int)li.Tag;
+            _syncingRobCatalog = true;
+            try
+            {
+                RobAdvModeCombo.SelectedIndex = idx;
+            }
+            finally { _syncingRobCatalog = false; }
+            RunRobAdvModule();
+        }
+
+        private void JumpToRobAdvModule(int modeIdx)
+        {
+            if (RobMainTabs != null && RobMainTabs.Items.Count > 4)
+            {
+                RobMainTabs.SelectedIndex = 4;
+            }
+            if (RobAdvModeCombo != null && modeIdx >= 0 && modeIdx < RobAdvModeCombo.Items.Count)
+            {
+                RobAdvModeCombo.SelectedIndex = modeIdx;
+            }
+            RefreshRobCatalogList();
+            RunRobAdvModule();
+        }
+
+        private void OnQuickRne3dRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(49); }
+        private void OnQuickDrawSlamRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(40); }
+        private void OnQuickDStarRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(51); }
+        private void OnQuickVisionRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(52); }
+        private void OnQuickLinkageRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(50); }
+        private void OnQuickLineArenaRob(object sender, RoutedEventArgs e)
+        {
+            JumpToRobAdvModule(35);
+            if (_robArenaTimer == null || !_robArenaTimer.IsEnabled)
+                OnToggleRobArenaAnim(sender, e);
+        }
+        private void OnQuickSafetyTcpRob(object sender, RoutedEventArgs e) { JumpToRobAdvModule(53); }
+        private void OnQuickAllModulesRob(object sender, RoutedEventArgs e)
+        {
+            int cur = RobAdvModeCombo != null && RobAdvModeCombo.SelectedIndex >= 0 ? RobAdvModeCombo.SelectedIndex : 49;
+            JumpToRobAdvModule(cur);
         }
 
         private void UpdateRobAdvContextLabels(int mode)
@@ -536,7 +608,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRobAdvParamChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (IsLoaded) RunRobAdvModule();
+            if (_syncingRobCatalog) return;
+            if (IsLoaded)
+            {
+                RefreshRobCatalogList();
+                RunRobAdvModule();
+            }
         }
 
         private void OnRunRobAdvModule(object sender, RoutedEventArgs e)

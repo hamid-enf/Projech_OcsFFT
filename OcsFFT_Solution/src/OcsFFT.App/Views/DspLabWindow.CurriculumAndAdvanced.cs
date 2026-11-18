@@ -156,7 +156,7 @@ namespace Enf.OcsFFT.App.Views
                 case 1: RunModCtrlModule(); break;
                 case 2: RunPhdDspModule(); break;
                 case 3: UpdateGuidedMissionInfo(); RunAndGradeSelectedMission(); break;
-                case 4: RunDspPkgNModule(); break;
+                case 4: RefreshDspCatalogList(); RunDspPkgNModule(); break;
             }
         }
 
@@ -1403,7 +1403,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnDspPkgNParamChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (IsLoaded && !_suppressUiSync) RunDspPkgNModule();
+            if (_syncingDspCatalog) return;
+            if (IsLoaded && !_suppressUiSync)
+            {
+                RefreshDspCatalogList();
+                RunDspPkgNModule();
+            }
         }
 
         private void OnRunDspPkgN(object sender, RoutedEventArgs e)
@@ -1480,6 +1485,7 @@ namespace Enf.OcsFFT.App.Views
             CurriculumGuideEntry g = OfflineFirstLabPlatform.GetCurriculumGuide((CurriculumTierLevel)Math.Min(5, t), "DSP");
             if (DspPkgNReadoutBox != null)
                 DspPkgNReadoutBox.Text = g.StandardReference + "\r\n" + g.EnglishGuide + "\r\n" + g.PersianGuide + "\r\nCriteria: " + g.AcceptanceCriteria;
+            RefreshDspCatalogList();
         }
 
         private void OnLoadOfflineDatasetDsp(object sender, RoutedEventArgs e)
@@ -1802,6 +1808,82 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+            RefreshDspCatalogList();
+        }
+
+        private bool _syncingDspCatalog;
+
+        private void RefreshDspCatalogList()
+        {
+            if (DspPkgNCatalogList == null || DspPkgNModeCombo == null) return;
+            _syncingDspCatalog = true;
+            try
+            {
+                DspPkgNCatalogList.Items.Clear();
+                int activeMode = DspPkgNModeCombo.SelectedIndex;
+                for (int i = 0; i < DspPkgNModeCombo.Items.Count; i++)
+                {
+                    var ci = DspPkgNModeCombo.Items[i] as ComboBoxItem;
+                    if (ci == null || ci.Visibility != Visibility.Visible) continue;
+                    string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                    var item = new ListBoxItem { Content = txt, Tag = i, Padding = new Thickness(4, 2, 4, 2) };
+                    DspPkgNCatalogList.Items.Add(item);
+                    if (i == activeMode) DspPkgNCatalogList.SelectedItem = item;
+                }
+            }
+            finally { _syncingDspCatalog = false; }
+        }
+
+        private void OnDspPkgNCatalogSelected(object sender, SelectionChangedEventArgs e)
+        {
+            if (_syncingDspCatalog || DspPkgNCatalogList == null || DspPkgNModeCombo == null) return;
+            var li = DspPkgNCatalogList.SelectedItem as ListBoxItem;
+            if (li == null || !(li.Tag is int)) return;
+            int idx = (int)li.Tag;
+            _syncingDspCatalog = true;
+            try
+            {
+                DspPkgNModeCombo.SelectedIndex = idx;
+            }
+            finally { _syncingDspCatalog = false; }
+            RunDspPkgNModule();
+        }
+
+        private void JumpToDspPkgNModule(int modeIdx)
+        {
+            if (MainTabs != null && MainTabs.Items.Count > 10)
+            {
+                MainTabs.SelectedIndex = 10;
+            }
+            if (DspAdvSubTabs != null && DspAdvSubTabs.Items.Count > 4)
+            {
+                DspAdvSubTabs.SelectedIndex = 4;
+                _dspAdvSubInitialized[4] = true;
+            }
+            if (DspPkgNModeCombo != null && modeIdx >= 0 && modeIdx < DspPkgNModeCombo.Items.Count)
+            {
+                DspPkgNModeCombo.SelectedIndex = modeIdx;
+            }
+            RefreshDspCatalogList();
+            RunDspPkgNModule();
+        }
+
+        private void OnQuickOpenBreadboardDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(34); }
+        private void OnQuickOpenPoleZeroDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(29); }
+        private void OnQuickOpenKMapFsmDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(35); }
+        private void OnQuickOpenDtftSincDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(36); }
+        private void OnQuickOpenBlockDiagDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(37); }
+        private void OnQuickOpenGccPhatDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(39); }
+        private void OnQuickOpenIecPqDsp(object sender, RoutedEventArgs e) { JumpToDspPkgNModule(40); }
+        private void OnQuickOpenCatalogDsp(object sender, RoutedEventArgs e)
+        {
+            int cur = DspPkgNModeCombo != null && DspPkgNModeCombo.SelectedIndex >= 0 ? DspPkgNModeCombo.SelectedIndex : 34;
+            JumpToDspPkgNModule(cur);
+        }
+        private void OnQuickBatchGradeDsp(object sender, RoutedEventArgs e)
+        {
+            JumpToDspPkgNModule(34);
+            OnOfflineBatchGradeDsp(sender, e);
         }
 
         private void UpdateDspPkgNContextLabels(int mode)

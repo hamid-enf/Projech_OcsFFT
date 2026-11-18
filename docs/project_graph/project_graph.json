@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 762,
       "text_files": 754,
-      "lines": 396963,
+      "lines": 397265,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 102,
-        "cs_lines": 106249,
+        "cs_lines": 106483,
         "xaml_files": 53,
-        "xaml_lines": 19002,
+        "xaml_lines": 19070,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -815,7 +815,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs",
-            "lines": 2373,
+            "lines": 2455,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -1049,7 +1049,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs",
-            "lines": 1555,
+            "lines": 1629,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -1065,7 +1065,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs",
-            "lines": 1759,
+            "lines": 1836,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RoboticsLabWindow"
@@ -1073,7 +1073,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RoboticsLabWindow.xaml.cs",
-            "lines": 1032,
+            "lines": 1033,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RoboticsLabWindow"
@@ -10337,7 +10337,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 102,
-        "cs_lines": 106249,
+        "cs_lines": 106483,
         "lang_version": [
           "7.3"
         ],
@@ -10700,7 +10700,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 62,
-        "lines": 92818,
+        "lines": 93052,
         "public_types": 70
       },
       {
@@ -11734,5 +11734,5 @@
     "nodes": 140,
     "edges": 157
   },
-  "content_hash": "36953712710f71b1ddbc7cb60ae7475854e699356786f3accfc9001a0bae3978"
+  "content_hash": "1cee9f512b9827637a72f5e517f60c43d5d3427d9a6a9fa2bc852604cf4fe8d3"
 }

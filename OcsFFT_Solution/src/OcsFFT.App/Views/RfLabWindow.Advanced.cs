@@ -160,7 +160,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRfAdvParamChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (IsLoaded && _tabInit.Length > 7 && _tabInit[7]) RunRfAdvModule();
+            if (_syncingRfCatalog) return;
+            if (IsLoaded && _tabInit.Length > 7 && _tabInit[7])
+            {
+                RefreshRfCatalogList();
+                RunRfAdvModule();
+            }
         }
 
         private void OnRunRfAdvModule(object sender, RoutedEventArgs e)
@@ -372,6 +377,7 @@ namespace Enf.OcsFFT.App.Views
             CurriculumGuideEntry g = OfflineFirstLabPlatform.GetCurriculumGuide((CurriculumTierLevel)Math.Min(5, t + (t > 0 ? 1 : 0)), "RF");
             if (RfAdvReadoutBox != null)
                 RfAdvReadoutBox.Text = g.StandardReference + "\r\n" + g.EnglishGuide + "\r\n" + g.PersianGuide;
+            RefreshRfCatalogList();
         }
 
         private void OnLoadOfflineDatasetRf(object sender, RoutedEventArgs e)
@@ -431,6 +437,74 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+            RefreshRfCatalogList();
+        }
+
+        private bool _syncingRfCatalog;
+
+        private void RefreshRfCatalogList()
+        {
+            if (RfAdvCatalogList == null || RfAdvModeCombo == null) return;
+            _syncingRfCatalog = true;
+            try
+            {
+                RfAdvCatalogList.Items.Clear();
+                int activeMode = RfAdvModeCombo.SelectedIndex;
+                for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
+                {
+                    var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
+                    if (ci == null || ci.Visibility != Visibility.Visible) continue;
+                    string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                    var item = new ListBoxItem { Content = txt, Tag = i, Padding = new Thickness(4, 2, 4, 2) };
+                    RfAdvCatalogList.Items.Add(item);
+                    if (i == activeMode) RfAdvCatalogList.SelectedItem = item;
+                }
+            }
+            finally { _syncingRfCatalog = false; }
+        }
+
+        private void OnRfAdvCatalogSelected(object sender, SelectionChangedEventArgs e)
+        {
+            if (_syncingRfCatalog || RfAdvCatalogList == null || RfAdvModeCombo == null) return;
+            var li = RfAdvCatalogList.SelectedItem as ListBoxItem;
+            if (li == null || !(li.Tag is int)) return;
+            int idx = (int)li.Tag;
+            _syncingRfCatalog = true;
+            try
+            {
+                RfAdvModeCombo.SelectedIndex = idx;
+            }
+            finally { _syncingRfCatalog = false; }
+            RunRfAdvModule();
+        }
+
+        private void JumpToRfAdvModule(int modeIdx)
+        {
+            if (RfTabs != null && RfTabs.Items.Count > 7)
+            {
+                RfTabs.SelectedIndex = 7;
+                if (_tabInit.Length > 7) _tabInit[7] = true;
+            }
+            if (RfAdvModeCombo != null && modeIdx >= 0 && modeIdx < RfAdvModeCombo.Items.Count)
+            {
+                RfAdvModeCombo.SelectedIndex = modeIdx;
+            }
+            RefreshRfCatalogList();
+            RunRfAdvModule();
+        }
+
+        private void OnQuickSmithRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(45); }
+        private void OnQuickVnaCalRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(59); }
+        private void OnQuickTelecomRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(60); }
+        private void OnQuickPcbAntRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(61); }
+        private void OnQuickCascadeRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(62); }
+        private void OnQuickFdtdRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(56); }
+        private void OnQuickUpa3dRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(6); }
+        private void OnQuickSarGmpRf(object sender, RoutedEventArgs e) { JumpToRfAdvModule(63); }
+        private void OnQuickAllModulesRf(object sender, RoutedEventArgs e)
+        {
+            int cur = RfAdvModeCombo != null && RfAdvModeCombo.SelectedIndex >= 0 ? RfAdvModeCombo.SelectedIndex : 45;
+            JumpToRfAdvModule(cur);
         }
 
         private void UpdateRfAdvContextLabels(int mode)

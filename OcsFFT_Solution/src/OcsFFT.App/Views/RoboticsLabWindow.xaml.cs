@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / RoboticsLabWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Standalone World-Class Robotics 2D / 3D / VR-AR Digital Twin Lab:
@@ -78,6 +78,7 @@ namespace Enf.OcsFFT.App.Views
                 Render3d6DofArm();
                 UpdateSpatialArena();
                 RunMobileAndPid();
+                RefreshRobCatalogList();
                 RunRobAdvModule();
             };
         }
@@ -98,7 +99,7 @@ namespace Enf.OcsFFT.App.Views
             else if (idx == 1) Render3d6DofArm();
             else if (idx == 2) UpdateSpatialArena();
             else if (idx == 3) RunMobileAndPid();
-            else if (idx == 4) RunRobAdvModule();
+            else if (idx == 4) { RefreshRobCatalogList(); RunRobAdvModule(); }
         }
 
         private void OnToggleEstop(object sender, RoutedEventArgs e)

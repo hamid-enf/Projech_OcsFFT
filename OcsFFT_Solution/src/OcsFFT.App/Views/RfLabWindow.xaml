@@ -101,40 +101,60 @@
                 Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6">
             <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <TextBlock Text="RF &amp; MICROWAVE ENGINEERING LAB" FontSize="13.5" FontWeight="Bold"
-                               Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center" />
-                    <Border Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.BorderStrong}"
-                            BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
-                        <TextBlock x:Name="RfStatusBadge" Text="Ready" FontSize="11" FontFamily="Consolas"
-                                   Foreground="{DynamicResource Brush.Accent}" />
-                    </Border>
-                </StackPanel>
-                <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <ToggleButton x:Name="RfToggleParamsBtn" Content="◀ Parameters" IsChecked="True"
-                                  Click="OnRfToggleParamsDock" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
-                    <ToggleButton x:Name="RfToggleRefBtn" Content="RF Reference ▶" IsChecked="True"
-                                  Click="OnRfToggleRefDock" Padding="8,4" Margin="0,2,8,2" FontSize="11.5" />
-                    <TextBlock Text="Academic Tier:" FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}"
-                               VerticalAlignment="Center" Margin="0,2,5,2" />
-                    <ComboBox x:Name="RfTierCombo" Width="175" SelectedIndex="0" Margin="0,2,8,2"
-                              SelectionChanged="OnRfTierChanged">
-                        <ComboBoxItem Content="All Tiers (Diploma..Postdoc)" />
-                        <ComboBoxItem Content="1. Diploma / Associate" />
-                        <ComboBoxItem Content="2. BSc RF Engineering" />
-                        <ComboBoxItem Content="3. MSc Microwave &amp; Comms" />
-                        <ComboBoxItem Content="4. PhD / Postdoc Research" />
-                    </ComboBox>
-                    <ToggleButton x:Name="RfTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRfTheoryDrawer"
-                                  Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
-                    <Button Content="Oscilloscope" Click="OnRfOpenScope" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
-                    <Button Content="Export PNG" Click="OnRfExportPng" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
-                    <Button Content="Report (.html)" Click="OnRfExportReport" Padding="9,4" Margin="0,2,0,2" FontSize="11.5"
-                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock Text="RF &amp; MICROWAVE ENGINEERING LAB" FontSize="13.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                        <Border Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.BorderStrong}"
+                                BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
+                            <TextBlock x:Name="RfStatusBadge" Text="Ready" FontSize="11" FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.Accent}" />
+                        </Border>
+                    </StackPanel>
+                    <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <ToggleButton x:Name="RfToggleParamsBtn" Content="◀ Parameters" IsChecked="True"
+                                      Click="OnRfToggleParamsDock" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
+                        <ToggleButton x:Name="RfToggleRefBtn" Content="RF Reference ▶" IsChecked="True"
+                                      Click="OnRfToggleRefDock" Padding="8,4" Margin="0,2,8,2" FontSize="11.5" />
+                        <TextBlock Text="Academic Tier:" FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}"
+                                   VerticalAlignment="Center" Margin="0,2,5,2" />
+                        <ComboBox x:Name="RfTierCombo" Width="175" SelectedIndex="0" Margin="0,2,8,2"
+                                  SelectionChanged="OnRfTierChanged">
+                            <ComboBoxItem Content="All Tiers (Diploma..Postdoc)" />
+                            <ComboBoxItem Content="1. Diploma / Associate" />
+                            <ComboBoxItem Content="2. BSc RF Engineering" />
+                            <ComboBoxItem Content="3. MSc Microwave &amp; Comms" />
+                            <ComboBoxItem Content="4. PhD / Postdoc Research" />
+                        </ComboBox>
+                        <ToggleButton x:Name="RfTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRfTheoryDrawer"
+                                      Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
+                        <Button Content="Oscilloscope" Click="OnRfOpenScope" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
+                        <Button Content="Export PNG" Click="OnRfExportPng" Padding="8,4" Margin="0,2,5,2" FontSize="11.5" />
+                        <Button Content="Report (.html)" Click="OnRfExportReport" Padding="9,4" Margin="0,2,0,2" FontSize="11.5"
+                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                    </WrapPanel>
+                </Grid>
+                <WrapPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
+                    <TextBlock Text="Quick RF Studio:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}"
+                               VerticalAlignment="Center" Margin="0,2,8,2" />
+                    <Button Content="🧭 Z+Y Interactive Smith" Click="OnQuickSmithRf" Padding="8,3" Margin="0,2,5,2" FontSize="11"
+                            Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
+                    <Button Content="📏 VNA .s2p Cal" Click="OnQuickVnaCalRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📻 Telecom I/II" Click="OnQuickTelecomRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📐 PCB 40GHz &amp; Dish/SAR" Click="OnQuickPcbAntRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🎛 Cascade &amp; Spurs" Click="OnQuickCascadeRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="〰 2D Yee FDTD Wave" Click="OnQuickFdtdRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📡 3D UPA Array" Click="OnQuickUpa3dRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🛰 SAR / STAP / GMP" Click="OnQuickSarGmpRf" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📋 All 64 Modules" Click="OnQuickAllModulesRf" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
                 </WrapPanel>
             </Grid>
         </Border>
@@ -918,9 +938,13 @@
                                             <ComboBoxItem Content="Tier Lens: M.Sc. (Graduate)" />
                                             <ComboBoxItem Content="Tier Lens: Ph.D. &amp; Industry" />
                                         </ComboBox>
-                                        <TextBox x:Name="RfAdvSearchBox" ToolTip="Search 49 RF modules (e.g. Smith, Optical, CFAR, Carson, SOLT)"
+                                        <TextBox x:Name="RfAdvSearchBox" ToolTip="Search 64 RF modules (e.g. Smith, VNA, Telecom, PCB, Cascade, SAR)"
                                                  TextChanged="OnRfAdvSearchChanged" Margin="0,0,0,4" />
-                                        <ComboBox x:Name="RfAdvModeCombo" SelectedIndex="0" SelectionChanged="OnRfAdvParamChanged" Margin="0,2">
+                                        <ListBox x:Name="RfAdvCatalogList" Height="150" Margin="0,0,0,4" FontSize="11"
+                                                 SelectionChanged="OnRfAdvCatalogSelected"
+                                                 Background="{DynamicResource Brush.SurfaceAlt}"
+                                                 BorderBrush="{DynamicResource Brush.Border}" />
+                                        <ComboBox x:Name="RfAdvModeCombo" SelectedIndex="45" SelectionChanged="OnRfAdvParamChanged" Margin="0,2">
                                             <ComboBoxItem Content="1. Interactive Smith Ladder Builder" />
                                             <ComboBoxItem Content="2. Rectangular Waveguide (TE_mn / TM_mn)" />
                                             <ComboBoxItem Content="3. Butterworth / Chebyshev RF LC Filter (Finite Q)" />

@@ -116,6 +116,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <DockPanel Grid.Row="0" Margin="0,0,0,6">
                     <Border DockPanel.Dock="Right" Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.BorderStrong}"
@@ -178,6 +179,20 @@
                     <Button x:Name="ExportReportBtn" Content="Report (.html)" Click="OnExportLabReport"
                             Padding="9,4" Margin="0,2,0,2" FontSize="11.5"
                             Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                </WrapPanel>
+                <WrapPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
+                    <TextBlock Text="Quick Studio:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}"
+                               VerticalAlignment="Center" Margin="0,2,8,2" />
+                    <Button Content="🔌 Breadboard &amp; SPICE" Click="OnQuickOpenBreadboardDsp" Padding="8,3" Margin="0,2,5,2" FontSize="11"
+                            Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
+                    <Button Content="🎯 Pole-Zero Drag" Click="OnQuickOpenPoleZeroDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🔀 K-Map &amp; Verilog FSM" Click="OnQuickOpenKMapFsmDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📐 Block Diagram" Click="OnQuickOpenBlockDiagDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📡 DTFT &amp; Sinc" Click="OnQuickOpenDtftSincDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🎙 2D Audio GCC-PHAT" Click="OnQuickOpenGccPhatDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="⚡ IEC 61000 PQ" Click="OnQuickOpenIecPqDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🎓 Batch Grader" Click="OnQuickBatchGradeDsp" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📋 All 41 Modules" Click="OnQuickOpenCatalogDsp" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
                 </WrapPanel>
             </Grid>
         </Border>
@@ -310,11 +325,13 @@
                                     <TextBlock Grid.Row="4" Grid.Column="0" Text="Sample Rate:" VerticalAlignment="Center" Margin="0,3" />
                                     <TextBox Grid.Row="4" Grid.Column="1" x:Name="CircuitFsBox" Text="auto" Margin="0,3" />
 
-                                    <StackPanel Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,6,0,0">
+                                    <WrapPanel Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,6,0,0">
                                         <Button Content="Simulate Circuit" Click="OnRunCircuitSim" Padding="10,5"
-                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,0" />
-                                        <Button Content="Auto Freq (5τ)" Click="OnCircuitAutoFreq" Padding="8,5" />
-                                    </StackPanel>
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
+                                        <Button Content="Auto Freq (5τ)" Click="OnCircuitAutoFreq" Padding="8,5" Margin="0,0,6,4" />
+                                        <Button Content="🔌 Interactive Breadboard" Click="OnQuickOpenBreadboardDsp" Padding="8,5" Margin="0,0,0,4"
+                                                Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
+                                    </WrapPanel>
                                 </Grid>
                             </GroupBox>
 
@@ -4333,9 +4350,13 @@
                                                 <ComboBoxItem Content="Tier Lens: M.Sc. (Graduate)" />
                                                 <ComboBoxItem Content="Tier Lens: Ph.D. &amp; Industry" />
                                             </ComboBox>
-                                            <TextBox x:Name="DspPkgNSearchBox" ToolTip="Search 22 modules (e.g. MNA, IEEE 519, Hazard, Root Locus, ECG)"
+                                            <TextBox x:Name="DspPkgNSearchBox" ToolTip="Search 41 modules (e.g. Breadboard, K-Map, DTFT, MNA, IEEE 519, GCC-PHAT)"
                                                      TextChanged="OnDspPkgNSearchChanged" Margin="0,0,0,4" />
-                                            <ComboBox x:Name="DspPkgNModeCombo" SelectedIndex="0" SelectionChanged="OnDspPkgNParamChanged" Margin="0,2">
+                                            <ListBox x:Name="DspPkgNCatalogList" Height="150" Margin="0,0,0,4" FontSize="11"
+                                                     SelectionChanged="OnDspPkgNCatalogSelected"
+                                                     Background="{DynamicResource Brush.SurfaceAlt}"
+                                                     BorderBrush="{DynamicResource Brush.Border}" />
+                                            <ComboBox x:Name="DspPkgNModeCombo" SelectedIndex="34" SelectionChanged="OnDspPkgNParamChanged" Margin="0,2">
                                                 <ComboBoxItem Content="1. [K-12] 4-Band Resistor &amp; IEC 61010 Fault Breadboard" />
                                                 <ComboBoxItem Content="2. [K-12] 74xx / 40xx Logic Gate &amp; Truth-Table Trainer" />
                                                 <ComboBoxItem Content="3. [B.Sc.] 3-Domain Time ↔ CTFT ↔ Z-Transform ROC" />

@@ -17,29 +17,48 @@
         <!-- Header Bar -->
         <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
                 BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,6">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ComboBox x:Name="RobTierCombo" Width="135" SelectedIndex="0" Margin="0,0,6,0"
-                              SelectionChanged="OnRobTierChanged" ToolTip="Academic Tier Filter">
-                        <ComboBoxItem Content="Tier: All Levels" />
-                        <ComboBoxItem Content="Tier: K-12 / Line" />
-                        <ComboBoxItem Content="Tier: B.Sc. Drive/HW" />
-                        <ComboBoxItem Content="Tier: M.Sc. Force/SLAM" />
-                        <ComboBoxItem Content="Tier: ISO 15066/9283" />
-                    </ComboBox>
-                    <ToggleButton x:Name="RobTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRobTheoryDrawer"
-                                  Padding="9,5" Margin="0,0,6,0" />
-                    <Button x:Name="RobEstopBtn" Content="E-STOP" Click="OnToggleEstop" Padding="14,5"
-                            Background="#B91C1C" Foreground="White" FontWeight="Bold" Margin="0,0,6,0" />
-                    <Button Content="Reset Pose" Click="OnResetAllPose" Padding="9,5" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="ROBOTICS 2D / 3D / VR-AR DIGITAL TWIN LAB" FontWeight="Bold" FontSize="13.5"
-                               Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
-                    <TextBlock x:Name="RobHeaderStatus" Text=" · ISO 10218 / ISO TS 15066 · UR5e / KUKA KR6 D-H · VR Stereo HMD &amp; 3D LiDAR"
-                               FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                </StackPanel>
-            </DockPanel>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox x:Name="RobTierCombo" Width="135" SelectedIndex="0" Margin="0,0,6,0"
+                                  SelectionChanged="OnRobTierChanged" ToolTip="Academic Tier Filter">
+                            <ComboBoxItem Content="Tier: All Levels" />
+                            <ComboBoxItem Content="Tier: K-12 / Line" />
+                            <ComboBoxItem Content="Tier: B.Sc. Drive/HW" />
+                            <ComboBoxItem Content="Tier: M.Sc. Force/SLAM" />
+                            <ComboBoxItem Content="Tier: ISO 15066/9283" />
+                        </ComboBox>
+                        <ToggleButton x:Name="RobTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRobTheoryDrawer"
+                                      Padding="9,5" Margin="0,0,6,0" />
+                        <Button x:Name="RobEstopBtn" Content="E-STOP" Click="OnToggleEstop" Padding="14,5"
+                                Background="#B91C1C" Foreground="White" FontWeight="Bold" Margin="0,0,6,0" />
+                        <Button Content="Reset Pose" Click="OnResetAllPose" Padding="9,5" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="ROBOTICS 2D / 3D / VR-AR DIGITAL TWIN LAB" FontWeight="Bold" FontSize="13.5"
+                                   Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="RobHeaderStatus" Text=" · ISO 10218 / ISO TS 15066 · UR5e / KUKA KR6 D-H · VR Stereo HMD &amp; 3D LiDAR"
+                                   FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+                </DockPanel>
+                <WrapPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
+                    <TextBlock Text="Quick Robotics Studio:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}"
+                               VerticalAlignment="Center" Margin="0,2,8,2" />
+                    <Button Content="🦾 3D 6-DOF RNE" Click="OnQuickRne3dRob" Padding="8,3" Margin="0,2,5,2" FontSize="11"
+                            Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
+                    <Button Content="🗺 Draw-Walls SLAM" Click="OnQuickDrawSlamRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🔀 D* Lite &amp; Multi-Bot" Click="OnQuickDStarRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📷 Robot Vision" Click="OnQuickVisionRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="⚙ 4-Bar &amp; S-Curve" Click="OnQuickLinkageRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🚗 Line Arena (Play)" Click="OnQuickLineArenaRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🛡 4-Pt TCP &amp; ISO PLd" Click="OnQuickSafetyTcpRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📋 All 54 Modules" Click="OnQuickAllModulesRob" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
+                </WrapPanel>
+            </Grid>
         </Border>
 
         <TabControl x:Name="RobMainTabs" Grid.Row="1" SelectionChanged="OnRobTabChanged">
@@ -476,7 +495,11 @@
                                     </ComboBox>
                                     <TextBox x:Name="RobAdvSearchBox" ToolTip="Search 54 modules (e.g. SLAM, 6-DOF, D* Lite, Zhang, TCP, ISO)"
                                              TextChanged="OnRobAdvSearchChanged" Margin="0,0,0,4" />
-                                    <ComboBox x:Name="RobAdvModeCombo" SelectedIndex="0" SelectionChanged="OnRobAdvParamChanged" Margin="0,2">
+                                    <ListBox x:Name="RobAdvCatalogList" Height="145" Margin="0,0,0,4" FontSize="11"
+                                             SelectionChanged="OnRobAdvCatalogSelected"
+                                             Background="{DynamicResource Brush.SurfaceAlt}"
+                                             BorderBrush="{DynamicResource Brush.Border}" />
+                                    <ComboBox x:Name="RobAdvModeCombo" SelectedIndex="49" SelectionChanged="OnRobAdvParamChanged" Margin="0,2">
                                         <ComboBoxItem Content="1. Full 6-DOF Pose IK (X,Y,Z + RPY) &amp; D-H Matrix" />
                                         <ComboBoxItem Content="2. MoveJ (Joint Quintic) vs MoveL (Cartesian SLERP)" />
                                         <ComboBoxItem Content="3. RNE Dynamics: PID vs Computed Torque vs Adaptive vs ISO Impedance" />

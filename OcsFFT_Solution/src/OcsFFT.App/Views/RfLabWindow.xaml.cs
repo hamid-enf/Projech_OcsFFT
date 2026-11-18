@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / RfLabWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Comprehensive Multi-Tier RF Engineering & Research Workbench:
@@ -240,7 +240,7 @@ namespace Enf.OcsFFT.App.Views
                     case 4: RunRfModSim(); break;
                     case 5: RunPhasedArraySim(); break;
                     case 6: RunPhdLabSim(); break;
-                    case 7: RunRfAdvModule(); break;
+                    case 7: RefreshRfCatalogList(); RunRfAdvModule(); break;
                 }
             }
             UpdateReferenceCard(idx);
