@@ -62,6 +62,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseAA1AA2AA3();
             TestPhaseAB1AB2AB3();
             TestPhaseAC1AC2AC3();
+            TestPhaseAD1AD2AD3();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1700,6 +1701,44 @@ namespace Enf.OcsFFT.Core
                 && bus.BreakdownTorqueNm > 10.0 && bus.I2c10kRiseNs > 1000.0 && bus.UartBaudErrorPct > 2.5
                 && ocsproj.Contains("ENF-OCSPROJ-1.0") && html.Contains("ABET"),
                 "Phase AC3 [Analog/Power/Bus/Project]: Noise/Type-III FRA, IEEE 112 Motor, 2-RC Battery, I2C/UART Phy & Offline .ocsproj + IEEE/ABET HTML");
+        }
+
+        private static void TestPhaseAD1AD2AD3()
+        {
+            // AD1 Layer-1 DSP Deep Gap Closure (IEEE 1459/519, 421.5, 1364, 1241/1658, ITU-T G.711, IEC 60601)
+            PowerAndAnalogStageAd1Result pwr = DspPhaseAD1DeepEngine.RunPowerElectronicsAndOpAmpCircuitsAd1(400.0, 18.0, 1.2);
+            ControlHInfAndPhasePortraitAd1Result ctl = DspPhaseAD1DeepEngine.RunControlHInfFractionalAndPhasePortraitAd1(4.5, 0.75, 10.0);
+            MultiRateCeemdanAnd2dAd1Result qmf = DspPhaseAD1DeepEngine.RunMultiRateQmfCeemdanAnd2dAd1(48000.0, 30.0, 5.0);
+            RtlSimAndDataConvertersAd1Result rtl = DspPhaseAD1DeepEngine.RunRtlVerilogSimAndDataConvertersAd1(125.0, 15.0, 28.0);
+            SpeechCodecKlippelAndIcaAd1Result spk = DspPhaseAD1DeepEngine.RunSpeechCodecsFastIcaHrvAd1(142.0, 4.5);
+            SelfTest.Check(pwr.PfcPowerFactor > 0.90 && pwr.SwitchingLossWatts > 1.0 && pwr.WienFreqHz > 1000.0
+                && ctl.IsRouthStable && ctl.HInfGammaMargin > 1.0 && ctl.RouthTableText.Contains("s^3")
+                && qmf.PolyphaseMacsPerSec < qmf.DirectMacsPerSec && qmf.OrderSpectrumDb.Length == 100
+                && rtl.MaxClockMhz > 100.0 && rtl.TiAdcSpurReductionDb > 20.0 && rtl.GeneratedVcdSnippet.Contains("$timescale")
+                && spk.MosG711 > 3.8 && spk.Ina128DrlCmrrDb > 100.0,
+                "Phase AD1 [DSP Deep Layer-1]: SiC/PFC/Class-AB, Hinf/PI^lam/Routh, QMF/ISO18436/BiquadMC, IEEE1364 RTL/TI-ADC & G.711/Klippel/FastICA");
+
+            // AD2 Layer-2 RF/Microwave Deep Gap Closure (IPC-2141, IEEE 287, IEEE 370/802.3ck, 3GPP, IEEE 145/686, CISPR 32)
+            Enf.OcsFFT.Core.Rf.DiffPcbBalunAndSmdAd2Result pcb = Enf.OcsFFT.Core.Rf.RfPhaseAD2DeepEngine.RunDifferentialPcbBalunAndSmdAd2(0.25, 0.20, 4.4);
+            Enf.OcsFFT.Core.Rf.Vna4PortMixedModeAndLoadPullAd2Result vna = Enf.OcsFFT.Core.Rf.RfPhaseAD2DeepEngine.RunVna4PortMixedModeAndLoadPullAd2(28.0, 1.2);
+            Enf.OcsFFT.Core.Rf.Wireless5gNrOpticalAndSpurAd2Result nr = Enf.OcsFFT.Core.Rf.RfPhaseAD2DeepEngine.RunWireless5gNrOpticalAndSpurAd2(480.0, 40.0);
+            Enf.OcsFFT.Core.Rf.MomAntennas77GHzRadarAndEmcAd2Result emc = Enf.OcsFFT.Core.Rf.RfPhaseAD2DeepEngine.RunMomAntennas77GHzRadarAndEmcAd2(2.0, 1.5);
+            SelfTest.Check(pcb.ZDiffOhms > 40.0 && pcb.SmdSelfResonantGhz > 0.3 && pcb.NearEndCrosstalkDb < 0.0
+                && vna.ChannelOperatingMarginDb > 2.0 && vna.KurokawaNegResOhms < 0.0 && vna.MaxPaePct > 60.0
+                && nr.OpticalOsnrDb > 20.0 && nr.OtfsDopplerGainDb > 2.5
+                && emc.Radar77GHzRangeResCm < 10.0 && emc.ShieldingEffectivenessDb > 50.0,
+                "Phase AD2 [RF/Microwave Layer-2]: IPC-2141 DiffPCB/SMD-SRF, IEEE370 112G COM/Load-Pull, 5G-LDPC/400G-PAM4 & 77GHz-Radar/CISPR32");
+
+            // AD3 Layer-3 Robotics Deep Gap Closure (IEEE 1872/1451, ISO 9787/15066/9283, ROS2 Nav2, IEC 61131-3, JCGM 100)
+            Enf.OcsFFT.Core.Robotics.MechanismsParallelAndDriveAd3Result mech = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAD3DeepEngine.RunMechanismsParallel7DofAndLcpGraspAd3(55.0, 6.0, 8.5);
+            Enf.OcsFFT.Core.Robotics.SensorsVisionEskfSafetyAd3Result vis = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAD3DeepEngine.RunSensorsZhangVisionIbvsEskfSafetyAd3(0.8, 0.85, 250.0);
+            Enf.OcsFFT.Core.Robotics.NavSlamQuadAndSwarmAd3Result nav = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAD3DeepEngine.RunHybridAStarMppiGraphSlamQuadSwarmAd3(4.5, 0.75);
+            Enf.OcsFFT.Core.Robotics.AdaptiveImpedanceIso9283AndCodegenAd3Result iso = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAD3DeepEngine.RunSlotineLiImpedanceIso9283AndCodegenAd3(4.2, 0.35, 380.0);
+            SelfTest.Check(mech.IsGrashofCrankRocker && mech.StewartConditionNumber > 1.0 && mech.LcpForceClosureMargin > 0.5
+                && vis.ZhangFocalPx > 500.0 && vis.HandEyeResidualMm < 1.5 && vis.Iso15066MaxForceN > 0.0
+                && nav.MppiClearanceM > 0.8 && nav.LoopClosureErrorCm < 10.0 && nav.CbfMinInterRobotDistM >= 0.75
+                && iso.SlotineLiAdaptiveErrDeg[99] < iso.ComputedTorqueErrDeg[99] && iso.EtherCatJitterUs < 5.0 && iso.IndustrialCodePack.Contains("KUKA KRL"),
+                "Phase AD3 [Robotics Layer-3]: Grashof/7DOF/LCP/FOC, Zhang/IBVS/ESKF/ISO15066, MPPI/GraphSLAM/SE3/CBF & Slotine-Li/ISO9283/Codegen");
         }
     }
 }

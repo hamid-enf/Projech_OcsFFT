@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // Enf.OcsFFT — App / Views / DashboardWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R164 (C2): the serial dashboard window. A pure VIEW of the shared
@@ -92,6 +92,16 @@ namespace Enf.OcsFFT.App.Views
             SerialTapHub.Dashboard.Clear();
             Chart.ClearAll();
             Refresh();
+        }
+
+        private void OnRunTelemetryDemoAd(object sender, RoutedEventArgs e)
+        {
+            var m = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.RunMotorTestsBatteryAndBusAc3(400.0, 1.0, false);
+            Chart.ClearAll();
+            Chart.SetParametricData(0, m.TimeSec, m.BatteryTerminalVolts);
+            Chart.SetParametricData(1, m.SlipAxis, m.TorqueNm);
+            Chart.ZoomExtents();
+            CounterText.Text = "[AD Offline IEEE 112/1451 Telemetry Demo] " + m.Summary;
         }
     }
 }

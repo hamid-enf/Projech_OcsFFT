@@ -3142,5 +3142,17 @@ namespace Enf.OcsFFT.App.Views
             PipelineFftCanvas.Children.Clear();
             PipelineOutput.Text = "Cleared.";
         }
+
+        private void OnExportUnifiedOcsprojAd(object sender, RoutedEventArgs e)
+        {
+            string spice = "* OcsFFT ExpansionHub Unified Bench\nR1 in out 470\nC1 out 0 100e-9\n";
+            string proj = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.ExportOfflineUnifiedProjectOcsproj(
+                "LabExpansionHub_Unified", spice, "All Tiers (K12..PhD..Industry)", GlobalStatusText.Text);
+            string outDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OcsFFT_Exports");
+            System.IO.Directory.CreateDirectory(outDir);
+            string path = System.IO.Path.Combine(outDir, "LabExpansionHub_Unified.ocsproj");
+            System.IO.File.WriteAllText(path, proj, System.Text.Encoding.UTF8);
+            GlobalStatusText.Text = "AD Offline Unified .ocsproj Exported -> " + path;
+        }
     }
 }

@@ -1971,5 +1971,73 @@ namespace Enf.OcsFFT.App.Views
         {
             return v < lo ? lo : (v > hi ? hi : v);
         }
+
+        // -------------------------------------------------------------
+        // Phase AD3 Layer-3 Comprehensive Robotics & Mechatronics Handlers
+        // -------------------------------------------------------------
+        private void OnRunRobTab1Ad3MechDrive(object sender, RoutedEventArgs e)
+        {
+            MechanismsParallelAndDriveAd3Result res = RoboticsPhaseAD3DeepEngine.RunMechanismsParallel7DofAndLcpGraspAd3(55.0, 6.0, 8.5);
+            if (Rob2dTrajChart != null)
+            {
+                Rob2dTrajChart.ClearAll();
+                Rob2dTrajChart.SetParametricData(0, res.ThetaDeg, res.FourBarOutputDeg);
+                Rob2dTrajChart.SetParametricData(1, res.ThetaDeg, res.PmsmTorqueNm);
+                Rob2dTrajChart.SetParametricData(2, res.ThetaDeg, res.GearBacklashErrDeg);
+                Rob2dTrajChart.ZoomExtents();
+            }
+            if (RobDriveCircuitCanvas != null)
+                RobDriveCircuitCanvas.LoadStandardCircuitPreset("HBridgeDrive");
+            if (Rob2dReadoutBox != null) Rob2dReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRobTab3Ad3VisionSafety(object sender, RoutedEventArgs e)
+        {
+            SensorsVisionEskfSafetyAd3Result res = RoboticsPhaseAD3DeepEngine.RunSensorsZhangVisionIbvsEskfSafetyAd3(0.8, 0.85, 250.0);
+            if (RobDriveCircuitCanvas != null)
+                RobDriveCircuitCanvas.LoadStandardCircuitPreset("SafetyEStopPlD");
+            if (RobArenaCanvas != null)
+                RobArenaCanvas.UpdateArenaState(null, null, res.IbvsPixelErrorPx[0] * 0.12, 0.75);
+            if (RobArHudText != null)
+                RobArHudText.Text = string.Format(CultureInfo.InvariantCulture, "Zhang fx={0:F1}px · AX=XB={1:F2}mm · {2}",
+                    res.ZhangFocalPx, res.HandEyeResidualMm, res.SafetyPerformanceLevel);
+            if (RobSpatialReadoutBox != null) RobSpatialReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRobTab4Ad3NavSwarm(object sender, RoutedEventArgs e)
+        {
+            NavSlamQuadAndSwarmAd3Result res = RoboticsPhaseAD3DeepEngine.RunHybridAStarMppiGraphSlamQuadSwarmAd3(4.5, 0.75);
+            if (RobPidChart != null)
+            {
+                RobPidChart.ClearAll();
+                RobPidChart.SetParametricData(0, res.StepAxis, res.GraphSlamAteM);
+                RobPidChart.SetParametricData(1, res.StepAxis, res.AmclAteM);
+                RobPidChart.SetParametricData(2, res.StepAxis, res.QuadAltitudeM);
+                RobPidChart.ZoomExtents();
+            }
+            if (RobArenaCanvas != null)
+                RobArenaCanvas.UpdateArenaState(res.PathX, res.PathY, 9.2, res.CbfMinInterRobotDistM);
+            if (RobMobReadoutBox != null) RobMobReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRobTab5Ad3IsoCodegen(object sender, RoutedEventArgs e)
+        {
+            AdaptiveImpedanceIso9283AndCodegenAd3Result res = RoboticsPhaseAD3DeepEngine.RunSlotineLiImpedanceIso9283AndCodegenAd3(4.2, 0.35, 380.0);
+            if (RobAdvTopChart != null)
+            {
+                RobAdvTopChart.ClearAll();
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.ComputedTorqueErrDeg);
+                RobAdvTopChart.SetParametricData(1, res.TimeSec, res.SlotineLiAdaptiveErrDeg);
+                RobAdvTopChart.ZoomExtents();
+            }
+            if (RobAdvBotChart != null)
+            {
+                RobAdvBotChart.ClearAll();
+                RobAdvBotChart.SetParametricData(0, res.TimeSec, res.ImpedanceForceN);
+                RobAdvBotChart.ZoomExtents();
+            }
+            if (RobAdvReadoutBox != null)
+                RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.IndustrialCodePack;
+        }
     }
 }

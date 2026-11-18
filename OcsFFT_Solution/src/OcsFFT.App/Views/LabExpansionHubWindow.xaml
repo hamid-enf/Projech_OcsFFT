@@ -20,6 +20,7 @@
                         <ComboBoxItem Content="CH2" />
                     </ComboBox>
                     <Button Content="Refresh" Padding="10,2" MinHeight="24" Click="OnRefreshLiveScope" />
+                    <Button Content="Export .ocsproj (AD)" Padding="10,2" MinHeight="24" Margin="6,0,0,0" Click="OnExportUnifiedOcsprojAd" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="HeaderTitleText" Text="OcsFFT Engineering Lab Suite" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />

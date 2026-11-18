@@ -3814,5 +3814,137 @@ namespace Enf.OcsFFT.App.Views
                     "Project: " + projPath + "\r\nReport:  " + htmlPath + "\r\n\r\n" + ocsproj;
             }
         }
+
+        // -------------------------------------------------------------
+        // Phase AD0 / AD1 Deep Layer-1 Handlers
+        // -------------------------------------------------------------
+        private void OnRunTab2Ad1PowerOpAmp(object sender, RoutedEventArgs e)
+        {
+            PowerAndAnalogStageAd1Result res = DspPhaseAD1DeepEngine.RunPowerElectronicsAndOpAmpCircuitsAd1(400.0, 18.0, 1.2);
+            if (ActTopChart != null)
+            {
+                ActTopChart.ClearAll();
+                ActTopChart.SetParametricData(0, res.TimeUs, res.IgbtVdsVolts);
+                ActTopChart.SetParametricData(1, res.TimeUs, res.PfcCurrentAmps);
+                ActTopChart.ZoomExtents();
+            }
+            if (ActBottomChart != null)
+            {
+                ActBottomChart.ClearAll();
+                ActBottomChart.SetParametricData(0, res.CoreFieldH, res.CoreFluxB);
+                ActBottomChart.SetParametricData(1, res.TimeUs, res.ClassAbOutVolts);
+                ActBottomChart.ZoomExtents();
+            }
+            if (Tab2CircuitCanvas != null) Tab2CircuitCanvas.LoadStandardCircuitPreset("HBridgeDrive");
+            if (ActMetricsBox != null) ActMetricsBox.Text = res.Summary;
+        }
+
+        private void OnRunTab3Ad1Control(object sender, RoutedEventArgs e)
+        {
+            ControlHInfAndPhasePortraitAd1Result res = DspPhaseAD1DeepEngine.RunControlHInfFractionalAndPhasePortraitAd1(4.5, 0.75, 10.0);
+            if (CtrlStepChart != null)
+            {
+                CtrlStepChart.ClearAll();
+                CtrlStepChart.SetParametricData(0, res.TimeSec, res.HInfStep);
+                CtrlStepChart.SetParametricData(1, res.TimeSec, res.FractionalPidStep);
+                CtrlStepChart.SetParametricData(2, res.TimeSec, res.AnalogOpAmpSatStep);
+                CtrlStepChart.ZoomExtents();
+            }
+            if (CtrlBodeChart != null)
+            {
+                CtrlBodeChart.ClearAll();
+                CtrlBodeChart.SetParametricData(0, res.PhaseX, res.PhaseXDot);
+                CtrlBodeChart.ZoomExtents();
+            }
+            if (CtrlMetricsBox != null) CtrlMetricsBox.Text = res.Summary + "\r\n\r\nRouth-Hurwitz Array:\r\n" + res.RouthTableText;
+        }
+
+        private void OnRunTab4Ad1MultiRate(object sender, RoutedEventArgs e)
+        {
+            MultiRateCeemdanAnd2dAd1Result res = DspPhaseAD1DeepEngine.RunMultiRateQmfCeemdanAnd2dAd1(48000.0, 30.0, 5.0);
+            if (FilterMagChart != null)
+            {
+                FilterMagChart.ClearAll();
+                FilterMagChart.SetParametricData(0, res.FreqNorm, res.QmfLowBandDb);
+                FilterMagChart.SetParametricData(1, res.FreqNorm, res.QmfHighBandDb);
+                FilterMagChart.SetParametricData(2, res.FreqNorm, res.AnalogBiquadWorstDb);
+                FilterMagChart.ZoomExtents();
+            }
+            if (FilterAuxChart != null)
+            {
+                FilterAuxChart.ClearAll();
+                FilterAuxChart.SetParametricData(0, res.FreqNorm, res.OrderSpectrumDb);
+                FilterAuxChart.ZoomExtents();
+            }
+            if (FilterSummaryBox != null) FilterSummaryBox.Text = res.Summary;
+        }
+
+        private void OnRunTab6Ad1RtlConverters(object sender, RoutedEventArgs e)
+        {
+            RtlSimAndDataConvertersAd1Result res = DspPhaseAD1DeepEngine.RunRtlVerilogSimAndDataConvertersAd1(125.0, 15.0, 28.0);
+            if (XfftMainChart != null)
+            {
+                XfftMainChart.Visibility = Visibility.Visible;
+                if (Tab6aVcdWave != null) Tab6aVcdWave.Visibility = Visibility.Collapsed;
+                if (Tab6aShowVcdBtn != null) Tab6aShowVcdBtn.IsChecked = false;
+                XfftMainChart.ClearAll();
+                XfftMainChart.SetParametricData(0, res.CodeAxis, res.TiAdcBeforeCalDb);
+                XfftMainChart.SetParametricData(1, res.CodeAxis, res.TiAdcAfterCalDb);
+                XfftMainChart.ZoomExtents();
+            }
+            if (XfftReportBox != null) XfftReportBox.Text = res.Summary + "\r\n\r\n" + res.GeneratedVcdSnippet;
+        }
+
+        private void OnTab8FlowGraphChanged(object sender, EventArgs e)
+        {
+            RunTab8FlowGraphChain();
+        }
+
+        private void OnRunTab8FlowGraphAd0(object sender, RoutedEventArgs e)
+        {
+            RunTab8FlowGraphChain();
+        }
+
+        private void RunTab8FlowGraphChain()
+        {
+            if (Tab8FlowGraph == null) return;
+            double[] tSec, vOut, fHz, magDb;
+            string summary = Tab8FlowGraph.EvaluateChain(out tSec, out vOut, out fHz, out magDb);
+            if (SbxTimeChart != null)
+            {
+                SbxTimeChart.ClearAll();
+                SbxTimeChart.SetParametricData(0, tSec, vOut);
+                SbxTimeChart.ZoomExtents();
+            }
+            if (SbxSpecChart != null)
+            {
+                SbxSpecChart.Visibility = Visibility.Visible;
+                if (SbxHeatmapChart != null) SbxHeatmapChart.Visibility = Visibility.Collapsed;
+                SbxSpecChart.ClearAll();
+                SbxSpecChart.SetParametricData(0, fHz, magDb);
+                SbxSpecChart.ZoomExtents();
+            }
+            if (SbxMetricsBox != null) SbxMetricsBox.Text = summary;
+        }
+
+        private void OnRunTab9aAd1CodecsIca(object sender, RoutedEventArgs e)
+        {
+            SpeechCodecKlippelAndIcaAd1Result res = DspPhaseAD1DeepEngine.RunSpeechCodecsFastIcaHrvAd1(142.0, 4.5);
+            if (AudOctChart != null)
+            {
+                AudOctChart.ClearAll();
+                AudOctChart.SetParametricData(0, res.TimeMs, res.KlippelForceBl);
+                AudOctChart.ZoomExtents();
+            }
+            if (AudTimeChart != null)
+            {
+                AudTimeChart.ClearAll();
+                AudTimeChart.SetParametricData(0, res.TimeMs, res.CleanSpeech);
+                AudTimeChart.SetParametricData(1, res.TimeMs, res.G711Reconstructed);
+                AudTimeChart.SetParametricData(2, res.TimeMs, res.IcaSeparatedEcg);
+                AudTimeChart.ZoomExtents();
+            }
+            if (AudReadoutBox != null) AudReadoutBox.Text = res.Summary;
+        }
     }
 }

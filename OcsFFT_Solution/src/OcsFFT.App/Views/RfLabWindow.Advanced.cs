@@ -2387,5 +2387,89 @@ namespace Enf.OcsFFT.App.Views
             }
             if (ArrReadoutBox != null) ArrReadoutBox.Text = res.Summary;
         }
+
+        // -------------------------------------------------------------
+        // Phase AD2 Deep Layer-2 RF / Microwave / 5G / Optical / EMC
+        // -------------------------------------------------------------
+        private void OnRunRfTab1Ad2DiffPcb(object sender, RoutedEventArgs e)
+        {
+            DiffPcbBalunAndSmdAd2Result res = RfPhaseAD2DeepEngine.RunDifferentialPcbBalunAndSmdAd2(0.25, 0.20, 4.4);
+            if (TxSwrChart != null)
+            {
+                TxSwrChart.ClearAll();
+                TxSwrChart.SetParametricData(0, res.FreqGhz, res.SlottedLineVolts);
+                TxSwrChart.ZoomExtents();
+            }
+            if (TxReadoutBox != null) TxReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab2Ad2SmdMatch(object sender, RoutedEventArgs e)
+        {
+            DiffPcbBalunAndSmdAd2Result res = RfPhaseAD2DeepEngine.RunDifferentialPcbBalunAndSmdAd2(0.32, 0.25, 3.55);
+            if (MatchSweepChart != null)
+            {
+                MatchSweepChart.ClearAll();
+                MatchSweepChart.SetParametricData(0, res.FreqGhz, res.WilkinsonS21Db);
+                MatchSweepChart.SetParametricData(1, res.FreqGhz, res.WilkinsonIsolationDb);
+                MatchSweepChart.ZoomExtents();
+            }
+            if (MatchReadoutBox != null) MatchReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab3Ad2MixedMode(object sender, RoutedEventArgs e)
+        {
+            Vna4PortMixedModeAndLoadPullAd2Result res = RfPhaseAD2DeepEngine.RunVna4PortMixedModeAndLoadPullAd2(28.0, 1.2);
+            if (RfSparamChart != null)
+            {
+                RfSparamChart.ClearAll();
+                RfSparamChart.SetParametricData(0, res.FreqGhz, res.Sdd21Db);
+                RfSparamChart.SetParametricData(1, res.FreqGhz, res.Scd21ModeConvDb);
+                RfSparamChart.SetParametricData(2, res.FreqGhz, res.LoadPullPaePct);
+                RfSparamChart.ZoomExtents();
+            }
+            if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab4Ad2WirelessOpt(object sender, RoutedEventArgs e)
+        {
+            Wireless5gNrOpticalAndSpurAd2Result res = RfPhaseAD2DeepEngine.RunWireless5gNrOpticalAndSpurAd2(480.0, 40.0);
+            if (LinkDistChart != null)
+            {
+                LinkDistChart.ClearAll();
+                LinkDistChart.SetParametricData(0, res.EbN0Db, res.BerLdpc5g);
+                LinkDistChart.SetParametricData(1, res.EbN0Db, res.BerPolarScl);
+                LinkDistChart.ZoomExtents();
+            }
+            if (LinkIm3Chart != null)
+            {
+                LinkIm3Chart.ClearAll();
+                LinkIm3Chart.SetParametricData(0, res.SpurFreqMhz, res.SpurLevelDbc);
+                LinkIm3Chart.ZoomExtents();
+            }
+            if (LinkReadoutBox != null) LinkReadoutBox.Text = res.Summary;
+        }
+
+        private void OnRunRfTab7Ad2RadarEmc(object sender, RoutedEventArgs e)
+        {
+            MomAntennas77GHzRadarAndEmcAd2Result res = RfPhaseAD2DeepEngine.RunMomAntennas77GHzRadarAndEmcAd2(2.0, 1.5);
+            if (PhdTopChart != null)
+            {
+                PhdTopChart.Visibility = Visibility.Visible;
+                if (PhdHeatmapChart != null) PhdHeatmapChart.Visibility = Visibility.Collapsed;
+                if (PhdRadar3DPlot != null) PhdRadar3DPlot.Visibility = Visibility.Collapsed;
+                PhdTopChart.ClearAll();
+                PhdTopChart.SetParametricData(0, res.AngleDeg, res.PatchEPlaneDb);
+                PhdTopChart.SetParametricData(1, res.AngleDeg, res.YagiGainDb);
+                PhdTopChart.ZoomExtents();
+            }
+            if (PhdBotChart != null)
+            {
+                PhdBotChart.ClearAll();
+                PhdBotChart.SetParametricData(0, res.AngleDeg, res.EmcPreComplianceDbuvM);
+                PhdBotChart.SetParametricData(1, res.AngleDeg, res.Cispr32LimitDbuvM);
+                PhdBotChart.ZoomExtents();
+            }
+            if (PhdReadoutBox != null) PhdReadoutBox.Text = res.Summary;
+        }
     }
 }

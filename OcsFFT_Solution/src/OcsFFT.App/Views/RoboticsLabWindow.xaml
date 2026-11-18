@@ -110,7 +110,8 @@
                                     <WrapPanel Margin="0,6,0,0">
                                         <Button Content="Solve IK &amp; Ellipsoid" Click="OnSolve2dArm" Padding="10,5"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
-                                        <Button Content="Animate Trajectory" Click="OnAnimate2dArm" Padding="9,5" Margin="0,0,0,4" />
+                                        <Button Content="Animate Trajectory" Click="OnAnimate2dArm" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="Grashof · 7-DOF · LCP · FOC (AD3)" Click="OnRunRobTab1Ad3MechDrive" Padding="9,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -140,9 +141,16 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Text="S-CURVE JERK-LIMITED JOINT TRAJECTORY (■ J1 deg  ■ J2 deg  ■ Velocity)"
+                                <TextBlock Grid.Row="0" Text="S-CURVE JERK-LIMITED JOINT TRAJECTORY &amp; H-BRIDGE DRIVE / E-STOP CIRCUIT (AD3)"
                                            FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
-                                <controls:NativeLinePlot x:Name="Rob2dTrajChart" Grid.Row="1" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="Rob2dTrajChart" Grid.Column="0" />
+                                    <controls:NativeCircuitCanvas x:Name="RobDriveCircuitCanvas" Grid.Column="1" Width="250" Margin="6,0,0,0" />
+                                </Grid>
                             </Grid>
                         </Border>
                     </Grid>
@@ -337,8 +345,11 @@
                                         <CheckBox Grid.Row="5" Grid.ColumnSpan="2" x:Name="RobArHudCheck" Content="AR Fiducials, 3D Laser Beams &amp; VR Telemetry HUD" IsChecked="True" Margin="0,4"
                                                   Checked="OnArHudToggled" Unchecked="OnArHudToggled" />
                                     </Grid>
-                                    <Button Content="Update VR/AR Twin &amp; 3D LiDAR" Click="OnUpdateSpatialArena" Padding="10,5" Margin="0,6,0,0"
-                                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Update VR/AR Twin &amp; 3D LiDAR" Click="OnUpdateSpatialArena" Padding="10,5" Margin="0,0,6,4"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <Button Content="Zhang · IBVS · ESKF · ISO15066 (AD3)" Click="OnRunRobTab3Ad3VisionSafety" Padding="9,5" Margin="0,0,0,4" />
+                                    </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
                             <GroupBox Header="ISO/TS 15066 Safety &amp; AR Fiducial Telemetry">
@@ -442,7 +453,8 @@
                                     <WrapPanel Margin="0,6,0,0">
                                         <Button Content="Simulate Path + PID" Click="OnRunMobileAndPid" Padding="10,5"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,2" />
-                                        <Button Content="Export Path CSV..." Click="OnExportMobileCsv" Padding="8,5" Margin="0,0,0,2" />
+                                        <Button Content="Export Path CSV..." Click="OnExportMobileCsv" Padding="8,5" Margin="0,0,6,2" />
+                                        <Button Content="Hybrid-A* · MPPI · SLAM · Swarm (AD3)" Click="OnRunRobTab4Ad3NavSwarm" Padding="8,5" Margin="0,0,0,2" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -472,9 +484,16 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Text="CLOSED-LOOP SERVO PID STEP RESPONSE (■ Output  --- Target)"
+                                <TextBlock Grid.Row="0" Text="CLOSED-LOOP SERVO PID &amp; INTERACTIVE COSTMAP / WRIST-CAM ARENA (AD3)"
                                            FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
-                                <controls:NativeLinePlot x:Name="RobPidChart" Grid.Row="1" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="RobPidChart" Grid.Column="0" />
+                                    <controls:NativeRobotArenaCanvas x:Name="RobArenaCanvas" Grid.Column="1" Width="280" Margin="6,0,0,0" />
+                                </Grid>
                             </Grid>
                         </Border>
                     </Grid>
@@ -615,6 +634,7 @@
                                         <Button Content="HTML+SVG Report" Click="OnExportHtmlReportRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Guide FA/EN" Click="OnShowBilingualGuideRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Batch Grade" Click="OnOfflineBatchGradeRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Slotine-Li · ISO 9283 · Code (AD3)" Click="OnRunRobTab5Ad3IsoCodegen" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Pull CrossLab Bus" Click="OnPullCrossLabBusRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button x:Name="RobAdvPlayBtn" Content="▶ Play Arena" Click="OnToggleRobArenaAnim" Padding="8,6" Margin="0,0,0,4" />
                                     </WrapPanel>

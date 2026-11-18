@@ -92,6 +92,8 @@ namespace Enf.OcsFFT.App.Controls
         private double _gridStep = 28.0;
         private int _partCounter = 1;
         private string _lastSpiceNetlist = "";
+        private Point _hoverPt = new Point(-1, -1);
+        private SchematicComponentItem _hoverPart;
 
         private static readonly Brush BgBrush = Freeze(new SolidColorBrush(Color.FromRgb(14, 19, 28)));
         private static readonly Brush LightBgBrush = Freeze(new SolidColorBrush(Color.FromRgb(250, 252, 255)));
@@ -856,10 +858,85 @@ namespace Enf.OcsFFT.App.Controls
 
             double selV = _nodeVolts.ContainsKey(_selectedGridNode) ? _nodeVolts[_selectedGridNode] : 0.0;
             dc.DrawText(new FormattedText(string.Format(CultureInfo.InvariantCulture,
-                "Probe Node N{0} = {1:F3} V · Parts={2} · Click grid to place {3}",
-                _selectedGridNode, selV, _parts.Count, _activeTool),
+                "Probe Node N{0} = {1:F3} V · Parts={2} · Hover part for P/Tj",
+                _selectedGridNode, selV, _parts.Count),
                 CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 9.0, actB, dpi),
                 new Point(8, h - 18));
+
+            // AD0 Live Hover-Probe Thermal & Branch Readout Badge
+            if (_hoverPart != null && _hoverPt.X >= 0)
+            {
+                double tjC = 25.0 + 0.08 * _hoverPart.LastPowerMw;
+                string badge = string.Format(CultureInfo.InvariantCulture,
+                    "{0} ({1}) | I={2:F2}mA | P={3:F1}mW | Tj={4:F1}C{5}",
+                    _hoverPart.Name, _hoverPart.Kind, _hoverPart.LastCurrentMa,
+                    _hoverPart.LastPowerMw, tjC, _hoverPart.IsOverheated ? " [OVERHEAT!]" : "");
+                double bx = Math.Min(w - 235, Math.Max(6, _hoverPt.X + 8));
+                double by = Math.Max(22, _hoverPt.Y - 24);
+                dc.DrawRoundedRectangle(bgB, _hoverPart.IsOverheated ? BurnPen : cPen, new Rect(bx, by, 228, 18), 3, 3);
+                dc.DrawText(new FormattedText(badge, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    Mono, 8.2, _hoverPart.IsOverheated ? SmokeBrush : actB, dpi), new Point(bx + 4, by + 3));
+            }
+        }
+
+        public string LoadStandardCircuitPreset(string presetName)
+        {
+            _parts.Clear();
+            _nodeVolts.Clear();
+            _partCounter = 1;
+            _freeFormMode = true;
+            if (string.Equals(presetName, "HBridgeDrive", StringComparison.OrdinalIgnoreCase))
+            {
+                AddSchematicPart(SchematicPartKind.VoltageSource, 1, 2, 1, 6, 24.0);
+                AddSchematicPart(SchematicPartKind.MosfetN, 3, 2, 6, 2, 0.05);
+                AddSchematicPart(SchematicPartKind.Inductor, 6, 2, 10, 2, 2.5e-3);
+                AddSchematicPart(SchematicPartKind.Resistor, 10, 2, 10, 6, 4.0);
+                AddSchematicPart(SchematicPartKind.Ground, 1, 6, 1, 7, 0.0);
+            }
+            else if (string.Equals(presetName, "SafetyEStopPlD", StringComparison.OrdinalIgnoreCase))
+            {
+                AddSchematicPart(SchematicPartKind.VoltageSource, 1, 2, 1, 6, 24.0);
+                AddSchematicPart(SchematicPartKind.Resistor, 3, 2, 7, 2, 1200.0);
+                AddSchematicPart(SchematicPartKind.Diode, 7, 2, 10, 2, 0.7);
+                AddSchematicPart(SchematicPartKind.Led, 10, 2, 10, 6, 2.0);
+                AddSchematicPart(SchematicPartKind.Ground, 1, 6, 1, 7, 0.0);
+            }
+            else if (string.Equals(presetName, "Ina128Ecg", StringComparison.OrdinalIgnoreCase))
+            {
+                AddSchematicPart(SchematicPartKind.VoltageSource, 1, 3, 1, 6, 3.3);
+                AddSchematicPart(SchematicPartKind.OpAmp, 4, 3, 8, 3, 100000.0);
+                AddSchematicPart(SchematicPartKind.Resistor, 8, 3, 11, 3, 10000.0);
+                AddSchematicPart(SchematicPartKind.Capacitor, 11, 3, 11, 6, 47e-9);
+                AddSchematicPart(SchematicPartKind.Ground, 1, 6, 1, 7, 0.0);
+            }
+            else // OpAmpPid / SallenKeyBiquad default
+            {
+                AddSchematicPart(SchematicPartKind.VoltageSource, 1, 3, 1, 6, 5.0);
+                AddSchematicPart(SchematicPartKind.Resistor, 2, 3, 5, 3, 1000.0);
+                AddSchematicPart(SchematicPartKind.OpAmp, 6, 3, 10, 3, 100000.0);
+                AddSchematicPart(SchematicPartKind.Capacitor, 6, 1, 10, 1, 100e-9);
+                AddSchematicPart(SchematicPartKind.Ground, 1, 6, 1, 7, 0.0);
+            }
+            return SolveFreeFormMna();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!_freeFormMode || _parts.Count == 0) return;
+            Point pt = e.GetPosition(this);
+            _hoverPt = pt;
+            SchematicComponentItem nearest = null;
+            double best = 24.0;
+            foreach (var p in _parts)
+            {
+                Point p1 = new Point(p.GridX1 * _gridStep, 18 + p.GridY1 * _gridStep * 0.72);
+                Point p2 = new Point(p.GridX2 * _gridStep, 18 + p.GridY2 * _gridStep * 0.72);
+                Point mid = new Point((p1.X + p2.X) * 0.5, (p1.Y + p2.Y) * 0.5);
+                double d = Math.Sqrt(Math.Pow(pt.X - mid.X, 2) + Math.Pow(pt.Y - mid.Y, 2));
+                if (d < best) { best = d; nearest = p; }
+            }
+            if (nearest != _hoverPart) { _hoverPart = nearest; InvalidateVisual(); }
         }
 
         private static Pen VoltageHeatPen(double volts)

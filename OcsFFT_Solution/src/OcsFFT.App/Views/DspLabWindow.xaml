@@ -603,7 +603,8 @@
                                         <Button Content="LDO · Flyback · FOC (AA1)" Click="OnRunTab2Aa1Frontier" Padding="8,5" Margin="0,0,6,4" />
                                         <Button Content="BJT Q-Pt · CMOS gm/Id (AB3)" Click="OnRunTab2Ab3Semiconductor" Padding="8,5" Margin="0,0,6,4" />
                                         <Button Content="Buck/Boost · IEEE 519 (AB3)" Click="OnRunTab2Ab3Power" Padding="8,5" Margin="0,0,6,4" />
-                                        <Button Content="Noise · Type-III FRA (AC3)" Click="OnRunTab2Ac3NoiseFra" Padding="8,5" Margin="0,0,0,4" />
+                                        <Button Content="Noise · Type-III FRA (AC3)" Click="OnRunTab2Ac3NoiseFra" Padding="8,5" Margin="0,0,6,4" />
+                                        <Button Content="SiC/PFC · Class-AB · Wien (AD1)" Click="OnRunTab2Ad1PowerOpAmp" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -958,7 +959,8 @@
                                         <Button Content="Export CSV" Click="OnExportControlCsv" Padding="8,5" Margin="0,0,5,4" />
                                         <Button Content="Routh · Nyquist · Analog PID (Y1)" Click="OnRunTab3Y1Std" Padding="8,5" Margin="0,0,5,4" />
                                         <Button Content="Smith Pred · Phase Portrait (Z1)" Click="OnRunTab3Z1Research" Padding="8,5" Margin="0,0,5,4" />
-                                        <Button Content="Lead-Lag · Observer (AB3)" Click="OnRunTab3Ab3Control" Padding="8,5" Margin="0,0,0,4" />
+                                        <Button Content="Lead-Lag · Observer (AB3)" Click="OnRunTab3Ab3Control" Padding="8,5" Margin="0,0,6,4" />
+                                        <Button Content="H-Inf · PI^lam · PhasePortrait (AD1)" Click="OnRunTab3Ad1Control" Padding="8,5" Margin="0,0,0,4" />
                                     </WrapPanel>
                                 </StackPanel>
                             </GroupBox>
@@ -1375,6 +1377,7 @@
                                         <ToggleButton x:Name="Tab4ShowPzBtn" Content="Drag Z-Plane" IsChecked="True" Click="OnToggleTab4Pz" Padding="6,2" FontSize="10.5" Margin="8,0,0,0" />
                                         <Button Content="Remez · LimitCycle · LC (AB2)" Click="OnRunTab4Ab2Filter" Padding="6,2" FontSize="10.5" Margin="6,0,0,0" />
                                         <Button Content="DWT Denoise · Matched (AC2)" Click="OnRunTab4Ac2Wavelet" Padding="6,2" FontSize="10.5" Margin="6,0,0,0" />
+                                        <Button Content="QMF · Order · Biquad MC (AD1)" Click="OnRunTab4Ad1MultiRate" Padding="6,2" FontSize="10.5" Margin="6,0,0,0" />
                                         <TextBlock x:Name="FilterAuxLegendText" Text="■ Impulse h[n]  ■ Quantized"
                                                    FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="10,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -1748,6 +1751,7 @@
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Content="Verilog RTL .vcd · TI-ADC (AD1)" Click="OnRunTab6Ad1RtlConverters" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="Systolic FIR · $readmemh (AC2)" Click="OnRunTab6Ac2Systolic" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <Button DockPanel.Dock="Right" Content="AXI4-Stream + DA FIR (AB2)" Click="OnRunTab6Ab2Fpga" Padding="7,2" FontSize="10.5" Margin="4,0,0,0" />
                                             <ToggleButton x:Name="Tab6aShowVcdBtn" DockPanel.Dock="Right" Content="Gray-FIFO VCD" IsChecked="False" Click="OnToggleTab6aVcd" Padding="7,2" FontSize="10.5" />
@@ -2402,8 +2406,9 @@
                                 </StackPanel>
                             </GroupBox>
 
-                            <Button Content="Run End-to-End DSP Pipeline" Click="OnRunSandboxPipeline" Padding="10,6" Margin="0,0,0,8"
+                            <Button Content="Run End-to-End DSP Pipeline" Click="OnRunSandboxPipeline" Padding="10,6" Margin="0,0,0,6"
                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                            <Button Content="Solve Offline Flow-Graph (AD0)" Click="OnRunTab8FlowGraphAd0" Padding="10,5" Margin="0,0,0,8" />
 
                             <GroupBox Header="STAGE-BY-STAGE SNR / ENOB / THD / SFDR BUDGET">
                                 <TextBox x:Name="SbxMetricsBox" IsReadOnly="True" TextWrapping="Wrap"
@@ -2422,29 +2427,32 @@
 
                         <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
                                 BorderThickness="1" CornerRadius="4" Padding="6">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-                                <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="PIPELINE TIME-DOMAIN STAGES" FontWeight="SemiBold" FontSize="11.5"
-                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
-                                        <Button Content="+" Click="OnSbxTimeZoomIn" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,0,2,0" ToolTip="Zoom In" />
-                                        <Button Content="-" Click="OnSbxTimeZoomOut" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,0,2,0" ToolTip="Zoom Out" />
-                                        <Button Content="Fit" Click="OnSbxTimeFit" Padding="6,1" FontSize="11" Margin="0,0,6,0" ToolTip="Fit All" />
-                                        <CheckBox x:Name="SbxCursorsCheck" Content="Cursors A/B" Margin="0,0,6,0" VerticalAlignment="Center"
-                                                  Checked="OnSbxCursorsToggled" Unchecked="OnSbxCursorsToggled" />
-                                        <Button Content="Pin Ghost" Click="OnPinSbxGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="Export CSV" Click="OnExportSbxCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="PNG" Click="OnExportSbxPng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
-                                        <TextBlock x:Name="SbxCursorReadout" Text="■ Ideal  ■ Noisy+ADC  ■ Output  --- Ghost"
-                                                   FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </DockPanel>
-                                <controls:NativeLinePlot x:Name="SbxTimeChart" Grid.Row="1" />
-                            </Grid>
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="PIPELINE TIME-DOMAIN STAGES" FontWeight="SemiBold" FontSize="11.5"
+                                                       Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
+                                            <Button Content="+" Click="OnSbxTimeZoomIn" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,0,2,0" ToolTip="Zoom In" />
+                                            <Button Content="-" Click="OnSbxTimeZoomOut" Padding="6,1" FontSize="11" FontWeight="Bold" Margin="0,0,2,0" ToolTip="Zoom Out" />
+                                            <Button Content="Fit" Click="OnSbxTimeFit" Padding="6,1" FontSize="11" Margin="0,0,6,0" ToolTip="Fit All" />
+                                            <CheckBox x:Name="SbxCursorsCheck" Content="Cursors A/B" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                      Checked="OnSbxCursorsToggled" Unchecked="OnSbxCursorsToggled" />
+                                            <Button Content="Pin Ghost" Click="OnPinSbxGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
+                                            <Button Content="Export CSV" Click="OnExportSbxCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
+                                            <Button Content="PNG" Click="OnExportSbxPng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                            <TextBlock x:Name="SbxCursorReadout" Text="■ Ideal  ■ Noisy+ADC  ■ Output  --- Ghost"
+                                                       FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <controls:NativeFlowGraphCanvas x:Name="Tab8FlowGraph" Grid.Row="1" Height="88" Margin="0,0,0,4"
+                                                                     FlowGraphChanged="OnTab8FlowGraphChanged" />
+                                    <controls:NativeLinePlot x:Name="SbxTimeChart" Grid.Row="2" />
+                                </Grid>
                         </Border>
 
                         <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
@@ -2603,7 +2611,8 @@
                                                 <Button Content="Analyze Audio" Click="OnRunAudioSpectrumLab" Padding="9,5" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                                 <Button Content="ECG · Beamform · BS.1770 (AB2)" Click="OnRunTab9aAb2AudioBio" Padding="8,5" Margin="0,0,5,4" />
-                                                <Button Content="Speech YIN · HRTF · EMG (AC2)" Click="OnRunTab9aAc2Speech" Padding="8,5" Margin="0,0,0,4" />
+                                                <Button Content="Speech YIN · HRTF · EMG (AC2)" Click="OnRunTab9aAc2Speech" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="G.711 · Klippel · FastICA (AD1)" Click="OnRunTab9aAd1CodecsIca" Padding="8,5" Margin="0,0,0,4" />
                                                 <Button Content="Load Audio File…" Click="OnLoadAudioWav" Padding="8,5" Margin="0,0,5,4"
                                                         ToolTip="Load WAV, .enfcap capture, or CSV audio waveform" />
                                                 <Button Content="Load .cal…" Click="OnLoadMicCal" Padding="8,5" Margin="0,0,5,4" />

@@ -242,7 +242,8 @@
                                             <Button Content="Export .s1p" Click="OnExportTxLineS1p" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Slotted-Line &amp; IEEE 287 (Y2)" Click="OnRunRfTab1Y2Std" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Double-Stub · Bode-Fano · SMD (Z2)" Click="OnRunRfTab1Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Slotted Challenge Grade (AA2)" Click="OnRunRfTab1Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Slotted Challenge Grade (AA2)" Click="OnRunRfTab1Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Diff PCB · Balun · Slotted (AD2)" Click="OnRunRfTab1Ad2DiffPcb" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                         <DockPanel Margin="0,4,0,0">
                                             <TextBlock Text="Slotted Probe (λ):" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -343,7 +344,8 @@
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="3-Sec Binomial/Cheby + Q (Y2)" Click="OnRunRfTab2Y2Std" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Bode-Fano · Substrate · SMD (Z2)" Click="OnRunRfTab2Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Klopfenstein Taper (AA2)" Click="OnRunRfTab2Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Klopfenstein Taper (AA2)" Click="OnRunRfTab2Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="SMD ESR/ESL/SRF · Wilkinson (AD2)" Click="OnRunRfTab2Ad2SmdMatch" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -423,7 +425,8 @@
                                             <Button Content="ABCD De-Embed" Click="OnRunDeembed" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Gonzalez K/μ &amp; TDR Bounce (Y2)" Click="OnRunRfTab3Y2Std" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="LNA NF · 12-Term VNA · Doherty (Z2)" Click="OnRunRfTab3Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="Mason SFG · Via LNA · Class-F (AA2)" Click="OnRunRfTab3Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="Mason SFG · Via LNA · Class-F (AA2)" Click="OnRunRfTab3Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="4-Port 112G COM · Load-Pull (AD2)" Click="OnRunRfTab3Ad2MixedMode" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                         <Grid Margin="0,4,0,0">
                                             <Grid.ColumnDefinitions>
@@ -570,7 +573,8 @@
                                             <Button Content="Compute Link &amp; Cascade Budget" Click="OnRunLinkBudget" Padding="10,5" Margin="0,0,5,4"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="ITU-R P.618 Rain &amp; Bias-T (Y2)" Click="OnRunRfTab4Y2Std" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="COST-231 · 3GPP · LEO Doppler (Z2)" Click="OnRunRfTab4Z2Research" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="COST-231 · 3GPP · LEO Doppler (Z2)" Click="OnRunRfTab4Z2Research" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="5G LDPC/OTFS · 400G PAM4 (AD2)" Click="OnRunRfTab4Ad2WirelessOpt" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
@@ -930,7 +934,8 @@
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                             <Button Content="ISAC + OS-CFAR (Y2)" Click="OnRunRfTab7Y2Std" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="SAR · Kalman · CISPR 3m · ESD (Z2)" Click="OnRunRfTab7Z2Research" Padding="8,5" Margin="0,0,5,4" />
-                                            <Button Content="CRT PRF · 2D STAP · CISPR17 (AA2)" Click="OnRunRfTab7Aa2Frontier" Padding="8,5" Margin="0,0,0,4" />
+                                            <Button Content="CRT PRF · 2D STAP · CISPR17 (AA2)" Click="OnRunRfTab7Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="77GHz Radar · CISPR32 · MoM (AD2)" Click="OnRunRfTab7Ad2RadarEmc" Padding="8,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
