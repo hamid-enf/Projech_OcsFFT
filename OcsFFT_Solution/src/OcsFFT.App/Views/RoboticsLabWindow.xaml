@@ -467,7 +467,14 @@
                         <StackPanel>
                             <GroupBox Header="Advanced Robotics &amp; Autonomous Module">
                                 <StackPanel>
-                                    <TextBox x:Name="RobAdvSearchBox" ToolTip="Search 35 modules (e.g. SLAM, 7-DOF, AMCL, ISO, Quad, Arduino)"
+                                    <ComboBox x:Name="RobAdvTierCombo" SelectedIndex="0" SelectionChanged="OnRobAdvTierChanged" Margin="0,0,0,4">
+                                        <ComboBoxItem Content="Tier Lens: All Levels (Expert 54 Modules)" />
+                                        <ComboBoxItem Content="Tier Lens: K-12 / Associate" />
+                                        <ComboBoxItem Content="Tier Lens: B.Sc. (IEEE Core)" />
+                                        <ComboBoxItem Content="Tier Lens: M.Sc. (Dynamics/SLAM)" />
+                                        <ComboBoxItem Content="Tier Lens: Ph.D. &amp; Industry (ISO)" />
+                                    </ComboBox>
+                                    <TextBox x:Name="RobAdvSearchBox" ToolTip="Search 54 modules (e.g. SLAM, 6-DOF, D* Lite, Zhang, TCP, ISO)"
                                              TextChanged="OnRobAdvSearchChanged" Margin="0,0,0,4" />
                                     <ComboBox x:Name="RobAdvModeCombo" SelectedIndex="0" SelectionChanged="OnRobAdvParamChanged" Margin="0,2">
                                         <ComboBoxItem Content="1. Full 6-DOF Pose IK (X,Y,Z + RPY) &amp; D-H Matrix" />
@@ -519,6 +526,11 @@
                                         <ComboBoxItem Content="47. [V4 M.Sc.] Real-Time RK4 Arm Dynamics + External Wrench Push" />
                                         <ComboBoxItem Content="48. [V4 Ph.D.] LCP Coulomb Friction Grasp + Wave-Variable Teleop" />
                                         <ComboBoxItem Content="49. [V4 Industry] ISO/TS 15066 Safety Zones + KUKA KRL &amp; G02/G03" />
+                                        <ComboBoxItem Content="50. [W4 M.Sc.] Full 3D 6-DOF RNE Dynamics &amp; Computed Torque" />
+                                        <ComboBoxItem Content="51. [W4 B.Sc.] 4-Bar Grashof Mechanism + 6-Joint S-Curve / LSPB" />
+                                        <ComboBoxItem Content="52. [W4 M.Sc./PhD] Dynamic D* Lite Obstacle Replan + Multi-Robot" />
+                                        <ComboBoxItem Content="53. [W4 M.Sc.] Robot Vision Lab (Zhang Calib + Stereo + PBVS/IBVS)" />
+                                        <ComboBoxItem Content="54. [W4 Industry] 4-Pt TCP + ISO 13849-1 Cat.3 PLd + Workcell Audit" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>
@@ -566,6 +578,8 @@
                                         <Button Content="Clear Walls" Click="OnClearWallsRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Export KRL" Click="OnExportKrlRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="HTML+SVG Report" Click="OnExportHtmlReportRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Guide FA/EN" Click="OnShowBilingualGuideRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Batch Grade" Click="OnOfflineBatchGradeRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button Content="Pull CrossLab Bus" Click="OnPullCrossLabBusRob" Padding="8,6" Margin="0,0,5,4" />
                                         <Button x:Name="RobAdvPlayBtn" Content="▶ Play Arena" Click="OnToggleRobArenaAnim" Padding="8,6" Margin="0,0,0,4" />
                                     </WrapPanel>

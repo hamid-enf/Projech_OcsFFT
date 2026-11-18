@@ -27,6 +27,7 @@ namespace Enf.OcsFFT.App.Controls
         private double[] _circle2Re = new double[0];
         private double[] _circle2Im = new double[0];
         private bool _dragging;
+        private bool _showAdmittanceCircles = true;
 
         private static readonly Brush BgBrush = Freeze(new SolidColorBrush(Color.FromRgb(13, 18, 26)));
         private static readonly Brush LightBgBrush = Freeze(new SolidColorBrush(Color.FromRgb(250, 252, 255)));
@@ -34,6 +35,7 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Pen LightOuterRimPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(30, 110, 180))), 1.4));
         private static readonly Pen GridPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(65, 130, 170, 210))), 0.9));
         private static readonly Pen LightGridPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(65, 70, 100, 140))), 0.9));
+        private static readonly Pen AdmittancePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(72, 84, 214, 168))), 0.8) { DashStyle = DashStyles.Dot });
         private static readonly Pen TrajectoryPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(255, 152, 56))), 1.8));
         private static readonly Pen Circle2Pen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(88, 224, 148))), 1.5) { DashStyle = DashStyles.Dash });
         private static readonly Brush MarkerBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 214, 102)));
@@ -59,6 +61,8 @@ namespace Enf.OcsFFT.App.Controls
 
         public Complex Gamma { get { return _gamma; } }
         public double Z0Ohms { get { return _z0; } set { _z0 = Math.Max(1.0, value); InvalidateVisual(); } }
+        public bool ShowAdmittanceCircles { get { return _showAdmittanceCircles; } set { _showAdmittanceCircles = value; InvalidateVisual(); } }
+        public void ToggleAdmittanceCircles() { _showAdmittanceCircles = !_showAdmittanceCircles; InvalidateVisual(); }
 
         public NativeSmithChartControl()
         {
@@ -129,6 +133,27 @@ namespace Enf.OcsFFT.App.Controls
                 dc.DrawEllipse(null, gPen, new Point(cx, cy), rad, rad);
             }
 
+            if (_showAdmittanceCircles)
+            {
+                double[] gVals = { 0.5, 1.0, 2.0 };
+                for (int i = 0; i < gVals.Length; i++)
+                {
+                    double gv = gVals[i];
+                    double rad = r / (1.0 + gv);
+                    double cx = c.X - r * (gv / (1.0 + gv));
+                    dc.DrawEllipse(null, AdmittancePen, new Point(cx, c.Y), rad, rad);
+                }
+                double[] bVals = { 0.5, 1.0, -0.5, -1.0 };
+                for (int i = 0; i < bVals.Length; i++)
+                {
+                    double bv = bVals[i];
+                    double rad = r / Math.Abs(bv);
+                    double cx = c.X - r;
+                    double cy = c.Y + r / bv;
+                    dc.DrawEllipse(null, AdmittancePen, new Point(cx, cy), rad, rad);
+                }
+            }
+
             DrawPoly(dc, _overlayRe, _overlayIm, c, r, TrajectoryPen);
             DrawPoly(dc, _circle2Re, _circle2Im, c, r, Circle2Pen);
             dc.Pop();
@@ -138,15 +163,16 @@ namespace Enf.OcsFFT.App.Controls
             Point pt = new Point(c.X + _gamma.Real * r, c.Y - _gamma.Imaginary * r);
             dc.DrawEllipse(MarkerBrush, rimPen, pt, 5.5, 5.5);
 
-            // Safe complex division (1+G)/(1-G)
+            // Safe complex division (1+G)/(1-G) and Y = 1/Z
             Complex denom = new Complex(1.0 - _gamma.Real, -_gamma.Imaginary);
             Complex zNorm = denom.Magnitude > 1e-6 ? (1.0 + _gamma) / denom : new Complex(100, 0);
+            Complex yMs = zNorm.Magnitude > 1e-6 ? (1000.0 / (_z0 * zNorm)) : new Complex(0, 0);
             double mag = _gamma.Magnitude;
             double vswr = (1.0 + mag) / Math.Max(1e-4, 1.0 - mag);
             double rlDb = mag > 1e-6 ? -20.0 * Math.Log10(mag) : 60.0;
             string info = string.Format(CultureInfo.InvariantCulture,
-                "Z=({0:F1} {1:+0.0;-0.0}j)Ω | |Γ|={2:F3}∠{3:F0}° | VSWR={4:F2}:1 | RL={5:F1} dB",
-                zNorm.Real * _z0, zNorm.Imaginary * _z0, mag, _gamma.Phase * 180.0 / Math.PI, vswr, rlDb);
+                "Z=({0:F1}{1:+0.0;-0.0}j)Ω | Y=({2:F1}{3:+0.1;-0.1}j)mS | |Γ|={4:F3}∠{5:F0}° | VSWR={6:F2}:1 | RL={7:F1}dB",
+                zNorm.Real * _z0, zNorm.Imaginary * _z0, yMs.Real, yMs.Imaginary, mag, _gamma.Phase * 180.0 / Math.PI, vswr, rlDb);
             var ft = new FormattedText(info, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 9.5, light ? LightTextBrush : TextBrush, dpi);
             dc.DrawText(ft, new Point(Math.Max(4.0, (w - ft.Width) * 0.5), h - ft.Height - 4.0));
         }

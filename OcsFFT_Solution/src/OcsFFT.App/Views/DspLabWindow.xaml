@@ -4370,6 +4370,13 @@
                                                 <ComboBoxItem Content="32. [V2 B.Sc.] Sequential D-FF FSM + Setup/Hold Timing (.vcd)" />
                                                 <ComboBoxItem Content="33. [V2 M.Sc.] NLMS Adaptive + ARX System ID + Tow-Thomas SC" />
                                                 <ComboBoxItem Content="34. [V2 Ind/PhD] ISO 10816 Bearing + IEC 61000 PQ + Pelgrom MC" />
+                                                <ComboBoxItem Content="35. [W2 K-12] Free-Form SPICE Breadboard + 10MΩ DMM &amp; Faults" />
+                                                <ComboBoxItem Content="36. [W2 K-12/BSc] K-Map Quine-McCluskey + FSM -&gt; Verilog/.vcd" />
+                                                <ComboBoxItem Content="37. [W2 B.Sc.] DTFT [-2π..2π] + Whittaker-Shannon Sinc &amp; ACF" />
+                                                <ComboBoxItem Content="38. [W2 B.Sc.] System Block Diagram (Sum-&gt;PI-&gt;Sat-&gt;Plant)" />
+                                                <ComboBoxItem Content="39. [W2 M.Sc.] JPEG 2D-DCT Rate-Distortion &amp; MDCT Masking" />
+                                                <ComboBoxItem Content="40. [W2 Ph.D.] 2D Acoustic GCC-PHAT Heatmap + SST &amp; Kurtogram" />
+                                                <ComboBoxItem Content="41. [W2 Industry] IEC 61000-4-30 Class A PQ + Bit-True GUM Audit" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4408,7 +4415,14 @@
                                                 <Button Content="+ MNA C" Click="OnAddMnaCapacitorDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Reset MNA" Click="OnResetMnaDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="+BB R" Click="OnAddBreadboardResDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="+BB C" Click="OnAddBreadboardCapDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="+BB D" Click="OnAddBreadboardDiodeDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="Reset BB" Click="OnResetBreadboardDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Save Full v2" Click="OnSaveFullWorkspaceDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Load Full v2" Click="OnLoadFullWorkspaceDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Batch Grade" Click="OnOfflineBatchGradeDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Guide FA/EN" Click="OnShowBilingualGuideDsp" Padding="7,5" Margin="0,0,4,4" />
+                                                <Button Content="Open in Scope" Click="OnSendToOscilloscopeDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="HTML+SVG Report" Click="OnExportHtmlReportDsp" Padding="7,5" Margin="0,0,4,4" />
                                                 <Button Content="LaTeX TikZ" Click="OnExportLatexTikzDsp" Padding="7,5" Margin="0,0,0,4" />
                                             </WrapPanel>

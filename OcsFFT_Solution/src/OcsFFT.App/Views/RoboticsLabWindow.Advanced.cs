@@ -373,6 +373,44 @@ namespace Enf.OcsFFT.App.Views
             cv.Children.Add(bot);
         }
 
+        private void OnRobAdvTierChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (RobAdvTierCombo == null || RobAdvModeCombo == null) return;
+            int t = Math.Max(0, RobAdvTierCombo.SelectedIndex);
+            string tag = t == 1 ? "K-12" : (t == 2 ? "B.Sc." : (t == 3 ? "M.Sc." : (t == 4 ? "Ph.D." : "")));
+            for (int i = 0; i < RobAdvModeCombo.Items.Count; i++)
+            {
+                var ci = RobAdvModeCombo.Items[i] as ComboBoxItem;
+                if (ci == null) continue;
+                string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
+                bool show = tag.Length == 0 || txt.IndexOf(tag, StringComparison.OrdinalIgnoreCase) >= 0
+                    || (t == 1 && txt.IndexOf("Assoc", StringComparison.OrdinalIgnoreCase) >= 0)
+                    || (t == 4 && (txt.IndexOf("ISO", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("Industry", StringComparison.OrdinalIgnoreCase) >= 0));
+                ci.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void OnShowBilingualGuideRob(object sender, RoutedEventArgs e)
+        {
+            BilingualLabGuide g = PhaseW1OfflineAndBatchEngine.GetBilingualGuide("ROBOTICS");
+            if (RobAdvReadoutBox != null)
+                RobAdvReadoutBox.Text = g.StandardRef + "\r\n\r\n[EN] " + g.EnglishText + "\r\n\r\n[FA] " + g.PersianText;
+        }
+
+        private void OnOfflineBatchGradeRob(object sender, RoutedEventArgs e)
+        {
+            string s1 = PhaseW1OfflineAndBatchEngine.BuildSignedOcslabSubmission("rob_01", "ROB-W4", "ISO 9283", "SO-1", 96.0, "offline-secret");
+            string s2 = PhaseW1OfflineAndBatchEngine.BuildSignedOcslabSubmission("rob_02", "ROB-W4", "ISO/TS 15066", "SO-6", 88.5, "offline-secret");
+            OfflineBatchGradeReport rep = PhaseW1OfflineAndBatchEngine.GradeOcslabPayloads(
+                new[] { "rob_01.ocslab", "rob_02.ocslab" }, new[] { s1, s2 }, "offline-secret");
+            if (RobAdvReadoutBox != null)
+                RobAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                    "Offline Robotics Batch Grader: Total={0}, Mean={1:F1}%, Pass={2:F1}%\r\n{3}\r\n{4}",
+                    rep.TotalSubmissions, rep.MeanScorePct, rep.PassRatePct, rep.AbetSummary, rep.CsvExport);
+            if (RobAdvKpiBar != null)
+                RobAdvKpiBar.SetCard(2, "BATCH MEAN", rep.MeanScorePct.ToString("F1", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+        }
+
         private void OnRobAdvSearchChanged(object sender, TextChangedEventArgs e)
         {
             if (RobAdvSearchBox == null || RobAdvModeCombo == null) return;
@@ -429,6 +467,41 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvParam2Label.Text = "Attitude R / P / Y:";
                 RobAdvParam3Label.Text = "Load (kg) / K_stiff:";
                 RobAdvParam4Label.Text = "Teleop Delay (ms):";
+            }
+            else if (mode == 49)
+            {
+                RobAdvParam1Label.Text = "Pose X / Y / Z (m):";
+                RobAdvParam2Label.Text = "Ext Wrench Fz (N):";
+                RobAdvParam3Label.Text = "Payload (kg) / Stiff:";
+                RobAdvParam4Label.Text = "Damping:";
+            }
+            else if (mode == 50)
+            {
+                RobAdvParam1Label.Text = "Crank L2 (mm):";
+                RobAdvParam2Label.Text = "Target Δq (°):";
+                RobAdvParam3Label.Text = "Duration / Stiff:";
+                RobAdvParam4Label.Text = "Jerk Scale:";
+            }
+            else if (mode == 51)
+            {
+                RobAdvParam1Label.Text = "Pop Obs X / Y (m):";
+                RobAdvParam2Label.Text = "Goal R / P / Y:";
+                RobAdvParam3Label.Text = "Agents / Gain:";
+                RobAdvParam4Label.Text = "Repulse Gain:";
+            }
+            else if (mode == 52)
+            {
+                RobAdvParam1Label.Text = "Focal fx (px) / Y:";
+                RobAdvParam2Label.Text = "Baseline (mm):";
+                RobAdvParam3Label.Text = "Depth Z (m):";
+                RobAdvParam4Label.Text = "Pixel Noise:";
+            }
+            else if (mode == 53)
+            {
+                RobAdvParam1Label.Text = "TCP Speed (m/s):";
+                RobAdvParam2Label.Text = "Fault (>0=CrossFault):";
+                RobAdvParam3Label.Text = "Payload (kg):";
+                RobAdvParam4Label.Text = "Cycle Count:";
             }
             else
             {
@@ -1405,7 +1478,7 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvBotChart.SetParametricData(2, res.TimeSec, res.WaveEnergyStore);
                 RobAdvReadoutBox.Text = res.Summary;
             }
-            else // V4 Industry: ISO/TS 15066 Dynamic Safety Zones + KUKA KRL & G02/G03
+            else if (mode == 48) // V4 Industry: ISO/TS 15066 Dynamic Safety Zones + KUKA KRL & G02/G03
             {
                 IsoSafetyZonesAndKrlResult res = RoboticsPhaseV2Engine.ExportIndustrialKrlAndIsoZones(Math.Max(0.25, Math.Abs(x) + 0.45));
                 _lastRobX = res.DistanceM; _lastRobY = res.MaxSafeSpeedMs;
@@ -1417,6 +1490,109 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvBotChart.SetParametricData(1, res.DistanceM, res.MaxSafeSpeedMs);
                 RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.KukaKrlProgram + "\r\n" + res.CircularG02G03Code;
                 if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(1, "ISO 15066", res.ActiveZone, res.ActiveZone.StartsWith("RED") ? KpiStatusKind.Warning : KpiStatusKind.Pass);
+            }
+            else if (mode == 49) // W4 M.Sc.: Full 3D 6-DOF RNE Dynamics & Computed Torque
+            {
+                Full6DofRneResult res = RoboticsPhaseW4Engine.RunFull6DofRneAndComputedTorque(loadKg, pitch != 90.0 ? pitch : 25.0);
+                _lastRobX = res.TimeS; _lastRobY = res.ComputedTorqueJ2Nm;
+                RobAdvTopTitle.Text = "6-DOF RNE COMPUTED TORQUE TRACKING ERROR: ■ J1 (°)  ■ J2 (°)  ■ J3 (°)";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Joint Error (°)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeS, res.Joint1ErrDeg);
+                RobAdvTopChart.SetParametricData(1, res.TimeS, res.Joint2ErrDeg);
+                RobAdvTopChart.SetParametricData(2, res.TimeS, res.Joint3ErrDeg);
+                RobAdvBotTitle.Text = "JOINT 2 TORQUE (Nm): ■ Computed Torque (M*qdd+C+G)  ■ Uncompensated PID";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Torque (Nm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, res.TimeS, res.ComputedTorqueJ2Nm);
+                RobAdvBotChart.SetParametricData(1, res.TimeS, res.PidBaselineTorqueJ2Nm);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(1, "6-DOF RMSE", res.RmseDeg.ToString("F3", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(2, "PEAK τ_J2", res.PeakTorqueNm.ToString("F1", CultureInfo.InvariantCulture) + " Nm", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 50) // W4 B.Sc.: 4-Bar Grashof Mechanism + 6-Joint S-Curve / LSPB
+            {
+                double crankMm = Math.Max(30.0, Math.Min(85.0, Math.Abs(x) * 100.0 > 10.0 ? Math.Abs(x) * 100.0 : 45.0));
+                double tgtDeg = Math.Max(20.0, Math.Min(180.0, Math.Abs(pitch)));
+                MechanismAndSCurveResult res = RoboticsPhaseW4Engine.SimulateMechanismsAndSCurveLspb(crankMm, tgtDeg);
+                _lastRobX = res.TimeS; _lastRobY = res.SCurveVelDegS;
+                RobAdvTopTitle.Text = "7-SEGMENT JERK-LIMITED S-CURVE vs LSPB VELOCITY (°/s): ■ S-Curve  ■ LSPB";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Velocity (°/s)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeS, res.SCurveVelDegS);
+                RobAdvTopChart.SetParametricData(1, res.TimeS, res.LspbVelDegS);
+                RobAdvBotTitle.Text = "4-BAR MECHANISM COUPLER CURVE (X vs Y mm)";
+                RobAdvBotChart.SetAxisStyle("Coupler X (mm)", "Coupler Y (mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.CouplerX, res.CouplerY);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(1, "GRASHOF", res.GrashofClass.StartsWith("Grashof") ? "CRANK-ROCKER" : "NON-GRASHOF", KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(2, "PEAK JERK", res.PeakJerkDegS3.ToString("F1", CultureInfo.InvariantCulture) + " °/s³", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 51) // W4 M.Sc./Ph.D.: Dynamic D* Lite Obstacle Replan + Multi-Robot Consensus
+            {
+                double ox = Math.Max(1.0, Math.Min(4.0, Math.Abs(x) > 0.8 ? Math.Abs(x) * 2.5 : 2.3));
+                double oy = Math.Max(1.0, Math.Min(3.5, Math.Abs(y) > 0.5 ? Math.Abs(y) * 2.5 : 1.9));
+                DynamicDStarMultiRobotResult res = RoboticsPhaseW4Engine.RunDynamicNavigationAndDStarLite(ox, oy);
+                _lastRobX = res.ReplannedPathX; _lastRobY = res.ReplannedPathY;
+                RobAdvTopTitle.Text = "DYNAMIC D* LITE & 3-ROBOT CONSENSUS PATHS: ■ Initial  ■ D* Replan  ■ R1..R3";
+                RobAdvTopChart.SetAxisStyle("Arena X (m)", "Arena Y (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.InitialPathX, res.InitialPathY);
+                RobAdvTopChart.SetParametricData(1, res.ReplannedPathX, res.ReplannedPathY);
+                RobAdvTopChart.SetParametricData(2, res.Robot1X, res.Robot1Y);
+                RobAdvTopChart.SetParametricData(3, res.Robot2X, res.Robot2Y);
+                RobAdvBotTitle.Text = "MULTI-ROBOT FORMATION CONSENSUS ERROR (m vs Time)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Formation Err (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, res.TimeS, res.FormationErrorM);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(1, "D* LITE", res.ReplanSucceeded ? "REPLAN OK" : "BLOCKED", KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(2, "FORM ERR", res.FinalFormationErrM.ToString("F3", CultureInfo.InvariantCulture) + " m", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 52) // W4 M.Sc.: Robot Vision Lab (Zhang Calib + Stereo + PBVS vs IBVS)
+            {
+                double fPx = Math.Max(400.0, Math.Min(1500.0, Math.Abs(x) * 1000.0 > 350.0 ? Math.Abs(x) * 1000.0 : 800.0));
+                double bMm = Math.Max(50.0, Math.Min(250.0, Math.Abs(pitch) > 20.0 ? Math.Abs(pitch) : 120.0));
+                RobotVisionLabResult res = RoboticsPhaseW4Engine.RunRobotVisionZhangStereoAndPbvs(fPx, bMm);
+                _lastRobX = res.StepIdx; _lastRobY = res.IbvsPixelErrPx;
+                RobAdvTopTitle.Text = "ROBOT VISUAL SERVOING CONVERGENCE: ■ IBVS Error (px)  ■ PBVS Pose Error (mm)";
+                RobAdvTopChart.SetAxisStyle("Control Step", "Error (px / mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.StepIdx, res.IbvsPixelErrPx);
+                RobAdvTopChart.SetParametricData(1, res.StepIdx, res.PbvsPoseErrMm);
+                RobAdvBotTitle.Text = "CAMERA IMAGE PLANE FEATURE TRAJECTORY (u vs v px)";
+                RobAdvBotChart.SetAxisStyle("u (px)", "v (px)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.FeatureTrajU, res.FeatureTrajV);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(1, "ZHANG RMSE", res.ReprojectionRmsePx.ToString("F2", CultureInfo.InvariantCulture) + " px", KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(2, "STEREO ΔZ", res.StereoDepthErrMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                }
+            }
+            else // W4 Industry: 4-Point TCP + ISO 13849-1 Cat.3 PLd + Multi-Waypoint Workcell Audit
+            {
+                double spd = Math.Max(0.15, Math.Min(1.8, Math.Abs(x) > 0.1 ? Math.Abs(x) : 0.45));
+                bool fault = roll > 0.5;
+                IndustrialTcpWorkcellResult res = RoboticsPhaseW4Engine.RunIndustrialTcpCalibAndWorkcellAudit(spd, fault);
+                _lastRobX = res.WaypointIdx; _lastRobY = res.ContactForceN;
+                RobAdvTopTitle.Text = "MULTI-WAYPOINT ISO/TS 15066 PFL AUDIT: ■ Contact Force (N)  ■ 140 N Limit";
+                RobAdvTopChart.SetAxisStyle("Waypoint #", "Force (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.WaypointIdx, res.ContactForceN);
+                RobAdvTopChart.SetParametricData(1, res.WaypointIdx, res.IsoLimitN);
+                RobAdvBotTitle.Text = "CONTACT FORCE SAFETY MARGIN PER WAYPOINT";
+                RobAdvBotChart.SetAxisStyle("Waypoint #", "Force (N)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(2, res.WaypointIdx, res.ContactForceN);
+                RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.GCodeAndKrlProgram;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(1, "TCP RMSE", res.TcpResidualMm.ToString("F3", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                    ComplianceBadgeResult isoBadge = PhaseW1OfflineAndBatchEngine.EvaluateComplianceBadge("ISO 13849 PLd", res.PldMttfdYears, 30.0, 15.0, true, "yr");
+                    RobAdvKpiBar.SetCard(2, "SAFETY PLd", isoBadge.BadgeText, res.WorkcellIsoPass ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                }
             }
 
             PhaseV1OfflineAndSpiceEngine.SaveUnifiedAutosave(new LabWorkspaceSnapshot
@@ -1469,10 +1645,15 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < pts.Length - 1; i++)
             {
                 Point p1 = proj(pts[i]), p2 = proj(pts[i + 1]);
-                cv.Children.Add(new Line { X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y, Stroke = Brushes.DeepSkyBlue, StrokeThickness = 3.0 });
+                cv.Children.Add(new Line { X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y, Stroke = Brushes.SteelBlue, StrokeThickness = 6.0, Opacity = 0.45, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+                cv.Children.Add(new Line { X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y, Stroke = Brushes.DeepSkyBlue, StrokeThickness = 2.6 });
                 var joint = new Ellipse { Width = 7, Height = 7, Fill = i == pts.Length - 2 ? Brushes.LimeGreen : Brushes.Gold };
                 Canvas.SetLeft(joint, p2.X - 3.5); Canvas.SetTop(joint, p2.Y - 3.5);
                 cv.Children.Add(joint);
+                // Local RGB Triad (X=Red, Y=LimeGreen, Z=DodgerBlue) per joint frame
+                cv.Children.Add(new Line { X1 = p2.X, Y1 = p2.Y, X2 = p2.X + 10.0, Y2 = p2.Y + 4.0, Stroke = Brushes.OrangeRed, StrokeThickness = 1.4 });
+                cv.Children.Add(new Line { X1 = p2.X, Y1 = p2.Y, X2 = p2.X - 9.0, Y2 = p2.Y + 4.0, Stroke = Brushes.LimeGreen, StrokeThickness = 1.4 });
+                cv.Children.Add(new Line { X1 = p2.X, Y1 = p2.Y, X2 = p2.X, Y2 = p2.Y - 11.0, Stroke = Brushes.DodgerBlue, StrokeThickness = 1.4 });
             }
         }
 

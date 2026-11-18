@@ -980,6 +980,11 @@
                                             <ComboBoxItem Content="57. [V3 Ph.D.] Interactive 2D Yee FDTD -&gt; Broadband S11/S21" />
                                             <ComboBoxItem Content="58. [V3 Ph.D.] 6G THz Beam Squint (Phase Shifter vs TTD)" />
                                             <ComboBoxItem Content="59. [V3 Industry] Pre-Compliance (ACLR/OBW/CISPR) + Gerber RS-274X" />
+                                            <ComboBoxItem Content="60. [W3 M.Sc.] Real Disk .s1p/.s2p OSL &amp; 2-Port SOLT VNA Cal" />
+                                            <ComboBoxItem Content="61. [W3 B.Sc.] Complete Telecom I/II (M-FSK/GMSK/DSSS/DFE/Gardner)" />
+                                            <ComboBoxItem Content="62. [W3 B.Sc./M.Sc.] PCB Microstrip W&lt;-&gt;Z0 (40GHz) + Horn/Dish + SAR" />
+                                            <ComboBoxItem Content="63. [W3 M.Sc.] 6-Stage RF Cascade Studio (NF/IIP3/SFDR + Spurs)" />
+                                            <ComboBoxItem Content="64. [W3 Ph.D./Ind] GMP DPD vs MP + SAR/STAP + .cf32 + 2-Layer Gerber" />
                                         </ComboBox>
                                         <DockPanel Margin="0,4,0,0">
                                             <TextBlock Text="Smith L/C Slide:" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -1030,6 +1035,10 @@
                                             <Button Content="Reset Match" Click="OnResetSmithStepsRf" Padding="6,5" Margin="0,0,4,4" />
                                             <Button Content="Export Gerber" Click="OnExportGerberRf" Padding="6,5" Margin="0,0,4,4" />
                                             <Button Content="Paint FDTD Wall" Click="OnToggleFdtdBarrierRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="Load OSL .s2p" Click="OnLoadVnaCalS2pRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="Z+Y Smith" Click="OnToggleSmithAdmittanceRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="Guide FA/EN" Click="OnShowBilingualGuideRf" Padding="6,5" Margin="0,0,4,4" />
+                                            <Button Content="Open in FFT" Click="OnSendToFftRf" Padding="6,5" Margin="0,0,4,4" />
                                             <Button Content="HTML+SVG Report" Click="OnExportHtmlReportRf" Padding="6,5" Margin="0,0,0,4" />
                                         </WrapPanel>
                                     </StackPanel>

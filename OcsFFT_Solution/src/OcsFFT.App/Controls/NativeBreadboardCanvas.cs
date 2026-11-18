@@ -1,27 +1,30 @@
 // =====================================================================
 // ENF OcsFFT — App / Controls / NativeBreadboardCanvas.cs
 // ---------------------------------------------------------------------
-// Phase V2 — Interactive K-12/TVET Breadboard with Clickable Probe:
-//   - Draws +5V / GND rails and 5-hole vertical tie strips
-//   - Supports adding Resistors, Capacitors, LEDs and moving a DMM probe
-//   - Computes real node voltages & detects short/overload conditions
+// Phase V2+W2 — Interactive Free-Form Breadboard with SPICE MNA Probe:
+//   - Draws +V / GND rails and 5-hole vertical tie strips
+//   - Supports adding Resistors (R), Capacitors (C), Diodes (D) & LEDs
+//   - Evaluates real node voltages via DspPhaseW2Engine.SolveCustomSchematicMna
+//     including 10 MΩ DMM loading error and Open/Short/LED faults
 //   - Theme-aware (Dark.xaml / Light.xaml)
 // =====================================================================
 
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.App.Controls
 {
     public sealed class BreadboardPart
     {
-        public string Kind = "R"; // R, LED, CAP
+        public string Kind = "R"; // R, LED, CAP, D
         public int ColA;
         public int ColB;
         public double ValueOhms = 220.0;
@@ -32,11 +35,13 @@ namespace Enf.OcsFFT.App.Controls
         private readonly List<BreadboardPart> _parts = new List<BreadboardPart>
         {
             new BreadboardPart { Kind = "R", ColA = 2, ColB = 6, ValueOhms = 330.0 },
-            new BreadboardPart { Kind = "LED", ColA = 6, ColB = 10, ValueOhms = 1.8 }
+            new BreadboardPart { Kind = "LED", ColA = 6, ColB = 10, ValueOhms = 1.85 }
         };
 
         private int _probeColumn = 6;
         private double _supplyV = 5.0;
+        private int _faultInjectMode;
+        private CustomSchematicMnaResult _lastMna = new CustomSchematicMnaResult();
         public event EventHandler BreadboardChanged;
 
         public NativeBreadboardCanvas()
@@ -49,11 +54,30 @@ namespace Enf.OcsFFT.App.Controls
 
         public double SupplyVoltage { get { return _supplyV; } set { _supplyV = value; Redraw(); } }
         public int ProbeColumn { get { return _probeColumn; } }
+        public int FaultInjectMode { get { return _faultInjectMode; } set { _faultInjectMode = value; Redraw(); } }
+        public CustomSchematicMnaResult LastMnaResult { get { return _lastMna; } }
 
         public void AddSeriesResistor(double ohms)
         {
-            int nextCol = _parts.Count > 0 ? Math.Min(12, _parts[_parts.Count - 1].ColB + 2) : 4;
-            _parts.Add(new BreadboardPart { Kind = "R", ColA = 2, ColB = nextCol, ValueOhms = ohms });
+            int colA = _parts.Count > 0 ? Math.Min(10, _parts[_parts.Count - 1].ColB) : 2;
+            int colB = Math.Min(12, colA + 2);
+            _parts.Add(new BreadboardPart { Kind = "R", ColA = colA, ColB = colB, ValueOhms = Math.Max(10.0, ohms) });
+            Redraw();
+            if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
+        }
+
+        public void AddSeriesCapacitor(double uF)
+        {
+            int colA = _parts.Count > 0 ? Math.Min(10, _parts[_parts.Count - 1].ColA) : 6;
+            _parts.Add(new BreadboardPart { Kind = "CAP", ColA = colA, ColB = 10, ValueOhms = Math.Max(0.1, uF) });
+            Redraw();
+            if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
+        }
+
+        public void AddDiode()
+        {
+            int colA = _parts.Count > 0 ? Math.Min(10, _parts[_parts.Count - 1].ColA) : 6;
+            _parts.Add(new BreadboardPart { Kind = "D", ColA = colA, ColB = 10, ValueOhms = 0.7 });
             Redraw();
             if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
         }
@@ -62,29 +86,59 @@ namespace Enf.OcsFFT.App.Controls
         {
             _parts.Clear();
             _parts.Add(new BreadboardPart { Kind = "R", ColA = 2, ColB = 6, ValueOhms = 330.0 });
-            _parts.Add(new BreadboardPart { Kind = "LED", ColA = 6, ColB = 10, ValueOhms = 1.8 });
+            _parts.Add(new BreadboardPart { Kind = "LED", ColA = 6, ColB = 10, ValueOhms = 1.85 });
             _probeColumn = 6;
+            _faultInjectMode = 0;
             Redraw();
             if (BreadboardChanged != null) BreadboardChanged(this, EventArgs.Empty);
         }
 
-        public double MeasureProbeVoltage(out double currentMa, out bool ledWarning)
+        public string ExportNetSpec()
         {
-            double totalR = 0.0;
-            double vDropLed = 0.0;
-            bool hasLed = false;
+            var sb = new StringBuilder();
             for (int i = 0; i < _parts.Count; i++)
             {
-                if (_parts[i].Kind == "R") totalR += _parts[i].ValueOhms;
-                else if (_parts[i].Kind == "LED") { hasLed = true; vDropLed = 1.85; }
+                if (i > 0) sb.Append(';');
+                sb.AppendFormat(CultureInfo.InvariantCulture, "{0}:{1}:{2}:{3:G6}",
+                    _parts[i].Kind, _parts[i].ColA, _parts[i].ColB, _parts[i].ValueOhms);
             }
-            ledWarning = hasLed && totalR < 100.0;
-            double effR = Math.Max(20.0, totalR);
-            double iAmp = Math.Max(0.0, (_supplyV - (hasLed ? vDropLed : 0.0)) / effR);
-            currentMa = iAmp * 1000.0;
-            if (_probeColumn <= 2) return _supplyV;
-            if (_probeColumn >= 10) return 0.0;
-            return Math.Max(0.0, _supplyV - iAmp * totalR);
+            return sb.ToString();
+        }
+
+        private int MapColumnToMnaNode(int col)
+        {
+            if (col <= 2) return 1;      // +V rail
+            if (col >= 10) return 0;     // GND rail
+            return Math.Max(2, Math.Min(9, (col - 2) / 2 + 1));
+        }
+
+        public double MeasureProbeVoltage(out double currentMa, out bool ledWarning)
+        {
+            var mnaNodes = new List<BreadboardComponentNode>();
+            for (int i = 0; i < _parts.Count; i++)
+            {
+                BreadboardPart p = _parts[i];
+                string k = p.Kind == "CAP" ? "C" : p.Kind;
+                mnaNodes.Add(new BreadboardComponentNode
+                {
+                    Kind = k,
+                    NodeA = MapColumnToMnaNode(p.ColA),
+                    NodeB = MapColumnToMnaNode(p.ColB),
+                    Value = p.ValueOhms
+                });
+            }
+            int pNode = MapColumnToMnaNode(_probeColumn);
+            if (pNode == 0)
+            {
+                _lastMna = DspPhaseW2Engine.SolveCustomSchematicMna(mnaNodes.ToArray(), _supplyV, 2, 1e7, _faultInjectMode);
+                currentMa = _lastMna.TotalSupplyCurrentMa;
+                ledWarning = _lastMna.LedOvercurrentWarning || _lastMna.ShortCircuitFault;
+                return 0.0;
+            }
+            _lastMna = DspPhaseW2Engine.SolveCustomSchematicMna(mnaNodes.ToArray(), _supplyV, pNode, 1e7, _faultInjectMode);
+            currentMa = _lastMna.TotalSupplyCurrentMa;
+            ledWarning = _lastMna.LedOvercurrentWarning || _lastMna.ShortCircuitFault;
+            return _lastMna.ProbeMeasuredV;
         }
 
         private void OnBoardClick(object sender, MouseButtonEventArgs e)
@@ -134,13 +188,25 @@ namespace Enf.OcsFFT.App.Controls
                 BreadboardPart pt = _parts[i];
                 double x1 = padX + (pt.ColA - 1) * stepX;
                 double x2 = padX + (pt.ColB - 1) * stepX;
-                double yp = yMid + (i - 0.5) * 22.0;
+                double yp = yMid + (i - 0.5 * (_parts.Count - 1)) * 22.0;
                 Children.Add(new Line { X1 = x1, Y1 = yp, X2 = x2, Y2 = yp, Stroke = Brushes.Silver, StrokeThickness = 2.0 });
                 if (pt.Kind == "LED")
                 {
                     var led = new Ellipse { Width = 14, Height = 14, Fill = Brushes.LimeGreen, Stroke = Brushes.White, StrokeThickness = 1.2 };
                     Canvas.SetLeft(led, 0.5 * (x1 + x2) - 7); Canvas.SetTop(led, yp - 7);
                     Children.Add(led);
+                }
+                else if (pt.Kind == "CAP")
+                {
+                    var cap = new Ellipse { Width = 14, Height = 14, Fill = Brushes.SteelBlue, Stroke = Brushes.LightSkyBlue, StrokeThickness = 1.2 };
+                    Canvas.SetLeft(cap, 0.5 * (x1 + x2) - 7); Canvas.SetTop(cap, yp - 7);
+                    Children.Add(cap);
+                }
+                else if (pt.Kind == "D")
+                {
+                    var dio = new Rectangle { Width = 20, Height = 9, Fill = Brushes.DimGray, Stroke = Brushes.LightGray, RadiusX = 1, RadiusY = 1 };
+                    Canvas.SetLeft(dio, 0.5 * (x1 + x2) - 10); Canvas.SetTop(dio, yp - 4.5);
+                    Children.Add(dio);
                 }
                 else
                 {
@@ -159,11 +225,12 @@ namespace Enf.OcsFFT.App.Controls
             var lbl = new TextBlock
             {
                 Text = string.Format(CultureInfo.InvariantCulture,
-                    "Interactive Breadboard (Click hole to move DMM Probe): Col={0} | V_node={1:F2}V | I={2:F1}mA {3}",
-                    _probeColumn, vNode, iMa, warn ? "[LED OVERCURRENT!]" : "[OK]"),
+                    "SPICE Breadboard (Click hole -> 10MΩ Probe): Col={0} | V={1:F3}V | I={2:F2}mA | Err={3:F2}% | {4}",
+                    _probeColumn, vNode, iMa, _lastMna.DmmLoadingErrorPct,
+                    warn ? "FAULT/OVERCURRENT!" : "SAFE"),
                 Foreground = warn ? Brushes.OrangeRed : fg,
                 FontFamily = new FontFamily("Consolas"),
-                FontSize = 11
+                FontSize = 10.5
             };
             Canvas.SetLeft(lbl, 10); Canvas.SetTop(lbl, 8);
             Children.Add(lbl);

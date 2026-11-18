@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseT1T2T3();
             TestPhaseU1U2U3();
             TestPhaseV1V2V3V4();
+            TestPhaseW1W2W3W4();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1399,6 +1400,71 @@ namespace Enf.OcsFFT.Core
                 && astar.PathFound && astar.PathX.Length > 4 && rk4.MaxRecoveryErrDeg > 0.0
                 && lcp.ForceClosureStable && lcp.PassivityPreserved && krl.KukaKrlProgram.Contains("DEF OCSFFT_WORKCELL"),
                 "Phase V4 [Robotics]: Analog Braitenberg, H-Bridge X4, Dynamic URDF, Real A* SLAM, RK4 Wrench, LCP/Wave & KRL/G02-G03");
+        }
+
+        private static void TestPhaseW1W2W3W4()
+        {
+            // W1: Full-State Workspace v2 SHA-256, Offline Instructor Batch Grader (.ocslab -> ABET + CSV + HTML), Extended Vault & Bilingual Guides
+            var b = new FullLabWorkspaceBundle
+            {
+                ProjectName = "W1_Full_Verify",
+                ActiveLab = "RF",
+                DspModeIndex = 34,
+                RfModeIndex = 59,
+                RoboticsModeIndex = 49,
+                BreadboardNetSpec = "R:2:6:330;LED:6:10:1.85"
+            };
+            string bJson = PhaseW1OfflineAndBatchEngine.SerializeFullWorkspace(b);
+            FullLabWorkspaceBundle bParsed;
+            bool bOk = PhaseW1OfflineAndBatchEngine.DeserializeFullWorkspace(bJson, out bParsed)
+                && bParsed.DspModeIndex == 34 && bParsed.RfModeIndex == 59 && bParsed.RoboticsModeIndex == 49;
+
+            string sub1 = PhaseW1OfflineAndBatchEngine.BuildSignedOcslabSubmission("s01", "EXP-W1", "IEEE 1241", "SO-1", 92.0, "k_w1");
+            string sub2 = PhaseW1OfflineAndBatchEngine.BuildSignedOcslabSubmission("s02", "EXP-W1", "ISO 9283", "SO-6", 78.0, "k_w1");
+            OfflineBatchGradeReport batch = PhaseW1OfflineAndBatchEngine.GradeOcslabPayloads(
+                new[] { "s01.ocslab", "s02.ocslab" }, new[] { sub1, sub2 }, "k_w1");
+            AnalogComponentSpec[] extVault = PhaseW1OfflineAndBatchEngine.GetExtendedOfflineComponentVault();
+            ExtendedOfflineAsset pqAsset = PhaseW1OfflineAndBatchEngine.GetBundledAsset("PQ3PHASE");
+            BilingualLabGuide faGuide = PhaseW1OfflineAndBatchEngine.GetBilingualGuide("DSP");
+            SelfTest.Check(bOk && batch.ValidSignatures == 2 && Math.Abs(batch.MeanScorePct - 85.0) < 0.01
+                && batch.HtmlReport.Contains("<svg") && extVault.Length >= 15 && pqAsset.SeriesA.Length == 256
+                && faGuide.PersianText.Length > 20,
+                "Phase W1 (Offline-First & Batch Grader): Full .ocsproj v2 SHA-256, .ocslab Batch Grader, Extended Vault & Bilingual Guides");
+
+            // W2 DSP: Free-Form SPICE MNA, K-Map Quine-McCluskey + FSM Verilog/VCD, DTFT + Sinc, Block Diagram, JPEG/MDCT, GCC-PHAT + SST, IEC 61000-4-30
+            CustomSchematicMnaResult mna = DspPhaseW2Engine.SolveCustomSchematicMna(null, 5.0, 2, 1e7, 0);
+            KMapAndFsmVerilogResult fsm = DspPhaseW2Engine.SolveKMapAndCompileFsm(4, null, 0);
+            DtftAndSincResult dtft = DspPhaseW2Engine.SimulateDtftAndSincReconstruction(450.0, 2000.0);
+            BlockDiagramSimResult blk = DspPhaseW2Engine.SimulateSystemBlockDiagram(3.2, 1.2, 12.0);
+            JpegAndMdctResult jpg = DspPhaseW2Engine.RunJpeg2dCompressionAndMdctAudio(75.0);
+            Acoustic2dAndSstResult ac2d = DspPhaseW2Engine.Run2dAcousticGccPhatAndSst(1.8, 3.2);
+            Iec61000AndBitTrueResult pq = DspPhaseW2Engine.RunIec61000ClassAPqAndBitTrueGum(12.0, 16);
+            SelfTest.Check(mna.ProbeMeasuredV > 1.5 && mna.DmmLoadingErrorPct < 1.0 && fsm.VerilogRtl.Contains("module fsm_seq_detector")
+                && fsm.Ieee1364Vcd.Contains("$enddefinitions") && dtft.ReconstructionSnrDb > 18.0 && blk.SteadyStateError < 0.1
+                && jpg.PsnrAtSelectedQ > 25.0 && ac2d.LocalizationErrorM < 0.35 && pq.Iec61000Pass && pq.MaxUlpError <= 2,
+                "Phase W2 [DSP]: Free Breadboard MNA, K-Map/FSM Verilog, DTFT/Sinc, Block Diagram, JPEG/MDCT, 2D GCC-PHAT & IEC 61000-4-30");
+
+            // W3 RF: Real .s1p/.s2p OSL/SOLT Cal, Telecom I/II Transceiver, 40GHz PCB W<->Z0 + Antennas + ICNIRP, 6-Stage Cascade + Spurs, GMP DPD + SAR + STAP + .cf32 + Gerber
+            VnaTouchstoneCalResult vna = RfPhaseW3Engine.CalibrateVnaFromTouchstoneFiles(null, null, null, null, null);
+            CompleteTransceiverResult trx = RfPhaseW3Engine.RunCompleteAnalogDigitalTransceiver(14.0, 1, 0.2);
+            PcbAndPracticalAntennaResult pcb = RfPhaseW3Engine.DesignPcbTxLineAndPracticalAntennas(10.0, 50.0, 3.66);
+            MultiStageCascadeSpurResult casc = RfPhaseW3Engine.AnalyzeMultiStageRfCascadeAndSpurs(2440.0, 2300.0, 18.0);
+            GmpDpdSarStapSdrResult gmp = RfPhaseW3Engine.RunGmpDpdSarStapAndSdrCf32(10.0, 25.0);
+            SelfTest.Check(vna.CalS11Db.Length == 4 && trx.CostasPhaseErrDeg < 5.0 && pcb.WidthMm > 0.2 && pcb.DishGainDbi > 25.0 && pcb.IcnirpSafe
+                && casc.TotalSfdrDb > 50.0 && casc.SpurFreqMhz.Length == 16 && gmp.GmpAcprImproveDb > 20.0
+                && gmp.SarBackprojDb.GetLength(0) == 24 && gmp.TwoLayerGerberTopBottomDrill.Contains("TOP_COPPER"),
+                "Phase W3 [RF]: Touchstone VNA OSL/SOLT, Telecom I/II Gardner/Costas, 40GHz PCB/Dish/SAR, Cascade/Spurs & GMP/SAR/STAP/.cf32/Gerber");
+
+            // W4 Robotics: Full 6-DOF RNE, 4-Bar Grashof + S-Curve, D* Lite + Multi-Robot, Zhang/Stereo + PBVS/IBVS, 4-Pt TCP + ISO 13849 PLd
+            Full6DofRneResult rne6 = RoboticsPhaseW4Engine.RunFull6DofRneAndComputedTorque(3.5, 20.0);
+            MechanismAndSCurveResult mech = RoboticsPhaseW4Engine.SimulateMechanismsAndSCurveLspb(45.0, 90.0);
+            DynamicDStarMultiRobotResult dstar = RoboticsPhaseW4Engine.RunDynamicNavigationAndDStarLite(2.3, 1.9);
+            RobotVisionLabResult vis = RoboticsPhaseW4Engine.RunRobotVisionZhangStereoAndPbvs(800.0, 120.0);
+            IndustrialTcpWorkcellResult tcp = RoboticsPhaseW4Engine.RunIndustrialTcpCalibAndWorkcellAudit(0.45, false);
+            SelfTest.Check(rne6.RmseDeg < 1.5 && rne6.DiagonalInertiaM.Length == 6 && mech.GrashofClass.Contains("Crank-Rocker")
+                && dstar.ReplanSucceeded && dstar.FinalFormationErrM < 0.25 && vis.ReprojectionRmsePx < 1.0 && vis.IbvsPixelErrPx[39] < 2.0
+                && tcp.WorkcellIsoPass && tcp.SafetyRelayDualChannelHealthy && tcp.GCodeAndKrlProgram.Contains("TOOL_DATA"),
+                "Phase W4 [Robotics]: 6-DOF RNE Computed Torque, 4-Bar+S-Curve, D* Lite+Multi-Robot, Zhang/PBVS Vision & 4-Pt TCP/ISO 13849 PLd");
         }
     }
 }

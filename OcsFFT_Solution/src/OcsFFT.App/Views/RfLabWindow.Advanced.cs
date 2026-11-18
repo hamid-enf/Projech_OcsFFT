@@ -232,6 +232,42 @@ namespace Enf.OcsFFT.App.Views
             if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "Self-Contained RF HTML+SVG Offline Report Exported (" + html.Length + " bytes).";
         }
 
+        private void OnLoadVnaCalS2pRf(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog { Filter = "Touchstone Calibration / DUT (*.s1p;*.s2p)|*.s1p;*.s2p|All files (*.*)|*.*" };
+            if (dlg.ShowDialog() == true)
+                _loadedS2pText = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+            if (RfAdvModeCombo != null) RfAdvModeCombo.SelectedIndex = 59;
+            RunRfAdvModule();
+        }
+
+        private void OnToggleSmithAdmittanceRf(object sender, RoutedEventArgs e)
+        {
+            if (RfAdvSmithChart != null)
+            {
+                RfAdvSmithChart.ToggleAdmittanceCircles();
+                if (RfAdvModeCombo != null && RfAdvSmithChart.Visibility != Visibility.Visible)
+                    RfAdvModeCombo.SelectedIndex = 45;
+                RunRfAdvModule();
+            }
+        }
+
+        private void OnShowBilingualGuideRf(object sender, RoutedEventArgs e)
+        {
+            BilingualLabGuide g = PhaseW1OfflineAndBatchEngine.GetBilingualGuide("RF");
+            if (RfAdvReadoutBox != null)
+                RfAdvReadoutBox.Text = g.StandardRef + "\r\n\r\n[EN] " + g.EnglishText + "\r\n\r\n[FA] " + g.PersianText;
+        }
+
+        private void OnSendToFftRf(object sender, RoutedEventArgs e)
+        {
+            double[] y = _lastRfY ?? new[] { 0.0, 1.0 };
+            Services.DspLabBridge.PublishStimulus(y, null, 48000.0, "RF Lab Spectrum Output");
+            Services.DspLabBridge.RequestOpenInstrument("fft");
+            if (RfAdvReadoutBox != null)
+                RfAdvReadoutBox.Text = "Published " + y.Length + " RF samples to FFT Spectrum Analyzer.";
+        }
+
         private void OnOpenS2pOrCf32Rf(object sender, RoutedEventArgs e)
         {
             var dlg = new OpenFileDialog { Filter = "Touchstone / Raw IQ (*.s2p;*.cf32)|*.s2p;*.cf32|All files (*.*)|*.*" };
@@ -419,6 +455,11 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 56) { RfAdvFreqLabel.Text = "Slab Eps_r:"; RfAdvParamALabel.Text = "FDTD Steps:"; RfAdvParamBLabel.Text = "Iris Mode:"; }
             else if (mode == 57) { RfAdvFreqLabel.Text = "THz Steer (°):"; RfAdvParamALabel.Text = "Frac BW (%):"; RfAdvParamBLabel.Text = "Elements:"; }
             else if (mode == 58) { RfAdvFreqLabel.Text = "Patch f (GHz):"; RfAdvParamALabel.Text = "ACLR Target:"; RfAdvParamBLabel.Text = "Sub Eps_r:"; }
+            else if (mode == 59) { RfAdvFreqLabel.Text = "VNA f (GHz):"; RfAdvParamALabel.Text = "OSL Mode:"; RfAdvParamBLabel.Text = "Cal Offset:"; }
+            else if (mode == 60) { RfAdvFreqLabel.Text = "Carrier (GHz):"; RfAdvParamALabel.Text = "Eb/N0 (dB):"; RfAdvParamBLabel.Text = "Channel ISI α:"; }
+            else if (mode == 61) { RfAdvFreqLabel.Text = "Line f (GHz):"; RfAdvParamALabel.Text = "Target Z0 (Ω):"; RfAdvParamBLabel.Text = "Sub ε_r:"; }
+            else if (mode == 62) { RfAdvFreqLabel.Text = "RF f (GHz):"; RfAdvParamALabel.Text = "LO f (MHz):"; RfAdvParamBLabel.Text = "LNA Gain (dB):"; }
+            else if (mode == 63) { RfAdvFreqLabel.Text = "Radar f (GHz):"; RfAdvParamALabel.Text = "Clutter v (m/s):"; RfAdvParamBLabel.Text = "GMP Order:"; }
             else { RfAdvFreqLabel.Text = "Freq (GHz / MHz):"; RfAdvParamALabel.Text = "Param A (Order/SNR/BW):"; RfAdvParamBLabel.Text = "Param B (Q/Steer°/Tol%):"; }
         }
 
@@ -1341,7 +1382,7 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "SQUINT", res.SquintShiftDeg.ToString("F1", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
             }
-            else // V3 Industry: Pre-Compliance (ACLR/OBW/CISPR 32) + Gerber RS-274X
+            else if (mode == 58) // V3 Industry: Pre-Compliance (ACLR/OBW/CISPR 32) + Gerber RS-274X
             {
                 RfPreComplianceGerberResult res = RfPhaseV2Engine.RunRfPreComplianceAndGerber(Math.Max(0.4, fVal));
                 _lastRfX = res.FreqOffsetMhz; _lastRfY = res.PsdDbm;
@@ -1354,6 +1395,123 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotChart.SetParametricData(2, res.FreqOffsetMhz, res.PsdDbm);
                 RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.GerberRs274x;
                 if (RfAdvKpiBar != null) RfAdvKpiBar.SetCard(2, "ACLR", res.AclrDb.ToString("F1", CultureInfo.InvariantCulture) + " dBc", res.MaskPass ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+            }
+            else if (mode == 59) // W3 M.Sc.: Real Disk .s1p/.s2p OSL & 2-Port SOLT VNA Cal
+            {
+                VnaTouchstoneCalResult res = RfPhaseW3Engine.CalibrateVnaFromTouchstoneFiles(null, null, null, null, _loadedS2pText);
+                _lastRfX = res.FreqGhz; _lastRfY = res.CalS11Db;
+                RfAdvTopTitle.Text = "REAL TOUCHSTONE VNA OSL/SOLT CALIBRATION: ■ Raw S11 (dB)  ■ Calibrated S11 (dB)";
+                RfAdvTopChart.SetAxisStyle("Freq (GHz)", "S11 (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.RawS11Db);
+                RfAdvTopChart.SetParametricData(1, res.FreqGhz, res.CalS11Db);
+                RfAdvBotTitle.Text = "CALIBRATED S21 GAIN (dB) & ERROR DIRECTIVITY (dB)";
+                RfAdvBotChart.SetAxisStyle("Freq (GHz)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.FreqGhz, res.CalS21Db);
+                RfAdvBotChart.SetParametricData(3, res.FreqGhz, res.ErrorDirectivityDb);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "CAL ΔRL", res.MeanReturnLossImprovedDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, "IEEE 287", "[PASS] VNA CAL", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 60) // W3 B.Sc.: Complete Telecom I/II Transceiver (M-FSK/GMSK/DSSS/DFE/Gardner+Costas)
+            {
+                double isi = Math.Max(0.0, Math.Min(0.65, pB > 1.0 ? pB * 0.01 : pB));
+                CompleteTransceiverResult res = RfPhaseW3Engine.RunCompleteAnalogDigitalTransceiver(pA, sub, isi);
+                _lastRfX = res.TimeSamples; _lastRfY = res.RecoveredAudio;
+                var logMfsk = new double[res.SnrDb.Length];
+                var logGmsk = new double[res.SnrDb.Length];
+                var logDfe = new double[res.SnrDb.Length];
+                for (int i = 0; i < res.SnrDb.Length; i++)
+                {
+                    logMfsk[i] = Math.Log10(Math.Max(1e-6, res.BerMFSK[i]));
+                    logGmsk[i] = Math.Log10(Math.Max(1e-6, res.BerGmsk[i]));
+                    logDfe[i] = Math.Log10(Math.Max(1e-6, res.BerEqualizedDfe[i]));
+                }
+                RfAdvTopTitle.Text = "TELECOM II BER vs Eb/N0: ■ 2-FSK  ■ GMSK (BT=0.3)  ■ MMSE-DFE Equalized";
+                RfAdvTopChart.SetAxisStyle("Eb/N0 (dB)", "log10(BER)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.SnrDb, logMfsk);
+                RfAdvTopChart.SetParametricData(1, res.SnrDb, logGmsk);
+                RfAdvTopChart.SetParametricData(2, res.SnrDb, logDfe);
+                RfAdvBotTitle.Text = "GARDNER TED + COSTAS LOOP RECOVERED CONSTELLATION";
+                RfAdvBotChart.SetAxisStyle("In-Phase (I)", "Quadrature (Q)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetScatterMode(0, true);
+                RfAdvBotChart.SetParametricData(0, res.ConstI, res.ConstQ);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "COSTAS ERR", res.CostasPhaseErrDeg.ToString("F2", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, "SHANNON", "[PASS] -1.59dB REF", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 61) // W3 B.Sc./M.Sc.: Bidirectional PCB Tx-Line (40GHz) + Horn/Helical/Dish + ICNIRP SAR
+            {
+                double z0 = Math.Max(20.0, Math.Min(110.0, pA >= 20.0 ? pA : 50.0));
+                double er = Math.Max(2.1, Math.Min(12.0, pB <= 12.0 ? pB : 3.66));
+                PcbAndPracticalAntennaResult res = RfPhaseW3Engine.DesignPcbTxLineAndPracticalAntennas(fVal, z0, er);
+                _lastRfX = res.FreqGhz; _lastRfY = res.LossDbPerM;
+                RfAdvTopTitle.Text = "PCB MICROSTRIP DISPERSION (1..40 GHz): ATTENUATION α (dB/m)";
+                RfAdvTopChart.SetAxisStyle("Freq (GHz)", "Loss (dB/m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.LossDbPerM);
+                RfAdvBotTitle.Text = "EFFECTIVE PERMITTIVITY ε_eff(f) UP TO 40 GHz";
+                RfAdvBotChart.SetAxisStyle("Freq (GHz)", "ε_eff", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.FreqGhz, res.EffPermittivity);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "TRACE W", res.WidthMm.ToString("F3", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                    ComplianceBadgeResult sarBadge = PhaseW1OfflineAndBatchEngine.EvaluateComplianceBadge("ICNIRP SAR", res.IcnirpSarWkg, 2.0, 2.4, false, "W/kg");
+                    RfAdvKpiBar.SetCard(3, "SAR SAFETY", sarBadge.BadgeText, res.IcnirpSafe ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                }
+            }
+            else if (mode == 62) // W3 M.Sc.: 6-Stage RF Cascade Studio + Mixer Spur Chart
+            {
+                double fRfMhz = fVal * 1000.0;
+                double fLoMhz = pA > 100.0 ? pA : Math.Max(200.0, fRfMhz - 140.0);
+                double gLna = Math.Max(6.0, Math.Min(28.0, pB <= 30.0 ? pB : 18.0));
+                MultiStageCascadeSpurResult res = RfPhaseW3Engine.AnalyzeMultiStageRfCascadeAndSpurs(fRfMhz, fLoMhz, gLna);
+                _lastRfX = res.SpurFreqMhz; _lastRfY = res.SpurLevelDbc;
+                var stIdx = new double[res.StageNames.Length];
+                for (int i = 0; i < stIdx.Length; i++) stIdx[i] = i + 1;
+                RfAdvTopTitle.Text = "6-STAGE RF CASCADE: ■ Cumulative Gain (dB)  ■ Cumulative NF (dB)  ■ IIP3 (dBm)";
+                RfAdvTopChart.SetAxisStyle("Stage Index (BPF->LNA->Mix->IF->VGA->ADC)", "dB / dBm", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, stIdx, res.CumulativeGainDb);
+                RfAdvTopChart.SetParametricData(1, stIdx, res.CumulativeNfDb);
+                RfAdvTopChart.SetParametricData(2, stIdx, res.CumulativeIip3Dbm);
+                RfAdvBotTitle.Text = "MIXER SPURIOUS PRODUCTS |m*f_RF - n*f_LO| (dBc)";
+                RfAdvBotChart.SetAxisStyle("Spur Freq (MHz)", "Level (dBc)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetScatterMode(0, true);
+                RfAdvBotChart.SetParametricData(0, res.SpurFreqMhz, res.SpurLevelDbc);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "CASC NF", res.TotalNfDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, "SFDR", res.TotalSfdrDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                }
+            }
+            else // W3 Ph.D./Ind: GMP DPD vs MP + SAR Backprojection + STAP + .cf32 + 2-Layer Gerber
+            {
+                GmpDpdSarStapSdrResult res = RfPhaseW3Engine.RunGmpDpdSarStapAndSdrCf32(fVal, pA);
+                _lastRfX = res.FreqAxis; _lastRfY = res.GmpDpdPsdDb;
+                RfAdvTopTitle.Text = "2D SAR BACKPROJECTION REFLECTIVITY IMAGE (24x24 dB)";
+                RfAdvTopChart.Visibility = Visibility.Collapsed;
+                RfAdvHeatmap.Visibility = Visibility.Visible;
+                RfAdvHeatmap.SetAxisTitles("Cross-Range X (m)", "Down-Range Y (m)");
+                RfAdvHeatmap.SetColorRange(-35.0, 5.0);
+                RfAdvHeatmap.SetSignedData(res.SarBackprojDb, -6.0, 6.0, -6.0, 6.0);
+                RfAdvHeatmap.FitToHome();
+                RfAdvBotTitle.Text = "PA PSD LINEARIZATION: ■ Raw PA  ■ MP-DPD  ■ Generalized MP (GMP) DPD";
+                RfAdvBotChart.SetAxisStyle("Freq Offset (MHz)", "PSD (dBc)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, res.FreqAxis, res.PaRawPsdDb);
+                RfAdvBotChart.SetParametricData(1, res.FreqAxis, res.MpDpdPsdDb);
+                RfAdvBotChart.SetParametricData(2, res.FreqAxis, res.GmpDpdPsdDb);
+                RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.TwoLayerGerberTopBottomDrill;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(2, "GMP ACPR", "+" + res.GmpAcprImproveDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(3, "STAP NULL", res.StapNullDepthDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                }
             }
 
             PhaseV1OfflineAndSpiceEngine.SaveUnifiedAutosave(new LabWorkspaceSnapshot

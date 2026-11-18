@@ -57,6 +57,10 @@ namespace Enf.OcsFFT.App.Dialogs
             _allItems.Add(new PaletteItem { Tag = "DSP · V1/V2", Title = "Nonlinear SPICE NR + IC Vault, Free Breadboard, Drag Pole-Zero s/z, Convolution, ISO 10816 & IEC 61000", ActionKey = "dsp:11E" });
             _allItems.Add(new PaletteItem { Tag = "RF · V3", Title = "Audio Modem + OTDR, PCM/Fresnel, EM Contour, .s2p LNA, Custom FDTD->S21, 6G THz Squint & Gerber", ActionKey = "rf:OTDR" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · V4", Title = "Analog Braitenberg Rover, H-Bridge X4, Dynamic URDF, Real Grid A* SLAM, RK4 Wrench, LCP & KRL", ActionKey = "robotics:Braitenberg" });
+            _allItems.Add(new PaletteItem { Tag = "Offline · W1", Title = "Full Workspace v2 (.ocsproj), Offline Instructor Batch Grader (.ocslab -> ABET HTML/CSV) & Bilingual Guides", ActionKey = "dsp:11E" });
+            _allItems.Add(new PaletteItem { Tag = "DSP · W2", Title = "Free Breadboard SPICE MNA, K-Map Quine-McCluskey + FSM Verilog, DTFT/Sinc, Block Diagram, JPEG/MDCT, GCC-PHAT & IEC 61000-4-30", ActionKey = "dsp:11E" });
+            _allItems.Add(new PaletteItem { Tag = "RF · W3", Title = "Real .s1p/.s2p OSL/SOLT VNA Cal, M-FSK/GMSK/DSSS/DFE/Gardner, 40GHz PCB W<->Z0, RF Cascade Spurs & GMP DPD/SAR/STAP", ActionKey = "rf:SOLT" });
+            _allItems.Add(new PaletteItem { Tag = "Robotics · W4", Title = "Full 3D 6-DOF RNE Computed Torque, 4-Bar Grashof + S-Curve, Dynamic D* Lite + Multi-Robot, Zhang/PBVS Vision & 4-Pt TCP", ActionKey = "robotics:6-DOF RNE" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Oscilloscope — Live Analog CH1..CH4 (ScopeTapHub Master)", ActionKey = "scope" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "FFT Spectrum Analyzer & EMC Masks", ActionKey = "fft" });
             _allItems.Add(new PaletteItem { Tag = "Bench", Title = "Signal Lab — Arbitrary & Modulated Generator", ActionKey = "siglab" });
