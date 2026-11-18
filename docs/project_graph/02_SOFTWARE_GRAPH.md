@@ -12,10 +12,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 77 | 83,575 | 48 | 86 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 93 | 101,669 | 52 | 99 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,366 | 7 | 23 |
 | OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,401 | 0 | 102 |
-| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 391 | 172,564 | 0 | 1063 |
+| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 475 | 215,418 | 0 | 1478 |
 | OcsFFT.Core.Tests | Exe | net472 | 7.3 | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0, net472 | 7.3 | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,485 | 0 | 49 |
@@ -79,12 +79,13 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 5 | 2,654 | 5 |
-| Controls | 1 | 237 | 1 |
+| (root) | 5 | 2,678 | 5 |
+| Controls | 4 | 1,474 | 5 |
 | Dialogs | 8 | 1,037 | 9 |
+| Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 1,915 | 1 |
-| Services | 10 | 3,829 | 20 |
-| Views | 52 | 73,903 | 60 |
+| Services | 11 | 3,889 | 22 |
+| Views | 62 | 89,813 | 70 |
 
 ### OcsFFT.Charting
 
@@ -104,7 +105,9 @@ One row per source folder, so a change can be located before it is made.
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
 | (root) | 26 | 6,370 | 85 |
-| Audio | 8 | 2,437 | 18 |
+| Analytics | 6 | 1,337 | 13 |
+| Assistant | 4 | 1,149 | 23 |
+| Audio | 14 | 7,449 | 55 |
 | Automation | 10 | 4,197 | 33 |
 | Calibration | 1 | 748 | 5 |
 | Can | 3 | 674 | 8 |
@@ -112,16 +115,21 @@ One row per source folder, so a change can be located before it is made.
 | Channels | 1 | 124 | 1 |
 | Devices | 7 | 2,831 | 19 |
 | Diagnostics | 3 | 721 | 4 |
-| Education | 2 | 964 | 8 |
+| Education | 3 | 1,370 | 18 |
+| Features | 5 | 984 | 7 |
 | Fft | 28 | 9,931 | 81 |
+| Health | 7 | 1,647 | 22 |
 | Motion | 3 | 1,105 | 12 |
 | Motor | 2 | 447 | 7 |
-| Power | 9 | 2,101 | 27 |
-| SelfTest | 85 | 62,016 | 256 |
-| Signals | 153 | 61,040 | 392 |
+| Pipeline | 1 | 400 | 8 |
+| Power | 11 | 2,812 | 36 |
+| Rf | 9 | 6,715 | 63 |
+| Robotics | 9 | 4,967 | 67 |
+| SelfTest | 92 | 64,640 | 263 |
+| Signals | 178 | 77,668 | 537 |
 | Streams | 6 | 1,823 | 15 |
 | Ui | 6 | 935 | 11 |
-| Units | 1 | 169 | 1 |
+| Units | 3 | 443 | 5 |
 
 ### OcsFFT.Core.Tests
 
@@ -160,22 +168,22 @@ defects hid longest.
 | 3,973 | OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoSignalPeeler.cs | OcsFFT.Core |
 | 3,926 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
 | 3,893 | OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs | OcsFFT.App |
+| 3,146 | OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | OcsFFT.App |
 | 2,957 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
 | 2,698 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
+| 2,650 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.xaml.cs | OcsFFT.App |
+| 2,596 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | OcsFFT.App |
 | 2,536 | OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | OcsFFT.App |
 | 2,478 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
 | 2,268 | OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | OcsFFT.App |
-| 2,095 | OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs | OcsFFT.App |
-| 1,998 | OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs | OcsFFT.Core |
-| 1,992 | OcsFFT_Solution/src/OcsFFT.Core/Signals/IeeePulseMetrics.cs | OcsFFT.Core |
-| 1,915 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |
+| 2,173 | OcsFFT_Solution/src/OcsFFT.Core/Rf/RfLabEngine.cs | OcsFFT.Core |
 
 ## 5. Namespaces
 
-- **OcsFFT.App** (5): `Enf.OcsFFT.App`, `Enf.OcsFFT.App.Controls`, `Enf.OcsFFT.App.Dialogs`, `Enf.OcsFFT.App.Services`, `Enf.OcsFFT.App.Views`
+- **OcsFFT.App** (6): `Enf.OcsFFT.App`, `Enf.OcsFFT.App.Controls`, `Enf.OcsFFT.App.Dialogs`, `Enf.OcsFFT.App.Robotics`, `Enf.OcsFFT.App.Services`, `Enf.OcsFFT.App.Views`
 - **OcsFFT.Charting** (2): `Enf.OcsFFT.Charting`, `Enf.OcsFFT.Charting.Views`
 - **OcsFFT.Charting.Native** (1): `Enf.OcsFFT.Charting.Native`
-- **OcsFFT.Core** (19): `Enf.OcsFFT.Core`, `Enf.OcsFFT.Core.Audio`, `Enf.OcsFFT.Core.Automation`, `Enf.OcsFFT.Core.Calibration`, `Enf.OcsFFT.Core.Can`, `Enf.OcsFFT.Core.Capture`, `Enf.OcsFFT.Core.Channels`, `Enf.OcsFFT.Core.Devices`, `Enf.OcsFFT.Core.Diagnostics`, `Enf.OcsFFT.Core.Education`, `Enf.OcsFFT.Core.Fft`, `Enf.OcsFFT.Core.Motion`, `Enf.OcsFFT.Core.Motor`, `Enf.OcsFFT.Core.Power`, ...`
+- **OcsFFT.Core** (26): `Enf.OcsFFT.Core`, `Enf.OcsFFT.Core.Analytics`, `Enf.OcsFFT.Core.Assistant`, `Enf.OcsFFT.Core.Audio`, `Enf.OcsFFT.Core.Automation`, `Enf.OcsFFT.Core.Calibration`, `Enf.OcsFFT.Core.Can`, `Enf.OcsFFT.Core.Capture`, `Enf.OcsFFT.Core.Channels`, `Enf.OcsFFT.Core.Devices`, `Enf.OcsFFT.Core.Diagnostics`, `Enf.OcsFFT.Core.Education`, `Enf.OcsFFT.Core.Features`, `Enf.OcsFFT.Core.Fft`, ...`
 - **OcsFFT.Core.Tests** (1): `Enf.OcsFFT.Core.Tests`
 - **OcsFFT.Licensing** (1): `Enf.OcsFFT.Licensing`
 - **OcsFFT.Transport** (1): `Enf.OcsFFT.Transport`

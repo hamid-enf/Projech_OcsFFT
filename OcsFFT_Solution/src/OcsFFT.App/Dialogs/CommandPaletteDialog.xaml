@@ -1,0 +1,18 @@
+﻿<Window x:Class="Enf.OcsFFT.App.Dialogs.CommandPaletteDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Quick Lab Launcher (Ctrl+K)"
+        Width="560" Height="390"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Style="{DynamicResource WindowStyle}">
+    <DockPanel Margin="12">
+        <TextBlock DockPanel.Dock="Top" Text="Search Labs, Standards (IEEE/3GPP/ISO), or Curriculum Tier (K-12..PhD):" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBox x:Name="QueryBox" DockPanel.Dock="Top" Height="30" FontSize="13" Padding="6,4" Margin="0,0,0,8" TextChanged="OnQueryChanged" KeyDown="OnQueryKeyDown" />
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="Open Selected" Width="110" Height="28" IsDefault="True" Click="OnOpenClick" Margin="0,0,6,0" />
+            <Button Content="Cancel" Width="80" Height="28" IsCancel="True" />
+        </StackPanel>
+        <ListBox x:Name="ResultsList" FontSize="12.5" MouseDoubleClick="OnListDoubleClick" />
+    </DockPanel>
+</Window>

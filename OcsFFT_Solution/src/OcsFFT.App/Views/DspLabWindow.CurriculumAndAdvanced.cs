@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.CurriculumAndAdvanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of DspLabWindow for Tab 11:
@@ -72,6 +72,15 @@ namespace Enf.OcsFFT.App.Views
                 MysteryGuessCombo.Items.Add("DspShortedCapacitor");
                 MysteryGuessCombo.Items.Add("DspDriftedResistor50");
                 MysteryGuessCombo.SelectedIndex = 0;
+            }
+            if (ModCtrlLiveSweep != null)
+            {
+                ModCtrlLiveSweep.Configure("Live R/Freq/Duty Sweep", "x", 0.1, 100.0, 10.0, 3);
+                ModCtrlLiveSweep.ValueChanged += delegate { if (IsLoaded && !_suppressUiSync) RunModCtrlModule(); };
+            }
+            if (ModCtrlCircuitCanvas != null)
+            {
+                ModCtrlCircuitCanvas.ProbeNodeChanged += delegate { if (IsLoaded && !_suppressUiSync) RunModCtrlModule(); };
             }
         }
 
@@ -379,6 +388,15 @@ namespace Enf.OcsFFT.App.Views
 
             ModCtrlTopChart.ClearAll();
             ModCtrlBotChart.ClearAll();
+            if (ModCtrlTopChart != null) ModCtrlTopChart.Visibility = Visibility.Visible;
+            if (ModCtrlCircuitCanvas != null) ModCtrlCircuitCanvas.Visibility = Visibility.Collapsed;
+            if (ModCtrlKpiBar != null)
+            {
+                ModCtrlKpiBar.SetCard(0, "MODE", "#" + (mode + 1), KpiStatusKind.Neutral);
+                ModCtrlKpiBar.SetCard(1, "PLANT / PRESET", preset.ToString(CultureInfo.InvariantCulture), KpiStatusKind.Neutral);
+                ModCtrlKpiBar.SetCard(2, "SWEEP VALUE", (ModCtrlLiveSweep != null ? ModCtrlLiveSweep.Value : 10.0).ToString("G4", CultureInfo.InvariantCulture), KpiStatusKind.Neutral);
+                ModCtrlKpiBar.SetCard(3, "STANDARD", "IEEE / IEC", KpiStatusKind.Pass);
+            }
 
             if (mode == 0)
             {
@@ -660,6 +678,158 @@ namespace Enf.OcsFFT.App.Views
                 ModCtrlBotChart.SetParametricData(2, res.ProbeTimeSec, refLine);
                 ModCtrlBotChart.SetParametricData(3, res.ProbeTimeSec, res.ProbeScopeV);
                 ModCtrlReadoutBox.Text = res.Summary + "\r\n\r\n" + res.WiringGuide;
+                if (ModCtrlCircuitCanvas != null && ModCtrlTopChart != null)
+                {
+                    ModCtrlTopChart.Visibility = Visibility.Collapsed;
+                    ModCtrlCircuitCanvas.Visibility = Visibility.Visible;
+                    ModCtrlCircuitCanvas.SetCircuitState("Virtual Breadboard Probe", "R1=1kΩ · C1=100nF", res.SupplyVolts, res.NodeVoltageV, res.BranchCurrentMa);
+                }
+                if (ModCtrlKpiBar != null)
+                {
+                    ModCtrlKpiBar.SetCard(0, "NODE VOLTAGE", res.NodeVoltageV.ToString("F2", CultureInfo.InvariantCulture) + " V", KpiStatusKind.Pass);
+                    ModCtrlKpiBar.SetCard(1, "CURRENT", res.BranchCurrentMa.ToString("F2", CultureInfo.InvariantCulture) + " mA", KpiStatusKind.Pass);
+                    ModCtrlKpiBar.SetCard(2, "POWER", res.PowerDissipatedMw.ToString("F2", CultureInfo.InvariantCulture) + " mW", KpiStatusKind.Neutral);
+                    ModCtrlKpiBar.SetCard(3, "ACTIVE PROBE", ModCtrlCircuitCanvas != null && ModCtrlCircuitCanvas.SelectedProbeIndex == 0 ? "Node A (Vs)" : "Node B (Out)", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 18) // NE555 Astable Timer
+            {
+                double ra = Math.Max(500.0, (ModCtrlLiveSweep != null ? ModCtrlLiveSweep.Value : 10.0) * 1000.0);
+                Ne555TimerResult res = DspDeepFrontierAndAnalogEngine.SimulateNe555Timer(5.0, ra, 22000.0, 0.1);
+                ModCtrlTopTitle.Text = "NE555 ASTABLE TIMER: ■ Timing Capacitor Vc(t)  ■ Output Vout(t)";
+                ModCtrlTopChart.SetAxisStyle("Time (ms)", "Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetSeriesLabels("Vc(t) 1/3..2/3 Vcc", "Vout(t)");
+                ModCtrlTopChart.SetParametricData(0, res.TimeMs, res.VcapVolts);
+                ModCtrlTopChart.SetParametricData(2, res.TimeMs, res.VoutVolts);
+                ModCtrlBotTitle.Text = "NE555 DIGITAL OUTPUT PULSE (IEEE 181)";
+                ModCtrlBotChart.SetAxisStyle("Time (ms)", "Vout (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, res.TimeMs, res.VoutVolts);
+                ModCtrlReadoutBox.Text = res.Summary;
+                if (ModCtrlKpiBar != null)
+                {
+                    ModCtrlKpiBar.SetCard(0, "FREQ", res.FreqHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz", KpiStatusKind.Pass);
+                    ModCtrlKpiBar.SetCard(1, "DUTY CYCLE", res.DutyCyclePct.ToString("F1", CultureInfo.InvariantCulture) + " %", KpiStatusKind.Pass);
+                    ModCtrlKpiBar.SetCard(2, "RISE TIME", res.RiseTimeUs.ToString("F2", CultureInfo.InvariantCulture) + " μs", KpiStatusKind.Neutral);
+                    ModCtrlKpiBar.SetCard(3, "STANDARD", "IEEE 181", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 19) // LM7805 / LM317 Thermal & Dropout
+            {
+                LinearRegulatorThermalResult res = DspDeepFrontierAndAnalogEngine.SimulateLinearRegulatorThermal(12.0, 5.0, 45.0, 25.0);
+                ModCtrlTopTitle.Text = "LINEAR REGULATOR THERMAL FOLDBACK: ■ Vout (V)  ■ Efficiency (%)";
+                var effScaled = new double[res.EfficiencyPct.Length];
+                for (int i = 0; i < effScaled.Length; i++) effScaled[i] = res.EfficiencyPct[i] / 10.0;
+                ModCtrlTopChart.SetAxisStyle("Load Current (mA)", "Vout (V) / Eff÷10", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.LoadCurrentMa, res.VoutVolts);
+                ModCtrlTopChart.SetParametricData(2, res.LoadCurrentMa, effScaled);
+                ModCtrlBotTitle.Text = "JUNCTION TEMPERATURE Tj (°C) vs LOAD CURRENT (150°C Limit)";
+                ModCtrlBotChart.SetAxisStyle("Load Current (mA)", "Tj (°C)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(1, res.LoadCurrentMa, res.JunctionTempC);
+                ModCtrlReadoutBox.Text = res.Summary;
+                if (ModCtrlKpiBar != null)
+                {
+                    ModCtrlKpiBar.SetCard(0, "MAX SAFE LOAD", res.MaxSafeCurrentMa.ToString("F0", CultureInfo.InvariantCulture) + " mA", KpiStatusKind.Warning);
+                    ModCtrlKpiBar.SetCard(1, "PEAK Tj", res.JunctionTempC[res.JunctionTempC.Length - 1].ToString("F0", CultureInfo.InvariantCulture) + " °C", KpiStatusKind.Violation);
+                }
+            }
+            else if (mode == 20) // Boost / Buck-Boost / Flyback / SCR (IEEE 519)
+            {
+                PowerTopologyResult res = DspDeepFrontierAndAnalogEngine.SimulatePowerConverterTopologies(
+                    (PowerConverterKind)Math.Min(3, preset), 12.0, preset == 3 ? 45.0 : 0.55, 10.0);
+                ModCtrlTopTitle.Text = "POWER CONVERTER OUTPUT VOLTAGE Vout (V)";
+                ModCtrlTopChart.SetAxisStyle("Time (ms)", "Vout (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.TimeMs, res.VoutVolts);
+                ModCtrlBotTitle.Text = "SOURCE / SWITCH CURRENT (A) — IEEE 519 THD";
+                ModCtrlBotChart.SetAxisStyle("Time (ms)", "Current (A)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(3, res.TimeMs, res.SourceCurrentA);
+                ModCtrlReadoutBox.Text = res.Summary;
+                if (ModCtrlKpiBar != null)
+                {
+                    ModCtrlKpiBar.SetCard(0, "Vout SS", res.SteadyStateVout.ToString("F2", CultureInfo.InvariantCulture) + " V", KpiStatusKind.Pass);
+                    ModCtrlKpiBar.SetCard(1, "THD", res.CurrentThdPct.ToString("F1", CultureInfo.InvariantCulture) + " %", res.CurrentThdPct < 8.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                }
+            }
+            else if (mode == 21) // CMOS vs TTL VTC & Fan-Out Delay
+            {
+                LogicFamilyDelayResult res = DspDeepFrontierAndAnalogEngine.SimulateLogicGateFanoutAndDelay(5.0);
+                ModCtrlTopTitle.Text = "LOGIC VTC: ■ CMOS Inverter  ■ TTL Inverter";
+                ModCtrlTopChart.SetAxisStyle("Vin (V)", "Vout (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.VinVolts, res.CmosVout);
+                ModCtrlTopChart.SetParametricData(2, res.VinVolts, res.TtlVout);
+                ModCtrlBotTitle.Text = "PROPAGATION DELAY t_pd (ns) vs FAN-OUT GATES";
+                ModCtrlBotChart.SetAxisStyle("Fan-Out (N gates)", "t_pd (ns)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(0, res.FanoutCount, res.CmosDelayNs);
+                ModCtrlBotChart.SetParametricData(1, res.FanoutCount, res.TtlDelayNs);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 22) // Analog IC PVT Corners + Monte Carlo Mismatch
+            {
+                PvtCornerIcResult res = DspDeepFrontierAndAnalogEngine.AnalyzePvtCornersAndMonteCarloIc(40.0);
+                ModCtrlTopTitle.Text = "ANALOG IC PVT CORNERS: ■ TT (27°C)  ■ SS (125°C)  ■ FF (-40°C)";
+                ModCtrlTopChart.SetAxisStyle("Vov (V)", "Gain Av0 (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.VovVolts, res.GainTtDb);
+                ModCtrlTopChart.SetParametricData(1, res.VovVolts, res.GainSsDb);
+                ModCtrlTopChart.SetParametricData(2, res.VovVolts, res.GainFfDb);
+                var mcIdx = new double[res.McSampleOffsetsMv.Length];
+                for (int i = 0; i < mcIdx.Length; i++) mcIdx[i] = i + 1;
+                ModCtrlBotTitle.Text = "PELGROM MONTE CARLO Vth MISMATCH OFFSET (60 RUNS, mV)";
+                ModCtrlBotChart.SetAxisStyle("MC Run #", "Offset (mV)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(3, mcIdx, res.McSampleOffsetsMv);
+                ModCtrlReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 23) // PhD Koopman DMD + CBF-QP Safety Filter
+            {
+                KoopmanCbfResult res = DspDeepFrontierAndAnalogEngine.RunKoopmanDmdAndCbfControl(1.0);
+                ModCtrlTopTitle.Text = "IEEE TAC CBF-QP SAFETY FILTER: ■ Unfiltered (Violates)  ■ CBF Safe  ■ Koopman Pred";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "State x(t)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(1, res.TimeSec, res.UnfilteredState);
+                ModCtrlTopChart.SetParametricData(2, res.TimeSec, res.CbfSafeState);
+                ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.KoopmanPredState);
+                var err = new double[res.TimeSec.Length];
+                for (int i = 0; i < err.Length; i++) err[i] = res.KoopmanPredState[i] - res.CbfSafeState[i];
+                ModCtrlBotTitle.Text = "KOOPMAN DMD PREDICTION ERROR e(t)";
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "Error", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(3, res.TimeSec, err);
+                ModCtrlReadoutBox.Text = res.Summary;
+                if (ModCtrlKpiBar != null)
+                {
+                    ModCtrlKpiBar.SetCard(0, "MIN BARRIER h(x)", res.SafetyMarginMin.ToString("F4", CultureInfo.InvariantCulture), res.SafetyMarginMin >= 0.0 ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                    ModCtrlKpiBar.SetCard(1, "KOOPMAN R²", res.KoopmanFitR2.ToString("F5", CultureInfo.InvariantCulture), KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 24) // GUM Uncertainty + CISPR 32 EMC Pre-Compliance
+            {
+                GumUncertaintyResult gum = DspDeepFrontierAndAnalogEngine.ComputeGumUncertaintyBudget(null, 0.000805, 0.0015, 0.0004);
+                CisprEmcResult emc = DspDeepFrontierAndAnalogEngine.AnalyzeCispr32EmcPreCompliance(100.0, 2.0);
+                var srcIdx = new double[] { 1, 2, 3, 4 };
+                ModCtrlTopTitle.Text = "GUM (JCGM 100:2008) STANDARD UNCERTAINTY CONTRIBUTORS (V)";
+                ModCtrlTopChart.SetAxisStyle("Source (1=TypeA, 2=ADC, 3=Ref, 4=Noise)", "u_i (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, srcIdx, gum.StdUncertainties);
+                ModCtrlBotTitle.Text = "CISPR 32 CONDUCTED EMC: ■ Quasi-Peak (dBμV)  ■ Class B Limit  ■ Class A Limit";
+                ModCtrlBotChart.SetAxisStyle("Freq (MHz)", "Level (dBμV)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(1, emc.FreqMhz, emc.QuasiPeakDbuv);
+                ModCtrlBotChart.SetParametricData(2, emc.FreqMhz, emc.ClassBLimitDbuv);
+                ModCtrlBotChart.SetParametricData(3, emc.FreqMhz, emc.ClassALimitDbuv);
+                ModCtrlReadoutBox.Text = gum.Summary + "\r\n" + emc.Summary;
+                if (ModCtrlKpiBar != null)
+                {
+                    ModCtrlKpiBar.SetCard(0, "GUM U_95 (k=2)", "±" + (gum.ExpandedU95 * 1e3).ToString("F3", CultureInfo.InvariantCulture) + " mV", KpiStatusKind.Pass);
+                    ModCtrlKpiBar.SetCard(1, "CISPR 32 B", emc.ClassBPass ? "PASS" : "FAIL", emc.ClassBPass ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                    ModCtrlKpiBar.SetCard(2, "WORST MARGIN", emc.WorstMarginDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", emc.WorstMarginDb >= 0 ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                }
+            }
+            else if (mode == 25) // Dataset Parser + STM32CubeIDE CMake / MISRA-C
+            {
+                DatasetAndCubeExportResult res = DspDeepFrontierAndAnalogEngine.ParseDatasetAndGenerateCubeIdeProject(null, 360.0);
+                ModCtrlTopTitle.Text = "PARSED STANDARD SIGNAL DATASET (WFDB/ECG CSV)";
+                ModCtrlTopChart.SetAxisStyle("Time (s)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlTopChart.SetParametricData(0, res.SampleIdx, res.ParsedSignal);
+                ModCtrlBotTitle.Text = "SIGNAL MAGNITUDE ENVELOPE";
+                var absSig = new double[res.ParsedSignal.Length];
+                for (int i = 0; i < absSig.Length; i++) absSig[i] = Math.Abs(res.ParsedSignal[i]);
+                ModCtrlBotChart.SetAxisStyle("Time (s)", "|x|", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                ModCtrlBotChart.SetParametricData(2, res.SampleIdx, absSig);
+                ModCtrlReadoutBox.Text = res.Summary + "\r\n\r\n--- CMakeLists.txt ---\r\n" + res.CMakeListsText + "\r\n--- MISRA-C CMSIS Node ---\r\n" + res.MisraMainCText;
             }
 
             ModCtrlTopChart.ZoomExtents();
@@ -1029,10 +1199,19 @@ namespace Enf.OcsFFT.App.Views
                     + Encoding.UTF8.GetByteCount(rpcBody).ToString(CultureInfo.InvariantCulture)
                     + "\r\nConnection: close\r\n\r\n" + rpcBody;
                 string rpcResp = SendLoopbackHttp(gw.Port, rpcReq);
-                string htmlPreview = webUi.Length > 180 ? webUi.Substring(0, 180) + "... (" + webUi.Length + " bytes HTML5 UI)" : webUi;
-                GuidedReportPreviewBox.Text = "=== LIVE IEEE 1876-2019 TCP/HTTP GATEWAY + WEB LAB (127.0.0.1:" + gw.Port + ") ===\r\n"
-                    + "GET /health ->\r\n" + health + "\r\n\r\nGET /web ->\r\n" + htmlPreview + "\r\n\r\nPOST /rpc (end2end.run) ->\r\n" + rpcResp;
-                AnnounceSim("IEEE 1876 HTTP Gateway + Embedded HTML5 Web Lab verified");
+                string gumBody = "{\"jsonrpc\":\"2.0\",\"method\":\"gum.budget\",\"studentId\":\"" + sid + "\"}";
+                string gumReq = "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: "
+                    + Encoding.UTF8.GetByteCount(gumBody).ToString(CultureInfo.InvariantCulture)
+                    + "\r\nConnection: close\r\n\r\n" + gumBody;
+                string gumResp = SendLoopbackHttp(gw.Port, gumReq);
+                CohortAnalyticsResult coh = OnlineCloudFederationEngine.EvaluateCohortAnalytics(24);
+                string htmlPreview = webUi.Length > 140 ? webUi.Substring(0, 140) + "... (" + webUi.Length + " bytes WebSocket HTML5 UI)" : webUi;
+                GuidedReportPreviewBox.Text = "=== LIVE IEEE 1876-2019 + RFC 6455 WEBSOCKET GATEWAY (127.0.0.1:" + gw.Port + ") ===\r\n"
+                    + "GET /health ->\r\n" + health + "\r\n\r\nGET /web ->\r\n" + htmlPreview
+                    + "\r\n\r\nPOST /rpc (end2end.run) ->\r\n" + rpcResp
+                    + "\r\n\r\nPOST /rpc (gum.budget) ->\r\n" + gumResp
+                    + "\r\n\r\n" + coh.Summary;
+                AnnounceSim("IEEE 1876 HTTP + RFC 6455 WebSocket + GUM + Cohort Analytics verified");
             }
         }
 

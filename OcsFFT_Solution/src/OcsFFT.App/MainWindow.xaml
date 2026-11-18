@@ -87,6 +87,7 @@
                 <MenuItem Header="R_obotics 2D/3D/AR-VR Lab — 6-DOF · LiDAR · ISO 15066…" Click="OnOpenRoboticsLab" />
                 <MenuItem Header="Visual _Pipeline Studio — drag &amp; drop DSP graph…" Click="OnOpenPipelineLab" />
                 <MenuItem Header="Lab E_xpansion Hub (All-in-One)…" Click="OnLabExpansionHub" />
+                <MenuItem Header="Quick Lab _Launcher…" Click="OnCommandPalette" InputGestureText="Ctrl+K" />
                 <Separator />
                 <MenuItem Header="ENF Chart Lab — experimental synthetic data…" Click="OnNativeChartLab" />
             </MenuItem>

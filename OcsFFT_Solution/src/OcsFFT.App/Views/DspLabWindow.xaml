@@ -4047,6 +4047,14 @@
                                                 <ComboBoxItem Content="Analog IC Suite (gm/ID · Bandgap Vref · Miller PM)" />
                                                 <ComboBoxItem Content="Unified End-to-End Chain (AFE -&gt; ADC -&gt; FIR -&gt; DAC -&gt; Actuator)" />
                                                 <ComboBoxItem Content="K-12 / Diploma Virtual Breadboard &amp; Multimeter Workshop" />
+                                                <ComboBoxItem Content="[K-12/Diploma] NE555 Astable Timer &amp; IEEE 181 Pulse" />
+                                                <ComboBoxItem Content="[K-12/Diploma] LM7805 / LM317 Thermal &amp; Dropout Curve" />
+                                                <ComboBoxItem Content="[B.Sc./M.Sc.] Boost / Buck-Boost / Flyback &amp; SCR (IEEE 519)" />
+                                                <ComboBoxItem Content="[B.Sc.] CMOS vs TTL Logic Levels (VTC &amp; Fan-Out Delay)" />
+                                                <ComboBoxItem Content="[M.Sc./Ph.D.] Analog IC PVT Corners (TT/SS/FF) + Pelgrom MC" />
+                                                <ComboBoxItem Content="[Ph.D.] Koopman/DMD Operator + CBF-QP Safety Filter (IEEE TAC)" />
+                                                <ComboBoxItem Content="[Metrology] GUM (JCGM 100:2008 / IEEE 1241) + CISPR 32 EMC" />
+                                                <ComboBoxItem Content="[Industry] Dataset Parser (ECG CSV) + STM32CubeIDE / MISRA-C" />
                                             </ComboBox>
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -4083,31 +4091,35 @@
                                             <TextBox x:Name="ModCtrlSpiceNetlistBox" AcceptsReturn="True" Height="74" FontFamily="Consolas" FontSize="10.5"
                                                      VerticalScrollBarVisibility="Auto"
                                                      Text="* 2nd-Order RLC Filter&#x0a;V1 1 0 5&#x0a;R1 1 2 100&#x0a;L1 2 3 10m&#x0a;C1 3 0 100n" />
-                                            <Button Content="Simulate Modern Control / Mixed-Signal / SPICE" Click="OnRunModCtrlModule" Padding="10,6" Margin="0,6,0,0"
+                                            <controls:EngineeringNumericInput x:Name="ModCtrlLiveSweep" Margin="0,4,0,2" />
+                                            <Button Content="Simulate Modern Control / Mixed-Signal / SPICE" Click="OnRunModCtrlModule" Padding="10,6" Margin="0,4,0,0"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         </StackPanel>
                                     </GroupBox>
                                     <GroupBox Header="Engineering Metrics &amp; Vivado Tcl Output">
                                         <TextBox x:Name="ModCtrlReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
-                                                 FontFamily="Consolas" FontSize="11" Height="300" VerticalScrollBarVisibility="Auto" />
+                                                 FontFamily="Consolas" FontSize="11" Height="270" VerticalScrollBarVisibility="Auto" />
                                     </GroupBox>
                                 </StackPanel>
                             </ScrollViewer>
                             <Grid Grid.Column="1">
                                 <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                     <RowDefinition Height="6" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                                <controls:KpiSummaryBar x:Name="ModCtrlKpiBar" Grid.Row="0" />
+                                <Border Grid.Row="1" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                         <TextBlock x:Name="ModCtrlTopTitle" Grid.Row="0" Text="STATE TRAJECTORY / MONTE CARLO ENVELOPE / ΣΔ PSD" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
                                         <controls:NativeLinePlot x:Name="ModCtrlTopChart" Grid.Row="1" />
+                                        <controls:NativeCircuitCanvas x:Name="ModCtrlCircuitCanvas" Grid.Row="1" Visibility="Collapsed" />
                                     </Grid>
                                 </Border>
-                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
-                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                                <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="3" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                         <TextBlock x:Name="ModCtrlBotTitle" Grid.Row="0" Text="CONTROL EFFORT / OBSERVER ERROR / SAR TRACE" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / RfLabWindow.Advanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of RfLabWindow for Tab 8:
@@ -35,6 +35,21 @@ namespace Enf.OcsFFT.App.Views
             if (RfAdvTopChart == null) return;
             SetupChart(RfAdvTopChart, "Re(Γ) / Freq / Angle", "Im(Γ) / dB / BER", AxisTickStyle.Plain, AxisTickStyle.Plain);
             SetupChart(RfAdvBotChart, "Freq / Subcarrier / Angle", "Magnitude (dB) / Q", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            if (RfAdvSmithChart != null)
+            {
+                RfAdvSmithChart.ImpedanceChanged += delegate
+                {
+                    if (RfAdvReadoutBox != null)
+                    {
+                        Complex g = RfAdvSmithChart.Gamma;
+                        double mag = g.Magnitude;
+                        double vswr = (1.0 + mag) / Math.Max(1e-4, 1.0 - mag);
+                        RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                            "Interactive Smith Drag: Γ={0:F3}∠{1:F1}° | VSWR={2:F2}:1",
+                            mag, g.Phase * 180.0 / Math.PI, vswr);
+                    }
+                };
+            }
         }
 
         private void OnRfAdvParamChanged(object sender, SelectionChangedEventArgs e)
@@ -60,6 +75,14 @@ namespace Enf.OcsFFT.App.Views
             RfAdvTopChart.Visibility = Visibility.Visible;
             RfAdvMesh3D.Visibility = Visibility.Collapsed;
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
+            if (RfAdvSmithChart != null) RfAdvSmithChart.Visibility = Visibility.Collapsed;
+            if (RfAdvKpiBar != null)
+            {
+                RfAdvKpiBar.SetCard(0, "RF MODE", "#" + (mode + 1), KpiStatusKind.Neutral);
+                RfAdvKpiBar.SetCard(1, "FREQ", fVal.ToString("F2", CultureInfo.InvariantCulture) + " GHz", KpiStatusKind.Neutral);
+                RfAdvKpiBar.SetCard(2, "PARAM A / B", pA.ToString("F1", CultureInfo.InvariantCulture) + " / " + pB.ToString("F1", CultureInfo.InvariantCulture), KpiStatusKind.Neutral);
+                RfAdvKpiBar.SetCard(3, "STANDARD", "IEEE / 3GPP", KpiStatusKind.Pass);
+            }
             RfAdvTopChart.ClearAll();
             RfAdvBotChart.ClearAll();
 
@@ -493,6 +516,121 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotTitle.Text = "RX EQUALIZED 16-QAM CONSTELLATION (Post-PA + Friis LNA)";
                 RfAdvBotChart.SetAxisStyle("In-Phase I", "Quadrature Q", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(2, res.RxConstI, res.RxConstQ);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(0, "CASCADE NF", res.CascadeNfDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(1, "E2E EVM", res.EndToEndEvmPct.ToString("F2", CultureInfo.InvariantCulture) + " %", res.EndToEndEvmPct < 8.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                }
+            }
+            else if (mode == 25) // TDR Bounce Diagram & Reflection (IEEE 181)
+            {
+                TdrBounceResult res = RfDeepFrontierAndAnalogEngine.SimulateTdrBounceDiagram(2.0, 50.0, 50.0, 150.0, 5.0);
+                RfAdvTopTitle.Text = "TDR BOUNCE DIAGRAM TRANSIENT: ■ Source End (V)  ■ Load End (V)";
+                RfAdvTopChart.SetAxisStyle("Time (ns)", "Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.TimeNs, res.VsourceEnd);
+                RfAdvTopChart.SetParametricData(2, res.TimeNs, res.VloadEnd);
+                var diff = new double[res.TimeNs.Length];
+                for (int i = 0; i < diff.Length; i++) diff[i] = res.VloadEnd[i] - res.VsourceEnd[i];
+                RfAdvBotTitle.Text = "LOAD - SOURCE WAVE DIFFERENCE (V)";
+                RfAdvBotChart.SetAxisStyle("Time (ns)", "ΔV (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(3, res.TimeNs, diff);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 26) // Superhet vs Zero-IF + Leeson VCO Phase Noise
+            {
+                SuperhetVsZeroIfResult res = RfDeepFrontierAndAnalogEngine.SimulateSuperhetAndZeroIfRx(2.45, 0.35, 28.0);
+                RfAdvTopTitle.Text = "ANALOG RX SPECTRUM: ■ Superhet (Image @ f_img)  ■ Zero-IF (DC Leakage)";
+                RfAdvTopChart.SetAxisStyle("Freq (GHz)", "Power (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.SuperhetSpectrumDb);
+                RfAdvTopChart.SetParametricData(2, res.FreqGhz, res.ZeroIfSpectrumDb);
+                var logOff = new double[res.OffsetKhz.Length];
+                for (int i = 0; i < logOff.Length; i++) logOff[i] = Math.Log10(Math.Max(0.1, res.OffsetKhz[i]));
+                RfAdvBotTitle.Text = "COLPITTS/VARACTOR VCO LEESON PHASE NOISE L(f_m)";
+                RfAdvBotChart.SetAxisStyle("log10(Offset kHz)", "L(f) (dBc/Hz)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, logOff, res.LeesonPhaseNoiseDbcHz);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 27) // Analog FM Threshold + Pre-Emphasis
+            {
+                FmThresholdResult res = RfDeepFrontierAndAnalogEngine.AnalyzeFmThresholdAndPreEmphasis(5.0);
+                RfAdvTopTitle.Text = "FM THRESHOLD EFFECT: ■ FM Output SNR  ■ FM + ITU-R Pre-Emphasis  ■ AM Baseline";
+                RfAdvTopChart.SetAxisStyle("Input CNR (dB)", "Output SNR (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.CnrDb, res.FmOutSnrDb);
+                RfAdvTopChart.SetParametricData(2, res.CnrDb, res.FmPreEmphSnrDb);
+                RfAdvTopChart.SetParametricData(4, res.CnrDb, res.AmLinearSnrDb);
+                var gainOverAm = new double[res.CnrDb.Length];
+                for (int i = 0; i < gainOverAm.Length; i++) gainOverAm[i] = res.FmPreEmphSnrDb[i] - res.AmLinearSnrDb[i];
+                RfAdvBotTitle.Text = "FM PROCESSING GAIN ADVANTAGE OVER AM (dB)";
+                RfAdvBotChart.SetAxisStyle("Input CNR (dB)", "SNR Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(3, res.CnrDb, gainOverAm);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 28) // Gonzalez Bilateral LNA Gain & NF Circles (Interactive Smith)
+            {
+                LnaCirclesResult res = RfDeepFrontierAndAnalogEngine.DesignLnaGainAndNoiseCircles(14.0, 1.6);
+                if (RfAdvSmithChart != null)
+                {
+                    RfAdvTopChart.Visibility = Visibility.Collapsed;
+                    RfAdvSmithChart.Visibility = Visibility.Visible;
+                    RfAdvSmithChart.SetOverlayTrajectories(res.GainCircleRe, res.GainCircleIm, res.NfCircleRe, res.NfCircleIm);
+                }
+                RfAdvTopTitle.Text = "INTERACTIVE SMITH: CONSTANT GAIN CIRCLE (Orange) & NOISE FIGURE CIRCLE (Green)";
+                RfAdvBotTitle.Text = "SMITH CIRCLE COORDINATE MAGNITUDE |Γ|";
+                var idx = new double[res.GainCircleRe.Length];
+                var magG = new double[res.GainCircleRe.Length];
+                for (int i = 0; i < idx.Length; i++)
+                {
+                    idx[i] = i * 5.0;
+                    magG[i] = Math.Sqrt(res.GainCircleRe[i] * res.GainCircleRe[i] + res.GainCircleIm[i] * res.GainCircleIm[i]);
+                }
+                RfAdvBotChart.SetAxisStyle("Circle Angle (deg)", "|Γ|", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(0, idx, magG);
+                RfAdvReadoutBox.Text = res.Summary;
+                if (RfAdvKpiBar != null)
+                {
+                    RfAdvKpiBar.SetCard(0, "ROLLETT K", res.RollettK.ToString("F3", CultureInfo.InvariantCulture), res.RollettK > 1.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning);
+                    RfAdvKpiBar.SetCard(1, "MAG", res.MaxAvailableGainDb.ToString("F1", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                    RfAdvKpiBar.SetCard(2, "NF_min", res.MinNoiseFigureDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 29) // Edge-Coupled Microstrip Bandpass Filter
+            {
+                CoupledMicrostripFilterResult res = RfDeepFrontierAndAnalogEngine.SynthesizeCoupledMicrostripFilter(2.45, 10.0, 4.4, 1.6);
+                RfAdvTopTitle.Text = "EDGE-COUPLED MICROSTRIP 3RD-ORDER CHEBYSHEV BPF: ■ S21  ■ S11";
+                RfAdvTopChart.SetAxisStyle("Freq (GHz)", "S-Parameter (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.S21Db);
+                RfAdvTopChart.SetParametricData(2, res.FreqGhz, res.S11Db);
+                var sec = new double[] { 1, 2, 3, 4 };
+                RfAdvBotTitle.Text = "COUPLED SECTION EVEN/ODD IMPEDANCE: ■ Z0e (Ω)  ■ Z0o (Ω)";
+                RfAdvBotChart.SetAxisStyle("Coupled Section #", "Impedance (Ω)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, sec, res.Z0EvenOhms);
+                RfAdvBotChart.SetParametricData(3, sec, res.Z0OddOhms);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 30) // 3GPP OFDM LS vs MMSE Channel Est & Polar FEC
+            {
+                OfdmChannelEstResult res = RfDeepFrontierAndAnalogEngine.RunOfdmChannelEstAndPolarCode(4);
+                RfAdvTopTitle.Text = "3GPP OFDM CHANNEL ESTIMATION MSE (dB): ■ LS  ■ MMSE";
+                RfAdvTopChart.SetAxisStyle("SNR (dB)", "MSE (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(1, res.SnrDb, res.LsEstMseDb);
+                RfAdvTopChart.SetParametricData(2, res.SnrDb, res.MmseEstMseDb);
+                RfAdvBotTitle.Text = "5G NR POLAR FEC (TS 38.212): ■ Uncoded log10(BER)  ■ Polar R=1/2";
+                RfAdvBotChart.SetAxisStyle("SNR (dB)", "log10(BER)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(1, res.SnrDb, res.UncodedBer);
+                RfAdvBotChart.SetParametricData(0, res.SnrDb, res.PolarFecBer);
+                RfAdvReadoutBox.Text = res.Summary;
+            }
+            else if (mode == 31) // 6G RIS Phase Optimization + ISAC
+            {
+                RisIsacResult res = RfDeepFrontierAndAnalogEngine.OptimizeRisPhaseAndIsacWaveform(45.0, 128);
+                RfAdvTopTitle.Text = "6G RIS COHERENT BEAMFORMING: ■ Comms Rate (bps/Hz)  ■ Radar CRLB (m)";
+                RfAdvTopChart.SetAxisStyle("RIS Elements N", "Rate (bps/Hz) / CRLB (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvTopChart.SetParametricData(0, res.RisElementsN, res.CommsRateBpsHz);
+                RfAdvTopChart.SetParametricData(1, res.RisElementsN, res.RadarCrlbMeters);
+                RfAdvBotTitle.Text = "ISAC INTEGRATED RADAR RANGE PROFILE (Target @ 45m, dB)";
+                RfAdvBotChart.SetAxisStyle("Range (m)", "Normalized Echo (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotChart.SetParametricData(2, res.RangeProfileMeters, res.IsacRangeEchoDb);
                 RfAdvReadoutBox.Text = res.Summary;
             }
 

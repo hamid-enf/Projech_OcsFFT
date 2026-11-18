@@ -98,8 +98,8 @@
                                            FontSize="10.5" FontFamily="Consolas" Foreground="#8CA5C3" Margin="8,6" IsHitTestVisible="False" />
                             </Grid>
                         </Border>
-                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
-                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                        <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />
+                        <Border Grid.Row="3" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -490,6 +490,11 @@
                                         <ComboBoxItem Content="18. Electro-Hydraulic Servo-Valve + Soft Pneumatic PCC Arm" />
                                         <ComboBoxItem Content="19. LuGre Stribeck Friction + Diploma IR Line-Follower Rover" />
                                         <ComboBoxItem Content="20. Sim-to-Real Domain-Randomized RL + Live rosbridge JSON" />
+                                        <ComboBoxItem Content="21. [Diploma/B.Sc.] Hardware Analog Op-Amp PID (±12V Anti-Windup)" />
+                                        <ComboBoxItem Content="22. [B.Sc./M.Sc.] Hand-Eye Calibration (AX=XB) + EtherCAT CiA 402 Jitter" />
+                                        <ComboBoxItem Content="23. [M.Sc./Ph.D.] LCP Rigid-Body Grasp Force-Closure &amp; 6-DOF Stewart IK" />
+                                        <ComboBoxItem Content="24. [M.Sc./Ph.D.] RGB-D Depth Cloud + AprilTag 36h11 SE(3) Pose RMSE" />
+                                        <ComboBoxItem Content="25. [Industry] ISO/TS 15066 SSM Dynamic Separation &amp; Workcell Energy" />
                                     </ComboBox>
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions>
@@ -534,11 +539,13 @@
                     </ScrollViewer>
                     <Grid Grid.Column="1">
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="6" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                        <controls:KpiSummaryBar x:Name="RobAdvKpiBar" Grid.Row="0" />
+                        <Border Grid.Row="1" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
                                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                 <TextBlock x:Name="RobAdvTopTitle" Grid.Row="0" Text="TRAJECTORY / DYNAMICS / SLAM / QUADROTOR RESPONSE" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />

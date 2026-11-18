@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
@@ -49,6 +49,7 @@ namespace Enf.OcsFFT.Core
             TestGapClosure4Packages();
             TestFrontierPackagesABCD();
             TestAnalogAndUnifiedPackagesEFGH();
+            TestDeepFrontierPackagesIJKL();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -1066,6 +1067,56 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(e2e.PostDspSnrDb > e2e.AfeSnrDb && e2e.AdcEffectiveEnob > 5.0
                 && bb.ProbeScopeV.Length > 10 && html.Contains("IEEE Std 1876-2019") && html.Contains("end2end.run"),
                 "Package H (OnlineUnifiedWorkbenchEngine): Unified E2E Mixed-Signal Chain, K-12 Virtual Breadboard & Embedded Web Lab HTML5");
+        }
+
+        private static void TestDeepFrontierPackagesIJKL()
+        {
+            // Package I: DspDeepFrontierAndAnalogEngine
+            Ne555TimerResult ne555 = DspDeepFrontierAndAnalogEngine.SimulateNe555Timer(5.0, 10000.0, 22000.0, 0.1);
+            LinearRegulatorThermalResult ldo = DspDeepFrontierAndAnalogEngine.SimulateLinearRegulatorThermal(12.0, 5.0, 45.0, 25.0);
+            PowerTopologyResult pwr = DspDeepFrontierAndAnalogEngine.SimulatePowerConverterTopologies(PowerConverterKind.ScrBridgeRectifier, 12.0, 45.0, 10.0);
+            LogicFamilyDelayResult log = DspDeepFrontierAndAnalogEngine.SimulateLogicGateFanoutAndDelay(5.0);
+            PvtCornerIcResult pvt = DspDeepFrontierAndAnalogEngine.AnalyzePvtCornersAndMonteCarloIc(40.0);
+            KoopmanCbfResult cbf = DspDeepFrontierAndAnalogEngine.RunKoopmanDmdAndCbfControl(1.0);
+            GumUncertaintyResult gum = DspDeepFrontierAndAnalogEngine.ComputeGumUncertaintyBudget(null, 0.000805, 0.0015, 0.0004);
+            CisprEmcResult emc = DspDeepFrontierAndAnalogEngine.AnalyzeCispr32EmcPreCompliance(100.0, 2.0);
+            DatasetAndCubeExportResult ds = DspDeepFrontierAndAnalogEngine.ParseDatasetAndGenerateCubeIdeProject(null, 360.0);
+            SelfTest.Check(ne555.FreqHz > 100.0 && ldo.MaxSafeCurrentMa > 100.0 && pwr.CurrentThdPct > 0.0
+                && log.CmosNoiseMarginLowV > 1.0 && pvt.OffsetSigmaMv > 0.0 && cbf.SafetyMarginMin >= -0.05
+                && gum.ExpandedU95 > gum.CombinedUc && emc.FreqMhz.Length > 10 && ds.MisraMainCText.Contains("arm_fir_q15"),
+                "Package I (DspDeepFrontierAndAnalogEngine): NE555, LM7805 Thermal, Boost/SCR IEEE 519, CMOS/TTL, PVT IC, Koopman+CBF, GUM, CISPR32 & CubeIDE");
+
+            // Package J: RfDeepFrontierAndAnalogEngine
+            TdrBounceResult tdr = RfDeepFrontierAndAnalogEngine.SimulateTdrBounceDiagram(2.0, 50.0, 50.0, 150.0, 5.0);
+            SuperhetVsZeroIfResult sup = RfDeepFrontierAndAnalogEngine.SimulateSuperhetAndZeroIfRx(2.45, 0.35, 28.0);
+            FmThresholdResult fm = RfDeepFrontierAndAnalogEngine.AnalyzeFmThresholdAndPreEmphasis(5.0);
+            LnaCirclesResult lna = RfDeepFrontierAndAnalogEngine.DesignLnaGainAndNoiseCircles(14.0, 1.6);
+            CoupledMicrostripFilterResult bpf = RfDeepFrontierAndAnalogEngine.SynthesizeCoupledMicrostripFilter(2.45, 10.0, 4.4, 1.6);
+            OfdmChannelEstResult ofdm = RfDeepFrontierAndAnalogEngine.RunOfdmChannelEstAndPolarCode(4);
+            RisIsacResult ris = RfDeepFrontierAndAnalogEngine.OptimizeRisPhaseAndIsacWaveform(45.0, 128);
+            SelfTest.Check(tdr.GammaLoad > 0.0 && sup.ImageFrequencyGhz > 1.0 && fm.ThresholdCnrDb > 5.0
+                && lna.RollettK > 1.0 && bpf.Z0EvenOhms[0] > bpf.Z0OddOhms[0]
+                && ofdm.MmseEstMseDb[6] < ofdm.LsEstMseDb[6] && ris.CommsRateBpsHz[31] > ris.CommsRateBpsHz[0],
+                "Package J (RfDeepFrontierAndAnalogEngine): TDR Bounce, Superhet/Leeson, FM Threshold, Gonzalez LNA Circles, Coupled BPF, OFDM MMSE/Polar & 6G RIS/ISAC");
+
+            // Package K: RoboticsDeepFrontierAndAnalogEngine
+            OpAmpHardwarePidResult hpid = RoboticsDeepFrontierAndAnalogEngine.SimulateOpAmpHardwarePid(3.2, 4.5, 0.25);
+            HandEyeAndFieldbusResult he = RoboticsDeepFrontierAndAnalogEngine.RunHandEyeCalibrationAndFieldbus(80);
+            GraspAndStewartResult gr = RoboticsDeepFrontierAndAnalogEngine.SimulateRigidBodyGraspAndStewart(2.5);
+            RgbdAprilTagResult rgbd = RoboticsDeepFrontierAndAnalogEngine.SimulateRgbdPointCloudAndAprilTag(1.25);
+            WorkcellIsoSsmResult ssm = RoboticsDeepFrontierAndAnalogEngine.EvaluateWorkcellIsoSsmAndCycleTime(1.6);
+            SelfTest.Check(hpid.OvershootAntiWindupPct <= hpid.OvershootNoAwPct && he.EtherCatJitterUs[0] < he.CanOpenJitterUs[0]
+                && gr.ForceClosureValid && rgbd.FinalPoseErrMm < 5.0 && ssm.CycleEnergyJoules > 0.0,
+                "Package K (RoboticsDeepFrontierAndAnalogEngine): OpAmp Zener PID, AX=XB + EtherCAT, LCP Grasp + Stewart, RGB-D AprilTag & ISO/TS 15066 SSM");
+
+            // Package L: OnlineCloudFederationEngine (RFC 6455 WebSocket + Cohort Analytics + Web Workbench)
+            string wsAccept = OnlineCloudFederationEngine.ComputeWebSocketAcceptKey("dGhlIHNhbXBsZSBub25jZQ==");
+            byte[] wsFrame = OnlineCloudFederationEngine.BuildWebSocketTextFrame("{\"ok\":true}");
+            CohortAnalyticsResult coh = OnlineCloudFederationEngine.EvaluateCohortAnalytics(24);
+            string fullHtml = OnlineCloudFederationEngine.BuildFullOnlineLabWebHtml(18760);
+            SelfTest.Check(wsAccept == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" && wsFrame[0] == 0x81
+                && coh.AbetOutcomeAttainmentPct > 0.0 && fullHtml.Contains("WebSocket"),
+                "Package L (OnlineCloudFederationEngine): RFC 6455 WebSocket SHA-1 Handshake, Framing, ABET Cohort Analytics & 60fps Canvas Web Lab");
         }
     }
 }

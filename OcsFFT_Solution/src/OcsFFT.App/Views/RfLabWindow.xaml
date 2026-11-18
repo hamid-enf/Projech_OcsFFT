@@ -924,6 +924,13 @@
                                             <ComboBoxItem Content="23. Fractional-N ΣΔ MASH PLL Synthesizer &amp; Phase Noise Jitter" />
                                             <ComboBoxItem Content="24. IEEE 145 Patch/Yagi Antenna + Analog Schottky SWR Detector" />
                                             <ComboBoxItem Content="25. End-to-End Integrated RF Chain (OFDM-&gt;IQ-&gt;BPF-&gt;PA-&gt;Ch-&gt;LNA)" />
+                                            <ComboBoxItem Content="26. [Diploma/B.Sc.] TDR Bounce Diagram &amp; Reflection (IEEE 181)" />
+                                            <ComboBoxItem Content="27. [B.Sc./M.Sc.] Superhet vs Zero-IF + VCO Leeson Phase Noise" />
+                                            <ComboBoxItem Content="28. [B.Sc.] Analog FM Threshold + ITU-R BS.450 Pre-Emphasis" />
+                                            <ComboBoxItem Content="29. [M.Sc.] Gonzalez LNA Gain &amp; NF Circles (Interactive Smith)" />
+                                            <ComboBoxItem Content="30. [M.Sc.] Edge-Coupled Microstrip BPF (Z0e/Z0o Geometry)" />
+                                            <ComboBoxItem Content="31. [M.Sc./3GPP] OFDM LS vs MMSE Channel Est &amp; Polar FEC" />
+                                            <ComboBoxItem Content="32. [Ph.D.] 6G RIS Phase Optimization + Integrated Sensing &amp; Comms (ISAC)" />
                                         </ComboBox>
                                         <Grid Margin="0,5,0,0">
                                             <Grid.ColumnDefinitions>
@@ -962,21 +969,24 @@
                         </ScrollViewer>
                         <Grid Grid.Column="1">
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="1.15*" />
                                 <RowDefinition Height="6" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <controls:KpiSummaryBar x:Name="RfAdvKpiBar" Grid.Row="0" />
+                            <Border Grid.Row="1" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                                 <Grid>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                     <TextBlock x:Name="RfAdvTopTitle" Grid.Row="0" Text="SMITH TRAJECTORY / 3D UPA SURFACE / 2D-FFT RANGE-DOPPLER" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
                                     <controls:NativeLinePlot x:Name="RfAdvTopChart" Grid.Row="1" />
                                     <controls:NativeMesh3DPlot x:Name="RfAdvMesh3D" Grid.Row="1" Visibility="Collapsed" />
+                                    <controls:NativeSmithChartControl x:Name="RfAdvSmithChart" Grid.Row="1" Visibility="Collapsed" />
                                     <controls:NativeHeatmapPlot x:Name="RfAdvHeatmap" Grid.Row="1" Visibility="Collapsed" />
                                 </Grid>
                             </Border>
-                            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
-                            <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />
+                            <Border Grid.Row="3" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
                                 <Grid>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                     <TextBlock x:Name="RfAdvBotTitle" Grid.Row="0" Text="RESPONSE / CONSTELLATION / ACPR / CFAR / MONTE CARLO" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />

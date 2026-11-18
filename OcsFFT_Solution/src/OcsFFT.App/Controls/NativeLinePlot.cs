@@ -39,6 +39,8 @@ namespace Enf.OcsFFT.App.Controls
             public bool Scatter;
             public bool GapMode;
             public bool Visible = true;
+            public string Label = "";
+            public Rect LegendHitRect = Rect.Empty;
         }
 
         private static readonly Color[] PaletteColors =
@@ -68,6 +70,10 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush GuideBrush = Freeze(new SolidColorBrush(Color.FromArgb(200, 255, 205, 112)));
         private static readonly Pen GuideDashedPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(140, 255, 205, 112))), 1.0) { DashStyle = DashStyles.Dash });
         private static readonly Pen GuideSolidPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(140, 255, 205, 112))), 1.0));
+        private static readonly Brush LightPlotBg = Freeze(new SolidColorBrush(Color.FromRgb(252, 253, 255)));
+        private static readonly Brush LightTextBrush = Freeze(new SolidColorBrush(Color.FromRgb(28, 34, 44)));
+        private static readonly Brush LightDimBrush = Freeze(new SolidColorBrush(Color.FromRgb(92, 98, 110)));
+        private static readonly Pen CrosshairPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(115, 160, 200, 240))), 0.9) { DashStyle = DashStyles.Dot });
         private static readonly Typeface UiTypeface = new Typeface("Segoe UI");
         private static readonly Typeface MonoTypeface = new Typeface("Consolas");
 
@@ -197,6 +203,34 @@ namespace Enf.OcsFFT.App.Controls
             if (lineIndex < 0 || lineIndex >= LineCount) return;
             _slots[lineIndex].Visible = visible;
             InvalidateScene();
+        }
+
+        public void SetSeriesLabel(int lineIndex, string label)
+        {
+            if (lineIndex < 0 || lineIndex >= LineCount) return;
+            _slots[lineIndex].Label = label ?? "";
+            InvalidateVisual();
+        }
+
+        public void SetSeriesLabels(params string[] labels)
+        {
+            for (int i = 0; i < LineCount; i++)
+                _slots[i].Label = (labels != null && i < labels.Length && labels[i] != null) ? labels[i] : "";
+            InvalidateVisual();
+        }
+
+        private static bool IsLightThemeActive()
+        {
+            try
+            {
+                if (Application.Current != null && Application.Current.Resources["Brush.Window"] is SolidColorBrush b)
+                {
+                    Color c = b.Color;
+                    return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) > 140.0;
+                }
+            }
+            catch { }
+            return false;
         }
 
         public void SetHorizontalGuides(double[] ys, string[] labels, bool[] dashed)
@@ -558,12 +592,42 @@ namespace Enf.OcsFFT.App.Controls
             if (_hoverPt.HasValue && plot.Contains(_hoverPt.Value) && !_panning && !_boxZooming)
             {
                 Point hp = _hoverPt.Value;
+                dc.DrawLine(CrosshairPen, new Point(hp.X, plot.Top), new Point(hp.X, plot.Bottom));
+                dc.DrawLine(CrosshairPen, new Point(plot.Left, hp.Y), new Point(plot.Right, hp.Y));
                 double hx = _xMin + ((hp.X - plot.Left) / plot.Width) * xSpan;
                 double hy = _yMin + ((plot.Bottom - hp.Y) / plot.Height) * ySpan;
                 string txt = FormatTick(hx, _xStyle, xSpan) + " , " + FormatTick(hy, _yStyle, ySpan);
-                var ftH = new FormattedText(txt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, TextBrush, dpi);
-                dc.DrawRectangle(PlotBg, BorderPen, new Rect(plot.Right - ftH.Width - 10, plot.Top + 4, ftH.Width + 6, ftH.Height + 3));
+                if (_showXCursor)
+                {
+                    double dx = Math.Abs(_curB - _curA);
+                    txt += " | ΔX=" + FormatTick(dx, _xStyle, xSpan) + (dx > 1e-12 ? (" (" + FormatSi(1.0 / dx, "Hz") + ")") : "");
+                }
+                bool light = IsLightThemeActive();
+                var ftH = new FormattedText(txt, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoTypeface, 9.5, light ? LightTextBrush : TextBrush, dpi);
+                dc.DrawRectangle(light ? LightPlotBg : PlotBg, BorderPen, new Rect(plot.Right - ftH.Width - 10, plot.Top + 4, ftH.Width + 6, ftH.Height + 3));
                 dc.DrawText(ftH, new Point(plot.Right - ftH.Width - 7, plot.Top + 5.5));
+            }
+
+            // Interactive clickable legend pills (top-left of plot)
+            double lx = plot.Left + 6;
+            double ly = plot.Top + 5;
+            bool isLight = IsLightThemeActive();
+            for (int i = 0; i < LineCount; i++)
+            {
+                LineSlot sl = _slots[i];
+                sl.LegendHitRect = Rect.Empty;
+                if (sl.Xs == null || sl.Xs.Length == 0 || string.IsNullOrEmpty(sl.Label)) continue;
+                var ftL = new FormattedText(sl.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiTypeface, 9.0,
+                    sl.Visible ? (isLight ? LightTextBrush : TextBrush) : (isLight ? LightDimBrush : DimBrush), dpi);
+                double pw = ftL.Width + 18;
+                double ph = ftL.Height + 4;
+                if (lx + pw > plot.Right - 140) break;
+                var rPill = new Rect(lx, ly, pw, ph);
+                sl.LegendHitRect = rPill;
+                dc.DrawRoundedRectangle(isLight ? LightPlotBg : PlotBg, BorderPen, rPill, 3, 3);
+                dc.DrawEllipse(sl.Visible ? DotBrushes[i] : DimBrush, null, new Point(lx + 7, ly + ph * 0.5), 3.2, 3.2);
+                dc.DrawText(ftL, new Point(lx + 13, ly + 1.5));
+                lx += pw + 5;
             }
             dc.Pop();
         }
@@ -626,6 +690,16 @@ namespace Enf.OcsFFT.App.Controls
             Rect plot = GetPlotRect();
             if (plot.IsEmpty) return;
             Point p = e.GetPosition(this);
+            for (int i = 0; i < LineCount; i++)
+            {
+                if (!_slots[i].LegendHitRect.IsEmpty && _slots[i].LegendHitRect.Contains(p))
+                {
+                    _slots[i].Visible = !_slots[i].Visible;
+                    InvalidateScene();
+                    e.Handled = true;
+                    return;
+                }
+            }
             double xSpan = Math.Max(1e-15, _xMax - _xMin);
             double ySpan = Math.Max(1e-15, _yMax - _yMin);
 

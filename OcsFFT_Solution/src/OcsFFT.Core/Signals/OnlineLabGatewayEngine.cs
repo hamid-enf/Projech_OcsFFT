@@ -108,8 +108,28 @@ namespace Enf.OcsFFT.Core.Signals
                     int bodyIdx = req.IndexOf("\r\n\r\n", StringComparison.Ordinal);
                     if (bodyIdx >= 0) body = req.Substring(bodyIdx + 4);
 
+                    bool isWs = (method == "GET") && path.StartsWith("/ws", StringComparison.OrdinalIgnoreCase);
+                    if (isWs)
+                    {
+                        string wsKey = ExtractHeaderValue(req, "Sec-WebSocket-Key");
+                        string accept = OnlineCloudFederationEngine.ComputeWebSocketAcceptKey(wsKey);
+                        string wsHdr = "HTTP/1.1 101 Switching Protocols\r\n"
+                            + "Upgrade: websocket\r\n"
+                            + "Connection: Upgrade\r\n"
+                            + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n";
+                        byte[] wsHdrBytes = Encoding.ASCII.GetBytes(wsHdr);
+                        ns.Write(wsHdrBytes, 0, wsHdrBytes.Length);
+                        EndToEndDspChainResult liveChain = OnlineUnifiedWorkbenchEngine.RunEndToEndDspChain(250.0, 10, 0.045);
+                        byte[] frame = OnlineCloudFederationEngine.BuildWebSocketTextFrame(string.Format(CultureInfo.InvariantCulture,
+                            "{{\"stream\":\"live_afe_dsp\",\"afeSnrDb\":{0:F2},\"postDspSnrDb\":{1:F2},\"enob\":{2:F2}}}",
+                            liveChain.AfeSnrDb, liveChain.PostDspSnrDb, liveChain.AdcEffectiveEnob));
+                        ns.Write(frame, 0, frame.Length);
+                        ns.Flush();
+                        return;
+                    }
+
                     bool isHtml = (method == "GET") && (path == "/" || path.StartsWith("/web", StringComparison.OrdinalIgnoreCase));
-                    string respText = isHtml ? OnlineUnifiedWorkbenchEngine.BuildEmbeddedWebLabHtml(_port) : RouteRequest(method, path, body);
+                    string respText = isHtml ? OnlineCloudFederationEngine.BuildFullOnlineLabWebHtml(_port) : RouteRequest(method, path, body);
                     byte[] payload = Encoding.UTF8.GetBytes(respText);
                     string ctype = isHtml ? "text/html; charset=utf-8" : "application/json; charset=utf-8";
                     string hdr = "HTTP/1.1 200 OK\r\n"
@@ -156,9 +176,35 @@ namespace Enf.OcsFFT.Core.Signals
                         "{{\"jsonrpc\":\"2.0\",\"result\":{{\"afeSnrDb\":{0:F2},\"postDspSnrDb\":{1:F2},\"effEnob\":{2:F2}}}}}",
                         e2e.AfeSnrDb, e2e.PostDspSnrDb, e2e.AdcEffectiveEnob);
                 }
+                if (rpcMethod == "gum.budget")
+                {
+                    GumUncertaintyResult gum = DspDeepFrontierAndAnalogEngine.ComputeGumUncertaintyBudget(null, 0.000805, 0.0015, 0.0004);
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "{{\"jsonrpc\":\"2.0\",\"result\":{{\"meanV\":{0:F5},\"u95V\":{1:F5},\"ucV\":{2:F5},\"vEff\":{3:F1}}}}}",
+                        gum.MeasuredMean, gum.ExpandedU95, gum.CombinedUc, gum.EffectiveDof);
+                }
+                if (rpcMethod == "cohort.analytics")
+                {
+                    CohortAnalyticsResult coh = OnlineCloudFederationEngine.EvaluateCohortAnalytics(24);
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "{{\"jsonrpc\":\"2.0\",\"result\":{{\"meanScorePct\":{0:F1},\"abetAttainmentPct\":{1:F1},\"flaggedCount\":{2}}}}}",
+                        coh.MeanScorePct, coh.AbetOutcomeAttainmentPct, coh.FlaggedCount);
+                }
                 return OnlineLabPlatformEngine.HandleIeee1876JsonRpc(rpcMethod, student);
             }
-            return "{\"service\":\"OcsFFT IEEE 1876-2019 Web Gateway\",\"endpoints\":[\"/health\",\"/rpc\"]}";
+            return "{\"service\":\"OcsFFT IEEE 1876-2019 Web Gateway\",\"endpoints\":[\"/health\",\"/web\",\"/ws\",\"/rpc\"]}";
+        }
+
+        private static string ExtractHeaderValue(string rawHttp, string headerName)
+        {
+            if (string.IsNullOrEmpty(rawHttp)) return "";
+            string[] lines = rawHttp.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].StartsWith(headerName + ":", StringComparison.OrdinalIgnoreCase))
+                    return lines[i].Substring(headerName.Length + 1).Trim();
+            }
+            return "";
         }
 
         private static string ExtractJsonField(string json, string key)

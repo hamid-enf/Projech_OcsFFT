@@ -1,0 +1,188 @@
+﻿// =====================================================================
+// ENF OcsFFT — App / Controls / NativeSmithChartControl.cs
+// ---------------------------------------------------------------------
+// Interactive Smith Chart control (IEEE Std 287):
+//   * Constant resistance (r) circles and constant reactance (x) arcs
+//   * Optional VSWR circle and Gonzalez LNA Gain / NF circle overlay
+//   * Click & drag directly on the unit disk to set normalized z = r + jx
+//   * Live readout of Gamma, VSWR, Return Loss (dB), and Z (Ohms)
+// Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
+// =====================================================================
+
+using System;
+using System.Globalization;
+using System.Numerics;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace Enf.OcsFFT.App.Controls
+{
+    public sealed class NativeSmithChartControl : FrameworkElement
+    {
+        private Complex _gamma = new Complex(0.35, -0.25);
+        private double _z0 = 50.0;
+        private double[] _overlayRe = new double[0];
+        private double[] _overlayIm = new double[0];
+        private double[] _circle2Re = new double[0];
+        private double[] _circle2Im = new double[0];
+        private bool _dragging;
+
+        private static readonly Brush BgBrush = Freeze(new SolidColorBrush(Color.FromRgb(13, 18, 26)));
+        private static readonly Pen OuterRimPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(95, 195, 225))), 1.4));
+        private static readonly Pen GridPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(65, 130, 170, 210))), 0.9));
+        private static readonly Pen TrajectoryPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(255, 152, 56))), 1.8));
+        private static readonly Pen Circle2Pen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(88, 224, 148))), 1.5) { DashStyle = DashStyles.Dash });
+        private static readonly Brush MarkerBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 214, 102)));
+        private static readonly Brush TextBrush = Freeze(new SolidColorBrush(Color.FromRgb(210, 222, 238)));
+        private static readonly Typeface Mono = new Typeface("Consolas");
+
+        public event EventHandler ImpedanceChanged;
+
+        public Complex Gamma { get { return _gamma; } }
+        public double Z0Ohms { get { return _z0; } set { _z0 = Math.Max(1.0, value); InvalidateVisual(); } }
+
+        public NativeSmithChartControl()
+        {
+            ClipToBounds = true;
+            Focusable = true;
+        }
+
+        public void SetImpedancePoint(Complex gamma)
+        {
+            if (gamma.Magnitude > 0.995) gamma = Complex.FromPolarCoordinates(0.995, gamma.Phase);
+            _gamma = gamma;
+            InvalidateVisual();
+        }
+
+        public void SetOverlayTrajectories(double[] re1, double[] im1, double[] re2 = null, double[] im2 = null)
+        {
+            _overlayRe = re1 ?? new double[0];
+            _overlayIm = im1 ?? new double[0];
+            _circle2Re = re2 ?? new double[0];
+            _circle2Im = im2 ?? new double[0];
+            InvalidateVisual();
+        }
+
+        protected override HitTestResult HitTestCore(PointHitTestParameters hitTestParameters)
+        {
+            return new PointHitTestResult(this, hitTestParameters.HitPoint);
+        }
+
+        private void GetDisk(out Point center, out double radius)
+        {
+            double w = ActualWidth, h = ActualHeight;
+            radius = Math.Max(20.0, Math.Min(w - 28.0, h - 42.0) * 0.5);
+            center = new Point(w * 0.5, (h - 18.0) * 0.5);
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double w = ActualWidth, h = ActualHeight;
+            if (w < 40 || h < 40) return;
+            dc.DrawRectangle(BgBrush, null, new Rect(0, 0, w, h));
+
+            Point c;
+            double r;
+            GetDisk(out c, out r);
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+
+            dc.PushClip(new EllipseGeometry(c, r + 1.0, r + 1.0));
+            dc.DrawLine(GridPen, new Point(c.X - r, c.Y), new Point(c.X + r, c.Y));
+
+            double[] rVals = { 0.2, 0.5, 1.0, 2.0, 5.0 };
+            for (int i = 0; i < rVals.Length; i++)
+            {
+                double rv = rVals[i];
+                double rad = r / (1.0 + rv);
+                double cx = c.X + r * (rv / (1.0 + rv));
+                dc.DrawEllipse(null, GridPen, new Point(cx, c.Y), rad, rad);
+            }
+            double[] xVals = { 0.5, 1.0, 2.0, -0.5, -1.0, -2.0 };
+            for (int i = 0; i < xVals.Length; i++)
+            {
+                double xv = xVals[i];
+                double rad = r / Math.Abs(xv);
+                double cx = c.X + r;
+                double cy = c.Y - r / xv;
+                dc.DrawEllipse(null, GridPen, new Point(cx, cy), rad, rad);
+            }
+
+            DrawPoly(dc, _overlayRe, _overlayIm, c, r, TrajectoryPen);
+            DrawPoly(dc, _circle2Re, _circle2Im, c, r, Circle2Pen);
+            dc.Pop();
+
+            dc.DrawEllipse(null, OuterRimPen, c, r, r);
+
+            Point pt = new Point(c.X + _gamma.Real * r, c.Y - _gamma.Imaginary * r);
+            dc.DrawEllipse(MarkerBrush, OuterRimPen, pt, 5.5, 5.5);
+
+            Complex zNorm = (1.0 + _gamma) / Complex.Max(new Complex(1e-6, 0), new Complex(1.0 - _gamma.Real, -_gamma.Imaginary));
+            // Safe complex division (1+G)/(1-G)
+            Complex denom = new Complex(1.0 - _gamma.Real, -_gamma.Imaginary);
+            zNorm = denom.Magnitude > 1e-6 ? (1.0 + _gamma) / denom : new Complex(100, 0);
+            double mag = _gamma.Magnitude;
+            double vswr = (1.0 + mag) / Math.Max(1e-4, 1.0 - mag);
+            double rlDb = mag > 1e-6 ? -20.0 * Math.Log10(mag) : 60.0;
+            string info = string.Format(CultureInfo.InvariantCulture,
+                "Z=({0:F1} {1:+0.0;-0.0}j)Ω | |Γ|={2:F3}∠{3:F0}° | VSWR={4:F2}:1 | RL={5:F1} dB",
+                zNorm.Real * _z0, zNorm.Imaginary * _z0, mag, _gamma.Phase * 180.0 / Math.PI, vswr, rlDb);
+            var ft = new FormattedText(info, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 9.5, TextBrush, dpi);
+            dc.DrawText(ft, new Point(Math.Max(4.0, (w - ft.Width) * 0.5), h - ft.Height - 4.0));
+        }
+
+        private static void DrawPoly(DrawingContext dc, double[] re, double[] im, Point c, double r, Pen pen)
+        {
+            if (re == null || im == null || re.Length < 2 || im.Length < 2) return;
+            int n = Math.Min(re.Length, im.Length);
+            var geo = new StreamGeometry();
+            using (StreamGeometryContext sgc = geo.Open())
+            {
+                sgc.BeginFigure(new Point(c.X + re[0] * r, c.Y - im[0] * r), false, false);
+                for (int i = 1; i < n; i++)
+                    sgc.LineTo(new Point(c.X + re[i] * r, c.Y - im[i] * r), true, false);
+            }
+            geo.Freeze();
+            dc.DrawGeometry(null, pen, geo);
+        }
+
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonDown(e);
+            _dragging = true;
+            CaptureMouse();
+            UpdateFromMouse(e.GetPosition(this));
+            e.Handled = true;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_dragging) UpdateFromMouse(e.GetPosition(this));
+        }
+
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonUp(e);
+            _dragging = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+        }
+
+        private void UpdateFromMouse(Point p)
+        {
+            Point c; double r;
+            GetDisk(out c, out r);
+            double gr = (p.X - c.X) / r;
+            double gi = -(p.Y - c.Y) / r;
+            Complex g = new Complex(gr, gi);
+            if (g.Magnitude > 0.98) g = Complex.FromPolarCoordinates(0.98, g.Phase);
+            _gamma = g;
+            InvalidateVisual();
+            EventHandler h = ImpedanceChanged;
+            if (h != null) h(this, EventArgs.Empty);
+        }
+
+        private static Brush Freeze(Brush b) { b.Freeze(); return b; }
+        private static Pen FreezePen(Pen p) { p.Freeze(); return p; }
+    }
+}

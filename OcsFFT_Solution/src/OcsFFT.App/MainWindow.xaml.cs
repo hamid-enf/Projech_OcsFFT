@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / MainWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Controller: wires services, panels, menus, shortcuts, profiles and the
@@ -1891,6 +1891,30 @@ namespace Enf.OcsFFT.App
                 e.Handled = true;
                 CommandPanel.StopAllAutoSend();
             }
+            else if (ctrl && !shift && e.Key == Key.K)
+            {
+                e.Handled = true;
+                OpenCommandPalette();
+            }
+        }
+
+        private void OnCommandPalette(object sender, RoutedEventArgs e)
+        {
+            OpenCommandPalette();
+        }
+
+        private void OpenCommandPalette()
+        {
+            var dlg = new Dialogs.CommandPaletteDialog { Owner = this };
+            if (dlg.ShowDialog() != true || string.IsNullOrEmpty(dlg.SelectedActionKey)) return;
+            string k = dlg.SelectedActionKey;
+            if (k == "dsp") ShowInstrument(WorkbenchInstruments.DspLab);
+            else if (k == "rf") ShowInstrument(WorkbenchInstruments.RfLab);
+            else if (k == "robotics") ShowInstrument(WorkbenchInstruments.RoboticsLab);
+            else if (k == "scope") ShowInstrument(WorkbenchInstruments.Oscilloscope);
+            else if (k == "fft") ShowInstrument(WorkbenchInstruments.FftAnalyzer);
+            else if (k == "siglab") ShowInstrument(WorkbenchInstruments.SignalLab);
+            else if (k == "hub") OnLabExpansionHub(this, new RoutedEventArgs());
         }
     }
 }

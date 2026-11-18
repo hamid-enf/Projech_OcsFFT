@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / RoboticsLabWindow.Advanced.cs
 // ---------------------------------------------------------------------
 // Partial extension of RoboticsLabWindow for Tab 5:
@@ -77,6 +77,14 @@ namespace Enf.OcsFFT.App.Views
             double noise = RobAdvClamp(RobAdvParse(RobAdvNoiseBox != null ? RobAdvNoiseBox.Text : "1.0", 1.0), 0.1, 5.0);
 
             RobAdvTopChart.ClearAll();
+            RobAdvBotChart.ClearAll();
+            if (RobAdvKpiBar != null)
+            {
+                RobAdvKpiBar.SetCard(0, "ROBOTICS MODE", "#" + (mode + 1), KpiStatusKind.Neutral);
+                RobAdvKpiBar.SetCard(1, "TARGET POSE", string.Format(CultureInfo.InvariantCulture, "({0:F2},{1:F2},{2:F2})", x, y, z), KpiStatusKind.Neutral);
+                RobAdvKpiBar.SetCard(2, "PAYLOAD", loadKg.ToString("F1", CultureInfo.InvariantCulture) + " kg", KpiStatusKind.Neutral);
+                RobAdvKpiBar.SetCard(3, "SAFETY STD", "ISO/TS 15066", KpiStatusKind.Pass);
+            }
             RobAdvBotChart.ClearAll();
 
             if (mode == 0)
@@ -515,6 +523,98 @@ namespace Enf.OcsFFT.App.Views
                 RobAdvBotChart.SetAxisStyle("Episode", "Reward Gain", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RobAdvBotChart.SetParametricData(0, res.Episode, delta);
                 RobAdvReadoutBox.Text = res.Summary + "\r\n\r\n--- Live rosbridge Frame ---\r\n" + res.RosBridgePublishFrame;
+            }
+            else if (mode == 20) // Hardware Analog Op-Amp PID (±12V Anti-Windup)
+            {
+                OpAmpHardwarePidResult res = RoboticsDeepFrontierAndAnalogEngine.SimulateOpAmpHardwarePid(3.2, 4.5, 0.25);
+                RobAdvTopTitle.Text = "ANALOG OP-AMP PID (±12V): ■ Ideal  ■ Saturated No-AW  ■ Zener Anti-Windup";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Plant Position", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(0, res.TimeSec, res.PlantIdealPid);
+                RobAdvTopChart.SetParametricData(1, res.TimeSec, res.PlantSaturatedNoAw);
+                RobAdvTopChart.SetParametricData(2, res.TimeSec, res.PlantZenerAntiWindup);
+
+                var diffAw = new double[res.TimeSec.Length];
+                for (int i = 0; i < diffAw.Length; i++) diffAw[i] = res.PlantSaturatedNoAw[i] - res.PlantZenerAntiWindup[i];
+                RobAdvBotTitle.Text = "WINDUP OVERSHOOT PENALTY (No-AW minus Zener-AW)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Error Δy", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(3, res.TimeSec, diffAw);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(0, "NO-AW OVERSHOOT", res.OvershootNoAwPct.ToString("F1", CultureInfo.InvariantCulture) + " %", KpiStatusKind.Warning);
+                    RobAdvKpiBar.SetCard(1, "ZENER AW OVERSHOOT", res.OvershootAntiWindupPct.ToString("F1", CultureInfo.InvariantCulture) + " %", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 21) // Hand-Eye Calibration (AX=XB) + EtherCAT CiA 402 Jitter
+            {
+                HandEyeAndFieldbusResult res = RoboticsDeepFrontierAndAnalogEngine.RunHandEyeCalibrationAndFieldbus(80);
+                RobAdvTopTitle.Text = "IEC 61800 FIELDBUS CYCLIC JITTER: ■ EtherCAT DC (<1μs)  ■ CANopen (~33μs)";
+                RobAdvTopChart.SetAxisStyle("PDO Cycle #", "Jitter (μs)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(2, res.CycleIndex, res.EtherCatJitterUs);
+                RobAdvTopChart.SetParametricData(1, res.CycleIndex, res.CanOpenJitterUs);
+
+                var ratio = new double[res.CycleIndex.Length];
+                for (int i = 0; i < ratio.Length; i++) ratio[i] = res.CanOpenJitterUs[i] / Math.Max(0.1, res.EtherCatJitterUs[i]);
+                RobAdvBotTitle.Text = "ETHERCAT DETERMINISM ADVANTAGE RATIO";
+                RobAdvBotChart.SetAxisStyle("PDO Cycle #", "CANopen / EtherCAT Jitter", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, res.CycleIndex, ratio);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(0, "HAND-EYE ROT ERR", res.HandEyeRotErrorDeg.ToString("F2", CultureInfo.InvariantCulture) + "°", KpiStatusKind.Pass);
+                    RobAdvKpiBar.SetCard(1, "HAND-EYE TRANS", res.HandEyeTransErrorMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 22) // LCP Rigid-Body Grasp Force-Closure & 6-DOF Stewart IK
+            {
+                GraspAndStewartResult res = RoboticsDeepFrontierAndAnalogEngine.SimulateRigidBodyGraspAndStewart(loadKg);
+                RobAdvTopTitle.Text = "LCP RIGID-BODY GRASP FORCE CLOSURE QUALITY ε(μ)";
+                RobAdvTopChart.SetAxisStyle("Friction Coeff μ", "Grasp Quality ε", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(2, res.FrictionCoeffMu, res.GraspQualityEpsilon);
+
+                RobAdvBotTitle.Text = "6-DOF STEWART-GOUGH PARALLEL PLATFORM IK: ■ Leg 1 (mm)  ■ Leg 4 (mm)";
+                RobAdvBotChart.SetAxisStyle("Platform Heave ΔZ (mm)", "Actuator Length (mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, res.PlatformHeaveMm, res.Leg1LengthMm);
+                RobAdvBotChart.SetParametricData(3, res.PlatformHeaveMm, res.Leg4LengthMm);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(0, "FORCE CLOSURE", res.ForceClosureValid ? "VALID" : "SLIP", res.ForceClosureValid ? KpiStatusKind.Pass : KpiStatusKind.Violation);
+                }
+            }
+            else if (mode == 23) // RGB-D Depth Cloud + AprilTag SE(3) Pose RMSE
+            {
+                RgbdAprilTagResult res = RoboticsDeepFrontierAndAnalogEngine.SimulateRgbdPointCloudAndAprilTag(1.25);
+                RobAdvTopTitle.Text = "SYNTHETIC RGB-D DEPTH SCAN PROFILE Z(u)";
+                RobAdvTopChart.SetAxisStyle("Image Pixel u", "Depth Z (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(2, res.PixelU, res.DepthMeters);
+
+                RobAdvBotTitle.Text = "APRILTAG 36h11 SE(3) PnP CONVERGENCE RMSE (mm)";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Pose RMSE (mm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, res.PoseTimeSec, res.PoseErrMm);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(0, "APRILTAG RMSE", res.FinalPoseErrMm.ToString("F2", CultureInfo.InvariantCulture) + " mm", KpiStatusKind.Pass);
+                }
+            }
+            else if (mode == 24) // ISO/TS 15066 SSM Dynamic Separation & Workcell Energy
+            {
+                WorkcellIsoSsmResult res = RoboticsDeepFrontierAndAnalogEngine.EvaluateWorkcellIsoSsmAndCycleTime(1.6);
+                RobAdvTopTitle.Text = "ISO/TS 15066 SSM: ■ Human Separation d(t) (m)  ■ Protective Limit Sp (m)";
+                RobAdvTopChart.SetAxisStyle("Time (s)", "Distance (m)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvTopChart.SetParametricData(2, res.TimeSec, res.HumanDistanceM);
+                RobAdvTopChart.SetParametricData(1, res.TimeSec, res.ProtectiveSepSpM);
+
+                RobAdvBotTitle.Text = "COBOT DYNAMIC SPEED DERATING (%) UNDER SSM";
+                RobAdvBotChart.SetAxisStyle("Time (s)", "Speed Limit (%)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RobAdvBotChart.SetParametricData(0, res.TimeSec, res.CobotSpeedLimitPct);
+                RobAdvReadoutBox.Text = res.Summary;
+                if (RobAdvKpiBar != null)
+                {
+                    RobAdvKpiBar.SetCard(0, "PROTECTIVE Sp", res.ProtectiveSepSpM[0].ToString("F2", CultureInfo.InvariantCulture) + " m", KpiStatusKind.Warning);
+                    RobAdvKpiBar.SetCard(1, "CYCLE ENERGY", res.CycleEnergyJoules.ToString("F1", CultureInfo.InvariantCulture) + " J", KpiStatusKind.Pass);
+                }
             }
 
             RobAdvTopChart.ZoomExtents();
