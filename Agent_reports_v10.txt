@@ -1,0 +1,969 @@
+P0 — Critical Bugs (Broken Data, Wrong Hardware Output, Argument Swaps, Missing Hardware Guards)
+ActiveNoiseCanceller.cs:674-676 — Swapped arguments in RationalFilter.Apply
+
+Calls RationalFilter.Apply(customB, customA ?? new[] { 1.0 }, input).
+RationalFilter.Apply(double[] samples, double[] b, double[] a) (FilterDesign.cs:544) takes samples first, not b. This treats customB as the audio signal and input as the denominator a[], producing corrupt output or blowing up on zeros.
+Fix: Call RationalFilter.Apply(input, customB, customA ?? new[] { 1.0 }).
+DspLabAdvancedEngine.cs:274, 303-310, 646-733 — Broken XFFT OptimizeStageShifts & BfpSqnrDb
+
+OptimizeStageShifts shifts at most 1 bit (* 0.5) when stepPeak >= 0.96, whereas radix-2 butterfly output can grow up to 1 + sqrt(2) ≈ 2.414 in a stage (requiring up to 2 shifts or overflow protection).
+BfpSqnrDb delegates to OptimizeStageShifts using the same global shift schedule as ScaledSqnrDb instead of per-stage block-floating-point normalization.
+Fix: Support 0/1/2-bit shifts per stage based on worst-case butterfly growth and compute BfpSqnrDb with true stage exponent tracking.
+VivadoVerificationEngine.cs:281-282, 552 — Inverted quantization range ternary & skipped DC in peak search
+
+Line 552: vMax > 1.5 ? 2.0 : Math.Pow(2, ...) sets half = 2.0, full = 4.0 whenever input integers exceed 1.5, breaking quantization/scaling checks for FPGA integer captures.
+Lines 281-282: Peak search skips DC (k = 0).
+Fix: Invert/correct the range detection branch (apply Math.Pow(2, bits) when vMax > 1.5, and 2.0 for normalized [-1, 1] floats) and include k = 0 or explicitly separate DC handling.
+VivadoTestbenchGenerator.cs:367-425 — Hardcoded 16-bit literals in parameterized CORDIC testbench
+
+GenerateCordicTestbench emits hardcoded 16'sd8192, 16'sd12288, 16'sd5368 vectors onto LANE_BITS-parameterized buses, causing bit-width mismatches whenever dataBits != 16.
+Fix: Scale test vectors dynamically from dataBits and emit LANE_BITS-sized literals.
+FilterCoefficientExporter.cs:204-228, 270-292 & DspLabWindow.xaml.cs:1580-1588 — Float emissions & Q1.15 SOS saturation
+
+ExportFir with PlainCsv + DecimalInt and FpFormat == null emits floating-point values instead of integers.
+ExportSos without ScaleSos quantizes |a1| >= 1.0 (e.g., a1 ≈ -1.9) directly in Q1.15, saturating a1 to -1.0 and corrupting IIR poles.
+The same bug hits DspLabWindow.xaml.cs:1580-1588 (EvaluateFilterResponses): when Quant Enable is checked on an IIR SOS filter, it passes raw SOS rows directly to FilterCoefficientExporter.QuantizeToIntegers(row, fp) without dividing by 2 / scaling a1, clipping |a1| >= 1 and corrupting the quantized magnitude curve.
+Fix: Require/default a FixedPointFormat for integer CSV exports and scale SOS a1, a2 (or shift Q2.14) consistently in both FilterCoefficientExporter and DspLabWindow.EvaluateFilterResponses.
+ArbWaveEditorWindow.xaml.cs:1627-1660 (vs 1515-1546) — Calibration DC offset wiped by EncodeForPin
+
+SendToBoard calls loop = activeCal.CompensateDacTable(channelB ? 1 : 0, loop); before calling EncodeForPin(loop, vref, ...).
+EncodeForPin (:1521-1536) computes dcOffset = vref/2 - (lo + hi)/2 and shifts the table back to vref/2. Because CompensateDacTable already subtracted dac.OffsetVolts (HardwareCalibration.cs:544-555), shifting (lo + hi)/2 back to vref/2 cancels OffsetVolts completely.
+Fix: Apply activeCal.CompensateDacTable(...) after EncodeForPin's dcOffset centering (just before DacClock.EncodeCodes), matching SignalLabDacPlanner.cs.
+Missing IsHardwareChannelSupported checks on DAC2 (PA5) uploads across Arb Editor & DSP Lab
+
+SignalLabWindow.xaml.cs:4447-4451 properly checks SignalLabDacPlanner.IsHardwareChannelSupported(liveCaps, ch), whereas:
+ArbWaveEditorWindow.xaml.cs:1555-1690 (SendToBoard(true)) never checks IsHardwareChannelSupported(board.Capabilities, 1) and SetDacButtonsEnabled(true) (:1735) unconditionally enables SendDacBButton.
+DspLabWindow.xaml.cs:1040-1088 (OnHilSendDac), DspLabWindow.AudioLab.cs:1110-1155 (SendArrayToBoardDac), and DspLabWindow.CompleteLab.cs:1119-1231 (OnToggleControlHilPid) all accept dacCh = 1 without checking hardware channel capabilities.
+Fix: Guard all board DAC uploads and button states with SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, dacCh).
+DspLabBridge.cs:78-94 — PublishFftWaveform leaves ChannelLayout = "Real" for complex I/Q
+
+Even when secondary (Q) is non-null, ChannelLayout remains "Real", mislabeling I/Q payloads in DspLabWindow reports and downstream consumers.
+Fix: Set ChannelLayout = (secondary != null && secondary.Length > 0) ? "IQ" : "Real".
+P1 — Numerical, Standards, Physics, and UI State Bugs
+App / UI & Live Charting
+SignalLabWindow.xaml.cs:441-465 — SignalRecipeKind.Iq missing from LoadChannelIntoFields switch
+
+case SignalRecipeKind.Iq: is omitted from the switch (recipe.Kind) block, so loading an Iq recipe falls into default: (Tones), while the if (recipe.Kind == SignalRecipeKind.Iq) branch at line 450 inside the Am..Qpsk case group is unreachable dead code.
+Fix: Add case SignalRecipeKind.Iq: to that case group.
+SignalLabWindow.xaml.cs:2229-2263 — OnPlayLoadedCapture leaves play clock & pair/timed state stale
+
+Does not restart _playClock, sets _playPair = null, and does not configure _speakerEngine, _timedActive, _retainedPlayRateHz, or _playWindowSeconds (unlike OnPlay).
+Fix: Route capture replay through the same initialization helper as OnPlay.
+SignalLabWindow.xaml.cs:1691-1706, 2541-2543 — Toggling ChanBSumCheck or switching view mid-play desyncs trace X-axis
+
+Enabling ChanBSumCheck (_playPairSum) mid-play starts calling PreviewChart.AppendStream(2, mathChunk, fs) when _streamPosition[2] is still 0, drawing the Math trace at t = 0 while lines 0/1 and the viewport are already ahead.
+Fix: Always feed or advance inactive lines' _streamPosition / start index (wireStartIndex) to match the active stream index when toggling views/sum mid-play.
+ArbWaveEditorWindow.xaml.cs:225-260, 1925-1975, 2455-2485 — Unsaved edits & missing channel fields
+
+SetEditingChannel (:225) overwrites PointsBox/ExpressionBox/LengthBox without calling StashFields(), discarding unbuilt text edits on A ↔ B toggle.
+CopyChannel (:1925), OnSwapChannels (:1954), and OnSaveSession (:2455) omit RangeFit, RangeMinText, RangeMaxText (and CopyChannel/OnSwapChannels omit PinNote/PinVoltsNote/CursorsPlaced), so Range Fit mode is lost on save/reload or A↔B copy/swap.
+OnFreehandEdit (:962-975) under RangeFit == true triggers UpdateCachedSpan() mid-stroke, rescaling all untouched points whenever a drag stroke exceeds the previous min/max.
+DspLabWindow.CompleteLab.cs:1105-1114, 1218-1231, 1566-1575 — Control HIL & CIC chart issues
+
+OnToggleControlHilPid (:1113-1114) checks string.IsNullOrWhiteSpace(CtrlHilVrefBox.Text) after TryReadFiniteDouble already failed and returned on blank input (dead fallback).
+OnCtrlHilTick (:1224) calls board.SetDacWaveform(...) with a 16-sample constant array on every PID tick, restarting DMA/TIM on every control step.
+OnDesignHalfband (:1572) sets CicMagChart X-axis to "Normalized Freq (cycles/sample)" (AxisTickStyle.Plain), and RunCicCompDesign (:1510) never resets it back to "Frequency (Hz)" (AxisTickStyle.Si).
+DspLabWindow.CurriculumAndAdvanced.cs:722, 1198, 1656, 1808-1848 — Hardcoded inputs & overwritten charts
+
+RunAndGradeSelectedMission (:722) hardcodes studentId = "student_local", seed = 42, ignoring OnlineStudentIdBox.
+OnRunTab3Y1Std (:1198) overwrites CtrlNyquistChart without redrawing the unit circle / (-1, 0) marker; OnRunTab2Z1Research (:1656) hardcodes deviceKind = 0; OnTab10aSliderChanged..OnTab10eSliderChanged (:1808-1848) call RunIeee10InteractiveBenchAa1 with hardcoded parameters instead of the UI textboxes and overwrite Ieee181TopChart's eye diagram while leaving "Unit Interval (UI)" axis titles.
+NativeScopeChart.cs:697, 988, 1212 — Envelope downsampling skips intermediate samples
+
+RenderStreamWindow (:697) and DrawEnvelopeFromMirror (:1212) step by maxStepSamples = Math.Max(1L, totalWindowSamples / 16384L) and DrawUniformLine (:988) steps by innerStep = Math.Max(1, (bHi - bLo + 1) / 16). On deep buffers (>16k samples in view), narrow glitches/peaks falling between strided samples are silently skipped rather than included in bucket min/max.
+Core DSP / Physics / Control / Standards
+AnalogActiveLabEngine.cs:325-326 — ActiveDifferentiator premature -3 dB cutoff trigger
+
+Overwrites refPassDb = 0.0 at k == 0 and begins the LP -3 dB drop check at k > 2, falsely reporting RealCutoffHz around k = 3 (~13 Hz).
+AudioLabAdvancedEngine.cs:705-712 — AnalyzeFullSpeakerAndBox circular Mms calculation
+
+Synthesizes fsMassHz using hardcoded mmsKgNominal = 0.016 and solves Mms back out from fsMassHz, forcing MmsGrams to 16.0 g regardless of driver inputs (Re, fs, Qms, Qes, Sd, addedMass).
+LinearSystemSim.cs:79, 112 — Unsettled SettlingTime2PctSeconds & shift overflow
+
+MeasureStep clamps unsettled responses to (n - 1) * dt instead of double.NaN.
+1 << s overflows 32-bit int when norm > 2^29 (PoleZeroSystem.cs:40-49 group delay sign is algebraically verified exact).
+SignalGenerator.cs:190-200, 234 & PulseSource.cs:62-67 — Missing NaN/Inf guards & live frequency phase jump
+
+Missing NaN/Infinity validation on noiseRms/tone parameters and PulseSource inputs.
+Mutating LiveTones[k].FrequencyHz applies f * t directly instead of integrating a phase accumulator, causing phase discontinuities on frequency changes.
+ControlSystemLabEngine.cs:204-224, 339-341 & PidControlAndTuning.cs:182-186 — Digital LeadLag, first-crossing margins, unstable StepMetrics
+
+Digital LeadLag steps a continuous -50 rad/s pole with dt = ts instead of a proper discrete bilinear/ZOH compensator.
+wGc/wPc stop at the first crossover instead of tracking all/worst-case crossings.
+StepMetrics uses y[n - 1] as steady-state on unstable/diverging runs.
+WaveformRules.cs:245-252, 370-391 & TriggerCombo.cs:192, 316-361 — Missing hysteresis/NaN guards & StampAtLevel timestamp bug
+
+Batch Width/Glitch rules lack hysteresis and NaN/Infinity guards.
+StampAtLevel omits (index - prevIndex) when computing elapsed spacing.
+FpgaMixedSignalEngine.cs:264, 275, 433-435, 456-499, 783-784, 838-846, 1117-1126
+
+SimulateDdsNco: Blackman-Harris sidelobe/dither half-LSB offset, (1 << bits) - 1 vs 1 << bits quantization scale mismatch, Hamming/Hann window label mismatch, and SimulateDdcChain InterfererRejectionDb calculation issues.
+SignalsSystemsLabEngine.cs:253-287, 433-453 & ModernControlAndCircuitsEngine.cs:704 & CircuitLabEngine.cs:821-828
+
+SignalsSystemsLabEngine: Non-causal z^(nz - np) mismatch against causal RunDifferenceEq.
+ModernControlAndCircuitsEngine.cs:704: Bicoherence divides by Math.Sqrt(p1Sum * p2Sum) instead of p1Sum * p2Sum.
+CircuitLabEngine.cs:821-828: ComputeMeasuredBode anchors -3 dB cutoff to magList[0] rather than passband gain.
+IeeeDspStandardsEngine.cs:165-225, 625, 879-915, 1126
+
+Hardcodes 4096 samples at 12-bit scaling in parts of ADC evaluation; uses heuristic tapers instead of true DPSS eigenvectors for multitaper PSD; steps CwtFreqStepHz linearly over logarithmic wavelet scales; reports +3.01 dB SNR gain on zero-valued inputs.
+ActiveNoiseCanceller.cs:138-143, 200
+
+AddSweptEngineChirp evaluates sin(2π * (90 + 380 * i / n) * t) (halving instantaneous sweep rate relative to f(t) = f0 + k*t because d((f0 + kt)*t)/dt = f0 + 2kt).
+Summary format string reuses {1} for Scenario.
+Phase Engine Solver Defects (DspPhaseS2Engine, DspPhaseT2StandardEngine, DspPhaseW2Engine, DspPhaseX2Engine, DspPhaseZ1ResearchEngine, DspPhaseAE1OpenLabEngine, DspPhaseAG1ParametricEngine, DspPhaseAH1ZeroGapEngine)
+
+DspPhaseS2Engine.cs:173-189, 387-390: IDFT divides by nf instead of nf - 1, clamps poles/zeros to [1e-6, 1e6], time-aliases IIR onto 64 samples, prints magDb[0] as "Peak", and multiplies S&H droop by an extra 0.001.
+DspPhaseT2StandardEngine.cs:109-135, 209, 365-391: Hardcodes bigG = 1e6, DMM node 2, tau = (sumR * 0.25) * sumC; SolveLinearSystem lacks partial pivoting; AnalyzePowerElectronicsIeee519 uses cos(alpha/2) instead of true resistive rectifier DPF.
+DspPhaseW2Engine.cs:177-205: iSupMa ignores "D", "LED", "C" branch currents, causing false openFault flags.
+DspPhaseX2Engine.cs:309, 419: Linear chirp uses 2*pi*f(t)*t (2× sweep rate) and drops negative dphi.
+DspPhaseZ1ResearchEngine.cs:133, 227: Transformer h adds spurious + z11 in denominator; SVPWM thdPct measures zero-sequence vOff as THD.
+DspPhaseAE1OpenLabEngine.cs:87, 253: Ignores userExpr in ODE step (1.0 - y) and hardcodes fTone = 1000 Hz in IEEE 1057 fit.
+DspPhaseAG1ParametricEngine.cs:108, 139-165: Hardcodes 3-node scalar solve (NodeVoltagesDc[3] = 0.92 * v2) and clamps poleAlpha = 0.99 for all GBW >= 0.1 MHz.
+DspPhaseAH1ZeroGapEngine.cs:111-125, 168, 287: BJT MNA omits emitter node e from KCL, drops complex/repeated poles in PFE, and computes wavelet errAfter as 0.15 * ||denoised - raw||^2.
+OnlineLabGatewayEngine.cs:112-160 & OnlineCloudFederationEngine.cs:71 — WebSocket framing bugs
+
+WebSocket streaming loop terminates after 24 ticks (~1.2 s), assumes single-Read HTTP header/request framing, and its RFC 6455 64-bit extended payload length decoder reads only buf[9] instead of all 8 length bytes.
+P2 — Hardcoded / Synthetic Phase Closure & Platform Engines
+DspStandardClosureEngine, DspFrontierEngine, DspDeepFrontierAndAnalogEngine, DspAnalogEquivalentsEngine, DspPhaseAA1..AH1, DspPhaseS2..AD1, PhaseV1..Z3, and Offline*/Online* engines mix real solvers with synthetic/hardcoded Gaussian curves and hardcoded metrics (Enob, EegBandPowerUv2, CisprPeakDbuv, MosG711, ConditionNumber, EspritEstFreq, etc.) that do not react to actual signal or solver outputs.
+Verified Clean Subsystems (Full Reads)
+Signal Lab Core & Generators: SignalLabDacPlanner.cs, DacClock.cs, DualChannelSource.cs, IqSignal.cs, ModulatedSignal.cs, SequenceSource.cs, SweepGenerator.cs, ListSweepGenerator.cs, FilteredSource.cs, PrbsGenerator.cs, ArbitrarySignal.cs, ArbTableOps.cs, ArbEditStack.cs, ArbEditorSession.cs, PointWave.cs, LivePlayPump.cs, SpectrumSynthesizer.cs, SampleGrid.cs, SampleGridRatio.cs, SignalLevelBound.cs, SignalTableParser.cs, WaveImport.cs, WaveformLibrary.cs, CaptureToRecipe.cs.
+RF/Impedance/FRA/Link/Parser: FraAnalyzer.cs, ImpedanceDivider.cs, ImpedanceMath.cs, ThieleSmallMath.cs, TouchstoneOnePort.cs, SnrMath.cs, PoleZeroSystem.cs, LoopSeam.cs, ExpressionEvaluator.cs, SimDataExporter.cs, SimDataImporter.cs, ModulationMath.cs, PskApskMath.cs, BpskLink.cs.
+Audio & Core Metrology/FFT: 13 of 14 files in OcsFFT.Core/Audio/ (only AudioLabAdvancedEngine 9D Mms affected), Calibration/HardwareCalibration.cs, Features/{HilbertFeatures,SpectralFeatures,TimeDomainFeatures}.cs, Fft/{FftEngine,FftMetrics,FftHarmonics,PeakInterpolation,SpectrumAnalyzer,WelchPsd,WindowFunctions}.cs.
+Recommended Fix Order
+Immediate (P0): Fix ActiveNoiseCanceller.cs:674 argument order, ArbWaveEditorWindow.xaml.cs:1627 DAC calibration order (EncodeForPin before CompensateDacTable), IsHardwareChannelSupported guards on all PA5 (ch = 1) paths, FilterCoefficientExporter / DspLabWindow.EvaluateFilterResponses SOS Q-scaling, DspLabAdvancedEngine stage shifts, VivadoVerificationEngine range ternary, VivadoTestbenchGenerator CORDIC bit widths, and DspLabBridge I/Q ChannelLayout.
+Next (P1): Fix SignalLabWindow Iq switch case, OnPlayLoadedCapture, and mid-play ChanBSumCheck stream indexing; ArbWaveEditorWindow StashFields + RangeFit session/copy/swap persistence; NativeScopeChart bucket min/max scanning without sample skipping; SignalGenerator phase accumulation and NaN guards; and the numerical/standards defects in AnalogActiveLabEngine, AudioLabAdvancedEngine, ControlSystemLabEngine, IeeeDspStandardsEngine, and OnlineLabGatewayEngine.
+Optional (P2): Replace remaining synthetic/hardcoded metrics in the DspPhase* / Phase* closure engines with outputs computed from the underlying solvers.
+
+I inspected the checkout at `875dcc7` (working tree still clean — `git status` shows 0 changed files; nothing was created, edited, or committed).
+
+**Coverage actually read end‑to‑end (12,831 lines of `Core/Rf` + 6,232 lines of App/controls):**
+`RfMetrics.cs` (555), `SpectrumMetrics.cs` (159), `Deembedding.cs` (438), `TouchstoneFile.cs` (621), `RfLabEngine.cs` (2,173), `RfAdvancedLabEngine.cs` (1,538), `RfFrontierEngine.cs` (408), `RfGapClosureEngine.cs` (442), `RfStandardClosureEngine.cs` (349), `RfAnalogEquivalentsEngine.cs` (425), `RfDeepFrontierAndAnalogEngine.cs` (457), `RfPhaseT2StandardEngine.cs` (312), `RfPhaseV2Engine.cs` (533), `RfPhaseW3Engine.cs` (658) + the remaining `RfPhase*` method surfaces, `ModulationMath.cs` (465), `PskApskMath.cs` (350), `RfLabWindow.xaml.cs` (1,319), `RfLabWindow.Advanced.cs` (2,849), `RfLabWindow.xaml` (1,261), `NativeSmithChartControl.cs` (350), `NativeHeatmapPlot.cs` (203).
+
+---
+
+# ENF OcsFFT — RF Subsystem Adversarial Audit
+
+## 1. Executive Summary
+
+| Severity | Count |
+|---|---|
+| **Critical** | **2** |
+| **High** | **6** |
+| **Medium** | **15** |
+| **Low** | **14** |
+| **Total** | **37** |
+
+**Overall verdict: the *classical* core is largely sound; the *claims* around it are not.**
+
+The textbook-level engines hold up under independent re-derivation: ABCD↔S conversion, the Kurokawa multi-port renormalization, the 1-port 3‑term OSL solve (two independent implementations, both algebraically exact), the 12‑term 2‑port SOLT inverse, Rollett K / μ₁ / μ₂ / MAG‑MSG, the Friis noise cascade, the OIP3 power-sum cascade, Hammerstad–Jensen microstrip synthesis and ε_eff, the rectangular-waveguide fc/λg/vp/vg/Z_TE/Z_M and Pozar α_c/α_d, the Butterworth and Chebyshev 0.5 dB g-value recursions, the Leeson + IEEE‑1139 jitter integral, the memory-polynomial ILA normal-equation assembly, the Alamouti combiner, the 2‑D CA‑CFAR scaling α = N(P_fa^(−1/N) − 1), and the Clarke/Jakes U‑shaped PSD. I re-derived these symbolically and they are correct as written (citations in §4).
+
+What fails is (a) **two headline metrics that are structurally incapable of reporting the physics they name** (fading is a no‑op; EVM is decision‑directed and saturates), (b) **a family of “advanced” panels whose curves are cosmetic constants dressed as computed results**, and (c) **three separate Touchstone parsers and two separate Smith-ladder engines with incompatible semantics**, where the path the UI actually uses is the weaker one.
+
+---
+
+## 2. Detailed Findings
+
+### CRITICAL
+
+---
+
+#### RF‑01 · Critical · “Rayleigh/Rician fading” in the IQ chain is mathematically a no‑op
+
+**Location:** `OcsFFT_Solution/src/OcsFFT.Core/Rf/RfLabEngine.cs:897–919` — `SimulateRfIqChain`, block `if (rayleighFading && (k % 32 == 0))` … `rI /= fadeMag; rQ /= fadeMag;`
+
+**Physics proof.** The engine multiplies the symbol by the fade magnitude and then divides by the identical value three lines later:
+
+```
+908:  fadeMag = Math.Max(0.25, Math.Sqrt(h1*h1 + h2*h2));
+914:  rI = fadeMag * (sI*cos(rot) - sQ*sin(rot));
+915:  rQ = fadeMag * (sI*sin(rot) + sQ*cos(rot));
+918:  rI /= fadeMag;      // exact inverse of line 914
+919:  rQ /= fadeMag;      // exact inverse of line 915
+```
+
+Net transfer function = 1 (to one ulp). A flat Rayleigh channel must be `y = h·s + n` with **h complex**; here (i) only |h| is used — `h = h1 + j·h2` is collapsed to a magnitude and the fading *phase* is discarded; (ii) the magnitude is removed by the AGC; (iii) the `Math.Max(0.25, …)` floor additionally truncates the Rayleigh distribution so that P(|h| < 0.25) = 0 instead of the true P(|h| < 0.25) = 1 − exp(−0.25²/(2·0.25)) ≈ 12 %.
+
+**Impact.** Every EVM/MER/BER figure produced while “Rayleigh/Rician fading” is checked is numerically identical to the AWGN case (the only residue is that the RNG stream advances, slightly perturbing the noise draws — i.e. the result *differs from AWGN by noise realignment*, not by fading). The user is shown an AWGN link labelled as a fading link.
+
+**Minimal fix.**
+```
+// per block:
+h = (g1*0.5 + 0.7) + j*(g2*0.5);      // or K-factor: h = sqrt(K/(K+1)) + sqrt(1/(K+1))*(g1+j g2)/sqrt(2)
+Complex y = h * new Complex(sI, sQ) * cfoRot;      // apply complex h, keep it
+// AGC: estimate |h| by pilot/decision averaging and divide ONCE by that ESTIMATE
+//      (normally |ĥ|, not by the instantaneous |h|), so that residual fading remains
+```
+Do not floor |h|; if a numerical guard is needed, floor at 1e‑6 and mask the block instead.
+
+---
+
+#### RF‑02 · Critical · EVM/MER are decision‑directed and saturate — the reported EVM cannot exceed ≈26 % (16‑QAM) / 6.3 % (64‑QAM) even at BER = 0.5
+
+**Location:** `OcsFFT_Solution/src/OcsFFT.Core/Signals/ModulationMath.cs:211–220` and `:258–265` (`Analyze`); reached from `RfLabEngine.cs:930`‑region call `ModulationMath.Analyze(rxI, rxQ, order, refLabels)`; also `PskApskMath.AnalyzePoints`.
+
+**Physics proof.** Even when `referenceLabels` (the known transmitted symbols) *are supplied*, the error vector is formed against the **decided nearest point**, not the transmitted point:
+
+```
+211:  int gx = NearestLevel(levels, i[s]);  int gy = NearestLevel(levels, q[s]);
+213:  int idx = gx*levelCount + gy;            // DECIDED index, referenceLabels unused
+215:  double ex = i[s] - ptsI[idx];            // error to the DECISION
+```
+Per axis the error is therefore bounded by d_min/2. For unit-average-power M‑QAM, d_min = 2/√((2/3)(L²−1)), L=√M: 16‑QAM → d_min/2 = 1/√10 = 0.3162; 64‑QAM → 1/√42 = 0.1543. With the error ≈ uniform inside ±d_min/2 (i.e. pure noise, no signal information):
+
+EVM² ≤ 2·(d_min/2)²/12 = d_min²/24 → **16‑QAM: EVM ≤ 25.8 % (MER ≥ 11.9 dB)**; **64‑QAM: EVM ≤ 6.3 % (MER ≥ 24.0 dB)**.
+
+So at an input SNR where the true BER is 0.5, the panel prints 25.8 % / 6.3 %. Because `MerDb = 10·log10(sumRef2/sumE2)` (line 263–265) is *defined* as −20·log10(EVM), both gauges show the same placeholdered number.
+
+**Impact.** (i) The EVM/MER waterfall is wrong by >10 dB in the region where the link actually fails; (ii) EVM and BER are mutually inconsistent (BER 0.5 alongside MER ≈ 12 dB); (iii) the doc-comment at lines 21–23 asserts “EVM rides the unit-power reference … the standard convention”, which is only true for a *reference-aided* EVM — the code is reference-*aided* in its BER path and decision-*directed* in its EVM path.
+
+**Minimal fix.** When `referenceLabels != null`, use `idx = referenceLabels[s]` (and the corresponding ideal point) for the error sum; keep decided indices only for the BER/constellation display. Add a separate, clearly labelled `EvmDecisionDirected` if both are wanted.
+
+---
+
+### HIGH
+
+---
+
+#### RF‑03 · High · FMCW 2‑D map discards half the range bins — the 68 m target is off the displayed axis and never detected
+
+**Location:** `OcsFFT_Solution/src/OcsFFT.Core/Rf/RfAdvancedLabEngine.cs:920–954` — `SimulateFmcwRadar2D` (`rTgt`, `nRange`), displayed via `RfLabWindow.xaml.cs:1090–1133`.
+
+**Proof.** With `nAdc = 128`, `rRes = C0/(2·bw)` = 3e8/(2·150e6) = **1.00 m** (line 977), and
+
+```
+954:  int nRange = nAdc / 2;               // 64 bins kept
+```
+the displayed range span is 0…63 m. The simulated targets are
+```
+922:  double[] rTgt = { 18.0, 42.0, 68.0 };
+```
+so target 3 (68 m > 63 m) falls outside the retained half of the spectrum, although the beat signal is **complex (I/Q)** — the beat FFT bins 64…127 are valid positive-beat bins (range 64…127 m), not an image. There is no Hermitian symmetry to justify `N/2` here. `DetectedTargets` therefore reports 2 while 3 targets were injected, and the range axis silently ends at 63 m with no truncation warning.
+
+**Impact.** A false “2 of 3 detected” CFAR score; the range axis is half the unambiguous span the ADC actually supports; users tuning chirp parameters will see targets vanish with no diagnostic.
+
+**Minimal fix.** `int nRange = nAdc;` (keep all bins; the analytic beat has no negative-frequency image), or if a real-valued front end is simulated, assert `rTgt.Max() < nRange*rRes` and surface a “range window truncated at X m” warning.
+
+---
+
+#### RF‑04 · High · The “Engen–Hoer TRL fixture de‑embedding” is a tautological scalar divide — the reported 0.0000 % error is guaranteed by construction
+
+**Location:** `OcsFFT_Solution/src/OcsFFT.Core/Rf/RfFrontierEngine.cs:101–110` — `RunTouchstoneAndTrlCalibration`.
+
+**Proof.**
+```
+103:  Complex mThru = gErrPortA * gErrPortB;
+105:  Complex mDut  = gErrPortA * s21True * gErrPortB;
+106:  Complex s21Cal = mDut / mThru;
+109:  double calErr = 100.0*(s21Cal - s21True).Magnitude / s21True.Magnitude;
+```
+⇒ `s21Cal = (gA·s21·gB)/(gA·gB) ≡ s21True` exactly ⇒ `calErr ≡ 0` for every input, every frequency. No Thru, Reflect or Line measurement matrix is ever formed, no 8‑term error box is solved, no port‑swap is performed. The summary string “Engen‑Hoer TRL Fixture De‑Embed: Raw=…% -> Calibrated=0.0000%” is a self‑fulfilling identity, not a calibration result.
+
+**Impact.** A headline “calibration accuracy” of 0 % is presented to the user; in reality the panel demonstrates nothing about TRL and will keep showing 0 % even if the underlying de‑embedding code (which *is* correct, see RF‑05/§4) is broken.
+
+**Minimal fix.** Either (a) relabel as “TRL fixture‑loss normalisation demo: S21_cal = S21_meas/S21_thru” and drop the 0 % claim, or (b) implement the real 8‑term solve: measure Thru/Reflect(port1)/Reflect(port2)/Line, form `[T] = [T_A]·[T_DUT]·[T_B]`, extract `[T_A],[T_B]` from `T_thru = T_A·T_B` and `T_line = T_A·e^{−γl}·T_B`, then `T_DUT = T_A^{-1}·T_meas·T_B^{-1}`, and report the residual on an *independent* verification standard.
+
+---
+
+#### RF‑05 · High · A family of “advanced” panels plots fabricated constants as if they were computed RF results
+
+**Location / Proof (each one verified line-by-line):**
+
+| # | Claimed result | Reality (file:line) |
+|---|---|---|
+| a | Rate‑1/2 K=7 Viterbi & IEEE 802.11n **LDPC BER** (“Monte‑Carlo + analytical bound”) | `RfGapClosureEngine.cs:269` `pSoft = 0.5·erfc(√(eLin·0.5·5))`, `:274` `ldp = 0.5/(1+exp(ldpcArg·2.2))·exp(−…)·simNoise`. No encoder, no decoder, no codeword. `simNoise` is a ±5 % random multiplier. |
+| b | **Coding gain @ 1e‑3 = 4.4 dB** | `RfGapClosureEngine.cs:259` `ebAt1e3Unc = 6.8, ebAt1e3Ldpc = 2.4` — two literals never used to generate (a); `:346` returns their difference. |
+| c | **Dolph–Chebyshev −30 dB SLL** pattern | `RfStandardClosureEngine.cs:318` `cheb = |θ|<9° ? unif : clamp(unif−12, −45, −30)` — the uniform pattern minus 12 dB clamped; no Chebyshev polynomial, no nulls, a flat −30 dB floor outside ±9°. |
+| d | **4×4 MIMO water‑filling** capacity | `RfStandardClosureEngine.cs:285` `cap = Σ log2(1+(p/4)λᵢ²)` over hardcoded `sv = {2.1,1.4,0.85,0.35}` — equal power, no bisection/level search ⇒ this is the equal‑power capacity, mislabelled. |
+| e | **Mutual coupling S21 = −16.8 dB**, hybrid‑OMP BF = 94 % of digital | `RfStandardClosureEngine.cs:342`, `:307` (`hyb = 0.94*dig`) — constants. |
+| f | **PA load‑pull contour** and **P_opt = 33.4 dBm** | `RfStandardClosureEngine.cs:249` literal; contour is a fixed ellipse (r=0.24/0.19) around a fixed centre. |
+| g | **RRC ISI eye diagram** and “Eye opening = X %” | `RfStandardClosureEngine.cs:161` `eyeV = cos(πu)·(1−0.15(1−α))`; `:163` `opening = 100(0.72+0.24α)`. No PRBS, no filter, no ISI. |
+| h | **Colpitts oscillator start‑up** | `RfStandardClosureEngine.cs:239` `env = 2.4·tanh(0.28t)` × `sin(2π·1.2t)` — an analytic envelope, no circuit solve. |
+| i | Superheterodyne vs zero‑IF **spectra** | `RfDeepFrontierAndAnalogEngine.cs:179–185` Gaussian bumps; `desired` and `imageTone` are computed and then never used — `:185` `if (Math.Abs(desired) < 0.0 && …)` is a **provably false** condition (dead code). |
+| j | Superhet **VCO phase noise (dBc/Hz)** | `RfDeepFrontierAndAnalogEngine.cs:203` `leeson = 1e-16·(1+(f0/2Qfm)²)(1+fc/fm)`, clamped to −155 — a fixed −160 dBc/Hz floor with no F and no carrier power, i.e. absolute dBc/Hz is arbitrary (contrast the correct `RfLabEngine.AnalyzePhaseNoiseLeeson`). |
+| k | **LNA constant‑gain circles** | `RfDeepFrontierAndAnalogEngine.cs:279–290` centre (0.42, 0.36) and radius `0.48−0.02·G` are literals; `RfAdvancedLabEngine.cs:514–515` `cG = conj(s11)*0.85; rG = 0.28;` — the comment says “approximated around s11*”. No Γ_L = f(G_A) solve. |
+| l | **2.4 GHz FM spurious/channel spectrum** for 5G NR ACLR | `RfFrontierEngine.cs:246` `roll = −52(1−exp(−(af−9)/0.45))` — the ACLR number is a property of this fabricated curve, so the “TS 38.101 ≥ 45 dB” pass verdict is meaningless. |
+| m | Rayleigh **16/64‑QAM analytical BER** | `RfAdvancedLabEngine.cs:588–589` `ana = 0.5(1−√(γ/(1+γ))); if QAM16 ana *= 2.8; if QAM64 ana *= 5.2` — BPSK curve × a fudge factor. |
+| n | **P.618 rain attenuation** with a user frequency | `RfGapClosureEngine.cs:404–409` hardcoded Ku/Ka coefficients at 14/28 GHz, `lEff = 4.2/sin θ`; the `freqGhz` argument is never used and the horizontal reduction factor r is absent. |
+
+**Impact.** These panels are indistinguishable in the UI from the numerically correct ones. A student or reviewer cannot tell which “M.Sc./Ph.D.” tab computes physics and which returns a drawing.
+
+**Minimal fix.** Add a `Synthetic` / `Illustrative` flag to every result record and render a badge in the KPI bar; or replace each with the real computation (an LDPC min-sum decoder over a 648-bit codeword is ~150 lines; a water-filling bisection already exists in `RfLabEngine.WaterfillingCapacity`, lines 1972‑1996 — reuse it instead of the equal‑power loop).
+
+---
+
+#### RF‑06 · High · Three independent Touchstone parsers; the path the UI uses for `.s2p` import ignores the option line
+
+**Location:** `TouchstoneFile.cs:44` (`TouchstoneParser.Parse`, spec-compliant), `RfFrontierEngine.cs:141` (`ParseTouchstoneS2p`, ignores `#`), `RfPhaseV2Engine.cs:290` → `OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText` (dB-only, ignores `#`); used by `RfLabWindow.Advanced.cs:246,294` and `RfPhaseW3Engine.cs:221`.
+
+**Proof.** `RfFrontierEngine.ParseTouchstoneS2p` (`:141–170`) skips every line starting with `!` or `#` (`:150`) and parses tokens as RI/GHz unconditionally (`:153–160`). A file declaring `# MHz S MA R 75` is therefore read with GHz frequencies (factor 1000 error) and its magnitude/angle pairs are interpreted as real/imaginary. `OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText` returns only dB magnitudes, discarding phase entirely.
+
+**Impact.** Any real VNA export in MA or DB format, or in MHz/kHz, is silently misread by the advanced RF tab and the VNA‑calibration tab; the resulting plots look plausible. The correct parser (`TouchstoneParser`, which does honour `HZ/KHZ/MHZ/GHZ`, `RI/MA/DB`, `R`, `[Reference]`, `[Number of Ports]`, `[Two-Port Data Order]`) is used only by Tab 3.
+
+**Minimal fix.** Delete `ParseTouchstoneS2p` and route both advanced call sites through `TouchstoneParser.Parse`; keep complex S‑parameters end-to-end (`SParameterSet`) rather than projecting to dB arrays.
+
+---
+
+#### RF‑07 · High · Stability conclusion (K, |Δ|, “UNCONDITIONAL”) computed from magnitude‑only data
+
+**Location:** `OcsFFT_Solution/src/OcsFFT.Core/Rf/RfPhaseV2Engine.cs:301–310` (`RealS2pLnaAndZeroIfResult`).
+
+**Proof.**
+```
+301–304:  s11 = 10^(S11Db/20); … s22 = 10^(S22Db/20);      // real magnitudes only
+305:      delta = |s11*s22 - s12*s21|;                      // phases dropped
+306:      k = (1 - s11² - s22² + delta²) / (2*s12*s21);
+```
+The exact Rollett invariant requires the **complex** Δ = S11S22 − S12S21. Using |S11||S22| − |S12||S21| is not |Δ|; the two differ by the relative phase and can differ by a factor of order (|S12S21|/|Δ|). Since the reported verdict is `minK > 1 ? "UNCONDITIONAL" : "STABILIZE"` (`:342`), the verdict is unsound: a device with |Δ| > 1 (potentially unstable) can be declared unconditionally stable.
+
+**Impact.** The “LNA loaded from a real .s2p” panel can certify an unstable amplifier as UNCONDITIONAL — the single most consequential RF statement the subsystem makes.
+
+**Minimal fix.** Parse the complex S‑parameters (see RF‑06) and compute K = (1 − |S11|² − |S22|² + |Δ|²)/(2|S12S21|) with complex Δ, plus μ₁, μ₂; refuse to report K at all when only dB magnitudes are available (“phase required”).
+
+---
+
+#### RF‑08 · High · VNA calibration panels: hard‑coded error boxes, fictitious fixtures, and a DUT that is never measured through the error box
+
+**Locations:**
+- `RfAdvancedLabEngine.cs:478–480, 518–536` — `AnalyzeLnaAndVnaOsl`: `e00 = 0.03 − j0.02`, `e11 = 0.08 + j0.05`, `e1001 = 0.92 − j0.10`, and `rawDut` defaulting to `0.28 − j0.32` when `|rawDut| < 1e‑9`. All O/S/L “measurements” and the DUT are synthesised inside the method from these literals; the returned “VNA OSL removed X % raw error” never sees user data.
+- `RfLabWindow.xaml.cs:644–660` (`OnRunDeembed`): the fixture is fabricated as `S21 = 0.92∠(−0.06·f_GHz)`, `S11 = 0.05∠(−0.03·f_GHz)`, `fixA = fixB`, then passed to `Deembedding.RemoveFixturesSweep`. There is no fixture file import and no fixture S‑parameter input.
+- `RfPhaseW3Engine.cs:270–287`: when the user *does* supply real Open/Short/Load `.s1p` files, the measured DUT is fabricated as `gammaMeas = FromPolarCoordinates(s11Lin, −0.45f)` (`:282`) — i.e. **the raw DUT is not pushed through the error box** — and then the OSL inverse is applied to it. In the bundled branch the DUT *is* pushed through (`:286–287`) and the inverse is correct.
+
+**Proof of the inconsistency (W3 path).** The OSL forward model is m = e_D + e_RΓ/(1 − e_SΓ) (as used at `:287`). At `:282` the measurement is Γ_meas = |S11|∠(−0.45f), an *unperturbed* reflection. Applying Γ = (Γ_meas − e_D)/(e_R + e_S(Γ_meas − e_D)) (`:291–292`) to a value that never went through the box returns a number with no relation to the true load: e.g. with e_D = 0.06, e_R ≈ 0.94, e_S ≈ 0.08 and Γ_meas = 0.30, the “calibrated” result is ≈ 0.26 instead of 0.30, and the bias grows with |e_D|.
+
+**Impact.** The three calibration panels teach the wrong thing and cannot validate real hardware; the “raw error removed” percentages are properties of literals.
+
+**Minimal fix.** (i) Add fixture/standard file pickers and plumb the `SParameterSet`s in; (ii) in the custom‑standards branch, generate the raw DUT by *forward* application of the solved (e_D,e_S,e_R) to the true load (as `:286–287` already does), so the inverse is exercised; (iii) if no user data is present, label the panel `DEMO/DETERMINISTIC` in the summary string.
+
+---
+
+### MEDIUM
+
+---
+
+#### RF‑09 · Medium · Cascaded P1dB derived from cascaded OIP3 by the single‑stage 9.6 dB rule
+
+**Location:** `RfLabEngine.cs:706` — `double cascP1DbOut = cascOip3Dbm - 9.6;`
+**Proof.** OIP3 − P1dB ≈ 9.6 dB holds for a *single* BJT/FET stage. The cascade law for compression is a power sum, `1/P1dB,out = Σ_i 1/(G_tail,i · P1dB,i)`, exactly analogous to the OIP3 sum implemented 12 lines earlier (`:678–690`). Using the 9.6 dB rule on the *cascaded* OIP3 ignores the distribution of the compression across stages; for a chain whose last stage dominates compression but whose first stage dominates OIP3 the error is many dB. It also makes the AM/AM soft‑compression model (`:781`) saturate at a non‑physical level.
+**Impact.** P1dB, the Pin/Pout sweep and the IM3 clamp all inherit the error.
+**Fix.** Add `P1dBDbm` to `RfStageSpec`, accumulate `invP1db += 1/(tailGain·p1dbMw)` in the same reverse loop as `:678–690`, and report that value. Keep the 9.6 dB rule only as a per‑stage default when a stage omits P1dB (and say so).
+
+---
+
+#### RF‑10 · Medium · ACPR/ACLR geometry is non‑standard in both engines (offset 1.36× channel width; DPD adjacent band 2× wide)
+
+**Locations:** `RfLabEngine.cs:1013` (`AcprDb(psd, f, 0.0, 1.1·Rs, 1.1·Rs, 1.5·Rs)`); `RfLabEngine.cs:1633` (same shape with `symBw`); `RfAdvancedLabEngine.cs:1346–1354` (`ComputeCenteredAcpr`).
+**Proof.** With main BW = 1.1·Rs the main channel occupies ±0.55·Rs. The adjacent channel is centred at 1.5·Rs with half width 0.55·Rs ⇒ [0.95·Rs, 2.05·Rs]. A first‑adjacent‑channel measurement (802.11/3GPP convention) places the adjacent channel edge‑to‑edge with the main channel: [0.55·Rs, 1.65·Rs]. The measured band is therefore displaced outward by 0.4·Rs, i.e. **optimistic** by however much the splatter decays between 0.55 and 0.95 Rs. Separately, `ComputeCenteredAcpr` integrates `bIn = round(0.045n) = 46` bins for the main channel and `bAdjEnd − (bIn+bGuard) = 92` bins for the adjacent channel (`:1350–1353`) — **2× the main‑channel bandwidth**, adding ≈ +3 dB to every reported ACPR.
+**Impact.** ACPR values are not comparable with a spectrum analyser or a standard; the DPD “ACPR improvement” survives (both sides biased equally) but the absolute dBc numbers do not.
+**Fix.** Adjacent band = [0.55·Rs, 1.65·Rs] for a 1.0× spacing, and make the adjacent band exactly as wide as the main band in `ComputeCenteredAcpr`.
+
+---
+
+#### RF‑11 · Medium · “Ch Power (dBm)” and “PSD (dBm/Hz)” are uncalibrated — the channel power is a constant +13.01 dBm
+
+**Locations:** `RfLabEngine.cs:986–997` (`specDb = 10log10(psdLinear·1000/50)`), `:1009` (`ChannelPowerDbm`), axis title at `RfLabWindow.xaml.cs:103` (“PSD (dBm/Hz)”).
+**Proof.** `shapedI/Q` are normalised so that `Σ|·|²/bbLen = 1` in dimensionless units (`:886–889`). `psdLinear = |X|²/(Σw²·fs)` then integrates to ≈ 1 “unit²”. `ChannelPowerDbm` divides that by 50 Ω and takes 10·log10(W·1000) ⇒ `10·log10(1000/50)` = **+13.01 dBm**, independent of modulation, SNR, PA backoff or any user input. There is no voltage reference and no ADC full‑scale.
+**Impact.** A dBm readout that cannot change is presented next to EVM/BER; users will quote it.
+**Fix.** Either normalise the baseband to a stated reference (e.g. “0 dBFS = 1 V_rms into 50 Ω”) and document it in the axis label, or report dBFS/dBc‑relative‑to‑channel and drop the dBm claim.
+
+---
+
+#### RF‑12 · Medium · TDR impulse response carries an extra `nFft/winSum` scale that depends on the display settings
+
+**Location:** `RfMetrics.cs:392–428` — `ComputeTdr`.
+**Proof.** `FftEngine.Inverse` is the un‑normalised‑direction transform with a 1/N factor (`FftEngine.cs:58–67`), so the continuous impulse response is exactly `h(t_i) = re[i]/dt`. The code uses
+```
+398:  impScale = nFft / (winSum * dt);
+428:  gammaImp[i] = re[i] * impScale;         // = h(t_i) * (nFft / winSum)
+```
+With a Kaiser window `winSum ≈ nPos` (the accumulated weights) and `nFft ≥ 2·nPos·zeroPad`, this multiplies the impulse by ≈ 4 (+12 dB) at the UI's `zeroPad = 2` (`RfLabWindow.xaml.cs:611`), by ≈ 8 at 4, etc. Meanwhile the *step* response (`:409–427`) is correctly normalised — its asymptote is `Σ_n h[n] = X[0] = Γ(f=0)` — so the two traces in the same plot disagree by exactly this factor, and the impulse amplitude changes when the user changes the zero‑pad factor or the window.
+**Impact.** Impulse reflection coefficients cannot be read as Γ; a single 0.5 reflection shows as ≈2.0.
+**Fix.** `impScale = 1.0/dt;` (or normalise the impulse so that a single ideal reflection returns |Γ| by dividing by the window's coherent gain, applied identically to both traces).
+
+---
+
+#### RF‑13 · Medium · The impedance‑match Smith trajectory is decorated with a non‑physical “bend”
+
+**Location:** `RfLabEngine.cs:558–567`.
+**Proof.**
+```
+563:  Complex gPt = gStart * (1.0 - u);                       // radial wipe to the origin
+564:  double bend = Math.Sin(Math.PI*u) * 0.16 * (xLoad >= 0 ? -1 : 1);
+566:  res.SmithTrajectoryIm[i] = gPt.Imaginary + bend;
+```
+A physical L‑section moves on a **constant‑conductance circle** (shunt element) and then a **constant‑resistance circle** (series element). Adding `0.16·sin(πu)` to Im(Γ) produces a curve that lies on neither; at u = 0.5 it has moved 0.16 in Im with no corresponding change in Re, which is not on any constant‑g or constant‑r circle of the Z0 = 50 Ω chart.
+**Impact.** The Tab‑2 Smith chart shows a matching path that no network can produce — the core didactic artifact of that tab.
+**Fix.** Emit the two real arcs: `Γ₁ = Γ_load`; apply `B` → `Γ₂ = (1−Y')/(1+Y')` with `Y' = 1/Γ(Z_L) + jB`; apply `X` → `Γ₃ = (Z₂ + jX − Z0)/(Z₂ + jX + Z0)`; sample each arc with ~24 points.
+
+---
+
+#### RF‑14 · Medium · LNA constant‑gain circles are hard‑coded circles; one noise circle uses a fabricated scaling
+
+**Locations:** `RfAdvancedLabEngine.cs:513–515` (`cG = conj(s11)*0.85; rG = 0.28`), `RfDeepFrontierAndAnalogEngine.cs:279–291` (`gCenterRe = 0.42, gCenterIm = 0.36`, `gRad = clamp(0.48 − 0.02·G)`, `nParam = (F − Fmin)·0.45`).
+**Proof.** The constant available‑gain circle is fully determined by S: `C = g_a·C₁*/(1 + g_a(|S11|² − |Δ|²))`, `r = √(1 − 2K g_a|S12S21| + g_a²|S12S21|²)/|1 + g_a(|S11|² − |Δ|²)|` with `g_a = G_A/|S21|²`. None of these appear. The noise circle at `:283–285` omits both `1/r_n` and the `|1+Γ_opt|²` factor that the sibling implementation (`RfAdvancedLabEngine.cs:503–506`) correctly includes, so the two panels draw different noise circles for the same nominal (F, Γ_opt).
+**Impact.** Gain/noise circle intersections — the entire LNA design workflow — are meaningless; the two tabs contradict each other.
+**Fix.** Implement `GainCircleFromGA(s, G_A_db)` and `NoiseCircle(F_db)` once in `Core.Rf` (the correct noise circle already exists at `RfAdvancedLabEngine.cs:503–506`) and call it from both panels.
+
+---
+
+#### RF‑15 · Medium · 3‑D UPA directivity: 2‑D integration uses `nTh·nPh` instead of the trapezoid cell count
+
+**Location:** `RfAdvancedLabEngine.cs:885–892` — `ComputePlanarArray3DPattern`.
+**Proof.** `D = 4π / ∬|F|² sinθ dθ dφ`. The code accumulates `sumGainLin = ΣΣ|F|²·|sinθ|` (with duplicated φ = 0/360 and θ = ±90 endpoints, i.e. trapezoid weights) and then
+```
+891:  dirLin = (2.0 * cnt) / (sumGainLin * Math.PI);      // cnt = nTh*nPh = 2025
+```
+The correct factor for a trapezoid sum with `Δθ = π/(nTh−1)`, `Δφ = 2π/(nPh−1)` is `2·(nTh−1)(nPh−1)/(π·Σ)` = `2·1936/(πΣ)`. Using 2025 overestimates D by 2025/1936 = 1.046 ⇒ **+0.195 dB**. Additionally `elem = max(0.05, cos θ)` (`:878`) puts a constant 0.05 element factor over the whole back hemisphere, so the integral includes a spurious −26 dB floor.
+**Impact.** Small but systematic directivity bias, and a back‑hemisphere lobe that a real forward‑facing element cannot have.
+**Fix.** `dirLin = 2.0*(nTh-1)*(nPh-1)/(Math.PI*sumGainLin);` and use `elem = Math.Max(0, Math.Cos(th))`.
+
+---
+
+#### RF‑16 · Medium · Circular‑waveguide attenuation is a hand‑drawn curve, ~38× too low in the evanescent region
+
+**Location:** `RfStandardClosureEngine.cs:201` — `AnalyzeCircularWaveguideAndSkinDepth`.
+**Proof.** `atten[i] = f <= fc ? 35·√(1 − (f/fc)²) : 0.08·√(f/fc)` dB/m. Below cutoff the evanescent attenuation is α = k_c = 2π·f_c/c Np/m ⇒ in dB/m `8.686·2π·f_c/c`. For the default a = 12 mm, f_c(TE₁₁) = 1.8412·c/(2πa) = 7.32 GHz ⇒ α(0) = 8.686·153.4 = **1333 dB/m**, versus the code's **35 dB/m**: a factor 38. Above cutoff the true TE₁₁ conductor loss is `α_c = R_s/(a·η·b'·√(1−(fc/f)²))·(…)` ≈ 0.02–0.1 dB/m near f_c and *decreasing* after the minimum — the code's `0.08·√(f/fc)` increases monotonically with no dependence on σ, a or η (the file even computes `sigmaCu`, `mu0` at `:194` and uses them only for the skin depth).
+**Impact.** The circular‑waveguide tab contradicts the (correct) rectangular‑waveguide tab in the same window.
+**Fix.** `α_c(TE11) = (R_s/(a·η·√(1−(fc/f)²)))·(0.5 + (fc/f)²/(1−…))` per Pozar §3.4 with the TE₁₁ Bessel root; below cutoff use `α = 8.686·√(k_c²−k²)` with the dielectric factor.
+
+---
+
+#### RF‑17 · Medium · CFO estimator is fed `phasePower = 1` for 16‑QAM/64‑QAM/8‑PSK/APSK
+
+**Location:** `RfLabEngine.cs:930` — `CarrierFreqOffsetHz(cfoComplex, symbolRateHz, order == 4 ? 4 : 1)`.
+**Proof.** The estimator (`ModulationMath.cs:421–444`) averages `r[k]·r*[k−1]` and takes its argument; the data‑modulation phase must be removed by an M‑th power. QPSK gets `4` ✓; 16‑QAM and 64‑QAM get `1`, so the constellation's own phase transitions (`Δφ ∈ {0, ±π/2, ±π, arcsin…}`) dominate the average. The estimator's own documentation (`:420`) states “use 4 for QPSK”.
+**Impact.** “Est. CFO” is a random walk driven by the data for every scheme other than QPSK; at 26 dB SNR a requested 1 kHz offset is reported as tens of kHz with either sign.
+**Fix.** `int pp = (order == 4) ? 4 : 4;` for QAM (4th power removes QAM symmetry too); for 8‑PSK use 8; for APSK use M.
+
+---
+
+#### RF‑18 · Medium · `HermitianEigen` Jacobi budget (20·dim rotations) is insufficient for a max‑off‑diagonal strategy
+
+**Location:** `RfAdvancedLabEngine.cs:1418` — `for (int it = 0; it < 20 * dim; it++)`.
+**Proof.** The loop annihilates one element per iteration chosen as the global maximum off‑diagonal. A single cyclic sweep needs `dim(dim−1)/2` rotations; for the M = 10 sensor case (`dim = 20`) that is 190, and 20·dim = 400 ⇒ ≈ 2.1 sweeps; for `dim = 32` (M = 16) 496 per sweep vs a budget of 640 ⇒ ≈ 1.3 sweeps. Classical convergence to `maxOff < 1e‑12` needs 5–10 sweeps. The sibling implementation uses `50·n²` (`RfLabEngine.cs:1926`), i.e. ~160× more work.
+**Impact.** The MUSIC noise‑subspace and the ESPRIT signal subspace are computed from under‑rotated eigenvectors ⇒ noise‑subspace leakage that flattens the MUSIC nulls and biases the ESPRIT angles, worst at high M — exactly where the “coherent multipath” demo is supposed to shine.
+**Fix.** Iterate to a sweep count (`int maxIter = 100*n*n`) or until `maxOff < eps·‖A‖`, not `20*dim`; better, converge on the sweep norm.
+
+---
+
+#### RF‑19 · Medium · The “Richards–Kuroda 3rd‑order stub LPF” is not synthesised — no g‑values, no Kuroda transform
+
+**Location:** `RfGapClosureEngine.cs:186–205` — `AnalyzeMicrostripAndRichardsFilter`.
+**Proof.** The cascade is fixed: one unit element `zUe = 62.5 Ω` and two identical open stubs `zStub = 100 Ω` (`:180`), with `θ = (π/4)·f/fc` (`:191`). A Kuroda transform takes series stubs + unit elements and produces shunt stubs + **impedance transformers** (`n² = 1 + Z_ue/Z_stub`); no transformer appears anywhere, and the two 100 Ω stubs are not derived from any prototype g‑value. The network is a 2‑stub + 1‑UE commensurate filter, a 2nd‑order (not 3rd) response.
+**Impact.** The panel's passband/stopband cannot be designed to a specification; changing order or ripple is impossible. Also `s21Db`/`s11Db` are clamped at −60/−50 dB (`:206–207`), hiding the true stopband.
+**Fix.** Synthesise from g‑values: `Z_stub,k = Z0/g_k`, `Z_ue = Z0`, insert Kuroda sections `Z' = Z(1 + Z_ue/Z_stub)`, and integrate the ABCD cascade — then the order/ripple parameters become meaningful.
+
+---
+
+#### RF‑20 · Medium · Coupled‑line BPF: linear (not bandpass) frequency mapping; fabricated gap rule; S11/S21 not power‑consistent
+
+**Location:** `RfDeepFrontierAndAnalogEngine.cs:347–353` — `SynthesizeCoupledMicrostripFilter`.
+**Proof.** `x = (f − f0)/(0.5·BW)` is the **low‑pass** prototype variable; a band‑pass prototype requires `Ω = (1/FBW)(f/f0 − f0/f)`. With the linear map the response is symmetric about f0 and the skirt slope/ultimate rejection are wrong (the true band‑pass response is asymmetric, and the lower stopband is compressed). Separately `s11 = √(1 − 1/pLoss)` assumes a *lossless* network (|S11|²+|S21|² = 1) while `:353` then subtracts a 0.85 dB insertion loss from S21 only ⇒ |S11|²+|S21|² = 0.82 at midband, an impossible passive network. The geometry is invented: `s = h·0.8/((Z0e−Z0o)/50)` (`:333`) has no basis in coupled‑line synthesis. (The J‑inverter values at `:317–323` *are* correct.)
+**Impact.** Fabrication numbers (W, S) for a “3rd‑order 0.1 dB Chebyshev BPF” that would not give the plotted response.
+**Fix.** Use `Ω`; compute S21 and S11 from the same lossy ABCD (or scale S11 by the same loss factor); obtain W/S from a coupled‑microstrip synthesis (Bryant–Weiss / conformal‑mapping inverse) rather than the 1/x rule.
+
+---
+
+#### RF‑21 · Medium · Nine export handlers with no exception handling; UTF‑8 BOM on reports and KiCad output
+
+**Locations:** `RfLabWindow.xaml.cs:356–383` (`OnRfExportReport`, `File.WriteAllText(..., Encoding.UTF8)` at `:378`, no `try`); `:428–452` (`OnExportTxLineS1p`, no `try`); `RfLabWindow.Advanced.cs:229` (Gerber), `:239` (HTML, `Encoding.UTF8`), `:320` (DXF), `:337` (KiCad `.kicad_mod`, `Encoding.UTF8`) — **all** without `try`.
+**Proof.** `Encoding.UTF8` in .NET Framework/.NET emits the 3‑byte BOM `EF BB BF`. Contrast the one correct site: `RfLabWindow.xaml.cs:597` uses `new UTF8Encoding(false)` for the Touchstone save. An `IOException`/`UnauthorizedAccessException` inside a WPF `Click` handler with no `try` is an unhandled exception on the dispatcher ⇒ application termination.
+**Impact.** A disk‑full or read‑only target (or a OneDrive-synced folder) crashes the whole RF Lab instead of showing a message; the KiCad footprint and the offline HTML report carry a BOM.
+**Fix.** Wrap every `File.WriteAllText` in `try/catch (Exception ex) { RfHintText.Text = "Export failed: " + ex.Message; }` and replace `Encoding.UTF8` with `new UTF8Encoding(false)` (or `Encoding.ASCII` for Gerber/DXF/KiCad, which is what the other sites do).
+
+---
+
+#### RF‑22 · Medium · Two generic parameter boxes (`Param A`/`Param B`, clamp [1,500]) are reused as ohms, kilometres, µs and counts; the radar pulse width is hidden
+
+**Locations:** `RfLabWindow.Advanced.cs:593–594` (`pA`, `pB` clamped to [1,500]); `:1311` `SolveStepByStepSmithMatching(Math.Max(5.0, pA), pB - 40.0, …)` — `rLoad = pA Ω`, `xLoad = pB − 40 Ω`; `RfLabWindow.xaml.cs:1122` `SimulateRadarRangeDoppler(fcGhz, bwMhz, 6.0, priUs, pulses, snr)` — the pulse width is the literal `6.0`.
+**Proof.** In mode 45 the *same* two boxes that elsewhere carry dB or km become a resistance in Ω and a reactance in Ω (`xLoad` spans −39…460 Ω). In the radar tab there is no pulse‑width control at all, so `nPulseSmp = round(pulseUs·1e‑6·fs)` is fixed at 6 µs·fs while the summary string prints the *passed* τ (`RfLabEngine.cs:1533` format arg `pulseUs`) — meaning the printed τ is right by construction only because the caller hardcodes 6.0; and `RfLabEngine.cs:1402` clamps `nPulseSmp` to ≤ 512, after which the *simulated* τ (`tau = nPulseSmp/fs`, `:1406`) no longer equals the printed one.
+**Impact.** Users cannot tell what the boxes mean per mode (no unit label, no per‑mode bounds), and the processing‑gain figure mixes the requested BW with a silently quantised τ.
+**Fix.** Give each mode its own labelled, unit‑bearing, individually bounded controls (or a per‑mode descriptor table driving the labels), expose pulse width, and print the *effective* `tau = nPulseSmp/fs` from the engine rather than the requested value.
+
+---
+
+#### RF‑23 · Medium · P.618 rain model: frequency argument unused, no reduction factor, fixed 4.2 km rain height
+
+**Location:** `RfGapClosureEngine.cs:395–411` — `SimulateFdtd2DAndItuRainLink(double freqGhz, double elevDeg)`.
+**Proof.** `freqGhz` is accepted and never referenced; `gKu = 0.0367·R^1.154` and `gKa = 0.186·R^1.043` are the P.838‑3 horizontal coefficients at 14 GHz and ~28 GHz respectively; `lEffKm = 4.2/sin(el)` (`:398`) omits the horizontal reduction factor `r = 1/(1 + 0.78√(L_G·γ_R/f) − 0.38(1 − e^{−2L_G}))` and the `0.01 %` exceedance adjustment of P.618 §2.2.2.
+**Impact.** At 38 GHz or 6 GHz the tab reports the wrong gas/rain attenuation; the “ITU‑R P.618” label is a namesake only.
+**Fix.** Table‑interpolate k, α vs frequency and polarization, and implement the P.618 reduction factor; or rename to “single‑layer rain estimate”.
+
+---
+
+### LOW
+
+---
+
+#### RF‑24 · Low · `ParseD` accepts `NaN`/`Infinity`; the transmission‑line engine has no finite guards on R, X, length or α
+
+**Location:** `RfLabWindow.xaml.cs:1313–1318` (`ParseD` uses `double.TryParse`, which succeeds for `"NaN"`/`"Infinity"` — `NumberStyles.Float` accepts them), `RfLabEngine.cs:263–275`.
+**Proof.** Guards exist only for `z0`, `freqHz`, `velocityFactor`; `rLoad`, `xLoad`, `lengthMeters`, `alphaDbPerM` are guarded with `< 0` comparisons which are **false** for NaN ⇒ NaN survives into `gammaL`, `zIn`, and all four chart arrays. The charts then plot nothing and the readout shows `NaN`.
+**Fix.** `if (double.IsNaN(v) || double.IsInfinity(v)) return fallback;` in `ParseD`, plus `if (!(rLoad > 0) || !double.IsFinite(xLoad) …)` guards in the engine (and the same pattern in `DesignImpedanceMatch`, which guards `rLoad` but not `xLoad`).
+
+---
+
+#### RF‑25 · Low · Null‑masked group‑delay bins are plotted as 0 ns
+
+**Location:** `RfLabWindow.xaml.cs:739` — `ns[i] = double.IsNaN(gd.DelaysSeconds[i]) ? 0.0 : …`.
+**Proof.** `RfMetrics.GroupDelayDetailed` deliberately returns `NaN` for transmission nulls (`RfMetrics.cs:135–146`) so that a null is an *absence*, not a delay of zero. The UI converts those to `0.0`, drawing a 0 ns line through the reject band.
+**Fix.** Emit `double.NaN` (the plot control already skips non‑finite samples elsewhere) or draw a gap.
+
+---
+
+#### RF‑26 · Low · Stub search grid quantisation and a mislabelled “Q”
+
+**Location:** `RfLabEngine.cs:470–486` (2000-point scan, `bestD1` resolution 2.5e‑4 λ), `:490` (`qVal = |rEff − z0|/(2√(z0 rEff))`), `:479` (`qVal = |bestB1|`), summary prints “Q ≈ {qVal}”.
+**Proof.** For mode 0 `qVal` is the L‑section loaded Q (correct); for mode 1 it is a susceptance in siemens (not a Q); for mode 2 it is |Γ| (not a Q). The same field is printed under the same label for three different quantities.
+**Fix.** Return a nullable `QualityFactor` per topology, leave it null for stub/λ4, and label the 1‑D scan resolution (“d = x λ ± 2.5e‑4 λ”).
+
+---
+
+#### RF‑27 · Low · −10 dB bandwidth counts sample points (non‑contiguous, off‑by‑one df)
+
+**Location:** `RfLabEngine.cs:569–570` — `bwCount` incremented per point with `s11 <= −10`; `dfStep = 2·freqHz/(pts−1)`.
+**Proof.** `bwCount·dfStep` equals `(n_above−1)·df` only for a contiguous band; a multi‑notch response double counts. `dfStep` is `span/(pts−1)` but each counted point should contribute one *interval*, not one point.
+**Fix.** Find the first and last crossing with linear interpolation and take the difference; or use `(count−1)·df`.
+
+---
+
+#### RF‑28 · Low · Two Smith‑ladder engines with incompatible units for the same `Value` field
+
+**Location:** `RfAdvancedLabEngine.cs:214–236` (`w * st.Value`, `-1/(w*st.Value)` ⇒ **SI** henries/farads) versus `RfPhaseT2StandardEngine.cs:110–123` and `NativeSmithChartControl.cs:246–270` (`w*Value*1e-9`, `w*Value*1e-12` ⇒ **nH/pF**), fed from `RfLabWindow.Advanced.cs:341–345` with values 2.2 / 1.8 / 3.3 / 1.5.
+**Impact.** Calling the Core `ComputeInteractiveSmithTrajectory` with the UI's step list yields reactances 10⁹ times too large (a 2.2 nH inductor becomes 2.2 H). Latent today, catastrophic the moment the panels are unified.
+**Fix.** Add an explicit unit to `SmithStepSpec` (`ValueSi` vs `ValueNh`) or normalise at the boundary.
+
+---
+
+#### RF‑29 · Low · `ComputeComplexPsd` can over‑run its input
+
+**Location:** `RfLabEngine.cs:1855–1866` — `int n = NextPowerOfTwo(min(2048, x.Length)); for (i < n) re[i] = x[i].Real * w;`
+**Proof.** If `x.Length` is not a power of two and < 2048 (e.g. 1500 ⇒ n = 2048), `x[i]` is out of range. Only the DPD path (always 2048) reaches it today.
+**Fix.** `int n = Math.Min(x.Length, 2048)` and pad explicitly, or guard with `i < x.Length`.
+
+---
+
+#### RF‑30 · Low · `ExportTouchstoneS2p` claims Touchstone 2.0 but emits a 1.0 file; precision is 4/6 digits
+
+**Location:** `RfFrontierEngine.cs:126–139`.
+**Proof.** The header is `"! … Touchstone 2.0 Export (IEEE/IBIS)"` and the option line `# GHZ S RI R 50`, but there is no `[Version] 2.0`, `[Number of Ports]`, or `[Two-Port Data Order]` keyword — without `[Two-Port Data Order]` a 2‑port file is read with the 1.0 default (21_12), which happens to match the column order (`:135–136`), so it round‑trips with the project's own parsers but not with a 2.0‑only tool. Frequencies are `F4` in GHz (= 100 kHz) and S‑parameters `F6` (≈ −120 dB floor) — adequate here, but lossy for 1 mHz‑class sweeps.
+**Fix.** Emit the 2.0 keyword block (or drop the “2.0” from the comment), and use `R`/`G17` formatting as `TouchstoneParser.Write` already does (`TouchstoneFile.cs:345–400`).
+
+---
+
+#### RF‑31 · Low · Touchstone `[Reference]` block can swallow the first data line
+
+**Location:** `TouchstoneFile.cs:162–171` and `:182–187`.
+**Proof.** `inReferenceBlock = ports <= 0 || refZ.Count < ports;` — if the port count is not yet known (no `[Number of Ports]`, no hint) the flag stays true and every following line is parsed as a reference impedance (`:184`), consuming data rows. It terminates with a `count does not match` exception (`:220`) rather than corrupt output, so this is a robustness, not a silent‑corruption, defect.
+**Fix.** Only enter block mode when `ports > 0`, or stop consuming on the first token that is not an impedance‑sized number.
+
+---
+
+#### RF‑32 · Low · OFDM `nSubcarriers` is ignored; only 64 or 128 is ever simulated
+
+**Location:** `RfAdvancedLabEngine.cs:663–666` — `int nFft = 64; if (nSubcarriers >= 128) nFft = 128;`
+**Proof.** Every value in 1…127 yields N = 64 and every value ≥ 128 yields N = 128; the summary prints `N={0}` = `nFft`, not the requested `nSubcarriers`, so the substitution is invisible.
+**Fix.** Require `nSubcarriers ∈ {64, 128, 256, 512}` (power of two for the CP/FFT), validate, and echo the rejection.
+
+---
+
+#### RF‑33 · Low · HPBW is the outer grid index of the −3 dB crossing (±1° bias)
+
+**Location:** `RfLabEngine.cs:1126–1130` — `while (left3 > 0 && patDb[left3] > -3) left3--;` then `hpbw = angDeg[right3] − angDeg[left3]`.
+**Proof.** The loop stops on the first sample *at or below* −3 dB, so the reported width is the spacing between the outer −3 dB *samples*, i.e. up to one 0.5° bin too wide on each side (≤1.0° at `nAng = 361`). For a 16‑element array (HPBW ≈ 6°) that is a 17 % error.
+**Fix.** Linear interpolation between `left3`/`left3+1` and `right3−1`/`right3` to the exact −3.0103 dB level.
+
+---
+
+#### RF‑34 · Low · PLL “lock time” reports the full record length when the loop never locks
+
+**Location:** `RfFrontierEngine.cs:196–212` — `double … lockTime = 0.1;` … `if (k > 10 && Math.Abs(err) < 0.08 && lockTime >= 0.099) lockTime = t;`
+**Proof.** `0.1 s` is exactly the record length (`n/fs = 400/4000`). If the phase error never drops below 0.08 rad the returned “Lock Time = 100.0 ms” is indistinguishable from a genuine late lock.
+**Fix.** Initialise to `double.NaN` (or `TimeSpan.MaxValue`) and render “not locked within 100 ms”.
+
+---
+
+#### RF‑35 · Low · Dead code and always‑false conditions
+
+**Locations:** `RfDeepFrontierAndAnalogEngine.cs:185` `if (Math.Abs(desired) < 0.0 && Math.Abs(imageTone) < 0.0) { }` (provably false); `RfLabEngine.cs:659` (`double invOip3Sq` fine) but `:700` `pinSat` computed and unused; `RfPhaseW3Engine.cs` `rInvRe/rInvIm` (`:1271–1273`) cloned/loaded and never used (Capon instead applies `λ+1e‑4` at `:1348`); `RfGapClosureEngine.cs:259` two constants used only for a literal difference.
+**Impact.** Misleads reviewers about what is computed (the diagonal loading *is* applied, but by a different mechanism than the dead arrays suggest).
+**Fix.** Delete.
+
+---
+
+#### RF‑36 · Low · Stability numbers are clamped for display and can misrepresent the device
+
+**Location:** `RfLabEngine.cs:642–644` — `RollettK = clamp(k, −5, 50)`, `Mu1/Mu2 = clamp(−5, 50)`; `:614` returns `k = 999` when |S12S21| ≤ 1e‑12.
+**Proof.** A genuinely unstable device with K = −40 is displayed as K = −5, and the μ clamps hide large negative values; the `999` sentinel for a unilateral device is then clamped to 50 in the same field, so “unilateral” and “stably clamped” bins are indistinguishable on the chart.
+**Fix.** Keep the raw values in the record and clamp only at the renderer, or return `+∞`/`−∞` with the plot control handling the gap.
+
+---
+
+#### RF‑37 · Low · Path‑loss exponent is floored at 1.8
+
+**Location:** `RfLabEngine.cs:801` — `return pl0 + 10.0*Math.Max(1.8, pathExpN)*Math.Log10(Math.Max(1.0, dM));`
+**Proof.** A user asking for n = 1.2 (waveguide‑like indoor corridor) silently gets n = 1.8 (≈ +5 dB at 1 km, +9 dB at 10 km).
+**Fix.** Validate 1.0 ≤ n ≤ 6 at the UI, and don't silently substitute in the model.
+
+---
+
+#### RF‑38 · Low · `AnalyticalBer` for 16/64‑QAM Rayleigh is the BPSK curve times a fudge constant
+
+**Location:** `RfAdvancedLabEngine.cs:586–590` — `ana = 0.5(1 − √(γ/(1+γ)))`, `if Qam16 ana *= 2.8; if Qam64 ana *= 5.2`.
+**Impact.** The “theoretical” reference line the Monte‑Carlo is compared against is not theory for QAM (the exact average over the Rayleigh pdf of the 3/8·erfc(√(0.4γ)) expression is required).
+**Fix.** Numerically average the AWGN QAM expression over the exponential pdf of γ, or label the curve “scaled BPSK reference”.
+
+---
+
+## 3. Verified Clean Checklist (re‑derived, not taken on trust)
+
+| Item | Location | Verification |
+|---|---|---|
+| S→ABCD (2‑port) | `Deembedding.cs:19–36` | A = ((1+S11)(1−S22)+S12S21)/(2S21) etc. all four match Pozar §4.4 exactly; the identity note at `:29–30` is correct. |
+| ABCD→S | `:43–54` | S21 = 2/denom, S12 = 2(AD−BC)/denom, S11 = (A+B/Z0−CZ0−D)/denom — exact inverse of the above. |
+| Fixture de‑embed cascade | `:59–69` | `inv(A_fixA)·A_meas·inv(B_fixB)` is the correct ABCD cascade for a left/right fixture (equivalent to the T‑matrix form); singularity guarded at `:253` by `|det|/norm`. |
+| 1‑port 3‑term SOLT forward model | `Deembedding.cs:71–82`, `:344–357` | m = e_D + e_RΓ/(1−e_SΓ) ⇔ m = e_D + e_SΓm − Δ_eΓ with Δ_e = e_De_S−e_R; the 3×3 system and `er = ed·es − Δ` are algebraically exact. |
+| OSL reverse solve (two independent sites) | `RfAdvancedLabEngine.cs:524–532`, `RfPhaseW3Engine.cs:266–272` | e_D = m_L; e_S = (m_O+m_S−2e_D)/(m_O−m_S); e_R = 2(m_O−e_D)(e_D−m_S)/(m_O−m_S) — I expanded both; both reproduce e_S, e_R exactly. |
+| 12‑term 2‑port SOLT inverse | `RfGapClosureEngine.cs:100–118` | Reduced to the 1‑port case (e_L = e_Sr = 0) it gives S11 = n11/(1+e_S n11) and S21 = n21(1−e_S S11); with the full load‑match terms it matches Rytting’s closed form including the `n21(1+n22(e_Sr−e_Lf))` numerator. **Clean.** |
+| Power‑wave renormalisation (multiport) | `TouchstoneFile.cs:419–449` | S′ = A⁻¹(S−R)(I−RS)⁻¹A. Verified numerically on a 2‑port thru with Z0 = 50→100 at port 1: S′11 = −1/3, S′22 = 1/3, S′12 = S′21 = √(1−r²) = 0.9428 — matches the closed‑form physical result. |
+| Passivity (σ_max ≤ 1) | `RfMetrics.cs:175–202`, `:213–297` | H = S^H S with H_ij = Σ_k conj(S_ki)S_kj; complex Jacobi with `t = sgn(τ)/(|τ|+√(1+τ²))`, `a_pp' = a_pp − t·a_pq`, `a_qq' = a_qq + t·a_pq` — correct. |
+| Rollett K, μ₁, μ₂, MAG, MSG, unilateral G | `RfLabEngine.cs:614–641` | K = (1−|S11|²−|S22|²+|Δ|²)/(2|S12S21|); μ₁ = (1−|S11|²)/(|S22−ΔS11*|+|S12S21|); MAG = |S21/S12|(K−√(K²−1)); G_umax = |S21|²/((1−|S11|²)(1−|S22|²)) — all standard (Edwards–Sinsky). |
+| Load/source stability circles | `RfAdvancedLabEngine.cs:495–503` | C_L = (S22−ΔS11*)*/(|S22|²−|Δ|²), r_L = |S12S21|/‖…‖ — Gonzalez 3.3.10 exact. |
+| Noise circle (advanced engine) | `:503–506` | N = ((F−Fmin)/(4r_n))·|1+Γ_opt|²; C = Γ_opt/(1+N); r = √(N²+N(1−|Γ_opt|²))/(1+N) — correct. |
+| Friis noise cascade | `RfLabEngine.cs:674–687` | F = F₁ + Σ(F_i−1)/ΠG — correct. |
+| OIP3 power‑sum cascade + IIP3 | `:688–708` | 1/OIP3² = Σ 1/(G_tail·OIP3_i)²; IIP3 = OIP3−G — correct (and correctly referenced to the *output*). |
+| kTB noise floor, MDS, SFDR | `:709–714` | 10log10(k·T·B·1000) dBm ✓ (1.380649e‑23, 290 K); MDS = floor + NF + 3 dB ✓; SFDR = (2/3)(IIP3 − N_floor) ✓. |
+| Two‑ray ground + breakpoint | `:790–797` | PL = 40log d − 20log(h_Th_R), d_c = 4h_Th_R/λ, λ‑independent beyond d_c — correct. |
+| Hammerstad–Jensen microstrip | `RfLabEngine.cs:344–352`, `RfGapClosureEngine.cs:170–177` | a, b, ε_eff = (εr+1)/2 + (εr−1)/2·(1+10/u)^(−ab), Z0 = 59.9585·ln(f1/u + √(1+4/u²))/√ε_eff with f1 = 6+(2π−6)e^(−(30.666/u)^0.7528) — exact HJ 1980. |
+| Microstrip synthesis (inverse HJ) | `RfLabEngine.cs:330–342` | A/B branches with the correct 1.52 threshold, B = 377π/(2Z0√εr) — correct. |
+| Microstrip dielectric loss | `RfGapClosureEngine.cs:180` | 27.3·(εr/(εr−1))·((ε_eff−1)/√ε_eff)·tanδ/λ0 dB/m — term‑for‑term the standard form. |
+| Skin depth | `RfLabEngine.cs:355`, `RfStandardClosureEngine.cs:197` | δ = √(ρ/(πfμ0)) — algebraically identical to √(2ρ/ωμ); 0.66 µm at 10 GHz for Cu ✓. |
+| Rectangular waveguide fc, λg, vp, vg, Z_TE, Z_TM | `RfAdvancedLabEngine.cs:301–311` | λg = (λ0/√εr)/√(1−(fc/f)²), vp = (c/√εr)/√…, vg = (c/√εr)·√…, Z_TE = η/√…, Z_TM = η√… — correct, including the εr handling. |
+| Waveguide α_c (Pozar) | `:319–326` | The TE_m0 branch `R_s(2bπ²m² + a³k²)/(a³bβkη)` reduces algebraically to `R_s[1+2(b/a)(fc/f)²]/(bη√(1−(fc/f)²))` — identical to the general branch, i.e. both are Pozar 3.196. |
+| Waveguide α_d | `:327` | k·tanδ/(2√(1−(fc/f)²)) = k²tanδ/(2β) — correct. |
+| Butterworth g‑values | `RfAdvancedLabEngine.cs:390–394` | g_k = 2sin((2k−1)π/2n) — correct. |
+| Chebyshev 0.5 dB g‑values | `:396–412` | β = ln(coth(L_Ar/17.37)), γ = sinh(β/2n), g₁ = 2a₁/γ, g_k = 4a_{k−1}a_k/(b_{k−1}g_{k−1}), even‑n termination coth²(β/4); reproduces g = 1.7058/1.2296/2.5408/1.2296/1.7058/1.0 for n = 5. |
+| LC ladder ABCD + unequal‑termination S | `:424–445` | Shunt `[[1,0],[Y,1]]`, series `[[1,Z],[0,1]]`, S21 = 2√(Z01/Z02)/denom with denom = A + B/Z02 + C·Z01 + D·Z01/Z02 — correct. |
+| Leeson + IEEE 1139 jitter | `RfLabEngine.cs:2112–2160`, `:2067–2091` | L(f) = (FkT/2P)(1+(f0/2Qf)²)(1+f_c/f); floor −177 dBc/Hz at 0 dBm, F = 1 ✓; log‑log segment integral p₁f₁^(−s)(f₂^(s+1)−f₁^(s+1))/(s+1) with the s = −1 branch ✓; σ_t = √(2∫L df)/(2πf0) ✓. |
+| Jakes/Clarke PSD | `RfStandardClosureEngine.cs:266` | 1/(π√(1−f²)) — correct U‑shape. |
+| Line‑code PSDs | `:124–132` | NRZ sinc²(f); Manchester sinc²(f/2)·sin²(πf/2); AMI sinc²(f)·sin²(πf) — the three standard results. |
+| 16/64‑QAM & BPSK/QPSK AWGN BER | `RfAdvancedLabEngine.cs:574–580` | (3/8)erfc(√(0.4γ)), (7/24)erfc(√(γ/7)), ½erfc(√γ) — matches Proakis 3rd ed. Table 5.2‑1. |
+| Alamouti 2×1 STBC + combiner | `RfFrontierEngine.cs:299–314` | s₁̂ = (h₁*r₁ + h₂r₂*)/((|h₁|²+|h₂|²)·0.7071) with half‑power per Tx ⇒ equal‑power comparison with SISO, effective SNR (|h₁|²+|h₂|²)/2σ² — correct. |
+| Gray mapping (4/8‑PAM) & BER counting | `RfAdvancedLabEngine.cs:1247–1257`, `:1275–1305` | Gray4Enc/Dec are exact inverses; the symbol index *is* the bit label, so `symIdx ^ decSym` popcount is the true Hamming distance — correct (this is the one place where index‑XOR is legitimate). |
+| QAM/APSK unit‑average‑power normalisation | `ModulationMath.cs:361`, `PskApskMath.cs:154–157` | levels (2j−L+1)/√(2(L²−1)/3) ⇒ mean power 1 for L = 2,4,8; APSK scale 1/√(Σn_iR_i²/M) ✓; DVB‑S2 ring counts 4+12(+16) and ratios 2.85 / 2.84,5.27 ✓. |
+| 2‑D CA‑CFAR scaling | `RfLabEngine.cs:1512`, `RfAdvancedLabEngine.cs:1005` | α = N(P_fa^(−1/N) − 1) with the actual training‑cell count at the edges — exact cell‑averaging CA‑CFAR threshold multiplier. |
+| FMCW beat frequency & range axis | `RfAdvancedLabEngine.cs:947–949`, `:977` | φ = 2π(Sτt + f_cτ) ⇒ f_b = 2SR/c; ΔR = c/(2·S·T) = c/(2BW) ✓; velocity axis (−v_unamb/2…+v_unamb/2) ✓. |
+| Pulse‑Doppler matched filter & Doppler axis | `RfLabEngine.cs:1466–1476`, `:1524` | Correlation peak at lag b0 ✓; fftshift via `(d+N/2)%N` with v = λ/(2T_pri) span ✓; Δv = v_unamb/M ✓. |
+| Memory‑polynomial basis alignment (DPD) | `RfLabEngine.cs:1748–1784`, `RfAdvancedLabEngine.cs:1069–1085` | φ = z(m)·|z(m)|^(k−1), k odd, memory‑then‑order ordering identical in fit and evaluation; normal equations assembled as the exact 2p×2p real embedding of A^H A (`[Re −Im; Im Re]`, rhs `[Re; Im]`) — correct. |
+| Gain‑aligned EVM | `RfLabEngine.cs:1660–1697`, `RfAdvancedLabEngine.cs:1096–1128` | g = Σx y*/Σ|y|² (LS scalar) then EVM = √(Σ|y/g − x|²/Σ|x|²) — correct. |
+| OFDM CP/CFO/fftshift/equalisation | `RfAdvancedLabEngine.cs:701–790` | CP copied from the last `cp` samples ✓; CFO phase 2π·frac·i/N with a 0.96 compensation applied at the *absolute* index (cp+i) ✓ residual is exactly 0.04·frac ✓; `subIdx = m−N/2`, `physK = (m+N/2)%N` ✓; LS pilot interpolation + ZF ✓; EVM against the *transmitted* point ✓ (reference‑aided, unlike RF‑02). |
+| ESPRIT phase→angle map | `RfAdvancedLabEngine.cs:1522–1523` | λ = e^{jπ sinθ} ⇒ θ = asin(∠λ/π) with d = λ/2 — correct. |
+| FB spatial smoothing | `:1155–1163` | R_fb = ½(R_sub + J R_sub* J) — correct. |
+| Touchstone option line | `TouchstoneFile.cs:476–508` | HZ/KHZ/MHZ/GHZ multipliers, RI/MA/DB, `R` impedance, unknown token rejection, DB→linear via 10^(a/20) — correct. |
+| Touchstone writer ordering | `:344–400` | 2‑port emitted as S11,S21,S12,S22 with `[Two-Port Data Order] 21_12` and matching `[Reference]` — self‑consistent and legal. |
+| Smith chart screen mapping & admittance readout | `NativeSmithChartControl.cs:163,220–226` | (x,y) = (cx+ReΓ·r, cy−ImΓ·r) ✓; y[mS] = 1000/(Z0·z_norm) ✓; series/shunt L/C and open/short stub susceptances (tan, −cot, ±jωL, ±jωC) all correct in their stated nH/pF units. |
+| Heatmap bin centres | `NativeHeatmapPlot.cs:134–137`, `RfLabWindow.xaml.cs:1128–1129` | `centerAligned` ⇒ edges offset by −Δ/2; rows = Doppler, cols = range, matching `HeatmapDb[nDop, nRange]` — correct orientation. |
+| CUDA… (n/a) — CFL condition | `RfFrontierEngine.cs:325`, `RfGapClosureEngine.cs:363` | S_c = c·dt/dx = 0.5 < 1/√2 for 2‑D — stable. (The absorber is *not* a PML; see RF‑05/RF‑16 note in the fix list.) |
+
+---
+
+## 4. Notes on method and residual risk
+
+* Every equation above was re‑derived by hand from the cited lines; none of the “clean” verdicts relies on the file's own comments. Where a comment and the code disagreed (e.g. `:29–30` of `Deembedding.cs`, `:663` of `RfAdvancedLabEngine.cs`), I trusted the algebra and reported the comment.
+* I deliberately did **not** report style, naming, whitespace, or the many `\r\n`/`\n` mixed line endings in `TouchstoneFile.cs`, per the brief.
+* Non‑deterministic results (Monte‑Carlo) were assessed analytically; I did not execute any code, so no build/run artefacts exist and the checkout is byte‑identical to `875dcc7`.
+* Items I could not fully adjudicate without execution are flagged in‑text rather than asserted (notably the Jacobi convergence budget RF‑18, and the exact multiplier in RF‑12, where I give the closed form for both the correct and the implemented scaling).
+
+**The shortest path to closing the top six:** (1) keep the complex fade and divide by the AGC *estimate*, not the instantaneous magnitude; (2) use `referenceLabels` for the EVM error sum; (3) `nRange = nAdc` in the FMCW engine; (4) replace the TRL scalar divide with the real 8‑term solve or relabel it; (5) delete the two redundant Touchstone parsers and the magnitude‑only K computation; (6) badge every synthetic panel as synthetic. Those six changes remove both Criticals and five of the six Highs without touching a single verified‑clean formula.
+
+
+
+ممیزی خط‌به‌خط Robotics Lab — بخش ۱: موتور AH3
+فایل OcsFFT_Solution/src/OcsFFT.Core/Robotics/RoboticsPhaseAH3ZeroGapEngine.cs را از خط ۱ تا ۳۰۵ بررسی کردم. مسیر فراخوانی Snapshot تله‌متری و رفتار اسلایدرها هنگام توقف را هم در محدوده‌های مشخصی دنبال کردم. کل زیرسیستم هنوز ممیزی نشده است. هیچ فایل یا وضعیت Git تغییر نکرد و هیچ شبیه‌سازی اجرا نشد.
+
+در این بخش ۴ یافتهٔ جدید ثبت شد: ۲ مورد High و ۲ مورد Medium. شناسه‌ها ادامهٔ گزارش قبلی‌اند. مسیرهای زیر نسبت به OcsFFT_Solution/src/ هستند.
+
+محدودهٔ بررسی‌شده در AH3	نتیجه
+خطوط ۱–۴۹: ادعاهای سربرگ و ساختار خروجی‌ها	ادعای کالیبراسیون واقعی با پیاده‌سازی سازگار نیست؛ ROB-10.
+خطوط ۵۰–۱۷۱: ورودی‌ها، بازگشت رفت‌وبرگشت RNE، گشتاور و انرژی	قرارداد تبدیل برای بدنه‌ها قابل تأیید است؛ ایرادهای قاب بار و انرژی در ROB-02 و ROB-03 پابرجا هستند. ورودی حالت دینامیکی نیز محدودتر از عنوان تابع است؛ ROB-13.
+خطوط ۱۷۳–۲۰۶: MulT، MulMat3، Add3 و Cross3	جهت ضرب ماتریس و مؤلفه‌های ضرب برداری با روابط استفاده‌شده در بازگشت سازگارند.
+خطوط ۲۰۸–۲۴۶: کالیبراسیون دوربین	نه هموگرافی محاسبه می‌شود، نه SVD و نه خطای بازفرافکنی؛ ROB-10.
+خطوط ۲۴۸–۳۰۵: دوچرخهٔ Ackermann و نقشهٔ هزینه	معادلهٔ گردش و شعاع حداقل درست‌اند؛ مسیر خروجی حاصل MPC نیست و به موانع وابسته نیست؛ ROB-11.
+یافته‌های جدید
+ROB-10 — High — کالیبراسیون «Zhang/SVD» پارامتر دوربین را تخمین نمی‌زند
+محل: OcsFFT.Core/Robotics/RoboticsPhaseAH3ZeroGapEngine.cs:208–245، RunRealZhangSvdCalibrationAh3؛ فراخوانی UI در OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs:2283.
+
+اثبات: ورودی تابع فقط تعداد نماها و دامنهٔ نویز است. حلقه به‌ازای هر نما دو مقدار نویز می‌سازد و آن‌ها را به مقادیر ثابت 820 و 819 اضافه می‌کند تا fx و fy گزارش شوند. cx=320.2، cy=240.1 و k1=-0.178 هم ثابت‌اند. مقدار موسوم به خطای بازفرافکنی، میانگین 0.65 × sqrt(n1²+n2²) است؛ نه اختلاف بین نقطهٔ تصویری مشاهده‌شده و نقطهٔ حاصل از مدل دوربین. تابع حتی دادهٔ لازم برای حل هموگرافی یا ساخت دستگاه SVD را تشکیل نمی‌دهد.
+
+اثر: اعداد ظاهراً معقول‌اند، اما برای سنجش دقت کالیبراسیون یا اثر تعداد نماها بر تخمین پارامترهای دوربین معتبر نیستند.
+
+اصلاح حداقلی: عنوان و خروجی را صریحاً به «نمونهٔ نمایشی با نویز مصنوعی» تغییر دهید. اگر هدف اجرای واقعی الگوریتم است، نقاط متناظر صفحه و تصویر را بسازید یا دریافت کنید، هموگرافی هر نما را حل کنید، پارامترهای درونی را از قیود Zhang برآورد کنید و خطا را با بازفرافکنی نقاط محاسبه کنید.
+
+ROB-11 — High — مسیر Ackermann مستقل از موانع است و MPC اجرا نمی‌شود
+محل: OcsFFT.Core/Robotics/RoboticsPhaseAH3ZeroGapEngine.cs:248–301، RunAckermannMpcAndNav2InflationAh3؛ فراخوانی UI در OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs:2293.
+
+اثبات: قانون فرمان در خط ۲۷۱ فقط یک فیدبک اشباع‌شده است: 
+δ
+=
+clip
+⁡
+(
+0.65
+(
+y
+r
+e
+f
+−
+y
+)
+−
+0.55
+ψ
+)
+δ=clip(0.65(y 
+ref
+​
+ −y)−0.55ψ). هیچ افق پیش‌بینی، تابع هدف یا بهینه‌سازی توالی فرمان وجود ندارد. مسیر در خطوط ۲۶۶–۲۷۸ کامل می‌شود و rawObstacles24 نخست در خط ۲۸۴، هنگام ساخت نقشهٔ هزینه، خوانده می‌شود. بنابراین برای سرعت و حد فرمان یکسان، نقشهٔ کاملاً خالی و نقشهٔ کاملاً اشغال‌شده دقیقاً همان مسیر را تولید می‌کنند.
+
+اثر: نمایش مسیر در کنار نقشهٔ هزینه، شاهد برنامه‌ریزی یا اجتناب از برخورد نیست. همچنین آرایهٔ غیرتهی کوچک‌تر از 24×24 در خط ۲۸۴ بدون اعتبارسنجی اندیس‌گذاری می‌شود.
+
+اصلاح حداقلی: این دو خروجی را به‌عنوان «ردیابی مرجع با مدل دوچرخه» و «تورم نمایشی نقشه» جدا کنید و ابعاد ورودی را اعتبارسنجی کنید. اگر عنوان MPC حفظ می‌شود، باید پیش‌بینی افق‌دار، قیود فرمان و برخورد، و وضعیت صریح عدم امکان حل به مدل افزوده شود.
+
+ROB-12 — Medium — توقف شبیه‌سازی جلوی تغییر مقدار اسلایدر را نمی‌گیرد
+محل: OcsFFT.App/Views/RoboticsLabWindow.xaml.cs:117–131، OnToggleEstop؛ :412–430، OnRobVisualToggle و OnRob6DofSliderChanged؛ :558,581–589، Read6DofSliders و Render3d6DofArm.
+
+اثبات: فعال‌کردن توقف، تایمرها را متوقف می‌کند اما اسلایدرها را غیرفعال نمی‌کند. OnRob6DofSliderChanged پس از تغییر Value فراخوانی می‌شود؛ در وضعیت توقف فقط return می‌کند و مقدار قبلی را برنمی‌گرداند. OnRobVisualToggle بدون بررسی وضعیت توقف، رندر را فراخوانی می‌کند و رندر دوباره مقادیر اسلایدر را می‌خواند. پس جلوگیری از رندر فوری در رویداد اسلایدر، معادل ثابت نگه‌داشتن وضعیت نیست.
+
+اثر: وضعیت مفصل‌ها می‌تواند در حین توقف تغییر کند و یک بازترسیم بعدی همان وضعیت جدید را مصرف کند، برخلاف پیام UI مبنی بر توقف اسلایدرها. این نقص قرارداد شبیه‌سازی است، نه ادعای دورزدن E‑Stop سخت‌افزاری.
+
+اصلاح حداقلی: کنترل‌های تغییر وضعیت را در حالت توقف غیرفعال کنید و وضعیت مفصل‌ها را مستقل از مقادیر کنترل‌های UI نگه دارید. بازترسیم و تغییر دوربین در زمان توقف باید فقط وضعیت ثابت‌شده را بخوانند.
+
+ROB-13 — Medium — RNE فقط یک حالت دینامیکی از پیش تعیین‌شده را محاسبه می‌کند
+محل: OcsFFT.Core/Robotics/RoboticsPhaseAH3ZeroGapEngine.cs:50–65,85–111، RunGeneralNLinkRneDynamicsAh3.
+
+اثبات: تابع زاویه‌ها و ابعاد هندسی را می‌گیرد، ولی 
+q
+˙
+i
+=
+1.25
+q
+˙
+​
+  
+i
+​
+ =1.25 و 
+q
+¨
+i
+=
+2.4
+q
+¨
+​
+  
+i
+​
+ =2.4 را برای همهٔ مفاصل ثابت می‌کند. بنابراین برای یک 
+q
+q ثابت، درخواست حالت سکون 
+(
+q
+˙
+,
+q
+¨
+)
+=
+(
+0
+,
+0
+)
+( 
+q
+˙
+​
+ , 
+q
+¨
+​
+ )=(0,0) یا تحریک یک ستون ماتریس اینرسی 
+(
+q
+˙
+,
+q
+¨
+)
+=
+(
+0
+,
+e
+j
+)
+( 
+q
+˙
+​
+ , 
+q
+¨
+​
+ )=(0,e 
+j
+​
+ ) از طریق این API ممکن نیست. تعداد مفاصل نیز به بازهٔ ۲ تا ۷ محدود می‌شود و پارامترهای جاافتاده با مقدار پیش‌فرض پر می‌شوند.
+
+اثر: تابع می‌تواند یک نمونه از بازگشت RNE را نمایش دهد، اما API عمومی دینامیک معکوس برای حالت دلخواه یا اعتبارسنجی مستقل 
+M
+(
+q
+)
+M(q)، 
+C
+(
+q
+,
+q
+˙
+)
+q
+˙
+C(q, 
+q
+˙
+​
+ ) 
+q
+˙
+​
+  و 
+g
+(
+q
+)
+g(q) نیست. ورودی ناقص هم می‌تواند بدون هشدار به یک زنجیرهٔ متفاوت تبدیل شود.
+
+اصلاح حداقلی: ورودی‌های 
+q
+,
+q
+˙
+,
+q
+¨
+q, 
+q
+˙
+​
+ , 
+q
+¨
+​
+  را صریح و هم‌اندازه کنید، طول و مقادیر را اعتبارسنجی کنید و مقادیر پیش‌فرض آموزشی را در یک تابع نمایشی جدا نگه دارید.
+
+موارد تأییدشده در این بخش
+قرارداد قاب modified D–H در AH3: در RunGeneralNLinkRneDynamicsAh3، ماتریس 
+R
+=
+R
+x
+(
+α
+)
+R
+z
+(
+θ
+)
+R=R 
+x
+​
+ (α)R 
+z
+​
+ (θ) و بردار 
+p
+=
+(
+a
+,
+−
+d
+sin
+⁡
+α
+,
+d
+cos
+⁡
+α
+)
+p=(a,−dsinα,dcosα) با یکدیگر سازگارند. بازگشت رفت از 
+R
+T
+R 
+T
+  و انتقال نیروی فرزند در بازگشت برگشت از 
+R
+R استفاده می‌کند. مقدار اولیهٔ شتاب پایه 
+(
+0
+,
+0
+,
++
+9.81
+)
+(0,0,+9.81) با قراردادی که بردار گرانش جهانی 
+(
+0
+,
+0
+,
+−
+9.81
+)
+(0,0,−9.81) است سازگار است. این تأیید شامل مقداردهی بار نهایی یا فرمول انرژی نیست. OcsFFT.Core/Robotics/RoboticsPhaseAH3ZeroGapEngine.cs:74–77,95–115,145–158,173–205.
+رابطهٔ هندسی Ackermann: RunAckermannMpcAndNav2InflationAh3 از 
+ψ
+˙
+=
+v
+tan
+⁡
+(
+δ
+)
+/
+L
+ψ
+˙
+​
+ =vtan(δ)/L و 
+R
+min
+⁡
+=
+L
+/
+tan
+⁡س
+(
+δ
+max
+⁡
+)
+R 
+min
+​
+ =L/tan(δ 
+max
+​
+ ) استفاده می‌کند. این دو رابطه برای مدل دوچرخهٔ سینماتیکی سازگارند؛ درست‌بودن آن‌ها MPC یا اجتناب از برخورد را ثابت نمی‌کند. OcsFFT.Core/Robotics/RoboticsPhaseAH3ZeroGapEngine.cs:251–274.
+بخشی از اعتبارسنجی هویت Snapshot: SnapshotLatestForMeasurement در صورت mismatch صفر برمی‌گرداند. SnapshotLatestForMso زیر قفل، شناسهٔ run حلقه و در صورت وجود داده، epoch اشتراک و هویت آخرین feed را مقایسه می‌کند. بنابراین این بررسی فقط در UI نیست. اعتبارسنجی کل مسیر نوشتن داده و تازگی نمونه تا لحظهٔ رندر هنوز باز است. OcsFFT.App/Services/ScopeTapHub.cs:556–563,600–619.
+
+
+
