@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / AdvancedTrigger.cs
 // ---------------------------------------------------------------------------
 // Stage 4.3: the trigger modes beyond the edge (the PicoScope
@@ -212,6 +212,156 @@ namespace Enf.OcsFFT.Core.Signals
             _prev = sample;
             _hasPrev = true;
             return result;
+        }
+    }
+
+    // --------------------------------------------------------------------
+    // Continuous 10 Hz AC-coupling wrapper for non-Edge stream triggers
+    // (Pulse Width, Window, Runt, Glitch, Timeout, Nth Edge, Rise/Fall,
+    // A->B, A->N*B, Setup & Hold). Raw ADC samples ride a DC bias while
+    // AC-mode thresholds are zero-centered; this adapter strips DC with
+    // the ScopeChannel 10 Hz HPF (seeded by a short 64-sample running-mean
+    // warmup so capture #1 never waits tau = 16 ms) and keeps the filter
+    // state across inner.Reset() calls between consecutive triggers.
+    // --------------------------------------------------------------------
+    public sealed class AcCoupledStreamTrigger : IStreamTrigger
+    {
+        private const double AcCornerHz = 10.0;
+        private const int WarmupSamples = 64;
+
+        private readonly IStreamTrigger _inner;
+        private readonly double _hpfA;
+        private double _prevX;
+        private double _y;
+        private long _count;
+        private double _warmupSum;
+
+        public AcCoupledStreamTrigger(IStreamTrigger inner, double sampleRateHz)
+        {
+            if (inner == null) throw new ArgumentNullException("inner");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            _inner = inner;
+            _hpfA = Math.Exp(-2.0 * Math.PI * AcCornerHz / sampleRateHz);
+        }
+
+        public void Reset()
+        {
+            // Keep the continuous AC capacitor charged across trigger re-arms;
+            // only the inner trigger's temporal state machine resets.
+            _inner.Reset();
+        }
+
+        public long Feed(long index, double sample)
+        {
+            double x = double.IsNaN(sample) || double.IsInfinity(sample) ? 0.0 : sample;
+            double ac;
+            if (_count == 0)
+            {
+                _warmupSum = x;
+                _prevX = x;
+                _y = 0.0;
+                _count = 1;
+                ac = 0.0;
+            }
+            else if (_count < WarmupSamples)
+            {
+                _count++;
+                _warmupSum += x;
+                double mean = _warmupSum / _count;
+                _y = _hpfA * (_y + x - _prevX);
+                _prevX = x;
+                ac = x - mean;
+                // Keep capacitor aligned to the warm mean so hand-off at WarmupSamples is bumpless.
+                _y = ac;
+            }
+            else
+            {
+                _y = _hpfA * (_y + x - _prevX);
+                _prevX = x;
+                ac = _y;
+            }
+            return _inner.Feed(index, ac);
+        }
+    }
+
+    /// <summary>Paired (clock + data) counterpart of <see cref="AcCoupledStreamTrigger"/>:
+    /// independently strips DC on whichever channel(s) are set to AC coupling.</summary>
+    public sealed class AcCoupledPairedStreamTrigger : IPairedStreamTrigger
+    {
+        private const double AcCornerHz = 10.0;
+        private const int WarmupSamples = 64;
+
+        private readonly IPairedStreamTrigger _inner;
+        private readonly bool _clockAc;
+        private readonly bool _dataAc;
+        private readonly double _hpfA;
+
+        private double _clkPrevX, _clkY, _clkWarmupSum;
+        private long _clkCount;
+        private double _datPrevX, _datY, _datWarmupSum;
+        private long _datCount;
+
+        public AcCoupledPairedStreamTrigger(IPairedStreamTrigger inner,
+            bool clockAc, bool dataAc, double sampleRateHz)
+        {
+            if (inner == null) throw new ArgumentNullException("inner");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            _inner = inner;
+            _clockAc = clockAc;
+            _dataAc = dataAc;
+            _hpfA = Math.Exp(-2.0 * Math.PI * AcCornerHz / sampleRateHz);
+        }
+
+        public void Reset()
+        {
+            _inner.Reset();
+        }
+
+        public void SetData(double data)
+        {
+            if (!_dataAc)
+            {
+                _inner.SetData(data);
+                return;
+            }
+            double ac = FilterStep(data, _hpfA, ref _datPrevX, ref _datY, ref _datWarmupSum, ref _datCount);
+            _inner.SetData(ac);
+        }
+
+        public long Feed(long index, double sample)
+        {
+            double clockVal = _clockAc
+                ? FilterStep(sample, _hpfA, ref _clkPrevX, ref _clkY, ref _clkWarmupSum, ref _clkCount)
+                : sample;
+            return _inner.Feed(index, clockVal);
+        }
+
+        private static double FilterStep(double raw, double hpfA,
+            ref double prevX, ref double y, ref double warmupSum, ref long count)
+        {
+            double x = double.IsNaN(raw) || double.IsInfinity(raw) ? 0.0 : raw;
+            if (count == 0)
+            {
+                warmupSum = x;
+                prevX = x;
+                y = 0.0;
+                count = 1;
+                return 0.0;
+            }
+            if (count < WarmupSamples)
+            {
+                count++;
+                warmupSum += x;
+                double mean = warmupSum / count;
+                y = hpfA * (y + x - prevX);
+                prevX = x;
+                double ac = x - mean;
+                y = ac;
+                return ac;
+            }
+            y = hpfA * (y + x - prevX);
+            prevX = x;
+            return y;
         }
     }
 }

@@ -195,6 +195,7 @@ namespace Enf.OcsFFT.App.Views
         // latch — its Hz and the bin count it was computed on.
         private double _spanFitLatchedHz;
         private int _spanFitBins;
+        private int _spanFitShrinkCount;
         // R259a (ENF's ask: «نمایش قله‌ای یا میله‌ای»): the STANDARD DISPLAY
         // MODES for the spectrum — 0 = TRACE (the line, the default),
         // 1 = BARS (the RTA bar graph: the visible span divides into
@@ -328,6 +329,7 @@ namespace Enf.OcsFFT.App.Views
         private string _lastSourceKind;
         private string _lastSourceName;
         private double _rawVpp;
+        private double _rawVppCh2;
         private double _lastSpectrumYMin;
         private double _lastSpectrumYMax;
         // R123 (E3.1 UI): the selected harmonic limit table (null = off).
@@ -408,6 +410,7 @@ namespace Enf.OcsFFT.App.Views
             SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + liveUnit + ")",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
             SpectrumChart.SetLineStroke(2, 0x00, 0xC8, 0xD8, 1.35, null);
+            SpectrumChart.SetLineStroke(5, 0xFF, 0x52, 0x76, 1.35, null);
             // R267 (his «روی Chart بالایی فقط یک سیگنال هست» verdict): line
             // 4 is the BEFORE overlay for the bar and comb display modes —
             // styled as a DASHED THIN CYAN line, the instantly-readable
@@ -1465,6 +1468,8 @@ namespace Enf.OcsFFT.App.Views
             _livePausedAnnounced = false;
             if (!_analyzerClosed && !_syncingFromScopeHub)
                 PushAnalyzerConfigToScopeHub(false);
+            if (!ScopeTapHub.GetLiveFftConfig().Enabled)
+                ScopeTapHub.ClearSpectrumPeak();
             LiveButton.Content = "Live scope ▶";
             LiveChannelCombo.IsEnabled = true;
             HintText.Text = "Live stopped — frame " + _liveFrameCount.ToString("N0", CultureInfo.InvariantCulture)
@@ -1619,6 +1624,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            if (samples == null || samples.Length < 16 || !FftEngine.IsPowerOfTwo(samples.Length))
+            {
+                return;
+            }
             if (_analyzing) return;   // R71: one analysis at a time
             WindowKind window = SelectedWindow();
             // R240: the completed analysis call — the parametric window,
@@ -1753,6 +1762,18 @@ namespace Enf.OcsFFT.App.Views
                         if (i == 0 || samples[i] > rawMax) rawMax = samples[i];
                     }
                     double rawVpp = rawMax - rawMin;
+                    double rawVppCh2 = 0.0;
+                    if (samplesCh2 != null && samplesCh2.Length > 0)
+                    {
+                        double min2 = samplesCh2[0], max2 = samplesCh2[0];
+                        for (int i = 1; i < samplesCh2.Length; i++)
+                        {
+                            double v2 = samplesCh2[i];
+                            if (v2 < min2) min2 = v2;
+                            if (v2 > max2) max2 = v2;
+                        }
+                        rawVppCh2 = max2 - min2;
+                    }
                     // Stage 5.2: every analysis opens a fresh editor over the same
                     // forward transform (editing the previous analysis is discarded).
                     // R282aq (the analyzer GC-diet): the editor BORROWS the
@@ -1868,6 +1889,7 @@ namespace Enf.OcsFFT.App.Views
                             _lastSourceKind = lastSourceKind;
                             _lastSourceName = lastSourceName;
                             _rawVpp = rawVpp;
+                            _rawVppCh2 = rawVppCh2;
                             _editor = editor;
                             _originalDb = originalDb;
                             _lastMeasureCh2 = resultCh2;
@@ -1988,6 +2010,7 @@ namespace Enf.OcsFFT.App.Views
 
         private double[] SelectBlock(double[] available)
         {
+            if (available == null || available.Length < 16) return new double[0];
             int wanted = SelectedBlock();
             if (FftEngine.IsPowerOfTwo(available.Length) && available.Length <= wanted)
             {
@@ -1995,12 +2018,14 @@ namespace Enf.OcsFFT.App.Views
                 return available;
             }
             int n = wanted;
-            while (n > available.Length)
+            while (n > available.Length && n > 16)
             {
                 n /= 2;
             }
+            if (n > available.Length || n < 16) return new double[0];
             var block = new double[n];
-            Array.Copy(available, block, n);
+            // Copy the NEWEST n samples so live/low-rate analysis tracks the current waveform.
+            Array.Copy(available, available.Length - n, block, 0, n);
             return block;
         }
 
@@ -2389,6 +2414,31 @@ namespace Enf.OcsFFT.App.Views
             {
                 SpectrumChart.SetLineData(2, _lastMeasureCh2.Db, _lastMeasureCh2.Length / _analysisFs, SpectrumChart.PointBudget);
             }
+            else if ((_displayMode == 1 || _displayMode == 2) && _lastMeasureCh2 != null && _lastMeasureCh2.Db != null)
+            {
+                double barLo2 = 0.0, barHi2;
+                if (_spectrumSpanManual && SpectrumChart.TryGetVisibleXRange(out barLo2, out barHi2))
+                {
+                }
+                else if (_spectrumSpanFit)
+                {
+                    barLo2 = 0.0;
+                    barHi2 = spanRight;
+                }
+                else
+                {
+                    barLo2 = 0.0;
+                    barHi2 = _analysisFs / 2;
+                }
+                double binHz2 = _analysisFs / _lastMeasureCh2.Length;
+                int fromBin2 = Math.Max(0, (int)Math.Floor(barLo2 / binHz2));
+                int toBin2 = Math.Min(_lastMeasureCh2.Db.Length, (int)Math.Ceiling(barHi2 / binHz2));
+                if (toBin2 - fromBin2 < 2) { fromBin2 = 0; toBin2 = _lastMeasureCh2.Db.Length; }
+                double[] levels2 = SpectrumAnalyzer.BarLevels(_lastMeasureCh2.Db, fromBin2, toBin2, DisplayBarCount);
+                double[] barYs2 = SpectrumAnalyzer.BarStaircase(levels2, yMin);
+                double barRate2 = 4.0 * DisplayBarCount / Math.Max(1e-9, (toBin2 - fromBin2) * binHz2);
+                SpectrumChart.SetLineData(2, barYs2, barRate2, SpectrumChart.PointBudget);
+            }
             else
             {
                 SpectrumChart.ClearLine(2);
@@ -2630,12 +2680,21 @@ namespace Enf.OcsFFT.App.Views
 
         private void CommitMeasurementsOnly(SpectrumResult m)
         {
-            string meas = FormatMeasurements(m);
             if (_lastMeasureCh2 != null)
             {
-                meas += "\n── CH2 ──\n" + FormatMeasurements(_lastMeasureCh2);
+                if (MeasureText != null) MeasureText.Visibility = Visibility.Collapsed;
+                if (DualMeasureGrid != null) DualMeasureGrid.Visibility = Visibility.Visible;
+                PopulateDualMeasurementsTable(m, _lastMeasureCh2);
             }
-            MeasureText.Text = meas;
+            else
+            {
+                if (DualMeasureGrid != null) DualMeasureGrid.Visibility = Visibility.Collapsed;
+                if (MeasureText != null)
+                {
+                    MeasureText.Visibility = Visibility.Visible;
+                    MeasureText.Text = FormatMeasurements(m);
+                }
+            }
             RenderHarmonicLimits(m);   // R123 (E3.1 UI): the limit bars + verdict
             UpdateEditorPanels();
 
@@ -2702,10 +2761,27 @@ namespace Enf.OcsFFT.App.Views
             {
                 _spanFitLatchedHz = 0;
                 _spanFitBins = m.Length;
+                _spanFitShrinkCount = 0;
             }
-            if (_spanFitLatchedHz > 0 && right >= _spanFitLatchedHz * 0.80)
+            if (_spanFitLatchedHz > 0)
             {
-                right = Math.Max(right, _spanFitLatchedHz);
+                if (right >= _spanFitLatchedHz * 0.80)
+                {
+                    _spanFitShrinkCount = 0;
+                    right = Math.Max(right, _spanFitLatchedHz);
+                }
+                else
+                {
+                    _spanFitShrinkCount++;
+                    if (_spanFitShrinkCount < 4)
+                    {
+                        right = _spanFitLatchedHz;
+                    }
+                    else
+                    {
+                        _spanFitShrinkCount = 0;
+                    }
+                }
             }
             _spanFitLatchedHz = right;
             return right;
@@ -3346,7 +3422,7 @@ namespace Enf.OcsFFT.App.Views
                 : null;
             if (_limitTable == null)
             {
-                SpectrumChart.ClearLine(2);
+                SpectrumChart.ClearLine(5);
                 HarmonicVerdictText.Text = "Harmonic limits off.";
                 return;
             }
@@ -3364,12 +3440,12 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_limitTable == null)
             {
-                SpectrumChart.ClearLine(2);
+                SpectrumChart.ClearLine(5);
                 return;
             }
             if (m == null || !(m.FundamentalHz > 0))
             {
-                SpectrumChart.ClearLine(2);
+                SpectrumChart.ClearLine(5);
                 HarmonicVerdictText.Text = "No fundamental detected — limits not evaluated (never a silent pass).";
                 return;
             }
@@ -3441,7 +3517,7 @@ namespace Enf.OcsFFT.App.Views
             // R90 (S15-06): the verdict names BOTH halves — the
             // peak→RMS bridge and the non-emulated formal apparatus.
             text.Append("(indicative: peak amplitudes bridged to RMS \u00f7\u221a2 for the IEC table; the formal IEC 61000-4-7 200 ms / 5 Hz grouping is not emulated)");
-            SpectrumChart.SetParametricData(2, xs.ToArray(), ys.ToArray());
+            SpectrumChart.SetParametricData(5, xs.ToArray(), ys.ToArray());
             if (topDb > _lastSpectrumYMax)
             {
                 _lastSpectrumYMax = topDb + 6.0;   // keep the bars in view
@@ -3541,6 +3617,186 @@ namespace Enf.OcsFFT.App.Views
             string message = ex.Message == null ? "measurement failed" : ex.Message.Replace("\r", " ").Replace("\n", " ");
             if (message.Length > 52) message = message.Substring(0, 52) + "…";
             return "(" + message + ")";
+        }
+
+        private void PopulateDualMeasurementsTable(SpectrumResult r1, SpectrumResult r2)
+        {
+            if (DualMeasureLabelsText == null || DualMeasureCh1Text == null || DualMeasureCh2Text == null)
+                return;
+            if (r1 == null || r2 == null) return;
+
+            CultureInfo nl = CultureInfo.InvariantCulture;
+            var lbl = new StringBuilder();
+            var c1 = new StringBuilder();
+            var c2 = new StringBuilder();
+
+            Action<string, string, string> addRow = delegate(string name, string v1, string v2)
+            {
+                lbl.AppendLine(name);
+                c1.AppendLine(v1);
+                c2.AppendLine(v2);
+            };
+
+            addRow("Reference", "dB re 1 V", "dB re 1 V");
+
+            double f01 = r1.InterpolatedFundamentalHz > 0 ? r1.InterpolatedFundamentalHz : r1.FundamentalHz;
+            double f02 = r2.InterpolatedFundamentalHz > 0 ? r2.InterpolatedFundamentalHz : r2.FundamentalHz;
+            addRow("f0", FormatFreqHz(f01), FormatFreqHz(f02));
+            addRow("A1",
+                r1.FundamentalAmplitude.ToString("F4", nl) + " V (" + ToDb(r1.FundamentalAmplitude) + " dB)",
+                r2.FundamentalAmplitude.ToString("F4", nl) + " V (" + ToDb(r2.FundamentalAmplitude) + " dB)");
+            addRow("RMS", r1.TotalRms.ToString("F4", nl) + " V", r2.TotalRms.ToString("F4", nl) + " V");
+            addRow("DC", r1.DcOffset.ToString("+0.0000;-0.0000", nl) + " V", r2.DcOffset.ToString("+0.0000;-0.0000", nl) + " V");
+            addRow("Vpp (raw)", _rawVpp.ToString("F4", nl) + " V", _rawVppCh2.ToString("F4", nl) + " V");
+            addRow("Block / Δf",
+                r1.Length.ToString("N0", nl) + " / " + r1.BinWidthHz.ToString("F2", nl) + " Hz",
+                r2.Length.ToString("N0", nl) + " / " + r2.BinWidthHz.ToString("F2", nl) + " Hz");
+            addRow("Window",
+                r1.Window + " (ENBW " + r1.EnbwBins.ToString("F2", nl) + ")",
+                r2.Window + " (ENBW " + r2.EnbwBins.ToString("F2", nl) + ")");
+            addRow("Floor", r1.NoiseFloorDb.ToString("F1", nl) + " dB", r2.NoiseFloorDb.ToString("F1", nl) + " dB");
+            addRow("Floor (ENBW)", r1.NoiseFloorEnbwDb.ToString("F1", nl) + " dB", r2.NoiseFloorEnbwDb.ToString("F1", nl) + " dB");
+
+            bool barred = _lastEligibility != null && !_lastEligibility.MetrologyAllowed;
+            addRow("THD",
+                barred ? "BARRED" : r1.ThdPercent.ToString("F3", nl) + " %",
+                barred ? "BARRED" : r2.ThdPercent.ToString("F3", nl) + " %");
+
+            int adcBits = _lastSourceKind == "live" ? ScopeTapHub.Current.ResolutionBits : 0;
+            if (adcBits > 0)
+            {
+                string adcStr = adcBits.ToString(nl) + " b (SQNR " + (6.02 * adcBits + 1.76).ToString("F1", nl) + " dB)";
+                addRow("ADC", adcStr, adcStr);
+            }
+
+            if (barred)
+            {
+                addRow("Quality", "BARRED (" + _lastEligibility.RepresentationName + ")",
+                    "BARRED (" + _lastEligibility.RepresentationName + ")");
+            }
+            else
+            {
+                string snr1, enob1, thdn1, sinad1, enobst1, sfdr1;
+                string snr2, enob2, thdn2, sinad2, enobst2, sfdr2;
+                ComputeDualQualityStrings(r1, nl, out snr1, out enob1, out thdn1, out sinad1, out enobst1, out sfdr1);
+                ComputeDualQualityStrings(r2, nl, out snr2, out enob2, out thdn2, out sinad2, out enobst2, out sfdr2);
+                addRow("SNR", snr1, snr2);
+                addRow("ENOB (noise)", enob1, enob2);
+                addRow("THD+N", thdn1, thdn2);
+                addRow("SINAD", sinad1, sinad2);
+                addRow("ENOBst", enobst1, enobst2);
+                addRow("SFDR", sfdr1, sfdr2);
+            }
+
+            int hCount = Math.Max(
+                r1.HarmonicAmplitudes != null ? r1.HarmonicAmplitudes.Length : 0,
+                r2.HarmonicAmplitudes != null ? r2.HarmonicAmplitudes.Length : 0);
+            int maxShow = Math.Min(6, hCount);
+            for (int h = 0; h < maxShow; h++)
+            {
+                double a1 = (r1.HarmonicAmplitudes != null && h < r1.HarmonicAmplitudes.Length) ? r1.HarmonicAmplitudes[h] : 0.0;
+                double a2 = (r2.HarmonicAmplitudes != null && h < r2.HarmonicAmplitudes.Length) ? r2.HarmonicAmplitudes[h] : 0.0;
+                if (a1 == 0.0 && a2 == 0.0) continue;
+                string s1 = a1 > 0 ? (FormatFreqHz(f01 * (h + 2)) + " / " + ToDb(a1) + " dB") : "—";
+                string s2 = a2 > 0 ? (FormatFreqHz(f02 * (h + 2)) + " / " + ToDb(a2) + " dB") : "—";
+                addRow("H" + (h + 2).ToString(nl), s1, s2);
+            }
+
+            DualMeasureLabelsText.Text = lbl.ToString().TrimEnd('\r', '\n');
+            DualMeasureCh1Text.Text = c1.ToString().TrimEnd('\r', '\n');
+            DualMeasureCh2Text.Text = c2.ToString().TrimEnd('\r', '\n');
+        }
+
+        private void ComputeDualQualityStrings(SpectrumResult r, CultureInfo nl,
+            out string snrStr, out string enobStr, out string thdnStr,
+            out string sinadStr, out string enobStStr, out string sfdrStr)
+        {
+            snrStr = "—";
+            enobStr = "—";
+            thdnStr = "—";
+            sinadStr = "—";
+            enobStStr = "—";
+            sfdrStr = "—";
+
+            QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(r.Re, r.Im, r.EnbwBins);
+            double[] qre = q.Re;
+            double[] qim = q.Im;
+            int qbins = q.Bins;
+            int qpeak = q.PeakBin;
+            int qsnrGuard = q.SnrGuard;
+            int qdcPocket = q.DcPocket;
+            bool qDcPresent = Math.Abs(r.DcOffset) > 0.02 * Math.Max(1e-12, r.TotalRms);
+
+            double snrDb = double.NaN;
+            if (qDcPresent && qpeak <= qsnrGuard)
+            {
+                snrStr = "DC overlap (tick Remove DC)";
+            }
+            else
+            {
+                try
+                {
+                    double qf0 = r.InterpolatedFundamentalHz > 0 ? r.InterpolatedFundamentalHz : r.FundamentalHz;
+                    var qharmList = new List<int>();
+                    if (qf0 > 0 && r.BinWidthHz > 0)
+                    {
+                        int qharmMax = r.HarmonicAmplitudes != null ? r.HarmonicAmplitudes.Length + 1 : 1;
+                        for (int h = 2; h <= qharmMax; h++)
+                        {
+                            int hb = (int)Math.Round(h * qf0 / r.BinWidthHz);
+                            if (hb > 0 && hb < qbins) qharmList.Add(hb);
+                        }
+                    }
+                    double pwr = SpectrumAnalyzer.SnrPowerRatioDb(
+                        r.Re, r.Im, qpeak, qsnrGuard, qdcPocket, qharmList.ToArray());
+                    if (!double.IsNaN(pwr) && !double.IsInfinity(pwr))
+                    {
+                        snrDb = pwr;
+                    }
+                    else
+                    {
+                        SnrResult snr = SpectrumPresets.SnrAnalyze(qre, qim, r.SampleRateHz,
+                            _analysisWindow, _analysisWindowParams);
+                        snrDb = snr.SnrDb;
+                    }
+                    snrStr = snrDb.ToString("F1", nl) + " dB";
+                }
+                catch (Exception ex)
+                {
+                    snrStr = ShortWhy(ex);
+                }
+            }
+
+            if (!double.IsNaN(snrDb) && !double.IsInfinity(snrDb))
+            {
+                enobStr = ((snrDb - 1.76) / 6.02).ToString("F2", nl) + " bit";
+            }
+
+            try
+            {
+                ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(qre, qim, r.SampleRateHz,
+                    _analysisWindow, _analysisWindowParams);
+                thdnStr = sinad.ThdPlusNDb.ToString("F1", nl) + " dB";
+                sinadStr = sinad.SinadDb.ToString("F1", nl) + " dB";
+                enobStStr = ((sinad.SinadDb - 1.76) / 6.02).ToString("F2", nl) + " bit";
+            }
+            catch (Exception ex)
+            {
+                string why = ShortWhy(ex);
+                thdnStr = why;
+                sinadStr = why;
+            }
+
+            try
+            {
+                SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(qre, qim, r.SampleRateHz,
+                    _analysisWindow, _analysisWindowParams);
+                sfdrStr = sfdr.SfdrDb.ToString("F1", nl) + " dB";
+            }
+            catch (Exception ex)
+            {
+                sfdrStr = ShortWhy(ex);
+            }
         }
 
         private string FormatMeasurements(SpectrumResult r)

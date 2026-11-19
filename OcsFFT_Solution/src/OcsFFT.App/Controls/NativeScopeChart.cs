@@ -120,6 +120,7 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush RegionFillBrush = Freeze(new SolidColorBrush(Color.FromArgb(48, 224, 92, 92)));
         private static readonly Pen RegionBorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(145, 235, 110, 110))), 1.0));
         private static readonly Brush MarkerBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 108, 108)));
+        private static readonly Pen MarkerLinePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(145, 255, 108, 108))), 1.0) { DashStyle = DashStyles.Dash });
         private static readonly Brush TextBrush = Freeze(new SolidColorBrush(Color.FromRgb(196, 208, 224)));
         private static readonly Brush DimBrush = Freeze(new SolidColorBrush(Color.FromRgb(136, 150, 170)));
         private static readonly Brush OverviewWindowFill = Freeze(new SolidColorBrush(Color.FromArgb(46, 76, 180, 255)));
@@ -1836,6 +1837,7 @@ namespace Enf.OcsFFT.App.Controls
                     // in a wide capture stay crystal-clear and sub-millisecond to render.
                     if (mx >= lastDrawnMx && mx - lastDrawnMx < 4.0) continue;
                     lastDrawnMx = mx;
+                    dc.DrawLine(MarkerLinePen, new Point(mx, plot.Top), new Point(mx, plot.Bottom));
                     string lbl = (grp.Labels != null && i < grp.Labels.Length && !string.IsNullOrEmpty(grp.Labels[i]))
                         ? grp.Labels[i] : "\u25BC";
                     FormattedText ft;

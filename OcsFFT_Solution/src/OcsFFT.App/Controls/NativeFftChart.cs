@@ -116,6 +116,7 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush RegionLabelBg = Freeze(new SolidColorBrush(Color.FromArgb(190, 26, 20, 24)));
         private static readonly Brush RegionLabelBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 164, 164)));
         private static readonly Brush MarkerFill = Freeze(new SolidColorBrush(Color.FromRgb(0, 214, 230)));
+        private static readonly Pen MarkerLinePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(120, 0, 214, 230))), 1.0) { DashStyle = DashStyles.Dash });
         private static readonly Brush MarkerTextBg = Freeze(new SolidColorBrush(Color.FromArgb(205, 16, 21, 29)));
         private static readonly Brush MarkerTextBrush = Freeze(new SolidColorBrush(Color.FromRgb(225, 246, 255)));
         private static readonly Pen CursorAPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(255, 214, 102))), 1.35) { DashStyle = DashStyles.Dash });
@@ -135,10 +136,10 @@ namespace Enf.OcsFFT.App.Controls
         {
             Color.FromRgb(255, 122, 0),    // 0: Orange (primary / edited)
             Color.FromRgb(0, 200, 216),    // 1: Cyan (reference / before)
-            Color.FromRgb(255, 82, 118),   // 2: Coral/Red (harmonic limits)
+            Color.FromRgb(0, 200, 216),    // 2: Cyan (CH2 live trace)
             Color.FromRgb(64, 220, 134),   // 3: Green (hold / detector trace)
             Color.FromRgb(0, 200, 216),    // 4: Cyan dashed (before overlay in bars/comb)
-            Color.FromRgb(179, 136, 255)   // 5: Violet
+            Color.FromRgb(255, 82, 118)    // 5: Coral/Red (harmonic limits)
         };
 
         private readonly LineState[] _lines = new LineState[LineCount];
@@ -1100,6 +1101,9 @@ namespace Enf.OcsFFT.App.Controls
                     : plot.Top + 14.0;
                 if (sy < plot.Top + 10.0) sy = plot.Top + 10.0;
                 if (sy > plot.Bottom - 6.0) sy = plot.Bottom - 6.0;
+
+                // Vertical dashed marker guide across the spectrum plot
+                dc.DrawLine(MarkerLinePen, new Point(sx, plot.Top), new Point(sx, plot.Bottom));
 
                 // Crisp downward diamond/triangle pointer
                 var tri = new StreamGeometry();

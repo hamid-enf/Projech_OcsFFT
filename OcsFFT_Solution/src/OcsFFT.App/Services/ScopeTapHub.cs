@@ -1613,20 +1613,36 @@ namespace Enf.OcsFFT.App.Services
         // confused. A stale report (the FFT stopped, an offline file) ages
         // out by its timestamp; only a LIVE run publishes.
 
-        private static long _spectrumPeakAt;
-        private static double _spectrumPeakHz;
-        private static int _spectrumPeakChannel = -1;
+        private const int MaxSpectrumPeakChannels = 8;
+        private static readonly long[] _spectrumPeakAtByCh = new long[MaxSpectrumPeakChannels];
+        private static readonly double[] _spectrumPeakHzByCh = new double[MaxSpectrumPeakChannels];
 
         /// <summary>The analyzer publishes its tone frequency (the
         /// lobe-fit/interpolated fundamental) for the tapped channel.</summary>
         public static void ReportSpectrumPeak(int channel, double fundamentalHz)
         {
-            if (channel < 0 || !(fundamentalHz > 0)) return;
-            _spectrumPeakChannel = channel;
-            _spectrumPeakHz = fundamentalHz;
+            if (channel < 0 || channel >= MaxSpectrumPeakChannels || !(fundamentalHz > 0)) return;
+            _spectrumPeakHzByCh[channel] = fundamentalHz;
             System.Threading.Interlocked.MemoryBarrier();
-            System.Threading.Interlocked.Exchange(ref _spectrumPeakAt,
+            System.Threading.Interlocked.Exchange(ref _spectrumPeakAtByCh[channel],
                 System.Diagnostics.Stopwatch.GetTimestamp());
+        }
+
+        /// <summary>Clear a channel's live FFT tone readout (or all channels when channel &lt; 0).</summary>
+        public static void ClearSpectrumPeak(int channel = -1)
+        {
+            if (channel < 0)
+            {
+                for (int i = 0; i < MaxSpectrumPeakChannels; i++)
+                {
+                    _spectrumPeakHzByCh[i] = 0.0;
+                    System.Threading.Interlocked.Exchange(ref _spectrumPeakAtByCh[i], 0L);
+                }
+                return;
+            }
+            if (channel >= MaxSpectrumPeakChannels) return;
+            _spectrumPeakHzByCh[channel] = 0.0;
+            System.Threading.Interlocked.Exchange(ref _spectrumPeakAtByCh[channel], 0L);
         }
 
         /// <summary>The analyzer's last LIVE tone for this channel, or 0
@@ -1634,12 +1650,13 @@ namespace Enf.OcsFFT.App.Services
         /// stopped, went offline, or is analysing another channel).</summary>
         public static double SpectrumPeakHz(int channel, double maxAgeSeconds)
         {
-            long at = System.Threading.Interlocked.Read(ref _spectrumPeakAt);
-            if (at == 0 || channel != _spectrumPeakChannel) return 0;
+            if (channel < 0 || channel >= MaxSpectrumPeakChannels) return 0;
+            long at = System.Threading.Interlocked.Read(ref _spectrumPeakAtByCh[channel]);
+            if (at == 0) return 0;
             double age = (System.Diagnostics.Stopwatch.GetTimestamp() - at)
                 / (double)System.Diagnostics.Stopwatch.Frequency;
             if (age < 0 || age > maxAgeSeconds) return 0;
-            return _spectrumPeakHz;
+            return _spectrumPeakHzByCh[channel];
         }
 
         // ---- R282s (his «یه هشداری داده بشه ... که الان ورودی جدید
@@ -1726,7 +1743,7 @@ namespace Enf.OcsFFT.App.Services
         public sealed class LiveFftConfig
         {
             public bool Enabled;
-            public bool RenderCharts = true;
+            public bool RenderCharts = false;
             public bool ComputeCh1 = true;
             public bool ComputeCh2 = true;
             public Enf.OcsFFT.Core.Fft.WindowKind Window = Enf.OcsFFT.Core.Fft.WindowKind.Hann;

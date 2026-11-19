@@ -93,7 +93,7 @@ namespace Enf.OcsFFT.App.Views
         private void HandleRenderChartsToggled()
         {
             if (_analyzerClosed) return;
-            bool render = RenderChartsCheck == null || RenderChartsCheck.IsChecked == true;
+            bool render = RenderChartsCheck != null && RenderChartsCheck.IsChecked == true;
             UpdateFftRenderPausedBanner(render);
             if (!_syncingFromScopeHub)
                 PushAnalyzerConfigToScopeHub(null);
@@ -140,12 +140,14 @@ namespace Enf.OcsFFT.App.Views
             _syncingFromScopeHub = true;
             try
             {
-                if (RenderChartsCheck != null && RenderChartsCheck.IsChecked != cfg.RenderCharts)
+                bool inheritRender = !initialLoad || cfg.Enabled || cfg.Version > 0;
+                if (inheritRender && RenderChartsCheck != null && RenderChartsCheck.IsChecked != cfg.RenderCharts)
                 {
                     RenderChartsCheck.IsChecked = cfg.RenderCharts;
                     renderChanged = true;
                 }
-                UpdateFftRenderPausedBanner(cfg.RenderCharts);
+                bool effectiveRender = RenderChartsCheck != null && RenderChartsCheck.IsChecked == true;
+                UpdateFftRenderPausedBanner(effectiveRender);
 
                 int wIdx = Array.IndexOf(WindowKinds, cfg.Window);
                 if (wIdx >= 0 && wIdx != _windowIndex)
@@ -237,7 +239,7 @@ namespace Enf.OcsFFT.App.Views
             InterpolationMethod interp = SelectedInterpolation();
             bool removeDc = RemoveDcCheck != null && RemoveDcCheck.IsChecked == true;
             bool detrend = DetrendCheck != null && DetrendCheck.IsChecked == true;
-            bool render = RenderChartsCheck == null || RenderChartsCheck.IsChecked == true;
+            bool render = RenderChartsCheck != null && RenderChartsCheck.IsChecked == true;
             int activeCh = (LiveChannelCombo != null && LiveChannelCombo.SelectedIndex >= 0)
                 ? LiveChannelCombo.SelectedIndex : 0;
 

@@ -1628,7 +1628,7 @@
                                                   ToolTip="Compute full FFT metrics on CH1 &amp; CH2 continuously directly inside the scope (no extra window needed)." />
                                         <CheckBox x:Name="FftScopeRenderCheck"
                                                   Content="Render FFT chart (untick for compute-only)"
-                                                  IsChecked="True" Margin="0,5,0,0"
+                                                  IsChecked="False" Margin="0,5,0,0"
                                                   Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged"
                                                   ToolTip="Pause chart rendering in both this tab and FFT Analyzer while full FFT metrics keep updating at zero chart cost." />
                                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">

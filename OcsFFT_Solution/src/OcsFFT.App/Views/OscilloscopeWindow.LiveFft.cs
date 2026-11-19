@@ -206,6 +206,7 @@ namespace Enf.OcsFFT.App.Views
                     _scopeFftTap.Dispose();
                     _scopeFftTap = null;
                 }
+                ScopeTapHub.ClearSpectrumPeak();
             }
         }
 
@@ -230,7 +231,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_uiReady || _scopeFftUiSyncing) return;
 
             bool enabled = FftScopeEnableCheck != null && FftScopeEnableCheck.IsChecked == true;
-            bool render = FftScopeRenderCheck == null || FftScopeRenderCheck.IsChecked == true;
+            bool render = FftScopeRenderCheck != null && FftScopeRenderCheck.IsChecked == true;
             bool ch1 = FftScopeCh1Check == null || FftScopeCh1Check.IsChecked == true;
             bool ch2 = FftScopeCh2Check == null || FftScopeCh2Check.IsChecked == true;
             bool removeDc = FftScopeRemoveDcCheck != null && FftScopeRemoveDcCheck.IsChecked == true;
@@ -430,7 +431,8 @@ namespace Enf.OcsFFT.App.Views
                         double peakDb = ampV > 0 ? 20.0 * Math.Log10(ampV) : SpectrumAnalyzer.DbFloor;
 
                         double snrDb, sinadDb, enob, sfdrDb;
-                        ComputeFastLiveDistortionMetrics(res, f0, out snrDb, out sinadDb, out enob, out sfdrDb);
+                        ComputeFastLiveDistortionMetrics(res, cfg.Window, wParams,
+                            out snrDb, out sinadDb, out enob, out sfdrDb);
 
                         var snap = new ScopeTapHub.LiveFftChannelSnapshot
                         {
@@ -472,87 +474,93 @@ namespace Enf.OcsFFT.App.Views
             });
         }
 
-        private static void ComputeFastLiveDistortionMetrics(SpectrumResult res, double f0,
+        private static void ComputeFastLiveDistortionMetrics(SpectrumResult res,
+            WindowKind window, WindowParams windowParams,
             out double snrDb, out double sinadDb, out double enob, out double sfdrDb)
         {
             snrDb = double.NaN;
             sinadDb = double.NaN;
             enob = double.NaN;
             sfdrDb = double.NaN;
-            if (res == null || res.Re == null || res.Im == null || res.BinWidthHz <= 0) return;
+            if (res == null || res.Re == null || res.Im == null || res.BinWidthHz <= 0 || res.SampleRateHz <= 0) return;
 
             int bins = Math.Min(res.Re.Length, res.Im.Length);
             if (bins < 8) return;
 
-            int halfGuard = Math.Max(2, (int)Math.Ceiling(res.EnbwBins * 2.0));
-            int dcPocket = Math.Max(1, Math.Min(halfGuard, 4));
-            int peakBin = f0 > 0 ? (int)Math.Round(f0 / res.BinWidthHz) : -1;
-            if (peakBin <= dcPocket || peakBin >= bins)
+            QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(res.Re, res.Im, res.EnbwBins);
+            double[] qre = q.Re;
+            double[] qim = q.Im;
+            int qbins = q.Bins;
+            int qpeak = q.PeakBin;
+            int qsnrGuard = q.SnrGuard;
+            int qdcPocket = q.DcPocket;
+            bool qDcPresent = Math.Abs(res.DcOffset) > 0.02 * Math.Max(1e-12, res.TotalRms);
+
+            if (!(qDcPresent && qpeak <= qsnrGuard))
             {
-                double maxP = 0.0;
-                for (int k = dcPocket + 1; k < bins; k++)
+                try
                 {
-                    double p = res.Re[k] * res.Re[k] + res.Im[k] * res.Im[k];
-                    if (p > maxP) { maxP = p; peakBin = k; }
-                }
-            }
-            if (peakBin <= dcPocket || peakBin >= bins) return;
-
-            double sigPow = 0.0;
-            double noisePow = 0.0;
-            double harmPow = 0.0;
-            double maxSpurPow = 0.0;
-
-            int harmCount = res.HarmonicAmplitudes != null ? res.HarmonicAmplitudes.Length : 0;
-            double fFund = f0 > 0 ? f0 : peakBin * res.BinWidthHz;
-
-            for (int k = dcPocket + 1; k < bins; k++)
-            {
-                double p = res.Re[k] * res.Re[k] + res.Im[k] * res.Im[k];
-                if (Math.Abs(k - peakBin) <= halfGuard)
-                {
-                    sigPow += p;
-                    continue;
-                }
-
-                bool isHarm = false;
-                if (harmCount > 0 && fFund > 0)
-                {
-                    for (int h = 2; h <= harmCount + 1; h++)
+                    double qf0 = res.InterpolatedFundamentalHz > 0
+                        ? res.InterpolatedFundamentalHz : res.FundamentalHz;
+                    var qharmList = new List<int>();
+                    if (qf0 > 0 && res.BinWidthHz > 0)
                     {
-                        int hb = (int)Math.Round((h * fFund) / res.BinWidthHz);
-                        if (hb >= bins) break;
-                        if (Math.Abs(k - hb) <= halfGuard)
+                        int qharmMax = res.HarmonicAmplitudes != null
+                            ? res.HarmonicAmplitudes.Length + 1 : 1;
+                        for (int h = 2; h <= qharmMax; h++)
                         {
-                            isHarm = true;
-                            break;
+                            int hb = (int)Math.Round(h * qf0 / res.BinWidthHz);
+                            if (hb > 0 && hb < qbins) qharmList.Add(hb);
                         }
                     }
+                    double pwrSnr = SpectrumAnalyzer.SnrPowerRatioDb(
+                        res.Re, res.Im, qpeak, qsnrGuard, qdcPocket, qharmList.ToArray());
+                    if (!double.IsNaN(pwrSnr) && !double.IsInfinity(pwrSnr))
+                    {
+                        snrDb = pwrSnr;
+                    }
+                    else
+                    {
+                        SnrResult snr = SpectrumPresets.SnrAnalyze(qre, qim, res.SampleRateHz,
+                            window, windowParams);
+                        snrDb = snr.SnrDb;
+                    }
                 }
-                if (isHarm)
-                    harmPow += p;
-                else
-                    noisePow += p;
-
-                if (p > maxSpurPow) maxSpurPow = p;
+                catch
+                {
+                    snrDb = double.NaN;
+                }
             }
 
-            if (sigPow > 0.0)
+            if (!double.IsNaN(snrDb) && !double.IsInfinity(snrDb))
             {
-                if (noisePow > 0.0)
-                    snrDb = 10.0 * Math.Log10(sigPow / noisePow);
-                double ndPow = noisePow + harmPow;
-                if (ndPow > 0.0)
+                enob = (snrDb - 1.76) / 6.02;
+            }
+
+            try
+            {
+                ThdPlusNResult sinad = DistortionMetrics.ThdPlusNAnalyze(qre, qim, res.SampleRateHz,
+                    window, windowParams);
+                sinadDb = sinad.SinadDb;
+                if (double.IsNaN(enob) && !double.IsNaN(sinadDb) && !double.IsInfinity(sinadDb))
                 {
-                    sinadDb = 10.0 * Math.Log10(sigPow / ndPow);
                     enob = (sinadDb - 1.76) / 6.02;
                 }
-                else if (!double.IsNaN(snrDb))
-                {
-                    enob = (snrDb - 1.76) / 6.02;
-                }
-                if (maxSpurPow > 0.0)
-                    sfdrDb = 10.0 * Math.Log10(sigPow / maxSpurPow);
+            }
+            catch
+            {
+                sinadDb = double.NaN;
+            }
+
+            try
+            {
+                SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(qre, qim, res.SampleRateHz,
+                    window, windowParams);
+                sfdrDb = sfdr.SfdrDb;
+            }
+            catch
+            {
+                sfdrDb = double.NaN;
             }
         }
 
@@ -588,10 +596,10 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateScopeFftSnapshotUi(int channel, ScopeTapHub.LiveFftChannelSnapshot snap)
         {
+            UpdateChannelMetricText(channel, snap);
             if (_optionsTab != 4) return;
             ScopeTapHub.LiveFftConfig cfg = ScopeTapHub.GetLiveFftConfig();
             UpdateScopeFftStatusLine(cfg, ScopeTapHub.Current);
-            UpdateChannelMetricText(channel, snap);
             if (cfg.Enabled && cfg.RenderCharts)
                 RenderScopeFftPreview(cfg);
         }

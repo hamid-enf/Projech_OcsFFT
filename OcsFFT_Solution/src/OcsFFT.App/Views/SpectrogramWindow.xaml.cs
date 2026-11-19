@@ -641,6 +641,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveStreamer.RemoveDcPerFrame = removeDc;
             }
+            if (_liveStreamer2 != null)
+            {
+                _liveStreamer2.RemoveDcPerFrame = removeDc;
+            }
         }
 
         // ==================================================================
@@ -1967,6 +1971,10 @@ namespace Enf.OcsFFT.App.Views
         {
             if (WindowCombo == null) return;   // during InitializeComponent
             UpdateParamKnobArmed();
+            if (_liveRunning && _liveStreamer != null)
+            {
+                ApplyLiveWindowParams();
+            }
         }
 
         /// <summary>R282i (his STFT verdict — «توی پنل STFT دوباره این مقدار
@@ -2046,10 +2054,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 return;   // mid-typing: the last good window keeps shaping the frames
             }
-            if (_liveStreamer.UpdateWindow(SelectedWindow(), BuildWindowParams()))
+            WindowKind win = SelectedWindow();
+            WindowParams wp = BuildWindowParams();
+            bool updated1 = _liveStreamer.UpdateWindow(win, wp);
+            bool updated2 = _liveStreamer2 != null && _liveStreamer2.UpdateWindow(win, wp);
+            if (updated1 || updated2)
             {
-                var wp = BuildWindowParams();
-                HintText.Text = "Live window updated \u2014 \u03b2=" 
+                HintText.Text = "Live window updated (" + win + ") \u2014 \u03b2="
                     + wp.KaiserBeta.ToString("0.###", CultureInfo.InvariantCulture)
                     + " \u00b7 \u03c3=" + wp.GaussianSigma.ToString("0.###", CultureInfo.InvariantCulture)
                     + " rides the NEXT frame (the frames already on the waterfall keep their own shaping \u2014 the history is honest).";

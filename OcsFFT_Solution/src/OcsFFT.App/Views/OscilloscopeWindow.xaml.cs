@@ -6129,6 +6129,39 @@ namespace Enf.OcsFFT.App.Views
             return _chanCfg[ch].TriggerLevelFromVolts(displayedVolts);
         }
 
+        private double ChannelTriggerLevelForStream(int channel, double displayedVolts)
+        {
+            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, channel));
+            if (_chanCfg[ch].Coupling == ChannelCoupling.AC)
+            {
+                double raw = _chanCfg[ch].RawDeltaFromVolts(displayedVolts);
+                return _chanCfg[ch].Invert ? -raw : raw;
+            }
+            return _chanCfg[ch].TriggerLevelFromVolts(displayedVolts);
+        }
+
+        private IStreamTrigger WrapTriggerForChannelCoupling(IStreamTrigger trigger,
+            int triggerChannel, int triggerType, double sampleRateHz)
+        {
+            if (trigger == null || _chanCfg == null || _chanCfg.Length == 0) return trigger;
+            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, triggerChannel));
+            bool trigAc = _chanCfg[ch].Coupling == ChannelCoupling.AC;
+            if (triggerType == 0 && _trigCoupling == TriggerCoupling.AC)
+            {
+                // CoupledEdgeDetector already applies the 10 Hz AC DC-blocker.
+                return trigger;
+            }
+            var paired = trigger as IPairedStreamTrigger;
+            if (paired != null)
+            {
+                int dCh = Math.Max(0, Math.Min(_chanCfg.Length - 1, _setupHoldDataChannel));
+                bool dataAc = _chanCfg[dCh].Coupling == ChannelCoupling.AC;
+                if (!trigAc && !dataAc) return trigger;
+                return new AcCoupledPairedStreamTrigger(paired, trigAc, dataAc, sampleRateHz);
+            }
+            return trigAc ? new AcCoupledStreamTrigger(trigger, sampleRateHz) : trigger;
+        }
+
         private IStreamTrigger OrientTrigger(IStreamTrigger trigger)
         {
             int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
@@ -6148,6 +6181,17 @@ namespace Enf.OcsFFT.App.Views
         private bool CollectTriggeredWindows(int generation, ScopeTapProducer producer)
         {
             bool faulted = false;
+            int builtArmRev = -1;
+            double builtFs = 0.0;
+            ChannelCoupling builtCoupling = ChannelCoupling.DC;
+            ChannelCoupling builtDataCoupling = ChannelCoupling.DC;
+            bool builtInvert = false;
+            int cachedTriggerChannel = -1;
+            int cachedTriggerType = 0;
+            double cachedRawLevel = 0.0;
+            TriggerEdge cachedEdge = TriggerEdge.Rising;
+            IStreamTrigger cachedAdvanced = null;
+            int cachedPairedChannel = -1;
             // R24/V2 S5-03: the generation rides the loop head — a task
             // that missed the stop flag's 250 ms window still exits at its
             // NEXT iteration once a newer arm owns the run (the old
@@ -6176,25 +6220,64 @@ namespace Enf.OcsFFT.App.Views
                     TriggerEdge edge;
                     IStreamTrigger advanced = null;
                     int pairedChannel = -1;
-                    // Snapshot and build together with the UI's publication.
-                    // The lock is released BEFORE waiting for any samples.
-                    lock (_triggerOptionsGate)
+                    double curFs = (_sources != null && _trigChannel >= 0 && _trigChannel < _sources.Length && _sources[_trigChannel] != null)
+                        ? _sources[_trigChannel].SampleRateHz : 0.0;
+                    ChannelCoupling curCoupling = (_chanCfg != null && _trigChannel >= 0 && _trigChannel < _chanCfg.Length)
+                        ? _chanCfg[_trigChannel].Coupling : ChannelCoupling.DC;
+                    bool curInvert = (_chanCfg != null && _trigChannel >= 0 && _trigChannel < _chanCfg.Length)
+                        && _chanCfg[_trigChannel].Invert;
+                    ChannelCoupling curDataCoupling = (cachedPairedChannel >= 0 && _chanCfg != null && cachedPairedChannel < _chanCfg.Length)
+                        ? _chanCfg[cachedPairedChannel].Coupling : ChannelCoupling.DC;
+                    // Reuse the stateful AC-coupled/stream trigger across captures in the
+                    // same arm revision so continuous AC DC-tracking never drops between sweeps.
+                    if (armRev != builtArmRev || Math.Abs(curFs - builtFs) > 1e-6
+                        || curCoupling != builtCoupling || curInvert != builtInvert
+                        || curDataCoupling != builtDataCoupling)
                     {
-                        triggerChannel = _trigChannel;
-                        triggerType = _trigType;
-                        edge = _trigEdge;
-                        rawLevel = RawTrigLevel();
-                        if (triggerType == 0 && (_trigCoupling != TriggerCoupling.DC || _chanCfg[triggerChannel].Invert))
+                        lock (_triggerOptionsGate)
                         {
-                            advanced = OrientTrigger(BuildEdgeStream(_sources[triggerChannel].SampleRateHz,
-                                OrientedLevel(_trigLevel), edge));
+                            triggerChannel = _trigChannel;
+                            triggerType = _trigType;
+                            edge = _trigEdge;
+                            rawLevel = RawTrigLevel();
+                            double fs = _sources[triggerChannel].SampleRateHz;
+                            bool trigChAc = _chanCfg[triggerChannel].Coupling == ChannelCoupling.AC;
+                            if (triggerType == 0 && (_trigCoupling != TriggerCoupling.DC || _chanCfg[triggerChannel].Invert || trigChAc))
+                            {
+                                double lvl = ChannelTriggerLevelForStream(triggerChannel, _trigLevel);
+                                advanced = WrapTriggerForChannelCoupling(
+                                    OrientTrigger(BuildEdgeStream(fs, lvl, edge)),
+                                    triggerChannel, triggerType, fs);
+                            }
+                            else if (triggerType != 0)
+                            {
+                                double lvl = ChannelTriggerLevelForStream(triggerChannel, _trigLevel);
+                                IStreamTrigger coreTrig = OrientTrigger(BuildAdvancedTrigger(fs, lvl));
+                                if (coreTrig is IPairedStreamTrigger) pairedChannel = _setupHoldDataChannel;
+                                advanced = WrapTriggerForChannelCoupling(coreTrig, triggerChannel, triggerType, fs);
+                            }
+                            cachedTriggerChannel = triggerChannel;
+                            cachedTriggerType = triggerType;
+                            cachedRawLevel = rawLevel;
+                            cachedEdge = edge;
+                            cachedAdvanced = advanced;
+                            cachedPairedChannel = pairedChannel;
+                            builtArmRev = armRev;
+                            builtFs = fs;
+                            builtCoupling = _chanCfg[triggerChannel].Coupling;
+                            builtInvert = _chanCfg[triggerChannel].Invert;
+                            builtDataCoupling = (pairedChannel >= 0 && pairedChannel < _chanCfg.Length)
+                                ? _chanCfg[pairedChannel].Coupling : ChannelCoupling.DC;
                         }
-                        else if (triggerType != 0)
-                        {
-                            advanced = OrientTrigger(BuildAdvancedTrigger(_sources[triggerChannel].SampleRateHz,
-                                OrientedLevel(_trigLevel)));
-                            if (advanced is IPairedStreamTrigger) pairedChannel = _setupHoldDataChannel;
-                        }
+                    }
+                    else
+                    {
+                        triggerChannel = cachedTriggerChannel;
+                        triggerType = cachedTriggerType;
+                        rawLevel = cachedRawLevel;
+                        edge = cachedEdge;
+                        advanced = cachedAdvanced;
+                        pairedChannel = cachedPairedChannel;
                     }
                     if (triggerType == 0 && advanced == null)
                     {
@@ -6244,8 +6327,8 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                 long capturedSubscriptionEpoch;
-                ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(result, out capturedSubscriptionEpoch);   // processing-time observations
-                PushCaptureHistory(result, triggerChannel, triggerType);   // R106: every triggered window lands in history
+                ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(captured, out capturedSubscriptionEpoch);   // processing-time observations
+                PushCaptureHistory(captured, triggerChannel, triggerType);   // R106: every triggered window lands in history
                 // R255-b (the display-coalescing law — the freeze storm's
                 // drowning half): the loop USED to BeginInvoke a full
                 // DisplayTriggered (SetLineData + measurements + history
@@ -6811,10 +6894,11 @@ namespace Enf.OcsFFT.App.Views
                 segmentTriggerChannel = _trigChannel;
                 segmentTriggerType = _trigType;
                 double fs = _sources[segmentTriggerChannel].SampleRateHz;
-                double triggerLevel = OrientedLevel(_trigLevel);
-                trigger = OrientTrigger(segmentTriggerType == 0
+                double triggerLevel = ChannelTriggerLevelForStream(segmentTriggerChannel, _trigLevel);
+                IStreamTrigger coreTrig = OrientTrigger(segmentTriggerType == 0
                     ? BuildEdgeStream(fs, triggerLevel, _trigEdge)
                     : BuildAdvancedTrigger(fs, triggerLevel));
+                trigger = WrapTriggerForChannelCoupling(coreTrig, segmentTriggerChannel, segmentTriggerType, fs);
                 segmentDataChannel = _setupHoldDataChannel;
             }
             // The selected trigger owns its paired state for this run. A
@@ -7145,7 +7229,10 @@ namespace Enf.OcsFFT.App.Views
                     // and we do not have it.)
                     long revision = observed != null ? _chanCfg[ch].BeginFrontEndObservation() : 1L;
                     ScopeChannel.FilterState saved = _chanCfg[ch].CaptureFilterState();
-                    _chanCfg[ch].Prime(window[0]);
+                    double primeSample = _chanCfg[ch].Coupling == ChannelCoupling.AC
+                        ? EstimateTriggeredAcPrimeBaseline(window)
+                        : window[0];
+                    _chanCfg[ch].Prime(primeSample);
                     _chanCfg[ch].Process(window);   // in place: the window IS the coupled record now
                     _chanCfg[ch].RestoreFilterState(saved);
                     if (observed != null)
@@ -7153,6 +7240,70 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             return observed;
+        }
+
+        private static double EstimateTriggeredAcPrimeBaseline(double[] window)
+        {
+            if (window == null || window.Length == 0) return 0.0;
+            double sum = 0.0;
+            int valid = 0;
+            double minV = double.PositiveInfinity;
+            double maxV = double.NegativeInfinity;
+            for (int i = 0; i < window.Length; i++)
+            {
+                double v = window[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                sum += v;
+                valid++;
+                if (v < minV) minV = v;
+                if (v > maxV) maxV = v;
+            }
+            if (valid == 0) return 0.0;
+            double fullMean = sum / valid;
+            double span = maxV - minV;
+            if (valid < 16 || !(span > 1e-9)) return fullMean;
+
+            // Average across an integer number of complete cycles between the
+            // first and last rising mid-level crossings so fractional cycles do
+            // not skew the AC capacitor seed into a left-edge tail.
+            double mid = 0.5 * (minV + maxV);
+            double hyst = 0.05 * span;
+            double lo = mid - hyst;
+            double hi = mid + hyst;
+            bool armed = false;
+            int firstCross = -1;
+            int lastCross = -1;
+            int crossings = 0;
+            for (int i = 0; i < window.Length; i++)
+            {
+                double v = window[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (!armed)
+                {
+                    if (v <= lo) armed = true;
+                }
+                else if (v >= hi)
+                {
+                    armed = false;
+                    if (firstCross < 0) firstCross = i;
+                    lastCross = i;
+                    crossings++;
+                }
+            }
+            if (crossings >= 2 && lastCross > firstCross + 4)
+            {
+                double cycSum = 0.0;
+                int cycCount = 0;
+                for (int i = firstCross; i < lastCross; i++)
+                {
+                    double v = window[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    cycSum += v;
+                    cycCount++;
+                }
+                if (cycCount > 0) return cycSum / cycCount;
+            }
+            return fullMean;
         }
 
         private void PushCaptureHistory(TriggeredCaptureResult result, int triggerChannel, int triggerType)
@@ -15840,7 +15991,7 @@ namespace Enf.OcsFFT.App.Views
                 // R282q (his «اگر اف اف تی فعال بود ... همون فرکانسی که
                 // نشون میده رو کنار خودش بذاره»): the FFT's own tone
                 // beside the edge-counter's — two engines, two numbers.
-                double fftHz = Enf.OcsFFT.App.Services.ScopeTapHub.SpectrumPeakHz(ch, 3.0);
+                double fftHz = Enf.OcsFFT.App.Services.ScopeTapHub.SpectrumPeakHz(ch, 8.0);
                 if (_quickChips != null)
                 {
                     _quickChips[ch].Visibility = Visibility.Visible;
@@ -21058,6 +21209,8 @@ namespace Enf.OcsFFT.App.Views
         private IStreamTrigger BuildAdvancedTrigger(double sampleRateHz, double rawLevel)
         {
             _setupHoldFeed = null;   // R282at-B24: only case 11 leaves it non-null
+            double loLvl = ChannelTriggerLevelForStream(_trigChannel, _trigLower);
+            double hiLvl = ChannelTriggerLevelForStream(_trigChannel, _trigUpper);
             switch (_trigType)
             {
                 case 1:
@@ -21066,11 +21219,11 @@ namespace Enf.OcsFFT.App.Views
                 case 2:
                     // Thresholds are in the comparator's display-oriented
                     // raw scale; its input sign is adapted once at the edge.
-                    return new WindowTrigger(OrientedLevel(_trigLower), OrientedLevel(_trigUpper),
+                    return new WindowTrigger(loLvl, hiLvl,
                         _windowEvent, RawHysteresis());
                 case 3:
                     return new WaveformRuleStream(
-                        Hyst(RuntRule(OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _runtDirection)),
+                        Hyst(RuntRule(loLvl, hiLvl, _runtDirection)),
                         sampleRateHz, _holdoffSeconds);
                 case 4:
                     return new WaveformRuleStream(Hyst(GlitchRule(rawLevel, _glitchPolarity, _glitchMax)),
@@ -21085,22 +21238,26 @@ namespace Enf.OcsFFT.App.Views
                 case 7:
                 case 8:
                     return new WaveformRuleStream(Hyst(RiseFallTimeRule(_trigType == 7,
-                        OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _rfMin, _rfMax)),
+                        loLvl, hiLvl, _rfMin, _rfMax)),
                         sampleRateHz, _holdoffSeconds);
                 case 9:
                 {
+                    double lvlA = ChannelTriggerLevelForStream(_trigChannel, _cmbLevelA);
+                    double lvlB = ChannelTriggerLevelForStream(_trigChannel, _cmbLevelB);
                     IStreamTrigger arm = new WaveformRuleStream(
-                        Hyst(EdgeRule(OrientedLevel(_cmbLevelA), _cmbRisingA)), sampleRateHz, 0);
+                        Hyst(EdgeRule(lvlA, _cmbRisingA)), sampleRateHz, 0);
                     IStreamTrigger fire = new WaveformRuleStream(
-                        Hyst(EdgeRule(OrientedLevel(_cmbLevelB), _cmbRisingB)), sampleRateHz, 0);
+                        Hyst(EdgeRule(lvlB, _cmbRisingB)), sampleRateHz, 0);
                     return new SequenceTrigger(arm, fire, _cmbWindowSeconds, sampleRateHz, _holdoffSeconds);
                 }
                 case 10:
                 {
+                    double lvlA = ChannelTriggerLevelForStream(_trigChannel, _cmbLevelA);
+                    double lvlB = ChannelTriggerLevelForStream(_trigChannel, _cmbLevelB);
                     IStreamTrigger arm = new WaveformRuleStream(
-                        Hyst(EdgeRule(OrientedLevel(_cmbLevelA), _cmbRisingA)), sampleRateHz, 0);
+                        Hyst(EdgeRule(lvlA, _cmbRisingA)), sampleRateHz, 0);
                     IStreamTrigger fire = new WaveformRuleStream(
-                        Hyst(EdgeRule(OrientedLevel(_cmbLevelB), _cmbRisingB)), sampleRateHz, 0);
+                        Hyst(EdgeRule(lvlB, _cmbRisingB)), sampleRateHz, 0);
                     return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds);
                 }
                 case 11:
@@ -21128,7 +21285,7 @@ namespace Enf.OcsFFT.App.Views
                     // the data channel's own config).
                     _setupHoldFeed = new SetupHoldFeed(new SetupHoldTrigger(
                         sampleRateHz, _shSetup, _shHold, rawLevel,
-                        _chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel),
+                        ChannelTriggerLevelForStream(dataChannel, _shDataLevel),
                         RawHysteresis(), RawHysteresisFor(dataChannel), _trigEdge),
                         _holdoffSeconds);
                     return _setupHoldFeed;
