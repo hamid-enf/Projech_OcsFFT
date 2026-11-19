@@ -985,7 +985,7 @@ namespace Enf.OcsFFT.App.Controls
             if (Math.Abs(value) < 1e-14) return "0";
             if (style == Enf.OcsFFT.Charting.Views.AxisTickStyle.Si)
             {
-                return Enf.OcsFFT.Core.KnobFormat.Engineering(value, "");
+                return Enf.OcsFFT.Core.Ui.KnobFormat.Engineering(value, "").Trim();
             }
             return value.ToString("0.###", CultureInfo.InvariantCulture);
         }

@@ -27,6 +27,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
 
