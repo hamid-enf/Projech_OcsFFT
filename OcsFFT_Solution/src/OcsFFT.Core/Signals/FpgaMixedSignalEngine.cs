@@ -1279,7 +1279,7 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             // 6. Complex Baseband Spectrum (fftshifted across [-fsOut/2, +fsOut/2), skipping filter startup transient)
-            int skip = Math.Min(nOut / 2, Math.Max(16, cicStages * 4 + hbInfo.Taps.Length / 2));
+            int skip = Math.Min(nOut / 2, Math.Max(16, nCic * 4 + hbInfo.Taps.Length / 2));
             int availAfterSkip = Math.Max(0, nOut - skip);
             int fftLen = NextPow2(Math.Max(32, availAfterSkip));
             if (availAfterSkip >= 32 && fftLen > availAfterSkip) fftLen = Math.Max(32, fftLen / 2);
