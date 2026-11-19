@@ -263,6 +263,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The S1 completion - rise/fall-time + delay-by-events (E4.7)", S1CompletionTests.Run);
             RunCase("The trigger proof pack - the reference waveform + the golden fire table (E4.7)", TriggerProofTests.Run);
             RunCase("Trigger feasibility diagnostics (F6)", TriggerFeasibilityTests.Run);
+            RunCase("Parts Vault — electronics inventory, SI parser, resistor bands & BOM", PartsVaultTests.Run);
             RunCase("The trigger coupling - noise/HF reject (R180)", TriggerCouplingTests.Run);
             RunCase("The mask actions (R186)", MaskActionTests.Run);
             RunCase("The small debt ledger, closed - the mask log rides the session (R190)", DebtLedgerTests.Run);

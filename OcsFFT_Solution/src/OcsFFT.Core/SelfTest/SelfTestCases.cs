@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -8070,7 +8070,7 @@ namespace Enf.OcsFFT.Core
             // The window, its board model and its self-test case are gone,
             // not hidden: a retired feature left in the tree is a feature
             // someone will wire back up by accident.
-            SelfTest.CheckEqual(28, WorkbenchInstruments.All.Length, "instrument catalogue has 28 entries including RF Lab");
+            SelfTest.CheckEqual(29, WorkbenchInstruments.All.Length, "instrument catalogue has 29 entries including Parts Vault");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -43874,18 +43874,19 @@ steps:
                 // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
                 SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 9
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 5
-                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 8
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 9
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 4
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.LogicAnalyzer) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.SignalLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MixedSignal) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.DspLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MeasurementSuite) == "LIVE"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.PartsVault) == "FILE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspLab
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AudioAnalyzer) == WorkbenchInstruments.DspLab,
-                    "R175: Honest Workbench classifies all rail instruments (9 HW + 5 LIVE + 8 FILE + 4 SIM + 2 LAB) and redirects retired IDs");
+                    "R175: Honest Workbench classifies all rail instruments (9 HW + 5 LIVE + 9 FILE + 4 SIM + 2 LAB) and redirects retired IDs");
                 // R675 retired one SIM instrument (6 -> 5). This assertion
                 // was the THIRD place that count was pinned and the only one
                 // the R675 sweep missed: it names no instrument at all, it

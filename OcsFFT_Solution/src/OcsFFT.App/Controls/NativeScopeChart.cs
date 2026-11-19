@@ -853,7 +853,6 @@ namespace Enf.OcsFFT.App.Controls
 
             double invSpan = buckets / windowSeconds;
             int filled = 0;
-            int sampleCount = (int)(total - gLo);
             for (int ei = 0; ei < epCount; ei++)
             {
                 MirrorEpoch ep = _epochPool[ei];
@@ -902,6 +901,7 @@ namespace Enf.OcsFFT.App.Controls
         public void RebuildStreamFromMirror(int line)
         {
             CheckLine(line);
+            if (!_streaming) return;
             InvalidateTraces();
         }
 

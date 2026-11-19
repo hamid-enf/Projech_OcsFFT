@@ -40,6 +40,7 @@ namespace Enf.OcsFFT.App.Dialogs
             _allItems.Add(new PaletteItem { Tag = "RF · B.Sc.", Title = "NRZ/Manchester/AMI PSD + RRC ISI Eye & Circular Waveguide TE11/TM01", ActionKey = "rf:Waveguide" });
             _allItems.Add(new PaletteItem { Tag = "RF · M.Sc.", Title = "PA Load-Pull Contours, Colpitts Startup & MIMO Water-Filling", ActionKey = "rf:Load-Pull" });
             _allItems.Add(new PaletteItem { Tag = "RF · Ph.D.", Title = "3GPP TR 38.901 mmWave Hybrid OMP Beamforming & Dolph-Chebyshev Coupling", ActionKey = "rf:38.901" });
+            _allItems.Add(new PaletteItem { Tag = "Warehouse · Lab", Title = "Parts Vault — Electronics Component Inventory, Resistor Bands & BOM Check", ActionKey = "parts" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · K-12..PhD", Title = "Robotics & Mechatronics Lab (6-DOF IK, BLDC-FOC, Stewart, ISO 15066)", ActionKey = "robotics" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · K-12", Title = "8-Sensor IR Line-Follower PID & S-Turn Track Arena", ActionKey = "robotics:Line-Follower" });
             _allItems.Add(new PaletteItem { Tag = "Robotics · B.Sc.", Title = "Ackermann vs Mecanum Drive, Quaternion SLERP & H-Bridge 18A Stall", ActionKey = "robotics:H-Bridge" });

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / MainWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Controller: wires services, panels, menus, shortcuts, profiles and the
@@ -1276,6 +1276,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.DspLabWindow(profile);
                 case WorkbenchInstruments.RfLab:
                     return new Enf.OcsFFT.App.Views.RfLabWindow();
+                case WorkbenchInstruments.PartsVault:
+                    return new Enf.OcsFFT.App.Views.PartsVaultWindow();
                 case WorkbenchInstruments.Correlation:
                     return new Enf.OcsFFT.App.Views.CorrelationWindow();
                 case WorkbenchInstruments.Modulation:
@@ -1671,6 +1673,11 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.RfLab);
         }
 
+        private void OnPartsVault(object sender, RoutedEventArgs e)
+        {
+            ShowInstrument(WorkbenchInstruments.PartsVault);
+        }
+
         private void OnCorrelation(object sender, RoutedEventArgs e)
         {
             // R193 (batch 3 of the scan harvest, gap A8): the correlation
@@ -1921,6 +1928,10 @@ namespace Enf.OcsFFT.App
                 Window win;
                 if (k.Length > 3 && _instrumentWindows.TryGetValue(WorkbenchInstruments.RfLab, out win) && win is Views.RfLabWindow)
                     ((Views.RfLabWindow)win).SelectLabTabByQuery(k.Substring(3));
+            }
+            else if (k == "parts" || k == "vault")
+            {
+                ShowInstrument(WorkbenchInstruments.PartsVault);
             }
             else if (k == "robotics" || k.StartsWith("robotics:", StringComparison.Ordinal))
             {

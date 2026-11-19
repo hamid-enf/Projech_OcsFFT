@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Workbench.cs
 // ---------------------------------------------------------------------------
 // Stage 3.9: the workbench shell — instrument registry, live BUSY states
@@ -76,6 +76,8 @@ namespace Enf.OcsFFT.Core
         public const string DspLab = "dsp-lab";
         /// <summary>RF Engineering &amp; Research Lab: Smith Chart, Matching, 2-Port S-Params/TDR, Link/Cascade, IQ/PA/OBW, Array/MIMO, MUSIC/Radar/DPD.</summary>
         public const string RfLab = "rf-lab";
+        /// <summary>Parts Vault: electronic component inventory, warehouse bins, resistor colour-band decoder &amp; BOM verification.</summary>
+        public const string PartsVault = "parts-vault";
         /// <summary>R193 (A8): the correlation / coherence / cepstrum window.</summary>
         public const string Correlation = "correlation";
         /// <summary>R200 (the scan's B9): the modulation analyzer.</summary>
@@ -127,6 +129,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(FraBode, "FRA / Bode"),
             new Instrument(DspLab, "DSP Lab"),
             new Instrument(RfLab, "RF Lab"),
+            new Instrument(PartsVault, "Parts Vault — Inventory"),
             new Instrument(Correlation, "Correlation · Coherence"),
             new Instrument(Modulation, "Modulation EVM · Constellation"),
             new Instrument(Impedance, "Impedance / LCR"),
@@ -196,6 +199,7 @@ namespace Enf.OcsFFT.Core
                 case Motor:
                 case Can:
                 case LabPlayer:
+                case PartsVault:
                     return WorkbenchInstrumentTier.FileAnalysis;
 
                 case RoboticsLab:

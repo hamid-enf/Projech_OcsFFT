@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / AppPaths.cs
 // ---------------------------------------------------------------------------
 // Configuration and data locations. Ported from
@@ -62,6 +62,12 @@ namespace Enf.OcsFFT.Core
         public static string LayoutFile()
         {
             return Path.Combine(AppDataDir(), "layout.json");
+        }
+
+        /// <summary>Local persistent electronic-parts vault (SKUs, stock &amp; movement ledger).</summary>
+        public static string PartsVaultFile()
+        {
+            return Path.Combine(AppDataDir(), "parts-vault.json");
         }
 
         public static string LogDir()
