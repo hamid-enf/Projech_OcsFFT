@@ -7809,7 +7809,7 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Preset library.
             // --------------------------------------------------------------
-            SelfTest.CheckEqual(14, SignalPresets.All.Length, "preset library has 14 entries");
+            SelfTest.CheckEqual(16, SignalPresets.All.Length, "preset library has 16 entries");
             var names = new HashSet<string>();
             bool unique = true;
             foreach (SignalPreset preset in SignalPresets.All)

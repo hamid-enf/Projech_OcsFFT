@@ -284,15 +284,50 @@ namespace Enf.OcsFFT.Core.Robotics
             double targetX, double targetY, double targetZ, double[] seedDeg,
             Robot6DofPreset preset = Robot6DofPreset.Ur5eCobot, double payloadKg = 1.5)
         {
+            Arm6DofChainResult best = Solve6DofPositionIkSingle(targetX, targetY, targetZ, seedDeg, preset, payloadKg);
+            if (best.IkErrorMeters < 0.020) return best;
+
+            double yawDeg = Math.Atan2(targetY, targetX) * 180.0 / Math.PI;
+            double oppYawDeg = yawDeg <= 0.0 ? yawDeg + 180.0 : yawDeg - 180.0;
+            double[][] altSeeds =
+            {
+                new[] { yawDeg, -45.0, -95.0, 0.0, 45.0, 0.0 },
+                new[] { yawDeg, -65.0, 95.0, 0.0, 45.0, 0.0 },
+                new[] { oppYawDeg, 45.0, 95.0, 0.0, 45.0, 0.0 }
+            };
+            for (int i = 0; i < altSeeds.Length; i++)
+            {
+                Arm6DofChainResult cand = Solve6DofPositionIkSingle(targetX, targetY, targetZ, altSeeds[i], preset, payloadKg);
+                if (cand.IkErrorMeters < best.IkErrorMeters)
+                {
+                    best = cand;
+                    if (best.IkErrorMeters < 0.005) break;
+                }
+            }
+            return best;
+        }
+
+        private static Arm6DofChainResult Solve6DofPositionIkSingle(
+            double targetX, double targetY, double targetZ, double[] seedDeg,
+            Robot6DofPreset preset, double payloadKg)
+        {
+            double[] aLenU, dOffU, alphaU, thetaOffU, massU, minDeg, maxDeg;
+            GetUnifiedPresetModel(preset, out aLenU, out dOffU, out alphaU, out thetaOffU, out massU, out minDeg, out maxDeg);
+
             var q = new double[6];
             if (seedDeg != null)
-                for (int i = 0; i < Math.Min(6, seedDeg.Length); i++) q[i] = seedDeg[i];
+            {
+                for (int i = 0; i < Math.Min(6, seedDeg.Length); i++)
+                {
+                    double vSeed = double.IsNaN(seedDeg[i]) || double.IsInfinity(seedDeg[i]) ? 0.0 : seedDeg[i];
+                    q[i] = Math.Max(minDeg[i], Math.Min(maxDeg[i], vSeed));
+                }
+            }
 
             const double epsDeg = 0.25;
-            double epsRad = epsDeg * Math.PI / 180.0;
             const double damping = 0.03;
 
-            for (int iter = 0; iter < 75; iter++)
+            for (int iter = 0; iter < 85; iter++)
             {
                 Arm6DofChainResult cur = Compute6DofFk(q, preset, payloadKg);
                 double ex = targetX - cur.TcpPos.X;
@@ -306,17 +341,20 @@ namespace Enf.OcsFFT.Core.Robotics
                     return cur;
                 }
 
-                // 3x6 positional Jacobian in meters/radian (well-conditioned scaling!)
+                // 3x6 positional Jacobian in meters/radian (clamped at joint limits)
                 var jac = new double[3, 6];
                 for (int j = 0; j < 6; j++)
                 {
                     double orig = q[j];
-                    q[j] = orig + epsDeg;
+                    double qpVal = Math.Min(maxDeg[j], orig + epsDeg);
+                    double qmVal = Math.Max(minDeg[j], orig - epsDeg);
+                    q[j] = qpVal;
                     Point3DInfo pPlus = Compute6DofFk(q, preset, payloadKg).TcpPos;
-                    q[j] = orig - epsDeg;
+                    q[j] = qmVal;
                     Point3DInfo pMinus = Compute6DofFk(q, preset, payloadKg).TcpPos;
                     q[j] = orig;
-                    double inv = 1.0 / (2.0 * epsRad);
+                    double dRad = Math.Max(1e-6, (qpVal - qmVal) * Math.PI / 180.0);
+                    double inv = 1.0 / dRad;
                     jac[0, j] = (pPlus.X - pMinus.X) * inv;
                     jac[1, j] = (pPlus.Y - pMinus.Y) * inv;
                     jac[2, j] = (pPlus.Z - pMinus.Z) * inv;
@@ -331,8 +369,6 @@ namespace Enf.OcsFFT.Core.Robotics
                         jjt[r, c] = acc + (r == c ? damping * damping : 0.0);
                     }
                 double[] v = Solve3x3(jjt, new[] { ex, ey, ez });
-                double[] aLenU, dOffU, alphaU, thetaOffU, massU, minDeg, maxDeg;
-                GetUnifiedPresetModel(preset, out aLenU, out dOffU, out alphaU, out thetaOffU, out massU, out minDeg, out maxDeg);
                 for (int j = 0; j < 6; j++)
                 {
                     double dqRad = jac[0, j] * v[0] + jac[1, j] * v[1] + jac[2, j] * v[2];

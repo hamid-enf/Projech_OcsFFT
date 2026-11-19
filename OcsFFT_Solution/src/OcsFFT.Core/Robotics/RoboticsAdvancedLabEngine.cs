@@ -146,24 +146,28 @@ namespace Enf.OcsFFT.Core.Robotics
             Robot6DofPreset preset = Robot6DofPreset.Ur5eCobot,
             double payloadKg = 1.5)
         {
+            double[] aU, dU, alU, thU, mU, minDeg, maxDeg;
+            RoboticsLabWorldEngine.GetUnifiedPresetModel(preset, out aU, out dU, out alU, out thU, out mU, out minDeg, out maxDeg);
+
             double[] baseSeed = new double[6];
             if (seedDeg != null)
                 for (int i = 0; i < Math.Min(6, seedDeg.Length); i++) baseSeed[i] = seedDeg[i];
 
-            // Multi-seed search (primary + opposite-shoulder + quadrature base seeds) avoids shoulder singularity traps
+            double yawTargetDeg = Math.Atan2(targetY, targetX) * 180.0 / Math.PI;
+            // Multi-seed search (primary + opposite-shoulder + elbow-up/down target-aligned seeds) avoids local traps & joint-limit lockups
             double[][] candidateSeeds = new[]
             {
                 (double[])baseSeed.Clone(),
                 new[] { WrapDeg180(baseSeed[0] + 180.0), baseSeed[1], baseSeed[2], baseSeed[3], baseSeed[4], baseSeed[5] },
-                new[] { WrapDeg180(baseSeed[0] + 180.0), -145.0, -70.0, baseSeed[3], -baseSeed[4], baseSeed[5] },
+                new[] { WrapDeg180(baseSeed[0] + 180.0), -110.0, -70.0, baseSeed[3], -baseSeed[4], baseSeed[5] },
                 new[] { WrapDeg180(baseSeed[0] + 90.0), baseSeed[1], baseSeed[2], baseSeed[3], baseSeed[4], baseSeed[5] },
-                new[] { WrapDeg180(baseSeed[0] - 90.0), baseSeed[1], baseSeed[2], baseSeed[3], baseSeed[4], baseSeed[5] }
+                new[] { WrapDeg180(baseSeed[0] - 90.0), baseSeed[1], baseSeed[2], baseSeed[3], baseSeed[4], baseSeed[5] },
+                new[] { yawTargetDeg, -45.0, -95.0, 0.0, 45.0, 0.0 },
+                new[] { yawTargetDeg, -65.0, 95.0, 0.0, 45.0, 0.0 }
             };
 
             double[,] rTarget = RpyToMatrix(rollDeg * Math.PI / 180.0, pitchDeg * Math.PI / 180.0, yawDeg * Math.PI / 180.0);
             const double epsDeg = 0.25;
-            const double epsRad = epsDeg * Math.PI / 180.0;
-            double inv = 1.0 / (2.0 * epsRad);
 
             double[] bestQ = (double[])baseSeed.Clone();
             double bestPosErr = 999.0;
@@ -173,6 +177,7 @@ namespace Enf.OcsFFT.Core.Robotics
             for (int sIdx = 0; sIdx < candidateSeeds.Length; sIdx++)
             {
                 double[] q = candidateSeeds[sIdx];
+                for (int c = 0; c < 6; c++) q[c] = Math.Max(minDeg[c], Math.Min(maxDeg[c], q[c]));
                 double seedBestPos = 999.0, seedBestOri = 180.0, seedBestCost = 1e9;
                 double[] seedBestQ = (double[])q.Clone();
 
@@ -245,17 +250,20 @@ namespace Enf.OcsFFT.Core.Robotics
                     }
                     if (posErr < 0.001 && oriErrDeg < 0.5) break;
 
-                    // 6x6 finite-difference geometric Jacobian (pos in m/rad, rot in rad/rad)
+                    // 6x6 finite-difference geometric Jacobian (pos in m/rad, rot in rad/rad, clamped at joint limits)
                     var jMat = new double[6, 6];
                     for (int c = 0; c < 6; c++)
                     {
-                        var qp = (double[])q.Clone(); qp[c] += epsDeg;
-                        var qm = (double[])q.Clone(); qm[c] -= epsDeg;
+                        double qpVal = Math.Min(maxDeg[c], q[c] + epsDeg);
+                        double qmVal = Math.Max(minDeg[c], q[c] - epsDeg);
+                        var qp = (double[])q.Clone(); qp[c] = qpVal;
+                        var qm = (double[])q.Clone(); qm[c] = qmVal;
                         double[,] tp = ComputeT06(qp, preset);
                         double[,] tm = ComputeT06(qm, preset);
-                        jMat[0, c] = (tp[0, 3] - tm[0, 3]) * inv;
-                        jMat[1, c] = (tp[1, 3] - tm[1, 3]) * inv;
-                        jMat[2, c] = (tp[2, 3] - tm[2, 3]) * inv;
+                        double invC = 1.0 / Math.Max(1e-6, (qpVal - qmVal) * Math.PI / 180.0);
+                        jMat[0, c] = (tp[0, 3] - tm[0, 3]) * invC;
+                        jMat[1, c] = (tp[1, 3] - tm[1, 3]) * invC;
+                        jMat[2, c] = (tp[2, 3] - tm[2, 3]) * invC;
 
                         // Instantaneous angular velocity from dR * R^T
                         double dwx = 0.5 * ((tp[2, 1] - tm[2, 1]) * t06[1, 1] + (tp[2, 2] - tm[2, 2]) * t06[1, 2] + (tp[2, 0] - tm[2, 0]) * t06[1, 0]
@@ -264,9 +272,9 @@ namespace Enf.OcsFFT.Core.Robotics
                                           - (tp[2, 1] - tm[2, 1]) * t06[0, 1] - (tp[2, 2] - tm[2, 2]) * t06[0, 2] - (tp[2, 0] - tm[2, 0]) * t06[0, 0]);
                         double dwz = 0.5 * ((tp[1, 1] - tm[1, 1]) * t06[0, 1] + (tp[1, 2] - tm[1, 2]) * t06[0, 2] + (tp[1, 0] - tm[1, 0]) * t06[0, 0]
                                           - (tp[0, 1] - tm[0, 1]) * t06[1, 1] - (tp[0, 2] - tm[0, 2]) * t06[1, 2] - (tp[0, 0] - tm[0, 0]) * t06[1, 0]);
-                        jMat[3, c] = dwx * inv;
-                        jMat[4, c] = dwy * inv;
-                        jMat[5, c] = dwz * inv;
+                        jMat[3, c] = dwx * invC;
+                        jMat[4, c] = dwy * invC;
+                        jMat[5, c] = dwz * invC;
                     }
 
                     // Weight orientation gently vs position
@@ -292,7 +300,7 @@ namespace Enf.OcsFFT.Core.Robotics
                         double dqRad = 0.0;
                         for (int r = 0; r < 6; r++) dqRad += jMat[r, c] * y[r];
                         double dqDeg = Math.Max(-12.0, Math.Min(12.0, dqRad * 180.0 / Math.PI));
-                        q[c] = WrapDeg180(q[c] + dqDeg);
+                        q[c] = Math.Max(minDeg[c], Math.Min(maxDeg[c], q[c] + dqDeg));
                     }
                 }
 
