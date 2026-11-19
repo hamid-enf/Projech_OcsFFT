@@ -1767,6 +1767,7 @@ namespace Enf.OcsFFT.App.Views
             _uiReady = true;
             UpdateCouplingUnit();
             UpdateTriggerControls();
+            InitScopeLiveFft();
             UpdateStatus();
         }
 
@@ -2832,6 +2833,26 @@ namespace Enf.OcsFFT.App.Views
             SelectOptionsTab(3);
         }
 
+        private void OnSelectTabFft(object sender, RoutedEventArgs e)
+        {
+            SelectOptionsTab(4);
+        }
+
+        private void OnScopeFftControlChanged(object sender, RoutedEventArgs e)
+        {
+            HandleScopeFftControlChanged();
+        }
+
+        private void OnScopeFftPreviewFilterChanged(object sender, SelectionChangedEventArgs e)
+        {
+            HandleScopeFftPreviewFilterChanged();
+        }
+
+        private void OnOpenFftAnalyzerFromScopeClick(object sender, RoutedEventArgs e)
+        {
+            HandleOpenFftAnalyzerFromScope();
+        }
+
         private void SelectOptionsTab(int index)
         {
             if (ChannelsTab == null || TabHistory == null) return;   // during InitializeComponent
@@ -2840,11 +2861,14 @@ namespace Enf.OcsFFT.App.Views
             TriggerTab.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
             MeasureTab.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
             TabHistory.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+            if (TabFft != null) TabFft.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
             if (index == 3) RefreshHistoryList();   // R106: rebuild on open
+            if (index == 4) RefreshScopeFftTabUi();
             TabChannelsButton.FontWeight = index == 0 ? FontWeights.Bold : FontWeights.Normal;
             TabTriggerButton.FontWeight = index == 1 ? FontWeights.Bold : FontWeights.Normal;
             TabMeasureButton.FontWeight = index == 2 ? FontWeights.Bold : FontWeights.Normal;
             TabHistoryButton.FontWeight = index == 3 ? FontWeights.Bold : FontWeights.Normal;
+            if (TabFftButton != null) TabFftButton.FontWeight = index == 4 ? FontWeights.Bold : FontWeights.Normal;
             // R75: the themed accent underline (active tab).
             if (TabChannelsUnderline != null)
             {
@@ -2852,6 +2876,8 @@ namespace Enf.OcsFFT.App.Views
                 TabTriggerUnderline.BorderBrush = index == 1 ? TabAccentBrush : Brushes.Transparent;
                 TabMeasureUnderline.BorderBrush = index == 2 ? TabAccentBrush : Brushes.Transparent;
                 TabHistoryUnderline.BorderBrush = index == 3 ? TabAccentBrush : Brushes.Transparent;
+                if (TabFftUnderline != null)
+                    TabFftUnderline.BorderBrush = index == 4 ? TabAccentBrush : Brushes.Transparent;
             }
         }
 
@@ -7712,7 +7738,7 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("panel.tab"))
             {
                 int tabIndex = (int)CfgDouble(config, "panel.tab", 2);
-                if (tabIndex >= 0 && tabIndex <= 3) SelectOptionsTab(tabIndex);
+                if (tabIndex >= 0 && tabIndex <= 4) SelectOptionsTab(tabIndex);
             }
             // R28/V2 S5-06: the acquisition front end comes back with the
             // session. Every read is ContainsKey-guarded (a schema-1 file
@@ -19017,6 +19043,60 @@ namespace Enf.OcsFFT.App.Views
             if (posDiv < minSliderPos) posDiv = minSliderPos;
             if (posDiv > maxSliderPos) posDiv = maxSliderPos;
             _position[ch].Value = posDiv;
+
+            // Optimize vertical scale & position for every other enabled channel as well,
+            // keeping the Channels tab sliders & readouts in real-time sync across all active lanes.
+            int extraAdjusted = 0;
+            for (int otherCh = 0; otherCh < _enable.Length; otherCh++)
+            {
+                if (otherCh == ch || _enable[otherCh].IsChecked != true) continue;
+                double[] oScan;
+                int o0, o1;
+                double oRate;
+                if (!ReadAutoSetScan(otherCh, preferRing, fs, out oScan, out o0, out o1, out oRate))
+                    continue;
+                double oMin = double.NaN, oMax = double.NaN;
+                int finite = 0;
+                for (int i = o0; i <= o1 && finite < 2; i++)
+                {
+                    double v = oScan[i];
+                    if (!double.IsNaN(v) && !double.IsInfinity(v)) finite++;
+                }
+                if (finite < 2) continue;
+                MeasurementMath.TopBase(oScan, o0, o1, out oMax, out oMin);
+                if (double.IsNaN(oMin) || double.IsNaN(oMax)) continue;
+
+                double oMid = 0.5 * (oMin + oMax);
+                double want = Math.Max(Math.Max((oMax - oMin) / 6.0,
+                    Math.Max(Math.Abs(oMin), Math.Abs(oMax)) / 4.0), 1e-9);
+                int bestIdx = VdivValues.Length - 1;
+                for (int i = 0; i < VdivValues.Length; i++)
+                {
+                    if (VdivValues[i] >= want) { bestIdx = i; break; }
+                }
+                double oMaxPos = _position[otherCh].Maximum;
+                double oMinPos = _position[otherCh].Minimum;
+                double oPos = oMid / VdivValues[bestIdx];
+                if (oPos > oMaxPos || oPos < oMinPos)
+                {
+                    while (bestIdx + 1 < VdivValues.Length)
+                    {
+                        double clampedP = Math.Max(oMinPos, Math.Min(oMaxPos, oMid / VdivValues[bestIdx]));
+                        double topD = oMax / VdivValues[bestIdx] - clampedP;
+                        double baseD = oMin / VdivValues[bestIdx] - clampedP;
+                        if (topD <= GraticuleHalfDivisions - 0.15 && baseD >= -GraticuleHalfDivisions + 0.15)
+                            break;
+                        bestIdx++;
+                    }
+                    oPos = oMid / VdivValues[bestIdx];
+                }
+                if (oPos < oMinPos) oPos = oMinPos;
+                if (oPos > oMaxPos) oPos = oMaxPos;
+                _vdiv[otherCh].Value = bestIdx;
+                _position[otherCh].Value = oPos;
+                extraAdjusted++;
+            }
+
             if (plan.Periodic && plan.TimeDivIndex >= 0 && SdivSlider != null)
             {
                 SdivSlider.Value = plan.TimeDivIndex;
@@ -19024,31 +19104,44 @@ namespace Enf.OcsFFT.App.Views
             }
             if (plan.TriggerUsable)
             {
-                TrigLevelBox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
-                double spanV = plan.Top - plan.Base;
-                if (spanV > 0)
+                _suppressAutoSeed = true;
+                try
                 {
-                    double lo20 = plan.Base + 0.2 * spanV;
-                    double hi80 = plan.Base + 0.8 * spanV;
-                    if (TrigLowerBox != null && (_trigLower < plan.Base || _trigLower >= _trigUpper))
-                        TrigLowerBox.Text = lo20.ToString("0.####", CultureInfo.InvariantCulture);
-                    if (TrigUpperBox != null && (_trigUpper > plan.Top || _trigUpper <= _trigLower))
-                        TrigUpperBox.Text = hi80.ToString("0.####", CultureInfo.InvariantCulture);
-                    if (CmbLevelABox != null && (_cmbLevelA < plan.Base || _cmbLevelA > plan.Top))
-                        CmbLevelABox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
-                    if (CmbLevelBBox != null && (_cmbLevelB < plan.Base || _cmbLevelB > plan.Top))
-                        CmbLevelBBox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                    TrigLevelBox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                    double spanV = plan.Top - plan.Base;
+                    if (spanV > 0)
+                    {
+                        double lo20 = plan.Base + 0.2 * spanV;
+                        double hi80 = plan.Base + 0.8 * spanV;
+                        if (TrigLowerBox != null)
+                            TrigLowerBox.Text = lo20.ToString("0.####", CultureInfo.InvariantCulture);
+                        if (TrigUpperBox != null)
+                            TrigUpperBox.Text = hi80.ToString("0.####", CultureInfo.InvariantCulture);
+                        if (CmbLevelABox != null)
+                            CmbLevelABox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                        if (CmbLevelBBox != null)
+                            CmbLevelBBox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                    }
+                    if (TrigEdgeCombo != null && TrigEdgeCombo.SelectedIndex == 1 && plan.TriggerRising)
+                    {
+                        TrigEdgeCombo.SelectedIndex = 0;
+                    }
+                    if (TrigChannelCombo != null && TrigChannelCombo.Items.Count > ch)
+                    {
+                        TrigChannelCombo.SelectedIndex = ch;
+                    }
                 }
-                if (TrigEdgeCombo != null && TrigEdgeCombo.SelectedIndex == 1 && plan.TriggerRising)
+                finally
                 {
-                    TrigEdgeCombo.SelectedIndex = 0;
+                    _suppressAutoSeed = false;
                 }
-                if (TrigChannelCombo != null && TrigChannelCombo.Items.Count > ch)
-                {
-                    TrigChannelCombo.SelectedIndex = ch;
-                }
+                if (_trigType > 0)
+                    FitTriggerParametersForFamily(_trigType, ch, false);
             }
-            string note = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " — " + plan.Reason;
+            string note = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " — " + plan.Reason
+                + (extraAdjusted > 0
+                    ? " (+" + extraAdjusted.ToString(CultureInfo.InvariantCulture) + " other channel(s) synced)"
+                    : "");
 
             // R654 (F3): the rate is the last decision, and it is the one
             // that needs the measurement the plan just made. The ceiling
@@ -19093,15 +19186,31 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             ConfigHint.Text = note;
+            UpdateVerticalReadouts();
+            UpdateTimebaseReadout();
+            UpdateXReadouts();
             OnAcquisitionConfigChanged(this, null);
             if (!_running)
             {
                 RedrawFrozenRecord();
             }
-            else if (!_triggerMode && DisplayMode == 0)
+            else if (_triggerMode)
             {
+                RefreshTriggerWindow();
+                ApplyTriggerOptionsLive();
+                RedrawTriggeredVertical();
+            }
+            else if (DisplayMode == 0)
+            {
+                PublishDrainInputs();
+                EnsureRollingRetention();
+                _pullSpanOffsetSeconds = double.NaN;
                 RenderRollingLiveView(true);
             }
+            DrawMath();
+            UpdateTriggerLevelMarker();
+            UpdateTriggerSignalStats();
+            ConfigChanged();
             UpdateViewBadge();
             UpdateStatus();
         }
@@ -19312,9 +19421,26 @@ namespace Enf.OcsFFT.App.Views
             if (sawData)
             {
                 ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+                UpdateVerticalReadouts();
                 UpdateTriggerLevelMarker();
-                if (!_running) RedrawFrozenRecord();
-                else if (!_triggerMode && DisplayMode == 0) RenderRollingLiveView(true);
+                UpdateTriggerSignalStats();
+                if (!_running)
+                {
+                    RedrawFrozenRecord();
+                }
+                else if (_triggerMode)
+                {
+                    RedrawTriggeredVertical();
+                }
+                else if (DisplayMode == 0)
+                {
+                    PublishDrainInputs();
+                    _pullSpanOffsetSeconds = double.NaN;
+                    RenderRollingLiveView(true);
+                }
+                DrawMath();
+                ConfigChanged();
+                UpdateStatus();
             }
 
             // R282w: the stream restart is GONE. It existed for a V/div
@@ -21331,6 +21457,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            DisposeScopeLiveFft();
             Enf.OcsFFT.App.Services.ScopeTapHub.AssistantActionRequested -= OnAssistantActionRequested;
             Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested -= OnCrossWindowNavigate;
             System.Threading.Interlocked.Increment(ref _boardFaultGeneration);

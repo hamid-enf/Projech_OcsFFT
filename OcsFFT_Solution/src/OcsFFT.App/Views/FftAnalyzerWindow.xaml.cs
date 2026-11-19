@@ -488,11 +488,13 @@ namespace Enf.OcsFFT.App.Views
                 // generation it does not own and declines to commit.
                 _analyzerClosed = true;
                 _analysisGeneration++;
+                DisposeFftScopeLiveSync();
                 StopLive();
                 HwParityStop();
             };   // the tap AND the parity feed die with the window
             HintText.Text = "build " + BuildInfo.Id
                 + " — pick a source: Live scope (start a run on the oscilloscope first) or Open .enfcap…, then Analyze.";
+            InitFftScopeLiveSync();
 
         }
 
@@ -516,6 +518,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 HwParityStop();
             }
+        }
+
+        private void OnRenderChartsToggled(object sender, RoutedEventArgs e)
+        {
+            HandleRenderChartsToggled();
+        }
+
+        private void OnResumeFftChartRenderClick(object sender, RoutedEventArgs e)
+        {
+            HandleResumeFftChartRender();
         }
 
         private void HwParityStart()
@@ -978,6 +990,8 @@ namespace Enf.OcsFFT.App.Views
             };
             _liveTimer.Tick += OnLiveTick;
             _liveTimer.Start();
+            if (!_syncingFromScopeHub)
+                PushAnalyzerConfigToScopeHub(true);
             // R282ak (his standing ask — the log names what the bench
             // asked): the analyzer's live session announces itself — the
             // block, the cadence and the tapped channel, so the scope's
@@ -1426,6 +1440,8 @@ namespace Enf.OcsFFT.App.Views
             if (!_liveRunning) return;
             _liveRunning = false;
             _livePausedAnnounced = false;
+            if (!_analyzerClosed && !_syncingFromScopeHub)
+                PushAnalyzerConfigToScopeHub(false);
             LiveButton.Content = "Live scope ▶";
             LiveChannelCombo.IsEnabled = true;
             HintText.Text = "Live stopped — frame " + _liveFrameCount.ToString("N0", CultureInfo.InvariantCulture)
@@ -2122,6 +2138,11 @@ namespace Enf.OcsFFT.App.Views
         private void ApplySpectrumRender(SpectrumResult m)
         {
             if (m == null || _editor == null) return;
+            if (RenderChartsCheck != null && RenderChartsCheck.IsChecked != true)
+            {
+                CommitMeasurementsOnly(m);
+                return;
+            }
 
             // Spectrum: Y pinned to a tight, data-hugging window — 6 dB
             // above the strongest bin, 6 dB below the noise floor, span
@@ -2593,17 +2614,17 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
+            CommitMeasurementsOnly(m);
+        }
+
+        private void CommitMeasurementsOnly(SpectrumResult m)
+        {
             MeasureText.Text = FormatMeasurements(m);
             RenderHarmonicLimits(m);   // R123 (E3.1 UI): the limit bars + verdict
             UpdateEditorPanels();
 
             _lastMeasure = m;
-            // R282q (his «فرکانسی که از طریق اسکوپ محاسبه میشه ... اگر اف
-            // اف تی فعال بود ... همون فرکانسی که اینجا نشون میده رو کنار
-            // خودش بذاره»): the analyzer publishes its tone verdict on
-            // every LIVE analysis — the scope's quick chip + measurements
-            // row carry it beside the edge-counter's own number (two
-            // engines, two numbers, side by side, never confused).
+            // R282q: publish tone verdict for the scope's quick chips & measurements.
             if (_lastSourceKind == "live")
             {
                 double f0Live = m.InterpolatedFundamentalHz > 0
@@ -4989,6 +5010,7 @@ namespace Enf.OcsFFT.App.Views
             _windowIndex = index;
             HighlightSelectorChips();
             UpdateParamKnobArmed();   // R282h: β/σ arm with their window's chip
+            if (!_syncingFromScopeHub) PushAnalyzerConfigToScopeHub(null);
             if (!_analyzing) RunAnalysis();   // instant re-analysis: the bench-knob feel
         }
 
@@ -5000,6 +5022,7 @@ namespace Enf.OcsFFT.App.Views
             // stale rung; the scope's bin sentence reads the CURRENT block.
             ScopeTapHub.LiveFftBlockSamples = BlockSizes[_blockIndex];
             HighlightSelectorChips();
+            if (!_syncingFromScopeHub) PushAnalyzerConfigToScopeHub(null);
             if (!_analyzing) RunAnalysis();
         }
 

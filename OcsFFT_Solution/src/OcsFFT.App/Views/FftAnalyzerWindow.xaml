@@ -42,6 +42,10 @@
             <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.Text}" />
             <Button Content="IEEE 1241 Spec (AA3)" MinHeight="34" Padding="10,0" Margin="8,0,0,0" Click="OnRunFftAa3Twin"
                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+            <CheckBox x:Name="RenderChartsCheck" Content="Render charts" IsChecked="True"
+                      VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource Brush.Text}"
+                      Checked="OnRenderChartsToggled" Unchecked="OnRenderChartsToggled"
+                      ToolTip="Untick to pause chart rendering (compute-only mode: all FFT parameters continue updating and stay synced with the scope)." />
         </StackPanel>
 
         <!-- ======================= R70: 5x5 dock grid =======================
@@ -673,6 +677,20 @@
                      defined in another scope" — the R78 build lesson). -->
                 <controls:DetachableHost x:Name="WaveformHost" WindowTitle="FFT Analyzer — waveform" HostId="fft/waveform" />
             </GroupBox>
+            <Border x:Name="FftRenderPausedBanner" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed"
+                    Background="#F01B1C22" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                    CornerRadius="6" Padding="24" Margin="4">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520">
+                    <TextBlock Text="FFT CHART RENDER PAUSED — COMPUTE-ONLY MODE" FontSize="15" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" />
+                    <TextBlock Text="All FFT spectral parameters (f0, THD, SNR, SINAD, ENOB, SFDR, Floor, Measurements) and real-time sync with Oscilloscope continue computing with zero chart rendering cost."
+                               TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" FontSize="12"
+                               Foreground="{DynamicResource Brush.Text}" />
+                    <Button Content="Resume Chart Render" MinWidth="160" MinHeight="32" HorizontalAlignment="Center"
+                            Click="OnResumeFftChartRenderClick"
+                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                </StackPanel>
+            </Border>
             </Grid>
         </Grid>
 

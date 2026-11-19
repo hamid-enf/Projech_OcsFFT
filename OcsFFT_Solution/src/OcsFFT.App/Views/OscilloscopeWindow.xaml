@@ -386,32 +386,38 @@
                             MouseLeftButtonDown="OnOptionsHeaderDown"
                             MouseMove="OnOptionsHeaderMove"
                             MouseLeftButtonUp="OnOptionsHeaderUp"
-                            ToolTip="Drag this header over the chart to re-dock the panel (nearest side wins). Tabs: CH 1-4 / TRIGGER / MEASURE / HISTORY.">
+                            ToolTip="Drag this header over the chart to re-dock the panel (nearest side wins). Tabs: CH 1-4 / TRIGGER / MEASURE / HISTORY / FFT.">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#x2261;" FontSize="14" Margin="8,0,6,0" VerticalAlignment="Center"
+                            <TextBlock Text="&#x2261;" FontSize="14" Margin="6,0,4,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <Border x:Name="TabChannelsUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
-                                    Margin="0,4,4,4">
-                                <Button x:Name="TabChannelsButton" MinHeight="26" MinWidth="70" Click="OnSelectTabChannels"
+                                    Margin="0,4,2,4">
+                                <Button x:Name="TabChannelsButton" MinHeight="26" MinWidth="50" Padding="5,0" Click="OnSelectTabChannels"
                                         Content="CH 1-4" Background="Transparent" BorderThickness="0"
                                         Foreground="{DynamicResource Brush.Text}" />
                             </Border>
                             <Border x:Name="TabTriggerUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
-                                    Margin="0,4,4,4">
-                                <Button x:Name="TabTriggerButton" MinHeight="26" MinWidth="70" Click="OnSelectTabTrigger"
+                                    Margin="0,4,2,4">
+                                <Button x:Name="TabTriggerButton" MinHeight="26" MinWidth="56" Padding="5,0" Click="OnSelectTabTrigger"
                                         Content="TRIGGER" Background="Transparent" BorderThickness="0"
                                         Foreground="{DynamicResource Brush.Text}" />
                             </Border>
                             <Border x:Name="TabMeasureUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
-                                    Margin="0,4,4,4">
-                                <Button x:Name="TabMeasureButton" MinHeight="26" MinWidth="70" Click="OnSelectTabMeasure"
+                                    Margin="0,4,2,4">
+                                <Button x:Name="TabMeasureButton" MinHeight="26" MinWidth="60" Padding="5,0" Click="OnSelectTabMeasure"
                                         Content="MEASURE" Background="Transparent" BorderThickness="0"
                                         Foreground="{DynamicResource Brush.Text}" />
                             </Border>
                             <Border x:Name="TabHistoryUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
-                                    Margin="0,4,4,4">
-                                <Button x:Name="TabHistoryButton" MinHeight="26" MinWidth="70" Click="OnSelectTabHistory"
+                                    Margin="0,4,2,4">
+                                <Button x:Name="TabHistoryButton" MinHeight="26" MinWidth="56" Padding="5,0" Click="OnSelectTabHistory"
                                         Content="HISTORY" Background="Transparent" BorderThickness="0"
+                                        Foreground="{DynamicResource Brush.Text}" />
+                            </Border>
+                            <Border x:Name="TabFftUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
+                                    Margin="0,4,4,4">
+                                <Button x:Name="TabFftButton" MinHeight="26" MinWidth="38" Padding="6,0" Click="OnSelectTabFft"
+                                        Content="FFT" Background="Transparent" BorderThickness="0"
                                         Foreground="{DynamicResource Brush.Text}" />
                             </Border>
                         </StackPanel>
@@ -1594,6 +1600,169 @@
                            Margin="0,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
                 </GroupBox>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <!-- Integrated Live FFT (CH1 & CH2) — computes full FFT parameters
+                             without opening extra windows or forcing chart rendering, and
+                             synchronizes bidirectionally in real time with FftAnalyzerWindow. -->
+                        <ScrollViewer x:Name="TabFft" VerticalScrollBarVisibility="Auto"
+                                      Margin="6,0,6,6" Visibility="Collapsed">
+                            <StackPanel>
+                                <GroupBox Header="LIVE FFT ENGINE (CH1 &amp; CH2)">
+                                    <StackPanel>
+                                        <CheckBox x:Name="FftScopeEnableCheck"
+                                                  Content="Enable live FFT computation"
+                                                  IsChecked="False"
+                                                  Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged"
+                                                  ToolTip="Compute full FFT metrics on CH1 &amp; CH2 continuously directly inside the scope (no extra window needed)." />
+                                        <CheckBox x:Name="FftScopeRenderCheck"
+                                                  Content="Render FFT chart (untick for compute-only)"
+                                                  IsChecked="True" Margin="0,5,0,0"
+                                                  Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged"
+                                                  ToolTip="Pause chart rendering in both this tab and FFT Analyzer while full FFT metrics keep updating at zero chart cost." />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <TextBlock Text="Channels:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <CheckBox x:Name="FftScopeCh1Check" Content="CH1" IsChecked="True" Margin="8,0,0,0"
+                                                      Foreground="#FFFF7A00" FontWeight="SemiBold"
+                                                      Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
+                                            <CheckBox x:Name="FftScopeCh2Check" Content="CH2" IsChecked="True" Margin="12,0,0,0"
+                                                      Foreground="#FF00C8D8" FontWeight="SemiBold"
+                                                      Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
+                                        </StackPanel>
+                                        <Button x:Name="OpenFftAnalyzerButton" Content="Open Full FFT Analyzer…"
+                                                MinHeight="28" Margin="0,8,0,0" Click="OnOpenFftAnalyzerFromScopeClick"
+                                                ToolTip="Open (or focus) the full FFT Analyzer inheriting the live state, parameters, and render toggle." />
+                                        <TextBlock x:Name="FftScopeStatusText" Text="Live FFT: off"
+                                                   Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <GroupBox Header="PARAMETERS (SYNCED WITH FFT ANALYZER)" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Window:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="1" x:Name="FftScopeWindowCombo" SelectedIndex="1"
+                                                      SelectionChanged="OnScopeFftControlChanged">
+                                                <ComboBoxItem Content="Rectangular" />
+                                                <ComboBoxItem Content="Hann" />
+                                                <ComboBoxItem Content="Hamming" />
+                                                <ComboBoxItem Content="Blackman" />
+                                                <ComboBoxItem Content="Blackman-Harris" />
+                                                <ComboBoxItem Content="FlatTop" />
+                                                <ComboBoxItem Content="Kaiser" />
+                                                <ComboBoxItem Content="Gaussian" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Block N:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="1" x:Name="FftScopeBlockCombo" SelectedIndex="3"
+                                                      SelectionChanged="OnScopeFftControlChanged">
+                                                <ComboBoxItem Content="512" />
+                                                <ComboBoxItem Content="1024" />
+                                                <ComboBoxItem Content="2048" />
+                                                <ComboBoxItem Content="4096" />
+                                                <ComboBoxItem Content="8192" />
+                                                <ComboBoxItem Content="16384" />
+                                                <ComboBoxItem Content="32768" />
+                                                <ComboBoxItem Content="65536" />
+                                                <ComboBoxItem Content="131072" />
+                                                <ComboBoxItem Content="262144" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Interpolation:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="1" x:Name="FftScopeInterpCombo" SelectedIndex="4"
+                                                      SelectionChanged="OnScopeFftControlChanged">
+                                                <ComboBoxItem Content="None (raw bin)" />
+                                                <ComboBoxItem Content="Parabolic" />
+                                                <ComboBoxItem Content="Jacobsen" />
+                                                <ComboBoxItem Content="Quinn-2" />
+                                                <ComboBoxItem Content="Window-matched" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <CheckBox x:Name="FftScopeRemoveDcCheck" Content="Remove DC" IsChecked="False"
+                                                      Margin="0,2,14,0"
+                                                      Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
+                                            <CheckBox x:Name="FftScopeDetrendCheck" Content="Detrend" IsChecked="False"
+                                                      Margin="0,2,0,0"
+                                                      Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <GroupBox Header="LIVE PARAMETERS (CH1 &amp; CH2)" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <Border Background="#1FFFFFFF" BorderBrush="#FF664218" BorderThickness="1"
+                                                CornerRadius="4" Padding="7,5">
+                                            <StackPanel>
+                                                <TextBlock Text="CH1 SPECTRUM" FontSize="10.5" FontWeight="Bold" Foreground="#FFFF7A00" />
+                                                <TextBlock x:Name="FftScopeCh1MetricsText" Text="—"
+                                                           FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#1FFFFFFF" BorderBrush="#FF1B5B66" BorderThickness="1"
+                                                CornerRadius="4" Padding="7,5" Margin="0,6,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="CH2 SPECTRUM" FontSize="10.5" FontWeight="Bold" Foreground="#FF00C8D8" />
+                                                <TextBlock x:Name="FftScopeCh2MetricsText" Text="—"
+                                                           FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <GroupBox Header="MINI SPECTRUM PREVIEW" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Show:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="1" x:Name="FftScopePreviewChannelCombo" SelectedIndex="2"
+                                                      SelectionChanged="OnScopeFftPreviewFilterChanged">
+                                                <ComboBoxItem Content="CH1 only" />
+                                                <ComboBoxItem Content="CH2 only" />
+                                                <ComboBoxItem Content="CH1 + CH2 overlay" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid Height="210">
+                                            <controls:NativeFftChart x:Name="ScopeFftPreviewChart" />
+                                            <Border x:Name="ScopeFftRenderPausedBanner" Visibility="Collapsed"
+                                                    Background="#FF181A20" BorderBrush="{DynamicResource Brush.Border}"
+                                                    BorderThickness="1" CornerRadius="4" Padding="10">
+                                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                    <TextBlock Text="CHART RENDER OFF" FontWeight="Bold" FontSize="12"
+                                                               HorizontalAlignment="Center" Foreground="{DynamicResource Brush.Accent}" />
+                                                    <TextBlock Text="Computing full CH1 &amp; CH2 FFT metrics in background with zero chart render cost."
+                                                               TextWrapping="Wrap" TextAlignment="Center" FontSize="11" Margin="0,4,0,0"
+                                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </StackPanel>
+                                </GroupBox>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

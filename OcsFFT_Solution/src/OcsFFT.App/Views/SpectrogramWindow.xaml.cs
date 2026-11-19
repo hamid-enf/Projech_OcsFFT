@@ -197,6 +197,10 @@ namespace Enf.OcsFFT.App.Views
 
             // R199 (wave 2): SI ticks on both axes
             SpectrogramChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
+            SliceChart.IsOverviewVisible = false;
+            SliceChart.SetAxisStyle("Frequency (Hz)", "Level (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SliceChart.SetLineStroke(0, 0xFF, 0x7A, 0x00, 1.4, null);
+            SliceChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.2, null);
 
             // The profile parameter keeps the window-factory signature uniform
             // across instrument views (the heatmap needs no point budget —

@@ -120,6 +120,7 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush RegionFillBrush = Freeze(new SolidColorBrush(Color.FromArgb(48, 224, 92, 92)));
         private static readonly Pen RegionBorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(145, 235, 110, 110))), 1.0));
         private static readonly Brush MarkerBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 108, 108)));
+        private static readonly Pen MarkerLinePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(165, 255, 108, 108))), 1.0) { DashStyle = new DashStyle(new double[] { 4, 4 }, 0) });
         private static readonly Brush TextBrush = Freeze(new SolidColorBrush(Color.FromRgb(196, 208, 224)));
         private static readonly Brush DimBrush = Freeze(new SolidColorBrush(Color.FromRgb(136, 150, 170)));
         private static readonly Brush OverviewWindowFill = Freeze(new SolidColorBrush(Color.FromArgb(46, 76, 180, 255)));
@@ -1820,17 +1821,35 @@ namespace Enf.OcsFFT.App.Controls
                 }
             }
 
+            FormattedText defaultDownArrow = null;
             foreach (PointMarkerGroup grp in _pointMarkers.Values)
             {
                 if (grp.Times == null) continue;
+                double lastDrawnMx = double.NegativeInfinity;
                 for (int i = 0; i < grp.Times.Length; i++)
                 {
                     double mx = XToScreen(grp.Times[i], plot);
                     if (mx < plot.Left - 8 || mx > plot.Right + 8) continue;
+                    // Pixel-dedupe (~4 px minimum spacing) so thousands of triggers
+                    // in a wide capture stay crystal-clear and sub-millisecond to render.
+                    if (mx >= lastDrawnMx && mx - lastDrawnMx < 4.0) continue;
+                    lastDrawnMx = mx;
                     string lbl = (grp.Labels != null && i < grp.Labels.Length && !string.IsNullOrEmpty(grp.Labels[i]))
-                        ? grp.Labels[i] : "✕";
-                    var ft = MakeText(lbl, 10.5, MarkerBrush, true);
-                    dc.DrawText(ft, new Point(mx - ft.Width * 0.5, plot.Top + 6));
+                        ? grp.Labels[i] : "\u25BC";
+                    FormattedText ft;
+                    if (lbl == "\u25B2" || lbl == "\u25BC")
+                    {
+                        if (defaultDownArrow == null) defaultDownArrow = MakeText("\u25BC", 10.5, MarkerBrush, true);
+                        ft = defaultDownArrow;
+                    }
+                    else
+                    {
+                        ft = MakeText(lbl, 10.5, MarkerBrush, true);
+                    }
+                    double lineTop = plot.Top + ft.Height + 1.0;
+                    if (lineTop < plot.Bottom)
+                        dc.DrawLine(MarkerLinePen, new Point(mx, lineTop), new Point(mx, plot.Bottom));
+                    dc.DrawText(ft, new Point(mx - ft.Width * 0.5, plot.Top + 1.0));
                 }
             }
             dc.Pop();

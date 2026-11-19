@@ -1713,5 +1713,167 @@ namespace Enf.OcsFFT.App.Services
             }
             return delivered;
         }
+
+        // ==================================================================
+        // Integrated Scope Live FFT Configuration & Snapshot Bus
+        // ------------------------------------------------------------------
+        // Enables OscilloscopeWindow (dedicated right-dock FFT tab) and
+        // FftAnalyzerWindow to share one real-time FFT configuration,
+        // compute-without-render toggle, and per-channel (CH1 & CH2)
+        // live spectral metric snapshots with zero unnecessary UI overhead.
+        // ==================================================================
+
+        public sealed class LiveFftConfig
+        {
+            public bool Enabled;
+            public bool RenderCharts = true;
+            public bool ComputeCh1 = true;
+            public bool ComputeCh2 = true;
+            public Enf.OcsFFT.Core.Fft.WindowKind Window = Enf.OcsFFT.Core.Fft.WindowKind.Hann;
+            public int BlockSize = 4096;
+            public Enf.OcsFFT.Core.Fft.InterpolationMethod Interpolation =
+                Enf.OcsFFT.Core.Fft.InterpolationMethod.WindowMatched;
+            public bool RemoveDc;
+            public bool Detrend;
+            public double KaiserBeta = 8.6;
+            public double GaussianSigma = 0.5;
+            public int ActiveChannel;
+            public int SpanMode; // 0 = FitSignal, 1 = Full, 2 = Manual
+            public double SpanFromHz;
+            public double SpanToHz = 5000.0;
+            public long Version;
+            public string LastUpdatedBy = "";
+
+            public LiveFftConfig Clone()
+            {
+                return new LiveFftConfig
+                {
+                    Enabled = Enabled,
+                    RenderCharts = RenderCharts,
+                    ComputeCh1 = ComputeCh1,
+                    ComputeCh2 = ComputeCh2,
+                    Window = Window,
+                    BlockSize = BlockSize,
+                    Interpolation = Interpolation,
+                    RemoveDc = RemoveDc,
+                    Detrend = Detrend,
+                    KaiserBeta = KaiserBeta,
+                    GaussianSigma = GaussianSigma,
+                    ActiveChannel = ActiveChannel,
+                    SpanMode = SpanMode,
+                    SpanFromHz = SpanFromHz,
+                    SpanToHz = SpanToHz,
+                    Version = Version,
+                    LastUpdatedBy = LastUpdatedBy
+                };
+            }
+        }
+
+        public sealed class LiveFftChannelSnapshot
+        {
+            public int Channel;
+            public bool Valid;
+            public double SampleRateHz;
+            public int BlockLength;
+            public double BinWidthHz;
+            public Enf.OcsFFT.Core.Fft.WindowKind Window;
+            public double FundamentalHz;
+            public double FundamentalDb;
+            public double FundamentalAmplitudeV;
+            public double ThdPercent;
+            public double SnrDb;
+            public double SinadDb;
+            public double Enob;
+            public double SfdrDb;
+            public double NoiseFloorDb;
+            public double DcOffsetV;
+            public double RmsV;
+            public double[] SpectrumDb;
+            public long Sequence;
+            public long TimestampTicks;
+            public string StatusNote;
+        }
+
+        private static readonly object _liveFftGate = new object();
+        private static LiveFftConfig _liveFftConfig = new LiveFftConfig();
+        private static readonly LiveFftChannelSnapshot[] _liveFftSnapshots = new LiveFftChannelSnapshot[2];
+
+        public static event Action<LiveFftConfig> LiveFftConfigChanged;
+        public static event Action<int, LiveFftChannelSnapshot> LiveFftResultPublished;
+
+        public static LiveFftConfig GetLiveFftConfig()
+        {
+            lock (_liveFftGate)
+            {
+                return _liveFftConfig.Clone();
+            }
+        }
+
+        public static LiveFftConfig UpdateLiveFftConfig(
+            Func<LiveFftConfig, LiveFftConfig> updater, string source)
+        {
+            if (updater == null) return GetLiveFftConfig();
+            LiveFftConfig next;
+            lock (_liveFftGate)
+            {
+                LiveFftConfig copy = _liveFftConfig.Clone();
+                next = updater(copy) ?? copy;
+                next.Version = _liveFftConfig.Version + 1;
+                next.LastUpdatedBy = source ?? "";
+                _liveFftConfig = next.Clone();
+            }
+            Action<LiveFftConfig> handlers = LiveFftConfigChanged;
+            if (handlers != null)
+            {
+                Delegate[] list = handlers.GetInvocationList();
+                for (int i = 0; i < list.Length; i++)
+                {
+                    try { ((Action<LiveFftConfig>)list[i])(next.Clone()); }
+                    catch { }
+                }
+            }
+            return next;
+        }
+
+        public static void PublishLiveFftSnapshot(int channel, LiveFftChannelSnapshot snapshot)
+        {
+            if (channel < 0 || channel >= _liveFftSnapshots.Length || snapshot == null) return;
+            lock (_liveFftGate)
+            {
+                _liveFftSnapshots[channel] = snapshot;
+            }
+            if (snapshot.Valid && snapshot.FundamentalHz > 0)
+            {
+                ReportSpectrumPeak(channel, snapshot.FundamentalHz);
+            }
+            Action<int, LiveFftChannelSnapshot> handlers = LiveFftResultPublished;
+            if (handlers != null)
+            {
+                Delegate[] list = handlers.GetInvocationList();
+                for (int i = 0; i < list.Length; i++)
+                {
+                    try { ((Action<int, LiveFftChannelSnapshot>)list[i])(channel, snapshot); }
+                    catch { }
+                }
+            }
+        }
+
+        public static LiveFftChannelSnapshot GetLiveFftSnapshot(int channel)
+        {
+            if (channel < 0 || channel >= _liveFftSnapshots.Length) return null;
+            lock (_liveFftGate)
+            {
+                return _liveFftSnapshots[channel];
+            }
+        }
+
+        public static void ClearLiveFftSnapshots()
+        {
+            lock (_liveFftGate)
+            {
+                _liveFftSnapshots[0] = null;
+                _liveFftSnapshots[1] = null;
+            }
+        }
     }
 }
