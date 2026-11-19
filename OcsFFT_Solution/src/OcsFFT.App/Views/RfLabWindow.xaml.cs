@@ -63,6 +63,11 @@ namespace Enf.OcsFFT.App.Views
         public RfLabWindow()
         {
             InitializeComponent();
+            Closed += delegate
+            {
+                if (_fdtdAnimTimerAh0 != null) _fdtdAnimTimerAh0.Stop();
+                if (_rfAdvSearchTimer != null) _rfAdvSearchTimer.Stop();
+            };
             if (RfVnaSparamHost != null) RfVnaSparamHost.HostContent = RfSparamChart;
             SetupAllCharts();
 

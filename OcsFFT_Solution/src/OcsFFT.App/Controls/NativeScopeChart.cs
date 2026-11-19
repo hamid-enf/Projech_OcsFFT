@@ -171,10 +171,6 @@ namespace Enf.OcsFFT.App.Controls
         private readonly double[] _staticMaxY = new double[LineCount];
         private readonly bool[] _staticHasBounds = new bool[LineCount];
 
-        // Reusable snapshot scratch for RenderStreamWindow (UI thread only)
-        private double[] _snapScratch;
-        private MirrorEpoch[] _epochPool = new MirrorEpoch[64];
-
         private volatile bool _streaming;
         private int _fifoCapacity = DefaultMaxStreamPoints;
         private int _pendingGrowCapacity;
@@ -210,10 +206,13 @@ namespace Enf.OcsFFT.App.Controls
         private double _cursorA, _cursorB, _cursorC, _cursorD;
         private int _dragCursor; // 0=none, 1=A, 2=B, 3=C, 4=D
 
-        // Mouse pan & box zoom
+        // Mouse pan, smooth 2D drag-zoom (SimpleLineChart / NativeChartSurface parity) & box zoom
         private bool _panning;
+        private bool _dragZooming;
+        private int _dragZoomAxisMask; // 1=X, 2=Y, 3=both
         private Point _panStartPt;
         private double _panStartXMin, _panStartXMax, _panStartYMin, _panStartYMax;
+        private double _dragZoomAnchorX, _dragZoomAnchorY;
         private bool _boxZooming;
         private Point _boxStartPt, _boxCurrentPt;
 
@@ -814,102 +813,158 @@ namespace Enf.OcsFFT.App.Controls
             _lineSincFactor[line] = Math.Max(1, Math.Min(8, sincFactor));
             if (windowSeconds <= 0) return;
 
-            long gLo, total;
-            double dx;
-            int epCount;
+            int maxBuckets = Math.Max(64, Math.Min(budget > 0 ? budget / 2 : 1600, 2048));
+            var lr = _renderLines[line];
+            if (lr.BucketX == null || lr.BucketX.Length < maxBuckets)
+            {
+                lr.BucketX = new double[maxBuckets];
+                lr.BucketMin = new double[maxBuckets];
+                lr.BucketMax = new double[maxBuckets];
+                lr.BucketHas = new bool[maxBuckets];
+            }
+
+            double latestX = 0.0;
+            int outCount = 0;
+            int filledBuckets = 0;
+            bool continuousPoints = false;
+
             lock (_mirrorGates[line])
             {
                 if (!_gridUniform[line] || _gridTotal[line] < 2) return;
-                total = _gridTotal[line];
-                dx = _gridDx[line];
-                if (dx <= 0) return;
+                long total = _gridTotal[line];
+                double[] ring = _mirrorY[line];
+                if (ring == null || ring.Length < 2) return;
+                int ringLen = ring.Length;
+                List<MirrorEpoch> eps = _mirrorEpochs[line];
+                int epCount = eps.Count;
+                if (epCount == 0) return;
+
+                MirrorEpoch newest = eps[epCount - 1];
+                if (newest.Dx <= 0) return;
+                latestX = newest.X0 + ((total - 1) - newest.Start) * newest.Dx;
+
+                double rightEdge = latestX - endOffsetSeconds;
+                double leftEdge = rightEdge - windowSeconds;
+                if (rightEdge <= leftEdge) return;
+
                 long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
                 long minStart = Math.Max(_mirrorStart[line], total - fifo);
-                long winSamples = Math.Max(2L, (long)Math.Ceiling(windowSeconds / dx) + 2L);
-                gLo = Math.Max(minStart, total - winSamples);
-                int copyLen = (int)(total - gLo);
-                if (copyLen < 2) return;
 
-                if (_snapScratch == null || _snapScratch.Length < copyLen)
+                // Count total samples in [leftEdge, rightEdge] across active epochs
+                long totalWindowSamples = 0;
+                for (int ei = 0; ei < epCount; ei++)
                 {
-                    _snapScratch = new double[Math.Max(copyLen, 4096)];
-                }
-                double[] ring = _mirrorY[line];
-                int ringLen = ring.Length;
-                int startSlot = (int)((_mirrorHead[line] + (gLo - _mirrorStart[line])) % ringLen);
-                int first = Math.Min(copyLen, ringLen - startSlot);
-                Array.Copy(ring, startSlot, _snapScratch, 0, first);
-                if (first < copyLen)
-                {
-                    Array.Copy(ring, 0, _snapScratch, first, copyLen - first);
+                    MirrorEpoch ep = eps[ei];
+                    if (ep.Dx <= 0) continue;
+                    long epStart = Math.Max(ep.Start, minStart);
+                    long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                    if (epEnd < epStart) continue;
+
+                    long g0 = ep.Start + (long)Math.Floor((leftEdge - ep.X0) / ep.Dx) - 1L;
+                    long g1 = ep.Start + (long)Math.Ceiling((rightEdge - ep.X0) / ep.Dx) + 1L;
+                    if (g0 < epStart) g0 = epStart;
+                    if (g1 > epEnd) g1 = epEnd;
+                    if (g1 >= g0) totalWindowSamples += (g1 - g0 + 1L);
                 }
 
-                List<MirrorEpoch> eps = _mirrorEpochs[line];
-                epCount = eps.Count;
-                if (_epochPool.Length < epCount) _epochPool = new MirrorEpoch[epCount * 2];
-                for (int i = 0; i < epCount; i++) _epochPool[i] = eps[i];
+                if (totalWindowSamples <= maxBuckets && totalWindowSamples >= 2)
+                {
+                    // Low Time/div or zoomed-in: emit exact point-to-point samples (never hides trace!)
+                    continuousPoints = true;
+                    outCount = 0;
+                    for (int ei = 0; ei < epCount && outCount < maxBuckets; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+
+                        long g0 = ep.Start + (long)Math.Floor((leftEdge - ep.X0) / ep.Dx) - 1L;
+                        long g1 = ep.Start + (long)Math.Ceiling((rightEdge - ep.X0) / ep.Dx) + 1L;
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+
+                        for (long g = g0; g <= g1 && outCount < maxBuckets; g++)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            double y = ring[slot];
+                            double x = ep.X0 + (g - ep.Start) * ep.Dx;
+                            lr.BucketX[outCount] = x;
+                            lr.BucketMin[outCount] = y;
+                            lr.BucketMax[outCount] = y;
+                            lr.BucketHas[outCount] = !double.IsNaN(y) && !double.IsInfinity(y);
+                            if (lr.BucketHas[outCount]) filledBuckets++;
+                            outCount++;
+                        }
+                    }
+                }
+                else
+                {
+                    // High Time/div / high sample rate: O(1) bounded peak-envelope scan (never drops FPS!)
+                    outCount = maxBuckets;
+                    Array.Clear(lr.BucketHas, 0, maxBuckets);
+                    double invSpan = maxBuckets / windowSeconds;
+                    long maxStepSamples = Math.Max(1L, totalWindowSamples / 16384L);
+
+                    for (int ei = 0; ei < epCount; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+
+                        long g0 = ep.Start + (long)Math.Floor((leftEdge - ep.X0) / ep.Dx);
+                        long g1 = ep.Start + (long)Math.Ceiling((rightEdge - ep.X0) / ep.Dx);
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+
+                        for (long g = g0; g <= g1; g += maxStepSamples)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            double y = ring[slot];
+                            if (double.IsNaN(y) || double.IsInfinity(y)) continue;
+                            double x = ep.X0 + (g - ep.Start) * ep.Dx;
+                            int b = (int)((x - leftEdge) * invSpan);
+                            if (b < 0) b = 0;
+                            if (b >= maxBuckets) b = maxBuckets - 1;
+                            if (!lr.BucketHas[b])
+                            {
+                                lr.BucketHas[b] = true;
+                                lr.BucketX[b] = leftEdge + (b + 0.5) / invSpan;
+                                lr.BucketMin[b] = y;
+                                lr.BucketMax[b] = y;
+                                filledBuckets++;
+                            }
+                            else
+                            {
+                                if (y < lr.BucketMin[b]) lr.BucketMin[b] = y;
+                                if (y > lr.BucketMax[b]) lr.BucketMax[b] = y;
+                            }
+                        }
+                    }
+                }
             }
-
-            if (epCount == 0) return;
-            MirrorEpoch newest = _epochPool[epCount - 1];
-            double latestX = newest.X0 + ((total - 1) - newest.Start) * newest.Dx;
-            double rightEdge = latestX + endOffsetSeconds;
-            double leftEdge = rightEdge - windowSeconds;
 
             if (latestX < _passMinAnchor) _passMinAnchor = latestX;
             if (latestX > _passMaxAnchor) _passMaxAnchor = latestX;
 
             _lastDrawnLatestX[line] = latestX;
             _lastDrawnSpanSec[line] = windowSeconds;
-
-            int buckets = Math.Max(32, Math.Min(budget > 0 ? budget / 2 : 2048, 4096));
-            var lr = _renderLines[line];
-            if (lr.BucketX == null || lr.BucketX.Length < buckets)
-            {
-                lr.BucketX = new double[buckets];
-                lr.BucketMin = new double[buckets];
-                lr.BucketMax = new double[buckets];
-                lr.BucketHas = new bool[buckets];
-            }
-            Array.Clear(lr.BucketHas, 0, buckets);
-            lr.BucketCount = buckets;
+            lr.BucketCount = outCount;
             lr.Kind = LineKind.RollingEnvelope;
 
-            double invSpan = buckets / windowSeconds;
-            int filled = 0;
-            for (int ei = 0; ei < epCount; ei++)
+            if (continuousPoints && outCount > 0)
             {
-                MirrorEpoch ep = _epochPool[ei];
-                long eLo = Math.Max(ep.Start, gLo);
-                long eHi = Math.Min((ei + 1 < epCount ? _epochPool[ei + 1].Start : total) - 1, total - 1);
-                if (eHi < eLo || ep.Dx <= 0) continue;
-
-                for (long g = eLo; g <= eHi; g++)
-                {
-                    double x = ep.X0 + (g - ep.Start) * ep.Dx + endOffsetSeconds;
-                    if (x < leftEdge || x > rightEdge) continue;
-                    double y = _snapScratch[(int)(g - gLo)];
-                    if (double.IsNaN(y) || double.IsInfinity(y)) continue;
-                    int b = (int)((x - leftEdge) * invSpan);
-                    if (b < 0) b = 0;
-                    if (b >= buckets) b = buckets - 1;
-                    if (!lr.BucketHas[b])
-                    {
-                        lr.BucketHas[b] = true;
-                        lr.BucketX[b] = leftEdge + (b + 0.5) / invSpan;
-                        lr.BucketMin[b] = y;
-                        lr.BucketMax[b] = y;
-                        filled++;
-                    }
-                    else
-                    {
-                        if (y < lr.BucketMin[b]) lr.BucketMin[b] = y;
-                        if (y > lr.BucketMax[b]) lr.BucketMax[b] = y;
-                    }
-                }
+                _lastDrawnCoverage[line] = (double)filledBuckets / outCount;
             }
-
-            _lastDrawnCoverage[line] = buckets > 0 ? (double)filled / buckets : 0.0;
+            else
+            {
+                _lastDrawnCoverage[line] = maxBuckets > 0 ? (double)filledBuckets / maxBuckets : 0.0;
+            }
             InvalidateTraces();
         }
 
@@ -1437,9 +1492,10 @@ namespace Enf.OcsFFT.App.Controls
                         int bLo = iStart + (int)(c * step);
                         int bHi = Math.Min(iEnd, iStart + (int)((c + 1) * step) - 1);
                         if (bHi < bLo) bHi = bLo;
+                        int innerStep = Math.Max(1, (bHi - bLo + 1) / 16);
                         double minV = double.PositiveInfinity, maxV = double.NegativeInfinity;
                         bool any = false;
-                        for (int i = bLo; i <= bHi; i++)
+                        for (int i = bLo; i <= bHi; i += innerStep)
                         {
                             double v = y[i];
                             if (double.IsNaN(v) || double.IsInfinity(v)) continue;
@@ -1469,9 +1525,17 @@ namespace Enf.OcsFFT.App.Controls
             using (StreamGeometryContext ctx = geom.Open())
             {
                 bool open = false;
+                int emptyRun = 0;
                 for (int b = 0; b < n; b++)
                 {
-                    if (!lr.BucketHas[b]) { open = false; continue; }
+                    if (!lr.BucketHas[b])
+                    {
+                        emptyRun++;
+                        // Break only on an actual multi-bucket gap / NaN discontinuity
+                        if (emptyRun > 3) open = false;
+                        continue;
+                    }
+                    emptyRun = 0;
                     double px = XToScreen(lr.BucketX[b], plot);
                     Point pMin = new Point(px, YToScreen(lr.BucketMin[b], plot));
                     Point pMax = new Point(px, YToScreen(lr.BucketMax[b], plot));
@@ -1648,8 +1712,6 @@ namespace Enf.OcsFFT.App.Controls
                 dMin = _xMin;
                 dMax = _xMax;
             }
-            if (_xMin < dMin) dMin = _xMin;
-            if (_xMax > dMax) dMax = _xMax;
             if (dMax <= dMin) dMax = dMin + 1e-6;
         }
 
@@ -1682,9 +1744,11 @@ namespace Enf.OcsFFT.App.Controls
                     lock (_mirrorGates[line])
                     {
                         if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line] + 1) continue;
-                        long lo = _mirrorStart[line];
+                        long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : _gridTotal[line];
+                        long lo = Math.Max(_mirrorStart[line], _gridTotal[line] - fifo);
                         long hi = _gridTotal[line] - 1;
                         long count = hi - lo + 1;
+                        if (count < 2) continue;
                         int cols = Math.Max(32, Math.Min(320, (int)r.Width));
                         long stride = Math.Max(1L, count / cols);
                         var geom = new StreamGeometry();
@@ -1953,8 +2017,25 @@ namespace Enf.OcsFFT.App.Controls
         }
 
         // =====================================================================
-        // Mouse Zoom / Pan / Box-Zoom / Cursor Interaction
+        // Mouse Zoom / Pan / Drag-Zoom / Cursor Interaction
+        // (Matches NativeChartSurface / SimpleLineChart / Logic standard:
+        //  Left-drag = Pan; Right-drag or Ctrl+Left-drag = smooth 2D Zoom;
+        //  Left-drag on X/Y axis margin = 1D Zoom; Shift+Left-drag = Box Zoom)
         // =====================================================================
+
+        private void StartDragZoom(Point pt, Rect plot, int axisMask)
+        {
+            _dragZooming = true;
+            _dragZoomAxisMask = axisMask;
+            _panStartPt = pt;
+            _panStartXMin = _xMin; _panStartXMax = _xMax;
+            _panStartYMin = _yMin; _panStartYMax = _yMax;
+            double cx = Math.Max(plot.Left, Math.Min(plot.Right, pt.X));
+            double cy = Math.Max(plot.Top, Math.Min(plot.Bottom, pt.Y));
+            _dragZoomAnchorX = ScreenToX(cx, plot);
+            _dragZoomAnchorY = ScreenToY(cy, plot);
+            _plotSurface.CaptureMouse();
+        }
 
         private void OnPlotMouseDown(object sender, MouseButtonEventArgs e)
         {
@@ -1995,6 +2076,30 @@ namespace Enf.OcsFFT.App.Controls
                 if (Math.Abs(pt.Y - dy) <= 8) { _dragCursor = 4; _plotSurface.CaptureMouse(); e.Handled = true; return; }
             }
 
+            // Ctrl + Left-drag inside plot => smooth 2D drag zoom around anchor
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && plot.Contains(pt))
+            {
+                StartDragZoom(pt, plot, 3);
+                e.Handled = true;
+                return;
+            }
+
+            // Left-drag on X axis margin => smooth 1D X zoom
+            if (pt.Y > plot.Bottom && pt.X >= plot.Left && pt.X <= plot.Right)
+            {
+                StartDragZoom(pt, plot, 1);
+                e.Handled = true;
+                return;
+            }
+
+            // Left-drag on Y axis margin => smooth 1D Y zoom
+            if (pt.X < plot.Left && pt.Y >= plot.Top && pt.Y <= plot.Bottom)
+            {
+                StartDragZoom(pt, plot, 2);
+                e.Handled = true;
+                return;
+            }
+
             if (plot.Contains(pt))
             {
                 _panning = true;
@@ -2012,10 +2117,7 @@ namespace Enf.OcsFFT.App.Controls
             Point pt = e.GetPosition(_plotSurface);
             if (!plot.Contains(pt)) return;
 
-            _boxZooming = true;
-            _boxStartPt = pt;
-            _boxCurrentPt = pt;
-            _plotSurface.CaptureMouse();
+            StartDragZoom(pt, plot, 3);
             e.Handled = true;
         }
 
@@ -2027,7 +2129,7 @@ namespace Enf.OcsFFT.App.Controls
 
             if (_boxZooming)
             {
-                if (e.RightButton != MouseButtonState.Pressed && e.LeftButton != MouseButtonState.Pressed)
+                if (e.LeftButton != MouseButtonState.Pressed)
                 {
                     _boxZooming = false;
                     _plotSurface.ReleaseMouseCapture();
@@ -2036,6 +2138,38 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 _boxCurrentPt = pt;
                 InvalidateOverlays();
+                return;
+            }
+
+            if (_dragZooming)
+            {
+                if (e.RightButton != MouseButtonState.Pressed && e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _dragZooming = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                double dx = pt.X - _panStartPt.X;
+                double dy = pt.Y - _panStartPt.Y;
+                if ((_dragZoomAxisMask & 1) != 0)
+                {
+                    double factorX = Math.Exp(-dx / 240.0);
+                    if (factorX < 0.005) factorX = 0.005;
+                    if (factorX > 200.0) factorX = 200.0;
+                    _xMin = _dragZoomAnchorX - (_dragZoomAnchorX - _panStartXMin) * factorX;
+                    _xMax = _dragZoomAnchorX + (_panStartXMax - _dragZoomAnchorX) * factorX;
+                }
+                if ((_dragZoomAxisMask & 2) != 0)
+                {
+                    double factorY = Math.Exp(dy / 240.0);
+                    if (factorY < 0.005) factorY = 0.005;
+                    if (factorY > 200.0) factorY = 200.0;
+                    _yMin = _dragZoomAnchorY - (_dragZoomAnchorY - _panStartYMin) * factorY;
+                    _yMax = _dragZoomAnchorY + (_panStartYMax - _dragZoomAnchorY) * factorY;
+                }
+                _userZoomed = true;
+                InvalidateTraces();
+                NotifyUserViewChanged();
                 return;
             }
 
@@ -2099,7 +2233,19 @@ namespace Enf.OcsFFT.App.Controls
                     return;
                 }
             }
-            _plotSurface.Cursor = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? Cursors.Cross : Cursors.Arrow;
+            if (pt.Y > plot.Bottom && pt.X >= plot.Left && pt.X <= plot.Right)
+            {
+                _plotSurface.Cursor = Cursors.SizeWE;
+                return;
+            }
+            if (pt.X < plot.Left && pt.Y >= plot.Top && pt.Y <= plot.Bottom)
+            {
+                _plotSurface.Cursor = Cursors.SizeNS;
+                return;
+            }
+            _plotSurface.Cursor = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
+                ? Cursors.Cross
+                : (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? Cursors.SizeNESW : Cursors.Arrow);
         }
 
         private void OnPlotMouseUp(object sender, MouseButtonEventArgs e)
@@ -2107,6 +2253,13 @@ namespace Enf.OcsFFT.App.Controls
             if (_boxZooming)
             {
                 FinishBoxZoom(false);
+                e.Handled = true;
+                return;
+            }
+            if (_dragZooming)
+            {
+                _dragZooming = false;
+                _plotSurface.ReleaseMouseCapture();
                 e.Handled = true;
                 return;
             }
@@ -2120,9 +2273,10 @@ namespace Enf.OcsFFT.App.Controls
 
         private void OnPlotRightUp(object sender, MouseButtonEventArgs e)
         {
-            if (_boxZooming)
+            if (_dragZooming)
             {
-                FinishBoxZoom(true);
+                _dragZooming = false;
+                _plotSurface.ReleaseMouseCapture();
                 e.Handled = true;
             }
         }
@@ -2333,7 +2487,9 @@ namespace Enf.OcsFFT.App.Controls
                     {
                         if (_gridUniform[i] && _gridTotal[i] > _mirrorStart[i] + 1)
                         {
-                            double x0 = MirrorXLocked(i, _mirrorStart[i]);
+                            long fifo = _gridFifoCap[i] > 0 ? _gridFifoCap[i] : _gridTotal[i];
+                            long loIdx = Math.Max(_mirrorStart[i], _gridTotal[i] - fifo);
+                            double x0 = MirrorXLocked(i, loIdx);
                             double x1 = MirrorXLocked(i, _gridTotal[i] - 1);
                             if (x0 < minX) minX = x0;
                             if (x1 > maxX) maxX = x1;

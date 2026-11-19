@@ -184,10 +184,43 @@ namespace Enf.OcsFFT.Core.Signals
                 noiseAfter += Math.Pow(res.DwtVisuShrinkClean[i] - clean[i], 2) + Math.Pow(res.DwtVisuShrinkClean[i + 1] - clean[i + 1], 2);
             }
 
-            // Matched filter correlation peak around pulse at i=64 & Savitzky-Golay 5-point quadratic smooth
+            // Real matched filter correlation on res.NoisySignal against the Gaussian pulse template h[k]
+            int halfW = 14;
+            int winLen = 2 * halfW + 1;
+            var template = new double[winLen];
+            double tmplEnergy = 0.0;
+            for (int k = 0; k < winLen; k++)
+            {
+                double d = k - halfW;
+                double v = Math.Exp(-(d * d) / (2.0 * 7.0 * 7.0));
+                template[k] = v;
+                tmplEnergy += v * v;
+            }
+            double normScale = 1.0 / Math.Sqrt(Math.Max(1e-12, tmplEnergy));
+            for (int k = 0; k < winLen; k++) template[k] *= normScale;
+
+            double matchedNoisePwr = 0.0;
+            int matchedNoiseCount = 0;
+            double matchedPeakSq = 0.0;
             for (int i = 0; i < n; i++)
             {
-                res.MatchedFilterPeakOut[i] = 1.95 * Math.Exp(-Math.Pow((i - 64.0) / 9.5, 2));
+                double corr = 0.0;
+                for (int k = 0; k < winLen; k++)
+                {
+                    int idx = i - (k - halfW);
+                    if (idx >= 0 && idx < n) corr += res.NoisySignal[idx] * template[k];
+                }
+                res.MatchedFilterPeakOut[i] = corr;
+                if (Math.Abs(i - 64) <= 14)
+                {
+                    if (corr * corr > matchedPeakSq) matchedPeakSq = corr * corr;
+                }
+                else
+                {
+                    matchedNoisePwr += corr * corr;
+                    matchedNoiseCount++;
+                }
+
                 double s0 = res.NoisySignal[Math.Max(0, i - 2)], s1 = res.NoisySignal[Math.Max(0, i - 1)];
                 double s2 = res.NoisySignal[i];
                 double s3 = res.NoisySignal[Math.Min(n - 1, i + 1)], s4 = res.NoisySignal[Math.Min(n - 1, i + 2)];
@@ -196,10 +229,11 @@ namespace Enf.OcsFFT.Core.Signals
 
             res.SnrBeforeDb = 10.0 * Math.Log10(Math.Max(1e-9, sigPwr / Math.Max(1e-9, noiseBefore)));
             res.SnrAfterDwtDb = 10.0 * Math.Log10(Math.Max(1e-9, sigPwr / Math.Max(1e-9, noiseAfter)));
-            res.MatchedSnrGainDb = 11.4;
+            double matchedOutSnrDb = 10.0 * Math.Log10(Math.Max(1e-9, matchedPeakSq / Math.Max(1e-9, matchedNoisePwr / Math.Max(1, matchedNoiseCount))));
+            res.MatchedSnrGainDb = matchedOutSnrDb - res.SnrBeforeDb;
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AC2 DWT & Matched] VisuShrink SNR: {0:F1} -> {1:F1} dB | Matched Whitening Gain=+{2:F1} dB | Savitzky-Golay 5-pt Quadratic Smooth.",
-                res.SnrBeforeDb, res.SnrAfterDwtDb, res.MatchedSnrGainDb);
+                "[AC2 DWT & Matched] VisuShrink SNR: {0:F1} -> {1:F1} dB | Matched Corr SNR Gain={2:+0.0;-0.0;0.0} dB (out={3:F1} dB) | Savitzky-Golay 5-pt Quadratic Smooth.",
+                res.SnrBeforeDb, res.SnrAfterDwtDb, res.MatchedSnrGainDb, matchedOutSnrDb);
             return res;
         }
 

@@ -18481,23 +18481,34 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            // The freshest RAW window, exactly as the rescue reads it: the
-            // last captured window if one exists, else the rolling tail.
+            // The freshest RAW window: in live rolling mode read the deep
+            // rolling ring tail first so low-frequency signals (e.g. 1..100 Hz)
+            // have multiple full cycles rather than a stale/short snapshot.
             double[] scan = null;
             int scan0 = 0, scan1 = -1;
-            double[] window = _deepWindow[ch];
-            if (window != null && window.Length > 0)
-            {
-                scan = window;
-                scan0 = 0;
-                scan1 = window.Length - 1;
-            }
-            else if ((_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0)
+            if (_running && !_triggerMode && _deepBuffer[ch].Count > 0)
             {
                 int n = _deepBuffer[ch].CopyTail(_statsTail);
                 scan = _statsTail;
                 scan0 = 0;
                 scan1 = n - 1;
+            }
+            else
+            {
+                double[] window = _deepWindow[ch];
+                if (window != null && window.Length > 0)
+                {
+                    scan = window;
+                    scan0 = 0;
+                    scan1 = window.Length - 1;
+                }
+                else if ((_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0)
+                {
+                    int n = _deepBuffer[ch].CopyTail(_statsTail);
+                    scan = _statsTail;
+                    scan0 = 0;
+                    scan1 = n - 1;
+                }
             }
             if (scan == null || scan1 < scan0)
             {
@@ -18515,11 +18526,38 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // Reset any manual mouse zoom/pan so the auto-scaled waveform lands cleanly on screen.
+            _viewLocked = false;
+            _liveViewWidthSeconds = double.NaN;
+            _liveViewOffsetSeconds = 0.0;
+            ReleasePageAnchor();
+            ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+
             // Apply to the PANEL's own controls — never to a hidden copy.
-            _vdiv[ch].Value = plan.VdivIndex;
+            // If large DC offset causes PositionDiv to exceed the panel's +/-5 div slider,
+            // step up V/div so the whole waveform (midline + half-span) fits inside +/-4 div.
+            int chosenVdivIdx = plan.VdivIndex;
+            double chosenVdiv = VdivValues[Math.Max(0, Math.Min(VdivValues.Length - 1, chosenVdivIdx))];
             double posDiv = plan.PositionDiv;
-            if (posDiv < _position[ch].Minimum) posDiv = _position[ch].Minimum;
-            if (posDiv > _position[ch].Maximum) posDiv = _position[ch].Maximum;
+            double maxSliderPos = _position[ch].Maximum;
+            double minSliderPos = _position[ch].Minimum;
+            if (posDiv > maxSliderPos || posDiv < minSliderPos)
+            {
+                while (chosenVdivIdx + 1 < VdivValues.Length)
+                {
+                    double clampedP = Math.Max(minSliderPos, Math.Min(maxSliderPos, plan.MidVolts / chosenVdiv));
+                    double topDiv = plan.Top / chosenVdiv - clampedP;
+                    double baseDiv = plan.Base / chosenVdiv - clampedP;
+                    if (topDiv <= GraticuleHalfDivisions - 0.15 && baseDiv >= -GraticuleHalfDivisions + 0.15)
+                        break;
+                    chosenVdivIdx++;
+                    chosenVdiv = VdivValues[chosenVdivIdx];
+                }
+                posDiv = plan.MidVolts / chosenVdiv;
+            }
+            _vdiv[ch].Value = chosenVdivIdx;
+            if (posDiv < minSliderPos) posDiv = minSliderPos;
+            if (posDiv > maxSliderPos) posDiv = maxSliderPos;
             _position[ch].Value = posDiv;
             if (plan.Periodic && plan.TimeDivIndex >= 0 && SdivSlider != null)
             {
@@ -18584,6 +18622,15 @@ namespace Enf.OcsFFT.App.Views
             }
             ConfigHint.Text = note;
             OnAcquisitionConfigChanged(this, null);
+            if (!_running)
+            {
+                RedrawFrozenRecord();
+            }
+            else if (!_triggerMode && DisplayMode == 0)
+            {
+                RenderRollingLiveView(true);
+            }
+            UpdateViewBadge();
             UpdateStatus();
         }
 
@@ -18689,22 +18736,18 @@ namespace Enf.OcsFFT.App.Views
                 // uses the real half-height and the tolerance works inward.
                 bool visible = onHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
                     && onLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv;
-                // R282aa v3 (his bench: Auto-set «هیچ کاری انجام نمیده»
-                // after the never-touch law): a USEFUL trace is never
-                // touched — visible AND a readable span (>= 0.5 div), or
-                // an honest DC parked at its true place (span 0 — his
-                // R282y law). A VISIBLE-BUT-NEGLIGIBLE trace (< 0.5 div of
-                // span) is rescaled into readability at its own midline
-                // (a signal, not his DC — span 0 never enters that
-                // branch); an INVISIBLE trace rides the R282y rescue
-                // (verified position first, the scale only when nothing
-                // fits).
-                if (visible && (spanDiv >= 0.5 || spanDiv <= 0.0))
+                bool clipped = onHigh > GraticuleHalfDivisions + 0.25
+                    || onLow < -GraticuleHalfDivisions - 0.25;
+                // A USEFUL trace is never touched — inside the graticule (not clipped),
+                // visible AND a readable span (>= 0.5 div), or an honest DC parked inside
+                // +/-4 div (span 0). Clipped/overflowing traces (e.g. +/-50 div) are NOT
+                // skipped: they are rescued via position or rescaled into +/-4 div.
+                if (!clipped && visible && (spanDiv >= 0.5 || spanDiv <= 0.0))
                 {
                     sawData = true;
                     continue;   // useful (or an honest DC) — HIS trace, HIS settings
                 }
-                if (visible)
+                if (!clipped && visible)
                 {
                     // thin but on screen: rescale for readability — the
                     // want fits BOTH the span and the offset (the R282z
@@ -18781,7 +18824,9 @@ namespace Enf.OcsFFT.App.Views
                     // One law in both places: a rescue lands where the gate
                     // can see it, or it falls through to the scale.
                     if (newHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
-                        && newLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv)
+                        && newLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv
+                        && newHigh <= GraticuleHalfDivisions + 0.25
+                        && newLow >= -GraticuleHalfDivisions - 0.25)
                     {
                         _position[ch].Value = newPos;
                         rescuedByPosition = true;
@@ -18811,6 +18856,14 @@ namespace Enf.OcsFFT.App.Views
                 sawData = true;
                 any = true;
                 rescued++;
+            }
+
+            // Ensure Y graticule is not stuck in a manual mouse-zoomed Y range after Auto-set.
+            if (sawData)
+            {
+                ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+                if (!_running) RedrawFrozenRecord();
+                else if (!_triggerMode && DisplayMode == 0) RenderRollingLiveView(true);
             }
 
             // R282w: the stream restart is GONE. It existed for a V/div

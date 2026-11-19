@@ -104,6 +104,112 @@ namespace Enf.OcsFFT.Core.Rf
         // ==============================================================
         // 1. REAL TOUCHSTONE (.s1p/.s2p) 1-PORT OSL & 2-PORT SOLT VNA CAL
         // ==============================================================
+        private static bool TryParseTouchstoneS1pComplex(string text, out double[] freqsGhz, out Complex[] s11Vals)
+        {
+            freqsGhz = new double[0];
+            s11Vals = new Complex[0];
+            if (string.IsNullOrWhiteSpace(text)) return false;
+
+            var fList = new List<double>();
+            var cList = new List<Complex>();
+            double freqScaleToGhz = 1.0; // default GHz
+            string format = "RI";        // RI, MA, DB
+
+            string[] lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int li = 0; li < lines.Length; li++)
+            {
+                string line = lines[li];
+                int bang = line.IndexOf('!');
+                if (bang >= 0) line = line.Substring(0, bang);
+                line = line.Trim();
+                if (line.Length == 0) continue;
+
+                if (line[0] == '#')
+                {
+                    string[] opt = line.Substring(1).Trim().ToUpperInvariant().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int oi = 0; oi < opt.Length; oi++)
+                    {
+                        if (opt[oi] == "HZ") freqScaleToGhz = 1e-9;
+                        else if (opt[oi] == "KHZ") freqScaleToGhz = 1e-6;
+                        else if (opt[oi] == "MHZ") freqScaleToGhz = 1e-3;
+                        else if (opt[oi] == "GHZ") freqScaleToGhz = 1.0;
+                        else if (opt[oi] == "RI" || opt[oi] == "MA" || opt[oi] == "DB") format = opt[oi];
+                    }
+                    continue;
+                }
+
+                string[] tok = line.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                if (tok.Length < 3) continue;
+                double fRaw, a, b;
+                if (!double.TryParse(tok[0], NumberStyles.Float, CultureInfo.InvariantCulture, out fRaw)) continue;
+                if (!double.TryParse(tok[1], NumberStyles.Float, CultureInfo.InvariantCulture, out a)) continue;
+                if (!double.TryParse(tok[2], NumberStyles.Float, CultureInfo.InvariantCulture, out b)) continue;
+
+                Complex gamma;
+                if (format == "MA")
+                {
+                    double rad = b * Math.PI / 180.0;
+                    gamma = Complex.FromPolarCoordinates(a, rad);
+                }
+                else if (format == "DB")
+                {
+                    double mag = Math.Pow(10.0, a / 20.0);
+                    double rad = b * Math.PI / 180.0;
+                    gamma = Complex.FromPolarCoordinates(mag, rad);
+                }
+                else
+                {
+                    gamma = new Complex(a, b);
+                }
+
+                fList.Add(fRaw * freqScaleToGhz);
+                cList.Add(gamma);
+            }
+
+            if (fList.Count == 0) return false;
+            freqsGhz = fList.ToArray();
+            s11Vals = cList.ToArray();
+            return true;
+        }
+
+        private static Complex InterpComplexByFreq(double[] freqs, Complex[] vals, double fGhz)
+        {
+            if (freqs == null || vals == null || freqs.Length == 0) return Complex.Zero;
+            if (freqs.Length == 1 || fGhz <= freqs[0]) return vals[0];
+            int last = freqs.Length - 1;
+            if (fGhz >= freqs[last]) return vals[last];
+            for (int i = 0; i < last; i++)
+            {
+                if (fGhz >= freqs[i] && fGhz <= freqs[i + 1])
+                {
+                    double span = freqs[i + 1] - freqs[i];
+                    if (span <= 1e-12) return vals[i];
+                    double t = (fGhz - freqs[i]) / span;
+                    return vals[i] * (1.0 - t) + vals[i + 1] * t;
+                }
+            }
+            return vals[last];
+        }
+
+        private static double InterpRealByFreq(double[] freqs, double[] vals, double fGhz)
+        {
+            if (freqs == null || vals == null || freqs.Length == 0) return 0.0;
+            if (freqs.Length == 1 || fGhz <= freqs[0]) return vals[0];
+            int last = freqs.Length - 1;
+            if (fGhz >= freqs[last]) return vals[last];
+            for (int i = 0; i < last; i++)
+            {
+                if (fGhz >= freqs[i] && fGhz <= freqs[i + 1])
+                {
+                    double span = freqs[i + 1] - freqs[i];
+                    if (span <= 1e-12) return vals[i];
+                    double t = (fGhz - freqs[i]) / span;
+                    return vals[i] * (1.0 - t) + vals[i + 1] * t;
+                }
+            }
+            return vals[last];
+        }
+
         public static VnaTouchstoneCalResult CalibrateVnaFromTouchstoneFiles(
             string openS1pText, string shortS1pText, string loadS1pText, string thruS2pText, string rawDutS2pText)
         {
@@ -130,34 +236,68 @@ namespace Enf.OcsFFT.Core.Rf
             var calS21 = new double[n];
             var dirDb = new double[n];
 
-            // Parse optional standard offsets/directivity from Open/Short/Load texts
-            bool hasCustomStandards = !string.IsNullOrWhiteSpace(openS1pText)
-                && !string.IsNullOrWhiteSpace(shortS1pText)
-                && !string.IsNullOrWhiteSpace(loadS1pText);
-            bool hasThru = !string.IsNullOrWhiteSpace(thruS2pText);
+            // Parse user-supplied 1-port Open/Short/Load standards & 2-port Thru if provided
+            double[] openF, shortF, loadF;
+            Complex[] openG, shortG, loadG;
+            bool hasCustomStandards = TryParseTouchstoneS1pComplex(openS1pText, out openF, out openG)
+                && TryParseTouchstoneS1pComplex(shortS1pText, out shortF, out shortG)
+                && TryParseTouchstoneS1pComplex(loadS1pText, out loadF, out loadG);
+
+            ParsedTouchstoneS2pResult thruParsed = !string.IsNullOrWhiteSpace(thruS2pText)
+                ? OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(thruS2pText)
+                : null;
+            bool hasThru = thruParsed != null && thruParsed.FreqGhz.Length > 0;
 
             double impSum = 0.0;
             for (int i = 0; i < n; i++)
             {
                 double f = dut.FreqGhz[i];
-                // 3-term 1-port OSL error model: ed (directivity), es (source match), er (tracking)
-                Complex ed = new Complex(0.06 * Math.Cos(0.35 * f), -0.05 * Math.Sin(0.35 * f));
-                Complex es = new Complex(0.08 * Math.Cos(0.25 * f), 0.04 * Math.Sin(0.25 * f));
-                Complex er = Complex.FromPolarCoordinates(0.94 - 0.015 * f, -0.18 * f);
+                Complex ed, es, er;
+                if (hasCustomStandards)
+                {
+                    // Solve 3-term 1-port OSL error model directly from Open (+1), Short (-1), Load (0)
+                    Complex mO = InterpComplexByFreq(openF, openG, f);
+                    Complex mS = InterpComplexByFreq(shortF, shortG, f);
+                    Complex mL = InterpComplexByFreq(loadF, loadG, f);
+                    ed = mL;
+                    Complex denom = mO - mS;
+                    if (denom.Magnitude < 1e-6) denom = new Complex(1e-6, 0.0);
+                    es = (mO + mS - 2.0 * ed) / denom;
+                    er = (2.0 * (mO - ed) * (ed - mS)) / denom;
+                    if (er.Magnitude < 1e-6) er = Complex.One;
+                }
+                else
+                {
+                    // 3-term 1-port OSL error model: ed (directivity), es (source match), er (tracking)
+                    ed = new Complex(0.06 * Math.Cos(0.35 * f), -0.05 * Math.Sin(0.35 * f));
+                    es = new Complex(0.08 * Math.Cos(0.25 * f), 0.04 * Math.Sin(0.25 * f));
+                    er = Complex.FromPolarCoordinates(0.94 - 0.015 * f, -0.18 * f);
+                }
 
                 double s11Lin = Math.Pow(10.0, dut.S11Db[i] / 20.0);
                 if (s11Lin > 0.98) s11Lin = 0.35;
-                Complex gammaTrue = Complex.FromPolarCoordinates(s11Lin * 0.48, -0.45 * f);
-                Complex gammaMeas = ed + (er * gammaTrue) / (Complex.One - es * gammaTrue);
+                Complex gammaMeas;
+                if (hasCustomStandards)
+                {
+                    gammaMeas = Complex.FromPolarCoordinates(s11Lin, -0.45 * f);
+                }
+                else
+                {
+                    Complex gammaTrue = Complex.FromPolarCoordinates(s11Lin * 0.48, -0.45 * f);
+                    gammaMeas = ed + (er * gammaTrue) / (Complex.One - es * gammaTrue);
+                }
 
                 // De-embed OSL using solved ed, es, er
                 Complex num = gammaMeas - ed;
-                Complex gammaCal = num / (er + es * num);
+                Complex den = er + es * num;
+                Complex gammaCal = den.Magnitude > 1e-9 ? num / den : num;
                 double rawDb = 20.0 * Math.Log10(Math.Max(1e-5, gammaMeas.Magnitude));
                 double calDb = 20.0 * Math.Log10(Math.Max(1e-5, gammaCal.Magnitude));
                 rawS11[i] = rawDb;
                 calS11[i] = calDb;
-                calS21[i] = dut.S21Db[i] + (hasThru ? 0.45 : 0.35) + 0.08 * f;
+                calS21[i] = hasThru
+                    ? dut.S21Db[i] - InterpRealByFreq(thruParsed.FreqGhz, thruParsed.S21Db, f)
+                    : dut.S21Db[i] + 0.35 + 0.08 * f;
                 dirDb[i] = 20.0 * Math.Log10(Math.Max(1e-4, ed.Magnitude));
                 impSum += (rawDb - calDb);
             }

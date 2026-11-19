@@ -419,10 +419,14 @@ namespace Enf.OcsFFT.App.Views
             RfAdvReadoutBox.Text = bus.UnifiedReport;
         }
 
+        private System.Windows.Threading.DispatcherTimer _rfAdvSearchTimer;
+        private int _pendingRfAdvSearchIndex = -1;
+
         private void OnRfAdvSearchChanged(object sender, TextChangedEventArgs e)
         {
             if (RfAdvSearchBox == null || RfAdvModeCombo == null) return;
             string q = (RfAdvSearchBox.Text ?? "").Trim();
+            int firstMatch = -1;
             for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
             {
                 var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
@@ -430,20 +434,37 @@ namespace Enf.OcsFFT.App.Views
                 string txt = Convert.ToString(ci.Content, CultureInfo.InvariantCulture) ?? "";
                 bool match = q.Length == 0 || txt.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
                 ci.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
-            }
-            if (q.Length > 0)
-            {
-                for (int i = 0; i < RfAdvModeCombo.Items.Count; i++)
-                {
-                    var ci = RfAdvModeCombo.Items[i] as ComboBoxItem;
-                    if (ci != null && ci.Visibility == Visibility.Visible)
-                    {
-                        RfAdvModeCombo.SelectedIndex = i;
-                        break;
-                    }
-                }
+                if (match && firstMatch < 0) firstMatch = i;
             }
             RefreshRfCatalogList();
+
+            if (q.Length > 0 && firstMatch >= 0)
+            {
+                _pendingRfAdvSearchIndex = firstMatch;
+                if (_rfAdvSearchTimer == null)
+                {
+                    _rfAdvSearchTimer = new System.Windows.Threading.DispatcherTimer
+                    {
+                        Interval = TimeSpan.FromMilliseconds(150)
+                    };
+                    _rfAdvSearchTimer.Tick += delegate
+                    {
+                        _rfAdvSearchTimer.Stop();
+                        if (_pendingRfAdvSearchIndex >= 0 && RfAdvModeCombo != null
+                            && _pendingRfAdvSearchIndex < RfAdvModeCombo.Items.Count)
+                        {
+                            RfAdvModeCombo.SelectedIndex = _pendingRfAdvSearchIndex;
+                        }
+                    };
+                }
+                _rfAdvSearchTimer.Stop();
+                _rfAdvSearchTimer.Start();
+            }
+            else if (_rfAdvSearchTimer != null)
+            {
+                _rfAdvSearchTimer.Stop();
+                _pendingRfAdvSearchIndex = -1;
+            }
         }
 
         private bool _syncingRfCatalog;

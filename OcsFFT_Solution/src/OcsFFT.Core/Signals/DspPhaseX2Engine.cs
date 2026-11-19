@@ -280,6 +280,7 @@ namespace Enf.OcsFFT.Core.Signals
         public static SignalTheoremsResult VerifySignalTheorems(double cutoffHz, double sampleRateHz)
         {
             sampleRateHz = Math.Max(500.0, sampleRateHz);
+            double requestedCutoffHz = cutoffHz;
             cutoffHz = Math.Max(20.0, Math.Min(0.45 * sampleRateHz, cutoffHz));
             int n = 128;
             var x = new double[n];
@@ -339,8 +340,11 @@ namespace Enf.OcsFFT.Core.Signals
                 MagBilinearDb = magBil,
                 MagImpulseInvDb = magImp,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Parseval Verified: E_time={0:F6}, E_freq={1:F6} (relErr={2:E2}) | Causal=YES | BIBO(|p|={3:F4}<1)=YES | Linear/LTI=YES | fc={4:F0}Hz",
-                    eTime, eFreq, relErr, Math.Max(Math.Abs(aBil), Math.Abs(pImp)), cutoffHz)
+                    "Parseval Verified: E_time={0:F6}, E_freq={1:F6} (relErr={2:E2}) | Causal=YES | BIBO(|p|={3:F4}<1)=YES | Linear/LTI=YES | fc={4:F0}Hz{5}",
+                    eTime, eFreq, relErr, Math.Max(Math.Abs(aBil), Math.Abs(pImp)), cutoffHz,
+                    Math.Abs(cutoffHz - requestedCutoffHz) > 0.5
+                        ? string.Format(CultureInfo.InvariantCulture, " (clamped from req={0:F0}Hz to [20, 0.45*Fs])", requestedCutoffHz)
+                        : "")
             };
         }
 
