@@ -5452,21 +5452,48 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             EnsureEditorArrays();
+            int dcGuard = sr.EnbwBins > 0 ? Math.Max(1, (int)Math.Ceiling(sr.EnbwBins)) : 1;
             int bin = -1;
+            bool pickedByUserFreq = false;
             if (_markers != null && _markers.Count > 0)
             {
                 bin = FrequencyToBin(_markers.Markers[0].FrequencyHz);
             }
             else
             {
-                int dcGuard = sr.EnbwBins > 0 ? Math.Max(1, (int)Math.Ceiling(sr.EnbwBins)) : 1;
-                double bestDb = double.NegativeInfinity;
-                for (int k = dcGuard; k <= _editor.Half && k < sr.Db.Length; k++)
+                string rawFreq = BinFreqBox != null ? (BinFreqBox.Text ?? "").Trim() : "";
+                double userHz = ParseField(rawFreq);
+                if (!string.IsNullOrEmpty(rawFreq) && !string.Equals(rawFreq, "2000", StringComparison.Ordinal)
+                    && !double.IsNaN(userHz) && userHz > 0.0 && userHz < 0.5 * _analysisFs)
                 {
-                    if (sr.Db[k] > bestDb)
+                    int centerBin = FrequencyToBin(userHz);
+                    int lo = Math.Max(dcGuard, centerBin - 6);
+                    int hi = Math.Min(_editor.Half, centerBin + 6);
+                    double localBestDb = double.NegativeInfinity;
+                    int localBestBin = centerBin;
+                    for (int k = lo; k <= hi && k < sr.Db.Length; k++)
                     {
-                        bestDb = sr.Db[k];
-                        bin = k;
+                        if (sr.Db[k] > localBestDb)
+                        {
+                            localBestDb = sr.Db[k];
+                            localBestBin = k;
+                        }
+                    }
+                    // Snap to a clear nearby peak if present; otherwise inspect the exact requested bin.
+                    bool hasDistinctPeak = localBestBin >= dcGuard && localBestDb > sr.NoiseFloorDb + 6.0;
+                    bin = hasDistinctPeak ? localBestBin : centerBin;
+                    pickedByUserFreq = true;
+                }
+                else
+                {
+                    double bestDb = double.NegativeInfinity;
+                    for (int k = dcGuard; k <= _editor.Half && k < sr.Db.Length; k++)
+                    {
+                        if (sr.Db[k] > bestDb)
+                        {
+                            bestDb = sr.Db[k];
+                            bin = k;
+                        }
                     }
                 }
             }
@@ -5479,8 +5506,10 @@ namespace Enf.OcsFFT.App.Views
             if (BinFreqBox != null) BinFreqBox.Text = hz.ToString("0.###", CultureInfo.InvariantCulture);
             if (BinAmpBox != null) BinAmpBox.Text = amp.ToString("0.#####", CultureInfo.InvariantCulture);
             if (BinPhaseBox != null) BinPhaseBox.Text = phaseDeg.ToString("0.##", CultureInfo.InvariantCulture);
-            HintText.Text = "Picked bin #" + bin.ToString(CultureInfo.InvariantCulture) + " (" + FormatFreqHz(hz)
-                + ", Δf = " + FormatFreqHz(_editor.BinWidthHz) + ") — ready to Set Bin or Zero Bin.";
+            HintText.Text = (pickedByUserFreq ? "Inspected near requested freq -> bin #" : "Picked strongest peak -> bin #")
+                + bin.ToString(CultureInfo.InvariantCulture) + " (" + FormatFreqHz(hz)
+                + ", amp " + amp.ToString("0.####", CultureInfo.InvariantCulture)
+                + ", Δf = " + FormatFreqHz(_editor.BinWidthHz) + ") — adjust Amp/Phase & click Set bin, or click Zero bin.";
         }
 
         // ------------------------------------------------------------------
@@ -5939,6 +5968,21 @@ namespace Enf.OcsFFT.App.Views
             ApplyHarmonicMask(new int[] { 1 }, true);
         }
 
+        private void OnKillH2(object sender, RoutedEventArgs e)
+        {
+            ApplyHarmonicMask(new int[] { 2 }, false);
+        }
+
+        private void OnKillH3(object sender, RoutedEventArgs e)
+        {
+            ApplyHarmonicMask(new int[] { 3 }, false);
+        }
+
+        private void OnKillH2And3(object sender, RoutedEventArgs e)
+        {
+            ApplyHarmonicMask(new int[] { 2, 3 }, false);
+        }
+
         private void OnKillHarmonics2To8(object sender, RoutedEventArgs e)
         {
             ApplyHarmonicMask(new int[] { 2, 3, 4, 5, 6, 7, 8 }, false);
@@ -6194,19 +6238,110 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        private bool BuildOptimalPeriodicDacTable(double[] rawWave, double sampleRateHz, bool isModified,
+            out double[] loopTable, out double effectiveFs, out int cycles, out double seamRho)
+        {
+            loopTable = null;
+            effectiveFs = sampleRateHz;
+            cycles = 1;
+            seamRho = 0.0;
+            if (rawWave == null || rawWave.Length < 16 || !(sampleRateHz > 0)) return false;
+
+            double[] work = rawWave;
+            if (isModified && work.Length >= 512)
+            {
+                // Trim brief outer edge guard so periodic extraction uses only steady-state filter core.
+                int edgeTrim = Math.Min(64, work.Length / 16);
+                var core = new double[work.Length - 2 * edgeTrim];
+                Array.Copy(work, edgeTrim, core, 0, core.Length);
+                work = core;
+            }
+
+            // First cut to an exact whole-cycle periodic boundary BEFORE any resampling
+            // so Signal Lab, Wave Editor, and Board DAC all receive a seamless loop.
+            LoopSeam.FirstReturnReport fr;
+            double[] cut = LoopSeam.CutToFirstReturn(work, 16, work.Length, out fr);
+            if (cut != null && fr.Path != "exact" && cut.Length < 256 && work.Length >= 512)
+            {
+                LoopSeam.FirstReturnReport frMulti;
+                double[] cutMulti = LoopSeam.CutToFirstReturn(work, Math.Min(256, work.Length / 2), work.Length, out frMulti);
+                if (cutMulti != null && cutMulti.Length >= 16 && LoopSeam.SeamRatio(cutMulti) < LoopSeam.SeamRatio(cut))
+                {
+                    cut = cutMulti;
+                    fr = frMulti;
+                }
+            }
+            if (cut != null && cut.Length >= 16)
+            {
+                loopTable = cut;
+                cycles = fr.Cycles > 0 ? fr.Cycles : 1;
+            }
+            else
+            {
+                loopTable = (double[])work.Clone();
+                cycles = 1;
+            }
+
+            effectiveFs = sampleRateHz;
+            if (loopTable.Length > DacClock.NdtrMax)
+            {
+                // Band-preserving periodic loop resampling keeps phase continuity across wrap-around.
+                int targetLen = DacClock.NdtrMax;
+                loopTable = LoopSeam.ResampleLoop(loopTable, targetLen);
+                effectiveFs = sampleRateHz * ((double)targetLen / Math.Max(1, cut != null ? cut.Length : work.Length));
+            }
+
+            // Close any residual seam discontinuity (C^1 Hermite / raised-cosine closure)
+            // so STM32H743 circular DMA wraps without odd/even harmonic spurs.
+            if (!LoopSeam.IsSeamless(loopTable))
+            {
+                LoopSeam.LoopClosureReport cr;
+                double[] closed = LoopSeam.CloseLoop(loopTable, loopTable.Length, out cr);
+                if (closed != null && closed.Length >= 16 && LoopSeam.SeamRatio(closed) < LoopSeam.SeamRatio(loopTable))
+                {
+                    loopTable = closed;
+                }
+                else
+                {
+                    int fade = Math.Max(4, Math.Min(32, loopTable.Length / 16));
+                    loopTable = LoopSeam.Crossfade(loopTable, fade);
+                }
+            }
+
+            seamRho = loopTable.Length >= 4 ? LoopSeam.SeamRatio(loopTable) : 0.0;
+            return true;
+        }
+
         private void OnSendIfftToArbEditor(object sender, RoutedEventArgs e)
         {
             double[] ch1, ch2;
             string label;
             if (!TryPrepareIfftExportPair(out ch1, out ch2, out label)) return;
-            if (!DspLabBridge.PublishFftWaveform(ch1, ch2, _analysisFs, label, WorkbenchInstruments.ArbEditor))
+
+            double[] out1, out2 = null;
+            double fs1, fs2 = _analysisFs;
+            int cyc1, cyc2;
+            double rho1, rho2;
+            bool mod1 = _editor != null && _editor.IsModified && !_editorOnCh2;
+            bool mod2 = _editor != null && _editor.IsModified && _editorOnCh2;
+            if (!BuildOptimalPeriodicDacTable(ch1, _analysisFs, mod1, out out1, out fs1, out cyc1, out rho1))
+                out1 = ch1;
+            if (ch2 != null && BuildOptimalPeriodicDacTable(ch2, _analysisFs, mod2, out out2, out fs2, out cyc2, out rho2))
+            {
+                // Keep shared sample rate for dual handoff if equal, else primary rate.
+                if (Math.Abs(fs2 - fs1) > 1e-3) out2 = ch2;
+            }
+
+            if (!DspLabBridge.PublishFftWaveform(out1, out2, fs1, label, WorkbenchInstruments.ArbEditor))
             {
                 HintText.Text = "Could not route to Waveform Editor (main workbench shell not active).";
                 return;
             }
-            HintText.Text = "Sent " + ch1.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + (ch2 != null ? " (CH1→A, CH2→B)" : "")
-                + " IFFT samples @ " + FormatRate(_analysisFs) + "S/s to Arb Waveform Editor.";
+            HintText.Text = "Sent " + out1.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + "-pt seamless loop (" + cyc1.ToString(CultureInfo.InvariantCulture) + " cycle(s), seam ρ="
+                + rho1.ToString("0.00", CultureInfo.InvariantCulture)
+                + (out2 != null ? ", CH1→A + CH2→B" : "")
+                + ") @ " + FormatRate(fs1) + "S/s to Arb Waveform Editor.";
         }
 
         private void OnSendIfftToSignalLab(object sender, RoutedEventArgs e)
@@ -6214,20 +6349,31 @@ namespace Enf.OcsFFT.App.Views
             double[] ch1, ch2;
             string label;
             if (!TryPrepareIfftExportPair(out ch1, out ch2, out label)) return;
-            if (ch1.Length > 4096)
+
+            double[] out1, out2 = null;
+            double fs1, fs2 = _analysisFs;
+            int cyc1, cyc2;
+            double rho1, rho2;
+            bool mod1 = _editor != null && _editor.IsModified && !_editorOnCh2;
+            bool mod2 = _editor != null && _editor.IsModified && _editorOnCh2;
+            if (!BuildOptimalPeriodicDacTable(ch1, _analysisFs, mod1, out out1, out fs1, out cyc1, out rho1))
+                out1 = ch1.Length > 4096 ? ResampleUniform(ch1, 4096) : ch1;
+            if (ch2 != null)
             {
-                // Signal Lab's text Arbitrary box stays snappy up to ~4096 points; decimate uniformly if larger.
-                ch1 = ResampleUniform(ch1, 4096);
-                if (ch2 != null) ch2 = ResampleUniform(ch2, 4096);
+                if (!BuildOptimalPeriodicDacTable(ch2, _analysisFs, mod2, out out2, out fs2, out cyc2, out rho2))
+                    out2 = ch2.Length > 4096 ? ResampleUniform(ch2, 4096) : ch2;
             }
-            if (!DspLabBridge.PublishFftWaveform(ch1, ch2, _analysisFs, label, WorkbenchInstruments.SignalLab))
+
+            if (!DspLabBridge.PublishFftWaveform(out1, out2, fs1, label, WorkbenchInstruments.SignalLab))
             {
                 HintText.Text = "Could not route to Signal Lab (main workbench shell not active).";
                 return;
             }
-            HintText.Text = "Sent " + ch1.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + (ch2 != null ? " (dual A+B)" : "")
-                + " IFFT samples to Signal Lab (Arbitrary recipe).";
+            HintText.Text = "Sent " + out1.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + "-pt seamless periodic table (" + cyc1.ToString(CultureInfo.InvariantCulture)
+                + " cycle(s), seam ρ=" + rho1.ToString("0.00", CultureInfo.InvariantCulture)
+                + (out2 != null ? ", dual A+B" : "")
+                + ") @ " + FormatRate(fs1) + "S/s to Signal Lab.";
         }
 
         private void OnSendIfftToBoardDac(object sender, RoutedEventArgs e)
@@ -6249,56 +6395,87 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             double vref = ActiveDacVrefVolts();
-
-            double[] sendWave = (_editorOnCh2 && ch2 != null) ? ch2 : ch1;
-            if (_editor != null && _editor.IsModified && sendWave.Length >= 512)
-            {
-                // Trim brief outer edge guard so LoopSeam cuts from the steady-state filter core.
-                int edgeTrim = Math.Min(64, sendWave.Length / 16);
-                var core = new double[sendWave.Length - 2 * edgeTrim];
-                Array.Copy(sendWave, edgeTrim, core, 0, core.Length);
-                sendWave = core;
-            }
-            double[] table = sendWave.Length > 4096 ? ResampleUniform(sendWave, 4096) : (double[])sendWave.Clone();
-            double effectiveFs = sendWave.Length > 4096 ? _analysisFs * ((double)table.Length / sendWave.Length) : _analysisFs;
-            LoopSeam.FirstReturnReport fr;
-            double[] loop = LoopSeam.CutToFirstReturn(table, 16, 4096, out fr);
-            int cycles = fr.Cycles > 0 ? fr.Cycles : 1;
-            if (loop == null || loop.Length < 16)
-            {
-                loop = table;
-                cycles = 1;
-            }
-            if (loop.Length > 4096) loop = ResampleUniform(loop, 4096);
-
-            double targetFout = effectiveFs * cycles / loop.Length;
-            DacClock.DacClockPlan plan = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, targetFout, loop.Length, cycles);
-            if (plan.Path == "refused")
-            {
-                HintText.Text = "Direct DAC refused (" + plan.Refusal + ") — send to → Wave Editor for manual timing/loop tuning.";
-                return;
-            }
+            int targetIdx = IfftDacTargetCombo != null ? IfftDacTargetCombo.SelectedIndex : 0;
+            bool sendBoth = targetIdx == 2 && ch2 != null;
+            int singlePin = targetIdx == 1 ? 1 : 0;
+            double[] primarySrc = (_editorOnCh2 && ch2 != null && targetIdx == 0) ? ch2
+                : (targetIdx == 1 && ch2 != null ? ch2 : ch1);
 
             Enf.OcsFFT.Core.Calibration.CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
-            int dacCh = _editorOnCh2 ? 1 : 0;
-            loop = activeCal.CompensateDacTable(dacCh, loop);
-            int clipped;
-            ushort[] codes = DacClock.EncodeCodes(loop, vref, 12, out clipped);
+
+            double[] loop1;
+            double fs1;
+            int cyc1;
+            double rho1;
+            if (!BuildOptimalPeriodicDacTable(sendBoth ? ch1 : primarySrc, _analysisFs,
+                _editor != null && _editor.IsModified, out loop1, out fs1, out cyc1, out rho1))
+            {
+                HintText.Text = "Could not extract a periodic DAC table from the current waveform.";
+                return;
+            }
+            double targetFout1 = fs1 * cyc1 / loop1.Length;
+            DacClock.DacClockPlan plan1 = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, targetFout1, loop1.Length, cyc1);
+            if (plan1.Path == "refused")
+            {
+                HintText.Text = "Direct DAC refused (" + plan1.Refusal + ") — send to → Wave Editor for manual timing/loop tuning.";
+                return;
+            }
+            int pin1 = sendBoth ? 0 : singlePin;
+            loop1 = activeCal.CompensateDacTable(pin1, loop1);
+            int clipped1;
+            ushort[] codes1 = DacClock.EncodeCodes(loop1, vref, 12, out clipped1);
+
+            ushort[] codes2 = null;
+            DacClock.DacClockPlan plan2 = null;
+            double targetFout2 = 0.0;
+            int clipped2 = 0;
+            if (sendBoth)
+            {
+                double[] loop2;
+                double fs2;
+                int cyc2;
+                double rho2;
+                if (BuildOptimalPeriodicDacTable(ch2, _analysisFs, _editor != null && _editor.IsModified && _editorOnCh2,
+                    out loop2, out fs2, out cyc2, out rho2))
+                {
+                    targetFout2 = fs2 * cyc2 / loop2.Length;
+                    plan2 = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, targetFout2, loop2.Length, cyc2);
+                    if (plan2.Path == "refused")
+                    {
+                        HintText.Text = "DAC2 (PA5) refused (" + plan2.Refusal + ") — select DAC1 only or send to Wave Editor.";
+                        return;
+                    }
+                    loop2 = activeCal.CompensateDacTable(1, loop2);
+                    codes2 = DacClock.EncodeCodes(loop2, vref, 12, out clipped2);
+                }
+            }
 
             _dacUploadBusy = true;
-            HintText.Text = "Uploading " + codes.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " IFFT codes to DAC " + (dacCh == 0 ? "PA4" : "PA5") + "…";
+            HintText.Text = sendBoth && codes2 != null
+                ? "Uploading " + codes1.Length.ToString("N0", CultureInfo.InvariantCulture) + " + " + codes2.Length.ToString("N0", CultureInfo.InvariantCulture) + " IFFT codes to PA4 & PA5…"
+                : "Uploading " + codes1.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " IFFT codes to DAC " + (pin1 == 0 ? "PA4" : "PA5") + "…";
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 string verdict;
                 try
                 {
-                    Enf.OcsFFT.Transport.EnfDacEcho echo = board.SetDacWaveform(
-                        dacCh, codes, plan.Psc, plan.Arr, targetFout);
-                    verdict = "DAC " + (dacCh == 0 ? "PA4" : "PA5") + " LIVE from FFT Editor: N=" + echo.Points
-                        + ", fs=" + FormatRate(plan.Fs) + "Hz, f=" + plan.Fout.ToString("0.###", CultureInfo.InvariantCulture)
-                        + " Hz" + (clipped > 0 ? " (" + clipped + " clipped)" : " (0 clipped)");
-                    ScopeTapHub.ReportAwgLive(dacCh, plan.Fout, plan.Path == "exact");
+                    Enf.OcsFFT.Transport.EnfDacEcho echo1 = board.SetDacWaveform(
+                        pin1, codes1, plan1.Psc, plan1.Arr, targetFout1);
+                    ScopeTapHub.ReportAwgLive(pin1, plan1.Fout, plan1.Path == "exact");
+                    verdict = "DAC " + (pin1 == 0 ? "PA4" : "PA5") + " LIVE: N=" + echo1.Points
+                        + ", " + cyc1 + " cyc, fs=" + FormatRate(plan1.Fs) + "Hz, f="
+                        + plan1.Fout.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " Hz, seam ρ=" + rho1.ToString("0.00", CultureInfo.InvariantCulture)
+                        + (clipped1 > 0 ? " (" + clipped1 + " clipped — use DAC Unipolar fit)" : " (0 clipped)");
+                    if (sendBoth && codes2 != null && plan2 != null)
+                    {
+                        Enf.OcsFFT.Transport.EnfDacEcho echo2 = board.SetDacWaveform(
+                            1, codes2, plan2.Psc, plan2.Arr, targetFout2);
+                        int syncMask = board.SetDacSync();
+                        ScopeTapHub.ReportAwgLive(1, plan2.Fout, plan2.Path == "exact");
+                        verdict += " | PA5 LIVE: N=" + echo2.Points + " (SYNC=" + syncMask + ")";
+                    }
                 }
                 catch (Exception ex)
                 {

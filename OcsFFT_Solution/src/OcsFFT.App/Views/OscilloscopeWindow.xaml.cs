@@ -4560,11 +4560,12 @@ namespace Enf.OcsFFT.App.Views
 
         private int AutoSweepBudgetMs()
         {
-            // Keep AUTO free-run responsive while giving slow timebases / low sample rates
-            // enough wall-clock budget to complete a full triggered window capture.
+            // Keep AUTO free-run responsive while giving slow timebases, low sample rates,
+            // and rare multi-sample rules (Runt/Glitch/Pulse) enough budget to capture a full window.
             double windowSeconds = _displayWindowSamples / Math.Max(1.0, _activeSampleRate);
             int minForWindow = (int)Math.Ceiling(windowSeconds * 2200.0) + 300;
-            return Math.Max(260, Math.Min(4000, Math.Max(minForWindow, (int)(windowSeconds * 2500.0))));
+            int minBudget = _trigType != 0 ? 650 : 260;
+            return Math.Max(minBudget, Math.Min(4000, Math.Max(minForWindow, (int)(windowSeconds * 2500.0))));
         }
 
         private void OnAutoSweepTimer(object sender, EventArgs e)
@@ -4590,26 +4591,26 @@ namespace Enf.OcsFFT.App.Views
         {
             if (old != null)
             {
-                try { old.Wait(250); }
+                try { old.Wait(1500); }
                 catch (Exception) { }
             }
-            bool exited = old == null || old.IsCompleted;
+            if (old != null && !old.IsCompleted)
+            {
+                // Still finishing an I/O slice: attach continuation so we NEVER leave
+                // _stopTriggered = true with no active TriggerLoop.
+                old.ContinueWith(delegate { FinishAutoSweepHandoff(myGeneration); });
+                return;
+            }
+            FinishAutoSweepHandoff(myGeneration);
+        }
+
+        private void FinishAutoSweepHandoff(int myGeneration)
+        {
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (myGeneration != _triggerGeneration || !_running || !_autoMode)
                 {
-                    // a Stop / restart / newer arm owns the run — its own
-                    // path manages the flag; this handoff just leaves
                     _autoHandoffInFlight = false;
-                    return;
-                }
-                if (!exited)
-                {
-                    // Defer sweep until the capture task exits; because _triggerGeneration
-                    // already advanced, the task exits cleanly at its next slice without
-                    // TriggerLoopTail tearing down the run.
-                    _autoHandoffInFlight = false;
-                    ConfigHint.Text = "AUTO: waiting for current capture slice — sweep deferred (UI & board stay live).";
                     return;
                 }
                 AutoSweep();
@@ -4766,6 +4767,21 @@ namespace Enf.OcsFFT.App.Views
                 RefreshOrInvalidateSearchForNewWindow(false);
             }
             _lastTriggerStatus = "AUTO (free-run)";
+            // If the operator switched to Runt/Glitch before any window was captured (or before manually
+            // tuning the thresholds), automatically fit unedited defaults to the first real observed waveform
+            // so Runt [0.1..0.7 V] and Glitch [0 V / 100 us] don't silently miss 0..3.3 V or AC-coupled signals.
+            if ((_trigType == 3 || _trigType == 4)
+                && _trigType < _userEditedTrigFamily.Length
+                && !_userEditedTrigFamily[_trigType]
+                && _lastAutoSweepChunk != null && _lastAutoSweepChunk.Length >= 8)
+            {
+                if (FitTriggerParametersForFamily(_trigType, _trigChannel, false))
+                {
+                    _userEditedTrigFamily[_trigType] = true;
+                    UpdateTriggerControls();
+                    ApplyTriggerOptionsLive();
+                }
+            }
             // _lastAutoSweepChunk is already front-end processed (display volts), so
             // pass display-domain thresholds (_trigLevel/_trigLower/_trigUpper) and
             // pass _glitchMax for Glitch instead of _pulseMax.
@@ -6259,6 +6275,12 @@ namespace Enf.OcsFFT.App.Views
         private IStreamTrigger BuildEdgeStream(double sampleRateHz, double level, TriggerEdge edge)
         {
             if (_trigCoupling == TriggerCoupling.DC) return new EdgeStreamTrigger(level, edge);
+            if (_trigCoupling == TriggerCoupling.AC)
+            {
+                // Wrap a DC edge trigger in AcCoupledStreamTrigger so live re-arms keep the
+                // 10 Hz DC-blocker charged while preserving EdgeStreamTrigger.Reset() semantics.
+                return new AcCoupledStreamTrigger(new EdgeStreamTrigger(level, edge), sampleRateHz);
+            }
             int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
             double band = _chanCfg[ch].RawDeltaFromVolts(_trigBand);
             return new EdgeStreamTrigger(level, edge, _trigCoupling, band, _trigStable, sampleRateHz);
@@ -20588,10 +20610,26 @@ namespace Enf.OcsFFT.App.Views
             {
                 typeName = ((ComboBoxItem)TrigTypeCombo.SelectedItem).Content.ToString();
             }
+            string threshSummary;
+            if (_trigType == 2 || _trigType == 3 || _trigType == 7 || _trigType == 8)
+            {
+                threshSummary = " [" + _trigLower.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " .. " + _trigUpper.ToString("0.###", CultureInfo.InvariantCulture) + " V]";
+                if (_trigType == 3)
+                    threshSummary += " (" + (_runtDirection == RuntDirection.Negative ? "Neg" : "Pos") + ")";
+            }
+            else if (_trigType == 4)
+            {
+                threshSummary = " @ " + _trigLevel.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " V, <= " + KnobFormat.Engineering(_glitchMax, "s");
+            }
+            else
+            {
+                threshSummary = ", level " + _trigLevel.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " V, " + _trigEdge;
+            }
             ConfigHint.Text = "Trigger LIVE: CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
-                + " " + typeName
-                + ", level " + _trigLevel.ToString("0.###", CultureInfo.InvariantCulture) + " V"
-                + ", " + _trigEdge
+                + " " + typeName + threshSummary
                 + (_segmented
                     ? " — staged for the next segmented run; this collector keeps its armed settings."
                     : " — re-armed in real time.");
@@ -20933,12 +20971,17 @@ namespace Enf.OcsFFT.App.Views
                         break;
                     case 3: // Runt
                     {
-                        double fitLo = lo20;
-                        double fitHi = hi80;
+                        double fitLo = minV + 0.25 * spanV;
+                        double fitHi = maxV - 0.15 * spanV;
                         int prefDir = RuntDirCombo != null ? RuntDirCombo.SelectedIndex : 0;
                         int fitDir = prefDir;
                         bool foundRunt = TryFindObservedRuntBounds(samples, minV, maxV, spanV, prefDir,
                             out fitLo, out fitHi, out fitDir);
+                        if (!foundRunt)
+                        {
+                            fitLo = minV + 0.25 * spanV;
+                            fitHi = maxV - 0.15 * spanV;
+                        }
                         if (fitHi <= fitLo + 1e-4) fitHi = fitLo + Math.Max(1e-4, 0.2 * spanV);
                         TrigLowerBox.Text = FormatTrigVolt(fitLo);
                         TrigUpperBox.Text = FormatTrigVolt(fitHi);
@@ -20949,7 +20992,8 @@ namespace Enf.OcsFFT.App.Views
                         {
                             familyFitNote = "note: no partial-amplitude Runt pulse detected in CH"
                                 + (ch + 1).ToString(CultureInfo.InvariantCulture)
-                                + " (Normal Trigger waits for one; switch to Triggered (auto) to free-run).";
+                                + " (armed mid-span [" + FormatTrigVolt(fitLo) + " .. " + FormatTrigVolt(fitHi)
+                                + " V]; switch to Triggered (auto) to free-run).";
                         }
                         else
                         {
@@ -20966,6 +21010,10 @@ namespace Enf.OcsFFT.App.Views
                         double shortestObservedSec;
                         bool foundGlitch = TryFindObservedGlitchLimit(samples, fs, minV, maxV, midV, hyst,
                             posPulseS, negPulseS, out fitLevel, out fitMaxSec, out fitPol, out shortestObservedSec);
+                        if (!foundGlitch && fitMaxSec < 3.0 * dt)
+                        {
+                            fitMaxSec = 3.0 * dt;
+                        }
                         TrigLevelBox.Text = FormatTrigVolt(fitLevel);
                         TrigHystBox.Text = FormatTrigVolt(hyst);
                         GlitchMaxBox.Text = FormatTrigTime(fitMaxSec, dt);

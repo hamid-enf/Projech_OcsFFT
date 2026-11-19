@@ -586,17 +586,11 @@ namespace Enf.OcsFFT.Core.Signals
                     if (chunks[ch].Length > 0) tailRings[ch].Append(chunks[ch]);
                 }
 
-                // Feed paired data BEFORE the same-index clock sample. A
-                // single-input engine follows the unchanged path.
+                // Feed every sample from i = 0 so stateful/AC-coupled triggers warm up
+                // and track pulse state through the pre-trigger window, while only
+                // accepting fires at or after preTrigger when requireFullPreTrigger is set.
                 int local = -1;
-                int startFeed = 0;
-                if (requireFullPreTrigger && preTrigger > 0 && examined < preTrigger)
-                {
-                    long seedAt = preTrigger - 1 - examined;
-                    if (seedAt >= triggerChunk.Length) startFeed = triggerChunk.Length;
-                    else if (seedAt > 0) startFeed = (int)seedAt;
-                }
-                for (int i = startFeed; i < triggerChunk.Length; i++)
+                for (int i = 0; i < triggerChunk.Length; i++)
                 {
                     if (paired != null) paired.SetData(chunks[pairedIndex][i]);
                     if (trigger.Feed(examined + i, triggerChunk[i]) >= 0

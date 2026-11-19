@@ -205,8 +205,6 @@ namespace Enf.OcsFFT.Core.Signals
         private double _acY;
         private double _acPrevX;
         private bool _acSeeded;
-        private double _acWarmupSum;
-        private int _acWarmupCount;
 
         public CoupledEdgeDetector(double level, TriggerEdge edge,
             TriggerCoupling coupling, double band, int stableSamples,
@@ -253,24 +251,12 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 if (!_acSeeded)
                 {
-                    // AC front-end survives Reset() across trigger fires.
-                    // Seed with a short running-mean warmup so a signal
-                    // sampled near a peak doesn't stay biased for ~80 ms.
+                    // S12-02 seed: a constant input couples to EXACTLY 0.0 from
+                    // sample 0 with no floating-point mean rounding drift.
                     _acSeeded = true;
                     _acPrevX = sample;
                     _acY = 0.0;
-                    _acWarmupSum = sample;
-                    _acWarmupCount = 1;
                     sample = 0.0;
-                }
-                else if (_acWarmupCount < 64)
-                {
-                    _acWarmupCount++;
-                    _acWarmupSum += sample;
-                    double mean = _acWarmupSum / _acWarmupCount;
-                    _acY = sample - mean;
-                    _acPrevX = sample;
-                    sample = _acY;
                 }
                 else
                 {
@@ -310,10 +296,7 @@ namespace Enf.OcsFFT.Core.Signals
             return result;
         }
 
-        /// <summary>Back to the newborn state (after a fire). The AC
-        /// DC-blocker state SURVIVES — it is the front end, not the rule:
-        /// the coupled signal must stay continuous across fires (a scope's
-        /// AC coupling never recharges per trigger).</summary>
+        /// <summary>Back to the newborn state (after a fire or at a declared segment seam).</summary>
         public void Reset()
         {
             _hasPrev = false;
@@ -323,6 +306,9 @@ namespace Enf.OcsFFT.Core.Signals
             _runLength = 0;
             _candidate = -1;
             _nearRun = 0;
+            _acSeeded = false;
+            _acY = 0.0;
+            _acPrevX = 0.0;
         }
 
         // ---- NoiseReject: the armed hysteresis -----------------------

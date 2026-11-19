@@ -235,6 +235,8 @@ namespace Enf.OcsFFT.Core.Signals
         private double _y;
         private long _count;
         private double _warmupSum;
+        private double _warmupFirst;
+        private bool _warmupVaried;
 
         public AcCoupledStreamTrigger(IStreamTrigger inner, double sampleRateHz)
         {
@@ -257,6 +259,8 @@ namespace Enf.OcsFFT.Core.Signals
             double ac;
             if (_count == 0)
             {
+                _warmupFirst = x;
+                _warmupVaried = false;
                 _warmupSum = x;
                 _prevX = x;
                 _y = 0.0;
@@ -267,12 +271,21 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 _count++;
                 _warmupSum += x;
-                double mean = _warmupSum / _count;
-                _y = _hpfA * (_y + x - _prevX);
+                if (!_warmupVaried && Math.Abs(x - _warmupFirst) > 1e-12)
+                    _warmupVaried = true;
+                if (!_warmupVaried)
+                {
+                    ac = 0.0;
+                    _y = 0.0;
+                }
+                else
+                {
+                    double mean = _warmupSum / _count;
+                    ac = x - mean;
+                    // Keep capacitor aligned to the warm mean so hand-off at WarmupSamples is bumpless.
+                    _y = ac;
+                }
                 _prevX = x;
-                ac = x - mean;
-                // Keep capacitor aligned to the warm mean so hand-off at WarmupSamples is bumpless.
-                _y = ac;
             }
             else
             {

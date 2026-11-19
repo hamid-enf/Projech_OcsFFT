@@ -271,6 +271,24 @@ namespace Enf.OcsFFT.App.Views
             KindCombo.SelectedIndex = 2;   // Arbitrary
             SampleRateBox.Text = sampleRateHz.ToString("0.###", CultureInfo.InvariantCulture);
 
+            // Auto-detect unipolar DAC-fitted tables (e.g. 0.15..3.15 V from FFT IFFT)
+            // so BoardDacCenterCheck does not add another +Vref/2 and clip at 3.3 V.
+            if (BoardDacCenterCheck != null)
+            {
+                double minV = double.PositiveInfinity;
+                double maxV = double.NegativeInfinity;
+                for (int i = 0; i < table.Length; i++)
+                {
+                    if (table[i] < minV) minV = table[i];
+                    if (table[i] > maxV) maxV = table[i];
+                }
+                bool looksUnipolarDacReady = minV >= -0.02 && maxV > 0.25 && maxV <= 3.6;
+                if (looksUnipolarDacReady && BoardDacCenterCheck.IsChecked == true)
+                {
+                    BoardDacCenterCheck.IsChecked = false;
+                }
+            }
+
             ArbTableBox.Text = FormatTable(table);
             UpdateValidation();
             UpdateArbCount();

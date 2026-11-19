@@ -437,6 +437,13 @@ namespace Enf.OcsFFT.Core.Signals
             // while ensuring synthesis sample rate stays safely above 2.1x highest
             // recipe component so SignalRecipe.Validate() passes cleanly.
             int effectivePoints = requestedPoints;
+            if (!needsDual && recipe.Kind == SignalRecipeKind.Arbitrary && recipe.Table != null
+                && recipe.Table.Length >= 16 && recipe.Table.Length <= MaxTablePoints)
+            {
+                // Preserve exact sample-for-sample length of an uploaded/IFFT arbitrary LUT
+                // unless hardware DAC settling rate requires scaling it down.
+                effectivePoints = recipe.Table.Length;
+            }
             if (effectivePoints * loopHz > DacClock.SpecMaxFs)
             {
                 int specCap = (int)Math.Floor(DacClock.SpecMaxFs / loopHz);
@@ -493,6 +500,19 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     DualChannelSource pair = SignalFactory.CreatePair(synthRecipe);
                     rawVolts = pair.GeneratePair(effectivePoints)[0];
+                }
+                else if (synthRecipe.Kind == SignalRecipeKind.Arbitrary
+                    && synthRecipe.Table != null && synthRecipe.Table.Length >= 16)
+                {
+                    if (synthRecipe.Table.Length == effectivePoints)
+                    {
+                        rawVolts = (double[])synthRecipe.Table.Clone();
+                    }
+                    else
+                    {
+                        // Periodic band-preserving loop resample instead of truncating or repeating part of the table
+                        rawVolts = LoopSeam.ResampleLoop(synthRecipe.Table, effectivePoints);
+                    }
                 }
                 else
                 {

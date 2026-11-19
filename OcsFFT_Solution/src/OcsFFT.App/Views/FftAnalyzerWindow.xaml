@@ -649,12 +649,18 @@
                             ToolTip="Keep ONLY the listed harmonic orders (plus optional DC) and zero all other bins." />
                 </Grid>
                 <WrapPanel Margin="0,6,0,0">
-                    <Button Content="Kill DC" MinWidth="56" Margin="0,0,4,4" Click="OnKillDc"
+                    <Button Content="Kill DC" MinWidth="54" Margin="0,0,4,4" Click="OnKillDc"
                             ToolTip="Zero DC bin (0 Hz)." />
-                    <Button Content="Kill f0" MinWidth="56" Margin="0,0,4,4" Click="OnKillFundamental"
+                    <Button Content="Kill f0" MinWidth="54" Margin="0,0,4,4" Click="OnKillFundamental"
                             ToolTip="Zero the fundamental H1 lobe (leave harmonics/spurs for inspection or IFFT)." />
-                    <Button Content="Keep f0" MinWidth="58" Margin="0,0,4,4" Click="OnKeepFundamentalOnly"
+                    <Button Content="Keep f0" MinWidth="56" Margin="0,0,4,4" Click="OnKeepFundamentalOnly"
                             ToolTip="Keep only the fundamental f0 lobe and zero all harmonics &amp; noise before IFFT." />
+                    <Button Content="Kill H2" MinWidth="54" Margin="0,0,4,4" Click="OnKillH2"
+                            ToolTip="Zero 2nd harmonic (2·f0) lobe." />
+                    <Button Content="Kill H3" MinWidth="54" Margin="0,0,4,4" Click="OnKillH3"
+                            ToolTip="Zero 3rd harmonic (3·f0) lobe." />
+                    <Button Content="Kill H2,3" MinWidth="62" Margin="0,0,4,4" Click="OnKillH2And3"
+                            ToolTip="Zero both 2nd and 3rd harmonics (2·f0, 3·f0) lobes." />
                     <Button Content="Kill H2..8" MinWidth="64" Margin="0,0,4,4" Click="OnKillHarmonics2To8"
                             ToolTip="Zero harmonics H2 through H8 to clean harmonic distortion before IFFT." />
                 </WrapPanel>
@@ -687,6 +693,19 @@
                         <ComboBoxItem Content="Raw IFFT (V, unscaled)" />
                         <ComboBoxItem Content="DAC Unipolar fit (0.15 .. Vref-0.15 V)" />
                         <ComboBoxItem Content="DAC Centered (2.0 Vpp @ Vref/2)" />
+                    </ComboBox>
+                </Grid>
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="68" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="DAC pin:" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" x:Name="IfftDacTargetCombo" SelectedIndex="0"
+                              ToolTip="Hardware STM32H743 DAC output channel target for → DAC Out.">
+                        <ComboBoxItem Content="DAC1 (PA4) — Active editor channel" />
+                        <ComboBoxItem Content="DAC2 (PA5) — CH2 (or active channel)" />
+                        <ComboBoxItem Content="Both DACs (CH1→PA4, CH2→PA5 synced)" />
                     </ComboBox>
                 </Grid>
                 <TextBlock x:Name="IfftQualityText" Margin="0,4,0,0" FontFamily="Consolas" FontSize="10.5"
