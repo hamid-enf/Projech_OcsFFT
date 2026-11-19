@@ -120,8 +120,12 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush MarkerBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 108, 108)));
         private static readonly Brush TextBrush = Freeze(new SolidColorBrush(Color.FromRgb(196, 208, 224)));
         private static readonly Brush DimBrush = Freeze(new SolidColorBrush(Color.FromRgb(136, 150, 170)));
-        private static readonly Brush OverviewWindowFill = Freeze(new SolidColorBrush(Color.FromArgb(45, 76, 180, 255)));
-        private static readonly Pen OverviewWindowPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(90, 190, 255))), 1.0));
+        private static readonly Brush OverviewWindowFill = Freeze(new SolidColorBrush(Color.FromArgb(46, 76, 180, 255)));
+        private static readonly Pen OverviewWindowPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(105, 202, 255))), 1.4));
+        private static readonly Brush OverviewScrimBrush = Freeze(new SolidColorBrush(Color.FromArgb(118, 6, 9, 15)));
+        private static readonly Brush OverviewHandleBrush = Freeze(new SolidColorBrush(Color.FromRgb(120, 212, 255)));
+        private static readonly Brush ZoomBoxFill = Freeze(new SolidColorBrush(Color.FromArgb(40, 76, 180, 255)));
+        private static readonly Pen ZoomBoxPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(110, 205, 255))), 1.2) { DashStyle = DashStyles.Dash });
         private static readonly Typeface UiFont = new Typeface("Segoe UI");
         private static readonly Typeface MonoFont = new Typeface("Consolas");
 
@@ -206,10 +210,23 @@ namespace Enf.OcsFFT.App.Controls
         private double _cursorA, _cursorB, _cursorC, _cursorD;
         private int _dragCursor; // 0=none, 1=A, 2=B, 3=C, 4=D
 
-        // Mouse pan
+        // Mouse pan & box zoom
         private bool _panning;
         private Point _panStartPt;
         private double _panStartXMin, _panStartXMax, _panStartYMin, _panStartYMax;
+        private bool _boxZooming;
+        private Point _boxStartPt, _boxCurrentPt;
+
+        private enum OverviewDragKind
+        {
+            None = 0,
+            Pan = 1,
+            ResizeLeft = 2,
+            ResizeRight = 3,
+        }
+        private OverviewDragKind _ovDragKind;
+        private double _ovGrabX;
+        private double _ovGrabXMin, _ovGrabXMax;
 
         // Scene cache
         private DrawingGroup _cachedTraceScene;
@@ -244,18 +261,24 @@ namespace Enf.OcsFFT.App.Controls
 
             _plotSurface = new PlotSurface(this);
             _plotSurface.MouseLeftButtonDown += OnPlotMouseDown;
+            _plotSurface.MouseRightButtonDown += OnPlotRightDown;
             _plotSurface.MouseMove += OnPlotMouseMove;
             _plotSurface.MouseLeftButtonUp += OnPlotMouseUp;
+            _plotSurface.MouseRightButtonUp += OnPlotRightUp;
             _plotSurface.MouseWheel += OnPlotMouseWheel;
             Grid.SetRow(_plotSurface, 0);
             Children.Add(_plotSurface);
 
             _overviewSurface = new OverviewSurface(this);
+            _overviewSurface.MouseLeftButtonDown += OnOverviewMouseDown;
+            _overviewSurface.MouseMove += OnOverviewMouseMove;
+            _overviewSurface.MouseLeftButtonUp += OnOverviewMouseUp;
+            _overviewSurface.MouseWheel += OnOverviewMouseWheel;
             var ovGrid = new Grid();
             ovGrid.Children.Add(_overviewSurface);
             var ovLabel = new TextBlock
             {
-                Text = "CAPTURE OVERVIEW",
+                Text = "CAPTURE OVERVIEW  (drag window to pan · drag edges to zoom · 2x click to fit)",
                 FontSize = 9,
                 Foreground = DimBrush,
                 Margin = new Thickness(6, 2, 0, 0),
@@ -264,7 +287,7 @@ namespace Enf.OcsFFT.App.Controls
             ovGrid.Children.Add(ovLabel);
             _overviewHost = new Border
             {
-                Height = 68,
+                Height = 76,
                 Margin = new Thickness(0, 4, 0, 0),
                 Background = SurfaceBrush,
                 BorderBrush = new SolidColorBrush(Color.FromRgb(58, 58, 66)),
@@ -359,6 +382,7 @@ namespace Enf.OcsFFT.App.Controls
             _lastPushedXMax = max;
             _userZoomed = false;
             InvalidateTraces();
+            if (_overviewVisible) _overviewSurface.InvalidateVisual();
         }
 
         public void SetYRange(double min, double max)
@@ -1196,6 +1220,7 @@ namespace Enf.OcsFFT.App.Controls
             _userZoomed = false;
             FitDataBounds(true, _autoRangeY);
             InvalidateTraces();
+            if (_overviewVisible) _overviewSurface.InvalidateVisual();
             EventHandler fit = ViewFit;
             if (fit != null) fit(this, EventArgs.Empty);
         }
@@ -1560,6 +1585,21 @@ namespace Enf.OcsFFT.App.Controls
                 dc.DrawText(MakeText("C", 10, CursorYPen.Brush, true), new Point(plot.Right - 14, cy - 14));
                 dc.DrawText(MakeText("D", 10, CursorYPen.Brush, true), new Point(plot.Right - 14, dy - 14));
             }
+            if (_boxZooming)
+            {
+                double bx0 = Math.Max(plot.Left, Math.Min(_boxStartPt.X, _boxCurrentPt.X));
+                double bx1 = Math.Min(plot.Right, Math.Max(_boxStartPt.X, _boxCurrentPt.X));
+                double by0 = Math.Max(plot.Top, Math.Min(_boxStartPt.Y, _boxCurrentPt.Y));
+                double by1 = Math.Min(plot.Bottom, Math.Max(_boxStartPt.Y, _boxCurrentPt.Y));
+                if (bx1 - bx0 > 2 && by1 - by0 > 2)
+                {
+                    var zRect = new Rect(bx0, by0, bx1 - bx0, by1 - by0);
+                    dc.DrawRectangle(ZoomBoxFill, ZoomBoxPen, zRect);
+                    double zxSpan = Math.Abs(ScreenToX(bx1, plot) - ScreenToX(bx0, plot));
+                    var zLbl = MakeText("Zoom " + FormatTick(zxSpan, _xTickStyle), 10, OverviewHandleBrush, true);
+                    dc.DrawText(zLbl, new Point(bx0 + 4, Math.Max(plot.Top + 2, by0 - 15)));
+                }
+            }
             dc.Pop();
         }
 
@@ -1596,42 +1636,117 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        private Rect OverviewPlotRect(double width, double height)
+        {
+            return new Rect(6, 14, Math.Max(16, width - 12), Math.Max(16, height - 20));
+        }
+
+        private void GetOverviewXBounds(out double dMin, out double dMax)
+        {
+            if (!TryGetFullXSpan(out dMin, out dMax))
+            {
+                dMin = _xMin;
+                dMax = _xMax;
+            }
+            if (_xMin < dMin) dMin = _xMin;
+            if (_xMax > dMax) dMax = _xMax;
+            if (dMax <= dMin) dMax = dMin + 1e-6;
+        }
+
         private void RenderOverview(DrawingContext dc, double width, double height)
         {
             if (width <= 2 || height <= 2) return;
             dc.DrawRectangle(BgBrush, null, new Rect(0, 0, width, height));
-            var r = new Rect(4, 4, Math.Max(10, width - 8), Math.Max(10, height - 8));
+            Rect r = OverviewPlotRect(width, height);
+
+            // Subtle baseline at Y=0 or vertical center
+            double zeroY = r.Bottom - ((0.0 - _yMin) / Math.Max(1e-9, _yMax - _yMin)) * r.Height;
+            if (zeroY >= r.Top && zeroY <= r.Bottom)
+            {
+                dc.DrawLine(ZeroPen, new Point(r.Left, zeroY), new Point(r.Right, zeroY));
+            }
 
             double dMin, dMax;
-            if (!TryGetFullXSpan(out dMin, out dMax))
-            {
-                dMin = _xMin; dMax = _xMax;
-            }
-            if (dMax <= dMin) dMax = dMin + 1e-6;
+            GetOverviewXBounds(out dMin, out dMax);
+            double xSpanFull = dMax - dMin;
+            double ySpanFull = Math.Max(1e-9, _yMax - _yMin);
 
-            // Draw lightweight overview envelope of line 0..1
-            for (int line = 0; line < 2; line++)
+            // Draw overview envelope across all visible lines (Rolling mirror, Static uniform, or Sparse/Parametric)
+            for (int line = 0; line < LineCount; line++)
             {
-                if (!_renderLines[line].Visible) continue;
-                lock (_mirrorGates[line])
+                LineRenderState lr = _renderLines[line];
+                if (!lr.Visible) continue;
+
+                if (lr.Kind == LineKind.RollingEnvelope)
                 {
-                    if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line] + 1) continue;
-                    long lo = _mirrorStart[line];
-                    long hi = _gridTotal[line] - 1;
-                    long count = hi - lo + 1;
-                    int cols = Math.Max(32, Math.Min(256, (int)r.Width));
-                    long stride = Math.Max(1L, count / cols);
+                    lock (_mirrorGates[line])
+                    {
+                        if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line] + 1) continue;
+                        long lo = _mirrorStart[line];
+                        long hi = _gridTotal[line] - 1;
+                        long count = hi - lo + 1;
+                        int cols = Math.Max(32, Math.Min(320, (int)r.Width));
+                        long stride = Math.Max(1L, count / cols);
+                        var geom = new StreamGeometry();
+                        using (StreamGeometryContext ctx = geom.Open())
+                        {
+                            bool open = false;
+                            for (long i = lo; i <= hi; i += stride)
+                            {
+                                double yv;
+                                if (!TryGetSampleLocked(line, i, out yv) || double.IsNaN(yv) || double.IsInfinity(yv)) { open = false; continue; }
+                                double xv = MirrorXLocked(line, i);
+                                double sx = r.Left + ((xv - dMin) / xSpanFull) * r.Width;
+                                double sy = r.Bottom - ((yv - _yMin) / ySpanFull) * r.Height;
+                                if (sy < r.Top) sy = r.Top; if (sy > r.Bottom) sy = r.Bottom;
+                                var pt = new Point(sx, sy);
+                                if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                                else ctx.LineTo(pt, true, false);
+                            }
+                        }
+                        geom.Freeze();
+                        dc.DrawGeometry(null, LinePens[line], geom);
+                    }
+                }
+                else if (lr.Kind == LineKind.UniformStatic && lr.StaticY != null && lr.StaticY.Length > 1 && lr.StaticDx > 0)
+                {
+                    double[] syArr = lr.StaticY;
+                    int stride = Math.Max(1, syArr.Length / Math.Max(32, Math.Min(320, (int)r.Width)));
                     var geom = new StreamGeometry();
                     using (StreamGeometryContext ctx = geom.Open())
                     {
                         bool open = false;
-                        for (long i = lo; i <= hi; i += stride)
+                        for (int i = 0; i < syArr.Length; i += stride)
                         {
-                            double yv;
-                            if (!TryGetSampleLocked(line, i, out yv) || double.IsNaN(yv) || double.IsInfinity(yv)) { open = false; continue; }
-                            double xv = MirrorXLocked(line, i);
-                            double sx = r.Left + ((xv - dMin) / (dMax - dMin)) * r.Width;
-                            double sy = r.Bottom - ((yv - _yMin) / Math.Max(1e-9, _yMax - _yMin)) * r.Height;
+                            double yv = syArr[i];
+                            if (double.IsNaN(yv) || double.IsInfinity(yv)) { open = false; continue; }
+                            double xv = lr.StaticX0 + i * lr.StaticDx;
+                            double sx = r.Left + ((xv - dMin) / xSpanFull) * r.Width;
+                            double sy = r.Bottom - ((yv - _yMin) / ySpanFull) * r.Height;
+                            if (sy < r.Top) sy = r.Top; if (sy > r.Bottom) sy = r.Bottom;
+                            var pt = new Point(sx, sy);
+                            if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                            else ctx.LineTo(pt, true, false);
+                        }
+                    }
+                    geom.Freeze();
+                    dc.DrawGeometry(null, LinePens[line], geom);
+                }
+                else if (lr.Kind == LineKind.Parametric && lr.ParamX != null && lr.ParamY != null && lr.ParamX.Length > 1)
+                {
+                    int len = Math.Min(lr.ParamX.Length, lr.ParamY.Length);
+                    int stride = Math.Max(1, len / Math.Max(32, Math.Min(320, (int)r.Width)));
+                    var geom = new StreamGeometry();
+                    using (StreamGeometryContext ctx = geom.Open())
+                    {
+                        bool open = false;
+                        for (int i = 0; i < len; i += stride)
+                        {
+                            double xv = lr.ParamX[i];
+                            double yv = lr.ParamY[i];
+                            if (double.IsNaN(xv) || double.IsNaN(yv) || double.IsInfinity(xv) || double.IsInfinity(yv)) { open = false; continue; }
+                            double sx = r.Left + ((xv - dMin) / xSpanFull) * r.Width;
+                            double sy = r.Bottom - ((yv - _yMin) / ySpanFull) * r.Height;
                             if (sy < r.Top) sy = r.Top; if (sy > r.Bottom) sy = r.Bottom;
                             var pt = new Point(sx, sy);
                             if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
@@ -1643,17 +1758,202 @@ namespace Enf.OcsFFT.App.Controls
                 }
             }
 
-            // Highlight visible viewport rectangle inside overview
-            double vx0 = r.Left + Math.Max(0, Math.Min(1, (_xMin - dMin) / (dMax - dMin))) * r.Width;
-            double vx1 = r.Left + Math.Max(0, Math.Min(1, (_xMax - dMin) / (dMax - dMin))) * r.Width;
-            if (vx1 > vx0)
+            // Viewport highlight + dimmed outer scrims + left/right drag handles
+            double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / xSpanFull)) * r.Width;
+            double vx1 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMax - dMin) / xSpanFull)) * r.Width;
+            if (vx1 < vx0 + 6.0)
             {
-                dc.DrawRectangle(OverviewWindowFill, OverviewWindowPen, new Rect(vx0, r.Top, Math.Max(2, vx1 - vx0), r.Height));
+                double mid = 0.5 * (vx0 + vx1);
+                vx0 = Math.Max(r.Left, mid - 3.0);
+                vx1 = Math.Min(r.Right, mid + 3.0);
             }
+
+            if (vx0 > r.Left)
+            {
+                dc.DrawRectangle(OverviewScrimBrush, null, new Rect(r.Left, r.Top, vx0 - r.Left, r.Height));
+            }
+            if (vx1 < r.Right)
+            {
+                dc.DrawRectangle(OverviewScrimBrush, null, new Rect(vx1, r.Top, r.Right - vx1, r.Height));
+            }
+
+            var winRect = new Rect(vx0, r.Top, Math.Max(4.0, vx1 - vx0), r.Height);
+            dc.DrawRectangle(OverviewWindowFill, OverviewWindowPen, winRect);
+
+            // Left & right resize grip handles
+            double gripH = Math.Min(22.0, Math.Max(10.0, r.Height * 0.45));
+            double gripY = r.Top + (r.Height - gripH) * 0.5;
+            dc.DrawRoundedRectangle(OverviewHandleBrush, null, new Rect(vx0 - 2.0, gripY, 4.0, gripH), 1.5, 1.5);
+            dc.DrawRoundedRectangle(OverviewHandleBrush, null, new Rect(vx1 - 2.0, gripY, 4.0, gripH), 1.5, 1.5);
+
+            // Window span readout top-right
+            var spanLabel = MakeText("View: " + FormatTick(_xMax - _xMin, _xTickStyle), 9, TextBrush, true);
+            dc.DrawText(spanLabel, new Point(Math.Max(6, width - spanLabel.Width - 8), 2));
         }
 
         // =====================================================================
-        // Mouse Zoom / Pan / Cursor Interaction
+        // Interactive Overview Mouse Navigation (Pan, Resize-Zoom, Jump, Wheel)
+        // =====================================================================
+
+        private double OverviewScreenToX(double sx, Rect r, double dMin, double dMax)
+        {
+            double frac = (sx - r.Left) / Math.Max(1.0, r.Width);
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            return dMin + frac * (dMax - dMin);
+        }
+
+        private void OnOverviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            Rect r = OverviewPlotRect(_overviewSurface.ActualWidth, _overviewSurface.ActualHeight);
+            if (r.IsEmpty) return;
+
+            if (e.ClickCount >= 2)
+            {
+                ZoomExtents();
+                e.Handled = true;
+                return;
+            }
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double spanFull = dMax - dMin;
+            double mx = e.GetPosition(_overviewSurface).X;
+            double xClick = OverviewScreenToX(mx, r, dMin, dMax);
+
+            double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / spanFull)) * r.Width;
+            double vx1 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMax - dMin) / spanFull)) * r.Width;
+
+            if (Math.Abs(mx - vx0) <= 8.0)
+            {
+                _ovDragKind = OverviewDragKind.ResizeLeft;
+            }
+            else if (Math.Abs(mx - vx1) <= 8.0)
+            {
+                _ovDragKind = OverviewDragKind.ResizeRight;
+            }
+            else if (mx >= vx0 && mx <= vx1)
+            {
+                _ovDragKind = OverviewDragKind.Pan;
+            }
+            else
+            {
+                // Jump viewport centered on clicked point, then continue panning
+                double curW = Math.Max(1e-12, _xMax - _xMin);
+                double nextMin = Math.Max(dMin, Math.Min(dMax - curW, xClick - 0.5 * curW));
+                _xMin = nextMin;
+                _xMax = nextMin + curW;
+                _userZoomed = true;
+                _ovDragKind = OverviewDragKind.Pan;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+            }
+
+            _ovGrabX = xClick;
+            _ovGrabXMin = _xMin;
+            _ovGrabXMax = _xMax;
+            _overviewSurface.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMouseMove(object sender, MouseEventArgs e)
+        {
+            Rect r = OverviewPlotRect(_overviewSurface.ActualWidth, _overviewSurface.ActualHeight);
+            if (r.IsEmpty) return;
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double spanFull = dMax - dMin;
+            double mx = e.GetPosition(_overviewSurface).X;
+
+            if (_ovDragKind == OverviewDragKind.None)
+            {
+                double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / spanFull)) * r.Width;
+                double vx1 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMax - dMin) / spanFull)) * r.Width;
+                if (Math.Abs(mx - vx0) <= 8.0 || Math.Abs(mx - vx1) <= 8.0)
+                    _overviewSurface.Cursor = Cursors.SizeWE;
+                else if (mx >= vx0 && mx <= vx1)
+                    _overviewSurface.Cursor = Cursors.SizeAll;
+                else
+                    _overviewSurface.Cursor = Cursors.Hand;
+                return;
+            }
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                _ovDragKind = OverviewDragKind.None;
+                _overviewSurface.ReleaseMouseCapture();
+                return;
+            }
+
+            double xCur = OverviewScreenToX(mx, r, dMin, dMax);
+            double minWindow = Math.Max(1e-9, spanFull * 1e-4);
+
+            if (_ovDragKind == OverviewDragKind.Pan)
+            {
+                double w = Math.Max(minWindow, _ovGrabXMax - _ovGrabXMin);
+                double delta = xCur - _ovGrabX;
+                double nextMin = _ovGrabXMin + delta;
+                if (nextMin < dMin) nextMin = dMin;
+                if (nextMin + w > dMax) nextMin = Math.Max(dMin, dMax - w);
+                _xMin = nextMin;
+                _xMax = nextMin + w;
+            }
+            else if (_ovDragKind == OverviewDragKind.ResizeLeft)
+            {
+                double nextMin = Math.Max(dMin, Math.Min(_ovGrabXMax - minWindow, xCur));
+                _xMin = nextMin;
+                _xMax = _ovGrabXMax;
+            }
+            else if (_ovDragKind == OverviewDragKind.ResizeRight)
+            {
+                double nextMax = Math.Min(dMax, Math.Max(_ovGrabXMin + minWindow, xCur));
+                _xMin = _ovGrabXMin;
+                _xMax = nextMax;
+            }
+
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_ovDragKind == OverviewDragKind.None) return;
+            _ovDragKind = OverviewDragKind.None;
+            _overviewSurface.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            Rect r = OverviewPlotRect(_overviewSurface.ActualWidth, _overviewSurface.ActualHeight);
+            if (r.IsEmpty) return;
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double xAnchor = OverviewScreenToX(e.GetPosition(_overviewSurface).X, r, dMin, dMax);
+            double factor = e.Delta > 0 ? 0.78 : 1.28;
+            double nextMin = xAnchor - (xAnchor - _xMin) * factor;
+            double nextMax = xAnchor + (_xMax - xAnchor) * factor;
+
+            if (e.Delta < 0)
+            {
+                if (nextMin < dMin) nextMin = dMin;
+                if (nextMax > dMax) nextMax = dMax;
+            }
+            if (nextMax - nextMin < Math.Max(1e-9, (dMax - dMin) * 1e-4)) return;
+
+            _xMin = nextMin;
+            _xMax = nextMax;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+            e.Handled = true;
+        }
+
+        // =====================================================================
+        // Mouse Zoom / Pan / Box-Zoom / Cursor Interaction
         // =====================================================================
 
         private void OnPlotMouseDown(object sender, MouseButtonEventArgs e)
@@ -1665,6 +1965,16 @@ namespace Enf.OcsFFT.App.Controls
             if (e.ClickCount == 2)
             {
                 ZoomExtents();
+                e.Handled = true;
+                return;
+            }
+
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && plot.Contains(pt))
+            {
+                _boxZooming = true;
+                _boxStartPt = pt;
+                _boxCurrentPt = pt;
+                _plotSurface.CaptureMouse();
                 e.Handled = true;
                 return;
             }
@@ -1695,14 +2005,48 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        private void OnPlotRightDown(object sender, MouseButtonEventArgs e)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            if (plot.IsEmpty) return;
+            Point pt = e.GetPosition(_plotSurface);
+            if (!plot.Contains(pt)) return;
+
+            _boxZooming = true;
+            _boxStartPt = pt;
+            _boxCurrentPt = pt;
+            _plotSurface.CaptureMouse();
+            e.Handled = true;
+        }
+
         private void OnPlotMouseMove(object sender, MouseEventArgs e)
         {
             Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
             if (plot.IsEmpty) return;
             Point pt = e.GetPosition(_plotSurface);
 
+            if (_boxZooming)
+            {
+                if (e.RightButton != MouseButtonState.Pressed && e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _boxZooming = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    InvalidateOverlays();
+                    return;
+                }
+                _boxCurrentPt = pt;
+                InvalidateOverlays();
+                return;
+            }
+
             if (_dragCursor != 0)
             {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _dragCursor = 0;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
                 if (_dragCursor == 1) _cursorA = ScreenToX(pt.X, plot);
                 else if (_dragCursor == 2) _cursorB = ScreenToX(pt.X, plot);
                 else if (_dragCursor == 3) _cursorC = ScreenToY(pt.Y, plot);
@@ -1715,6 +2059,12 @@ namespace Enf.OcsFFT.App.Controls
 
             if (_panning)
             {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _panning = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
                 double dxFrac = (pt.X - _panStartPt.X) / plot.Width;
                 double dyFrac = (pt.Y - _panStartPt.Y) / plot.Height;
                 double xSpan = _panStartXMax - _panStartXMin;
@@ -1726,11 +2076,40 @@ namespace Enf.OcsFFT.App.Controls
                 _userZoomed = true;
                 InvalidateTraces();
                 NotifyUserViewChanged();
+                return;
             }
+
+            if (_showVertCursors)
+            {
+                double ax = XToScreen(_cursorA, plot);
+                double bx = XToScreen(_cursorB, plot);
+                if (Math.Abs(pt.X - ax) <= 8 || Math.Abs(pt.X - bx) <= 8)
+                {
+                    _plotSurface.Cursor = Cursors.SizeWE;
+                    return;
+                }
+            }
+            if (_showHorizCursors)
+            {
+                double cy = YToScreen(_cursorC, plot);
+                double dy = YToScreen(_cursorD, plot);
+                if (Math.Abs(pt.Y - cy) <= 8 || Math.Abs(pt.Y - dy) <= 8)
+                {
+                    _plotSurface.Cursor = Cursors.SizeNS;
+                    return;
+                }
+            }
+            _plotSurface.Cursor = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? Cursors.Cross : Cursors.Arrow;
         }
 
         private void OnPlotMouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (_boxZooming)
+            {
+                FinishBoxZoom(false);
+                e.Handled = true;
+                return;
+            }
             if (_dragCursor != 0 || _panning)
             {
                 _dragCursor = 0;
@@ -1739,15 +2118,69 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        private void OnPlotRightUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_boxZooming)
+            {
+                FinishBoxZoom(true);
+                e.Handled = true;
+            }
+        }
+
+        private void FinishBoxZoom(bool zoomOutOnClick)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            _boxZooming = false;
+            _plotSurface.ReleaseMouseCapture();
+
+            double dx = Math.Abs(_boxCurrentPt.X - _boxStartPt.X);
+            double dy = Math.Abs(_boxCurrentPt.Y - _boxStartPt.Y);
+            if (dx >= 6.0 && dy >= 6.0 && !plot.IsEmpty)
+            {
+                double sx0 = Math.Max(plot.Left, Math.Min(_boxStartPt.X, _boxCurrentPt.X));
+                double sx1 = Math.Min(plot.Right, Math.Max(_boxStartPt.X, _boxCurrentPt.X));
+                double sy0 = Math.Max(plot.Top, Math.Min(_boxStartPt.Y, _boxCurrentPt.Y));
+                double sy1 = Math.Min(plot.Bottom, Math.Max(_boxStartPt.Y, _boxCurrentPt.Y));
+
+                double nx0 = ScreenToX(sx0, plot);
+                double nx1 = ScreenToX(sx1, plot);
+                double ny1 = ScreenToY(sy0, plot);
+                double ny0 = ScreenToY(sy1, plot);
+                if (nx1 > nx0 && ny1 > ny0)
+                {
+                    _xMin = nx0; _xMax = nx1;
+                    _yMin = ny0; _yMax = ny1;
+                    _userZoomed = true;
+                    InvalidateTraces();
+                    NotifyUserViewChanged();
+                    return;
+                }
+            }
+            else if (zoomOutOnClick && !plot.IsEmpty)
+            {
+                // Single right-click without drag steps out cleanly around click point
+                double ax = ScreenToX(_boxStartPt.X, plot);
+                double ay = ScreenToY(_boxStartPt.Y, plot);
+                _xMin = ax - (ax - _xMin) / ZoomStepFactor;
+                _xMax = ax + (_xMax - ax) / ZoomStepFactor;
+                _yMin = ay - (ay - _yMin) / ZoomStepFactor;
+                _yMax = ay + (_yMax - ay) / ZoomStepFactor;
+                _userZoomed = true;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+                return;
+            }
+            InvalidateOverlays();
+        }
+
         private void OnPlotMouseWheel(object sender, MouseWheelEventArgs e)
         {
             Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
             if (plot.IsEmpty) return;
             Point pt = e.GetPosition(_plotSurface);
-            double factor = e.Delta > 0 ? 0.82 : 1.22;
-            bool zoomY = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-            bool zoomX = !zoomY;
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { zoomX = true; zoomY = false; }
+            double factor = e.Delta > 0 ? 0.80 : 1.25;
+            bool zoomY = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+            bool zoomX = !Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
 
             if (zoomX)
             {
@@ -1773,6 +2206,7 @@ namespace Enf.OcsFFT.App.Controls
 
         private void NotifyUserViewChanged()
         {
+            if (_overviewVisible) _overviewSurface.InvalidateVisual();
             EventHandler h = UserViewChanged;
             if (h != null) h(this, EventArgs.Empty);
         }

@@ -18,6 +18,7 @@
             <Setter Property="Padding" Value="10,7" />
             <Setter Property="Margin" Value="0,0,8,0" />
         </Style>
+
         <Style x:Key="CatChipStyle" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}" />
             <Setter Property="Background" Value="{DynamicResource Brush.Surface}" />
@@ -53,10 +54,172 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
         <Style x:Key="SmallActionBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="MinHeight" Value="26" />
             <Setter Property="FontSize" Value="11.5" />
+        </Style>
+
+        <Style x:Key="GridMiniBtn" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource Brush.SurfaceAlt}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Accent}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Full theme-aware DataGrid styling (eliminates default white Aero rows/cells) -->
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{DynamicResource Brush.SurfaceAlt}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="0,0,1,1" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridColumnHeader">
+                        <Border x:Name="HeaderBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="DataGridRow">
+            <Setter Property="Background" Value="{DynamicResource Brush.Surface}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Style.Triggers>
+                <Trigger Property="ItemsControl.AlternationIndex" Value="1">
+                    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceAlt}" />
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Brush.AccentSoft}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="DataGridCell">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="7,3" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="DataGrid">
+            <Setter Property="Background" Value="{DynamicResource Brush.Window}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="RowBackground" Value="{DynamicResource Brush.Surface}" />
+            <Setter Property="AlternatingRowBackground" Value="{DynamicResource Brush.SurfaceAlt}" />
+            <Setter Property="AlternationCount" Value="2" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="VerticalGridLinesBrush" Value="Transparent" />
+            <Setter Property="GridLinesVisibility" Value="Horizontal" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="SelectionMode" Value="Single" />
+            <Setter Property="SelectionUnit" Value="FullRow" />
+            <Setter Property="CanUserResizeRows" Value="False" />
+        </Style>
+
+        <Style x:Key="VaultTabItemStyle" TargetType="TabItem">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="Bd"
+                                Background="{DynamicResource Brush.SurfaceAlt}"
+                                BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="1,1,1,0"
+                                CornerRadius="5,5,0,0"
+                                Padding="11,6"
+                                Margin="0,0,3,0">
+                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SurfaceHover}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Surface}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
 
@@ -137,7 +300,7 @@
                                   VerticalAlignment="Center" Margin="12,0,10,0"
                                   Checked="OnFilterChanged" Unchecked="OnFilterChanged" />
                         <TextBlock Text="Sort:" VerticalAlignment="Center" Margin="6,0,5,0" Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="SortCombo" Width="138" Height="27" SelectionChanged="OnFilterChanged">
+                        <ComboBox x:Name="SortCombo" Width="144" Height="27" SelectionChanged="OnFilterChanged">
                             <ComboBoxItem Content="SKU" Tag="Sku" IsSelected="True" />
                             <ComboBoxItem Content="Category" Tag="Category" />
                             <ComboBoxItem Content="Engineering Value" Tag="EngineeringValue" />
@@ -189,32 +352,37 @@
 
             <!-- Left: Warehouse DataGrid -->
             <Border Grid.Column="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
-                    BorderThickness="1" CornerRadius="6" Padding="4">
+                    BorderThickness="1" CornerRadius="6" ClipToBounds="True">
                 <DataGrid x:Name="PartsGrid"
                           AutoGenerateColumns="False"
                           CanUserAddRows="False"
                           CanUserDeleteRows="False"
                           IsReadOnly="True"
-                          SelectionMode="Single"
-                          HeadersVisibility="Column"
-                          GridLinesVisibility="Horizontal"
-                          Background="{DynamicResource Brush.Surface}"
-                          Foreground="{DynamicResource Brush.Text}"
-                          BorderThickness="0"
-                          RowHeight="31"
+                          RowHeight="34"
                           SelectionChanged="OnGridSelectionChanged">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="108" />
-                        <DataGridTextColumn Header="Cat" Binding="{Binding CategoryBadge}" Width="52" />
-                        <DataGridTextColumn Header="Name / MPN" Binding="{Binding DisplayTitle}" Width="*" MinWidth="170" />
-                        <DataGridTextColumn Header="Value" Binding="{Binding ValueText}" Width="84" />
-                        <DataGridTextColumn Header="Specs" Binding="{Binding CompactSpecs}" Width="145" />
-                        <DataGridTextColumn Header="Pkg" Binding="{Binding Package}" Width="74" />
-                        <DataGridTextColumn Header="Rack / Bin" Binding="{Binding Location}" Width="125" />
-                        <DataGridTemplateColumn Header="Qty" Width="76">
+                        <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="110" FontWeight="SemiBold" />
+                        <DataGridTemplateColumn Header="Cat" Width="62">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border Background="{Binding HealthBg}" CornerRadius="4" Padding="5,2" Margin="2">
+                                    <Border Background="{Binding CategoryBg}" BorderBrush="{Binding CategoryFg}"
+                                            BorderThickness="1" CornerRadius="4" Padding="5,1" HorizontalAlignment="Center">
+                                        <TextBlock Text="{Binding CategoryBadge}" FontSize="10.5" FontWeight="Bold"
+                                                   Foreground="{Binding CategoryFg}" />
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Name / MPN" Binding="{Binding DisplayTitle}" Width="*" MinWidth="170" />
+                        <DataGridTextColumn Header="Value" Binding="{Binding ValueText}" Width="86" FontWeight="SemiBold" />
+                        <DataGridTextColumn Header="Specs" Binding="{Binding CompactSpecs}" Width="145" />
+                        <DataGridTextColumn Header="Pkg" Binding="{Binding Package}" Width="78" />
+                        <DataGridTextColumn Header="Rack / Bin" Binding="{Binding Location}" Width="125" />
+                        <DataGridTemplateColumn Header="Qty" Width="74">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Background="{Binding HealthBg}" BorderBrush="{Binding HealthFg}"
+                                            BorderThickness="1" CornerRadius="4" Padding="5,2">
                                         <TextBlock Text="{Binding Quantity}" FontWeight="Bold" HorizontalAlignment="Center"
                                                    Foreground="{Binding HealthFg}" />
                                     </Border>
@@ -222,13 +390,13 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
                         <DataGridTextColumn Header="Min" Binding="{Binding MinStock}" Width="44" />
-                        <DataGridTemplateColumn Header="Quick" Width="68">
+                        <DataGridTemplateColumn Header="Quick" Width="72">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                        <Button Content="-" Width="24" Height="22" Padding="0" Margin="0,0,3,0"
+                                        <Button Content="−" Width="25" Height="22" Margin="0,0,4,0" Style="{StaticResource GridMiniBtn}"
                                                 Tag="{Binding Id}" Click="OnRowQuickDecrement" ToolTip="Consume 1 unit (-1)" />
-                                        <Button Content="+" Width="24" Height="22" Padding="0"
+                                        <Button Content="+" Width="25" Height="22" Style="{StaticResource GridMiniBtn}"
                                                 Tag="{Binding Id}" Click="OnRowQuickIncrement" ToolTip="Restock 1 unit (+1)" />
                                     </StackPanel>
                                 </DataTemplate>
@@ -241,7 +409,8 @@
             <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
 
             <!-- Right: Tabbed Inspector (Editor & Visual / BOM Checker / Movement Ledger) -->
-            <TabControl Grid.Column="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}">
+            <TabControl Grid.Column="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                        ItemContainerStyle="{StaticResource VaultTabItemStyle}">
                 <TabItem Header="Part Inspector &amp; Visual">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
                         <StackPanel>
@@ -437,17 +606,23 @@
                             <TextBlock x:Name="BomSummaryLabel" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                         </StackPanel>
-                        <DataGrid x:Name="BomGrid" Grid.Row="3" AutoGenerateColumns="False" IsReadOnly="True"
-                                  CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                                  Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Requested" Binding="{Binding RequestedQuery}" Width="110" />
-                                <DataGridTextColumn Header="Need" Binding="{Binding RequestedQty}" Width="48" />
-                                <DataGridTextColumn Header="Matched SKU / Part" Binding="{Binding MatchedLabel}" Width="*" />
-                                <DataGridTextColumn Header="Avail" Binding="{Binding AvailableQty}" Width="50" />
-                                <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="105" />
-                            </DataGrid.Columns>
-                        </DataGrid>
+                        <Border Grid.Row="3" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="5" ClipToBounds="True">
+                            <DataGrid x:Name="BomGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" RowHeight="28">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Requested" Binding="{Binding RequestedQuery}" Width="100" />
+                                    <DataGridTextColumn Header="Need" Binding="{Binding RequestedQty}" Width="46" />
+                                    <DataGridTextColumn Header="Matched SKU / Part" Binding="{Binding MatchedLabel}" Width="*" />
+                                    <DataGridTextColumn Header="Avail" Binding="{Binding AvailableQty}" Width="48" />
+                                    <DataGridTemplateColumn Header="Status" Width="105">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" Foreground="{Binding StatusFg}" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Border>
                     </Grid>
                 </TabItem>
 
@@ -459,18 +634,24 @@
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Text="Recent stock-in, bench consume, BOM deductions &amp; edits (newest first)"
                                    FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,6" />
-                        <DataGrid x:Name="LedgerGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
-                                  CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                                  Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="UTC Time" Binding="{Binding TimestampShort}" Width="118" />
-                                <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="95" />
-                                <DataGridTextColumn Header="Action" Binding="{Binding Kind}" Width="74" />
-                                <DataGridTextColumn Header="Δ" Binding="{Binding DeltaText}" Width="44" />
-                                <DataGridTextColumn Header="Qty" Binding="{Binding NewQuantity}" Width="44" />
-                                <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="*" />
-                            </DataGrid.Columns>
-                        </DataGrid>
+                        <Border Grid.Row="1" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="5" ClipToBounds="True">
+                            <DataGrid x:Name="LedgerGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" RowHeight="28">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="UTC Time" Binding="{Binding TimestampShort}" Width="118" />
+                                    <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="96" FontWeight="SemiBold" />
+                                    <DataGridTextColumn Header="Action" Binding="{Binding Kind}" Width="74" />
+                                    <DataGridTemplateColumn Header="Δ" Width="48">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding DeltaText}" FontWeight="Bold" Foreground="{Binding DeltaFg}" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Qty" Binding="{Binding NewQuantity}" Width="44" />
+                                    <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Border>
                     </Grid>
                 </TabItem>
             </TabControl>

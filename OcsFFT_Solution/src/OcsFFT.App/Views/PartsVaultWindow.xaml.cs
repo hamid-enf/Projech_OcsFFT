@@ -28,6 +28,8 @@ namespace Enf.OcsFFT.App.Views
             public string Id { get; set; }
             public string Sku { get; set; }
             public string CategoryBadge { get; set; }
+            public Brush CategoryBg { get; set; }
+            public Brush CategoryFg { get; set; }
             public string DisplayTitle { get; set; }
             public string ValueText { get; set; }
             public string CompactSpecs { get; set; }
@@ -47,6 +49,7 @@ namespace Enf.OcsFFT.App.Views
             public string MatchedLabel { get; set; }
             public int AvailableQty { get; set; }
             public string StatusText { get; set; }
+            public Brush StatusFg { get; set; }
         }
 
         private sealed class LedgerRowVm
@@ -55,6 +58,7 @@ namespace Enf.OcsFFT.App.Views
             public string Sku { get; set; }
             public string Kind { get; set; }
             public string DeltaText { get; set; }
+            public Brush DeltaFg { get; set; }
             public int NewQuantity { get; set; }
             public string Reason { get; set; }
         }
@@ -183,11 +187,14 @@ namespace Enf.OcsFFT.App.Views
                 if (p.Health == StockHealth.OutOfStock) { hBg = outBg; hFg = outFg; }
                 else if (p.Health == StockHealth.LowStock) { hBg = lowBg; hFg = lowFg; }
 
+                Color catColor = ParseHexColor(prof.AccentHex, Color.FromRgb(63, 140, 255));
                 rows.Add(new PartRowVm
                 {
                     Id = p.Id,
                     Sku = p.Sku,
                     CategoryBadge = prof.ShortBadge,
+                    CategoryBg = MakeTintBrush(catColor, 34),
+                    CategoryFg = MakeSolidBrush(catColor),
                     DisplayTitle = title,
                     ValueText = p.ValueText,
                     CompactSpecs = string.Join(" · ", specs),
@@ -246,6 +253,9 @@ namespace Enf.OcsFFT.App.Views
         {
             List<InventoryMovement> list = _store.GetRecentMovements(180);
             var rows = new List<LedgerRowVm>(list.Count);
+            Brush posFg = MakeSolidBrush(Color.FromRgb(95, 191, 135));
+            Brush negFg = MakeSolidBrush(Color.FromRgb(224, 108, 108));
+            Brush neutFg = MakeSolidBrush(Color.FromRgb(154, 157, 168));
             for (int i = 0; i < list.Count; i++)
             {
                 InventoryMovement m = list[i];
@@ -258,6 +268,7 @@ namespace Enf.OcsFFT.App.Views
                     Sku = m.Sku,
                     Kind = m.Kind.ToString(),
                     DeltaText = delta,
+                    DeltaFg = m.Delta > 0 ? posFg : (m.Delta < 0 ? negFg : neutFg),
                     NewQuantity = m.NewQuantity,
                     Reason = m.Reason,
                 });
@@ -599,9 +610,13 @@ namespace Enf.OcsFFT.App.Views
             _lastCheckedBom = BomInputBox.Text;
             BomCheckReport report = _store.CheckBom(_lastCheckedBom);
             var rows = new List<BomRowVm>(report.Lines.Count);
+            Brush okFg = MakeSolidBrush(Color.FromRgb(95, 191, 135));
+            Brush shortFg = MakeSolidBrush(Color.FromRgb(240, 180, 88));
+            Brush missFg = MakeSolidBrush(Color.FromRgb(224, 108, 108));
             for (int i = 0; i < report.Lines.Count; i++)
             {
                 BomLineStatus line = report.Lines[i];
+                Brush sFg = line.MatchedPart == null ? missFg : (line.IsAvailable ? okFg : shortFg);
                 rows.Add(new BomRowVm
                 {
                     RequestedQuery = line.RequestedQuery,
@@ -609,6 +624,7 @@ namespace Enf.OcsFFT.App.Views
                     MatchedLabel = line.MatchedPart != null ? (line.MatchedPart.Sku + " · " + line.MatchedPart.Name) : "—",
                     AvailableQty = line.AvailableQty,
                     StatusText = line.StatusText,
+                    StatusFg = sFg,
                 });
             }
             BomGrid.ItemsSource = rows;
@@ -687,6 +703,17 @@ namespace Enf.OcsFFT.App.Views
         {
             PersistQuietly();
             StatusText.Text = "Saved " + _store.PartCount + " SKUs to " + _vaultPath;
+        }
+
+        private static Color ParseHexColor(string hex, Color fallback)
+        {
+            try
+            {
+                object obj = ColorConverter.ConvertFromString(hex);
+                if (obj is Color) return (Color)obj;
+            }
+            catch (Exception) { }
+            return fallback;
         }
 
         private static Brush MakeSolidBrush(Color c)
