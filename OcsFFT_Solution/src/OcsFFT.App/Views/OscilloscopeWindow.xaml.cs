@@ -4685,7 +4685,7 @@ namespace Enf.OcsFFT.App.Views
                     ScopeChart.SetXRange(0.0, _lastWindowSpanSeconds);
                 }
                 _captureCount++;
-                InvalidateSearchForNewWindow();   // R221: a new window invalidates the search marks over the old one
+                RefreshOrInvalidateSearchForNewWindow(false);
             }
             _lastTriggerStatus = "AUTO (free-run)";
             string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
@@ -5038,6 +5038,9 @@ namespace Enf.OcsFFT.App.Views
             ApplyRecordWindow(recWindowSamples, _rollingWindowSeconds);
 
             _triggerMode = false;
+            _liveSearchActive = false;
+            UpdateSearchLiveBadge();
+            InvalidateSearchForNewWindow();
             _lastTriggerStatus = "";
             if (_avgers != null)
             {
@@ -5419,11 +5422,18 @@ namespace Enf.OcsFFT.App.Views
             {
                 return false;
             }
-            if (next_trigType == 1
-                && (next_pulseMin < 0 || (PulseCondCombo.SelectedIndex >= 2 && next_pulseMax < next_pulseMin)))
+            if (next_trigType == 1)
             {
-                error = "Pulse width: min must be >= 0 and max >= min.";
-                return false;
+                if (next_pulseCondition == PulseCondition.LessThan && next_pulseMin <= 0)
+                {
+                    error = "Pulse width (<): limit must be > 0.";
+                    return false;
+                }
+                if (next_pulseMin < 0 || (PulseCondCombo.SelectedIndex >= 2 && (next_pulseMax < next_pulseMin || next_pulseMax <= 0)))
+                {
+                    error = "Pulse width: min must be >= 0 and max >= min (> 0).";
+                    return false;
+                }
             }
             if (next_trigType == 2 && next_trigLower > next_trigUpper)
             {
@@ -5442,6 +5452,14 @@ namespace Enf.OcsFFT.App.Views
                 error = "Runt / rise / fall thresholds must satisfy lower < upper (the unified engine is strict).";
                 return false;
             }
+            if ((next_trigType == 3 || next_trigType == 7 || next_trigType == 8)
+                && next_trigHyst > 0.5 * (next_trigUpper - next_trigLower))
+            {
+                error = "Hysteresis (" + KnobFormat.Engineering(next_trigHyst, "V")
+                    + ") must be <= half the lower..upper span ("
+                    + KnobFormat.Engineering(0.5 * (next_trigUpper - next_trigLower), "V") + ").";
+                return false;
+            }
             if (next_trigType == 4 && next_glitchMax <= 0)
             {
                 error = "Glitch limit must be > 0.";
@@ -5452,14 +5470,14 @@ namespace Enf.OcsFFT.App.Views
                 error = "Timeout must be > 0.";
                 return false;
             }
-            if ((next_trigType == 7 || next_trigType == 8) && (next_rfMin < 0 || next_rfMin > next_rfMax))
+            if ((next_trigType == 7 || next_trigType == 8) && (next_rfMin < 0 || next_rfMin > next_rfMax || next_rfMax <= 0))
             {
-                error = "Rise/fall bounds: 0 <= min <= max.";
+                error = "Rise/fall bounds: 0 <= min <= max and max > 0.";
                 return false;
             }
-            if (next_trigType == 9 && !double.IsPositiveInfinity(next_cmbWindowSeconds) && next_cmbWindowSeconds < 0)
+            if (next_trigType == 9 && !double.IsPositiveInfinity(next_cmbWindowSeconds) && next_cmbWindowSeconds <= 0)
             {
-                error = "A-B window must be >= 0 (or empty for no window).";
+                error = "A-B window must be > 0 (or empty for no window).";
                 return false;
             }
             if (next_trigType != 0 && next_trigType != 2 && next_holdoffSeconds < 0)
@@ -6377,10 +6395,7 @@ namespace Enf.OcsFFT.App.Views
 
                 // stage 4.6: the COUPLED window (ApplyChannelFrontEnd already
                 // ran IN PLACE, R260) — display volts, the same domain every
-                // BuildFileTrigger consumer and the search judge. (The old
-                // "raw window" comment was stale since R260 and misled the
-                // external audit's F-04 into a false positive.)
-                InvalidateSearchForNewWindow();
+                // BuildFileTrigger consumer and the search judge.
                 _deepWindow[ch] = window;
                 _deepWindowFullRate = true;   // R173: the triggered window is full-rate
                 _frozenRecord[ch] = window;   // R278: the whole record outlives the drawn slice
@@ -6542,6 +6557,7 @@ namespace Enf.OcsFFT.App.Views
             // dead in the mode where an acquisition is a physical event.
             UpdateAnalysisOverlays();
             UpdateTriggerLevelMarker();   // R664 row "Trigger channel": mark the level this window was caught at
+            RefreshOrInvalidateSearchForNewWindow(false);
         }
 
         /// <summary>R278 (his Single verdict: the s/div knob must move a
@@ -6619,7 +6635,6 @@ namespace Enf.OcsFFT.App.Views
                                 + TriggeredGroupCentreSeconds(),   // R637 (C05): the frozen record is the SAME decimated capture
                             _profile.ScopeMaxPointsPerRender);
                     }
-                    InvalidateSearchForNewWindow();
                     _deepWindow[ch] = slice;   // the consumers ride the DRAWN window
                     _frozenDrawnStart[ch] = start;   // R665: ...and the search can still reach the rest
                     _deepWindowFullRate = true;
@@ -6641,6 +6656,7 @@ namespace Enf.OcsFFT.App.Views
                 DrawReference();
                 DrawMath();
                 UpdateCursorReadout();
+                RefreshOrInvalidateSearchForNewWindow(true);
                 ConfigHint.Text = "Frozen record redrawn at "
                     + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div — "
                     + drawn.ToString("N0", CultureInfo.InvariantCulture) + " of "
@@ -6685,7 +6701,6 @@ namespace Enf.OcsFFT.App.Views
                 int nWin = (int)Math.Min(takeWindow, gotAll);
                 if (nWin >= 2)
                 {
-                    InvalidateSearchForNewWindow();
                     if (nWin == gotAll)
                     {
                         _deepWindow[ch] = fullTail;
@@ -6705,6 +6720,7 @@ namespace Enf.OcsFFT.App.Views
             DrawReference();
             DrawMath();
             UpdateCursorReadout();
+            RefreshOrInvalidateSearchForNewWindow(true);
             ConfigHint.Text = "Frozen rolling record redrawn at "
                 + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div — "
                 + takeWindow.ToString("N0", CultureInfo.InvariantCulture) + " of "
@@ -13106,12 +13122,35 @@ namespace Enf.OcsFFT.App.Views
                 : PulseCondCombo.SelectedIndex == 2 ? PulseCondition.InRange
                 : PulseCondCombo.SelectedIndex == 3 ? PulseCondition.OutOfRange
                 : PulseCondition.LessThan;
+            if (parseError == null && hyst < 0) parseError = "trigger hysteresis must be >= 0";
+            if (parseError == null && type != 0 && type != 2 && holdoff < 0)
+                parseError = "trigger holdoff must be >= 0";
+            if (parseError == null && type == 1)
+            {
+                if (cond == PulseCondition.LessThan && pmin <= 0)
+                    parseError = "Pulse width (<): limit must be > 0.";
+                else if (pmin < 0 || ((cond == PulseCondition.InRange || cond == PulseCondition.OutOfRange) && (pmax < pmin || pmax <= 0)))
+                    parseError = "Pulse width: min must be >= 0 and max >= min (> 0).";
+            }
+            if (parseError == null && type == 2)
+            {
+                if (lower > upper) parseError = "Trigger lower level must not exceed upper level.";
+                else if (hyst > 0.5 * (upper - lower))
+                    parseError = "Window hysteresis must be <= half the lower..upper span.";
+            }
+            if (parseError == null && (type == 3 || type == 7 || type == 8))
+            {
+                if (lower >= upper) parseError = "Runt / rise / fall thresholds must satisfy lower < upper.";
+                else if (hyst > 0.5 * (upper - lower))
+                    parseError = "Hysteresis must be <= half the lower..upper span.";
+            }
+            if (parseError != null) return null;
             try
             {
                 switch (type)
                 {
                     case 11:
-                        parseError = "Setup & hold is a live two-channel trigger — not available on a single-channel file replay.";
+                        parseError = "Setup & hold requires a live/captured two-channel oscilloscope window (not available on single-channel file replay).";
                         return null;
                     case 1:
                         return new WaveformRuleStream(HystDisplay(PulseWidthRule(level, edge, cond, pmin, pmax), hyst), fs, holdoff);
@@ -13126,6 +13165,8 @@ namespace Enf.OcsFFT.App.Views
                     case 4:
                     {
                         double gmax = Parse(GlitchMaxBox.Text, 0.0001, ref parseError, "glitch limit");
+                        if (parseError == null && gmax <= 0) parseError = "Glitch limit must be > 0.";
+                        if (parseError != null) return null;
                         WaveformPolarity polarity = GlitchPolarityCombo.SelectedIndex == 1
                             ? WaveformPolarity.Negative
                             : GlitchPolarityCombo.SelectedIndex == 2 ? WaveformPolarity.Either
@@ -13135,11 +13176,14 @@ namespace Enf.OcsFFT.App.Views
                     case 5:
                     {
                         double timeout = Parse(TimeoutBox.Text, 0.001, ref parseError, "timeout");
+                        if (parseError == null && timeout <= 0) parseError = "Timeout must be > 0.";
+                        if (parseError != null) return null;
                         return new WaveformRuleStream(HystDisplay(TimeoutRule(level, timeout), hyst), fs, holdoff);
                     }
                     case 6:
                     {
                         int nth = ParseInt(NthCountBox.Text, 2, 1, 1000000, ref parseError, "nth edge count");
+                        if (parseError != null) return null;
                         return new WaveformRuleStream(HystDisplay(NthEdgeRule(level, edge, nth), hyst), fs, holdoff);
                     }
                     case 7:
@@ -13147,6 +13191,9 @@ namespace Enf.OcsFFT.App.Views
                     {
                         double rmin = Parse(RfMinBox.Text, 0, ref parseError, "rise/fall lower bound");
                         double rmax = Parse(RfMaxBox.Text, 0.0001, ref parseError, "rise/fall upper bound");
+                        if (parseError == null && (rmin < 0 || rmax < rmin || rmax <= 0))
+                            parseError = "Rise/fall bounds: 0 <= min <= max and max > 0.";
+                        if (parseError != null) return null;
                         return new WaveformRuleStream(HystDisplay(RiseFallTimeRule(type == 7, lower, upper, rmin, rmax), hyst), fs, holdoff);
                     }
                     case 9:
@@ -13156,8 +13203,6 @@ namespace Enf.OcsFFT.App.Views
                         double levelB = Parse(CmbLevelBBox.Text, 0.5, ref parseError, "B level");
                         bool risingA = CmbEdgeACombo.SelectedIndex != 1;
                         bool risingB = CmbEdgeBCombo.SelectedIndex != 1;
-                        IStreamTrigger arm = new WaveformRuleStream(HystDisplay(EdgeRule(levelA, risingA), hyst), fs, 0);
-                        IStreamTrigger fire = new WaveformRuleStream(HystDisplay(EdgeRule(levelB, risingB), hyst), fs, 0);
                         if (type == 9)
                         {
                             double window = double.PositiveInfinity;
@@ -13168,12 +13213,21 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 window = Parse(windowText, double.PositiveInfinity, ref parseError, "A-B window");
                             }
-                            return new SequenceTrigger(arm, fire, window, fs, holdoff);
+                            if (parseError == null && !double.IsPositiveInfinity(window) && window <= 0)
+                                parseError = "A-B window must be > 0 (or empty for no window).";
+                            if (parseError != null) return null;
+                            IStreamTrigger arm9 = new WaveformRuleStream(HystDisplay(EdgeRule(levelA, risingA), hyst), fs, 0);
+                            IStreamTrigger fire9 = new WaveformRuleStream(HystDisplay(EdgeRule(levelB, risingB), hyst), fs, 0);
+                            return new SequenceTrigger(arm9, fire9, window, fs, holdoff);
                         }
                         int events = ParseInt(CmbEventsBox.Text, 2, 1, 1000000, ref parseError, "event count");
-                        return new EventCountTrigger(arm, fire, events, fs, holdoff);
+                        if (parseError != null) return null;
+                        IStreamTrigger arm10 = new WaveformRuleStream(HystDisplay(EdgeRule(levelA, risingA), hyst), fs, 0);
+                        IStreamTrigger fire10 = new WaveformRuleStream(HystDisplay(EdgeRule(levelB, risingB), hyst), fs, 0);
+                        return new EventCountTrigger(arm10, fire10, events, fs, holdoff);
                     }
                     default:
+                        if (parseError != null) return null;
                         if (coupling == TriggerCoupling.DC)
                         {
                             return new EdgeStreamTrigger(level, edge);
@@ -13216,6 +13270,42 @@ namespace Enf.OcsFFT.App.Views
         private bool _searchHasDisplayedResult;
         private string _searchCriteria;   // R665 (B12): the question the marks on screen answer
         private int _searchGeneration;    // R665 (B12): the worker's R282i supersession guard
+        private bool _liveSearchActive;   // Sticky/live Mark-all across incoming triggered windows
+        private volatile bool _liveSearchBusy;
+        private long _lastLiveSearchTicks;
+        private bool _suppressAutoSeed;
+        private readonly bool[] _userEditedTrigFamily = new bool[12];
+        private long _lastSignalStatsTicks;
+
+        private void UpdateSearchLiveBadge()
+        {
+            if (SearchLiveBadge == null) return;
+            bool liveBadge = _liveSearchActive && _running && _triggerMode;
+            SearchLiveBadge.Visibility = liveBadge ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void RefreshOrInvalidateSearchForNewWindow(bool immediate)
+        {
+            long nowTicks = MonoClock.Ticks;
+            if (immediate || MonoClock.MsBetween(_lastSignalStatsTicks, nowTicks) >= 180.0)
+            {
+                _lastSignalStatsTicks = nowTicks;
+                UpdateTriggerSignalStats();
+            }
+            UpdateSearchLiveBadge();
+            if (_liveSearchActive && DisplayMode == 0 && _deepWindowFullRate && (!_running || _triggerMode))
+            {
+                if (!immediate)
+                {
+                    if (_liveSearchBusy || MonoClock.MsBetween(_lastLiveSearchTicks, nowTicks) < 120.0)
+                        return;
+                }
+                _lastLiveSearchTicks = nowTicks;
+                StartSearchScan(true);
+                return;
+            }
+            InvalidateSearchForNewWindow();
+        }
 
         // Marks belong to the shown sample window, not merely the time axis.
         // A new capture/slice/file must retire them without touching other
@@ -13230,21 +13320,17 @@ namespace Enf.OcsFFT.App.Views
             if (SearchStatusText != null) SearchStatusText.Text = "Search cleared: the shown window changed; mark again.";
         }
 
-        /// <summary>R665 (B12 'targeted clearing'): A MARK IS STALE WHEN
-        /// EITHER HALF OF ITS QUESTION CHANGES -- the window it was drawn
-        /// over, OR the criteria that produced it. Only the first half
-        /// existed: every invalidation site above is a new window, so the
-        /// family, the level, the edge, the band and the whole zone could
-        /// all be re-typed while the triangles from the PREVIOUS question
-        /// stayed on the trace, labelled by a status line describing a
-        /// search nobody could reproduce. (The zone boxes were wired to no
-        /// handler at all.) The clearing stays TARGETED in both senses:
-        /// one marker owner, and only when what the search READ actually
-        /// moved -- re-selecting the same family, or typing a character
-        /// and deleting it, leaves the marks alone.</summary>
         private void InvalidateSearchForNewCriteria()
         {
-            if (!_searchHasDisplayedResult || SearchStatusText == null) return;
+            if (SearchStatusText == null) return;
+            if (_liveSearchActive && DisplayMode == 0 && _deepWindowFullRate && (!_running || _triggerMode))
+            {
+                string nowLive = SearchCriteriaFingerprint();
+                if (nowLive == null || nowLive == _searchCriteria) return;
+                StartSearchScan(true);
+                return;
+            }
+            if (!_searchHasDisplayedResult) return;
             string now = SearchCriteriaFingerprint();
             if (now == null || now == _searchCriteria) return;
             _searchGeneration++;   // R665: an in-flight scan of the OLD criteria never lands
@@ -13262,7 +13348,12 @@ namespace Enf.OcsFFT.App.Views
         private string SearchCriteriaFingerprint()
         {
             if (TrigTypeCombo == null || ZoneQualifyCheck == null || ZoneStartBox == null) return null;
+            string shPart = (TrigTypeCombo.SelectedIndex == 11 && ShDataChannelCombo != null && ShDataLevelBox != null && ShSetupBox != null && ShHoldBox != null)
+                ? "|sh=" + ShDataChannelCombo.SelectedIndex.ToString(CultureInfo.InvariantCulture)
+                  + "|" + ShDataLevelBox.Text + "|" + ShSetupBox.Text + "|" + ShHoldBox.Text
+                : "";
             return FileTriggerFingerprint()
+                + shPart
                 + "|ch=" + (TrigChannelCombo == null ? 0 : Math.Max(0, TrigChannelCombo.SelectedIndex)).ToString(CultureInfo.InvariantCulture)
                 + "|zone=" + (ZoneQualifyCheck.IsChecked == true ? "1" : "0")
                 + "|" + (ZoneCondCombo == null ? 0 : Math.Max(0, ZoneCondCombo.SelectedIndex)).ToString(CultureInfo.InvariantCulture)
@@ -13283,15 +13374,25 @@ namespace Enf.OcsFFT.App.Views
             // A refusal must not leave earlier marks looking like a result
             // for the current file, trigger or zone.
             _searchHasDisplayedResult = false;
-            ScopeChart.ClearPointMarkers("scope.search");
-            SearchStatusText.Text = "Search: refused.";
-            ConfigHint.Text = "Search refused: " + reason;
+            if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
+            if (SearchStatusText != null) SearchStatusText.Text = "Search: " + reason;
+            if (ConfigHint != null) ConfigHint.Text = "Search refused: " + reason;
         }
 
         private void OnSearchMarkAll(object sender, RoutedEventArgs e)
         {
+            _liveSearchActive = true;
+            _lastLiveSearchTicks = MonoClock.Ticks;
+            UpdateSearchLiveBadge();
+            StartSearchScan(false);
+        }
+
+        private void StartSearchScan(bool isLiveRefresh)
+        {
             if (_running && !_triggerMode)
             {
+                _liveSearchActive = false;
+                UpdateSearchLiveBadge();
                 RefuseTriggerSearch("Rolling has no fixed window to search - stop it, or switch to trigger mode (its window is stable while it runs).");
                 return;
             }
@@ -13300,42 +13401,24 @@ namespace Enf.OcsFFT.App.Views
                 RefuseTriggerSearch("Search needs the YT (time) display.");
                 return;
             }
-            // R282j (his evaluation item «NTH/RISETIME/FALLTIME/A&B
-            // مارک نمی‌کنن»): the search fed CH1's window UNCONDITIONALLY
-            // while the trigger rides its own channel combo — a CH2
-            // trigger searched CH1's trace with CH2's rule (wrong marks,
-            // or none). The window is the TRIGGER channel's now.
             int searchChannel = TrigChannelCombo == null ? 0
                 : Math.Max(0, TrigChannelCombo.SelectedIndex);
             if (searchChannel >= _deepWindow.Length) searchChannel = 0;
             double[] view = _deepWindow[searchChannel];
             if (view == null || view.Length < 2)
             {
-                RefuseTriggerSearch("Nothing to search yet - take a triggered window (Single) or load a capture first.");
+                if (!isLiveRefresh)
+                    RefuseTriggerSearch("Nothing to search yet - take a triggered window (Single) or load a capture first.");
                 return;
             }
             if (!_deepWindowFullRate)
             {
-                RefuseTriggerSearch("The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.");
+                if (!isLiveRefresh)
+                    RefuseTriggerSearch("The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.");
                 return;
             }
-            // R665 (B12 'full domain'): SEARCH THE RECORD, NOT THE
-            // VIEWPORT. The search's domain was `view` — the DRAWN slice —
-            // while R278's frozen record is strictly longer whenever the
-            // s/div knob is turned in on a stopped scope
-            // (RedrawFrozenRecord's `window < record.Length` branch). So
-            // "Mark all" answered "all of what you can see", and zooming
-            // in to LOOK at a fire deleted the fires on either side of it:
-            // the operator searching a 5 M-sample single for a rare glitch
-            // was shown 0 fires by the very act of magnifying. The scan
-            // now rides the whole record, the marks are drawn where the
-            // chart can show them, and the ones outside the viewport are
-            // COUNTED AND REPORTED rather than silently dropped. Files
-            // keep the view domain exactly as before: SetFileMeasurementWindow
-            // nulls _frozenRecord, so the seam/retained-index arithmetic
-            // below is untouched.
             double[] scan = view;
-            int scanOffset = 0;           // index in `scan` of the drawn window's first sample
+            int scanOffset = 0;
             double[] record = searchChannel < _frozenRecord.Length ? _frozenRecord[searchChannel] : null;
             if (record != null && record.Length > view.Length)
             {
@@ -13348,12 +13431,83 @@ namespace Enf.OcsFFT.App.Views
             }
             double fs = _activeSampleRate;
             string parseError = null;
-            IStreamTrigger trigger = BuildFileTrigger(fs, ref parseError);
+            int trigType = Math.Max(0, TrigTypeCombo.SelectedIndex);
+            double[] dataScan = null;
+            IStreamTrigger trigger = null;
+            if (trigType == 11)
+            {
+                if (!_running && _loadedCapture != null)
+                {
+                    RefuseTriggerSearch("Setup & hold requires a live/captured two-channel oscilloscope window (not available on single-channel file replay).");
+                    return;
+                }
+                int dataChannel = ShDataChannelCombo == null ? 1 : Math.Max(0, ShDataChannelCombo.SelectedIndex);
+                if (dataChannel == searchChannel)
+                {
+                    RefuseTriggerSearch("Setup & hold needs a distinct data channel (Data ch != Trigger Source).");
+                    return;
+                }
+                double[] dataView = dataChannel < _deepWindow.Length ? _deepWindow[dataChannel] : null;
+                if (dataView == null || dataView.Length < 2)
+                {
+                    RefuseTriggerSearch("Setup & hold data channel CH" + (dataChannel + 1).ToString(CultureInfo.InvariantCulture) + " has no captured samples yet.");
+                    return;
+                }
+                double[] dataRec = dataChannel < _frozenRecord.Length ? _frozenRecord[dataChannel] : null;
+                dataScan = (scan != view && dataRec != null && dataRec.Length == scan.Length) ? dataRec : dataView;
+                if (dataScan.Length != scan.Length)
+                {
+                    if (dataView.Length == view.Length)
+                    {
+                        scan = view;
+                        scanOffset = 0;
+                        dataScan = dataView;
+                    }
+                    else
+                    {
+                        RefuseTriggerSearch("Clock and Data windows have different sample counts.");
+                        return;
+                    }
+                }
+                double clkLevel = Parse(TrigLevelBox.Text, 0, ref parseError, "clock level");
+                double dataLevel = Parse(ShDataLevelBox.Text, 0.5, ref parseError, "data level");
+                double setup = Parse(ShSetupBox.Text, 0.00001, ref parseError, "setup time");
+                double hold = Parse(ShHoldBox.Text, 0.00001, ref parseError, "hold time");
+                double hyst = Parse(TrigHystBox.Text, 0, ref parseError, "trigger hysteresis");
+                double holdoff = Parse(TrigHoldoffBox.Text, 0, ref parseError, "trigger holdoff");
+                if (parseError == null && setup < 0) parseError = "setup time must be >= 0";
+                if (parseError == null && hold < 0) parseError = "hold time must be >= 0";
+                if (parseError == null && hyst < 0) parseError = "trigger hysteresis must be >= 0";
+                if (parseError == null && holdoff < 0) parseError = "trigger holdoff must be >= 0";
+                if (parseError != null)
+                {
+                    RefuseTriggerSearch(parseError);
+                    return;
+                }
+                int edgeIdx = TrigEdgeCombo == null ? 0 : TrigEdgeCombo.SelectedIndex;
+                TriggerEdge clkEdge = edgeIdx == 1 ? TriggerEdge.Falling : edgeIdx == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
+                try
+                {
+                    trigger = new SetupHoldFeed(
+                        new SetupHoldTrigger(fs, setup, hold, clkLevel, dataLevel, hyst, hyst, clkEdge),
+                        holdoff);
+                }
+                catch (ArgumentException ex)
+                {
+                    RefuseTriggerSearch(ex.Message);
+                    return;
+                }
+            }
+            else
+            {
+                trigger = BuildFileTrigger(fs, ref parseError);
+            }
             if (trigger == null || parseError != null)
             {
                 RefuseTriggerSearch(parseError ?? "The current trigger family could not be built.");
                 return;
             }
+            IPairedStreamTrigger pairedTrigger = trigger as IPairedStreamTrigger;
             int[] seams = new int[0];
             try
             {
@@ -13425,8 +13579,12 @@ namespace Enf.OcsFFT.App.Views
             // consumer judges (ApplyChannelFrontEnd ran in place at
             // capture time, the R260 law), NOT Transform()'s divisions.
             double[] displayView = scan;
-            SearchStatusText.Text = "Search: scanning "
-                + scanned.ToString("N0", CultureInfo.InvariantCulture) + " sample(s)\u2026";
+            _liveSearchBusy = true;
+            if (!isLiveRefresh)
+            {
+                SearchStatusText.Text = "Search: scanning "
+                    + scanned.ToString("N0", CultureInfo.InvariantCulture) + " sample(s)\u2026";
+            }
             Task.Run(() =>
             {
                 var result = new SearchScanResult();
@@ -13435,6 +13593,8 @@ namespace Enf.OcsFFT.App.Views
                     var fires = new List<long>();
                     for (long i = 0; i < scanned; i++)
                     {
+                        if (pairedTrigger != null)
+                            pairedTrigger.SetData(dataScan[(int)i]);
                         // R182: the REPORTED position, not the confirming sample.
                         long hit = segmented.Feed(i, displayView[(int)i]);
                         if (hit >= 0) fires.Add(hit);
@@ -13496,6 +13656,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
+                    _liveSearchBusy = false;
                     if (generation != _searchGeneration) return;   // superseded
                     ApplySearchResult(result, fs, scan, searchChannel, seams.Length, scanned, viewLength);
                 }));
@@ -13564,7 +13725,8 @@ namespace Enf.OcsFFT.App.Views
                 // window clears them rather than presenting a stale result.
                 + (_running && _triggerMode
                     ? " (capture #" + _captureCount.ToString(CultureInfo.InvariantCulture)
-                      + "; marks clear on the next window)"
+                      + (_liveSearchActive ? "; LIVE — updates automatically each window" : "; marks clear on the next window")
+                      + ")"
                     : "")
                 // R282j (his «NTH/RISETIME/FALLTIME/A&B مارک نمی‌کنن» —
                 // the honest empty): a zero-fire search now SAYS ITS
@@ -13809,11 +13971,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSearchClearMarks(object sender, RoutedEventArgs e)
         {
+            _liveSearchActive = false;
+            UpdateSearchLiveBadge();
             _searchGeneration++;   // R665: Clear also cancels a scan still running
             _searchHasDisplayedResult = false;
             _searchCriteria = null;
             ScopeChart.ClearPointMarkers("scope.search");
-            SearchStatusText.Text = "";
+            SearchStatusText.Text = "Marks cleared.";
         }
 
         private void OnZoneQualifyChanged(object sender, RoutedEventArgs e)
@@ -19935,11 +20099,17 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_uiReady) return;
             UpdateCouplingUnit();
+            if (!_suppressAutoSeed && TrigTypeCombo != null && IsTriggerParameterControl(sender))
+            {
+                int activeFam = Math.Max(0, Math.Min(_userEditedTrigFamily.Length - 1, TrigTypeCombo.SelectedIndex));
+                _userEditedTrigFamily[activeFam] = true;
+            }
             // R665 (B12): this handler carries the WHOLE trigger panel --
             // the same boxes BuildFileTrigger reads for the search. Marks
             // drawn under the old criteria are now retired here (no-op
             // unless the search's own fingerprint actually moved).
             InvalidateSearchForNewCriteria();
+            UpdateTriggerSignalStats();
             // R282u (the dead-code census — his «کدهایی که اعمال نمیشن»):
             // the pulse-condition row's OWN refresh law existed as a
             // handler (OnPulseCondChanged) but NO combo was wired to it —
@@ -20137,7 +20307,14 @@ namespace Enf.OcsFFT.App.Views
         private void OnTrigTypeChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_uiReady || PulseTrigPanel == null) return; // during InitializeComponent
+            int type = Math.Max(0, TrigTypeCombo == null ? 0 : TrigTypeCombo.SelectedIndex);
+            if (!_suppressAutoSeed && type > 0 && type < _userEditedTrigFamily.Length && !_userEditedTrigFamily[type])
+            {
+                int ch = TrigChannelCombo == null ? 0 : Math.Max(0, Math.Min(_deepWindow.Length - 1, TrigChannelCombo.SelectedIndex));
+                FitTriggerParametersForFamily(type, ch, false);
+            }
             UpdateTriggerControls();
+            UpdateTriggerSignalStats();
             // R665 (B12): the family IS the question — leaving pulse-width
             // marks on screen under a runt panel was the worst of the
             // stale-mark cases.
@@ -20249,7 +20426,368 @@ namespace Enf.OcsFFT.App.Views
                 if (TrigRejectBox != null && !couplingUsed) TrigRejectBox.IsEnabled = false;
                 if (couplingUsed) UpdateCouplingUnit();
             }
+            if (TrigHystBox != null)
+            {
+                bool hystUsed = type != 0;
+                TrigHystBox.IsEnabled = hystUsed;
+                if (TrigHystUnit != null) TrigHystUnit.Opacity = hystUsed ? 1.0 : 0.5;
+            }
             UpdateTriggerLevelMarker();   // R664 row "Trigger channel": the level guide follows the family
+        }
+
+        private bool IsTriggerParameterControl(object sender)
+        {
+            return ReferenceEquals(sender, TrigLevelBox)
+                || ReferenceEquals(sender, TrigHystBox)
+                || ReferenceEquals(sender, PulseMinBox)
+                || ReferenceEquals(sender, PulseMaxBox)
+                || ReferenceEquals(sender, PulseCondCombo)
+                || ReferenceEquals(sender, TrigLowerBox)
+                || ReferenceEquals(sender, TrigUpperBox)
+                || ReferenceEquals(sender, WindowEventCombo)
+                || ReferenceEquals(sender, RuntDirCombo)
+                || ReferenceEquals(sender, GlitchMaxBox)
+                || ReferenceEquals(sender, GlitchPolarityCombo)
+                || ReferenceEquals(sender, TimeoutBox)
+                || ReferenceEquals(sender, NthCountBox)
+                || ReferenceEquals(sender, RfMinBox)
+                || ReferenceEquals(sender, RfMaxBox)
+                || ReferenceEquals(sender, CmbLevelABox)
+                || ReferenceEquals(sender, CmbLevelBBox)
+                || ReferenceEquals(sender, CmbEdgeACombo)
+                || ReferenceEquals(sender, CmbEdgeBCombo)
+                || ReferenceEquals(sender, CmbWindowBox)
+                || ReferenceEquals(sender, CmbEventsBox)
+                || ReferenceEquals(sender, ShDataChannelCombo)
+                || ReferenceEquals(sender, ShDataLevelBox)
+                || ReferenceEquals(sender, ShSetupBox)
+                || ReferenceEquals(sender, ShHoldBox)
+                || ReferenceEquals(sender, TrigHoldoffBox);
+        }
+
+        private void OnFitTriggerFromSignal(object sender, RoutedEventArgs e)
+        {
+            if (!_uiReady || TrigTypeCombo == null) return;
+            int type = Math.Max(0, TrigTypeCombo.SelectedIndex);
+            int ch = TrigChannelCombo == null ? 0 : Math.Max(0, Math.Min(_deepWindow.Length - 1, TrigChannelCombo.SelectedIndex));
+            if (FitTriggerParametersForFamily(type, ch, true))
+            {
+                UpdateTriggerControls();
+                UpdateTriggerSignalStats();
+                InvalidateSearchForNewCriteria();
+                if (_running && _triggerMode) ApplyTriggerOptionsLive();
+                else
+                {
+                    string err;
+                    if (TryReadTriggerOptions(out err)) { UpdateTriggerLevelMarker(); UpdateStatus(); }
+                }
+            }
+        }
+
+        private bool FitTriggerParametersForFamily(int type, int ch, bool userRequested)
+        {
+            double[] samples = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
+            double fs = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
+            if (samples == null || samples.Length < 4 || !(fs > 0))
+            {
+                if (userRequested && ConfigHint != null)
+                    ConfigHint.Text = "Fit to signal: capture or load a waveform on CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " first.";
+                return false;
+            }
+            double minV, maxV, midV, lo20, hi80, riseS, fallS, posPulseS, negPulseS, periodS;
+            int crossings;
+            MeasureSignalSummary(samples, fs, out minV, out maxV, out midV, out lo20, out hi80,
+                out riseS, out fallS, out posPulseS, out negPulseS, out periodS, out crossings);
+            double spanV = Math.Max(1e-6, maxV - minV);
+            double dt = 1.0 / fs;
+            double hyst = Math.Round(0.02 * spanV, 6);
+
+            _suppressAutoSeed = true;
+            try
+            {
+                switch (type)
+                {
+                    case 0: // Edge
+                        TrigLevelBox.Text = FormatTrigVolt(midV);
+                        break;
+                    case 1: // Pulse width
+                    {
+                        TrigLevelBox.Text = FormatTrigVolt(midV);
+                        TrigHystBox.Text = FormatTrigVolt(hyst);
+                        double pw = posPulseS > 0 ? posPulseS : (negPulseS > 0 ? negPulseS : (periodS > 0 ? 0.5 * periodS : 10 * dt));
+                        if (PulseCondCombo.SelectedIndex >= 2)
+                        {
+                            PulseMinBox.Text = FormatTrigTime(0.6 * pw, dt);
+                            PulseMaxBox.Text = FormatTrigTime(1.4 * pw, dt);
+                        }
+                        else if (PulseCondCombo.SelectedIndex == 1)
+                        {
+                            PulseMinBox.Text = FormatTrigTime(0.5 * pw, dt);
+                        }
+                        else
+                        {
+                            PulseMinBox.Text = FormatTrigTime(1.5 * pw, dt);
+                        }
+                        break;
+                    }
+                    case 2: // Window
+                    case 3: // Runt
+                        TrigLowerBox.Text = FormatTrigVolt(lo20);
+                        TrigUpperBox.Text = FormatTrigVolt(hi80);
+                        TrigHystBox.Text = FormatTrigVolt(Math.Min(hyst, 0.25 * (hi80 - lo20)));
+                        break;
+                    case 4: // Glitch
+                    {
+                        TrigLevelBox.Text = FormatTrigVolt(midV);
+                        TrigHystBox.Text = FormatTrigVolt(hyst);
+                        double pw = posPulseS > 0 ? posPulseS : (negPulseS > 0 ? negPulseS : 8 * dt);
+                        GlitchMaxBox.Text = FormatTrigTime(Math.Max(2 * dt, 0.35 * pw), dt);
+                        break;
+                    }
+                    case 5: // Timeout
+                    {
+                        TrigLevelBox.Text = FormatTrigVolt(midV);
+                        TrigHystBox.Text = FormatTrigVolt(hyst);
+                        double tOut = periodS > 0 ? 0.6 * periodS : Math.Max(4 * dt, (samples.Length * 0.25) / fs);
+                        TimeoutBox.Text = FormatTrigTime(tOut, dt);
+                        break;
+                    }
+                    case 6: // Nth edge
+                        TrigLevelBox.Text = FormatTrigVolt(midV);
+                        TrigHystBox.Text = FormatTrigVolt(hyst);
+                        NthCountBox.Text = Math.Max(1, Math.Min(4, Math.Max(1, crossings / 2))).ToString(CultureInfo.InvariantCulture);
+                        break;
+                    case 7: // Rise time
+                    {
+                        TrigLowerBox.Text = FormatTrigVolt(lo20);
+                        TrigUpperBox.Text = FormatTrigVolt(hi80);
+                        TrigHystBox.Text = FormatTrigVolt(Math.Min(hyst, 0.25 * (hi80 - lo20)));
+                        double rt = riseS > 0 ? riseS : (periodS > 0 ? 0.25 * periodS : 4 * dt);
+                        RfMinBox.Text = FormatTrigTime(0.5 * rt, dt);
+                        RfMaxBox.Text = FormatTrigTime(Math.Max(2 * dt, 1.6 * rt), dt);
+                        break;
+                    }
+                    case 8: // Fall time
+                    {
+                        TrigLowerBox.Text = FormatTrigVolt(lo20);
+                        TrigUpperBox.Text = FormatTrigVolt(hi80);
+                        TrigHystBox.Text = FormatTrigVolt(Math.Min(hyst, 0.25 * (hi80 - lo20)));
+                        double ft = fallS > 0 ? fallS : (periodS > 0 ? 0.25 * periodS : 4 * dt);
+                        RfMinBox.Text = FormatTrigTime(0.5 * ft, dt);
+                        RfMaxBox.Text = FormatTrigTime(Math.Max(2 * dt, 1.6 * ft), dt);
+                        break;
+                    }
+                    case 9: // A->B (time)
+                    case 10: // A->N*B (events)
+                    {
+                        CmbLevelABox.Text = FormatTrigVolt(lo20);
+                        CmbLevelBBox.Text = FormatTrigVolt(hi80);
+                        TrigHystBox.Text = FormatTrigVolt(hyst);
+                        if (type == 9)
+                        {
+                            double w = periodS > 0 ? 1.2 * periodS : Math.Max(10 * dt, (samples.Length * 0.5) / fs);
+                            CmbWindowBox.Text = FormatTrigTime(w, dt);
+                        }
+                        else
+                        {
+                            CmbEventsBox.Text = "2";
+                        }
+                        break;
+                    }
+                    case 11: // Setup & hold
+                    {
+                        TrigLevelBox.Text = FormatTrigVolt(midV);
+                        TrigHystBox.Text = FormatTrigVolt(hyst);
+                        int dataCh = ch == 0 ? 1 : 0;
+                        if (ShDataChannelCombo != null && ShDataChannelCombo.Items.Count > dataCh)
+                            ShDataChannelCombo.SelectedIndex = dataCh;
+                        double[] dSamples = dataCh < _deepWindow.Length ? _deepWindow[dataCh] : null;
+                        if (dSamples != null && dSamples.Length >= 4)
+                        {
+                            double dMin = dSamples[0], dMax = dSamples[0];
+                            for (int i = 1; i < dSamples.Length; i++)
+                            {
+                                if (dSamples[i] < dMin) dMin = dSamples[i];
+                                if (dSamples[i] > dMax) dMax = dSamples[i];
+                            }
+                            ShDataLevelBox.Text = FormatTrigVolt(0.5 * (dMin + dMax));
+                        }
+                        else
+                        {
+                            ShDataLevelBox.Text = FormatTrigVolt(midV);
+                        }
+                        double shWin = periodS > 0 ? Math.Max(2 * dt, 0.05 * periodS) : 4 * dt;
+                        ShSetupBox.Text = FormatTrigTime(shWin, dt);
+                        ShHoldBox.Text = FormatTrigTime(shWin, dt);
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                _suppressAutoSeed = false;
+            }
+            if (userRequested && ConfigHint != null)
+            {
+                ConfigHint.Text = "Trigger fitted to CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                    + " signal (" + FormatTrigVolt(minV) + " .. " + FormatTrigVolt(maxV) + " V @ "
+                    + KnobFormat.Engineering(fs, "S/s") + ").";
+            }
+            return true;
+        }
+
+        private static string FormatTrigVolt(double v)
+        {
+            return v.ToString("0.####", CultureInfo.InvariantCulture);
+        }
+
+        private static string FormatTrigTime(double t, double dt)
+        {
+            return Math.Max(dt, t).ToString("0.########", CultureInfo.InvariantCulture);
+        }
+
+        private static void MeasureSignalSummary(double[] samples, double fs,
+            out double minV, out double maxV, out double midV, out double lo20, out double hi80,
+            out double riseS, out double fallS, out double posPulseS, out double negPulseS,
+            out double periodS, out int crossings)
+        {
+            minV = samples[0];
+            maxV = samples[0];
+            for (int i = 1; i < samples.Length; i++)
+            {
+                double v = samples[i];
+                if (v < minV) minV = v;
+                if (v > maxV) maxV = v;
+            }
+            double span = maxV - minV;
+            midV = 0.5 * (minV + maxV);
+            lo20 = minV + 0.2 * span;
+            hi80 = minV + 0.8 * span;
+            crossings = 0;
+            periodS = 0;
+            posPulseS = 0;
+            negPulseS = 0;
+            riseS = 0;
+            fallS = 0;
+            if (!(span > 1e-12) || !(fs > 0)) return;
+
+            int lastRise = -1, lastFall = -1;
+            double periodSum = 0; int periodCount = 0;
+            double posSum = 0; int posCount = 0;
+            double negSum = 0; int negCount = 0;
+            double band = 0.02 * span;
+            bool above = samples[0] >= midV;
+            for (int i = 1; i < samples.Length; i++)
+            {
+                double v = samples[i];
+                if (!above && v >= midV + band)
+                {
+                    above = true;
+                    crossings++;
+                    if (lastRise >= 0) { periodSum += (i - lastRise) / fs; periodCount++; }
+                    if (lastFall >= 0) { negSum += (i - lastFall) / fs; negCount++; }
+                    lastRise = i;
+                }
+                else if (above && v <= midV - band)
+                {
+                    above = false;
+                    crossings++;
+                    if (lastRise >= 0) { posSum += (i - lastRise) / fs; posCount++; }
+                    lastFall = i;
+                }
+            }
+            if (periodCount > 0) periodS = periodSum / periodCount;
+            if (posCount > 0) posPulseS = posSum / posCount;
+            if (negCount > 0) negPulseS = negSum / negCount;
+
+            double rMs, fMs;
+            if (FirstTransitionSpanMs(samples, fs, lo20, hi80, true, out rMs)) riseS = rMs * 0.001;
+            if (FirstTransitionSpanMs(samples, fs, lo20, hi80, false, out fMs)) fallS = fMs * 0.001;
+        }
+
+        private void UpdateTriggerSignalStats()
+        {
+            if (TriggerSignalStatsText == null || TriggerParamHintText == null) return;
+            int ch = TrigChannelCombo == null ? 0 : Math.Max(0, Math.Min(_deepWindow.Length - 1, TrigChannelCombo.SelectedIndex));
+            int type = TrigTypeCombo == null ? 0 : Math.Max(0, TrigTypeCombo.SelectedIndex);
+            double fs = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
+            double[] samples = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
+            if (samples == null || samples.Length < 4 || !(fs > 0))
+            {
+                TriggerSignalStatsText.Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                    + " · fs=" + KnobFormat.Engineering(fs, "S/s")
+                    + " · no captured waveform yet (press Run / Single or open a file).";
+                TriggerParamHintText.Text = "1 sample = " + (fs > 0 ? KnobFormat.Engineering(1.0 / fs, "s") : "?") + ".";
+                return;
+            }
+            double minV, maxV, midV, lo20, hi80, riseS, fallS, posPulseS, negPulseS, periodS;
+            int crossings;
+            MeasureSignalSummary(samples, fs, out minV, out maxV, out midV, out lo20, out hi80,
+                out riseS, out fallS, out posPulseS, out negPulseS, out periodS, out crossings);
+            string info = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                + " · fs=" + KnobFormat.Engineering(fs, "S/s")
+                + " · " + minV.ToString("0.###", CultureInfo.InvariantCulture)
+                + ".." + maxV.ToString("0.###", CultureInfo.InvariantCulture) + " V"
+                + " (mid " + midV.ToString("0.###", CultureInfo.InvariantCulture) + " V)";
+            if (periodS > 0) info += " · f≈" + KnobFormat.Engineering(1.0 / periodS, "Hz");
+            if (riseS > 0) info += " · tr=" + KnobFormat.Engineering(riseS, "s");
+            if (fallS > 0) info += " · tf=" + KnobFormat.Engineering(fallS, "s");
+            TriggerSignalStatsText.Text = info;
+
+            double dt = 1.0 / fs;
+            string sampleStr = "1 sample = " + KnobFormat.Engineering(dt, "s");
+            string err = null;
+            switch (type)
+            {
+                case 0:
+                    TriggerParamHintText.Text = sampleStr + " · Edge fires on every crossing at Level.";
+                    break;
+                case 1:
+                {
+                    double p1 = Parse(PulseMinBox.Text, 0.0001, ref err, "pulse");
+                    TriggerParamHintText.Text = sampleStr
+                        + (err == null ? " · Pulse limit ≈ " + (p1 * fs).ToString("0.#", CultureInfo.InvariantCulture) + " samples" : "")
+                        + (posPulseS > 0 ? " (measured +PW ≈ " + KnobFormat.Engineering(posPulseS, "s") + ")" : "") + ".";
+                    break;
+                }
+                case 4:
+                {
+                    double g = Parse(GlitchMaxBox.Text, 0.0001, ref err, "glitch");
+                    TriggerParamHintText.Text = sampleStr
+                        + (err == null ? " · Glitch ≤ " + (g * fs).ToString("0.#", CultureInfo.InvariantCulture) + " samples" : "")
+                        + (err == null && g < dt ? " (smaller than 1 sample!)" : "") + ".";
+                    break;
+                }
+                case 5:
+                {
+                    double to = Parse(TimeoutBox.Text, 0.001, ref err, "timeout");
+                    TriggerParamHintText.Text = sampleStr
+                        + (err == null ? " · Idle ≥ " + (to * fs).ToString("0.#", CultureInfo.InvariantCulture) + " samples" : "") + ".";
+                    break;
+                }
+                case 7:
+                case 8:
+                {
+                    double r1 = Parse(RfMinBox.Text, 0, ref err, "min");
+                    double r2 = Parse(RfMaxBox.Text, 0.0001, ref err, "max");
+                    double meas = type == 7 ? riseS : fallS;
+                    TriggerParamHintText.Text = sampleStr
+                        + (err == null ? " · Span = " + (r1 * fs).ToString("0.#", CultureInfo.InvariantCulture) + ".." + (r2 * fs).ToString("0.#", CultureInfo.InvariantCulture) + " samples" : "")
+                        + (meas > 0 ? " (measured ≈ " + KnobFormat.Engineering(meas, "s") + ")" : "") + ".";
+                    break;
+                }
+                case 11:
+                {
+                    double su = Parse(ShSetupBox.Text, 0.00001, ref err, "setup");
+                    double ho = Parse(ShHoldBox.Text, 0.00001, ref err, "hold");
+                    TriggerParamHintText.Text = sampleStr
+                        + (err == null ? " · Setup ≈ " + (su * fs).ToString("0.#", CultureInfo.InvariantCulture) + " samp, Hold ≈ " + (ho * fs).ToString("0.#", CultureInfo.InvariantCulture) + " samp" : "") + ".";
+                    break;
+                }
+                default:
+                    TriggerParamHintText.Text = sampleStr + " · Click 'Fit to signal' to auto-scale thresholds from the live trace.";
+                    break;
+            }
         }
 
         /// <summary>R664: the Edge family's coupling tooltip, held in one
@@ -20518,7 +21056,8 @@ namespace Enf.OcsFFT.App.Views
                     _setupHoldFeed = new SetupHoldFeed(new SetupHoldTrigger(
                         sampleRateHz, _shSetup, _shHold, rawLevel,
                         _chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel),
-                        RawHysteresis(), RawHysteresisFor(dataChannel), _trigEdge));
+                        RawHysteresis(), RawHysteresisFor(dataChannel), _trigEdge),
+                        _holdoffSeconds);
                     return _setupHoldFeed;
                 }
                 default:
@@ -20552,6 +21091,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnClear(object sender, RoutedEventArgs e)
         {
             Stop(null);
+            _liveSearchActive = false;
+            UpdateSearchLiveBadge();
+            _searchHasDisplayedResult = false;
+            _searchCriteria = null;
             ScopeChart.ClearAll();
             ResetDisplayBuffers();
             for (int ch = 0; ch < _measurements.Length; ch++)

@@ -1103,248 +1103,400 @@
                         </ScrollViewer>
                         <ScrollViewer x:Name="TriggerTab" VerticalScrollBarVisibility="Auto"
                                       Margin="6,0,6,6" Visibility="Collapsed">
-                            <StackPanel>
-                <WrapPanel Margin="0,6,0,0">
-                    <TextBlock Text="Trigger:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" />
-                    <ComboBox x:Name="TrigTypeCombo" MinWidth="110" SelectedIndex="0" SelectionChanged="OnTrigTypeChanged"
-                              ToolTip="The trigger family. Edge and Window keep their classic engines; every other family rides the unified waveform-rule engine (R152–R170): pulse width, runt, glitch, timeout, nth-edge, rise/fall time and the A-then-B combinations. Settings apply on Run / Single.">
-                        <ComboBoxItem Content="Edge" />
-                        <ComboBoxItem Content="Pulse width" />
-                        <ComboBoxItem Content="Window" />
-                        <ComboBoxItem Content="Runt" />
-                        <ComboBoxItem Content="Glitch" />
-                        <ComboBoxItem Content="Timeout" />
-                        <ComboBoxItem Content="Nth edge" />
-                        <ComboBoxItem Content="Rise time" />
-                        <ComboBoxItem Content="Fall time" />
-                        <ComboBoxItem Content="A→B (time)" />
-                        <ComboBoxItem Content="A→N×B (events)" />
-                        <ComboBoxItem Content="Setup &amp; hold" />
-                    </ComboBox>
-                    <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
-                              ToolTip="The channel the trigger watches. R664: its LEVEL is now drawn on the glass as a dashed guide in that channel&#39;s own divisions (the same transform the trace rides), labelled in volts — and when the level falls outside the ±4 division graticule the notice under the trace says so, which is the case that used to be silent (a 2.5 V level at 500 mV/div sits at 5 div, off screen, and the scope simply never fires). In Triggered (auto), the free-run sweep now also PUBLISHES its window, so DeepMeasure, Ref A, Zoom A–B, Auto-set and Mark all describe the trace you can see instead of the last real trigger.">
-                        <ComboBoxItem Content="CH1" />
-                        <ComboBoxItem Content="CH2" />
-                    </ComboBox>
-                    <ComboBox x:Name="TrigEdgeCombo" MinWidth="84" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
-                        <ComboBoxItem Content="Rising" />
-                        <ComboBoxItem Content="Falling" />
-                        <ComboBoxItem Content="Both" />
-                    </ComboBox>
-                    <TextBlock x:Name="TrigLevelLabel" Text="Level:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                    <TextBox x:Name="TrigLevelBox" Width="72" Text="0" TextChanged="OnAcquisitionConfigChanged" />
-                    <TextBlock x:Name="TrigLevelUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
-                    <TextBlock x:Name="TrigCouplingLabel" Text="Coupling:" VerticalAlignment="Center" Margin="10,0,6,0" />
-                    <ComboBox x:Name="TrigCouplingCombo" MinWidth="88" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
-                              ToolTip="R180 trigger coupling (the Edge family only): DC = the classic rule; AC = the level re-referenced by the whole capture's mean (file replay only — a live stream cannot know the mean); Noise reject = armed hysteresis — an excursion beyond the band arms the trigger, hair-crossing wiggles never fire; HF reject = the sustained crossing — both runs around the level must outlive the width, narrow glitches never fire.">
-                        <ComboBoxItem Content="DC" />
-                        <ComboBoxItem Content="AC" />
-                        <ComboBoxItem Content="Noise rej" />
-                        <ComboBoxItem Content="HF rej" />
-                    </ComboBox>
-                    <TextBox x:Name="TrigRejectBox" Width="56" Margin="6,0,0,0" Text="0.05" TextChanged="OnAcquisitionConfigChanged"
-                             ToolTip="The coupling reject knob: the hysteresis band in V (Noise reject) or the sustained width in samples (HF reject). Ignored by DC and AC — and by every family except Edge. R664: the two units keep SEPARATE remembered values, because a Noise band of 0.05 V re-read as an HF width used to fail ParseInt and refuse the whole trigger update; and the HF width is a sample COUNT, so the time it rejects moves with the sample-rate dial (2 samples = 2 us at 1 MS/s, 200 us at 10 kS/s) — the tooltip prints that time for the rate in force." />
-                    <TextBlock x:Name="TrigRejectUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
-                    <!-- R654 (F6): the advanced families' HYSTERESIS. Core's
-                         rule engine has honored a Schmitt band in every family
-                         machine since R152; until now nothing in the panel
-                         could set it, so every non-edge family ran at zero and
-                         a chattering signal fired once per noise sample. -->
-                    <TextBlock Text="Hysteresis:" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <TextBox x:Name="TrigHystBox" Width="56" Text="0" TextChanged="OnAcquisitionConfigChanged"
-                             ToolTip="The sticky band for the NON-edge trigger families (pulse, runt, glitch, timeout, Nth edge, rise/fall, window, sequence, setup and hold), in volts. A crossing must pass level+band to arm and level-band to re-arm, so a signal resting on the level stops minting one trigger per noise sample. 0 = the plain crossing, bit-identical to every pinned case. The Edge family states its own band through the coupling knob beside it." />
-                    <TextBlock x:Name="TrigHystUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
-                </WrapPanel>
-                <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
-                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                    <StackPanel x:Name="PulseTrigPanel" Orientation="Horizontal" Visibility="Collapsed">
-                        <!-- R49 (S12-06, the S8-05 semantic confirmation): the
-                             width is the pulse that ENDS on the selected edge —
-                             a rising edge measures the LOW pulse that closes on
-                             it, a falling edge the HIGH pulse. -->
-                        <TextBlock Text="Pulse:" VerticalAlignment="Center" Margin="0,0,6,0"
-                                   ToolTip="The width is the pulse that ENDS on the selected edge: a rising edge measures the LOW pulse that closes on it (a falling edge, the HIGH pulse). The engine itself is consistent — this label names its convention." />
-                        <ComboBox x:Name="PulseCondCombo" MinWidth="88" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
-                            <ComboBoxItem Content="&lt;" />
-                            <ComboBoxItem Content="&gt;" />
-                            <ComboBoxItem Content="in range" />
-                            <ComboBoxItem Content="out of range" />
-                        </ComboBox>
-                        <TextBox x:Name="PulseMinBox" Width="60" Margin="6,0,0,0" Text="0.0001"  TextChanged="OnAcquisitionConfigChanged"/>
-                        <TextBlock x:Name="PulseMaxLabel" Text=".." VerticalAlignment="Center" Margin="4,0,4,0" Visibility="Collapsed" />
-                        <TextBox x:Name="PulseMaxBox" Width="60" Text="0.001" Visibility="Collapsed"  TextChanged="OnAcquisitionConfigChanged"/>
-                        <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
-                    </StackPanel>
-                    <StackPanel x:Name="BandTrigPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,0">
-                        <TextBlock Text="Lower:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBox x:Name="TrigLowerBox" Width="60" Text="0.1"  TextChanged="OnAcquisitionConfigChanged"/>
-                        <TextBlock Text="Upper:" VerticalAlignment="Center" Margin="8,0,6,0" />
-                        <TextBox x:Name="TrigUpperBox" Width="60" Text="0.7"  TextChanged="OnAcquisitionConfigChanged"/>
-                        <TextBlock x:Name="WindowEventLabel" Text="on:" VerticalAlignment="Center" Margin="10,0,6,0" Visibility="Collapsed" />
-                        <ComboBox x:Name="WindowEventCombo" MinWidth="76" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnAcquisitionConfigChanged">
-                            <ComboBoxItem Content="Enter" />
-                            <ComboBoxItem Content="Exit" />
-                        </ComboBox>
-                        <ComboBox x:Name="RuntDirCombo" MinWidth="88" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnAcquisitionConfigChanged">
-                            <ComboBoxItem Content="Positive" />
-                            <ComboBoxItem Content="Negative" />
-                        </ComboBox>
-                    </StackPanel>
-                    </StackPanel>
+                            <StackPanel Margin="0,4,0,6">
+                                <!-- 1. SOURCE & FAMILY CARD -->
+                                <GroupBox Header="TRIGGER SOURCE &amp; FAMILY" Padding="8,6">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="62" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Family:" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                            <ComboBox Grid.Column="1" x:Name="TrigTypeCombo" SelectedIndex="0" SelectionChanged="OnTrigTypeChanged"
+                                                      Margin="0,0,6,0"
+                                                      ToolTip="Select the trigger family (12 real-time + search engines).">
+                                                <ComboBoxItem Content="Edge" />
+                                                <ComboBoxItem Content="Pulse width" />
+                                                <ComboBoxItem Content="Window" />
+                                                <ComboBoxItem Content="Runt" />
+                                                <ComboBoxItem Content="Glitch" />
+                                                <ComboBoxItem Content="Timeout" />
+                                                <ComboBoxItem Content="Nth edge" />
+                                                <ComboBoxItem Content="Rise time" />
+                                                <ComboBoxItem Content="Fall time" />
+                                                <ComboBoxItem Content="A→B (time)" />
+                                                <ComboBoxItem Content="A→N×B (events)" />
+                                                <ComboBoxItem Content="Setup &amp; hold" />
+                                            </ComboBox>
+                                            <ComboBox Grid.Column="2" x:Name="TrigChannelCombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
+                                                      Margin="0,0,6,0"
+                                                      ToolTip="Trigger source channel. Level guides are drawn directly on the chart.">
+                                                <ComboBoxItem Content="CH1" />
+                                                <ComboBoxItem Content="CH2" />
+                                            </ComboBox>
+                                            <Button Grid.Column="3" x:Name="FitTriggerButton" Content="Fit to signal"
+                                                    Padding="8,3" FontSize="11" Click="OnFitTriggerFromSignal"
+                                                    ToolTip="Compute realistic threshold and timing parameters from the active channel's live/frozen waveform." />
+                                        </Grid>
 
-                <!-- R171 (E4.7): the unified-engine trigger families.
-                     Visibility is set in code (UpdateTriggerControls). -->
-                <StackPanel x:Name="GlitchTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                    <TextBlock Text="Glitch:" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="A pulse of the chosen family no longer than the limit (width &lt;= limit), at the Level above. Fires at the closing edge — the unified R152 engine." />
-                    <ComboBox x:Name="GlitchPolarityCombo" MinWidth="88" SelectedIndex="2"
-                              ToolTip="Positive selects high pulses; Negative selects low pulses; Either accepts both. A complete pulse must be no longer than the limit. Older presets migrate to Either." SelectionChanged="OnAcquisitionConfigChanged">
-                        <ComboBoxItem Content="Positive" />
-                        <ComboBoxItem Content="Negative" />
-                        <ComboBoxItem Content="Either" />
-                    </ComboBox>
-                    <TextBlock Text="≤" VerticalAlignment="Center" Margin="8,0,6,0" />
-                    <TextBox x:Name="GlitchMaxBox" Width="60" Text="0.0001"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
-                </StackPanel>
-                <StackPanel x:Name="TimeoutTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                    <TextBlock Text="Idle ≥" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="Timeout: the signal stays quiet — no crossings of the Level above in either direction — for at least this long. Fires at the completion point of the quiet interval." />
-                    <TextBox x:Name="TimeoutBox" Width="60" Text="0.001"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
-                </StackPanel>
-                <StackPanel x:Name="NthTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                    <TextBlock Text="N:" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="Fires at every Nth crossing of the Level above in the chosen direction (the live trigger re-arms forever; N = 1 is the plain edge)." />
-                    <TextBox x:Name="NthCountBox" Width="48" Text="2"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="(every Nth crossing)" VerticalAlignment="Center" Margin="6,0,0,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
-                <StackPanel x:Name="RiseFallTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                    <TextBlock Text="Between" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="Rise/fall time between the Lower and Upper levels above (rise: Low crossing → High crossing; fall: the mirror). Inclusive bounds; a one-sample jump through both levels is width 0. Fires at the completing sample — the R170 engine." />
-                    <TextBox x:Name="RfMinBox" Width="60" Text="0"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
-                    <TextBox x:Name="RfMaxBox" Width="60" Text="0.0001"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="s (inclusive)" VerticalAlignment="Center" Margin="4,0,0,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
-                <StackPanel x:Name="ComboTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                    <TextBlock Text="A:" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="The ARM event: an edge on the trigger channel." />
-                    <TextBox x:Name="CmbLevelABox" Width="56" Text="0.5"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <ComboBox x:Name="CmbEdgeACombo" MinWidth="72" Margin="4,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
-                        <ComboBoxItem Content="Rising" />
-                        <ComboBoxItem Content="Falling" />
-                    </ComboBox>
-                    <TextBlock Text="B:" VerticalAlignment="Center" Margin="10,0,6,0"
-                               ToolTip="The FIRE event: an edge on the same trigger channel." />
-                    <TextBox x:Name="CmbLevelBBox" Width="56" Text="0.5"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <ComboBox x:Name="CmbEdgeBCombo" MinWidth="72" Margin="4,0,0,0" SelectedIndex="1" SelectionChanged="OnAcquisitionConfigChanged">
-                        <ComboBoxItem Content="Rising" />
-                        <ComboBoxItem Content="Falling" />
-                    </ComboBox>
-                </StackPanel>
-                <StackPanel x:Name="ComboWindowPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                    <TextBlock Text="Window:" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="B must fire within this time after A (the A→B delay-by-time window). Empty or 'inf' = no window: B fires any time after A. A fires again while waiting = re-arm." />
-                    <TextBox x:Name="CmbWindowBox" Width="60" Text=""  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="s (empty = none)" VerticalAlignment="Center" Margin="4,0,0,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
-                <StackPanel x:Name="ComboEventsPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                    <TextBlock Text="N:" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="The Nth B event after the arm fires (N = 1 is edge-then-edge — the delay-by-events trigger). The LATEST A re-arms and restarts the count." />
-                    <TextBox x:Name="CmbEventsBox" Width="48" Text="2"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="× B" VerticalAlignment="Center" Margin="4,0,0,0" />
-                </StackPanel>
-                <!-- R282at-B24 (the V4 report's one new trigger): the setup & hold
-                     panel — the trigger channel is the CLOCK, the data channel is
-                     chosen here. Violations fire at the committing sample. -->
-                <StackPanel x:Name="SetupHoldTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                    <TextBlock Text="Data:" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="The DATA channel. The trigger channel (the selector beside the trigger type) is the CLOCK. A data transition inside (clock − setup, clock] is a SETUP violation (fires at the clock sample); inside (clock, clock + hold] a HOLD violation (fires at the data sample)." />
-                    <ComboBox x:Name="ShDataChannelCombo" MinWidth="64" Margin="0,0,10,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
-                        <ComboBoxItem Content="CH1" />
-                        <ComboBoxItem Content="CH2" />
-                    </ComboBox>
-                    <TextBlock Text="Data level:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="ShDataLevelBox" Width="56" Text="0.5"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,10,0" />
-                    <TextBlock Text="Setup:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="ShSetupBox" Width="60" Text="0.000001"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,10,0" />
-                    <TextBlock Text="Hold:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox x:Name="ShHoldBox" Width="60" Text="0.000001"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
-                </StackPanel>
-                                <StackPanel x:Name="HoldoffTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
-                    <TextBlock Text="Holdoff:" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="After a fire the trigger ignores events until this many seconds have passed (suppressed events are LOST, never queued). Applies to every unified-engine family; not available on the classic edge and window triggers." />
-                    <TextBox x:Name="TrigHoldoffBox" Width="60" Text="0"  TextChanged="OnAcquisitionConfigChanged"/>
-                    <TextBlock Text="s" VerticalAlignment="Center" Margin="4,0,0,0" />
-                </StackPanel>
+                                        <Grid Margin="0,8,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="74" />
+                                                <ColumnDefinition Width="20" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" x:Name="TrigLevelLabel" Text="Level:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="TrigLevelBox" Text="0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" x:Name="TrigLevelUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <TextBlock Grid.Column="3" Text="Slope:" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="4" x:Name="TrigEdgeCombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Rising" />
+                                                <ComboBoxItem Content="Falling" />
+                                                <ComboBoxItem Content="Both" />
+                                            </ComboBox>
+                                        </Grid>
 
-                <!-- R255-b (ENF's ruling, said several times): the trigger
-                     panel is a REAL-DATA surface. The synthetic proof bench
-                     (Load signal / Run check — a designed 300 ms reference
-                     waveform and its 13-family golden table) is RETIRED
-                     from the UI: the comparison data still lives in Core
-                     (TriggerProof) and in the console self-test
-                     (TriggerProofTests), so the coverage is kept where it
-                     belongs — off the instrument's front panel. Everything
-                     on this tab now works on the shown REAL data. -->
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="90" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="16" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" x:Name="TrigCouplingLabel" Text="Coupling:" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Column="1" x:Name="TrigCouplingCombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
+                                                      Margin="0,0,4,0"
+                                                      ToolTip="Edge family coupling: DC, AC (causal 10 Hz high-pass), Noise reject (hysteresis V), HF reject (sustained samples).">
+                                                <ComboBoxItem Content="DC" />
+                                                <ComboBoxItem Content="AC" />
+                                                <ComboBoxItem Content="Noise rej" />
+                                                <ComboBoxItem Content="HF rej" />
+                                            </ComboBox>
+                                            <TextBox Grid.Column="2" x:Name="TrigRejectBox" Text="0.05" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="3" x:Name="TrigRejectUnit" Text="V" VerticalAlignment="Center" Margin="4,0,8,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <TextBlock Grid.Column="4" Text="Hyst:" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <TextBox Grid.Column="5" x:Name="TrigHystBox" Text="0" TextChanged="OnAcquisitionConfigChanged"
+                                                     ToolTip="Schmitt hysteresis band in Volts for non-Edge trigger families." />
+                                            <TextBlock Grid.Column="6" x:Name="TrigHystUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
 
-                <!-- R173 (E4.7): SEARCH & MARK + THE ZONE TOGGLE - the last
-                     piece of the trigger-UI adoption. -->
-                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                    <TextBlock Text="Search:" FontWeight="SemiBold" VerticalAlignment="Center"
-                               ToolTip="The search tool: find and mark every occurrence of the CURRENT trigger family on the data shown in the chart (a triggered window, a loaded capture or the proof signal). The marks are where the trigger would fire - the same engine, the same factory path as the live acquisition." />
-                    <Button Content="Mark all" MinWidth="72" Margin="8,0,0,0"
-                            Click="OnSearchMarkAll"
-                            ToolTip="Finds every fire of the current trigger family on the shown window and marks it (the triangle mark). Needs the YT display and a full-rate view (a triggered window, a loaded capture, the proof signal or a Go-to-sample window - the decimated full view of a big file is refused rather than searched at the wrong rate)." />
-                    <Button Content="Clear marks" MinWidth="72" Margin="6,0,0,0"
-                            Click="OnSearchClearMarks"
-                            ToolTip="Removes the search marks (the A/B cursors, if on, are restored)." />
-                    <CheckBox x:Name="ZoneQualifyCheck" Content="zone-qualify" Margin="14,0,0,0" VerticalAlignment="Center"
-                              Checked="OnZoneQualifyChanged" Unchecked="OnZoneQualifyChanged"
-                              ToolTip="Zone-qualification (the R154 engine, at last on a UI): only the fires whose zone qualifies are marked. The zone is judged on the samples AFTER each fire position, clipped to the shown window (a zone past the window's end is judged on its visible part, never a guess), and on the channel's VOLTS — R664 fixed a scaling fault that judged them against the trace in divisions, so the bounds meant something different at every V/div rung. Applies to Mark all - the live trigger path is not zone-qualified this round." />
-                    <ComboBox x:Name="ZoneCondCombo" MinWidth="96" Margin="6,0,0,0" SelectedIndex="0"
-                              SelectionChanged="OnSearchCriteriaChanged"
-                              ToolTip="Must enter: every zone must be intersected by at least one sample. Must stay out: no zone may be intersected.">
-                        <ComboBoxItem Content="Must enter" />
-                        <ComboBoxItem Content="Must stay out" />
-                    </ComboBox>
-                </StackPanel>
-                <StackPanel x:Name="ZoneRow" Orientation="Horizontal" Margin="0,4,0,0" IsEnabled="False">
-                    <TextBlock Text="Zone:" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="One zone this round (the Core engine takes lists - the mask tab's segments are the natural future source). Times are seconds AFTER each fire position. The min/max bounds are VOLTS on the channel being searched — R664 corrected this: they used to be compared against the trace in DIVISIONS, so the shipped 0..10 zone selected 0..5.000 V at 500 mV/div (the error factor ran x0.0002..x1000 over the V/div ladder) and the Y-position knob moved the zone. Neither knob affects it now." />
-                    <TextBox x:Name="ZoneStartBox" Width="56" Text="0" TextChanged="OnSearchCriteriaChanged" />
-                    <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
-                    <TextBox x:Name="ZoneEndBox" Width="56" Text="0.001" TextChanged="OnSearchCriteriaChanged" />
-                    <TextBlock Text="s after the fire ·" VerticalAlignment="Center" Margin="8,0,8,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="ZoneMinBox" Width="48" Text="0" TextChanged="OnSearchCriteriaChanged" />
-                    <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
-                    <TextBox x:Name="ZoneMaxBox" Width="48" Text="10" TextChanged="OnSearchCriteriaChanged" />
-                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0"
-                               ToolTip="VOLTS — the channel&#39;s own coupled/probe-corrected volts, the same number the cursors and the measurement panel read. R664: these two boxes were being compared against the trace in DIVISIONS, so a 0..10 zone at 500 mV/div really meant 0..5.000 V and the Y-position knob slid the zone up and down the signal. V/div and position no longer touch the zone."
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
-                <TextBlock x:Name="SearchStatusText" TextWrapping="Wrap" FontSize="10.5" Margin="0,4,0,0"
-                           Foreground="{DynamicResource Brush.TextDim}" />
+                                        <Border Background="#16FFFFFF" BorderBrush="{DynamicResource Brush.Border}"
+                                                BorderThickness="1" CornerRadius="3" Padding="6,4" Margin="0,8,0,0">
+                                            <TextBlock x:Name="TriggerSignalStatsText" FontFamily="Consolas" FontSize="10.5"
+                                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                                       Text="Signal stats: waiting for active waveform..." />
+                                        </Border>
+                                    </StackPanel>
+                                </GroupBox>
 
-                <!-- R106 (E1.5): SEGMENTED ACQUISITION — sequence mode. -->
-                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <CheckBox x:Name="SegmentedCheck" VerticalAlignment="Center" IsChecked="False"
-                              Content="{DynamicResource Str.Segmented}" />
-                    <TextBlock Text="N:" VerticalAlignment="Center" Margin="14,0,6,0" />
-                    <TextBox x:Name="SegmentCountBox" Width="48" Text="8" />
-                    <TextBlock Text="segments" VerticalAlignment="Center" Margin="6,0,0,0"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                </StackPanel>
-                <TextBlock Text="{DynamicResource Str.SegHint}" TextWrapping="Wrap" FontSize="10.5"
-                           Margin="0,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                <!-- 2. ALGORITHM PARAMETERS CARD -->
+                                <GroupBox Header="ALGORITHM PARAMETERS" Padding="8,6" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <!-- Pulse width (1) -->
+                                        <Grid x:Name="PulseTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="100" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="16" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Pulse:" VerticalAlignment="Center"
+                                                       ToolTip="Pulse width that ENDS on the selected polarity/edge." />
+                                            <ComboBox Grid.Column="1" x:Name="PulseCondCombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
+                                                      Margin="0,0,6,0">
+                                                <ComboBoxItem Content="&lt;" />
+                                                <ComboBoxItem Content="&gt;" />
+                                                <ComboBoxItem Content="in range" />
+                                                <ComboBoxItem Content="out of range" />
+                                            </ComboBox>
+                                            <TextBox Grid.Column="2" x:Name="PulseMinBox" Text="0.0001" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="3" x:Name="PulseMaxLabel" Text=".." VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" />
+                                            <TextBox Grid.Column="4" x:Name="PulseMaxBox" Text="0.001" Visibility="Collapsed" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="5" Text="s" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Window (2), Runt (3), Rise/Fall shared bounds (7, 8) -->
+                                        <Grid x:Name="BandTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Lower V:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="TrigLowerBox" Text="0.1" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="Upper V:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                                            <TextBox Grid.Column="3" x:Name="TrigUpperBox" Text="0.7" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="4" x:Name="WindowEventLabel" Text="On:" VerticalAlignment="Center" Margin="8,0,4,0" Visibility="Collapsed" />
+                                            <ComboBox Grid.Column="5" x:Name="WindowEventCombo" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Enter" />
+                                                <ComboBoxItem Content="Exit" />
+                                            </ComboBox>
+                                            <ComboBox Grid.Column="5" x:Name="RuntDirCombo" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Positive" />
+                                                <ComboBoxItem Content="Negative" />
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <!-- Glitch (4) -->
+                                        <Grid x:Name="GlitchTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="26" />
+                                                <ColumnDefinition Width="74" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Glitch:" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Column="1" x:Name="GlitchPolarityCombo" SelectedIndex="2" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Positive" />
+                                                <ComboBoxItem Content="Negative" />
+                                                <ComboBoxItem Content="Either" />
+                                            </ComboBox>
+                                            <TextBlock Grid.Column="2" Text="≤" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                            <TextBox Grid.Column="3" x:Name="GlitchMaxBox" Text="0.0001" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="4" Text="s" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Timeout (5) -->
+                                        <Grid x:Name="TimeoutTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="78" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Idle ≥" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="TimeoutBox" Text="0.001" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="s (no crossing)" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Nth edge (6) -->
+                                        <Grid x:Name="NthTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Nth N:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="NthCountBox" Text="2" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="(fire on every Nth crossing)" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Rise / Fall time (7, 8) -->
+                                        <Grid x:Name="RiseFallTrigPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="18" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Span (s):" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="RfMinBox" Text="0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text=".." VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                            <TextBox Grid.Column="3" x:Name="RfMaxBox" Text="0.0005" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="4" Text="s (inclusive)" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- A->B / A->NxB (9, 10) -->
+                                        <Grid x:Name="ComboTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="22" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Event A:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Row="0" Grid.Column="1" x:Name="CmbLevelABox" Text="0.5" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="0" Grid.Column="2" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Row="0" Grid.Column="3" x:Name="CmbEdgeACombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Rising" />
+                                                <ComboBoxItem Content="Falling" />
+                                            </ComboBox>
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Event B:" VerticalAlignment="Center" Margin="0,6,0,0" />
+                                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="CmbLevelBBox" Text="0.5" Margin="0,6,0,0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="2" Text="V" VerticalAlignment="Center" Margin="4,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Row="1" Grid.Column="3" x:Name="CmbEdgeBCombo" SelectedIndex="1" Margin="0,6,0,0" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Rising" />
+                                                <ComboBoxItem Content="Falling" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid x:Name="ComboWindowPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Window:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="CmbWindowBox" Text="" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="s (empty = unbounded)" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+                                        <Grid x:Name="ComboEventsPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Count N:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="CmbEventsBox" Text="2" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="× B events after A" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Setup & hold (11) -->
+                                        <Grid x:Name="SetupHoldTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Data ch:" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ShDataChannelCombo" SelectedIndex="1" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="CH1" />
+                                                <ComboBoxItem Content="CH2" />
+                                            </ComboBox>
+                                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Level:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                                            <TextBox Grid.Row="0" Grid.Column="3" x:Name="ShDataLevelBox" Text="0.5" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="0" Grid.Column="4" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Setup:" VerticalAlignment="Center" Margin="0,6,0,0" />
+                                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="ShSetupBox" Text="0.00001" Margin="0,6,0,0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="2" Text="s · Hold:" VerticalAlignment="Center" Margin="6,6,4,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                            <TextBox Grid.Row="1" Grid.Column="3" x:Name="ShHoldBox" Text="0.00001" Margin="0,6,0,0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="4" Text="s" VerticalAlignment="Center" Margin="4,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Holdoff (shared across families 1, 3..11) -->
+                                        <Grid x:Name="HoldoffTrigPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Holdoff:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="TrigHoldoffBox" Text="0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="s (suppress re-arm after fire)" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <TextBlock x:Name="TriggerParamHintText" FontFamily="Consolas" FontSize="10.5"
+                                                   TextWrapping="Wrap" Margin="0,6,0,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}"
+                                                   Text="Edge mode: fires on every crossing at Level." />
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <!-- 3. SEARCH & MARK ALL CARD -->
+                                <GroupBox Header="SEARCH &amp; MARK ALL" Padding="8,6" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" x:Name="SearchMarkAllButton" Content="Mark all" MinWidth="82" Padding="10,4"
+                                                    FontWeight="SemiBold" Click="OnSearchMarkAll"
+                                                    ToolTip="Finds and marks every match of the current trigger algorithm on the trace. Stays sticky/live across incoming triggered captures until Clear marks is clicked." />
+                                            <Button Grid.Column="1" Content="Clear marks" MinWidth="82" Padding="10,4" Margin="6,0,0,0"
+                                                    Click="OnSearchClearMarks" />
+                                            <Border Grid.Column="3" x:Name="SearchLiveBadge" Visibility="Collapsed"
+                                                    Background="#263CE07A" BorderBrush="#FF3CE07A" BorderThickness="1"
+                                                    CornerRadius="3" Padding="6,2" VerticalAlignment="Center">
+                                                <TextBlock Text="● LIVE SEARCH" FontSize="10" FontWeight="Bold" Foreground="#FF3CE07A" />
+                                            </Border>
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                            <CheckBox x:Name="ZoneQualifyCheck" Content="Zone-qualify matches" VerticalAlignment="Center"
+                                                      Checked="OnZoneQualifyChanged" Unchecked="OnZoneQualifyChanged" />
+                                            <ComboBox x:Name="ZoneCondCombo" MinWidth="108" Margin="10,0,0,0" SelectedIndex="0"
+                                                      SelectionChanged="OnSearchCriteriaChanged">
+                                                <ComboBoxItem Content="Must enter" />
+                                                <ComboBoxItem Content="Must stay out" />
+                                            </ComboBox>
+                                        </StackPanel>
+
+                                        <Grid x:Name="ZoneRow" Margin="0,6,0,0" IsEnabled="False">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="66" />
+                                                <ColumnDefinition Width="18" />
+                                                <ColumnDefinition Width="66" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Window:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Row="0" Grid.Column="1" x:Name="ZoneStartBox" Text="0" TextChanged="OnSearchCriteriaChanged" />
+                                            <TextBlock Grid.Row="0" Grid.Column="2" Text=".." VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                            <TextBox Grid.Row="0" Grid.Column="3" x:Name="ZoneEndBox" Text="0.001" TextChanged="OnSearchCriteriaChanged" />
+                                            <TextBlock Grid.Row="0" Grid.Column="4" Text="s after fire" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Voltage:" VerticalAlignment="Center" Margin="0,6,0,0" />
+                                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="ZoneMinBox" Text="0" Margin="0,6,0,0" TextChanged="OnSearchCriteriaChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="2" Text=".." VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                                            <TextBox Grid.Row="1" Grid.Column="3" x:Name="ZoneMaxBox" Text="10" Margin="0,6,0,0" TextChanged="OnSearchCriteriaChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="4" Text="V (display volts)" VerticalAlignment="Center" Margin="6,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <Border Background="#16FFFFFF" BorderBrush="{DynamicResource Brush.Border}"
+                                                BorderThickness="1" CornerRadius="3" Padding="6,5" Margin="0,8,0,0">
+                                            <TextBlock x:Name="SearchStatusText" TextWrapping="Wrap" FontSize="10.5"
+                                                       Foreground="{DynamicResource Brush.TextDim}"
+                                                       Text="Ready — click Mark all to mark every trigger match on the active trace." />
+                                        </Border>
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <!-- 4. SEGMENTED ACQUISITION -->
+                                <GroupBox Header="SEGMENTED CAPTURE" Padding="8,6" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <CheckBox x:Name="SegmentedCheck" VerticalAlignment="Center" IsChecked="False"
+                                                      Content="{DynamicResource Str.Segmented}" />
+                                            <TextBlock Text="N:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                                            <TextBox x:Name="SegmentCountBox" Width="48" Text="8" />
+                                            <TextBlock Text="segments" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </StackPanel>
+                                        <TextBlock Text="{DynamicResource Str.SegHint}" TextWrapping="Wrap" FontSize="10.5"
+                                                   Margin="0,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                    </StackPanel>
+                                </GroupBox>
                             </StackPanel>
                         </ScrollViewer>
                         <ScrollViewer x:Name="MeasureTab" VerticalScrollBarVisibility="Auto"

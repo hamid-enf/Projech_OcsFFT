@@ -368,7 +368,10 @@ namespace Enf.OcsFFT.App.Views
         private bool _spectrumCursorSet;   // R78: the A/B cursor pair on the spectrum
         private double _spectrumCursorA;
         private double _spectrumCursorB;
-        private SimpleLineChart WaveformChart;   // R79: created in the ctor (namescope law)
+        private double[] _cachedFloorRefDb;
+        private double[] _floorScratch;
+        private double _cachedOriginalFloorDb;
+        private Enf.OcsFFT.App.Controls.NativeFftChart WaveformChart;   // R79: created in the ctor (namescope law)
 
         public FftAnalyzerWindow(PerformanceProfile profile)
         {
@@ -448,7 +451,7 @@ namespace Enf.OcsFFT.App.Views
             // charts start with their capture-overview strips OFF (the
             // 250 ms envelope timer never starts); the two checkboxes in
             // the options panel turn them on.
-            WaveformChart = new SimpleLineChart();
+            WaveformChart = new Enf.OcsFFT.App.Controls.NativeFftChart();
             WaveformChart.IsOverviewVisible = false;
             WaveformHost.HostContent = WaveformChart;
             // R199a: the waveform's chart-epoch wiring - AFTER the creation
@@ -2152,10 +2155,15 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (_originalDb[k] > refMaxDb) refMaxDb = _originalDb[k];
                 }
-                // R7-2: the same corrected floor law (the helper mutates
-                // its band — the clone is the fit's own copy) — the fit
-                // must not jump 1.59 dB the moment the editor opens.
-                floorDb = SpectrumAnalyzer.MedianNoiseFloorDb((double[])_originalDb.Clone());
+                if (!object.ReferenceEquals(_cachedFloorRefDb, _originalDb))
+                {
+                    if (_floorScratch == null || _floorScratch.Length != _originalDb.Length)
+                        _floorScratch = new double[_originalDb.Length];
+                    Array.Copy(_originalDb, _floorScratch, _originalDb.Length);
+                    _cachedOriginalFloorDb = SpectrumAnalyzer.MedianNoiseFloorDb(_floorScratch);
+                    _cachedFloorRefDb = _originalDb;
+                }
+                floorDb = _cachedOriginalFloorDb;
             }
             double yMax = refMaxDb + 6.0;
             double yMin = floorDb - 6.0;

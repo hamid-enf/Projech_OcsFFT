@@ -644,17 +644,17 @@
             </Grid.RowDefinitions>
             <GroupBox x:Name="SpectrumGroup" Grid.Row="0" Header="SPECTRUM dB — orange: the spectrum">
                 <Grid>
-                    <charting:SimpleLineChart x:Name="SpectrumChart" />
+                    <controls:NativeFftChart x:Name="SpectrumChart" />
                     <!-- Stage 7.0: easy zoom + fit on every chart. -->
                     <charting:ZoomToolbar x:Name="SpectrumZoomBar" HorizontalAlignment="Right"
-                                          VerticalAlignment="Top" Margin="0,6,8,0" />
+                                          VerticalAlignment="Top" Margin="0,12,18,0" />
                     <Button Content="Native spectrum…" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                            Margin="0,0,8,8" Padding="8,4" Click="OnNativeSpectrumPreviewClicked"
+                            Margin="0,0,18,44" Padding="8,4" Click="OnNativeSpectrumPreviewClicked"
                             ToolTip="Open a separate copy of the visible last-computed FFT bins; no live refresh, no replacement of the existing chart." />
                     <!-- R78 (stage 7.3): the draggable A/B cursor readout —
                          frequencies, levels and delta-f live while you drag. -->
                     <Border x:Name="CursorReadout" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                            Margin="8,0,0,8" Background="#CC232329" BorderBrush="#FF3A3A42"
+                            Margin="72,0,0,44" Background="#CC141820" BorderBrush="#FF3A4456"
                             BorderThickness="1" CornerRadius="3" Padding="8,3,8,3" Visibility="Collapsed">
                         <TextBlock x:Name="CursorReadoutText" FontFamily="Consolas" FontSize="11.5"
                                    Foreground="{DynamicResource Brush.Text}" />
