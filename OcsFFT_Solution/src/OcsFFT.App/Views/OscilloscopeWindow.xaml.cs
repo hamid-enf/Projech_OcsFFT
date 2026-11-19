@@ -895,6 +895,19 @@ namespace Enf.OcsFFT.App.Views
         private bool _autoMode;                         // Triggered (auto): the free-run fallback
         private long _lastWindowTicks;                  // AUTO's watchdog clock (R655/F7: MonoClock)
         private DispatcherTimer _autoTimer;
+        private DispatcherTimer _triggerStatusTimer;
+        private readonly object _reusableTrigGate = new object();
+        private int _reusableArmRev = -1;
+        private double _reusableFs;
+        private ChannelCoupling _reusableCoupling = ChannelCoupling.DC;
+        private ChannelCoupling _reusableDataCoupling = ChannelCoupling.DC;
+        private bool _reusableInvert;
+        private int _reusableTrigCh = -1;
+        private int _reusableTrigType;
+        private double _reusableRawLevel;
+        private TriggerEdge _reusableEdge = TriggerEdge.Rising;
+        private IStreamTrigger _reusableAdvanced;
+        private int _reusablePairedCh = -1;
         private double[][] _transformScratch;
         private double[][] _drainTransformScratch;   // R282at A6 (agent 1 F-20): the drain's OWN fork — the UI's display paths (DrawZoom was the one live sharer) never read the buffer the drain is writing
         // R255-a (the math continuity law, BUG-012): the rolling math channel
@@ -4517,6 +4530,27 @@ namespace Enf.OcsFFT.App.Views
 
         // ---------------- AUTO: the free-run fallback ----------------
 
+        private void EnsureTriggerStatusTimer()
+        {
+            if (_triggerStatusTimer != null) return;
+            _triggerStatusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _triggerStatusTimer.Tick += delegate
+            {
+                if (!_running || !_triggerMode)
+                {
+                    if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
+                    return;
+                }
+                if (PackedRawStatusText != null)
+                {
+                    var board = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+                    string wire = board == null ? "wire: idle" : FormatPackedWireStatus(board.PackedWireObservation);
+                    if (PackedRawStatusText.Text != wire) PackedRawStatusText.Text = wire;
+                }
+                UpdateStatus();
+            };
+        }
+
         private void EnsureAutoTimer()
         {
             if (_autoTimer != null) return;
@@ -4542,30 +4576,16 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_autoHandoffInFlight) return;   // R24: a handoff owns the cycle
             if (!MonoClock.DueSince(_lastWindowTicks, AutoSweepBudgetMs())) return;
-            // The AUTO law: no edge for the whole budget -> the scope shows
-            // life anyway (one free-run window), then re-arms the trigger.
-            // R24/V2 S5-03: the WHOLE handoff rides a worker now — the UI
-            // thread never Waits the capture task (the old task.Wait(250)
-            // was a 250 ms UI block per sweep) and never sweeps beside a
-            // live task (AutoSweep runs ONLY after the old task completed;
-            // the old shape could leave THREE consumers dividing one
-            // stream — the stalled task, the new task, and the sweep).
+            // Advance _triggerGeneration immediately on the UI thread before signalling
+            // _stopTriggered so the exiting old TriggerLoop's TriggerLoopTail sees a stale
+            // generation and NEVER calls StopRunDevice() / _running = false mid-handoff.
             _autoHandoffInFlight = true;
             _stopTriggered = true;
             Task old = _triggerTask;
-            int myGeneration = _triggerGeneration;
+            int myGeneration = ++_triggerGeneration;
             Task.Run(delegate { RunAutoSweepHandoff(old, myGeneration); });
         }
 
-        /// <summary>R24/V2 S5-03: the AUTO sweep handoff, OFF the UI
-        /// thread. The worker waits the old capture task (bounded, 250 ms
-        /// — on the WORKER thread now), then marshals back: sweep + rearm
-        /// only if this handoff still owns the run. A task that will not
-        /// exit DEFERS the sweep — the honest outcome; the old shape
-        /// cleared the flag regardless and revived the stalled task
-        /// forever (it kept stealing samples from every later run). The
-        /// flag stays UP on the deferred path and the next tick retries
-        /// the handoff; the UI stayed responsive throughout.</summary>
         private void RunAutoSweepHandoff(Task old, int myGeneration)
         {
             if (old != null)
@@ -4585,15 +4605,15 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (!exited)
                 {
-                    // the stalled-consumer disease: sweeping now would put
-                    // a THIRD consumer on the stream. Defer — no samples
-                    // are stolen, the decimated trigger simply waits.
+                    // Defer sweep until the capture task exits; because _triggerGeneration
+                    // already advanced, the task exits cleanly at its next slice without
+                    // TriggerLoopTail tearing down the run.
                     _autoHandoffInFlight = false;
-                    ConfigHint.Text = "AUTO: the capture task is not exiting — sweep deferred (no samples are stolen; the UI stays responsive).";
+                    ConfigHint.Text = "AUTO: waiting for current capture slice — sweep deferred (UI & board stay live).";
                     return;
                 }
                 AutoSweep();
-                if (!_running || !_autoMode)
+                if (!_running || !_autoMode || myGeneration != _triggerGeneration)
                 {
                     _autoHandoffInFlight = false;
                     return;
@@ -5783,6 +5803,12 @@ namespace Enf.OcsFFT.App.Views
 
             BeginLiveView();   // triggered and Single starts retire the file-view owner too
             _running = true;
+            _stopTriggered = false;
+            lock (_reusableTrigGate)
+            {
+                _reusableArmRev = -1;
+                _reusableAdvanced = null;
+            }
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
@@ -5796,6 +5822,8 @@ namespace Enf.OcsFFT.App.Views
                 EnsureAutoTimer();
                 _autoTimer.Start();
             }
+            EnsureTriggerStatusTimer();
+            _triggerStatusTimer.Start();
             UpdateStatus();
             ReportWorkbenchBusy();
             // R282m (his «هنوز مشکل دکمه سینگل ... اتفاقی نمیافته» — the LOUD
@@ -6191,8 +6219,9 @@ namespace Enf.OcsFFT.App.Views
             int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, channel));
             if (_chanCfg[ch].Coupling == ChannelCoupling.AC)
             {
-                double raw = _chanCfg[ch].RawDeltaFromVolts(displayedVolts);
-                return _chanCfg[ch].Invert ? -raw : raw;
+                // OrientTrigger already applies the channel's Invert sign downstream of AC HPF,
+                // so the comparator threshold stays positive-oriented in display polarity.
+                return _chanCfg[ch].RawDeltaFromVolts(displayedVolts);
             }
             return _chanCfg[ch].TriggerLevelFromVolts(displayedVolts);
         }
@@ -6285,34 +6314,25 @@ namespace Enf.OcsFFT.App.Views
                         && _chanCfg[_trigChannel].Invert;
                     ChannelCoupling curDataCoupling = (cachedPairedChannel >= 0 && _chanCfg != null && cachedPairedChannel < _chanCfg.Length)
                         ? _chanCfg[cachedPairedChannel].Coupling : ChannelCoupling.DC;
-                    // Reuse the stateful AC-coupled/stream trigger across captures in the
-                    // same arm revision so continuous AC DC-tracking never drops between sweeps.
-                    if (armRev != builtArmRev || Math.Abs(curFs - builtFs) > 1e-6
-                        || curCoupling != builtCoupling || curInvert != builtInvert
-                        || curDataCoupling != builtDataCoupling)
+                    // Reuse the stateful AC-coupled/stream trigger across captures AND across
+                    // AUTO-sweep re-arms in the same arm revision so continuous AC DC-tracking
+                    // never drops its 10 Hz capacitor charge between sweeps.
+                    lock (_reusableTrigGate)
                     {
-                        lock (_triggerOptionsGate)
+                        bool canReuse = armRev == _reusableArmRev
+                            && Math.Abs(curFs - _reusableFs) <= 1e-6
+                            && curCoupling == _reusableCoupling
+                            && curInvert == _reusableInvert
+                            && curDataCoupling == _reusableDataCoupling
+                            && (_reusablePairedCh < 0 || curDataCoupling == _reusableDataCoupling);
+                        if (canReuse && (armRev != builtArmRev || Math.Abs(curFs - builtFs) > 1e-6))
                         {
-                            triggerChannel = _trigChannel;
-                            triggerType = _trigType;
-                            edge = _trigEdge;
-                            rawLevel = RawTrigLevel();
-                            double fs = _sources[triggerChannel].SampleRateHz;
-                            bool trigChAc = _chanCfg[triggerChannel].Coupling == ChannelCoupling.AC;
-                            if (triggerType == 0 && (_trigCoupling != TriggerCoupling.DC || _chanCfg[triggerChannel].Invert || trigChAc))
-                            {
-                                double lvl = ChannelTriggerLevelForStream(triggerChannel, _trigLevel);
-                                advanced = WrapTriggerForChannelCoupling(
-                                    OrientTrigger(BuildEdgeStream(fs, lvl, edge)),
-                                    triggerChannel, triggerType, fs);
-                            }
-                            else if (triggerType != 0)
-                            {
-                                double lvl = ChannelTriggerLevelForStream(triggerChannel, _trigLevel);
-                                IStreamTrigger coreTrig = OrientTrigger(BuildAdvancedTrigger(fs, lvl));
-                                if (coreTrig is IPairedStreamTrigger) pairedChannel = _setupHoldDataChannel;
-                                advanced = WrapTriggerForChannelCoupling(coreTrig, triggerChannel, triggerType, fs);
-                            }
+                            triggerChannel = _reusableTrigCh;
+                            triggerType = _reusableTrigType;
+                            rawLevel = _reusableRawLevel;
+                            edge = _reusableEdge;
+                            advanced = _reusableAdvanced;
+                            pairedChannel = _reusablePairedCh;
                             cachedTriggerChannel = triggerChannel;
                             cachedTriggerType = triggerType;
                             cachedRawLevel = rawLevel;
@@ -6320,21 +6340,72 @@ namespace Enf.OcsFFT.App.Views
                             cachedAdvanced = advanced;
                             cachedPairedChannel = pairedChannel;
                             builtArmRev = armRev;
-                            builtFs = fs;
-                            builtCoupling = _chanCfg[triggerChannel].Coupling;
-                            builtInvert = _chanCfg[triggerChannel].Invert;
-                            builtDataCoupling = (pairedChannel >= 0 && pairedChannel < _chanCfg.Length)
-                                ? _chanCfg[pairedChannel].Coupling : ChannelCoupling.DC;
+                            builtFs = _reusableFs;
+                            builtCoupling = _reusableCoupling;
+                            builtInvert = _reusableInvert;
+                            builtDataCoupling = _reusableDataCoupling;
                         }
-                    }
-                    else
-                    {
-                        triggerChannel = cachedTriggerChannel;
-                        triggerType = cachedTriggerType;
-                        rawLevel = cachedRawLevel;
-                        edge = cachedEdge;
-                        advanced = cachedAdvanced;
-                        pairedChannel = cachedPairedChannel;
+                        else if (armRev != builtArmRev || Math.Abs(curFs - builtFs) > 1e-6
+                            || curCoupling != builtCoupling || curInvert != builtInvert
+                            || curDataCoupling != builtDataCoupling)
+                        {
+                            lock (_triggerOptionsGate)
+                            {
+                                triggerChannel = _trigChannel;
+                                triggerType = _trigType;
+                                edge = _trigEdge;
+                                rawLevel = RawTrigLevel();
+                                double fs = _sources[triggerChannel].SampleRateHz;
+                                bool trigChAc = _chanCfg[triggerChannel].Coupling == ChannelCoupling.AC;
+                                if (triggerType == 0 && (_trigCoupling != TriggerCoupling.DC || _chanCfg[triggerChannel].Invert || trigChAc))
+                                {
+                                    double lvl = ChannelTriggerLevelForStream(triggerChannel, _trigLevel);
+                                    advanced = WrapTriggerForChannelCoupling(
+                                        OrientTrigger(BuildEdgeStream(fs, lvl, edge)),
+                                        triggerChannel, triggerType, fs);
+                                }
+                                else if (triggerType != 0)
+                                {
+                                    double lvl = ChannelTriggerLevelForStream(triggerChannel, _trigLevel);
+                                    IStreamTrigger coreTrig = OrientTrigger(BuildAdvancedTrigger(fs, lvl));
+                                    if (coreTrig is IPairedStreamTrigger) pairedChannel = _setupHoldDataChannel;
+                                    advanced = WrapTriggerForChannelCoupling(coreTrig, triggerChannel, triggerType, fs);
+                                }
+                                cachedTriggerChannel = triggerChannel;
+                                cachedTriggerType = triggerType;
+                                cachedRawLevel = rawLevel;
+                                cachedEdge = edge;
+                                cachedAdvanced = advanced;
+                                cachedPairedChannel = pairedChannel;
+                                builtArmRev = armRev;
+                                builtFs = fs;
+                                builtCoupling = _chanCfg[triggerChannel].Coupling;
+                                builtInvert = _chanCfg[triggerChannel].Invert;
+                                builtDataCoupling = (pairedChannel >= 0 && pairedChannel < _chanCfg.Length)
+                                    ? _chanCfg[pairedChannel].Coupling : ChannelCoupling.DC;
+
+                                _reusableArmRev = builtArmRev;
+                                _reusableFs = builtFs;
+                                _reusableCoupling = builtCoupling;
+                                _reusableDataCoupling = builtDataCoupling;
+                                _reusableInvert = builtInvert;
+                                _reusableTrigCh = cachedTriggerChannel;
+                                _reusableTrigType = cachedTriggerType;
+                                _reusableRawLevel = cachedRawLevel;
+                                _reusableEdge = cachedEdge;
+                                _reusableAdvanced = cachedAdvanced;
+                                _reusablePairedCh = cachedPairedChannel;
+                            }
+                        }
+                        else
+                        {
+                            triggerChannel = cachedTriggerChannel;
+                            triggerType = cachedTriggerType;
+                            rawLevel = cachedRawLevel;
+                            edge = cachedEdge;
+                            advanced = cachedAdvanced;
+                            pairedChannel = cachedPairedChannel;
+                        }
                     }
                     if (triggerType == 0 && advanced == null)
                     {
@@ -6467,6 +6538,7 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != _triggerGeneration) return; // a newer run owns the UI
+                if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
                 _running = false;
                 StopRunDevice();   // R115: the border closes with the run
                 RunButton.Content = "Run";
@@ -9835,6 +9907,12 @@ namespace Enf.OcsFFT.App.Views
                 if (HoldButton != null) HoldButton.Content = "Hold";
             }
             if (_autoTimer != null) _autoTimer.Stop();   // R236: AUTO's watchdog dies with the run
+            if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
+            lock (_reusableTrigGate)
+            {
+                _reusableArmRev = -1;
+                _reusableAdvanced = null;
+            }
             _stopTriggered = true;
             _triggerGeneration++; // invalidate any queued callbacks from the task
             // R255-b (the stop-path freeze law): the UI thread no longer
@@ -21539,6 +21617,19 @@ namespace Enf.OcsFFT.App.Views
             _setupHoldFeed = null;   // R282at-B24: only case 11 leaves it non-null
             double loLvl = ChannelTriggerLevelForStream(_trigChannel, _trigLower);
             double hiLvl = ChannelTriggerLevelForStream(_trigChannel, _trigUpper);
+            if (_trigType == 2 || _trigType == 3 || _trigType == 7 || _trigType == 8)
+            {
+                if (loLvl > hiLvl)
+                {
+                    double tmp = loLvl;
+                    loLvl = hiLvl;
+                    hiLvl = tmp;
+                }
+                if (_trigType != 2 && Math.Abs(hiLvl - loLvl) <= 1e-12)
+                {
+                    hiLvl = loLvl + 1e-9;
+                }
+            }
             switch (_trigType)
             {
                 case 1:
@@ -21934,6 +22025,7 @@ namespace Enf.OcsFFT.App.Views
             _timebaseDwellTimer.Stop();
             _timebaseDwellPending = false;   // the ghost chain's head — no pending rung outlives the window
             if (_autoTimer != null) _autoTimer.Stop();
+            if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
             if (_singleArmTimer != null) _singleArmTimer.Stop();
             StopDmmLogger();       // R192: never leak the CSV logger on close
             _running = false;

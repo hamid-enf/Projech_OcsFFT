@@ -173,6 +173,28 @@ namespace Enf.OcsFFT.App.Views
         private double[] _liveMaskRegionStarts;
         private double[] _liveMaskRegionEnds;
         private string[] _liveMaskRegionLabels;
+
+        private enum LiveOpKind { Mask, Harmonic, NoiseGate, BinEdit }
+        private sealed class LiveSpectralOp
+        {
+            public LiveOpKind Kind;
+            public string Summary;
+            public double[] MaskGain;
+            public int[] HarmonicOrders;
+            public bool KeepOnly;
+            public double GateDb;
+            public double BinFreqHz;
+            public bool BinZero;
+            public bool HasBinAmp;
+            public double BinAmp;
+            public bool HasBinPhaseDeg;
+            public double BinPhaseDeg;
+        }
+        private readonly List<LiveSpectralOp> _livePipeline = new List<LiveSpectralOp>();
+        private double[] _editedIfftCleanWaveform;
+        private double[] _activeCumulativeMask;
+        private IfftQualityReport _lastIfftQuality;
+        private bool _holdLiveOnEdit;
         // R258 (the "CH1 = 50 Hz but the axis runs to 250 kHz" verdict): the
         // spectrum X span has TWO owned modes — FULL (0 .. fs/2, the honest
         // whole band) and FIT (auto-zoom to the signal: 0 .. 1.25 x the
@@ -1069,6 +1091,9 @@ namespace Enf.OcsFFT.App.Views
             _liveSkippedTicks = 0;
             _livePausedAnnounced = false;
             _liveMaskGain = null;   // R260: a fresh session starts unmasked
+            _livePipeline.Clear();
+            _activeCumulativeMask = null;
+            _editedIfftCleanWaveform = null;
             // R258 (the "50 Hz on a 250 kHz axis" verdict): a live session
             // STARTS in fit-span mode — the X axis zooms to the signal's
             // band instead of stretching a 50 Hz line across 0.1 percent of
@@ -1173,21 +1198,13 @@ namespace Enf.OcsFFT.App.Views
                 _liveSkippedTicks++;   // the coalescing law: drop the frame, keep the newest
                 return;
             }
-            // R258 (the "Apply mask does nothing on live" verdict): while
-            // the editor holds a modification the refresh WAITS — the next
-            // analysis would open a FRESH editor and discard the edit. The
-            // hold is announced ONCE, not per tick. R259: the announcement
-            // is now UNMISSABLE (ENF's «دیگه استاپ کرد و حرکتی نمی‌کنه —
-            // نمی‌دونم یعنی داره کار می‌کنه یا چیز دیگری»): the LIVE
-            // button itself says the session is HELD on your edit, so a
-            // paused refresh can never read as a dead window.
-            if (_editor != null && _editor.IsModified && _liveMaskGain == null)
+            if (_holdLiveOnEdit && _editor != null && _editor.IsModified)
             {
                 if (!_livePausedAnnounced)
                 {
                     _livePausedAnnounced = true;
                     LiveButton.Content = "Live ⏸ edit held";
-                    HintText.Text = "Live refresh is HOLDING your spectrum edit — the spectrum on screen is your EDITED one (not stale). Undo / Reset editor releases the refresh (or stop live; the last spectrum stays).";
+                    HintText.Text = "Live refresh is FROZEN on your edit (Freeze live on edit is checked). Uncheck it or Undo/Reset to stream live.";
                 }
                 return;
             }
@@ -1195,48 +1212,29 @@ namespace Enf.OcsFFT.App.Views
             {
                 _livePausedAnnounced = false;
             }
-            // R260: the button names the ride (the mask is ON and live —
-            // not a dead chart).
-            string liveContent = _liveMaskGain != null ? "Live · mask ON" : "Live scope ■";
+            string liveContent = _livePipeline.Count > 0
+                ? ("Live · " + _livePipeline.Count.ToString(CultureInfo.InvariantCulture) + " filter(s) ON")
+                : (_liveMaskGain != null ? "Live · mask ON" : "Live scope ■");
             if (LiveButton.Content as string != liveContent)
             {
                 LiveButton.Content = liveContent;
             }
-            // R261 (the mask that "happened for a moment and went away"):
-            // the ride now survives stream hiccups. Only two REAL grid
-            // changes retire it — the user's block-combo change (a
-            // different bin grid) and a run whose sample rate changed (the
-            // bins' Hz meaning). A SHORT ring (warmup, a restarted run) no
-            // longer retires it — the analysis waits for the stream to fill
-            // the mask's block instead (see RunAnalysis).
-            if (_liveMaskGain != null)
+            if (_liveMaskGain != null || HasFixedLengthMaskOp())
             {
                 double runFs = ScopeTapHub.Current.SampleRateHz;
                 if (SelectedBlock() != _liveMaskComboAtApply)
                 {
-                    _liveMaskGain = null;
-                    _liveMaskWaitAnnounced = false;
-                    HintText.Text = "The live mask retired — the block length changed (its bins changed meaning). Re-apply it on the new block.";
+                    RetireFixedMaskOps("The live fixed-grid mask retired — block length changed; frequency-adaptive ops kept.");
                 }
                 else if (runFs > 0 && _liveMaskFs > 0 && Math.Abs(runFs - _liveMaskFs) > 1e-9)
                 {
-                    _liveMaskGain = null;
-                    _liveMaskWaitAnnounced = false;
-                    HintText.Text = "The live mask retired — the run's sample rate changed (its bins changed meaning). Re-apply it on the new rate.";
+                    RetireFixedMaskOps("The live fixed-grid mask retired — sample rate changed; frequency-adaptive ops kept.");
                 }
                 else if (ScopeTapHub.RateEpoch != _liveMaskEpoch)
                 {
-                    // R654 (F4): the rate is back where it was, so the
-                    // comparison above is silent — and it is silent about
-                    // the wrong thing. The ring now holds samples from two
-                    // time bases, so the next block can straddle the
-                    // boundary and its bins would mean two things at once.
-                    _liveMaskGain = null;
-                    _liveMaskWaitAnnounced = false;
                     _liveMaskEpoch = ScopeTapHub.RateEpoch;
-                    HintText.Text = "The live mask retired — the sample rate MOVED and came back (rate epoch "
-                        + ScopeTapHub.RateEpoch.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        + "), so the ring spans two time bases and a block can straddle the boundary. Re-apply it.";
+                    RetireFixedMaskOps("The live fixed-grid mask retired — rate epoch changed ("
+                        + ScopeTapHub.RateEpoch.ToString(CultureInfo.InvariantCulture) + ").");
                 }
             }
             // R269 (his «apply mask رو می‌زنم و بعد [live] channel رو فعال
@@ -1804,6 +1802,10 @@ namespace Enf.OcsFFT.App.Views
             HintText.Text = "Analyzing…";
             double[] liveMask = _liveRunning ? _liveMaskGain : null;
             bool liveMaskWasWanted = liveMask != null;
+            List<LiveSpectralOp> liveOpsSnap = (_liveRunning && _livePipeline.Count > 0)
+                ? new List<LiveSpectralOp>(_livePipeline)
+                : null;
+            bool editorOnCh2Snap = _editorOnCh2;
             System.Threading.Tasks.Task.Run(delegate
             {
                 try
@@ -1821,23 +1823,12 @@ namespace Enf.OcsFFT.App.Views
                         hint = "Capture shorter than the selected block — analyzed the first "
                             + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
                     }
-                    // R60 (S13-03 — the audit's silent silence): a non-finite
-                    // block is INVALID, not quiet — the -240 dB floor must
-                    // never pass broken input off as silence. The counter is
-                    // the truth the floor can't say (one NaN sample poisons
-                    // every bin of the transform).
                     if (result.NonFiniteSamples > 0)
                     {
                         hint += (hint.Length > 0 ? " — " : "")
                             + result.NonFiniteSamples.ToString("N0", CultureInfo.InvariantCulture)
                             + " non-finite samples — the spectrum is INVALID, not silent (check the source).";
                     }
-                    // R282i (his detrend verdict — «کاربرد این تیک دترنر لینیر
-                    // بیفور آنالایز رو نمیبینم کار خاصی انجام بده»): the
-                    // preprocess knobs' effect, SAID WITH NUMBERS. On a
-                    // trend-free signal detrend honestly changes ~nothing —
-                    // and now the hint SAYS so with the measured slope; on a
-                    // drifted capture it names exactly what was removed.
                     if (removeDc || detrend)
                     {
                         int pn = samples.Length;
@@ -1847,16 +1838,10 @@ namespace Enf.OcsFFT.App.Views
                         string preNote = "";
                         if (removeDc)
                         {
-                            // R282k: sign-aware (the old text hard-coded a
-                            // minus — a NEGATIVE mean printed a double dash)
-                            // and COMPACT (one line): the R282i verbosity
-                            // wrapped to three lines and the hint's arrival
-                            // resized the whole options deck.
                             preNote += "removeDC " + (-pMean).ToString("+0.####;-0.####", CultureInfo.InvariantCulture) + " V";
                         }
                         if (detrend)
                         {
-                            // the least-squares slope the engine removes
                             double num = 0, den = 0, mid = (pn - 1) / 2.0;
                             for (int pi = 0; pi < pn; pi++)
                             {
@@ -1893,9 +1878,7 @@ namespace Enf.OcsFFT.App.Views
                         }
                         rawVppCh2 = max2 - min2;
                     }
-                    bool wantEditCh2 = Dispatcher != null && EditorChannelCombo != null && false;
-                    // Check editor target safely on UI state (cached bool or read via Dispatcher isn't needed if stored in field)
-                    bool useCh2ForEditor = _editorOnCh2 && resultCh2 != null && samplesCh2 != null;
+                    bool useCh2ForEditor = editorOnCh2Snap && resultCh2 != null && samplesCh2 != null;
                     SpectrumResult editorResult = useCh2ForEditor ? resultCh2 : result;
                     double[] editorRawSamples = useCh2ForEditor ? samplesCh2 : samples;
                     SpectrumEditor editor = new SpectrumEditor(editorResult.Re, editorResult.Im, editorResult.Length, fs, true);
@@ -1903,22 +1886,38 @@ namespace Enf.OcsFFT.App.Views
                     bool liveMaskApplied = false;
                     double[] maskedFrame = null;
                     double[] maskedOriginalFrame = null;
-                    double[] maskedMetroFrame = null;
-                    if (liveMask != null && liveMask.Length == editor.Half + 1)
+                    double[] cleanIfft = null;
+                    double[] cumMask = null;
+                    IfftQualityReport ifftQuality = new IfftQualityReport();
+                    string pipelineSummary = null;
+
+                    if (liveOpsSnap != null && liveOpsSnap.Count > 0)
+                    {
+                        bool allReal;
+                        if (ApplySpectralOpsBatch(editor, editorResult, editorRawSamples, window, windowParams,
+                            liveOpsSnap, out cumMask, out allReal, out ifftQuality, out cleanIfft, out pipelineSummary))
+                        {
+                            liveMaskApplied = true;
+                            maskedFrame = editor.ToWaveform();
+                            maskedOriginalFrame = editor.OriginalWaveform();
+                        }
+                    }
+                    else if (liveMask != null && liveMask.Length == editor.Half + 1)
                     {
                         editor.ApplyMaskWithoutUndo(liveMask);
+                        cumMask = (double[])liveMask.Clone();
                         liveMaskApplied = true;
                         maskedFrame = editor.ToWaveform();
-                        maskedMetroFrame = editor.ToFilteredWaveform(editorRawSamples);
+                        cleanIfft = editor.ToLinearPhaseFilteredWaveform(editorRawSamples, cumMask, out ifftQuality);
                         maskedOriginalFrame = editor.OriginalWaveform();
                     }
                     else if (liveMask != null)
                     {
                         liveMask = null;
                     }
-                    SpectrumResult mEdited = liveMaskApplied
+                    SpectrumResult mEdited = liveMaskApplied && cleanIfft != null
                         ? SpectrumAnalyzer.MeasureFromSpectrum(
-                            editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedMetroFrame,
+                            editor.CopySpectrumRe(), editor.CopySpectrumIm(), cleanIfft,
                             fs, window, 8, windowParams, interpolation, true)
                         : editorResult;
                     SpectrumResult mCh1Out = useCh2ForEditor ? result : mEdited;
@@ -1951,46 +1950,32 @@ namespace Enf.OcsFFT.App.Views
                             _editedFrame = null;     // R258: lazy (unmodified renders never read them;
                             _editedRe = null;        // the first edit re-derives them from the editor)
                             _editedIm = null;
-                            if (liveMaskApplied && _liveMaskGain != null)
+                            _editedIfftCleanWaveform = cleanIfft;
+                            _activeCumulativeMask = cumMask;
+                            _lastIfftQuality = ifftQuality;
+                            if (liveMaskApplied && (_livePipeline.Count > 0 || _liveMaskGain != null))
                             {
-                                // R260: the ride continues — this frame's mask state
-                                // IS the live mask state.
-                                _lastMaskGain = _liveMaskGain;
-                                _lastMaskSummary = (_liveMaskSummary ?? "masked") + " · LIVE (re-applied to every frame)";
-                                _maskRegionStarts = _liveMaskRegionStarts;
-                                _maskRegionEnds = _liveMaskRegionEnds;
-                                _maskRegionLabels = _liveMaskRegionLabels;
-                                _editedFrame = maskedFrame;   // the filtered waveform (the lazy arrays skip the copy)
-                                _originalFrame = maskedOriginalFrame;   // R264: the diff panel's before (never null now)
+                                _lastMaskGain = cumMask ?? _liveMaskGain;
+                                string baseDesc = !string.IsNullOrEmpty(pipelineSummary)
+                                    ? pipelineSummary
+                                    : (_liveMaskSummary ?? "masked");
+                                _lastMaskSummary = baseDesc + " · LIVE";
+                                DescribeCumulativeMask(cumMask, baseDesc + " · LIVE");
+                                _editedFrame = maskedFrame;
+                                _originalFrame = maskedOriginalFrame;
                                 if (_liveMaskWaitAnnounced)
                                 {
-                                    hint = "The live mask reconnected — riding every frame again.";
+                                    hint = "The live spectral pipeline reconnected — riding every frame again.";
                                 }
-                                _liveMaskWaitAnnounced = false;   // R261: the ride is live again
+                                _liveMaskWaitAnnounced = false;
                             }
                             else if (liveMaskApplied)
                             {
-                                // R265 (the mid-flight-off case — the R264 killer's
-                                // sibling, closed before it ever bit): the mask was
-                                // taken off WHILE this frame computed (Undo / Reset
-                                // / a bin edit cleared _liveMaskGain after the
-                                // snapshot). This frame's editor HAS the mask baked
-                                // in, so the arrays must match it — the old
-                                // fall-through left _editedFrame NULL under a
-                                // modified editor and the render threw
-                                // (Compensate(null)) inside the commit: _analyzing
-                                // stayed true and the live refresh died FOREVER.
-                                // The frame renders consistent with its own editor;
-                                // the ride is off — the next tick opens a fresh
-                                // unmasked frame.
                                 _editedFrame = maskedFrame;
                                 _originalFrame = maskedOriginalFrame;
                             }
                             else if (_liveMaskGain != null && liveMaskWasWanted)
                             {
-                                // R261: a genuine grid change under the ride (the
-                                // backstop — the tick already catches the combo and
-                                // the rate changes): retire honestly.
                                 _liveMaskGain = null;
                                 _liveMaskWaitAnnounced = false;
                                 hint = "The live mask retired — its bins changed meaning (the block or the rate changed). Re-apply it on the new grid.";
@@ -2000,7 +1985,7 @@ namespace Enf.OcsFFT.App.Views
                                 _maskRegionEnds = null;
                                 _maskRegionLabels = null;
                             }
-                            else if (_liveMaskGain == null)
+                            else if (_liveMaskGain == null && _livePipeline.Count == 0)
                             {
                                 _lastMaskGain = null;
                                 _lastMaskSummary = null;
@@ -2201,7 +2186,21 @@ namespace Enf.OcsFFT.App.Views
             EnsureEditorArrays();
 
             double[] srcRaw = EditorTargetRawBlock();
-            double[] metrologyWaveform = _editor.IsModified ? _editor.ToFilteredWaveform(srcRaw) : srcRaw;
+            double[] metrologyWaveform = srcRaw;
+            if (_editor.IsModified && srcRaw != null && srcRaw.Length == _editor.Length)
+            {
+                IfftQualityReport quality;
+                bool useRealMask = _activeCumulativeMask != null && _activeCumulativeMask.Length == _editor.Half + 1 && !PipelineHasPhaseRotation();
+                metrologyWaveform = _editor.ToLinearPhaseFilteredWaveform(srcRaw, useRealMask ? _activeCumulativeMask : null, out quality);
+                _editedIfftCleanWaveform = metrologyWaveform;
+                _lastIfftQuality = quality;
+            }
+            else
+            {
+                _editedIfftCleanWaveform = null;
+                _lastIfftQuality = new IfftQualityReport();
+            }
+
             SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
                 _editedRe, _editedIm, metrologyWaveform, _analysisFs, _analysisWindow, 8,
                 _analysisWindowParams, SelectedInterpolation(), true);
@@ -2650,13 +2649,21 @@ namespace Enf.OcsFFT.App.Views
                 else
                     WaveformChart.ClearLine(2);
 
-                bool showEdited = _editor.IsModified && _editedFrame != null
+                bool showEdited = _editor.IsModified
+                    && (_editedIfftCleanWaveform != null || _editedFrame != null)
                     && (wfTarget == 0 || (wfTarget == 1 && !_editorOnCh2) || (wfTarget == 2 && _editorOnCh2));
                 if (showEdited)
                 {
-                    double[] reconstructed = WindowFunctions.Compensate(
-                        _analysisWindow, _editedFrame, DisplayWindowGuard, _analysisWindowParams);
-                    WaveformChart.SetLineData(0, reconstructed, _analysisFs, WaveformChart.PointBudget);
+                    double[] reconstructed = _editedIfftCleanWaveform;
+                    if (reconstructed == null && _editedFrame != null)
+                    {
+                        reconstructed = WindowFunctions.Compensate(
+                            _analysisWindow, _editedFrame, DisplayWindowGuard, _analysisWindowParams);
+                    }
+                    if (reconstructed != null)
+                        WaveformChart.SetLineData(0, reconstructed, _analysisFs, WaveformChart.PointBudget);
+                    else
+                        WaveformChart.ClearLine(0);
                 }
                 else
                 {
@@ -5064,6 +5071,190 @@ namespace Enf.OcsFFT.App.Views
             BandwidthBox.Visibility = notch ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        private bool HasFixedLengthMaskOp()
+        {
+            for (int i = 0; i < _livePipeline.Count; i++)
+            {
+                if (_livePipeline[i].Kind == LiveOpKind.Mask) return true;
+            }
+            return false;
+        }
+
+        private void RetireFixedMaskOps(string reason)
+        {
+            _liveMaskGain = null;
+            _liveMaskWaitAnnounced = false;
+            bool removed = false;
+            for (int i = _livePipeline.Count - 1; i >= 0; i--)
+            {
+                if (_livePipeline[i].Kind == LiveOpKind.Mask)
+                {
+                    _livePipeline.RemoveAt(i);
+                    removed = true;
+                }
+            }
+            if (removed || !string.IsNullOrEmpty(reason))
+            {
+                HintText.Text = reason;
+            }
+        }
+
+        private bool PipelineHasPhaseRotation()
+        {
+            for (int i = 0; i < _livePipeline.Count; i++)
+            {
+                if (_livePipeline[i].Kind == LiveOpKind.BinEdit && _livePipeline[i].HasBinPhaseDeg)
+                    return true;
+            }
+            return false;
+        }
+
+        private void DescribeCumulativeMask(double[] gain, string summary)
+        {
+            if (gain == null || _editor == null) return;
+            double binHz = _analysisFs / Math.Max(1, _editor.Length);
+            var starts = new List<double>();
+            var ends = new List<double>();
+            var labels = new List<string>();
+            int runStart = -1;
+            for (int k = 0; k <= gain.Length; k++)
+            {
+                bool att = k < gain.Length && gain[k] < 0.5;
+                if (att && runStart < 0) runStart = k;
+                if (!att && runStart >= 0)
+                {
+                    starts.Add(runStart * binHz);
+                    ends.Add(k < gain.Length ? k * binHz : (gain.Length - 1) * binHz);
+                    labels.Add("stop");
+                    runStart = -1;
+                }
+            }
+            _lastMaskGain = gain;
+            _lastMaskSummary = summary;
+            _maskRegionStarts = starts.ToArray();
+            _maskRegionEnds = ends.ToArray();
+            _maskRegionLabels = labels.ToArray();
+        }
+
+        private static bool ApplySpectralOpsBatch(
+            SpectrumEditor ed, SpectrumResult baseSr, double[] rawSamples,
+            WindowKind window, WindowParams windowParams,
+            IList<LiveSpectralOp> ops,
+            out double[] cumulativeMask, out bool allRealMasks,
+            out IfftQualityReport quality, out double[] cleanIfft, out string summary)
+        {
+            cumulativeMask = null;
+            allRealMasks = true;
+            quality = new IfftQualityReport();
+            cleanIfft = null;
+            summary = null;
+            if (ed == null || baseSr == null || rawSamples == null || ops == null || ops.Count == 0)
+                return false;
+
+            int half = ed.Half;
+            cumulativeMask = new double[half + 1];
+            for (int k = 0; k <= half; k++) cumulativeMask[k] = 1.0;
+
+            bool anyApplied = false;
+            var names = new List<string>();
+            int radius = Math.Max(1, Math.Min(6, (int)Math.Ceiling(baseSr.EnbwBins > 0 ? baseSr.EnbwBins : 1.5)));
+            double f0 = baseSr.InterpolatedFundamentalHz > 0 ? baseSr.InterpolatedFundamentalHz : baseSr.FundamentalHz;
+            double binHz = ed.BinWidthHz;
+            double cg = WindowFunctions.CoherentGain(window, rawSamples.Length, windowParams);
+
+            for (int idx = 0; idx < ops.Count; idx++)
+            {
+                LiveSpectralOp op = ops[idx];
+                if (op == null) continue;
+                switch (op.Kind)
+                {
+                    case LiveOpKind.Mask:
+                    {
+                        if (op.MaskGain != null && op.MaskGain.Length == half + 1)
+                        {
+                            ed.ApplyMaskWithoutUndo(op.MaskGain);
+                            for (int k = 0; k <= half; k++) cumulativeMask[k] *= op.MaskGain[k];
+                            anyApplied = true;
+                            if (!string.IsNullOrEmpty(op.Summary)) names.Add(op.Summary);
+                        }
+                        break;
+                    }
+                    case LiveOpKind.Harmonic:
+                    {
+                        if (op.HarmonicOrders == null || op.HarmonicOrders.Length == 0) break;
+                        bool dcOnly = op.HarmonicOrders.Length == 1 && op.HarmonicOrders[0] == 0 && !op.KeepOnly;
+                        if (!dcOnly && !(f0 > 0.0)) break;
+                        var gain = new double[half + 1];
+                        double initVal = op.KeepOnly ? 0.0 : 1.0;
+                        double markVal = op.KeepOnly ? 1.0 : 0.0;
+                        for (int k = 0; k <= half; k++) gain[k] = initVal;
+                        for (int oi = 0; oi < op.HarmonicOrders.Length; oi++)
+                        {
+                            int ord = op.HarmonicOrders[oi];
+                            if (ord < 0) continue;
+                            int centerBin = ord == 0 ? 0 : (int)Math.Round((ord * f0) / binHz);
+                            if (centerBin < 0 || centerBin > half) continue;
+                            int r = ord == 0 ? Math.Max(1, radius - 1) : radius;
+                            int lo = Math.Max(0, centerBin - r);
+                            int hi = Math.Min(half, centerBin + r);
+                            for (int k = lo; k <= hi; k++) gain[k] = markVal;
+                        }
+                        ed.ApplyMaskWithoutUndo(gain);
+                        for (int k = 0; k <= half; k++) cumulativeMask[k] *= gain[k];
+                        anyApplied = true;
+                        if (!string.IsNullOrEmpty(op.Summary)) names.Add(op.Summary);
+                        break;
+                    }
+                    case LiveOpKind.NoiseGate:
+                    {
+                        if (baseSr.Db == null || baseSr.Db.Length != half + 1) break;
+                        var gain = new double[half + 1];
+                        for (int k = 0; k <= half; k++)
+                            gain[k] = baseSr.Db[k] < op.GateDb ? 0.0 : 1.0;
+                        ed.ApplyMaskWithoutUndo(gain);
+                        for (int k = 0; k <= half; k++) cumulativeMask[k] *= gain[k];
+                        anyApplied = true;
+                        if (!string.IsNullOrEmpty(op.Summary)) names.Add(op.Summary);
+                        break;
+                    }
+                    case LiveOpKind.BinEdit:
+                    {
+                        int bin = (int)Math.Round(op.BinFreqHz / binHz);
+                        if (bin < 0 || bin > half) break;
+                        if (op.BinZero)
+                        {
+                            ed.ScaleBinWithoutUndo(bin, 0.0);
+                            cumulativeMask[bin] = 0.0;
+                            anyApplied = true;
+                            if (!string.IsNullOrEmpty(op.Summary)) names.Add(op.Summary);
+                        }
+                        else
+                        {
+                            double[] curRe = ed.CopySpectrumRe();
+                            double[] curIm = ed.CopySpectrumIm();
+                            double mag = Math.Sqrt(curRe[bin] * curRe[bin] + curIm[bin] * curIm[bin]);
+                            double scale = (bin == 0 || bin == half) ? 1.0 / ed.Length : 2.0 / ed.Length;
+                            double curAmp = mag * scale / cg;
+                            double curPhase = Math.Atan2(curIm[bin], curRe[bin]);
+                            double g = 1.0;
+                            if (op.HasBinAmp && curAmp > 0.0) g = op.BinAmp / curAmp;
+                            double dPhase = op.HasBinPhaseDeg ? (op.BinPhaseDeg * Math.PI / 180.0 - curPhase) : 0.0;
+                            if (Math.Abs(dPhase) > 1e-12) allRealMasks = false;
+                            ed.SetBinScaleAndRotateWithoutUndo(bin, g, dPhase);
+                            cumulativeMask[bin] *= g;
+                            anyApplied = true;
+                            if (!string.IsNullOrEmpty(op.Summary)) names.Add(op.Summary);
+                        }
+                        break;
+                    }
+                }
+            }
+            if (!anyApplied) return false;
+            summary = string.Join(" + ", names.ToArray());
+            cleanIfft = ed.ToLinearPhaseFilteredWaveform(rawSamples, allRealMasks ? cumulativeMask : null, out quality);
+            return true;
+        }
+
         private void OnApplyMask(object sender, RoutedEventArgs e)
         {
             if (_editor == null)
@@ -5124,34 +5315,172 @@ namespace Enf.OcsFFT.App.Views
                             break;
                         }
                 }
+                EnsureEditorArrays();
                 _editor.ApplyMask(mask);
                 DescribeMask(mask, transition, shape);
-                // R260: the mask becomes the LIVE mask — it rides every
-                // frame from here (the worker re-applies this exact gain
-                // array to each new spectrum). Undo / Reset / a new mask
-                // replaces it; a block-length change retires it (its bins
-                // changed meaning).
-                _liveMaskGain = (double[])mask.Clone();
-                _liveMaskFs = ScopeTapHub.Current.SampleRateHz;   // R261: the ride's grid
-                _liveMaskEpoch = ScopeTapHub.RateEpoch;   // R654 (F4): and the era it belongs to
-                _liveMaskComboAtApply = SelectedBlock();   // R262: the combo at Apply (the retire law)
-                _liveMaskWaitAnnounced = false;
-                _liveMaskSummary = _lastMaskSummary;
-                _liveMaskRegionStarts = _maskRegionStarts == null ? null : (double[])_maskRegionStarts.Clone();
-                _liveMaskRegionEnds = _maskRegionEnds == null ? null : (double[])_maskRegionEnds.Clone();
-                _liveMaskRegionLabels = _maskRegionLabels == null ? null : (string[])_maskRegionLabels.Clone();
-                _livePausedAnnounced = false;
-                if (_liveRunning)
-                {
-                    LiveButton.Content = "Live · mask ON";
-                    HintText.Text = "The mask is LIVE — every new frame's spectrum is filtered through it (the orange trace is the filtered signal; Undo / Reset editor takes it off).";
-                }
+                AccumulateMaskAndQueueLive(mask, _lastMaskSummary);
                 RenderEdited();
             }
             catch (Exception ex)
             {
                 HintText.Text = "Mask not applied: " + ex.Message;
             }
+        }
+
+        private void AccumulateMaskAndQueueLive(double[] mask, string summary)
+        {
+            if (mask == null) return;
+            if (_activeCumulativeMask != null && _activeCumulativeMask.Length == mask.Length)
+            {
+                for (int k = 0; k < mask.Length; k++) _activeCumulativeMask[k] *= mask[k];
+            }
+            else
+            {
+                _activeCumulativeMask = (double[])mask.Clone();
+            }
+            DescribeCumulativeMask(_activeCumulativeMask, summary);
+
+            if (!_holdLiveOnEdit)
+            {
+                _livePipeline.Add(new LiveSpectralOp
+                {
+                    Kind = LiveOpKind.Mask,
+                    Summary = summary,
+                    MaskGain = (double[])mask.Clone()
+                });
+                _liveMaskGain = (double[])_activeCumulativeMask.Clone();
+                _liveMaskFs = ScopeTapHub.Current.SampleRateHz;
+                _liveMaskEpoch = ScopeTapHub.RateEpoch;
+                _liveMaskComboAtApply = SelectedBlock();
+                _liveMaskWaitAnnounced = false;
+                _liveMaskSummary = summary;
+                _liveMaskRegionStarts = _maskRegionStarts == null ? null : (double[])_maskRegionStarts.Clone();
+                _liveMaskRegionEnds = _maskRegionEnds == null ? null : (double[])_maskRegionEnds.Clone();
+                _liveMaskRegionLabels = _maskRegionLabels == null ? null : (string[])_maskRegionLabels.Clone();
+                _livePausedAnnounced = false;
+                if (_liveRunning)
+                {
+                    LiveButton.Content = "Live · " + _livePipeline.Count.ToString(CultureInfo.InvariantCulture) + " filter(s) ON";
+                    HintText.Text = "Filter applied LIVE (" + summary + ") — IEEE linear-phase IFFT is active; stream keeps running.";
+                }
+            }
+            else
+            {
+                _liveMaskGain = null;
+                HintText.Text = "Filter applied on frozen frame (" + summary + ") — uncheck 'Freeze live on edit' to resume streaming.";
+            }
+        }
+
+        private void OnHoldLiveOnEditChanged(object sender, RoutedEventArgs e)
+        {
+            _holdLiveOnEdit = HoldLiveOnEditCheck != null && HoldLiveOnEditCheck.IsChecked == true;
+            if (!_holdLiveOnEdit && _liveRunning)
+            {
+                _livePausedAnnounced = false;
+                RunAnalysis();
+            }
+        }
+
+        private void OnFillBandFromCursors(object sender, RoutedEventArgs e)
+        {
+            if (!_spectrumCursorSet || _analysisFs <= 0)
+            {
+                HintText.Text = "Enable A/B cursors on the Spectrum chart first, or type From/To frequencies directly.";
+                return;
+            }
+            double lo = Math.Min(_spectrumCursorA, _spectrumCursorB);
+            double hi = Math.Max(_spectrumCursorA, _spectrumCursorB);
+            if (BandFromHzBox != null) BandFromHzBox.Text = lo.ToString("0.##", CultureInfo.InvariantCulture);
+            if (BandToHzBox != null) BandToHzBox.Text = hi.ToString("0.##", CultureInfo.InvariantCulture);
+            HintText.Text = "Copied A–B cursor span [" + FormatFreqHz(lo) + " .. " + FormatFreqHz(hi) + "] to Band Surgery.";
+        }
+
+        private void ApplyBandSurgery(bool keepOnly)
+        {
+            if (_editor == null || !(_analysisFs > 0))
+            {
+                HintText.Text = "Analyze a source first — Band Surgery works on the analyzed spectrum.";
+                return;
+            }
+            double f1 = ParseField(BandFromHzBox != null ? BandFromHzBox.Text : "");
+            double f2 = ParseField(BandToHzBox != null ? BandToHzBox.Text : "");
+            double trans = ParseField(BandTransBox != null ? BandTransBox.Text : "10");
+            if (double.IsNaN(f1) || double.IsNaN(f2) || f1 < 0 || f2 <= f1)
+            {
+                HintText.Text = "Band surgery needs valid frequencies 0 <= From < To (Hz).";
+                return;
+            }
+            if (double.IsNaN(trans) || trans < 0) trans = 0.0;
+            try
+            {
+                EnsureEditorArrays();
+                int n = _editor.Length;
+                MaskShape shape = SelectedShape();
+                if (shape == MaskShape.Rectangular && trans > 0) shape = MaskShape.Hann;
+                double[] mask = keepOnly
+                    ? SpectrumMask.BandPass(n, _analysisFs, f1, f2, trans, shape)
+                    : SpectrumMask.BandStop(n, _analysisFs, f1, f2, trans, shape);
+                _editor.ApplyMask(mask);
+                string summary = (keepOnly ? "keep [" : "notch [")
+                    + FormatFreqHz(f1) + ".." + FormatFreqHz(f2) + "]"
+                    + (trans > 0 ? " (tr " + trans.ToString("0.#", CultureInfo.InvariantCulture) + " Hz)" : "");
+                AccumulateMaskAndQueueLive(mask, summary);
+                RenderEdited();
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Band surgery failed: " + ex.Message;
+            }
+        }
+
+        private void OnBandNotch(object sender, RoutedEventArgs e)
+        {
+            ApplyBandSurgery(false);
+        }
+
+        private void OnBandKeepOnly(object sender, RoutedEventArgs e)
+        {
+            ApplyBandSurgery(true);
+        }
+
+        private void OnPickPeakForBin(object sender, RoutedEventArgs e)
+        {
+            SpectrumResult sr = EditorTargetMeasure();
+            if (_editor == null || sr == null || sr.Db == null || sr.Db.Length < 2)
+            {
+                HintText.Text = "Analyze a source first before picking a peak bin.";
+                return;
+            }
+            EnsureEditorArrays();
+            int bin = -1;
+            if (_markers != null && _markers.Count > 0)
+            {
+                bin = FrequencyToBin(_markers.Markers[0].FrequencyHz);
+            }
+            else
+            {
+                int dcGuard = sr.EnbwBins > 0 ? Math.Max(1, (int)Math.Ceiling(sr.EnbwBins)) : 1;
+                double bestDb = double.NegativeInfinity;
+                for (int k = dcGuard; k <= _editor.Half && k < sr.Db.Length; k++)
+                {
+                    if (sr.Db[k] > bestDb)
+                    {
+                        bestDb = sr.Db[k];
+                        bin = k;
+                    }
+                }
+            }
+            if (bin < 0 || bin > _editor.Half) bin = 1;
+            double hz = bin * _editor.BinWidthHz;
+            double cg = WindowFunctions.CoherentGain(_analysisWindow,
+                _editedFrame != null ? _editedFrame.Length : _editor.Length, _analysisWindowParams);
+            double amp = CompensatedAmplitude(bin, cg);
+            double phaseDeg = Math.Atan2(_editedIm[bin], _editedRe[bin]) * 180.0 / Math.PI;
+            if (BinFreqBox != null) BinFreqBox.Text = hz.ToString("0.###", CultureInfo.InvariantCulture);
+            if (BinAmpBox != null) BinAmpBox.Text = amp.ToString("0.#####", CultureInfo.InvariantCulture);
+            if (BinPhaseBox != null) BinPhaseBox.Text = phaseDeg.ToString("0.##", CultureInfo.InvariantCulture);
+            HintText.Text = "Picked bin #" + bin.ToString(CultureInfo.InvariantCulture) + " (" + FormatFreqHz(hz)
+                + ", Δf = " + FormatFreqHz(_editor.BinWidthHz) + ") — ready to Set Bin or Zero Bin.";
         }
 
         // ------------------------------------------------------------------
@@ -5231,12 +5560,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            EnsureEditorArrays();   // R258: the lazy arrays exist before the first edit reads/mutates them
-            if (_liveMaskGain != null)
-            {
-                _liveMaskGain = null;   // R260: a bin edit ends the mask ride (it takes the pause-hold)
-                HintText.Text = "The live mask ride ended — a bin edit HOLDS the refresh (masks ride it; bin edits freeze it).";
-            }
+            EnsureEditorArrays();
 
             double freq = ParseField(BinFreqBox.Text);
             if (double.IsNaN(freq) || freq < 0)
@@ -5257,7 +5581,8 @@ namespace Enf.OcsFFT.App.Views
             double currentPhase = Math.Atan2(_editedIm[bin], _editedRe[bin]);
 
             double targetAmp;
-            if (string.IsNullOrWhiteSpace(BinAmpBox.Text))
+            bool hasAmp = !string.IsNullOrWhiteSpace(BinAmpBox.Text);
+            if (!hasAmp)
             {
                 targetAmp = currentAmp;
             }
@@ -5272,7 +5597,9 @@ namespace Enf.OcsFFT.App.Views
             }
 
             double targetPhaseRad = currentPhase;
-            if (!string.IsNullOrWhiteSpace(BinPhaseBox.Text))
+            bool hasPhase = !string.IsNullOrWhiteSpace(BinPhaseBox.Text);
+            double targetPhaseDeg = currentPhase * 180.0 / Math.PI;
+            if (hasPhase)
             {
                 double deg = ParseField(BinPhaseBox.Text);
                 if (double.IsNaN(deg))
@@ -5280,18 +5607,21 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "Phase must be a number (degrees).";
                     return;
                 }
+                targetPhaseDeg = deg;
                 targetPhaseRad = deg * Math.PI / 180.0;
             }
 
             try
             {
+                double gain = 1.0;
                 if (targetAmp == 0)
                 {
                     _editor.ScaleBin(bin, 0);
+                    gain = 0.0;
                 }
                 else if (currentAmp > 0)
                 {
-                    double gain = targetAmp != currentAmp ? (targetAmp / currentAmp) : 1.0;
+                    gain = targetAmp != currentAmp ? (targetAmp / currentAmp) : 1.0;
                     double deltaPhase = targetPhaseRad - currentPhase;
                     if (Math.Abs(gain - 1.0) > 1e-15 && Math.Abs(deltaPhase) > 1e-12)
                     {
@@ -5309,9 +5639,39 @@ namespace Enf.OcsFFT.App.Views
                 else
                 {
                     HintText.Text = "Bin " + bin + " (" + (bin * _editor.BinWidthHz).ToString("F2", CultureInfo.InvariantCulture)
-                        + " Hz) is empty — an amplitude edit needs existing spectral content (use masks on neighbouring tones).";
+                        + " Hz) is empty — use Band Surgery [f1..f2] or Apply Mask on neighbouring tones.";
                     return;
                 }
+                if (_activeCumulativeMask == null || _activeCumulativeMask.Length != _editor.Half + 1)
+                {
+                    _activeCumulativeMask = new double[_editor.Half + 1];
+                    for (int k = 0; k <= _editor.Half; k++) _activeCumulativeMask[k] = 1.0;
+                }
+                _activeCumulativeMask[bin] *= gain;
+                string summary = "bin @" + FormatFreqHz(bin * _editor.BinWidthHz);
+                if (!_holdLiveOnEdit)
+                {
+                    _livePipeline.Add(new LiveSpectralOp
+                    {
+                        Kind = LiveOpKind.BinEdit,
+                        Summary = summary,
+                        BinFreqHz = bin * _editor.BinWidthHz,
+                        BinZero = (targetAmp == 0),
+                        HasBinAmp = hasAmp,
+                        BinAmp = targetAmp,
+                        HasBinPhaseDeg = hasPhase,
+                        BinPhaseDeg = targetPhaseDeg
+                    });
+                    _livePausedAnnounced = false;
+                }
+                else
+                {
+                    _liveMaskGain = null;
+                }
+                _lastMaskSummary = summary;
+                HintText.Text = "Edited bin #" + bin.ToString(CultureInfo.InvariantCulture)
+                    + " (" + FormatFreqHz(bin * _editor.BinWidthHz) + ") — IEEE IFFT refreshed"
+                    + (!_holdLiveOnEdit && _liveRunning ? " (LIVE)." : ".");
                 RenderEdited();
             }
             catch (Exception ex)
@@ -5328,12 +5688,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            EnsureEditorArrays();   // R258: the lazy arrays exist before the first edit reads/mutates them
-            if (_liveMaskGain != null)
-            {
-                _liveMaskGain = null;   // R260: a bin edit ends the mask ride (it takes the pause-hold)
-                HintText.Text = "The live mask ride ended — a bin edit HOLDS the refresh (masks ride it; bin edits freeze it).";
-            }
+            EnsureEditorArrays();
             double freq = ParseField(BinFreqBox.Text);
             if (double.IsNaN(freq) || freq < 0)
             {
@@ -5347,6 +5702,32 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _editor.ScaleBin(bin, 0);
+            if (_activeCumulativeMask == null || _activeCumulativeMask.Length != _editor.Half + 1)
+            {
+                _activeCumulativeMask = new double[_editor.Half + 1];
+                for (int k = 0; k <= _editor.Half; k++) _activeCumulativeMask[k] = 1.0;
+            }
+            _activeCumulativeMask[bin] = 0.0;
+            string summary = "zero @" + FormatFreqHz(bin * _editor.BinWidthHz);
+            if (!_holdLiveOnEdit)
+            {
+                _livePipeline.Add(new LiveSpectralOp
+                {
+                    Kind = LiveOpKind.BinEdit,
+                    Summary = summary,
+                    BinFreqHz = bin * _editor.BinWidthHz,
+                    BinZero = true
+                });
+                _livePausedAnnounced = false;
+            }
+            else
+            {
+                _liveMaskGain = null;
+            }
+            _lastMaskSummary = summary;
+            HintText.Text = "Zeroed bin #" + bin.ToString(CultureInfo.InvariantCulture)
+                + " (" + FormatFreqHz(bin * _editor.BinWidthHz) + ") — IEEE IFFT refreshed"
+                + (!_holdLiveOnEdit && _liveRunning ? " (LIVE)." : ".");
             RenderEdited();
         }
 
@@ -5399,16 +5780,11 @@ namespace Enf.OcsFFT.App.Views
         private void BeginEditorMaskMutation(string summary)
         {
             EnsureEditorArrays();
-            if (_liveMaskGain != null)
+            if (_holdLiveOnEdit)
             {
                 _liveMaskGain = null;
-                HintText.Text = "The live mask ride ended — bin/harmonic edits HOLD live refresh until Undo/Reset.";
             }
-            _lastMaskGain = null;
             _lastMaskSummary = summary;
-            _maskRegionStarts = null;
-            _maskRegionEnds = null;
-            _maskRegionLabels = null;
         }
 
         private void ApplyHarmonicMask(int[] orders, bool keepOnly)
@@ -5424,7 +5800,7 @@ namespace Enf.OcsFFT.App.Views
                 : 0.0;
             if (!(f0 > 0))
             {
-                HintText.Text = "No fundamental f0 detected — harmonic surgery needs an active f0 (or use Mask / Bin edit).";
+                HintText.Text = "No fundamental f0 detected — harmonic surgery needs an active f0 (or use Band Surgery [f1..f2] / Mask).";
                 return;
             }
             if (orders == null || orders.Length == 0)
@@ -5433,7 +5809,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            BeginEditorMaskMutation((keepOnly ? "Keep H(" : "Kill H(") + string.Join(",", orders) + ")");
+            string summary = (keepOnly ? "Keep H(" : "Kill H(") + string.Join(",", orders) + ")";
+            BeginEditorMaskMutation(summary);
             int half = _editor.Half;
             double binHz = _editor.BinWidthHz;
             int radius = HarmonicLobeHalfBins(targetSr);
@@ -5462,10 +5839,30 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             _editor.ApplyMask(gain);
+            if (_activeCumulativeMask != null && _activeCumulativeMask.Length == gain.Length)
+            {
+                for (int k = 0; k < gain.Length; k++) _activeCumulativeMask[k] *= gain[k];
+            }
+            else
+            {
+                _activeCumulativeMask = (double[])gain.Clone();
+            }
+            DescribeCumulativeMask(_activeCumulativeMask, summary);
+            if (!_holdLiveOnEdit)
+            {
+                _livePipeline.Add(new LiveSpectralOp
+                {
+                    Kind = LiveOpKind.Harmonic,
+                    Summary = summary,
+                    HarmonicOrders = (int[])orders.Clone(),
+                    KeepOnly = keepOnly
+                });
+                _livePausedAnnounced = false;
+            }
             HintText.Text = (keepOnly ? "Kept only " : "Removed ")
                 + "harmonic order(s) [" + string.Join(",", orders) + "] around f0 = "
                 + FormatFreqHz(f0) + " (" + affectedBins.ToString(CultureInfo.InvariantCulture)
-                + " bin(s) updated; IFFT waveform refreshed).";
+                + " bin(s); IEEE IFFT refreshed" + (!_holdLiveOnEdit && _liveRunning ? ", LIVE" : "") + ").";
             RenderEdited();
         }
 
@@ -5500,13 +5897,35 @@ namespace Enf.OcsFFT.App.Views
         private void OnKillDc(object sender, RoutedEventArgs e)
         {
             if (_editor == null) { HintText.Text = "Analyze a source first."; return; }
-            BeginEditorMaskMutation("Kill DC (H0)");
+            string summary = "Kill DC (H0)";
+            BeginEditorMaskMutation(summary);
             int half = _editor.Half;
             int radius = Math.Max(1, HarmonicLobeHalfBins(EditorTargetMeasure()) - 1);
             double[] gain = new double[half + 1];
             for (int k = 0; k <= half; k++) gain[k] = k <= radius ? 0.0 : 1.0;
             _editor.ApplyMask(gain);
-            HintText.Text = "DC pocket (bins 0.." + radius.ToString(CultureInfo.InvariantCulture) + ") zeroed before IFFT.";
+            if (_activeCumulativeMask != null && _activeCumulativeMask.Length == gain.Length)
+            {
+                for (int k = 0; k < gain.Length; k++) _activeCumulativeMask[k] *= gain[k];
+            }
+            else
+            {
+                _activeCumulativeMask = (double[])gain.Clone();
+            }
+            DescribeCumulativeMask(_activeCumulativeMask, summary);
+            if (!_holdLiveOnEdit)
+            {
+                _livePipeline.Add(new LiveSpectralOp
+                {
+                    Kind = LiveOpKind.Harmonic,
+                    Summary = summary,
+                    HarmonicOrders = new int[] { 0 },
+                    KeepOnly = false
+                });
+                _livePausedAnnounced = false;
+            }
+            HintText.Text = "DC pocket (bins 0.." + radius.ToString(CultureInfo.InvariantCulture)
+                + ") zeroed before IEEE IFFT" + (!_holdLiveOnEdit && _liveRunning ? " (LIVE)." : ".");
             RenderEdited();
         }
 
@@ -5540,7 +5959,8 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "No spectrum available for noise gate.";
                 return;
             }
-            BeginEditorMaskMutation("Noise gate < " + gateDb.ToString("0.#", CultureInfo.InvariantCulture) + " dB");
+            string summary = "Noise gate < " + gateDb.ToString("0.#", CultureInfo.InvariantCulture) + " dB";
+            BeginEditorMaskMutation(summary);
             int half = _editor.Half;
             double[] gain = new double[half + 1];
             int zeroed = 0;
@@ -5557,9 +5977,29 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             _editor.ApplyMask(gain);
+            if (_activeCumulativeMask != null && _activeCumulativeMask.Length == gain.Length)
+            {
+                for (int k = 0; k < gain.Length; k++) _activeCumulativeMask[k] *= gain[k];
+            }
+            else
+            {
+                _activeCumulativeMask = (double[])gain.Clone();
+            }
+            DescribeCumulativeMask(_activeCumulativeMask, summary);
+            if (!_holdLiveOnEdit)
+            {
+                _livePipeline.Add(new LiveSpectralOp
+                {
+                    Kind = LiveOpKind.NoiseGate,
+                    Summary = summary,
+                    GateDb = gateDb
+                });
+                _livePausedAnnounced = false;
+            }
             HintText.Text = "Spectral noise gate (< " + gateDb.ToString("0.#", CultureInfo.InvariantCulture)
                 + " dB) zeroed " + zeroed.ToString(CultureInfo.InvariantCulture) + " of "
-                + (half + 1).ToString(CultureInfo.InvariantCulture) + " bins.";
+                + (half + 1).ToString(CultureInfo.InvariantCulture) + " bins"
+                + (!_holdLiveOnEdit && _liveRunning ? " (LIVE)." : ".");
             RenderEdited();
         }
 
@@ -5575,9 +6015,29 @@ namespace Enf.OcsFFT.App.Views
             maxV = 0.0;
             dcV = 0.0;
             if (rawSource == null || rawSource.Length == 0) return null;
-            double[] baseWave = (editor != null && editor.IsModified)
-                ? editor.ToFilteredWaveform(rawSource)
-                : (double[])rawSource.Clone();
+            double[] baseWave;
+            if (editor != null && editor.IsModified)
+            {
+                bool targetMatchesPrecomputed = _editedIfftCleanWaveform != null
+                    && _editedIfftCleanWaveform.Length == rawSource.Length
+                    && object.ReferenceEquals(editor, _editor);
+                if (targetMatchesPrecomputed)
+                {
+                    baseWave = (double[])_editedIfftCleanWaveform.Clone();
+                }
+                else
+                {
+                    IfftQualityReport qr;
+                    bool useRealMask = _activeCumulativeMask != null
+                        && _activeCumulativeMask.Length == editor.Half + 1
+                        && !PipelineHasPhaseRotation();
+                    baseWave = editor.ToLinearPhaseFilteredWaveform(rawSource, useRealMask ? _activeCumulativeMask : null, out qr);
+                }
+            }
+            else
+            {
+                baseWave = (double[])rawSource.Clone();
+            }
             if (baseWave == null || baseWave.Length == 0) return null;
 
             double lo = double.PositiveInfinity;
@@ -5652,6 +6112,24 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateIfftDacInfo()
         {
+            if (IfftQualityText != null)
+            {
+                if (_editor == null || !_editor.IsModified)
+                {
+                    IfftQualityText.Text = "IEEE WOLA IFFT: standby (edit spectrum to reconstruct)";
+                }
+                else
+                {
+                    string stopStr = _lastIfftQuality.StopbandBins > 0
+                        ? (_lastIfftQuality.StopbandAttenuationDb.ToString("0.0", CultureInfo.InvariantCulture) + " dB stop")
+                        : "no stopband";
+                    IfftQualityText.Text = "IEEE "
+                        + (_lastIfftQuality.UsedLinearPhaseConvolution ? "Zero-Phase WOLA" : "Wiener IFFT")
+                        + ": pass " + _lastIfftQuality.PassbandGain.ToString("0.000", CultureInfo.InvariantCulture)
+                        + "x · " + stopStr
+                        + " · ΔRMS " + _lastIfftQuality.RemovedRms.ToString("0.0000", CultureInfo.InvariantCulture) + " V";
+                }
+            }
             if (IfftDacInfoText == null) return;
             double[] srcRaw = EditorTargetRawBlock();
             if (_editor == null || srcRaw == null || srcRaw.Length == 0 || !(_analysisFs > 0))
@@ -5773,6 +6251,14 @@ namespace Enf.OcsFFT.App.Views
             double vref = ActiveDacVrefVolts();
 
             double[] sendWave = (_editorOnCh2 && ch2 != null) ? ch2 : ch1;
+            if (_editor != null && _editor.IsModified && sendWave.Length >= 512)
+            {
+                // Trim brief outer edge guard so LoopSeam cuts from the steady-state filter core.
+                int edgeTrim = Math.Min(64, sendWave.Length / 16);
+                var core = new double[sendWave.Length - 2 * edgeTrim];
+                Array.Copy(sendWave, edgeTrim, core, 0, core.Length);
+                sendWave = core;
+            }
             double[] table = sendWave.Length > 4096 ? ResampleUniform(sendWave, 4096) : (double[])sendWave.Clone();
             double effectiveFs = sendWave.Length > 4096 ? _analysisFs * ((double)table.Length / sendWave.Length) : _analysisFs;
             LoopSeam.FirstReturnReport fr;
@@ -5860,28 +6346,53 @@ namespace Enf.OcsFFT.App.Views
         {
             EnsureEditorArrays();   // R258: lazy arrays before the edit path
             if (_editor == null) return;
-            // R265 (the ride's OFF switch was broken): during a live ride
-            // the editor is a FRESH no-undo frame (ApplyMaskWithoutUndo —
-            // the ride never touches the undo history), so Undo had no
-            // step to pop and returned doing NOTHING — the Apply-time hint
-            // promises «Undo takes the live mask off», but after the first
-            // ride frame it never did. A no-step Undo during a ride now
-            // means TAKE THE MASK OFF: reset this frame's editor too (its
-            // "original" is the unmasked spectrum), or the refresh would
-            // hold on the baked mask (the R258 edit-hold law) and the
-            // screen would freeze on exactly what he asked to remove.
-            bool stepped = _editor.Undo();
-            if (!stepped)
+            if (_livePipeline.Count > 0)
             {
-                if (_liveMaskGain == null) return;   // nothing to undo, no ride — a no-op
-                _editor.Reset();
+                _livePipeline.RemoveAt(_livePipeline.Count - 1);
+            }
+            bool stepped = _editor.Undo();
+            if (!stepped && _livePipeline.Count == 0 && _liveMaskGain == null)
+            {
+                return;
+            }
+            if (_livePipeline.Count == 0)
+            {
+                if (!stepped) _editor.Reset();
+                _liveMaskGain = null;
+                _activeCumulativeMask = null;
+                _editedIfftCleanWaveform = null;
+                _lastIfftQuality = new IfftQualityReport();
                 _lastMaskGain = null;
                 _lastMaskSummary = null;
                 _maskRegionStarts = null;
                 _maskRegionEnds = null;
                 _maskRegionLabels = null;
             }
-            _liveMaskGain = null;   // R260/R265: Undo takes the live mask off (the ride ends)
+            else if (_liveRunning)
+            {
+                RunAnalysis();
+                return;
+            }
+            else
+            {
+                _editor.Reset();
+                double[] cumMask;
+                bool allReal;
+                IfftQualityReport qr;
+                double[] clean;
+                string summary;
+                double[] srcRaw = EditorTargetRawBlock();
+                SpectrumResult baseSr = EditorTargetMeasure();
+                if (srcRaw != null && baseSr != null && ApplySpectralOpsBatch(_editor, baseSr, srcRaw,
+                    _analysisWindow, _analysisWindowParams, _livePipeline,
+                    out cumMask, out allReal, out qr, out clean, out summary))
+                {
+                    _activeCumulativeMask = cumMask;
+                    _editedIfftCleanWaveform = clean;
+                    _lastIfftQuality = qr;
+                    DescribeCumulativeMask(cumMask, summary);
+                }
+            }
             RenderEdited();
         }
 
@@ -5897,6 +6408,10 @@ namespace Enf.OcsFFT.App.Views
             if (_editor == null) return;
             EnsureEditorArrays();   // R258: the diff panel reads the pre-reset arrays
             _liveMaskGain = null;   // R260: Reset takes the live mask off (the ride ends)
+            _livePipeline.Clear();
+            _activeCumulativeMask = null;
+            _editedIfftCleanWaveform = null;
+            _lastIfftQuality = new IfftQualityReport();
             _editor.Reset();
             _lastMaskGain = null;
             _lastMaskSummary = null;

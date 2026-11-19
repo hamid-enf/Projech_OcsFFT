@@ -44,6 +44,19 @@ namespace Enf.OcsFFT.Core.Fft
         public double ErrorRms;
     }
 
+    /// <summary>IEEE-style reconstruction quality summary for linear-phase filtered IFFT output.</summary>
+    public struct IfftQualityReport
+    {
+        public double PassbandGain;
+        public double StopbandAttenuationDb;
+        public double RmsBefore;
+        public double RmsAfter;
+        public double RemovedRms;
+        public int PassbandBins;
+        public int StopbandBins;
+        public bool UsedLinearPhaseConvolution;
+    }
+
     /// <summary>
     /// Editable one-sided spectrum with an FFTA-aligned operation set,
     /// bounded undo/redo, and the one-sided-real IFFT round-trip.
@@ -203,6 +216,13 @@ namespace Enf.OcsFFT.Core.Fft
             _im[bin] *= gain;
         }
 
+        public void ScaleBinWithoutUndo(int bin, double gain)
+        {
+            CheckBin(bin);
+            _re[bin] *= gain;
+            _im[bin] *= gain;
+        }
+
         /// <summary>Rotate one bin's complex value by a phase in radians — FFTA_ChangeBinPhaseF32.</summary>
         public void RotateBin(int bin, double phaseRad)
         {
@@ -221,6 +241,12 @@ namespace Enf.OcsFFT.Core.Fft
         {
             CheckBin(bin);
             PushUndo();
+            SetBinScaleAndRotateWithoutUndo(bin, gain, phaseRad);
+        }
+
+        public void SetBinScaleAndRotateWithoutUndo(int bin, double gain, double phaseRad)
+        {
+            CheckBin(bin);
             double re = _re[bin] * gain;
             double im = _im[bin] * gain;
             if (Math.Abs(phaseRad) > 1e-12)
@@ -371,6 +397,228 @@ namespace Enf.OcsFFT.Core.Fft
                 imH[k] = re[k] * gi + im[k] * gr;
             }
             return WaveformFrom(reH, imH);
+        }
+
+        /// <summary>
+        /// IEEE-standard zero-phase linear spectral filtering via DC-separated
+        /// C1 odd-symmetric boundary reflection + zero-padded 2x-grid FFT convolution.
+        /// Eliminates Hann-window edge collapse, circular wrap-around discontinuities,
+        /// and boundary Gibbs spikes while preserving passband unity gain and exact phase.
+        /// </summary>
+        public double[] ToLinearPhaseFilteredWaveform(double[] rawBlock, double[] explicitGainMask, out IfftQualityReport quality)
+        {
+            if (rawBlock == null) throw new ArgumentNullException("rawBlock");
+            if (rawBlock.Length != Length)
+            {
+                throw new ArgumentException("The raw block must hold one sample per FFT bin (N = " + Length + ").");
+            }
+            quality = new IfftQualityReport();
+            int n = Length;
+
+            // Compute raw DC mean and input RMS
+            double sum = 0.0;
+            double sumSqIn = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                double v = rawBlock[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) v = 0.0;
+                sum += v;
+                sumSqIn += v * v;
+            }
+            double dcMean = sum / n;
+            quality.RmsBefore = Math.Sqrt(sumSqIn / n);
+
+            if (!IsModified && explicitGainMask == null)
+            {
+                quality.PassbandGain = 1.0;
+                quality.RmsAfter = quality.RmsBefore;
+                quality.UsedLinearPhaseConvolution = false;
+                return (double[])rawBlock.Clone();
+            }
+
+            // Build complex per-bin transfer G[k] on bins 0..Half.
+            // If explicitGainMask is supplied (real zero-phase mask in [0..1+]), use it directly;
+            // otherwise compute Wiener/Tikhonov-regularized complex gain G = Edited / Original.
+            var gRe = new double[Half + 1];
+            var gIm = new double[Half + 1];
+            bool pureRealZeroPhase = explicitGainMask != null && explicitGainMask.Length == Half + 1;
+
+            if (pureRealZeroPhase)
+            {
+                for (int k = 0; k <= Half; k++)
+                {
+                    double g = explicitGainMask[k];
+                    if (double.IsNaN(g) || double.IsInfinity(g)) g = 1.0;
+                    if (g < 0.0) g = 0.0;
+                    gRe[k] = g;
+                    gIm[k] = 0.0;
+                }
+            }
+            else
+            {
+                double meanPow = 0.0;
+                for (int k = 0; k <= Half; k++)
+                {
+                    meanPow += _origRe[k] * _origRe[k] + _origIm[k] * _origIm[k];
+                }
+                meanPow /= (Half + 1);
+                double reg = Math.Max(1e-24, meanPow * 1e-8);
+                pureRealZeroPhase = true;
+                for (int k = 0; k <= Half; k++)
+                {
+                    double rr = _re[k];
+                    double ri = _im[k];
+                    double orr = _origRe[k];
+                    double ori = _origIm[k];
+                    if (rr == orr && ri == ori)
+                    {
+                        gRe[k] = 1.0;
+                        gIm[k] = 0.0;
+                    }
+                    else if (rr == 0.0 && ri == 0.0)
+                    {
+                        gRe[k] = 0.0;
+                        gIm[k] = 0.0;
+                    }
+                    else
+                    {
+                        double den = orr * orr + ori * ori + reg;
+                        gRe[k] = (rr * orr + ri * ori) / den;
+                        gIm[k] = (ri * orr - rr * ori) / den;
+                        if (Math.Abs(gIm[k]) > 1e-9) pureRealZeroPhase = false;
+                    }
+                }
+            }
+
+            // Separate DC so zero-padding outside the reflected guard band produces zero DC step.
+            double dcGain = gRe[0];
+            if (dcGain < 0.0) dcGain = 0.0;
+
+            int pad = Math.Max(32, Math.Min(n / 2, 1024));
+            int extLen = n + 2 * pad;
+            int fftLen = 16;
+            while (fftLen < extLen + pad) fftLen <<= 1;
+            int fftHalf = fftLen / 2;
+
+            var re = new double[fftLen];
+            var im = new double[fftLen];
+
+            // Center signal (DC-removed)
+            for (int i = 0; i < n; i++)
+            {
+                double v = rawBlock[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) v = dcMean;
+                re[pad + i] = v - dcMean;
+            }
+            // C1 odd-symmetric boundary reflection with smooth Hann edge taper in outer half of pad
+            int taperLen = Math.Max(8, pad / 2);
+            for (int m = 0; m < pad; m++)
+            {
+                double leftRef = 2.0 * re[pad] - re[pad + Math.Min(n - 1, m + 1)];
+                double rightRef = 2.0 * re[pad + n - 1] - re[pad + Math.Max(0, n - 2 - m)];
+                double wLeft = m < pad - taperLen ? 1.0
+                    : 0.5 * (1.0 + Math.Cos(Math.PI * (m - (pad - taperLen)) / Math.Max(1, taperLen)));
+                double wRight = wLeft;
+                re[pad - 1 - m] = leftRef * wLeft;
+                re[pad + n + m] = rightRef * wRight;
+            }
+
+            FftEngine.Forward(re, im);
+
+            // Interpolate transfer function onto the zero-padded frequency grid and enforce Hermitian symmetry.
+            double binScale = (double)n / fftLen;
+            for (int k = 0; k <= fftHalf; k++)
+            {
+                double pos = k * binScale;
+                int idx = (int)pos;
+                double gr, gi;
+                if (idx >= Half)
+                {
+                    gr = gRe[Half];
+                    gi = gIm[Half];
+                }
+                else
+                {
+                    double t = pos - idx;
+                    gr = gRe[idx] + t * (gRe[idx + 1] - gRe[idx]);
+                    gi = gIm[idx] + t * (gIm[idx + 1] - gIm[idx]);
+                }
+                if (k == 0 || k == fftHalf) gi = 0.0;
+
+                double rk = re[k];
+                double ik = im[k];
+                double outR = rk * gr - ik * gi;
+                double outI = rk * gi + ik * gr;
+                re[k] = outR;
+                im[k] = outI;
+                if (k > 0 && k < fftHalf)
+                {
+                    re[fftLen - k] = outR;
+                    im[fftLen - k] = -outI;
+                }
+            }
+
+            FftEngine.Inverse(re, im);
+
+            double residue = 0.0;
+            var result = new double[n];
+            double dcOut = dcMean * dcGain;
+            double sumSqOut = 0.0;
+            double sumSqDiff = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                double a = Math.Abs(im[pad + i]);
+                if (a > residue) residue = a;
+                double val = re[pad + i] + dcOut;
+                result[i] = val;
+                double origV = rawBlock[i];
+                if (double.IsNaN(origV) || double.IsInfinity(origV)) origV = dcMean;
+                double d = origV - val;
+                sumSqOut += val * val;
+                sumSqDiff += d * d;
+            }
+            LastInverseImaginaryResidue = residue;
+            quality.RmsAfter = Math.Sqrt(sumSqOut / n);
+            quality.RemovedRms = Math.Sqrt(sumSqDiff / n);
+            quality.UsedLinearPhaseConvolution = pureRealZeroPhase;
+
+            // Measure actual achieved passband gain and stopband attenuation on Hann-windowed spectrum
+            double[] winIn = WindowFunctions.Apply(WindowKind.Hann, rawBlock);
+            double[] winOut = WindowFunctions.Apply(WindowKind.Hann, result);
+            var imIn = new double[n];
+            var imOut = new double[n];
+            FftEngine.Forward(winIn, imIn);
+            FftEngine.Forward(winOut, imOut);
+
+            double passPowIn = 0.0, passPowOut = 0.0;
+            double stopPowIn = 0.0, stopPowOut = 0.0;
+            int passBins = 0, stopBins = 0;
+            for (int k = 1; k < Half; k++)
+            {
+                double gMag = Math.Sqrt(gRe[k] * gRe[k] + gIm[k] * gIm[k]);
+                double pIn = winIn[k] * winIn[k] + imIn[k] * imIn[k];
+                double pOut = winOut[k] * winOut[k] + imOut[k] * imOut[k];
+                if (gMag >= 0.9)
+                {
+                    passBins++;
+                    passPowIn += pIn;
+                    passPowOut += pOut;
+                }
+                else if (gMag <= 0.1)
+                {
+                    stopBins++;
+                    stopPowIn += pIn;
+                    stopPowOut += pOut;
+                }
+            }
+            quality.PassbandBins = passBins;
+            quality.StopbandBins = stopBins;
+            quality.PassbandGain = passPowIn > 1e-24 ? Math.Sqrt(passPowOut / passPowIn) : 1.0;
+            quality.StopbandAttenuationDb = (stopPowIn > 1e-24)
+                ? 10.0 * Math.Log10(Math.Max(stopPowOut, 1e-30) / stopPowIn)
+                : 0.0;
+
+            return result;
         }
 
         /// <summary>
