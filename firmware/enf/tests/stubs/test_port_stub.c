@@ -3187,6 +3187,105 @@ int main(void)
         ENF_STM32_SetAdcStageForce(0u);
     }
 
+    /* ---- Channel-selective ADC arming & zero-overhead disabled channels ---- */
+    {
+        uint32_t init0, init1, init2, cal0, cal1, cal2, dma0, dma1, dma2;
+        uint32_t stops0;
+        uint64_t lost = 0u, w64;
+
+        port->engine_stop(NULL);
+
+        /* 1) Empty mask (0x00) refuses start and arms zero ADCs/DMAs */
+        init0 = (uint32_t)stub_adc_init_calls_by[0];
+        init1 = (uint32_t)stub_adc_init_calls_by[1];
+        init2 = (uint32_t)stub_adc_init_calls_by[2];
+        port->engine_set_channels(NULL, 0x00u);
+        check("ch_select: 0x00 mask refuses engine_start and arms nothing",
+              port->engine_start(NULL, 1000000u, 16u, 85u) != 0
+              && (uint32_t)stub_adc_init_calls_by[0] == init0
+              && (uint32_t)stub_adc_init_calls_by[1] == init1
+              && (uint32_t)stub_adc_init_calls_by[2] == init2);
+
+        /* 2) CH1 only (0x01): only ADC1 + DMA1_Stream1 armed; CH2 & CH3 untouched */
+        init0 = (uint32_t)stub_adc_init_calls_by[0];
+        init1 = (uint32_t)stub_adc_init_calls_by[1];
+        init2 = (uint32_t)stub_adc_init_calls_by[2];
+        cal0  = (uint32_t)stub_adc_cal_calls_by[0];
+        cal1  = (uint32_t)stub_adc_cal_calls_by[1];
+        cal2  = (uint32_t)stub_adc_cal_calls_by[2];
+        dma0  = (uint32_t)stub_adc_startdma_by[0];
+        dma1  = (uint32_t)stub_adc_startdma_by[1];
+        dma2  = (uint32_t)stub_adc_startdma_by[2];
+        stops0 = (uint32_t)stub_adc_stopdma_calls;
+        port->engine_set_pacing(NULL, 1u);
+        port->engine_set_channels(NULL, 0x01u);
+        check("ch_select: 0x01 arms CH1 only; CH2 and CH3 remain unclocked/uncalibrated/off-DMA",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0
+              && (uint32_t)stub_adc_init_calls_by[0] == init0 + 1u
+              && (uint32_t)stub_adc_init_calls_by[1] == init1
+              && (uint32_t)stub_adc_init_calls_by[2] == init2
+              && (uint32_t)stub_adc_cal_calls_by[0] == cal0 + 1u
+              && (uint32_t)stub_adc_cal_calls_by[1] == cal1
+              && (uint32_t)stub_adc_cal_calls_by[2] == cal2
+              && (uint32_t)stub_adc_startdma_by[0] == dma0 + 1u
+              && (uint32_t)stub_adc_startdma_by[1] == dma1
+              && (uint32_t)stub_adc_startdma_by[2] == dma2);
+        stub_dma1_stream1.NDTR = ENF_ADC_RING - 32u;
+        stub_dma1_stream4.NDTR = ENF_ADC_RING; /* CH2 idle */
+        stub_dma1_stream5.NDTR = ENF_ADC_RING; /* CH3 idle */
+        w64 = port->engine_status64(NULL, 0u, &lost);
+        port->engine_stop(NULL);
+        check("ch_select: 0x01 advances W on CH1 alone and stops only 1 ADC DMA",
+              w64 == 32u && lost == 0u
+              && (uint32_t)stub_adc_stopdma_calls == stops0 + 1u);
+
+        /* 3) CH2 only (0x02) in Shared TIM6 mode: TIM6 starts, ADC2 runs, CH1 & CH3 idle */
+        init0 = (uint32_t)stub_adc_init_calls_by[0];
+        init1 = (uint32_t)stub_adc_init_calls_by[1];
+        init2 = (uint32_t)stub_adc_init_calls_by[2];
+        dma0  = (uint32_t)stub_adc_startdma_by[0];
+        dma1  = (uint32_t)stub_adc_startdma_by[1];
+        dma2  = (uint32_t)stub_adc_startdma_by[2];
+        stops0 = (uint32_t)stub_adc_stopdma_calls;
+        port->engine_set_pacing(NULL, 1u);
+        port->engine_set_channels(NULL, 0x02u);
+        check("ch_select: 0x02 (Shared TIM6) arms CH2 only and skips ADC1 & ADC3",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0
+              && (uint32_t)stub_adc_init_calls_by[0] == init0
+              && (uint32_t)stub_adc_init_calls_by[1] == init1 + 1u
+              && (uint32_t)stub_adc_init_calls_by[2] == init2
+              && (uint32_t)stub_adc_startdma_by[0] == dma0
+              && (uint32_t)stub_adc_startdma_by[1] == dma1 + 1u
+              && (uint32_t)stub_adc_startdma_by[2] == dma2);
+        stub_dma1_stream1.NDTR = ENF_ADC_RING; /* CH1 idle (w=0) */
+        stub_dma1_stream4.NDTR = ENF_ADC_RING - 48u;
+        w64 = port->engine_status64(NULL, 0u, &lost);
+        port->engine_stop(NULL);
+        check("ch_select: 0x02 advances W on CH2 without CH1 pinning W=0 and stops only 1 ADC DMA",
+              w64 == 48u && lost == 0u
+              && (uint32_t)stub_adc_stopdma_calls == stops0 + 1u);
+
+        /* 4) CH1+CH2 (0x03): CH3 remains unclocked/off-DMA */
+        init0 = (uint32_t)stub_adc_init_calls_by[0];
+        init1 = (uint32_t)stub_adc_init_calls_by[1];
+        init2 = (uint32_t)stub_adc_init_calls_by[2];
+        dma2  = (uint32_t)stub_adc_startdma_by[2];
+        stops0 = (uint32_t)stub_adc_stopdma_calls;
+        port->engine_set_channels(NULL, 0x03u);
+        check("ch_select: 0x03 arms CH1+CH2 and leaves CH3 completely idle",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0
+              && (uint32_t)stub_adc_init_calls_by[0] == init0 + 1u
+              && (uint32_t)stub_adc_init_calls_by[1] == init1 + 1u
+              && (uint32_t)stub_adc_init_calls_by[2] == init2
+              && (uint32_t)stub_adc_startdma_by[2] == dma2);
+        port->engine_stop(NULL);
+        check("ch_select: 0x03 stops only 2 ADC DMAs",
+              (uint32_t)stub_adc_stopdma_calls == stops0 + 2u);
+
+        /* Restore legacy default mask (0x07) */
+        port->engine_set_channels(NULL, 0x07u);
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

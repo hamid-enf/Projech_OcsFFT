@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfProtocolSelfTest.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 1): the ENF wire-protocol battery — the C# side of
@@ -764,6 +764,15 @@ namespace Enf.OcsFFT.Transport
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmAvg, 4) == 2500.0
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmRaw, 1) == 10000.0,
                 "R282: the ceiling buys WIRE values (3x1MS MINMAX/4 ships) and the effective rate is the honest grid");
+
+            SelfTest.Check(
+                EnfStreamLimits.MaxStartSampleRateHz(0, 2000000.0, EnfProtocol.TmRaw, 1) == 0.0
+                && EnfStreamLimits.MaxStartSampleRateHz(1, 2000000.0, EnfProtocol.TmRaw, 1) == 2000000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(2, 2000000.0, EnfProtocol.TmRaw, 1) == 1000000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(2, 2000000.0, EnfProtocol.TmMinmax, 4) == 2000000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(2, 2000000.0, EnfProtocol.TmSkip, 2) == 2000000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(1, 43956.0, EnfProtocol.TmRaw, 1) == 43956.0,
+                "Start sample-rate limit: 0 ch idle, 1 ch 2 MS/s, 2 ch RAW 1 MS/s, aggregate lifts to ADC ceiling");
 
             // ---- R282m: the AWG upload wire (SET_DAC 0x17 / SET_DAC_DATA
             //      0x18). The goldens were computed by the twin's law

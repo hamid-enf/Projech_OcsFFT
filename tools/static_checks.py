@@ -26121,7 +26121,7 @@ def check_r266_display_round():
 
     scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("OscilloscopeWindow.xaml.cs", scope_code,
-        ["private double _rateHz = 2.5e6;",
+        ["private double _rateHz = 1.0e6;",
          "private void SetRateDial(double hz)",
          'config["rate"] = _rateHz;',
          "_owner.SetRateDial(RateLadderValues[best]);"],

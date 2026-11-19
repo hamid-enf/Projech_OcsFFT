@@ -320,7 +320,8 @@ static ENF_Port mock_port = {
     NULL, NULL,                   /* optional long-session engine hooks */
     NULL,                         /* optional observed STOP freeze */
     NULL,                         /* R688: optional staged-sample count */
-    NULL                          /* R694: optional quiesce (M-3) */
+    NULL,                         /* R694: optional quiesce (M-3) */
+    NULL                          /* channel-selective ADC mask hook */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -528,6 +529,15 @@ static void eng_stop_fn(void *ctx)
 {
     (void)ctx;
     eng_stop_calls++;
+}
+
+static uint8_t eng_last_ch_mask = 0xFFu;
+static int     eng_set_ch_calls = 0;
+static void eng_set_channels_fn(void *ctx, uint8_t mask)
+{
+    (void)ctx;
+    eng_last_ch_mask = mask;
+    eng_set_ch_calls++;
 }
 
 static uint32_t eng_status_fn(void *ctx, uint32_t read_pos, uint32_t *lost)
@@ -7982,7 +7992,8 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL,  /* R688: + logic_stream_queued */
-                NULL         /* R694: + logic_quiesce */
+                NULL,        /* R694: + logic_quiesce */
+                NULL         /* + engine_set_channels */
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8144,7 +8155,8 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL,  /* R688: + logic_stream_queued */
-                NULL         /* R694: + logic_quiesce */
+                NULL,        /* R694: + logic_quiesce */
+                NULL         /* + engine_set_channels */
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8172,7 +8184,8 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL,  /* R688: + logic_stream_queued */
-                NULL         /* R694: + logic_quiesce */
+                NULL,        /* R694: + logic_quiesce */
+                NULL         /* + engine_set_channels */
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -9491,6 +9504,78 @@ int main(void)
         check("FW-09: 12-bit packed link budget < 10 MB/s while 16-bit RAW > 10 MB/s",
               packed_bps > 0u && packed_bps < (uint64_t)ENF_LINK_BUDGET_BPS
               && raw_bps > (uint64_t)ENF_LINK_BUDGET_BPS);
+    }
+
+    /* ---- Channel-selective engine_set_channels & stream mask contract ---- */
+    {
+        uint8_t pl[32];
+        uint16_t plen;
+        uint32_t starts_before;
+
+        dev_reset();
+        engine_attach_wide();
+        mock_port.engine_set_channels = eng_set_channels_fn;
+        eng_last_ch_mask = 0xFFu;
+        eng_set_ch_calls = 0;
+
+        /* Default cfg.channels is 0x01 (CH1 only, CH3 disabled by default) */
+        check("ch_select host: default cfg.channels is 0x01 (CH3 disabled)",
+              dev.cfg.channels == 0x01u);
+
+        /* 1) CH2 only (0x02): CMD_START forwards 0x02 and streams only CH2 chunk */
+        plen = 0u;
+        plen += tlv_u8(pl + plen, ENF_TAG_CHANNELS, 0x02u);
+        plen += tlv_u8(pl + plen, ENF_TAG_RESOLUTION, 16u);
+        plen += tlv_u32(pl + plen, ENF_TAG_RATE, 1000000u);
+        plen += tlv_u8(pl + plen, ENF_TAG_TRANSFER, ENF_TM_RAW);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 10u, pl, plen);
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 11u, NULL, 0u);
+        check("ch_select host: START with CH2 (0x02) calls engine_set_channels(0x02)",
+              dev.streaming == 1u
+              && eng_set_ch_calls == 1
+              && eng_last_ch_mask == 0x02u);
+        capture_reset();
+        eng_w64_val = 512u;
+        ENF_Poll(&dev);
+        check("ch_select host: stream datagram carries only CH2 chunk (cid=1) and omits CH1/CH3",
+              dg_count == 1
+              && dg_len[0] == 20u + 3u + 512u * 2u
+              && dg_store[0][20] == 1u);
+        feed_cmd(ENF_CMD_STOP, 12u, NULL, 0u);
+
+        /* 2) CH1+CH2 (0x03): CMD_START forwards 0x03 and streams CH1+CH2 (no CH3) */
+        plen = 0u;
+        plen += tlv_u8(pl + plen, ENF_TAG_CHANNELS, 0x03u);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 13u, pl, plen);
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 14u, NULL, 0u);
+        check("ch_select host: START with CH1+CH2 (0x03) forwards 0x03 and keeps CH3 off",
+              dev.streaming == 1u
+              && eng_last_ch_mask == 0x03u);
+        capture_reset();
+        eng_w64_val = 256u;
+        ENF_Poll(&dev);
+        check("ch_select host: 0x03 datagram contains exactly CH1 (cid=0) and CH2 (cid=1)",
+              dg_count == 1
+              && dg_len[0] == 20u + 2u * (3u + 256u * 2u)
+              && dg_store[0][20] == 0u
+              && dg_store[0][20u + 3u + 256u * 2u] == 1u);
+        feed_cmd(ENF_CMD_STOP, 15u, NULL, 0u);
+
+        /* 3) Empty mask (0x00) refused before engine_start */
+        starts_before = eng_start_calls;
+        dev.cfg.channels = 0x00u;
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 16u, NULL, 0u);
+        check("ch_select host: empty mask (0x00) is refused without calling engine_start",
+              dev.streaming == 0u
+              && eng_start_calls == starts_before
+              && r661_start_status() == ENF_ST_PARAM
+              && r661_start_sub() == ENF_START_SUB_EMPTY_MASK);
+
+        mock_port.engine_set_channels = NULL;
+        engine_detach_wide();
     }
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);

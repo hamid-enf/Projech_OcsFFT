@@ -108,6 +108,41 @@ namespace Enf.OcsFFT.Transport
             string msg = EnfDevice.FormatStartFault(v2Link);
             SelfTest.Check(msg.Contains("100 Mbit Ethernet link budget") && msg.Contains("16-bit"),
                 "B3 START fault v2: 0x8D decodes link-budget refusal explicitly", msg);
+
+            using (var fake = new FakeEnfBoard())
+            using (var dev = new EnfDevice(fake, fake.Source, null))
+            {
+                dev.Open();
+                byte[] pl1, pl2;
+                byte seq1, seq2;
+                var req1 = new AcquisitionRequest { SampleRateHz = 2000000 };
+                req1.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req1);
+                bool mask1Ok = fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out pl1, out seq1)
+                    && pl1 != null && pl1.Length >= 3 && pl1[0] == 0x10 && pl1[2] == 0x01;
+
+                var req2Fail = new AcquisitionRequest { SampleRateHz = 2000000 };
+                req2Fail.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req2Fail.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                bool dual2mRefused = false;
+                try { dev.Configure(req2Fail); }
+                catch (ArgumentException) { dual2mRefused = true; }
+
+                var req2Ok = new AcquisitionRequest { SampleRateHz = 1000000 };
+                req2Ok.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req2Ok.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                dev.Configure(req2Ok);
+                bool mask2Ok = fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out pl2, out seq2)
+                    && pl2 != null && pl2.Length >= 3 && pl2[0] == 0x10 && pl2[2] == 0x03;
+
+                var req2Minmax = new AcquisitionRequest { SampleRateHz = 2000000 };
+                req2Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req2Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                dev.Configure(req2Minmax, EnfProtocol.TmMinmax, 4);
+
+                SelfTest.Check(mask1Ok && dual2mRefused && mask2Ok,
+                    "Channel-selective start limit: 1 ch @ 2 MS/s (mask 0x01) & 2 ch @ 1 MS/s (mask 0x03) pass; 2 ch @ 2 MS/s RAW refused");
+            }
         }
 
         internal static void CheckB1StartupBuffering()

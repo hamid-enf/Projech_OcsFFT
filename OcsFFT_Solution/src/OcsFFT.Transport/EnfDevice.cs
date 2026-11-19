@@ -1183,6 +1183,18 @@ namespace Enf.OcsFFT.Transport
             string problem = request.Validate(_caps);
             if (problem != null) throw new ArgumentException(problem);
 
+            if (!EnfStreamLimits.TotalStreamRateFits(
+                    request.SampleRateHz, request.Channels.Count, transferMode, decimK))
+            {
+                double maxStart = EnfStreamLimits.MaxStartSampleRateHz(
+                    request.Channels.Count, EnfDeviceOptions.RateCeilingHz, transferMode, decimK);
+                throw new ArgumentException(
+                    "Requested stream rate (" + request.SampleRateHz.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+                    + " S/s x " + request.Channels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " channel(s)) exceeds the board's start ceiling ("
+                    + maxStart.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+                    + " S/s max for this channel/transfer configuration).");
+            }
             if (!EnfStreamLimits.FitsLinkBudget(
                     request.SampleRateHz, request.Channels.Count, transferMode, decimK))
             {

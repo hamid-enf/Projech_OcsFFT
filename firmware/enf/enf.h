@@ -1948,6 +1948,12 @@ typedef struct ENF_Port {
      * Optional: NULL means the port cannot quiesce, and the stop path
      * behaves exactly as it did before. Appended LAST (the R118 law). */
     void     (*logic_quiesce)(void *ctx);
+    /* Channel-selective ADC arming mask (bits 0..2 = CH1..CH3).
+     * Optional: when non-NULL, ENF_Ctl sets the active channel mask
+     * immediately before engine_start so unchecked channels and CH3 (off
+     * by default) are never calibrated, armed, or DMA-polled. Appended
+     * LAST (the R118 law). */
+    void     (*engine_set_channels)(void *ctx, uint8_t channel_mask);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

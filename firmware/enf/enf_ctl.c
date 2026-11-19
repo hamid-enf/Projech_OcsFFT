@@ -589,6 +589,11 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                     dev->port->ctx,
                     (uint8_t)(dev->cfg.adc_pacing == ENF_ADC_PACING_SHARED_TIM6 ? 1u : 0u));
             }
+            if (dev->port->engine_set_channels != NULL) {
+                dev->port->engine_set_channels(
+                    dev->port->ctx,
+                    (uint8_t)(dev->cfg.channels & 0x07u));
+            }
             if (dev->port->engine_start(dev->port->ctx,
                                         dev->cfg.rate,
                                         dev->cfg.resolution,

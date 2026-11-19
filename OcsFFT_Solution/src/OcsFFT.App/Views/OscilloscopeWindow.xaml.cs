@@ -295,6 +295,7 @@ namespace Enf.OcsFFT.App.Views
         // every drain tick; post-move the worker must OBSERVE Stop —
         // volatile, like _stopTriggered (the file's own precedent).
         private volatile bool _running;
+        private volatile bool _idleZeroChannelRun;   // Run pressed with CH1 & CH2 unchecked: zero board/stream overhead until a channel is checked
         private volatile bool _triggerMode;          // current acquisition mode (R282at: volatile — the drain reads it)
         private int _pointsPerTick;
         /// <summary>R251c (the zero-alloc drain law): the live tick's
@@ -1781,6 +1782,8 @@ namespace Enf.OcsFFT.App.Views
             UpdateCouplingUnit();
             UpdateTriggerControls();
             InitScopeLiveFft();
+            SyncChannelVisibility();
+            UpdateSampleTimeHint();
             UpdateStatus();
         }
 
@@ -3552,8 +3555,8 @@ namespace Enf.OcsFFT.App.Views
             RefreshAdcPendingBadge();
             double sqnr = 6.02 * bits + 1.76;
             DisplayHint.Text = "ADC resolution " + bits.ToString(CultureInfo.InvariantCulture)
-                + " bit — full-scale SQNR " + sqnr.ToString("F1", CultureInfo.InvariantCulture)
-                + " dB (6.02N+1.76). The FFT panel's ADC line and the THD+N preset's ENOB follow it; the frequency math itself is resolution-independent (stated, not faked)."
+                    + " bit — full-scale SQNR " + sqnr.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB (6.02N+1.76). The FFT panel's ADC line and the THD+N preset's ENOB follow it; the frequency math itself is resolution-independent (stated, not faked)."
                 + (AdcResolutionPending()
                     ? " THIS RUN IS STILL DIGITISING AT "
                       + _runResolutionBits.ToString(CultureInfo.InvariantCulture)
@@ -3561,6 +3564,7 @@ namespace Enf.OcsFFT.App.Views
                       + bits.ToString(CultureInfo.InvariantCulture) + " bit."
                     : "")
                 + " The FULL chain: the next run's SET_ACQ_CONFIG carries it (TagResolution) and the board's ADCs run it on the real register — with this repo's firmware the engine READS THE RESOLUTION REGISTER BACK after writing it and refuses to start if it did not take (a running stream is the proof, never a label; 88/88 host tests). Reflash the board with this repo's firmware — an older engine accepts the config but silently samples at 16 bit.";
+            UpdateSampleTimeHint();
         }
 
         /// <summary>R278: the ADC sampling time — the H7 ladder's rung the
@@ -3584,31 +3588,83 @@ namespace Enf.OcsFFT.App.Views
         /// and the measured R_ADC ≈ 2 kΩ — typical, honestly labelled).
         /// When the dial violates the ceiling the line says so BEFORE Run
         /// refuses.</summary>
+        private int CountEnabledChannels()
+        {
+            if (_enable == null) return 0;
+            int count = 0;
+            for (int ch = 0; ch < _enable.Length; ch++)
+            {
+                if (_enable[ch] != null && _enable[ch].IsChecked == true) count++;
+            }
+            return count;
+        }
+
+        private double CurrentStartRateCeilingHz(int channelCount)
+        {
+            double adcCeiling = Math.Min(
+                Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz,
+                AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()));
+            if (channelCount <= 0) return adcCeiling;
+            byte xferMode = SelectedTransferMode();
+            ushort xferK = xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                ? (ushort)1 : SelectedTransferK();
+            return Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
+                channelCount, adcCeiling, xferMode, xferK);
+        }
+
         private void UpdateSampleTimeHint()
         {
             if (AdcSampleTimeCombo == null || DisplayHint == null) return;   // during InitializeComponent
             int x10 = AdcSampleTimeX10();
             int bits = AdcResolutionBits();
             double ceiling = AdcSampleTimeTable.MaxRateHz(x10, bits);
-            double boardCeiling = Math.Min(2000000.0, ceiling);
+            double boardCeiling = Math.Min(Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz, ceiling);
+            int enabledCount = CountEnabledChannels();
+            double startCeiling = CurrentStartRateCeilingHz(enabledCount);
+            byte xferMode = SelectedTransferMode();
+            ushort xferK = xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw ? (ushort)1 : SelectedTransferK();
             double fs = SelectedSampleRate();
             double rMax = AdcSampleTimeTable.MaxSourceImpedanceOhms(x10, bits);
-            System.Text.StringBuilder sb = new System.Text.StringBuilder(320);
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(360);
             sb.Append("ADC sampling time ").Append(AdcSampleTimeTable.Label(x10))
-              .Append(" at ").Append(bits.ToString(CultureInfo.InvariantCulture)).Append(" bit — max rate ")
-              .Append(FormatRate(boardCeiling)).Append("S/s");
-            if (ceiling > 2000000.0)
+              .Append(" at ").Append(bits.ToString(CultureInfo.InvariantCulture)).Append(" bit");
+            if (enabledCount == 0)
             {
-                sb.Append(" (the board's 2.0 MS/s window caps it)");
+                double dualRawMax = Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
+                    2, boardCeiling, xferMode, xferK);
+                sb.Append(" · 0 ch enabled (Run stays idle, no ADC data sent; start limit: ")
+                  .Append(FormatRate(boardCeiling)).Append("S/s for 1 ch, ")
+                  .Append(FormatRate(dualRawMax)).Append("S/s for 2 ch ")
+                  .Append(Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode))
+                  .Append(xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw ? ")" : " ÷" + xferK.ToString(CultureInfo.InvariantCulture) + ")");
+            }
+            else
+            {
+                sb.Append(" · ").Append(enabledCount.ToString(CultureInfo.InvariantCulture))
+                  .Append(" ch active (").Append(Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode))
+                  .Append(xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw ? "" : " ÷" + xferK.ToString(CultureInfo.InvariantCulture))
+                  .Append(") — max start rate ").Append(FormatRate(startCeiling)).Append("S/s");
+                if (enabledCount == 1 && ceiling > Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz)
+                {
+                    sb.Append(" (the board's 2.0 MS/s window caps it)");
+                }
             }
             sb.Append(" · aperture −3 dB ").Append(FormatRate(AdcSampleTimeTable.ApertureMinus3DbHz(x10)))
               .Append("Hz, first null ").Append(FormatRate(AdcSampleTimeTable.ApertureNullHz(x10)))
               .Append("Hz · settles ").Append(bits.ToString(CultureInfo.InvariantCulture))
               .Append(" bit from ≤ ").Append(FormatRate(rMax)).Append("Ω source (typ: R_ADC 2 kΩ + C_ADC 4 pF, no external charge cap)");
-            if (fs > ceiling)
+            if (enabledCount > 0 && fs > startCeiling)
             {
                 sb.Append("  ⚠ THE DIAL (").Append(FormatRate(fs))
-                  .Append("S/s) EXCEEDS THIS WINDOW'S CEILING — Run will refuse. Shorten SMP or the rate.");
+                  .Append("S/s) EXCEEDS THE START LIMIT (").Append(FormatRate(startCeiling))
+                  .Append("S/s for ").Append(enabledCount.ToString(CultureInfo.InvariantCulture))
+                  .Append(" ch) — Run will refuse. Lower the rate, enable fewer channels, or lift via XFER.");
+            }
+            else if (enabledCount == 0 && fs > boardCeiling)
+            {
+                sb.Append("  ⚠ THE DIAL (").Append(FormatRate(fs))
+                  .Append("S/s) EXCEEDS THE 1-CH CEILING (").Append(FormatRate(boardCeiling))
+                  .Append("S/s) — lower the rate or adjust SMP before enabling channels.");
             }
             DisplayHint.Text = sb.ToString();
         }
@@ -3652,6 +3708,7 @@ namespace Enf.OcsFFT.App.Views
             bool raw = TransferModeCombo == null || TransferModeCombo.SelectedIndex <= 0;
             TransferKCombo.IsEnabled = !raw;      // K is meaningless on RAW
             if (raw) TransferKCombo.SelectedIndex = 0;
+            UpdateSampleTimeHint();
             AnnounceTransferPendingIfRunning();   // R282j: a mid-run change names its fate
         }
 
@@ -3668,6 +3725,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnTransferKChanged(object sender, SelectionChangedEventArgs e)
         {
             if (TransferKCombo == null || TransferModeCombo == null) return;   // still parsing
+            UpdateSampleTimeHint();
             AnnounceTransferPendingIfRunning();
         }
 
@@ -4887,6 +4945,11 @@ namespace Enf.OcsFFT.App.Views
             int modeSel = Math.Max(0, ModeCombo.SelectedIndex);
             if (modeSel == 0)
             {
+                if (_running && _idleZeroChannelRun)
+                {
+                    ConfigHint.Text = "Enable CH1 or CH2 before pressing Single.";
+                    return;
+                }
                 if (_running)
                 {
                     SingleStep("rolling: freezing the live window (Stop)");
@@ -4895,6 +4958,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
+                    if (CountEnabledChannels() == 0)
+                    {
+                        ConfigHint.Text = "Enable CH1 or CH2 before pressing Single.";
+                        return;
+                    }
                     SingleStep("rolling: arming one window (StartRolling)");
                     _singleRollingPending = true;
                     StartRolling();
@@ -4918,6 +4986,11 @@ namespace Enf.OcsFFT.App.Views
             // Single press has ZERO seconds. The restart now waits for the
             // board OFF the UI thread and starts the one-shot the moment
             // the teardown completes (the hint says so while it waits).
+            if (CountEnabledChannels() == 0)
+            {
+                ConfigHint.Text = "Enable CH1 or CH2 before pressing Single.";
+                return;
+            }
             if (_running)
             {
                 Stop(null);
@@ -5022,8 +5095,55 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        private void EnterZeroChannelIdleRun(bool triggeredMode)
+        {
+            _restartTicket++;
+            _singleRollingPending = false;
+            _triggerMode = triggeredMode;
+            _idleZeroChannelRun = true;
+            _running = true;
+            RunButton.Content = "Stop";
+            SyncChannelVisibility();
+            UpdateSampleTimeHint();
+            ConfigHint.Text = "Running (0 channels enabled — no data collected or streamed). Tick CH1 and/or CH2 to start acquisition.";
+            UpdateStatus();
+        }
+
+        private void StopForZeroChannelIdle()
+        {
+            System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
+            System.Threading.Interlocked.Increment(ref _drainGeneration);
+            if (_drainWorker != null && _drainStatsPublished.AcqRateHz > 0)
+            {
+                _acqRateHz = _drainStatsPublished.AcqRateHz;
+            }
+            _streamTimer.Stop();
+            if (_singleArmTimer != null) _singleArmTimer.Stop();
+            if (_autoTimer != null) _autoTimer.Stop();
+            if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
+            lock (_reusableTrigGate)
+            {
+                _reusableArmRev = -1;
+                _reusableAdvanced = null;
+            }
+            _stopTriggered = true;
+            _triggerGeneration++;
+            _stoppingTriggerTask = _triggerTask;
+            _triggerTask = null;
+            StopRunDevice();
+            ScopeChart.EndStream();
+            EnterZeroChannelIdleRun(_triggerMode);
+            ConfigHint.Text = "All channels unchecked — board stopped (0 data collected or streamed). Tick CH1 and/or CH2 to resume.";
+        }
+
         private void StartRolling()
         {
+            if (CountEnabledChannels() == 0)
+            {
+                EnterZeroChannelIdleRun(false);
+                return;
+            }
+            _idleZeroChannelRun = false;
             // R100: the R282l head bump is GONE — a direct start that FAILS
             // must not kill a queued restart (his double-press: the second
             // Run press bumped the ticket and murdered the restart the hint
@@ -5635,6 +5755,19 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartTriggered(bool single)
         {
+            if (CountEnabledChannels() == 0)
+            {
+                if (single)
+                {
+                    ConfigHint.Text = "Enable CH1 or CH2 before pressing Single.";
+                }
+                else
+                {
+                    EnterZeroChannelIdleRun(true);
+                }
+                return;
+            }
+            _idleZeroChannelRun = false;
             // R100: the R282l head bump is GONE (see StartRolling) — a
             // failed direct start must not murder a queued restart.
             System.Threading.Interlocked.Increment(ref _drainGeneration);   // R282at part B (law 8): the triggered path NEVER inherits the drain — the retire-first seam (belt: every start path funnels through Stop, this closes the mode-switch row forever)
@@ -8349,7 +8482,7 @@ namespace Enf.OcsFFT.App.Views
             // board measures what it sees, and the view settings survive.
             string p = "ch" + ch.ToString(CultureInfo.InvariantCulture) + ".";
             if (!config.ContainsKey(p + "enable")) return;   // partial session: keep defaults
-            enable.IsChecked = CfgBool(config, p + "enable", true);
+            enable.IsChecked = CfgBool(config, p + "enable", false);
             vdiv.Value = CfgDouble(config, p + "vdiv", 8);
             position.Value = CfgDouble(config, p + "position", 0);
         }
@@ -8614,19 +8747,23 @@ namespace Enf.OcsFFT.App.Views
                 {
                     double wireRate = Enf.OcsFFT.Transport.EnfStreamLimits.WireValuesPerSecond(
                         fs, enfChannels.Count, xferMode, xferK);
+                    double startCeiling = CurrentStartRateCeilingHz(enfChannels.Count);
                     error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
                         + " channel(s) at "
                         + FormatRate(fs) + "S/s in "
                         + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
                         + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw ? ""
                             : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
-                        + " = " + FormatRate(wireRate) + "S/s of wire values — above the board's own sender ceiling ("
+                        + " = " + FormatRate(wireRate) + "S/s of wire values — above the start limit ("
+                        + FormatRate(startCeiling) + "S/s max for "
+                        + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
+                        + " ch; sender ceiling "
                         + FormatRate(Enf.OcsFFT.Transport.EnfStreamLimits.MaxTotalStreamSamplesPerSecond)
-                        + "S/s; its finals dropped 2.9M then 6.9M samples at the source at 3 x 1 MS/s). "
+                        + "S/s). "
                         + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
                             ? (enfChannels.Count == 2
-                                  ? "Drop to 1 channel or a lower rate rung, or lift it with the transfer family: "
-                                  : "Drop to fewer channels or a lower rate rung, or lift it with the transfer family: ")
+                                  ? "Drop to 1 channel (up to 2.0 MS/s) or <= " + FormatRate(startCeiling) + "S/s for 2 ch, or lift via XFER: "
+                                  : "Drop to <= " + FormatRate(startCeiling) + "S/s, or lift it with the transfer family: ")
                               + "XFER MINMAX \u00f74 sends a minimum and maximum per window, not the intervening samples or their order."
                             : "Raising K reduces aggregate output values; it does not preserve the individual input samples.");
                     return false;
@@ -9897,10 +10034,10 @@ namespace Enf.OcsFFT.App.Views
         /// (a refusal names the limit); the simulator accepts the span.</summary>
         private double SelectedSampleRate()
         {
-            return _rateHz > 0 ? _rateHz : 2.5e6;
+            return _rateHz > 0 ? _rateHz : 1.0e6;
         }
 
-        private double _rateHz = 2.5e6;   // R266: the log dial's value (decade × mantissa)
+        private double _rateHz = 1.0e6;   // R266: the log dial's value (decade × mantissa; default 1.00 MS/s fits 1 or 2 ch RAW)
 
         // R654 (F4): the rate's own identity across this run. The row's
         // complaint was that a finite per-frame rate and a change counter
@@ -9996,6 +10133,7 @@ namespace Enf.OcsFFT.App.Views
             // guard above drops it.
             _stoppingTriggerTask = _triggerTask;
             _triggerTask = null;
+            _idleZeroChannelRun = false;
             _running = false;
             string deviceAccounting = StopRunDevice();   // R115: the border closes with the run
             RunButton.Content = "Run";
@@ -19533,11 +19671,11 @@ namespace Enf.OcsFFT.App.Views
             // (AN5354) and the 2 MS/s transport caps that.
             if (plan.Periodic)
             {
-                double boardCeiling = 2000000.0;
+                double boardCeiling = Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz;
                 try
                 {
-                    boardCeiling = Math.Min(2000000.0,
-                        AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()));
+                    int autoCh = CountEnabledChannels();
+                    boardCeiling = CurrentStartRateCeilingHz(autoCh > 0 ? autoCh : 1);
                 }
                 catch (Exception) { }
                 Enf.OcsFFT.Core.Capture.RateChoice choice =
@@ -20086,22 +20224,39 @@ namespace Enf.OcsFFT.App.Views
         private void OnEnableToggled(object sender, RoutedEventArgs e)
         {
             if (_enable == null || _chanVisible == null) return;   // ctor/config-load order guard
-            // R255-a (the channel continuity law, BUG-013): the toggle is
-            // DISPLAY-ONLY while a run is live — the trace hides/shows
-            // instantly and the run KEEPS RUNNING (the old ConfigChanged()
-            // here stopped the whole scope: "I turn a channel off and must
-            // press Run again"). The channel is still acquired, measured
-            // and counted — hiding it must not lie about the wire. The
-            // DEVICE channel set is fixed at Run and renegotiated at the
-            // next Run (a channel unchecked at Run start simply does not
-            // stream — that is TryBuildSources' existing contract).
             SyncChannelVisibility();
-            // The file owns CH1 only. Do not leave its previous Zoom visible
-            // when that channel is hidden while the scope is stopped.
             RefreshFileZoom();
-            if (_running)
+            UpdateSampleTimeHint();
+            if (!_running) return;
+
+            int enabled = CountEnabledChannels();
+            if (enabled == 0)
             {
-                DisplayHint.Text = "Channel toggles are live: the trace hides, the run keeps running (the device channel set is renegotiated at the next Run).";
+                if (_idleZeroChannelRun)
+                {
+                    ConfigHint.Text = "Running (0 channels enabled — no data collected or streamed). Tick CH1 and/or CH2 to start acquisition.";
+                }
+                else
+                {
+                    StopForZeroChannelIdle();
+                }
+                return;
+            }
+
+            // Active run with >=1 enabled channel: reconfigure MCU + PC stream to match checkboxes.
+            if (!_idleZeroChannelRun)
+            {
+                Stop("Reconfiguring active channels…");
+            }
+            _idleZeroChannelRun = false;
+            int modeSel = Math.Max(0, ModeCombo.SelectedIndex);
+            if (modeSel == 1 || modeSel == 2)
+            {
+                StartTriggered(false);
+            }
+            else
+            {
+                StartRolling();
             }
         }
 
@@ -21850,6 +22005,11 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_running)
             {
+                if (_idleZeroChannelRun)
+                {
+                    ConfigHint.Text = "Configuration updated (idle — 0 channels enabled, no data sent). Tick CH1 and/or CH2 to start acquisition.";
+                    return;
+                }
                 Stop("Configuration changed \u2014 press Run (or Single) to restart acquisition.");
             }
         }

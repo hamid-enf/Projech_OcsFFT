@@ -640,6 +640,13 @@ uint32_t ENF_STM32_AdcLapsSeen(void)
  * Shared TIM6_TRGO across ADC1+ADC2+ADC3 (0 ns inter-channel skew, freeing
  * TIM8 & TIM3 silicon timers; ENF_CMD_START selects 1u by default). */
 static uint8_t adc_shared_tim6;
+/* Channel-selective ADC arming mask (bits 0..2 = CH1..CH3). Defaults to
+ * 0x07u so direct port callers without engine_set_channels keep legacy
+ * behaviour; ENF_Ctl sets this from dev->cfg.channels before engine_start
+ * so unchecked channels and disabled CH3 incur zero ADC/DMA overhead. */
+static uint8_t adc_ch_mask = 0x07u;
+static uint8_t adc_armed_mask;
+static uint8_t adc_shared_tim6_armed;
 
 static void port_engine_set_pacing(void *ctx, uint8_t shared_tim6)
 {
@@ -647,9 +654,16 @@ static void port_engine_set_pacing(void *ctx, uint8_t shared_tim6)
     adc_shared_tim6 = (shared_tim6 != 0u) ? 1u : 0u;
 }
 
+static void port_engine_set_channels(void *ctx, uint8_t channel_mask)
+{
+    (void)ctx;
+    adc_ch_mask = (uint8_t)(channel_mask & 0x07u);
+}
+
 uint8_t ENF_STM32_AdcOwnsAuxTimers(void)
 {
-    return (enf_eng[0].running != 0u && adc_shared_tim6 == 0u) ? 1u : 0u;
+    return (((enf_eng[1].running != 0u) || (enf_eng[2].running != 0u))
+            && adc_shared_tim6 == 0u) ? 1u : 0u;
 }
 
 /* the pacing timer's own bus clock: TIM6/TIM3 = APB1, TIM8 = APB2,
@@ -974,10 +988,12 @@ static void engine_disarm(int i)
 {
     enf_engine_t *e = &enf_eng[i];
     e->running = 0;                         /* status freezes here */
-    if (adc_shared_tim6 == 0u || i == 0) {
+    if ((adc_shared_tim6 == 0u || i == 0) && e->htim.Instance != NULL) {
         (void)HAL_TIM_Base_Stop(&e->htim);  /* stop the pacing first */
     }
-    (void)HAL_ADC_Stop_DMA(&e->hadc);
+    if (e->hadc.Instance != NULL) {
+        (void)HAL_ADC_Stop_DMA(&e->hadc);
+    }
 }
 
 /* R186: 4x deep power-of-two SDRAM staging ring per ADC (3 x 65,536 x 2 B =
@@ -1014,15 +1030,51 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
     }
 }
 
+static int arm_shared_tim6(uint32_t arr, uint8_t resolution)
+{
+    TIM_MasterConfigTypeDef mc;
+    HAL_StatusTypeDef hal;
+    enf_engine_t *e0 = &enf_eng[0];
+
+    enf_tim_clk_enable(enf_hw[0].tim);
+    memset(&e0->htim, 0, sizeof(e0->htim));
+    e0->htim.Instance = enf_hw[0].tim;
+    e0->htim.Init.Prescaler = 0;
+    e0->htim.Init.CounterMode = TIM_COUNTERMODE_UP;
+    e0->htim.Init.Period = arr;
+    e0->htim.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    e0->htim.Init.RepetitionCounter = 0;
+    e0->htim.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    hal = HAL_TIM_Base_Init(&e0->htim);
+    if (hal != HAL_OK) {
+        return adc_start_fail(ENF_ADC_START_TIMER_INIT, 0, resolution, (uint8_t)hal,
+                              UINT32_MAX, UINT32_MAX);
+    }
+    mc.MasterOutputTrigger = TIM_TRGO_UPDATE;
+    mc.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+    hal = HAL_TIMEx_MasterConfigSynchronization(&e0->htim, &mc);
+    if (hal != HAL_OK) {
+        return adc_start_fail(ENF_ADC_START_TIMER_CONFIG, 0, resolution, (uint8_t)hal,
+                              UINT32_MAX, UINT32_MAX);
+    }
+    return 0;
+}
+
 static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
                              uint16_t sample_time_x10)
 {
     uint32_t arr, ceiling;
+    uint8_t mask;
     int i;
     HAL_StatusTypeDef hal;
 
     (void)ctx;
     adc_start_fault_valid = 0u;
+    mask = (uint8_t)(adc_ch_mask & 0x07u);
+    if (mask == 0u) {
+        return adc_start_fail(ENF_ADC_START_RATE, -1, resolution, 0xFFu,
+                              UINT32_MAX, UINT32_MAX);
+    }
     /* the window is real silicon, not a wish: the 16-bit ARR floor and
      * the 36 MHz kernel ceiling (a rate outside it NEVER arms anything) */
     if (rate < ENF_ADC_RATE_MIN || rate > ENF_ADC_RATE_MAX) {
@@ -1050,30 +1102,60 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
     adc_stage_on = (ENF_IN_SDRAM(adc_stage) || adc_stage_force != 0u) ? 1u : 0u;
     adc_laps_seen = 0u;
-    /* arm in index order — the arming lag this leaves between the rings
-     * is the LAG the twin models; W = min(W_i) absorbs it honestly */
+    adc_armed_mask = 0u;
+    adc_shared_tim6_armed = 0u;
+    /* Arm only channels requested in mask (disabled channels and CH3 stay
+     * unclocked, uncalibrated, and off DMA). */
     for (i = 0; i < 3; i++) {
         adc_tc_laps[i] = 0u;
         adc_tc_laps_prev[i] = 0u;
+        enf_eng[i].running = 0u;
+        enf_eng[i].w = 0u;
+        enf_eng[i].prev_pos = 0u;
+        enf_eng[i].stage_valid_from = 0u;
+        enf_eng[i].rate_hz = 0u;
+        enf_eng[i].last_us = 0u;
+        if ((mask & (uint8_t)(1u << i)) == 0u) {
+            continue;
+        }
         /* R671 (B2): the lap unwrap needs the pace and a time origin. */
         enf_eng[i].rate_hz = ENF_TIM_CLK / (arr + 1u);
         enf_eng[i].last_us = port_now_us(NULL);
         if (engine_arm(i, arr, resolution, sample_time_x10) != 0) {
             while (--i >= 0) {
-                engine_disarm(i);           /* a partial front end never runs */
+                if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u) {
+                    engine_disarm(i);       /* a partial front end never runs */
+                }
             }
+            adc_armed_mask = 0u;
             return -1;
         }
+        adc_armed_mask |= (uint8_t)(1u << i);
     }
     if (adc_shared_tim6 != 0u) {
+        if ((adc_armed_mask & 0x01u) == 0u) {
+            if (arm_shared_tim6(arr, resolution) != 0) {
+                for (i = 2; i >= 0; i--) {
+                    if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u) {
+                        engine_disarm(i);
+                    }
+                }
+                adc_armed_mask = 0u;
+                return -1;
+            }
+        }
         hal = HAL_TIM_Base_Start(&enf_eng[0].htim);
         if (hal != HAL_OK) {
             for (i = 2; i >= 0; i--) {
-                engine_disarm(i);
+                if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u) {
+                    engine_disarm(i);
+                }
             }
+            adc_armed_mask = 0u;
             return adc_start_fail(ENF_ADC_START_SHARED_START, 0, resolution,
                                   (uint8_t)hal, UINT32_MAX, UINT32_MAX);
         }
+        adc_shared_tim6_armed = 1u;
     }
     return 0;
 }
@@ -1100,15 +1182,25 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
     int i, result = 0;
     uint64_t frozen, observed_lost = 0u;
     for (i = 0; i < 3; i++) {
-        if ((adc_shared_tim6 == 0u || i == 0) &&
-            HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK)
-            result = -1;
+        if (adc_shared_tim6 == 0u) {
+            if (enf_eng[i].running != 0u &&
+                HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK) {
+                result = -1;
+            }
+        } else if (i == 0 && adc_shared_tim6_armed != 0u) {
+            if (HAL_TIM_Base_Stop(&enf_eng[0].htim) != HAL_OK) {
+                result = -1;
+            }
+        }
     }
+    adc_shared_tim6_armed = 0u;
     frozen = port_engine_status64(ctx, read_pos, &observed_lost);
     for (i = 0; i < 3; i++) {
-        enf_eng[i].running = 0;
-        if (HAL_ADC_Stop_DMA(&enf_eng[i].hadc) != HAL_OK)
-            result = -1;
+        if (enf_eng[i].running != 0u) {
+            enf_eng[i].running = 0;
+            if (HAL_ADC_Stop_DMA(&enf_eng[i].hadc) != HAL_OK)
+                result = -1;
+        }
     }
     /* Attempt every stop even on an earlier error, but do not publish a
      * frozen cursor or claim that the physical ADC/DMA is stopped. */
@@ -1125,15 +1217,17 @@ static void port_engine_stop(void *ctx)
     (void)port_engine_freeze64(ctx, 0u, NULL, NULL);
 }
 
-/* THE INTERSECTION LAW: a grid index is streamable only when EVERY engine
- * has it — the slowest W paces the session; and a grid index is LOST when
- * the FASTEST engine's ring has lapped past it. Each lost sample is
- * reported exactly once (the reader cursor skips it on the caller side). */
+/* THE INTERSECTION LAW: a grid index is streamable only when EVERY active
+ * engine has it — the slowest W paces the session; and a grid index is LOST
+ * when the FASTEST active engine's ring has lapped past it. Unarmed engines
+ * (disabled channels and CH3 by default) are skipped completely. Each lost
+ * sample is reported exactly once (the reader cursor skips it on the caller
+ * side). */
 static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                                      uint64_t *lost)
 {
     uint64_t w_min = 0u, oldest_max = 0u, poll_max_laps = 0u;
-    uint8_t any_running = 0;
+    uint8_t any_running = 0, have_chan = 0;
     int i;
 
     (void)ctx;
@@ -1143,6 +1237,9 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
     for (i = 0; i < 3; i++) {
         enf_engine_t *e = &enf_eng[i];
         uint64_t w, oldest;
+        if (e->running == 0u && (adc_armed_mask & (uint8_t)(1u << i)) == 0u) {
+            continue;
+        }
         if (e->running) {
             uint32_t ndtr = __HAL_DMA_GET_COUNTER(&e->hdma);
             uint32_t pos = ENF_ADC_RING - ndtr;
@@ -1214,8 +1311,9 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
             any_running = 1;
         }
         w = e->w;                           /* frozen post-STOP: same math */
-        if (i == 0 || w < w_min) {
-            w_min = w;                      /* the slowest engine paces */
+        if (!have_chan || w < w_min) {
+            w_min = w;                      /* the slowest active engine paces */
+            have_chan = 1u;
         }
         {
             uint32_t ring_cap = (adc_stage_on != 0u) ? ENF_ADC_STAGE_RING
@@ -1226,8 +1324,11 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
             }
         }
         if (oldest > oldest_max) {
-            oldest_max = oldest;            /* the fastest engine laps */
+            oldest_max = oldest;            /* the fastest active engine laps */
         }
+    }
+    if (!have_chan) {
+        return 0u;
     }
     if (poll_max_laps != 0u) {
         uint64_t total_laps = (uint64_t)adc_laps_seen + poll_max_laps;
@@ -5006,7 +5107,8 @@ static const ENF_Port stm32_port = {
     port_engine_sample64,
     port_engine_freeze64,
     port_logic_stream_queued,     /* R688: honest stop-time loss (audit C-4) */
-    port_logic_quiesce            /* R694: deliver the held-back tail (M-3) */
+    port_logic_quiesce,           /* R694: deliver the held-back tail (M-3) */
+    port_engine_set_channels      /* channel-selective ADC arming mask */
 };
 
 const ENF_Port *ENF_STM32_Port(void)
@@ -5016,6 +5118,9 @@ const ENF_Port *ENF_STM32_Port(void)
 
 int ENF_STM32_Init(void)
 {
+    adc_ch_mask = 0x07u;
+    adc_armed_mask = 0u;
+    adc_shared_tim6_armed = 0u;
     dwt_start();
 
 #ifdef ENF_CRC_HW

@@ -2594,6 +2594,41 @@ namespace Enf.OcsFFT.Transport
                 <= MaxTotalStreamSamplesPerSecond;
         }
 
+        /// <summary>Exact start sample-rate limit (Hz) for the currently
+        /// enabled board channel count, ADC sampling/resolution ceiling,
+        /// wire transfer mode, and decimation factor K. Returns 0 when
+        /// channelCount &lt;= 0 (no board acquisition active).</summary>
+        public static double MaxStartSampleRateHz(int channelCount, double adcCeilingHz,
+            byte transferMode, ushort decimK)
+        {
+            if (channelCount <= 0) return 0.0;
+            ushort effectiveK = transferMode == EnfProtocol.TmRaw
+                ? (ushort)1
+                : (decimK < 1 ? (ushort)1 : decimK);
+            double perInput = transferMode == EnfProtocol.TmRaw ? 1.0
+                : transferMode == EnfProtocol.TmMinmax ? 2.0 / effectiveK
+                : 1.0 / effectiveK;
+            double senderCeiling = MaxTotalStreamSamplesPerSecond / (channelCount * perInput);
+            double ceiling = (adcCeilingHz > 0 && !double.IsNaN(adcCeilingHz) && !double.IsInfinity(adcCeilingHz))
+                ? Math.Min(adcCeilingHz, senderCeiling)
+                : senderCeiling;
+            double capped = Math.Floor(ceiling);
+            if (capped <= 0) return 0.0;
+            if (FitsLinkBudget(capped, channelCount, transferMode, effectiveK))
+                return capped;
+            long lo = 0L;
+            long hi = (long)capped;
+            while (lo < hi)
+            {
+                long mid = lo + ((hi - lo + 1L) / 2L);
+                if (FitsLinkBudget((double)mid, channelCount, transferMode, effectiveK))
+                    lo = mid;
+                else
+                    hi = mid - 1L;
+            }
+            return (double)lo;
+        }
+
         /// <summary>R282: the sample grid the APP sees after the wire's
         /// aggregation — the honest effective rate for the display, the
         /// meters and the analyzers' time axis (SKIP/AVG/RMS: rate/K;
