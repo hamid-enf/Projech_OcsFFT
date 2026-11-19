@@ -484,12 +484,6 @@ namespace Enf.OcsFFT.App.Controls
             BeginFixedFifoStream(fifoCapacity);
         }
 
-        public void EndStream()
-        {
-            _streaming = false;
-            InvalidateTraces();
-        }
-
         public void BeginTrail(int capacity)
         {
             BeginXyTrail(capacity);
@@ -784,6 +778,7 @@ namespace Enf.OcsFFT.App.Controls
         public void EndStream()
         {
             _streaming = false;
+            InvalidateTraces();
         }
 
         public void GrowStreamMirrorCapacity(int newCapacity)
