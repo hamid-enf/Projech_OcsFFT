@@ -792,6 +792,13 @@ namespace Enf.OcsFFT.App.Views
             (Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK") ?? string.Empty).Trim().ToLowerInvariant();
         private static readonly bool ChartSinkOff = ChartSinkMode == "off";
 
+        // User-controlled Data-Only / Hide Chart Render toggle:
+        // Keeps wire, drain, ScopeTapHub, measurements, triggers, mask verdict,
+        // and disk recorder running at full rate while suppressing all chart rendering.
+        private volatile bool _hideChartRender;
+        private bool _syncingMuteRenderUi;
+        private bool IsChartRenderMuted { get { return _hideChartRender || ChartSinkOff; } }
+
         // R282at-B47 (the rate arm of the bisect): OCSFFT_CHART_SINK=slow
         // keeps the FULL chart data path alive (snapshot + fold + the
         // SciChart Clear+Append handoff) but rewrites the series at most
@@ -1250,14 +1257,16 @@ namespace Enf.OcsFFT.App.Views
         /// DetachableHost.HostContent cannot compile) and handed to
         /// WaveformHost — every existing ScopeChart reference keeps
         /// resolving to this same instance, docked or floating.</summary>
-        private readonly SimpleLineChart ScopeChart;
+        private readonly NativeScopeChart ScopeChart;
 
         public OscilloscopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
             // R181: build the waveform FIRST (before any wiring below
             // touches it), then hand it to the detachable host.
-            ScopeChart = new SimpleLineChart();
+            ScopeChart = new NativeScopeChart();
+            ScopeChart.IsOverviewVisible = OverviewCheck != null && OverviewCheck.IsChecked == true;
+            if (ScopeZoomChart != null) ScopeZoomChart.IsOverviewVisible = false;
             WaveformHost.HostContent = ScopeChart;
             BuildStatsPanel();   // R104: the gated statistics table
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
@@ -1368,7 +1377,7 @@ namespace Enf.OcsFFT.App.Views
                         + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
                         + KnobFormat.Engineering(_rollingWindowSeconds, "s")
                         + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
-                        + " · render fifo=" + FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"
+                        + " · render fifo=" + FormatRate(NativeScopeChart.RenderFifoMaxCapacity) + "pts fixed"
                         + " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
                         + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB"
                         + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86")
@@ -3730,7 +3739,125 @@ namespace Enf.OcsFFT.App.Views
         private void OnOverviewToggled(object sender, RoutedEventArgs e)
         {
             if (OverviewCheck == null || ScopeChart == null) return;   // during InitializeComponent
-            ScopeChart.IsOverviewVisible = OverviewCheck.IsChecked == true;
+            ScopeChart.IsOverviewVisible = !_hideChartRender && OverviewCheck.IsChecked == true;
+        }
+
+        private void OnChartRenderToggled(object sender, RoutedEventArgs e)
+        {
+            if (_syncingMuteRenderUi || ChartRenderCheck == null) return;
+            SetHideChartRender(ChartRenderCheck.IsChecked != true);
+        }
+
+        private void OnQuickMuteRenderToggle(object sender, RoutedEventArgs e)
+        {
+            if (_syncingMuteRenderUi || QuickMuteRenderToggle == null) return;
+            SetHideChartRender(QuickMuteRenderToggle.IsChecked != true);
+        }
+
+        private void OnResumeChartRenderClick(object sender, RoutedEventArgs e)
+        {
+            SetHideChartRender(false);
+        }
+
+        private void SetHideChartRender(bool hide)
+        {
+            _hideChartRender = hide;
+            _syncingMuteRenderUi = true;
+            try
+            {
+                if (ChartRenderCheck != null) ChartRenderCheck.IsChecked = !hide;
+                if (QuickMuteRenderToggle != null) QuickMuteRenderToggle.IsChecked = !hide;
+                if (QuickMuteRenderLabel != null)
+                {
+                    QuickMuteRenderLabel.Text = hide ? "Chart Render: OFF" : "Chart Render: ON";
+                }
+                if (QuickMuteRenderToggle != null)
+                {
+                    QuickMuteRenderToggle.Background = hide
+                        ? (TryFindResource("Brush.Warning") as Brush ?? Brushes.DarkGoldenrod)
+                        : (TryFindResource("Brush.Surface") as Brush ?? Brushes.Transparent);
+                    QuickMuteRenderToggle.Foreground = hide
+                        ? Brushes.Black
+                        : (TryFindResource("Brush.Text") as Brush ?? Brushes.White);
+                }
+            }
+            finally
+            {
+                _syncingMuteRenderUi = false;
+            }
+            ApplyChartRenderVisibility();
+            if (DisplayHint != null)
+            {
+                DisplayHint.Text = hide
+                    ? "Data-Only mode active: chart rendering is hidden to save FPS while acquisition, ScopeTapHub streams, recording, and measurements continue."
+                    : "Chart rendering resumed.";
+            }
+        }
+
+        private void ApplyChartRenderVisibility()
+        {
+            if (WaveformHost == null || ScopeChart == null) return;
+            if (_hideChartRender)
+            {
+                ScopeChart.IsOverviewVisible = false;
+                WaveformHost.Visibility = Visibility.Collapsed;
+                ScopeChart.Visibility = Visibility.Collapsed;
+                if (ScopeHeatmap != null) ScopeHeatmap.Visibility = Visibility.Collapsed;
+                if (ScopeZoomBar != null) ScopeZoomBar.Visibility = Visibility.Collapsed;
+                if (ZoomPanel != null) ZoomPanel.Visibility = Visibility.Collapsed;
+                if (QuickChip1 != null) QuickChip1.Visibility = Visibility.Collapsed;
+                if (QuickChip2 != null) QuickChip2.Visibility = Visibility.Collapsed;
+                if (ViewModeBadge != null) ViewModeBadge.Visibility = Visibility.Collapsed;
+                if (ChartRenderPausedBanner != null) ChartRenderPausedBanner.Visibility = Visibility.Visible;
+                UpdateChartRenderPausedBanner();
+                return;
+            }
+
+            if (ChartRenderPausedBanner != null) ChartRenderPausedBanner.Visibility = Visibility.Collapsed;
+            WaveformHost.Visibility = Visibility.Visible;
+            bool persist = DisplayMode == 2;
+            ScopeChart.Visibility = persist ? Visibility.Collapsed : Visibility.Visible;
+            if (ScopeHeatmap != null) ScopeHeatmap.Visibility = persist ? Visibility.Visible : Visibility.Collapsed;
+            if (ScopeZoomBar != null) ScopeZoomBar.Visibility = Visibility.Visible;
+            if (ViewModeBadge != null) ViewModeBadge.Visibility = Visibility.Visible;
+            if (ZoomPanel != null) ZoomPanel.Visibility = _zoomOn ? Visibility.Visible : Visibility.Collapsed;
+            ScopeChart.IsOverviewVisible = OverviewCheck != null && OverviewCheck.IsChecked == true;
+            if (QuickChip1 != null) QuickChip1.Visibility = (_chanVisible == null || _chanVisible[0]) ? Visibility.Visible : Visibility.Collapsed;
+            if (QuickChip2 != null) QuickChip2.Visibility = (_chanVisible == null || _chanVisible.Length < 2 || _chanVisible[1]) ? Visibility.Visible : Visibility.Collapsed;
+
+            if (_running)
+            {
+                if (!_triggerMode && DisplayMode == 0)
+                {
+                    ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());
+                    ApplyGraticule();
+                    RenderRollingLiveView(true);
+                }
+                else if (DisplayMode == 1)
+                {
+                    RenderXy();
+                }
+                else if (DisplayMode == 2)
+                {
+                    RenderPersistenceRolling();
+                }
+            }
+            else if (DisplayMode == 0)
+            {
+                RedrawFrozenRecord();
+            }
+            if (_zoomOn) DrawZoom();
+        }
+
+        private void UpdateChartRenderPausedBanner()
+        {
+            if (!_hideChartRender || ChartRenderPausedInfoText == null) return;
+            string modeStr = _triggerMode ? "Triggered" : "Rolling";
+            string runStr = _running ? "RUNNING" : "STOPPED";
+            string tapStr = ScopeTapHub.HasSubscribers ? "ACTIVE" : "none";
+            ChartRenderPausedInfoText.Text = string.Format(CultureInfo.InvariantCulture,
+                "State: {0} ({1}) · Rate: {2}S/s · ScopeTapHub subscribers: {3}",
+                runStr, modeStr, FormatRate(_activeSampleRate), tapStr);
         }
 
         private void OnZoomToggle(object sender, RoutedEventArgs e)
@@ -3853,9 +3980,13 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             if (StatsReadoutText != null && sb.Length > 0) StatsReadoutText.Text = sb.ToString();
-            if (_trendOn) DrawTrend();
-            else if (_refAState != 0) DrawRefA();
-            if (_zoomOn) DrawZoom();
+            if (_hideChartRender) UpdateChartRenderPausedBanner();
+            if (!IsChartRenderMuted)
+            {
+                if (_trendOn) DrawTrend();
+                else if (_refAState != 0) DrawRefA();
+                if (_zoomOn) DrawZoom();
+            }
         }
 
         private void DrawTrend()
@@ -4831,7 +4962,7 @@ namespace Enf.OcsFFT.App.Views
                 + _runAcqCensusToken
                 + " · win " + KnobFormat.Engineering(_rollingWindowSeconds, "s")
                 + " · mirror " + FormatRate(RollingMirrorTarget()) + "S/ch"
-                + " · fifo " + FormatRate(SimpleLineChart.RenderFifoMaxCapacity) + "pts fixed"   // R282at-B13: the fixed ceiling (FIFO-ONCE)
+                + " · fifo " + FormatRate(NativeScopeChart.RenderFifoMaxCapacity) + "pts fixed"   // R282at-B13: the fixed ceiling (FIFO-ONCE)
                 + " · budget " + StreamDrain.PointsPerTick(
                     _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate(),
                     TickIntervalMs).ToString(CultureInfo.InvariantCulture) + "/tick"
@@ -6164,7 +6295,7 @@ namespace Enf.OcsFFT.App.Views
                 // simply not DRAWN. Everything above this line is the
                 // acquisition continuing; everything below it is the
                 // display, and only the display is frozen.
-                bool showCh = (_chanVisible == null || _chanVisible[ch]) && !_displayHold;
+                bool showCh = !IsChartRenderMuted && (_chanVisible == null || _chanVisible[ch]) && !_displayHold;
                 double[] view = showCh ? Transform(ch, window) : null;
                 if (showCh && display == 0)
                 {
@@ -6236,33 +6367,34 @@ namespace Enf.OcsFFT.App.Views
             {
                 // R66: while the user inspects the captured buffer the live
                 // window writes are suspended (the badge shows ZOOMED).
-                if (!_viewLocked)
+                if (!IsChartRenderMuted && !_viewLocked)
                 {
                     ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
                 }
             }
             else if (display == 1 && xyX != null && xyY != null)
             {
-                // R282at-B50 boundary note: this FROZEN single-shot capture
-                // pairs by count (both channels hold the same trigger
-                // window, contiguous by the single-capture law). The LIVE
-                // X-Y path reads the stream mirrors index-true instead —
-                // see RenderXy / TrySnapshotXyPair.
-                int n = Math.Min(xyX.Length, xyY.Length);
-                double[] px, py;
-                XyFrame.Build(TrimTo(xyX, n), TrimTo(xyY, n),
-                    _profile.ScopeMaxPointsPerRender, out px, out py);
-                ScopeChart.SetParametricData(0, px, py);
+                if (!IsChartRenderMuted)
+                {
+                    int n = Math.Min(xyX.Length, xyY.Length);
+                    double[] px, py;
+                    XyFrame.Build(TrimTo(xyX, n), TrimTo(xyY, n),
+                        _profile.ScopeMaxPointsPerRender, out px, out py);
+                    ScopeChart.SetParametricData(0, px, py);
+                }
             }
             else if (display == 2 && persistWindows.Count > 0)
             {
-                PersistenceMap map = EnsurePersistence();
-                map.Decay(DecayFactorFromCombo());   // one decay per acquisition
-                for (int i = 0; i < persistWindows.Count; i++)
+                if (!IsChartRenderMuted)
                 {
-                    map.AddWindow(persistWindows[i]);
+                    PersistenceMap map = EnsurePersistence();
+                    map.Decay(DecayFactorFromCombo());   // one decay per acquisition
+                    for (int i = 0; i < persistWindows.Count; i++)
+                    {
+                        map.AddWindow(persistWindows[i]);
+                    }
+                    RenderPersistenceHeatmap(rangeStart, maxWindowLength / _activeSampleRate);
                 }
-                RenderPersistenceHeatmap(rangeStart, maxWindowLength / _activeSampleRate);
             }
 
             _lastTriggerStatus = result.Triggered
@@ -6274,9 +6406,9 @@ namespace Enf.OcsFFT.App.Views
             // on screen. A frozen trace under live numbers is a lie with
             // two sources.
             if (!_displayHold) UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
-            if (display == 0) DrawReference();   // stage 4.9: overlay on the triggered grid
-            if (display == 0) DrawMath();        // R104: the math channel rides the same grid
-            if (display == 0) DrawMask();        // R123 (E3.1 UI): the pass/fail mask rides the same grid
+            if (display == 0 && !IsChartRenderMuted) DrawReference();   // stage 4.9: overlay on the triggered grid
+            if (display == 0 && !IsChartRenderMuted) DrawMath();        // R104: the math channel rides the same grid
+            if (display == 0) DrawMask();        // R123 (E3.1 UI): mask verdict runs even when render is hidden!
             // R261: the zoom panel follows triggered captures too (was
             // rolling-only). R663: so do the acquisition strip, the Vpp
             // trend and Ref A — DrawTrend/DrawRefA had exactly ONE call
@@ -7277,6 +7409,7 @@ namespace Enf.OcsFFT.App.Views
             config["ch2.xpos"] = Ch2XPos.Value;
             config["ch2.ypos"] = Ch2Position.Value;   // R268: the pair's Y half (divisions)
             config["chart.overview"] = OverviewCheck != null && OverviewCheck.IsChecked == true;   // R262: the overview strip's toggle persists
+            config["chart.hide_render"] = _hideChartRender;
             // R664 (row "Dock L/R/T/B + panels"): THE LAYOUT PERSISTS TOO.
             // Every other panel control rode the session already; the dock
             // side, the two panel sizes and the open flag did not, so a
@@ -7543,11 +7676,10 @@ namespace Enf.OcsFFT.App.Views
                 int[] resBits = { 8, 10, 12, 14, 16 };   // R264: the H7's native set
                 int resIndex = Array.IndexOf(resBits, (int)CfgDouble(config, "adc.resolution", 16));
                 AdcResolutionCombo.SelectedIndex = resIndex >= 0 ? resIndex : 4;
-                if (config.ContainsKey("chart.overview"))
-                {
-                    OverviewCheck.IsChecked = CfgBool(config, "chart.overview", true);
-                }
-                ScopeChart.IsOverviewVisible = OverviewCheck.IsChecked == true;
+                OverviewCheck.IsChecked = CfgBool(config, "chart.overview", false);
+                bool hideRender = CfgBool(config, "chart.hide_render", false);
+                SetHideChartRender(hideRender);
+                ScopeChart.IsOverviewVisible = !hideRender && OverviewCheck.IsChecked == true;
                 if (config.ContainsKey("math.vdiv")) MathVdiv.Value = CfgDouble(config, "math.vdiv", 8);
                 // R74 (C19): the versioned schema — .div first (the slider's
                 // own divisions, a direct clamp, immune to the conversion's
@@ -9405,10 +9537,13 @@ namespace Enf.OcsFFT.App.Views
             // auto-stop above still runs — a freeze must never wedge a
             // state machine, only the pixels.
             if (_displayHold) return;
-            if (DisplayMode == 1) RenderXy();
-            if (DisplayMode == 2) RenderPersistenceRolling();
+            if (!IsChartRenderMuted)
+            {
+                if (DisplayMode == 1) RenderXy();
+                if (DisplayMode == 2) RenderPersistenceRolling();
 
-            SlideRollingCursors();   // R47: A/B ride the live edge (every tick — position is cheap)
+                SlideRollingCursors();   // R47: A/B ride the live edge (every tick — position is cheap)
+            }
             // R232: the readout text + the stats/DMM panels are THROTTLED to
             // ~15 Hz on the live path (the 250 Hz StringBuilder + WPF text
             // churn was real UI time; user-driven cursor moves stay immediate
@@ -9536,7 +9671,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
                 Core.ScopeDiag.SiteDrainTick, myGen, _drainTickBudget, 0);   // R282at-B22: the worker's own heartbeat, in the ring
-            ScopeChart.ExecuteMirrorGrowAsks();   // R282at part B (law 4): the grow asks execute HERE — the mirror's writer, at its own chunk boundary (never concurrent with its appends)
+            if (!IsChartRenderMuted) ScopeChart.ExecuteMirrorGrowAsks();   // R282at part B (law 4): the grow asks execute HERE — the mirror's writer, at its own chunk boundary (never concurrent with its appends)
             // R282af (the elapsed law — his 60 s bench: lag=0.4 ->
             // 26.8 s while g95=100..650 ms): the budget and the box
             // derived from the NOMINAL interval, so a starved tick
@@ -11598,8 +11733,9 @@ namespace Enf.OcsFFT.App.Views
             // snapshot (the worker never reads the UI's own array mid-drag)
             // E-3 build-fix: di is declared at the method HEAD now (the
             // geometry reads above own it); this site keeps only its guards.
-            bool showCh = di != null ? di.Visible[ch]
-                : (_chanVisible == null || _chanVisible[ch]);
+            bool renderActive = !IsChartRenderMuted;
+            bool showCh = renderActive && (di != null ? di.Visible[ch]
+                : (_chanVisible == null || _chanVisible[ch]));
             int displayMode = di != null ? di.DisplayMode : DisplayMode;   // R282at part B: the combo is WPF — the snapshot owns it
             double[] view = showCh ? TransformDrain(ch, chunk) : null;   // R282at A6: the drain's own scratch (the F-20 fork)
             if (showCh && displayMode == 0)
@@ -11773,6 +11909,7 @@ namespace Enf.OcsFFT.App.Views
         /// trigger is perfect).</summary>
         private void RenderRollingLiveView(bool seriesRewrite)
         {
+            if (IsChartRenderMuted) return;
             if (!_running || DisplayMode != 0 || _viewLocked) return;
             // R654 (F5): HOLD freezes the DISPLAY, and the gate sits here
             // rather than at the composition hook so that every caller is
@@ -12209,15 +12346,15 @@ namespace Enf.OcsFFT.App.Views
 
         private int RollingMirrorTarget()
         {
-            if (_activeSampleRate <= 0) return SimpleLineChart.StreamMirrorCapacity;
+            if (_activeSampleRate <= 0) return NativeScopeChart.StreamMirrorCapacity;
             double width = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
                 ? _liveViewWidthSeconds : _rollingWindowSeconds;
             if (width <= 0) width = _rollingWindowSeconds;
-            if (width <= 0) return SimpleLineChart.StreamMirrorCapacity;
+            if (width <= 0) return NativeScopeChart.StreamMirrorCapacity;
             double spanSeconds = width + RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds) + 1.0 / _activeSampleRate;   // R282at-B7: the span law's one home
             long target = (long)Math.Ceiling(_activeSampleRate * spanSeconds * 1.05) + 64;
-            if (target < SimpleLineChart.StreamMirrorCapacity) target = SimpleLineChart.StreamMirrorCapacity;
-            if (target > SimpleLineChart.MirrorMaxCapacity) target = SimpleLineChart.MirrorMaxCapacity;
+            if (target < NativeScopeChart.StreamMirrorCapacity) target = NativeScopeChart.StreamMirrorCapacity;
+            if (target > NativeScopeChart.MirrorMaxCapacity) target = NativeScopeChart.MirrorMaxCapacity;
             return (int)target;
         }
 
@@ -15521,8 +15658,16 @@ namespace Enf.OcsFFT.App.Views
                 WaveformHost.Redock();
                 ConfigHint.Text = "Persistence mode uses the main window — the waveform docked back.";
             }
-            ScopeChart.Visibility = persist ? Visibility.Collapsed : Visibility.Visible;
-            ScopeHeatmap.Visibility = persist ? Visibility.Visible : Visibility.Collapsed;
+            if (_hideChartRender)
+            {
+                ScopeChart.Visibility = Visibility.Collapsed;
+                ScopeHeatmap.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                ScopeChart.Visibility = persist ? Visibility.Collapsed : Visibility.Visible;
+                ScopeHeatmap.Visibility = persist ? Visibility.Visible : Visibility.Collapsed;
+            }
 
             // Cursors are a Y-T concept (there the X axis is time).
             CursorsVerticalCheck.IsEnabled = mode == 0;
@@ -17687,7 +17832,7 @@ namespace Enf.OcsFFT.App.Views
                 MaskStatusText.Foreground = Brushes.IndianRed;
                 return;
             }
-            DrawMaskOverlay();   // signature-guarded no-op when unchanged
+            if (!IsChartRenderMuted) DrawMaskOverlay();   // signature-guarded no-op when unchanged
             int ch = MaskChannelCombo != null ? MaskChannelCombo.SelectedIndex : 0;
             double[] window = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
             if (window == null || window.Length == 0) return;   // status already says waiting
@@ -17738,7 +17883,7 @@ namespace Enf.OcsFFT.App.Views
                     MaskStatusText.Foreground = Brushes.IndianRed;
                 }
 
-                if (MonoClock.DueSince(_lastMaskMarkerTicks, MaskMarkerRefreshSeconds * 1000.0))
+                if (!IsChartRenderMuted && MonoClock.DueSince(_lastMaskMarkerTicks, MaskMarkerRefreshSeconds * 1000.0))
                 {
                     _lastMaskMarkerTicks = MonoClock.Ticks;
                     ScopeChart.ClearPointMarkers("scope.mask-fail");

@@ -3660,7 +3660,7 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
         }
-        private bool _overviewVisible = true;
+        private bool _overviewVisible = false;
 
         private readonly NavigationModel _navX = new NavigationModel();
         private double _axisXMin, _axisXMax;               // the live view window (display truth)
