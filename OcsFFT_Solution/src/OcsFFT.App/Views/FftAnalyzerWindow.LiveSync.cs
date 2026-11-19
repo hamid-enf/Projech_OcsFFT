@@ -19,6 +19,7 @@ namespace Enf.OcsFFT.App.Views
     public partial class FftAnalyzerWindow
     {
         private bool _syncingFromScopeHub;
+        private bool _liveSyncReady;
         private long _lastSyncedConfigVersion = -1;
 
         private void InitFftScopeLiveSync()
@@ -40,6 +41,7 @@ namespace Enf.OcsFFT.App.Views
 
             ScopeTapHub.LiveFftConfig cfg = ScopeTapHub.GetLiveFftConfig();
             ApplyScopeFftConfigToAnalyzer(cfg, true);
+            _liveSyncReady = true;
 
             // Inherit running scope FFT immediately when the analyzer window opens
             if (cfg.Enabled)
@@ -66,7 +68,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAnalyzerSyncedParamChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_syncingFromScopeHub || _analyzerClosed) return;
+            if (!_liveSyncReady || _syncingFromScopeHub || _analyzerClosed) return;
             if (ReferenceEquals(sender, LiveChannelCombo) && LiveChannelCombo != null)
             {
                 _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
@@ -85,7 +87,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAnalyzerSyncedCheckChanged(object sender, RoutedEventArgs e)
         {
-            if (_syncingFromScopeHub || _analyzerClosed) return;
+            if (!_liveSyncReady || _syncingFromScopeHub || _analyzerClosed) return;
             PushAnalyzerConfigToScopeHub(null);
             if (_liveRunning && !_analyzing) RunAnalysis();
         }
@@ -95,6 +97,7 @@ namespace Enf.OcsFFT.App.Views
             if (_analyzerClosed) return;
             bool render = RenderChartsCheck != null && RenderChartsCheck.IsChecked == true;
             UpdateFftRenderPausedBanner(render);
+            if (!_liveSyncReady) return;
             if (!_syncingFromScopeHub)
                 PushAnalyzerConfigToScopeHub(null);
             if (render && _lastMeasure != null && _editor != null)

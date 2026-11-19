@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / EmcAnalysis.cs
 // ---------------------------------------------------------------------------
 // R162 (Epoch 4.7, gaps F3+F4+F5): THE EMC PACK.
@@ -351,11 +351,24 @@ namespace Enf.OcsFFT.Core.Fft
     {
         private readonly double[] _mhz;
         private readonly double[] _db;
+        private readonly double[] _logMhz;
+        private readonly double[] _slopePerLog;
 
         private LimitLine(double[] mhz, double[] db)
         {
             _mhz = mhz;
             _db = db;
+            _logMhz = new double[mhz.Length];
+            _slopePerLog = new double[Math.Max(0, mhz.Length - 1)];
+            for (int i = 0; i < mhz.Length; i++)
+            {
+                _logMhz[i] = Math.Log10(mhz[i]);
+            }
+            for (int i = 1; i < mhz.Length; i++)
+            {
+                double dl = _logMhz[i] - _logMhz[i - 1];
+                _slopePerLog[i - 1] = dl > 0 ? (_db[i] - _db[i - 1]) / dl : 0.0;
+            }
         }
 
         /// <summary>The number of points.</summary>
@@ -412,14 +425,47 @@ namespace Enf.OcsFFT.Core.Fft
             {
                 if (mhz <= _mhz[i])
                 {
-                    double f0 = _mhz[i - 1], v0 = _db[i - 1];
-                    double f1 = _mhz[i], v1 = _db[i];
-                    if (f1 == f0) return v0;
-                    double frac = (Math.Log10(mhz) - Math.Log10(f0)) / (Math.Log10(f1) - Math.Log10(f0));
-                    return v0 + (v1 - v0) * frac;
+                    if (_mhz[i] == _mhz[i - 1]) return _db[i - 1];
+                    return _db[i - 1] + (Math.Log10(mhz) - _logMhz[i - 1]) * _slopePerLog[i - 1];
                 }
             }
             return _db[_db.Length - 1];
+        }
+
+        /// <summary>Build a display polyline in dBV-PEAK (matching the main
+        /// spectrum trace units) clipped to [minHz, maxHz].</summary>
+        public void BuildDisplayCurveDbVPeak(double minHz, double maxHz, double correctionDb,
+            out double[] outFreqHz, out double[] outDbVPeak)
+        {
+            double loMhz = Math.Max(_mhz[0], minHz / 1e6);
+            double hiMhz = Math.Min(_mhz[_mhz.Length - 1], maxHz / 1e6);
+            if (!(hiMhz > loMhz))
+            {
+                outFreqHz = new double[0];
+                outDbVPeak = new double[0];
+                return;
+            }
+            double offsetToDbV = -120.0 + EmcUnits.PeakToRmsDb - correctionDb;
+            var fx = new List<double>(64);
+            var fy = new List<double>(64);
+            for (int seg = 1; seg < _mhz.Length; seg++)
+            {
+                double s0 = Math.Max(loMhz, _mhz[seg - 1]);
+                double s1 = Math.Min(hiMhz, _mhz[seg]);
+                if (s1 < s0) continue;
+                int steps = Math.Abs(_db[seg] - _db[seg - 1]) > 1e-6 ? 24 : 2;
+                for (int k = 0; k < steps; k++)
+                {
+                    if (fx.Count > 0 && k == 0 && Math.Abs(fx[fx.Count - 1] - s0 * 1e6) < 1e-3) continue;
+                    double t = steps == 1 ? 0.0 : (double)k / (steps - 1);
+                    double mhz = s0 + (s1 - s0) * t;
+                    double dbuv = _db[seg - 1] + (Math.Log10(mhz) - _logMhz[seg - 1]) * _slopePerLog[seg - 1];
+                    fx.Add(mhz * 1e6);
+                    fy.Add(dbuv + offsetToDbV);
+                }
+            }
+            outFreqHz = fx.ToArray();
+            outDbVPeak = fy.ToArray();
         }
 
         /// <summary>Judge a spectrum (frequencies in HZ, values in dB):
@@ -427,37 +473,65 @@ namespace Enf.OcsFFT.Core.Fft
         /// when no bin falls inside the span.</summary>
         public LimitVerdict Evaluate(double[] frequenciesHz, double[] db)
         {
+            return EvaluateCore(frequenciesHz, db, false, 0.0);
+        }
+
+        /// <summary>S14-01: judge a dBV-PEAK spectrum against the line's
+        /// dBµV limits — zero extra array allocation.</summary>
+        public LimitVerdict EvaluateDbuV(double[] frequenciesHz, double[] dbVPeak,
+            double correctionDb)
+        {
+            return EvaluateCore(frequenciesHz, dbVPeak, true, correctionDb);
+        }
+
+        private LimitVerdict EvaluateCore(double[] frequenciesHz, double[] values,
+            bool convertDbVPeak, double correctionDb)
+        {
             if (frequenciesHz == null) throw new ArgumentNullException("frequenciesHz");
-            if (db == null) throw new ArgumentNullException("db");
-            if (frequenciesHz.Length != db.Length)
+            if (values == null) throw new ArgumentNullException("values");
+            if (frequenciesHz.Length != values.Length)
                 throw new ArgumentException("Frequencies and values must be parallel.");
             LimitVerdict verdict = null;
             bool nonFinite = false;
+            double startMhz = _mhz[0];
+            double endMhz = _mhz[_mhz.Length - 1];
+            int seg = 1;
+            double prevMhz = double.NegativeInfinity;
+            double dbvOffset = convertDbVPeak ? (120.0 - EmcUnits.PeakToRmsDb + correctionDb) : 0.0;
+
             for (int i = 0; i < frequenciesHz.Length; i++)
             {
-                double? limit = ValueAtMhz(frequenciesHz[i] / 1e6);
-                if (limit == null) continue;
-                // S14-02 (the V2 audit's fail-open item): a reading that is
-                // not a finite number (NaN, ±Inf — an imported trace can
-                // carry them; the live analyzer floors at -240) is a
-                // VIOLATION, never a silent pass. The old margin
-                // comparisons were all false for NaN: a mid-trace NaN was
-                // never judged, and -Inf read a +Inf margin (a pass).
-                double v = db[i];
+                double mhz = frequenciesHz[i] / 1e6;
+                if (mhz < startMhz || mhz > endMhz)
+                {
+                    prevMhz = mhz;
+                    continue;
+                }
+                if (mhz >= prevMhz)
+                {
+                    while (seg < _mhz.Length - 1 && mhz > _mhz[seg]) seg++;
+                }
+                else
+                {
+                    seg = 1;
+                    while (seg < _mhz.Length - 1 && mhz > _mhz[seg]) seg++;
+                }
+                prevMhz = mhz;
+
+                double limit = _mhz[seg] == _mhz[seg - 1]
+                    ? _db[seg - 1]
+                    : _db[seg - 1] + (Math.Log10(mhz) - _logMhz[seg - 1]) * _slopePerLog[seg - 1];
+
+                double raw = values[i];
+                double v = convertDbVPeak ? (raw + dbvOffset) : raw;
                 if (!(v >= -1e30 && v <= 1e30))
                 {
-                    // R58 (the console-debt round): the violation stands,
-                    // but the NaN must not poison the worst-margin race —
-                    // `margin < NaN` is always false, so the FINITE worst
-                    // never updated after a non-finite bin (his bench read
-                    // WorstMarginDb = NaN). The margin carries the honest
-                    // NaN only when NO finite in-span bin exists.
                     nonFinite = true;
                     if (verdict == null)
                     {
                         verdict = new LimitVerdict();
                         verdict.WorstMarginDb = double.NaN;
-                        verdict.WorstFrequencyHz = frequenciesHz[i];   // the non-finite bin (a later finite bin takes the race)
+                        verdict.WorstFrequencyHz = frequenciesHz[i];
                     }
                     if (verdict.FirstViolationHz == null)
                     {
@@ -465,11 +539,11 @@ namespace Enf.OcsFFT.Core.Fft
                     }
                     continue;
                 }
-                double margin = limit.Value - v;
+                double margin = limit - v;
                 if (verdict == null || double.IsNaN(verdict.WorstMarginDb))
                 {
                     if (verdict == null) verdict = new LimitVerdict();
-                    verdict.WorstMarginDb = margin;   // the first FINITE bin owns the margin race
+                    verdict.WorstMarginDb = margin;
                     verdict.WorstFrequencyHz = frequenciesHz[i];
                 }
                 else if (margin < verdict.WorstMarginDb)
@@ -487,26 +561,6 @@ namespace Enf.OcsFFT.Core.Fft
                 verdict.Pass = verdict.WorstMarginDb >= 0 && !nonFinite;
             }
             return verdict;
-        }
-
-        /// <summary>S14-01: judge a dBV-PEAK spectrum against the line's
-        /// dBµV limits — the unit bridge (EmcUnits) rides every bin
-        /// BEFORE the margin, plus the user's correction (probe/cable/
-        /// LISN, dB). The raw Evaluate stays for callers that already
-        /// hold dBµV.</summary>
-        public LimitVerdict EvaluateDbuV(double[] frequenciesHz, double[] dbVPeak,
-            double correctionDb)
-        {
-            if (frequenciesHz == null) throw new ArgumentNullException("frequenciesHz");
-            if (dbVPeak == null) throw new ArgumentNullException("dbVPeak");
-            if (frequenciesHz.Length != dbVPeak.Length)
-                throw new ArgumentException("Frequencies and values must be parallel.");
-            double[] dbuv = new double[dbVPeak.Length];
-            for (int i = 0; i < dbuv.Length; i++)
-            {
-                dbuv[i] = EmcUnits.DbuVRmsFromDbVPeak(dbVPeak[i], correctionDb);
-            }
-            return Evaluate(frequenciesHz, dbuv);
         }
     }
 
@@ -532,17 +586,26 @@ namespace Enf.OcsFFT.Core.Fft
     /// POWERS (10^(db/10)) add, then dB returns.</summary>
     public static class ChannelMath
     {
+        private static readonly double Ln10Over10 = Math.Log(10.0) / 10.0;
+
         /// <summary>Channel power in dB: 10*log10(sum of linear bin
         /// powers * binHz) — the bandwidth contributes 10*log10(binHz).
         /// An empty band is refused (nothing to integrate).</summary>
         public static double ChannelPowerDb(double[] db, double binHz)
         {
             if (db == null) throw new ArgumentNullException("db");
+            return ChannelPowerDbRange(db, 0, db.Length, binHz);
+        }
+
+        public static double ChannelPowerDbRange(double[] db, int startIndex, int count, double binHz)
+        {
+            if (db == null) throw new ArgumentNullException("db");
             if (binHz <= 0) throw new ArgumentOutOfRangeException("binHz", "The bin width must be positive.");
-            if (db.Length == 0)
+            if (startIndex < 0 || count <= 0 || startIndex + count > db.Length)
                 throw new ArgumentException("The channel is empty - no bins in the band.");
             double total = 0;
-            for (int i = 0; i < db.Length; i++) total += Math.Pow(10.0, db[i] / 10.0);
+            int end = startIndex + count;
+            for (int i = startIndex; i < end; i++) total += Math.Exp(db[i] * Ln10Over10);
             return 10.0 * Math.Log10(total * binHz);
         }
 
@@ -553,26 +616,44 @@ namespace Enf.OcsFFT.Core.Fft
         public static double OccupiedBandwidthHz(double[] db, double binHz, double fraction)
         {
             if (db == null) throw new ArgumentNullException("db");
+            return OccupiedBandwidthHzRange(db, 0, db.Length, binHz, fraction);
+        }
+
+        public static double OccupiedBandwidthHzRange(double[] db, int startIndex, int count, double binHz, double fraction)
+        {
+            if (db == null) throw new ArgumentNullException("db");
             if (binHz <= 0) throw new ArgumentOutOfRangeException("binHz", "The bin width must be positive.");
             if (fraction <= 0 || fraction >= 1)
                 throw new ArgumentOutOfRangeException("fraction", "The fraction must be in (0,1) - 0.99 is the regulation standard.");
+            if (startIndex < 0 || count <= 0 || startIndex + count > db.Length)
+                throw new ArgumentException("The trace is dead (zero total power) - no occupied bandwidth.");
             double total = 0;
-            var powers = new double[db.Length];
-            for (int i = 0; i < db.Length; i++)
+            int end = startIndex + count;
+            for (int i = startIndex; i < end; i++)
             {
-                powers[i] = Math.Pow(10.0, db[i] / 10.0);
-                total += powers[i];
+                total += Math.Exp(db[i] * Ln10Over10);
             }
             if (total <= 0)
                 throw new ArgumentException("The trace is dead (zero total power) - no occupied bandwidth.");
             double edgeAllowance = (1.0 - fraction) / 2.0 * total;
-            // prefix[i] = sum of powers[0..i-1]
-            var prefix = new double[db.Length + 1];
-            for (int i = 0; i < db.Length; i++) prefix[i + 1] = prefix[i] + powers[i];
-            int a = 0;
-            int b = db.Length - 1;
-            while (a < b && prefix[a + 1] <= edgeAllowance) a++;
-            while (b > a && (total - prefix[b]) <= edgeAllowance) b--;
+            int a = startIndex;
+            double leftSum = 0.0;
+            while (a < end - 1)
+            {
+                double next = leftSum + Math.Exp(db[a] * Ln10Over10);
+                if (next > edgeAllowance) break;
+                leftSum = next;
+                a++;
+            }
+            int b = end - 1;
+            double rightSum = 0.0;
+            while (b > a)
+            {
+                double next = rightSum + Math.Exp(db[b] * Ln10Over10);
+                if (next > edgeAllowance) break;
+                rightSum = next;
+                b--;
+            }
             return (b - a + 1) * binHz;
         }
 
@@ -585,9 +666,19 @@ namespace Enf.OcsFFT.Core.Fft
         {
             if (mainDb == null) throw new ArgumentNullException("mainDb");
             if (adjacentDb == null) throw new ArgumentNullException("adjacentDb");
+            return AcprDbRange(mainDb, 0, mainDb.Length, adjacentDb, 0, adjacentDb.Length);
+        }
+
+        public static double AcprDbRange(double[] mainDb, int mainStart, int mainCount,
+            double[] adjacentDb, int adjStart, int adjCount)
+        {
+            if (mainDb == null) throw new ArgumentNullException("mainDb");
+            if (adjacentDb == null) throw new ArgumentNullException("adjacentDb");
             double main = 0, adjacent = 0;
-            for (int i = 0; i < mainDb.Length; i++) main += Math.Pow(10.0, mainDb[i] / 10.0);
-            for (int i = 0; i < adjacentDb.Length; i++) adjacent += Math.Pow(10.0, adjacentDb[i] / 10.0);
+            int mainEnd = Math.Min(mainDb.Length, mainStart + mainCount);
+            for (int i = Math.Max(0, mainStart); i < mainEnd; i++) main += Math.Exp(mainDb[i] * Ln10Over10);
+            int adjEnd = Math.Min(adjacentDb.Length, adjStart + adjCount);
+            for (int i = Math.Max(0, adjStart); i < adjEnd; i++) adjacent += Math.Exp(adjacentDb[i] * Ln10Over10);
             if (main <= 0)
                 throw new ArgumentException("The main channel has zero power - no ratio.");
             return 10.0 * Math.Log10(adjacent / main);

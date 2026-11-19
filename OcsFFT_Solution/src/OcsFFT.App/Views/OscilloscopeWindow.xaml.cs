@@ -4526,9 +4526,9 @@ namespace Enf.OcsFFT.App.Views
 
         private int AutoSweepBudgetMs()
         {
-            // The classic AUTO budget: a few windows' worth of patience.
+            // Keep AUTO free-run responsive even on slow timebases / low sample rates.
             double windowSeconds = _displayWindowSamples / Math.Max(1.0, _activeSampleRate);
-            return Math.Max(150, (int)(windowSeconds * 4000.0));
+            return Math.Max(180, Math.Min(1200, (int)(windowSeconds * 2500.0)));
         }
 
         private void OnAutoSweepTimer(object sender, EventArgs e)
@@ -20755,6 +20755,7 @@ namespace Enf.OcsFFT.App.Views
             double spanV = Math.Max(1e-6, maxV - minV);
             double dt = 1.0 / fs;
             double hyst = Math.Round(0.02 * spanV, 6);
+            string familyFitNote = null;
 
             _suppressAutoSeed = true;
             try
@@ -20785,17 +20786,52 @@ namespace Enf.OcsFFT.App.Views
                         break;
                     }
                     case 2: // Window
-                    case 3: // Runt
                         TrigLowerBox.Text = FormatTrigVolt(lo20);
                         TrigUpperBox.Text = FormatTrigVolt(hi80);
                         TrigHystBox.Text = FormatTrigVolt(Math.Min(hyst, 0.25 * (hi80 - lo20)));
                         break;
+                    case 3: // Runt
+                    {
+                        double fitLo = lo20;
+                        double fitHi = hi80;
+                        int fitDir = RuntDirCombo != null ? RuntDirCombo.SelectedIndex : 0;
+                        bool foundRunt = TryFindObservedRuntBounds(samples, minV, maxV, spanV,
+                            out fitLo, out fitHi, out fitDir);
+                        TrigLowerBox.Text = FormatTrigVolt(fitLo);
+                        TrigUpperBox.Text = FormatTrigVolt(fitHi);
+                        if (RuntDirCombo != null && fitDir >= 0 && fitDir <= 1)
+                            RuntDirCombo.SelectedIndex = fitDir;
+                        TrigHystBox.Text = FormatTrigVolt(Math.Min(hyst, 0.15 * Math.Max(1e-6, fitHi - fitLo)));
+                        if (!foundRunt)
+                        {
+                            familyFitNote = "note: no partial-amplitude Runt pulse detected in CH"
+                                + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                + " (Normal Trigger waits for one; switch to Triggered (auto) to free-run).";
+                        }
+                        break;
+                    }
                     case 4: // Glitch
                     {
                         TrigLevelBox.Text = FormatTrigVolt(midV);
                         TrigHystBox.Text = FormatTrigVolt(hyst);
-                        double pw = posPulseS > 0 ? posPulseS : (negPulseS > 0 ? negPulseS : 8 * dt);
-                        GlitchMaxBox.Text = FormatTrigTime(Math.Max(2 * dt, 0.35 * pw), dt);
+                        double fitMaxSec;
+                        int fitPol;
+                        double shortestObservedSec;
+                        bool foundGlitch = TryFindObservedGlitchLimit(samples, fs, midV, hyst,
+                            posPulseS, negPulseS, out fitMaxSec, out fitPol, out shortestObservedSec);
+                        GlitchMaxBox.Text = FormatTrigTime(fitMaxSec, dt);
+                        if (GlitchPolarityCombo != null && fitPol >= 0 && fitPol <= 2)
+                            GlitchPolarityCombo.SelectedIndex = fitPol;
+                        if (!foundGlitch)
+                        {
+                            familyFitNote = "note: no narrow Glitch detected in CH"
+                                + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                + (shortestObservedSec > 0
+                                    ? " (shortest pulse ~" + KnobFormat.Engineering(shortestObservedSec, "s") + ")"
+                                    : "")
+                                + " — Normal Trigger waits for <= " + KnobFormat.Engineering(fitMaxSec, "s")
+                                + " (use Triggered (auto) to free-run).";
+                        }
                         break;
                     }
                     case 5: // Timeout
@@ -20885,9 +20921,136 @@ namespace Enf.OcsFFT.App.Views
             {
                 ConfigHint.Text = "Trigger fitted to CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                     + " signal (" + FormatTrigVolt(minV) + " .. " + FormatTrigVolt(maxV) + " V @ "
-                    + KnobFormat.Engineering(fs, "S/s") + ").";
+                    + KnobFormat.Engineering(fs, "S/s") + ")"
+                    + (familyFitNote != null ? " — " + familyFitNote : ".");
             }
             return true;
+        }
+
+        private static bool TryFindObservedRuntBounds(double[] samples, double minV, double maxV, double spanV,
+            out double fitLo, out double fitHi, out int fitDir)
+        {
+            fitLo = minV + 0.2 * spanV;
+            fitHi = minV + 0.8 * spanV;
+            fitDir = 0;
+            if (samples == null || samples.Length < 6 || !(spanV > 1e-9)) return false;
+
+            double loBand = minV + 0.15 * spanV;
+            double hiBand = maxV - 0.15 * spanV;
+            // Scan local peaks that exceed loBand but turn around before reaching hiBand (positive runt)
+            // and local troughs that dip below hiBand but turn around before reaching loBand (negative runt).
+            double bestPosPeak = double.NaN;
+            double bestNegTrough = double.NaN;
+            bool inPos = false;
+            double posMax = minV;
+            bool inNeg = false;
+            double negMin = maxV;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                double v = samples[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (!inPos && v >= loBand) { inPos = true; posMax = v; }
+                else if (inPos)
+                {
+                    if (v > posMax) posMax = v;
+                    if (v < loBand)
+                    {
+                        if (posMax < hiBand && (double.IsNaN(bestPosPeak) || posMax > bestPosPeak))
+                            bestPosPeak = posMax;
+                        inPos = false;
+                    }
+                }
+                if (!inNeg && v <= hiBand) { inNeg = true; negMin = v; }
+                else if (inNeg)
+                {
+                    if (v < negMin) negMin = v;
+                    if (v > hiBand)
+                    {
+                        if (negMin > loBand && (double.IsNaN(bestNegTrough) || negMin < bestNegTrough))
+                            bestNegTrough = negMin;
+                        inNeg = false;
+                    }
+                }
+            }
+            if (!double.IsNaN(bestPosPeak))
+            {
+                fitLo = minV + 0.15 * (bestPosPeak - minV);
+                fitHi = bestPosPeak + 0.5 * (maxV - bestPosPeak);
+                if (fitHi > fitLo + 1e-6) { fitDir = 0; return true; }
+            }
+            if (!double.IsNaN(bestNegTrough))
+            {
+                fitHi = maxV - 0.15 * (maxV - bestNegTrough);
+                fitLo = minV + 0.5 * (bestNegTrough - minV);
+                if (fitHi > fitLo + 1e-6) { fitDir = 1; return true; }
+            }
+            return false;
+        }
+
+        private static bool TryFindObservedGlitchLimit(double[] samples, double fs, double midV, double hyst,
+            double posPulseS, double negPulseS,
+            out double fitMaxSec, out int fitPol, out double shortestObservedSec)
+        {
+            double dt = 1.0 / Math.Max(1.0, fs);
+            double fallbackPw = posPulseS > 0 ? posPulseS : (negPulseS > 0 ? negPulseS : 8.0 * dt);
+            fitMaxSec = Math.Max(2.0 * dt, 0.35 * fallbackPw);
+            fitPol = 2; // Either
+            shortestObservedSec = 0.0;
+            if (samples == null || samples.Length < 4 || !(fs > 0)) return false;
+
+            var posWidths = new List<double>();
+            var negWidths = new List<double>();
+            bool above = samples[0] >= midV;
+            int lastCross = -1;
+            double armHi = midV + hyst;
+            double armLo = midV - hyst;
+            for (int i = 1; i < samples.Length; i++)
+            {
+                double v = samples[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (!above && v >= armHi)
+                {
+                    above = true;
+                    if (lastCross >= 0) negWidths.Add((i - lastCross) / fs);
+                    lastCross = i;
+                }
+                else if (above && v <= armLo)
+                {
+                    above = false;
+                    if (lastCross >= 0) posWidths.Add((i - lastCross) / fs);
+                    lastCross = i;
+                }
+            }
+            double minPos = double.MaxValue, maxPos = 0.0;
+            for (int i = 0; i < posWidths.Count; i++)
+            {
+                if (posWidths[i] < minPos) minPos = posWidths[i];
+                if (posWidths[i] > maxPos) maxPos = posWidths[i];
+            }
+            double minNeg = double.MaxValue, maxNeg = 0.0;
+            for (int i = 0; i < negWidths.Count; i++)
+            {
+                if (negWidths[i] < minNeg) minNeg = negWidths[i];
+                if (negWidths[i] > maxNeg) maxNeg = negWidths[i];
+            }
+            double globalMin = Math.Min(minPos, minNeg);
+            if (globalMin < double.MaxValue) shortestObservedSec = globalMin;
+
+            bool posHasGlitch = posWidths.Count >= 2 && minPos < maxPos * 0.6;
+            bool negHasGlitch = negWidths.Count >= 2 && minNeg < maxNeg * 0.6;
+            if (posHasGlitch && (!negHasGlitch || minPos <= minNeg))
+            {
+                fitPol = 0; // Positive
+                fitMaxSec = Math.Max(dt, Math.Min(maxPos * 0.75, minPos * 1.25));
+                return true;
+            }
+            if (negHasGlitch)
+            {
+                fitPol = 1; // Negative
+                fitMaxSec = Math.Max(dt, Math.Min(maxNeg * 0.75, minNeg * 1.25));
+                return true;
+            }
+            return false;
         }
 
         private static string FormatTrigVolt(double v)

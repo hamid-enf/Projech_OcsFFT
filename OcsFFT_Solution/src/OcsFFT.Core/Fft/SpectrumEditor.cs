@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / SpectrumEditor.cs
 // ---------------------------------------------------------------------------
 // The spectrum EDITOR (stage 5.2) — the capability none of the 24 scanned
@@ -216,6 +216,26 @@ namespace Enf.OcsFFT.Core.Fft
             _im[bin] = re * s + im * c;
         }
 
+        /// <summary>Scale and rotate a single bin as one atomic undo step.</summary>
+        public void SetBinScaleAndRotate(int bin, double gain, double phaseRad)
+        {
+            CheckBin(bin);
+            PushUndo();
+            double re = _re[bin] * gain;
+            double im = _im[bin] * gain;
+            if (Math.Abs(phaseRad) > 1e-12)
+            {
+                double c = Math.Cos(phaseRad);
+                double s = Math.Sin(phaseRad);
+                double r2 = re * c - im * s;
+                double i2 = re * s + im * c;
+                re = r2;
+                im = i2;
+            }
+            _re[bin] = re;
+            _im[bin] = im;
+        }
+
         // ------------------------------------------------------------------
         // History
         // ------------------------------------------------------------------
@@ -324,14 +344,28 @@ namespace Enf.OcsFFT.Core.Fft
             var imH = new double[Half + 1];
             for (int k = 0; k <= Half; k++)
             {
+                double rr = _re[k];
+                double ri = _im[k];
                 double orr = _origRe[k];
                 double ori = _origIm[k];
+                if (rr == orr && ri == ori)
+                {
+                    reH[k] = re[k];
+                    imH[k] = im[k];
+                    continue;
+                }
+                if (rr == 0.0 && ri == 0.0)
+                {
+                    reH[k] = 0.0;
+                    imH[k] = 0.0;
+                    continue;
+                }
                 double den = orr * orr + ori * ori;
                 double gr = 1.0, gi = 0.0;
                 if (den > 0.0)
                 {
-                    gr = (_re[k] * orr + _im[k] * ori) / den;
-                    gi = (_im[k] * orr - _re[k] * ori) / den;
+                    gr = (rr * orr + ri * ori) / den;
+                    gi = (ri * orr - rr * ori) / den;
                 }
                 reH[k] = re[k] * gr - im[k] * gi;
                 imH[k] = re[k] * gi + im[k] * gr;
@@ -355,9 +389,14 @@ namespace Enf.OcsFFT.Core.Fft
             var diff = new SpectrumEditDiff();
             for (int k = 0; k <= Half; k++)
             {
-                double a0 = Math.Sqrt(_origRe[k] * _origRe[k] + _origIm[k] * _origIm[k]);
-                double a1 = Math.Sqrt(_re[k] * _re[k] + _im[k] * _im[k]);
-                if (a1 != a0) diff.BinsChanged++;
+                double rr = _re[k];
+                double ri = _im[k];
+                double orr = _origRe[k];
+                double ori = _origIm[k];
+                if (rr == orr && ri == ori) continue;
+                diff.BinsChanged++;
+                double a0 = Math.Sqrt(orr * orr + ori * ori);
+                double a1 = Math.Sqrt(rr * rr + ri * ri);
                 double delta = Math.Abs(20.0 * Math.Log10(Math.Max(a1, 1e-12) / Math.Max(a0, 1e-12)));
                 if (delta > diff.MaxDeltaDb) diff.MaxDeltaDb = delta;
             }

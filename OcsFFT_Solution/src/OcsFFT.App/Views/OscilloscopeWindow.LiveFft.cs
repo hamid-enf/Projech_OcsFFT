@@ -602,14 +602,26 @@ namespace Enf.OcsFFT.App.Views
             return fs.ToString("0.#", CultureInfo.InvariantCulture) + " S/s";
         }
 
+        private bool _scopeFftPreviewQueued;
+
         private void UpdateScopeFftSnapshotUi(int channel, ScopeTapHub.LiveFftChannelSnapshot snap)
         {
             UpdateChannelMetricText(channel, snap);
             if (_optionsTab != 4) return;
             ScopeTapHub.LiveFftConfig cfg = ScopeTapHub.GetLiveFftConfig();
             UpdateScopeFftStatusLine(cfg, ScopeTapHub.Current);
-            if (cfg.Enabled && cfg.RenderCharts)
-                RenderScopeFftPreview(cfg);
+            if (cfg.Enabled && cfg.RenderCharts && !_scopeFftPreviewQueued)
+            {
+                _scopeFftPreviewQueued = true;
+                Dispatcher.BeginInvoke((Action)(delegate
+                {
+                    _scopeFftPreviewQueued = false;
+                    if (_optionsTab != 4) return;
+                    ScopeTapHub.LiveFftConfig latestCfg = ScopeTapHub.GetLiveFftConfig();
+                    if (latestCfg.Enabled && latestCfg.RenderCharts)
+                        RenderScopeFftPreview(latestCfg);
+                }), System.Windows.Threading.DispatcherPriority.Background);
+            }
         }
 
         private void RefreshScopeFftTabUi()
@@ -685,43 +697,51 @@ namespace Enf.OcsFFT.App.Views
             bool has1 = s1 != null && s1.Valid && s1.SpectrumDb != null && s1.BinWidthHz > 0;
             bool has2 = s2 != null && s2.Valid && s2.SpectrumDb != null && s2.BinWidthHz > 0;
 
-            if (!has1 && !has2)
+            ScopeFftPreviewChart.BeginUpdate();
+            try
             {
-                ScopeFftPreviewChart.ClearAll();
-                return;
+                if (!has1 && !has2)
+                {
+                    ScopeFftPreviewChart.ClearAll();
+                    return;
+                }
+
+                if (has1)
+                    ScopeFftPreviewChart.SetLineData(0, s1.SpectrumDb, 1.0 / s1.BinWidthHz, 4096);
+                else
+                    ScopeFftPreviewChart.ClearLine(0);
+
+                if (has2)
+                    ScopeFftPreviewChart.SetLineData(1, s2.SpectrumDb, 1.0 / s2.BinWidthHz, 4096);
+                else
+                    ScopeFftPreviewChart.ClearLine(1);
+
+                ScopeTapHub.LiveFftChannelSnapshot refSnap = has1 ? s1 : s2;
+                double nyquist = refSnap.SampleRateHz * 0.5;
+                double maxF = Math.Max(has1 ? s1.FundamentalHz : 0, has2 ? s2.FundamentalHz : 0);
+                double xHi = (maxF > 0 && maxF * 2.5 < nyquist)
+                    ? Math.Max(maxF * 2.5, 20.0 * refSnap.BinWidthHz)
+                    : nyquist;
+                if (xHi <= 0) xHi = 1000.0;
+
+                double minFloor = Math.Min(
+                    has1 ? s1.NoiseFloorDb : 0.0,
+                    has2 ? s2.NoiseFloorDb : 0.0);
+                double maxPeak = Math.Max(
+                    has1 ? s1.FundamentalDb : -120.0,
+                    has2 ? s2.FundamentalDb : -120.0);
+                double yLo = Math.Max(-200.0, Math.Floor((minFloor - 15.0) / 10.0) * 10.0);
+                double yHi = Math.Min(40.0, Math.Ceiling((maxPeak + 12.0) / 10.0) * 10.0);
+                if (yHi <= yLo + 20.0) { yLo = -120.0; yHi = 0.0; }
+
+                ScopeFftPreviewChart.SetAxisAutoRange(false, false);
+                ScopeFftPreviewChart.SetXRange(0.0, xHi);
+                ScopeFftPreviewChart.SetYRange(yLo, yHi);
             }
-
-            if (has1)
-                ScopeFftPreviewChart.SetLineData(0, s1.SpectrumDb, 1.0 / s1.BinWidthHz, 4096);
-            else
-                ScopeFftPreviewChart.ClearLine(0);
-
-            if (has2)
-                ScopeFftPreviewChart.SetLineData(1, s2.SpectrumDb, 1.0 / s2.BinWidthHz, 4096);
-            else
-                ScopeFftPreviewChart.ClearLine(1);
-
-            ScopeTapHub.LiveFftChannelSnapshot refSnap = has1 ? s1 : s2;
-            double nyquist = refSnap.SampleRateHz * 0.5;
-            double maxF = Math.Max(has1 ? s1.FundamentalHz : 0, has2 ? s2.FundamentalHz : 0);
-            double xHi = (maxF > 0 && maxF * 2.5 < nyquist)
-                ? Math.Max(maxF * 2.5, 20.0 * refSnap.BinWidthHz)
-                : nyquist;
-            if (xHi <= 0) xHi = 1000.0;
-
-            double minFloor = Math.Min(
-                has1 ? s1.NoiseFloorDb : 0.0,
-                has2 ? s2.NoiseFloorDb : 0.0);
-            double maxPeak = Math.Max(
-                has1 ? s1.FundamentalDb : -120.0,
-                has2 ? s2.FundamentalDb : -120.0);
-            double yLo = Math.Max(-200.0, Math.Floor((minFloor - 15.0) / 10.0) * 10.0);
-            double yHi = Math.Min(40.0, Math.Ceiling((maxPeak + 12.0) / 10.0) * 10.0);
-            if (yHi <= yLo + 20.0) { yLo = -120.0; yHi = 0.0; }
-
-            ScopeFftPreviewChart.SetAxisAutoRange(false, false);
-            ScopeFftPreviewChart.SetXRange(0.0, xHi);
-            ScopeFftPreviewChart.SetYRange(yLo, yHi);
+            finally
+            {
+                ScopeFftPreviewChart.EndUpdate();
+            }
         }
     }
 }

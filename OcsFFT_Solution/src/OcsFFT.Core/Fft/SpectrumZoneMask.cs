@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / SpectrumZoneMask.cs
 // ---------------------------------------------------------------------
 // R197 (batch 7 of the scan harvest, gap B3): THE SPECTRUM MASK — the
@@ -61,6 +61,11 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>The first failing bin's frequency (NaN when
         /// none).</summary>
         public double FirstFailHz = double.NaN;
+        /// <summary>Smallest signed margin (dB) over all judged bins
+        /// (negative when failing), or NaN when no bin was judged.</summary>
+        public double WorstMarginDb = double.NaN;
+        /// <summary>Frequency (Hz) of the worst margin, or NaN.</summary>
+        public double WorstHz = double.NaN;
     }
 
     /// <summary>The frequency-domain mask — the R119 semantics one
@@ -126,61 +131,93 @@ namespace Enf.OcsFFT.Core.Fft
                     "The spectrum and levels must have equal length.");
             }
             var result = new SpectrumZoneMaskResult();
+            int segCount = _segments.Count;
+            if (segCount == 0)
+            {
+                result.OutsideCount = frequenciesHz.Length;
+                result.Passed = true;
+                return result;
+            }
+
+            int segIdx = 0;
+            double prevF = double.NegativeInfinity;
             for (int k = 0; k < frequenciesHz.Length; k++)
             {
                 double f = frequenciesHz[k];
-                bool judged = false;
-                for (int s = 0; s < _segments.Count; s++)
+                SpectrumZoneMaskSegment matched = null;
+
+                if (f >= prevF)
                 {
-                    SpectrumZoneMaskSegment seg = _segments[s];
-                    if (seg.StartHz <= f && f < seg.EndHz)
+                    // Monotonic grid fast-path: O(N + S) two-pointer sweep
+                    while (segIdx < segCount && _segments[segIdx].EndHz <= f) segIdx++;
+                    if (segIdx < segCount)
                     {
-                        judged = true;
-                        // S14-02 (the V2 audit's fail-open item): a judged
-                        // bin whose reading is not a finite number FAILS —
-                        // the old bound checks (x < min, x > max) are both
-                        // FALSE for NaN, so an imported NaN read PASS. The
-                        // compliance direction is fail-closed. (A NaN BOUND
-                        // still means "no bound on that side" — that
-                        // convention is the user's, not the data's.)
-                        double v = db[k];
-                        bool ok = v >= -1e30 && v <= 1e30;
-                        // R58 (the console-debt round): a READING that is
-                        // not a finite number FAILS the bin — the old bound
-                        // checks (v < min, v > max) are both false for NaN
-                        // and the -Inf floor check was false too, so an
-                        // imported NaN read PASS. Fail-closed, like the
-                        // limit line's own law.
-                        if (ok && !(v > double.NegativeInfinity && v < double.PositiveInfinity))
-                        {
-                            ok = false;
-                        }
-                        if (ok && !double.IsNaN(seg.MinDb) && v < seg.MinDb)
-                        {
-                            ok = false;
-                        }
-                        if (ok && !double.IsNaN(seg.MaxDb) && v > seg.MaxDb)
-                        {
-                            ok = false;
-                        }
-                        if (ok)
-                        {
-                            result.PassCount++;
-                        }
-                        else
-                        {
-                            result.FailCount++;
-                            if (double.IsNaN(result.FirstFailHz))
-                            {
-                                result.FirstFailHz = f;
-                            }
-                        }
-                        break;
+                        SpectrumZoneMaskSegment cand = _segments[segIdx];
+                        if (cand.StartHz <= f && f < cand.EndHz) matched = cand;
                     }
                 }
-                if (!judged)
+                else
+                {
+                    // Out-of-order frequency fallback: binary search O(log S)
+                    int lo = 0, hi = segCount - 1;
+                    while (lo <= hi)
+                    {
+                        int mid = lo + ((hi - lo) >> 1);
+                        SpectrumZoneMaskSegment cand = _segments[mid];
+                        if (f < cand.StartHz) hi = mid - 1;
+                        else if (f >= cand.EndHz) lo = mid + 1;
+                        else { matched = cand; break; }
+                    }
+                }
+                prevF = f;
+
+                if (matched == null)
                 {
                     result.OutsideCount++;
+                    continue;
+                }
+
+                double v = db[k];
+                bool finite = !double.IsNaN(v) && !double.IsInfinity(v) && v >= -1e30 && v <= 1e30;
+                bool ok = finite;
+                double margin = double.PositiveInfinity;
+                if (finite)
+                {
+                    if (!double.IsNaN(matched.MinDb))
+                    {
+                        double mLow = v - matched.MinDb;
+                        if (mLow < margin) margin = mLow;
+                        if (v < matched.MinDb) ok = false;
+                    }
+                    if (!double.IsNaN(matched.MaxDb))
+                    {
+                        double mHigh = matched.MaxDb - v;
+                        if (mHigh < margin) margin = mHigh;
+                        if (v > matched.MaxDb) ok = false;
+                    }
+                }
+                else
+                {
+                    margin = double.NegativeInfinity;
+                }
+
+                if (!double.IsInfinity(margin) && (double.IsNaN(result.WorstMarginDb) || margin < result.WorstMarginDb))
+                {
+                    result.WorstMarginDb = margin;
+                    result.WorstHz = f;
+                }
+
+                if (ok)
+                {
+                    result.PassCount++;
+                }
+                else
+                {
+                    result.FailCount++;
+                    if (double.IsNaN(result.FirstFailHz))
+                    {
+                        result.FirstFailHz = f;
+                    }
                 }
             }
             result.Passed = result.FailCount == 0;

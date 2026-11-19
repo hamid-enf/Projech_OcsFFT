@@ -261,46 +261,70 @@ namespace Enf.OcsFFT.App.Views
         private WindowParams _analysisWindowParams;   // R240
         private SpectrumAverager _rmsPowerAverager;  // R240: FFTA RMS hold
         private SpectrumAverager _expHoldAverager;   // R240: FFTA exponential hold
-        private double[] _rmsPowerHoldDb;             // R240: the hold trace in dB
+        private double[] _rmsPowerHoldDb;             // R240: RMS hold trace in dB
+        private double[] _expPowerHoldDb;             // Exponential hold trace in dB (separate from RMS)
+        private double[] _holdPowerScratch;           // Reusable power buffer for zero-alloc Hold feed
+        private double[] _holdAvgScratch;             // Reusable averaged power buffer
+        private string _holdContextKey;               // Channel|Fs|Window signature to auto-reset stale holds
+        private static readonly double HoldLn10Over10 = Math.Log(10.0) / 10.0;
+
+        private void EnsureHoldContext(SpectrumResult m)
+        {
+            if (m == null) return;
+            string key = PrimaryLiveChannel.ToString(CultureInfo.InvariantCulture)
+                + "|" + _analysisFs.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + _analysisWindow.ToString();
+            if (_holdContextKey != null && !string.Equals(_holdContextKey, key, StringComparison.Ordinal))
+            {
+                _maxHold = null;
+                _minHold = null;
+                _avgTraceHold = null;
+                _qpHold = null;
+                _avgHold = null;
+                _rmsPowerAverager = null;
+                _expHoldAverager = null;
+                _barPeakDb = null;
+                _detectorFeedTick = 0;
+            }
+            _holdContextKey = key;
+        }
 
         /// <summary>R240: feed one analysis through an FFTA averager on
-        /// the POWER domain (dB -> power -> average -> dB). Returns false
-        /// when the averager had to restart (the block length changed).</summary>
-        private bool FeedFftaPowerHold(ref SpectrumAverager averager, SpectrumResult m,
+        /// the POWER domain (dB -> power -> average -> dB) without per-frame
+        /// array allocations.</summary>
+        private bool FeedFftaPowerHold(ref SpectrumAverager averager, ref double[] holdDb, SpectrumResult m,
             AveragingMethod method, double alpha)
         {
             int bins = m.Db.Length;
             bool live = averager != null && averager.Count >= 0
-                && _rmsPowerHoldDb != null && _rmsPowerHoldDb.Length == bins;
-            if (averager == null || _rmsPowerHoldDb == null || _rmsPowerHoldDb.Length != bins)
+                && holdDb != null && holdDb.Length == bins;
+            if (averager == null || holdDb == null || holdDb.Length != bins)
             {
                 averager = new SpectrumAverager(
                     new AveragingConfig { Method = method, Alpha = alpha }, bins);
-                _rmsPowerHoldDb = new double[bins];
+                holdDb = new double[bins];
                 live = false;
             }
-            // R282h (his verdict — α felt inert, and it WAS): the old path
-            // REBUILT the averager every frame — a fresh EMA with no memory,
-            // so the held trace was just the current frame and the α box
-            // changed nothing. The averager now persists (the EMA keeps its
-            // state) and α turns the recurrence LIVE, mid-run.
             if (method == AveragingMethod.Exponential && alpha > 0)
             {
                 averager.Alpha = alpha;
             }
-            var power = new double[bins];
-            var averaged = new double[bins];
+            if (_holdPowerScratch == null || _holdPowerScratch.Length != bins)
+            {
+                _holdPowerScratch = new double[bins];
+                _holdAvgScratch = new double[bins];
+            }
             for (int k = 0; k < bins; k++)
             {
                 double db = Math.Max(m.Db[k], -240.0);
-                power[k] = Math.Pow(10.0, db / 10.0);
+                _holdPowerScratch[k] = Math.Exp(db * HoldLn10Over10);
             }
-            averager.Process(power, averaged);
+            averager.Process(_holdPowerScratch, _holdAvgScratch);
             for (int k = 0; k < bins; k++)
             {
-                double db = averaged[k] > 0 ? 10.0 * Math.Log10(averaged[k]) : -240.0;
+                double db = _holdAvgScratch[k] > 0 ? 10.0 * Math.Log10(_holdAvgScratch[k]) : -240.0;
                 if (db < -240.0) db = -240.0;
-                _rmsPowerHoldDb[k] = db;
+                holdDb[k] = db;
             }
             return live;
         }
@@ -2181,11 +2205,20 @@ namespace Enf.OcsFFT.App.Views
         private void ApplySpectrumRender(SpectrumResult m)
         {
             if (m == null || _editor == null) return;
-            if (RenderChartsCheck != null && RenderChartsCheck.IsChecked != true)
+            EnsureHoldContext(m);
+            bool renderCharts = RenderChartsCheck == null || RenderChartsCheck.IsChecked == true;
+            if (!renderCharts)
             {
+                // Keep Hold / CISPR detector state warm even while chart rendering is paused.
+                UpdateActiveHold(m, false);
                 CommitMeasurementsOnly(m);
                 return;
             }
+
+            SpectrumChart.BeginUpdate();
+            WaveformChart.BeginUpdate();
+            try
+            {
 
             // Spectrum: Y pinned to a tight, data-hugging window — 6 dB
             // above the strongest bin, 6 dB below the noise floor, span
@@ -2487,117 +2520,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            // R158: the hold trace rides line 3 - max/min over successive
-            // analyses (the live trace stays line 0). A block-length change
-            // changes what a bin MEANS: the hold auto-restarts and says so.
-            if (HoldCombo != null && HoldCombo.SelectedIndex == 1)
-            {
-                if (_maxHold == null) _maxHold = new SpectrumHold(SpectrumHoldKind.Max);
-                bool holdLive = _maxHold.Feed(m);
-                SpectrumChart.SetLineData(3, _maxHold.TraceDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
-                if (!holdLive)
-                {
-                    HintText.Text = "Max hold restarted - the block length changed (bins changed meaning).";
-                }
-            }
-            else if (HoldCombo != null && HoldCombo.SelectedIndex == 2)
-            {
-                if (_minHold == null) _minHold = new SpectrumHold(SpectrumHoldKind.Min);
-                bool holdLive = _minHold.Feed(m);
-                SpectrumChart.SetLineData(3, _minHold.TraceDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
-                if (!holdLive)
-                {
-                    HintText.Text = "Min hold restarted - the block length changed (bins changed meaning).";
-                }
-            }
-            else if (HoldCombo != null && HoldCombo.SelectedIndex == 3)
-            {
-                // R174 (F2's remainder): the Average-hold trace function -
-                // the running per-bin arithmetic mean of the dB trace (the
-                // trace's own unit; a POWER average is the CISPR average
-                // detector's job, two entries below).
-                if (_avgTraceHold == null) _avgTraceHold = new SpectrumHold(SpectrumHoldKind.Average);
-                bool holdLive = _avgTraceHold.Feed(m);
-                SpectrumChart.SetLineData(3, _avgTraceHold.TraceDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
-                if (!holdLive)
-                {
-                    HintText.Text = "Average hold restarted - the block length changed (bins changed meaning).";
-                }
-            }
-            else if (HoldCombo != null && HoldCombo.SelectedIndex == 4)
-            {
-                double frameSec = m.Length / _analysisFs;
-                if (_qpHold == null || Math.Abs(_qpHold.FramePeriodSeconds - frameSec) > 1e-12)
-                {
-                    _qpHold = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, frameSec);
-                    _detectorFeedTick = 0;   // R90: a newborn detector has no previous feed
-                }
-                // R90 (S15-05): the detector rides the REAL step between
-                // feeds (the wall clock), never the block's own duration.
-                bool detLive = _qpHold.FeedDb(m.Db, RealDetectorStepSeconds(frameSec));
-                SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, SpectrumChart.PointBudget);
-                if (!detLive)
-                {
-                    HintText.Text = "Quasi-peak detector restarted - the block length changed (bins changed meaning).";
-                }
-            }
-            else if (HoldCombo != null && HoldCombo.SelectedIndex == 5)
-            {
-                double frameSec = m.Length / _analysisFs;
-                if (_avgHold == null || Math.Abs(_avgHold.FramePeriodSeconds - frameSec) > 1e-12)
-                {
-                    _avgHold = new SpectrumCisprDetector(CisprDetectorKind.Average, frameSec);
-                    _detectorFeedTick = 0;   // R90: a newborn detector has no previous feed
-                }
-                // R90 (S15-05): the same law on the average detector.
-                bool detLive = _avgHold.FeedDb(m.Db, RealDetectorStepSeconds(frameSec));
-                SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, SpectrumChart.PointBudget);
-                if (!detLive)
-                {
-                    HintText.Text = "Average detector restarted - the block length changed (bins changed meaning).";
-                }
-            }
-            else if (HoldCombo != null && HoldCombo.SelectedIndex == 6)
-            {
-                // R240: FFTA's AVERAGING_RMS as a hold trace — the average
-                // runs on POWER (dB -> power -> the exact FFTA recurrence ->
-                // dB), so the noise floor converges while coherent tones
-                // stay: THE spectrum analyzer's average.
-                bool holdLive = FeedFftaPowerHold(ref _rmsPowerAverager, m,
-                    AveragingMethod.Rms, 0.0);
-                SpectrumChart.SetLineData(3, _rmsPowerHoldDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
-                if (!holdLive)
-                {
-                    HintText.Text = "RMS power hold restarted - the block length changed (bins changed meaning).";
-                }
-            }
-            else if (HoldCombo != null && HoldCombo.SelectedIndex == 7)
-            {
-                // R240: FFTA's AVERAGING_EXPONENTIAL — the EMA on power with
-                // the alpha from the box (an eternal average with a tunable
-                // memory; the trace never "finishes").
-                double alpha = 0.25;
-                if (ExpAlphaBox != null)
-                {
-                    double parsed;
-                    if (double.TryParse((ExpAlphaBox.Text ?? "").Trim(), NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out parsed) && parsed > 0 && parsed <= 1)
-                    {
-                        alpha = parsed;
-                    }
-                }
-                bool holdLive2 = FeedFftaPowerHold(ref _expHoldAverager, m,
-                    AveragingMethod.Exponential, alpha);
-                SpectrumChart.SetLineData(3, _rmsPowerHoldDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
-                if (!holdLive2)
-                {
-                    HintText.Text = "Exponential hold restarted - the block length changed (bins changed meaning).";
-                }
-            }
-            else
-            {
-                SpectrumChart.ClearLine(3);
-            }
+            UpdateActiveHold(m, true);
 
             // R72: the last mask's stop bands, SHADED on the spectrum chart —
             // you can see what the mask did instead of guessing it.
@@ -2606,23 +2529,39 @@ namespace Enf.OcsFFT.App.Views
             {
                 SpectrumChart.SetRegionMarkers(_maskRegionStarts, _maskRegionEnds, _maskRegionLabels);
             }
+            else if (SpectrumMaskCheck != null && SpectrumMaskCheck.IsChecked == true)
+            {
+                SpectrumZoneMask zoneMask = ParseSpectrumZoneMask();
+                if (zoneMask != null && zoneMask.Segments.Count > 0)
+                {
+                    int segCount = zoneMask.Segments.Count;
+                    var rStarts = new double[segCount];
+                    var rEnds = new double[segCount];
+                    var rLabels = new string[segCount];
+                    for (int s = 0; s < segCount; s++)
+                    {
+                        var seg = zoneMask.Segments[s];
+                        rStarts[s] = seg.StartHz;
+                        rEnds[s] = seg.EndHz;
+                        rLabels[s] = "Mask ["
+                            + (double.IsNaN(seg.MinDb) ? "-∞" : seg.MinDb.ToString("0.#", CultureInfo.InvariantCulture))
+                            + ".."
+                            + (double.IsNaN(seg.MaxDb) ? "+∞" : seg.MaxDb.ToString("0.#", CultureInfo.InvariantCulture))
+                            + " dB]";
+                    }
+                    SpectrumChart.SetRegionMarkers(rStarts, rEnds, rLabels);
+                }
+                else
+                {
+                    SpectrumChart.ClearRegionMarkers();
+                }
+            }
             else
             {
                 SpectrumChart.ClearRegionMarkers();   // R263: the region family only (never the cursors)
             }
 
-            // R158: the point markers are the MARKER TABLE when markers
-            // exist (with optional deltas vs M1), else the R78 top-five
-            // peaks (unchanged). The A/B cursor pair re-application below
-            // is untouched.
             RenderSpectrumPointMarkers(m);
-            // R269 (his verdict — his own R264 words were «این مارکرهای
-            // آبی روی اسپکتروم واقعاً مزخرفن», and now: «optional کن که
-            // اگر بخوام باشن باشن، بی‌شرط نباشن. کاربردی هنوز واسشون
-            // ندیدم»): the spectrum's A/B cursors are OPT-IN. Off (the
-            // default): the lines leave the chart and the readout folds —
-            // the spectrum is just the traces. On: the classic draggable
-            // pair with the Δf readout, exactly as before.
             if (SpectrumCursorsCheck != null && SpectrumCursorsCheck.IsChecked == true)
             {
                 if (!_spectrumCursorSet)
@@ -2637,29 +2576,16 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                SpectrumChart.SetCursors(false, false, 0, 0, 0, 0);   // the shape change removes them
+                SpectrumChart.SetCursors(false, false, 0, 0, 0, 0);
                 CursorReadout.Visibility = Visibility.Collapsed;
             }
 
-            // Waveform: cyan = the analyzed signal itself (scope view, full
-            // height); orange = the edited reconstruction — the IFFT frame
-            // with the window COMPENSATED for display (exact division where
-            // the window >= the guard, 0 outside it). The orange trace only
-            // appears once the spectrum is modified.
             if (_waveformXIsFreq)
             {
-                // R266 (his ask: «توی چارت Waveform FFT واحد Xش بر مبنای
-                // Timeه … واحد F رو هم بهش بده … آپشنال»): the FREQUENCY
-                // view of the lower chart — the SAME before/after pair as
-                // the top chart (line 1 = the before, line 0 = the after)
-                // at the waveform panel's full height. The X axis is
-                // pinned END-TO-END 0..fs/2 (the spectrum's whole honest
-                // span — Nyquist is the edge, never beyond it), the Y axis
-                // reuses this render's both-traces dB fit.
                 string liveUnit = ScopeTapHub.Current.UnitOf(PrimaryLiveChannel);
-                WaveformChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + liveUnit + ")",   // R72: the same stated reference on the lower spectrum view's own anchor
+                WaveformChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + liveUnit + ")",
                     AxisTickStyle.Si, AxisTickStyle.Plain);
-                WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, new double[] { 4.0, 3.0 });   // R269: the before dashes (the top chart's pair language)
+                WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, new double[] { 4.0, 3.0 });
                 WaveformChart.SetAxisAutoRange(false, false);
                 WaveformChart.SetXRange(0, _analysisFs / 2);
                 WaveformChart.SetYRange(_lastSpectrumYMin, _lastSpectrumYMax);
@@ -2680,14 +2606,8 @@ namespace Enf.OcsFFT.App.Views
                 string wfUnit = _loadedCapture != null ? "V" : ScopeTapHub.Current.UnitOf(PrimaryLiveChannel);
                 WaveformChart.SetAxisStyle("Time (s)", "Amplitude (" + wfUnit + ")",
                     AxisTickStyle.Si, AxisTickStyle.Plain);
-                WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, null);   // R269: solid again (the analyzed signal, not a reference)
-                WaveformChart.SetAxisAutoRange(true, true);
+                WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, null);
                 WaveformChart.SetLineData(1, _rawBlock, _analysisFs, WaveformChart.PointBudget);
-                // R265 belt: a modified editor with a null frame must never
-                // kill the render again — the commit is the LAST thing that
-                // runs; an exception here leaves _analyzing true and freezes
-                // the live refresh forever (the R264 killer class). The frame
-                // simply waits one tick for its arrays.
                 if (_editor.IsModified && _editedFrame != null)
                 {
                     double[] reconstructed = WindowFunctions.Compensate(
@@ -2698,9 +2618,114 @@ namespace Enf.OcsFFT.App.Views
                 {
                     WaveformChart.ClearLine(0);
                 }
+
+                // Low-sample-rate anti-overcrowding: when a long block spans many cycles (>18)
+                // at low sample rates, show a readable ~10-cycle window on WaveformChart unless
+                // the user manually zoomed/panned, keeping the full block available for zoom-out.
+                double f0Wf = m.InterpolatedFundamentalHz > 0 ? m.InterpolatedFundamentalHz : m.FundamentalHz;
+                double totalDur = (_rawBlock != null && _analysisFs > 0) ? (_rawBlock.Length / _analysisFs) : 0.0;
+                if (!WaveformChart.IsUserZoomed && f0Wf > 0.0 && totalDur * f0Wf > 18.0)
+                {
+                    double viewSpan = Math.Min(totalDur, Math.Max(10.0 / f0Wf, 128.0 / Math.Max(1.0, _analysisFs)));
+                    WaveformChart.SetAxisAutoRange(false, true);
+                    WaveformChart.SetXRange(0.0, viewSpan);
+                }
+                else
+                {
+                    WaveformChart.SetAxisAutoRange(true, true);
+                }
             }
 
             CommitMeasurementsOnly(m);
+            }
+            finally
+            {
+                SpectrumChart.EndUpdate();
+                WaveformChart.EndUpdate();
+            }
+        }
+
+        private void UpdateActiveHold(SpectrumResult m, bool renderToChart)
+        {
+            if (HoldCombo == null)
+            {
+                if (renderToChart) SpectrumChart.ClearLine(3);
+                return;
+            }
+            int idx = HoldCombo.SelectedIndex;
+            if (idx == 1)
+            {
+                if (_maxHold == null) _maxHold = new SpectrumHold(SpectrumHoldKind.Max);
+                bool holdLive = _maxHold.Feed(m);
+                if (renderToChart) SpectrumChart.SetLineData(3, _maxHold.TraceDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
+                if (!holdLive) HintText.Text = "Max hold restarted - the block length changed (bins changed meaning).";
+            }
+            else if (idx == 2)
+            {
+                if (_minHold == null) _minHold = new SpectrumHold(SpectrumHoldKind.Min);
+                bool holdLive = _minHold.Feed(m);
+                if (renderToChart) SpectrumChart.SetLineData(3, _minHold.TraceDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
+                if (!holdLive) HintText.Text = "Min hold restarted - the block length changed (bins changed meaning).";
+            }
+            else if (idx == 3)
+            {
+                if (_avgTraceHold == null) _avgTraceHold = new SpectrumHold(SpectrumHoldKind.Average);
+                bool holdLive = _avgTraceHold.Feed(m);
+                if (renderToChart) SpectrumChart.SetLineData(3, _avgTraceHold.TraceDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
+                if (!holdLive) HintText.Text = "Average hold restarted - the block length changed (bins changed meaning).";
+            }
+            else if (idx == 4)
+            {
+                double frameSec = m.Length / _analysisFs;
+                if (_qpHold == null || Math.Abs(_qpHold.FramePeriodSeconds - frameSec) > 1e-12)
+                {
+                    _qpHold = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, frameSec);
+                    _detectorFeedTick = 0;
+                }
+                bool detLive = _qpHold.Feed(m, RealDetectorStepSeconds(frameSec));
+                if (renderToChart) SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, SpectrumChart.PointBudget);
+                if (!detLive) HintText.Text = "Quasi-peak detector restarted - the block length changed (bins changed meaning).";
+            }
+            else if (idx == 5)
+            {
+                double frameSec = m.Length / _analysisFs;
+                if (_avgHold == null || Math.Abs(_avgHold.FramePeriodSeconds - frameSec) > 1e-12)
+                {
+                    _avgHold = new SpectrumCisprDetector(CisprDetectorKind.Average, frameSec);
+                    _detectorFeedTick = 0;
+                }
+                bool detLive = _avgHold.Feed(m, RealDetectorStepSeconds(frameSec));
+                if (renderToChart) SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, SpectrumChart.PointBudget);
+                if (!detLive) HintText.Text = "Average detector restarted - the block length changed (bins changed meaning).";
+            }
+            else if (idx == 6)
+            {
+                bool holdLive = FeedFftaPowerHold(ref _rmsPowerAverager, ref _rmsPowerHoldDb, m,
+                    AveragingMethod.Rms, 0.0);
+                if (renderToChart) SpectrumChart.SetLineData(3, _rmsPowerHoldDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
+                if (!holdLive) HintText.Text = "RMS power hold restarted - the block length changed (bins changed meaning).";
+            }
+            else if (idx == 7)
+            {
+                double alpha = 0.25;
+                if (ExpAlphaBox != null)
+                {
+                    double parsed;
+                    if (double.TryParse((ExpAlphaBox.Text ?? "").Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out parsed) && parsed > 0 && parsed <= 1)
+                    {
+                        alpha = parsed;
+                    }
+                }
+                bool holdLive2 = FeedFftaPowerHold(ref _expHoldAverager, ref _expPowerHoldDb, m,
+                    AveragingMethod.Exponential, alpha);
+                if (renderToChart) SpectrumChart.SetLineData(3, _expPowerHoldDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
+                if (!holdLive2) HintText.Text = "Exponential hold restarted - the block length changed (bins changed meaning).";
+            }
+            else if (renderToChart)
+            {
+                SpectrumChart.ClearLine(3);
+            }
         }
 
         private void CommitMeasurementsOnly(SpectrumResult m)
@@ -3246,8 +3271,11 @@ namespace Enf.OcsFFT.App.Views
             SpectrumMaskText.Text = (r.Passed ? "PASS — " : "FAIL — ")
                 + r.PassCount.ToString("N0", CultureInfo.InvariantCulture)
                 + " in-mask bins · " + r.FailCount.ToString("N0", CultureInfo.InvariantCulture)
-                + " fail" + (r.FailCount > 0
-                    ? " · first @ " + FormatFreqHz(r.FirstFailHz)
+                + " fail"
+                + (r.FailCount > 0 ? " · first @ " + FormatFreqHz(r.FirstFailHz) : "")
+                + (!double.IsNaN(r.WorstMarginDb)
+                    ? " · worst margin " + r.WorstMarginDb.ToString("0.0", CultureInfo.InvariantCulture)
+                      + " dB @ " + FormatFreqHz(r.WorstHz)
                     : "")
                 + " · " + r.OutsideCount.ToString("N0", CultureInfo.InvariantCulture)
                 + " outside (not judged)";
@@ -3503,15 +3531,21 @@ namespace Enf.OcsFFT.App.Views
                 double f0BarsR69 = m.InterpolatedFundamentalHz > 0
                     ? m.InterpolatedFundamentalHz : m.FundamentalHz;
                 double frequencyHz = f0BarsR69 * verdict.Order;
-                double limitDb = 20.0 * Math.Log10(verdict.Limit);
+                // Convert IEC RMS limit to peak dBV so the limit bar aligns with the peak-dBV trace (+3.0103 dB)
+                double limitDb = 20.0 * Math.Log10(verdict.Limit * Math.Sqrt(2.0));
                 double binWidth = m.Frequencies.Length > 1
                     ? m.Frequencies[1] - m.Frequencies[0]
                     : frequencyHz * 0.02;
                 double halfWidth = Math.Max(frequencyHz * 0.02, 2.0 * binWidth);
-                xs.Add(frequencyHz - halfWidth); ys.Add(limitDb);
-                xs.Add(frequencyHz + halfWidth); ys.Add(limitDb);
-                xs.Add(double.NaN);              ys.Add(double.NaN);
-                if (limitDb > topDb) topDb = limitDb;
+                double visLo, visHi;
+                bool hasVis = SpectrumChart.TryGetVisibleXRange(out visLo, out visHi);
+                if (!hasVis || (frequencyHz + halfWidth >= visLo && frequencyHz - halfWidth <= visHi))
+                {
+                    xs.Add(frequencyHz - halfWidth); ys.Add(limitDb);
+                    xs.Add(frequencyHz + halfWidth); ys.Add(limitDb);
+                    xs.Add(double.NaN);              ys.Add(double.NaN);
+                    if (limitDb > topDb) topDb = limitDb;
+                }
 
                 text.Append("H").Append(verdict.Order).Append(' ');
                 if (verdict.Status == LimitStatus.NotMeasured)
@@ -3531,7 +3565,7 @@ namespace Enf.OcsFFT.App.Views
             // peak→RMS bridge and the non-emulated formal apparatus.
             text.Append("(indicative: peak amplitudes bridged to RMS \u00f7\u221a2 for the IEC table; the formal IEC 61000-4-7 200 ms / 5 Hz grouping is not emulated)");
             SpectrumChart.SetParametricData(5, xs.ToArray(), ys.ToArray());
-            if (topDb > _lastSpectrumYMax)
+            if (!_spectrumYManual && topDb > _lastSpectrumYMax)
             {
                 _lastSpectrumYMax = topDb + 6.0;   // keep the bars in view
                 SpectrumChart.SetYRange(_lastSpectrumYMin, _lastSpectrumYMax);
@@ -4260,7 +4294,6 @@ namespace Enf.OcsFFT.App.Views
             // the A/B cursor lines (undraggable) and the mask regions the
             // same render had just drawn (the mask's visible proof
             // vanished every frame — another face of «میاد و می‌ره»).
-            SpectrumChart.ClearPointMarkers();
             if (_markers.Count > 0)
             {
                 SpectrumMarker reference = null;
@@ -4336,12 +4369,12 @@ namespace Enf.OcsFFT.App.Views
             var peakXList = new List<double>();
             var peakLabelList = new List<string>();
             var peakLineList = new List<int>();
-            bool dualPeaks = _lastMeasureCh2 != null && _lastMeasureCh2.Db != null && _lastMeasureCh2.Db.Length > 0;
+            bool dualPeaks = _lastMeasureCh2 != null && _lastMeasureCh2.Db != null
+                && _lastMeasureCh2.Db.Length > 0 && _displayMode != 1 && _displayMode != 2;
             CollectPeakMarkers(m, 0, dualPeaks ? "CH1 " : "", peakXList, peakLabelList, peakLineList);
             if (dualPeaks)
             {
-                int ch2Line = (_displayMode == 1 || _displayMode == 2) ? 5 : 2;
-                CollectPeakMarkers(_lastMeasureCh2, ch2Line, "CH2 ", peakXList, peakLabelList, peakLineList);
+                CollectPeakMarkers(_lastMeasureCh2, 2, "CH2 ", peakXList, peakLabelList, peakLineList);
             }
             SpectrumChart.SetPointMarkers(peakXList.ToArray(), peakLabelList.ToArray(),
                 dualPeaks ? peakLineList.ToArray() : null);
@@ -4353,9 +4386,18 @@ namespace Enf.OcsFFT.App.Views
         {
             if (sr == null || sr.Db == null || sr.Db.Length == 0) return;
             double binHz = _analysisFs / sr.Length;
-            int minSepBins = Math.Max(2, (int)Math.Ceiling(_analysisFs / 2 / 25.0 / binHz));
+            double visLo = 0.0, visHi = _analysisFs * 0.5;
+            if (!SpectrumChart.TryGetVisibleXRange(out visLo, out visHi) || visHi <= visLo)
+            {
+                visLo = 0.0;
+                visHi = _analysisFs * 0.5;
+            }
+            double visSpan = Math.Max(binHz, visHi - visLo);
+            int visLoBin = Math.Max(0, (int)Math.Floor(visLo / binHz));
+            int visHiBin = Math.Min(sr.Db.Length - 1, (int)Math.Ceiling(visHi / binHz));
+            int minSepBins = Math.Max(2, (int)Math.Ceiling((visSpan / 25.0) / binHz));
             int dcGuardBins = sr.EnbwBins > 0 ? (int)Math.Ceiling(sr.EnbwBins) : 1;
-            int[] peaks = SpectrumAnalyzer.DominantPeaks(sr.Db, 5, minSepBins, dcGuardBins);
+            int[] peaks = SpectrumAnalyzer.DominantPeaks(sr.Db, 5, minSepBins, dcGuardBins, visLoBin, visHiBin);
             int fundBin = sr.BinWidthHz > 0 && sr.FundamentalHz > 0
                 ? (int)Math.Round(sr.FundamentalHz / sr.BinWidthHz) : -1;
             int dcPocket = (int)Math.Ceiling(sr.EnbwBins);
@@ -4546,25 +4588,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 EmcVerdictText.Text = "EMC limit lines off - analyse a signal, then pick a table.";
                 _lastEmcPass = null;
+                if (_limitTable == null && SpectrumChart != null)
+                    SpectrumChart.ClearLine(5);
                 return;
             }
             if (_lastMeasure == null)
             {
                 EmcVerdictText.Text = "Analyse a signal first - the verdict judges the last trace.";
+                if (_limitTable == null && SpectrumChart != null)
+                    SpectrumChart.ClearLine(5);
                 return;
             }
             LimitLine line = sel == 1
                 ? EmcLimits.Cispr32ClassBConductedQp
                 : EmcLimits.Cispr32ClassBConductedAverage;
-            // S14-01 (the V2 audit's EMC verdict item): THE UNIT LAW — the
-            // spectrum's dB is dBV PEAK, the CISPR lines are dBµV on an
-            // RMS-calibrated receiver. The old verdict compared the two
-            // directly and sat ~123 dB below the limit: a conducted table
-            // could NEVER fail (a 1 mV RMS tone — 60.0 dBµV, 4 dB OVER the
-            // QP plateau — read −57 dBV and passed by +113 dB). The bridge
-            // rides every bin now, plus the user's correction (probe /
-            // cable / LISN, dB). A bad correction box reads as 0 (the
-            // NaN-parse family, S5-02 — never a NaN verdict).
             double corrDb = 0.0;
             if (EmcCorrBox != null)
             {
@@ -4574,6 +4611,21 @@ namespace Enf.OcsFFT.App.Views
                     && !double.IsNaN(c) && !double.IsInfinity(c))
                 {
                     corrDb = c;
+                }
+            }
+            if (_limitTable == null && SpectrumChart != null)
+            {
+                double[] limX, limY;
+                double nyq = Math.Max(1.0, _analysisFs * 0.5);
+                line.BuildDisplayCurveDbVPeak(0.0, nyq, corrDb, out limX, out limY);
+                if (limX.Length >= 2)
+                {
+                    SpectrumChart.SetLineStroke(5, 0xFF, 0x52, 0x76, 1.35, new double[] { 6.0, 3.0 });
+                    SpectrumChart.SetParametricData(5, limX, limY);
+                }
+                else
+                {
+                    SpectrumChart.ClearLine(5);
                 }
             }
             LimitVerdict v = line.EvaluateDbuV(_lastMeasure.Frequencies, _lastMeasure.Db, corrDb);
@@ -4674,28 +4726,56 @@ namespace Enf.OcsFFT.App.Views
             double binHz = f.Length > 1 ? f[1] - f[0]
                 : _lastMeasure.SampleRateHz / _lastMeasure.Length;
             double w = stopMhz - startMhz;
-            var mainDb = new List<double>();
-            var adjDb = new List<double>();
+            double startHz = startMhz * 1e6;
+            double stopHz = stopMhz * 1e6;
+            double loAdjHz = Math.Max(0.0, startMhz - w) * 1e6;
+            double hiAdjHz = (stopMhz + w) * 1e6;
+
+            int mainStart = -1, mainCount = 0;
+            int adjLeftStart = -1, adjLeftCount = 0;
+            int adjRightStart = -1, adjRightCount = 0;
             for (int i = 0; i < f.Length; i++)
             {
-                double mhz = f[i] / 1e6;
-                if (mhz >= startMhz && mhz <= stopMhz) mainDb.Add(db[i]);
-                else if (mhz >= Math.Max(0, startMhz - w) && mhz < startMhz) adjDb.Add(db[i]);
-                else if (mhz > stopMhz && mhz <= stopMhz + w) adjDb.Add(db[i]);
+                double hz = f[i];
+                if (hz >= startHz && hz <= stopHz)
+                {
+                    if (mainStart < 0) mainStart = i;
+                    mainCount++;
+                }
+                else if (hz >= loAdjHz && hz < startHz)
+                {
+                    if (adjLeftStart < 0) adjLeftStart = i;
+                    adjLeftCount++;
+                }
+                else if (hz > stopHz && hz <= hiAdjHz)
+                {
+                    if (adjRightStart < 0) adjRightStart = i;
+                    adjRightCount++;
+                }
             }
-            if (mainDb.Count == 0)
+            if (mainCount == 0)
             {
                 EmcReadoutText.Text = "No bins inside " + startMhz.ToString("0.###")
                     + ".." + stopMhz.ToString("0.###") + " MHz.";
                 return;
             }
-            double cp = ChannelMath.ChannelPowerDb(mainDb.ToArray(), binHz);
+            double cp = ChannelMath.ChannelPowerDbRange(db, mainStart, mainCount, binHz);
             double obw = ChannelMath.OccupiedBandwidthHz(db, binHz, 0.99);
             string acprText = "n/a (no adjacent bins)";
-            if (adjDb.Count > 0)
+            if (adjLeftCount > 0 || adjRightCount > 0)
             {
-                double acpr = ChannelMath.AcprDb(mainDb.ToArray(), adjDb.ToArray());
-                acprText = acpr.ToString("0.00") + " dB";
+                double mainPow = 0.0, adjPow = 0.0;
+                for (int i = mainStart; i < mainStart + mainCount; i++)
+                    mainPow += Math.Exp(db[i] * HoldLn10Over10);
+                for (int i = adjLeftStart; adjLeftStart >= 0 && i < adjLeftStart + adjLeftCount; i++)
+                    adjPow += Math.Exp(db[i] * HoldLn10Over10);
+                for (int i = adjRightStart; adjRightStart >= 0 && i < adjRightStart + adjRightCount; i++)
+                    adjPow += Math.Exp(db[i] * HoldLn10Over10);
+                if (mainPow > 0.0)
+                {
+                    double acpr = 10.0 * Math.Log10(adjPow / mainPow);
+                    acprText = acpr.ToString("0.00") + " dB";
+                }
             }
             EmcReadoutText.Text = "CP " + cp.ToString("0.00") + " dB"
                 + " · OBW(99%) " + (obw / 1e6).ToString("0.###") + " MHz"
@@ -4732,15 +4812,13 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (HoldCombo.SelectedIndex == 6)
             {
-                // R240: the FFTA RMS power hold starts from the current trace.
                 _rmsPowerAverager = null;
-                FeedFftaPowerHold(ref _rmsPowerAverager, _lastMeasure, AveragingMethod.Rms, 0.0);
+                FeedFftaPowerHold(ref _rmsPowerAverager, ref _rmsPowerHoldDb, _lastMeasure, AveragingMethod.Rms, 0.0);
                 SpectrumChart.SetLineData(3, _rmsPowerHoldDb,
                     _lastMeasure.Length / _analysisFs, SpectrumChart.PointBudget);
             }
             else if (HoldCombo.SelectedIndex == 7)
             {
-                // R240: the FFTA exponential hold (alpha from the box).
                 double alpha = 0.25;
                 if (ExpAlphaBox != null)
                 {
@@ -4752,8 +4830,8 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
                 _expHoldAverager = null;
-                FeedFftaPowerHold(ref _expHoldAverager, _lastMeasure, AveragingMethod.Exponential, alpha);
-                SpectrumChart.SetLineData(3, _rmsPowerHoldDb,
+                FeedFftaPowerHold(ref _expHoldAverager, ref _expPowerHoldDb, _lastMeasure, AveragingMethod.Exponential, alpha);
+                SpectrumChart.SetLineData(3, _expPowerHoldDb,
                     _lastMeasure.Length / _analysisFs, SpectrumChart.PointBudget);
             }
             else if (HoldCombo.SelectedIndex == 3)
@@ -5064,13 +5142,19 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (currentAmp > 0)
                 {
-                    if (targetAmp != currentAmp)
+                    double gain = targetAmp != currentAmp ? (targetAmp / currentAmp) : 1.0;
+                    double deltaPhase = targetPhaseRad - currentPhase;
+                    if (Math.Abs(gain - 1.0) > 1e-15 && Math.Abs(deltaPhase) > 1e-12)
                     {
-                        _editor.ScaleBin(bin, targetAmp / currentAmp);
+                        _editor.SetBinScaleAndRotate(bin, gain, deltaPhase);
                     }
-                    if (Math.Abs(targetPhaseRad - currentPhase) > 1e-12)
+                    else if (Math.Abs(gain - 1.0) > 1e-15)
                     {
-                        _editor.RotateBin(bin, targetPhaseRad - currentPhase);
+                        _editor.ScaleBin(bin, gain);
+                    }
+                    else if (Math.Abs(deltaPhase) > 1e-12)
+                    {
+                        _editor.RotateBin(bin, deltaPhase);
                     }
                 }
                 else

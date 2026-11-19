@@ -132,7 +132,23 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush OverviewWindowFill = Freeze(new SolidColorBrush(Color.FromArgb(38, 0, 200, 216)));
         private static readonly Pen OverviewWindowPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(0, 200, 216))), 1.2));
         private static readonly Typeface UiTypeface = new Typeface("Segoe UI");
+        private static readonly Typeface UiSemiTypeface = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
         private static readonly Typeface MonoTypeface = new Typeface("Consolas");
+        private static readonly Typeface MonoSemiTypeface = new Typeface(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+        private static readonly StreamGeometry MarkerTriangleGeometry = BuildMarkerTriangleGeometry();
+
+        private static StreamGeometry BuildMarkerTriangleGeometry()
+        {
+            var tri = new StreamGeometry();
+            using (var ctx = tri.Open())
+            {
+                ctx.BeginFigure(new Point(0.0, -2.0), true, true);
+                ctx.LineTo(new Point(-4.5, -9.0), true, false);
+                ctx.LineTo(new Point(4.5, -9.0), true, false);
+            }
+            tri.Freeze();
+            return tri;
+        }
 
         private static readonly Color[] DefaultColors =
         {
@@ -156,6 +172,9 @@ namespace Enf.OcsFFT.App.Controls
         private bool _plotDirty = true;
         private double _cachedWidth = -1;
         private double _cachedHeight = -1;
+        private int _updateDepth;
+        private bool _pendingPlotInvalidate;
+        private bool _pendingOverviewInvalidate;
 
         // Reusable bucket arrays for zero-alloc per-frame envelope folding
         private double[] _bucketX = new double[2048];
@@ -379,6 +398,36 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        public bool IsUserZoomed { get { return _userZoomed; } }
+
+        public void BeginUpdate()
+        {
+            _updateDepth++;
+        }
+
+        public void EndUpdate()
+        {
+            if (_updateDepth <= 0)
+            {
+                _updateDepth = 0;
+                return;
+            }
+            _updateDepth--;
+            if (_updateDepth == 0)
+            {
+                if (_pendingPlotInvalidate)
+                {
+                    _pendingPlotInvalidate = false;
+                    InvalidatePlot();
+                }
+                if (_pendingOverviewInvalidate)
+                {
+                    _pendingOverviewInvalidate = false;
+                    if (_overviewVisible) _overviewSurface.InvalidateVisual();
+                }
+            }
+        }
+
         public void SetXRange(double min, double max)
         {
             if (double.IsNaN(min) || double.IsNaN(max) || double.IsInfinity(min) || double.IsInfinity(max)) return;
@@ -387,7 +436,11 @@ namespace Enf.OcsFFT.App.Controls
             _xMin = min;
             _xMax = max;
             InvalidatePlot();
-            if (_overviewVisible) _overviewSurface.InvalidateVisual();
+            if (_overviewVisible)
+            {
+                if (_updateDepth > 0) _pendingOverviewInvalidate = true;
+                else _overviewSurface.InvalidateVisual();
+            }
         }
 
         public void SetYRange(double min, double max)
@@ -839,6 +892,11 @@ namespace Enf.OcsFFT.App.Controls
         private void InvalidatePlot()
         {
             _plotDirty = true;
+            if (_updateDepth > 0)
+            {
+                _pendingPlotInvalidate = true;
+                return;
+            }
             _plotSurface.InvalidateVisual();
             _overlaySurface.InvalidateVisual();
         }
@@ -1121,16 +1179,10 @@ namespace Enf.OcsFFT.App.Controls
                 // Vertical dashed marker guide across the spectrum plot
                 dc.DrawLine(guidePen, new Point(sx, plot.Top), new Point(sx, plot.Bottom));
 
-                // Crisp downward diamond/triangle pointer
-                var tri = new StreamGeometry();
-                using (var ctx = tri.Open())
-                {
-                    ctx.BeginFigure(new Point(sx, sy - 2.0), true, true);
-                    ctx.LineTo(new Point(sx - 4.5, sy - 9.0), true, false);
-                    ctx.LineTo(new Point(sx + 4.5, sy - 9.0), true, false);
-                }
-                tri.Freeze();
-                dc.DrawGeometry(triFill, null, tri);
+                // Crisp downward diamond/triangle pointer (reuses frozen unit StreamGeometry)
+                dc.PushTransform(new TranslateTransform(sx, sy));
+                dc.DrawGeometry(triFill, null, MarkerTriangleGeometry);
+                dc.Pop();
 
                 if (_markerLabels != null && i < _markerLabels.Length && !string.IsNullOrEmpty(_markerLabels[i]))
                 {
@@ -1712,7 +1764,13 @@ namespace Enf.OcsFFT.App.Controls
 
         private static FormattedText MakeText(string text, double size, Brush brush, Typeface tf, FontWeight weight)
         {
-            var face = weight == FontWeights.Normal ? tf : new Typeface(tf.FontFamily, FontStyles.Normal, weight, FontStretches.Normal);
+            Typeface face = tf;
+            if (weight != FontWeights.Normal)
+            {
+                if (ReferenceEquals(tf, MonoTypeface) && weight == FontWeights.SemiBold) face = MonoSemiTypeface;
+                else if (ReferenceEquals(tf, UiTypeface) && weight == FontWeights.SemiBold) face = UiSemiTypeface;
+                else face = new Typeface(tf.FontFamily, FontStyles.Normal, weight, FontStretches.Normal);
+            }
 #pragma warning disable 618
             return new FormattedText(text ?? "", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush);
 #pragma warning restore 618
