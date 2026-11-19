@@ -407,6 +407,13 @@ namespace Enf.OcsFFT.App.Controls
             return max > min && !double.IsNaN(min) && !double.IsNaN(max);
         }
 
+        public bool TryGetVisibleYRange(out double min, out double max)
+        {
+            min = _yMin;
+            max = _yMax;
+            return max > min && !double.IsNaN(min) && !double.IsNaN(max);
+        }
+
         public bool XViewMatchesPush()
         {
             if (_userZoomed) return false;

@@ -5643,6 +5643,13 @@ namespace Enf.OcsFFT.App.Views
             return outWave;
         }
 
+        private static double ActiveDacVrefVolts()
+        {
+            Enf.OcsFFT.Core.Calibration.CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+            double vref = cal != null ? cal.EffectiveVrefVolts : 3.3;
+            return vref > 0.5 ? vref : 3.3;
+        }
+
         private void UpdateIfftDacInfo()
         {
             if (IfftDacInfoText == null) return;
@@ -5653,8 +5660,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int dacMode = IfftDacModeCombo != null ? IfftDacModeCombo.SelectedIndex : 1;
-            double vref = Enf.OcsFFT.App.Services.BoardSession.Vref;
-            if (!(vref > 0.5)) vref = 3.3;
+            double vref = ActiveDacVrefVolts();
             double minV, maxV, dcV;
             double[] cond = BuildConditionedIfftWaveform(_editor, srcRaw, dacMode, vref, out minV, out maxV, out dcV);
             if (cond == null) return;
@@ -5683,8 +5689,7 @@ namespace Enf.OcsFFT.App.Views
                 return false;
             }
             int dacMode = IfftDacModeCombo != null ? IfftDacModeCombo.SelectedIndex : 1;
-            double vref = Enf.OcsFFT.App.Services.BoardSession.Vref;
-            if (!(vref > 0.5)) vref = 3.3;
+            double vref = ActiveDacVrefVolts();
             double min1, max1, dc1;
             double[] editedCond = BuildConditionedIfftWaveform(_editor, srcRaw, dacMode, vref, out min1, out max1, out dc1);
             if (editedCond == null) return false;
@@ -5765,8 +5770,7 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "No live ENF board connected — start the Scope run first, or use → Wave Editor to stage & edit.";
                 return;
             }
-            double vref = Enf.OcsFFT.App.Services.BoardSession.Vref;
-            if (!(vref > 0.5)) vref = 3.3;
+            double vref = ActiveDacVrefVolts();
 
             double[] sendWave = (_editorOnCh2 && ch2 != null) ? ch2 : ch1;
             double[] table = sendWave.Length > 4096 ? ResampleUniform(sendWave, 4096) : (double[])sendWave.Clone();
