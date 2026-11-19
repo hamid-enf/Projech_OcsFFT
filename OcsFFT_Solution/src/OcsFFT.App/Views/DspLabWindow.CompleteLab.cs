@@ -1003,8 +1003,8 @@ namespace Enf.OcsFFT.App.Views
                             statusMsg = "Swept-Sine aborted: Oscilloscope stream stopped.";
                             break;
                         }
-                        long endBeforeIn = ScopeTapHub.Channels[vinCh].TotalWritten;
-                        long endBeforeOut = ScopeTapHub.Channels[voutCh].TotalWritten;
+                        long endBeforeIn = ScopeTapHub.Channels[vinCh].Written;
+                        long endBeforeOut = ScopeTapHub.Channels[voutCh].Written;
 
                         board.SetDacWaveform(dacCh, plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
                         double actualStimHz = plan.TargetLoopHz > 0.0 ? plan.TargetLoopHz : f;
@@ -1885,7 +1885,8 @@ namespace Enf.OcsFFT.App.Views
             int dacCh = _ctrlHilActiveDacCh;
             CalTable cal = BoardSession.ActiveCalibration;
             int clipped;
-            ushort[] codes = DacClock.EncodeCodes(volts, vref, out clipped, cal != null ? cal.FindDac(dacCh) : null);
+            double[] encVolts = cal != null ? cal.CompensateDacTable(dacCh, volts) : volts;
+            ushort[] codes = DacClock.EncodeCodes(encVolts, vref, out clipped);
             ushort code = codes[0];
             DacClock.DacClockPlan clk = _ctrlHilClockPlan;
             long myGen = Interlocked.Increment(ref _ctrlHilDacGen);

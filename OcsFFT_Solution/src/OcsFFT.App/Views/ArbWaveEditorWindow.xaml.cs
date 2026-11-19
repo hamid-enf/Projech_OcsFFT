@@ -137,7 +137,7 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
 
             ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)",
-                Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+                Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             ScopeChart.AutoStickyZoom = true;
 
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
@@ -2186,7 +2186,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderSingleChannelView(ChannelState ch, string label, byte r, byte g, byte b)
         {
-            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             double[] effective = Effective(ch);
             if (effective == null)
             {
@@ -2249,7 +2249,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderOverlayView()
         {
-            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             double[] a = Effective(_chA);
             double[] b = Effective(_chB);
             if (a == null && b == null)
@@ -2282,7 +2282,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderMathView()
         {
-            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             double[] a = Effective(_chA);
             double[] b = Effective(_chB);
             if (a == null || b == null)
@@ -2321,7 +2321,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderXyView()
         {
-            ScopeChart.SetAxisStyle("AO1 · A (V)", "AO2 · B (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+            ScopeChart.SetAxisStyle("AO1 · A (V)", "AO2 · B (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             double[] a = Effective(_chA);
             double[] b = Effective(_chB);
             if (a == null || b == null)

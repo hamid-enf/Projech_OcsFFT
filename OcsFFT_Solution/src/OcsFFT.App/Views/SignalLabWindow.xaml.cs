@@ -148,7 +148,7 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
 
             PreviewChart.SetAxisStyle("Time (s)", "Amplitude (V)",
-                Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+                Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             PreviewChart.AutoStickyZoom = true;
             PreviewChart.EnableMouseDragPan = true;
             PreviewChart.IsOverviewVisible = false;
@@ -4551,7 +4551,7 @@ namespace Enf.OcsFFT.App.Views
             VdivCombo.IsEnabled = !xy;
             if (xy)
             {
-                XyChart.SetAxisStyle("AO1 (V)", "AO2 (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+                XyChart.SetAxisStyle("AO1 (V)", "AO2 (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
                 UpdateStatus("XY view: AO1 on X, AO2 on Y - needs Channel B "
                     + "(wheel/rubber-band zoom sticks; double-click fits).");
             }

@@ -257,8 +257,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             var buf = new double[1024];
-            long endWritten, winId;
-            uint ver, ep;
+            long endWritten, ver, ep;
+            object winId;
             int n = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(buf, hdr, out endWritten, out winId, out ver, out ep);
             if (n < 16)
             {

@@ -1352,6 +1352,15 @@ namespace Enf.OcsFFT.App.Controls
             InvalidateOverlays();
         }
 
+        public void ClearHorizontalGuides()
+        {
+            if (_guideYs.Length == 0) return;
+            _guideYs = new double[0];
+            _guideLabels = new string[0];
+            _guideLabelAbove = new bool[0];
+            InvalidateOverlays();
+        }
+
         public void SetTriggerTimeGuide(bool visible, double xSeconds, string label)
         {
             bool changed = _showTrigTimeGuide != visible

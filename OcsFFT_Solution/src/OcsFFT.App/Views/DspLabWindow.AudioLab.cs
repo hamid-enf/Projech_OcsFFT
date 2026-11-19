@@ -20,6 +20,7 @@ using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Audio;
+using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Transport;
@@ -833,8 +834,8 @@ namespace Enf.OcsFFT.App.Views
                 voltsTable[i] = _audBufIsVolts ? (midV + avg * scale) : (midV + avg * scale * midV);
             }
             int clipped;
-            DacCalPoint dacCal = cal != null ? cal.FindDac(dacCh) : null;
-            ushort[] codes = DacClock.EncodeCodes(voltsTable, vref, out clipped, dacCal);
+            double[] encVolts = cal != null ? cal.CompensateDacTable(dacCh, voltsTable) : voltsTable;
+            ushort[] codes = DacClock.EncodeCodes(encVolts, vref, out clipped);
             double targetLoopHz = fs / Math.Max(1.0, samples.Length);
             DacClock.DacClockPlan clkPlan = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, targetLoopHz, pts, 1);
             if (!string.IsNullOrEmpty(clkPlan.Refusal))
