@@ -184,8 +184,8 @@ namespace Enf.OcsFFT.App.Controls
         // Axis & viewport state
         private string _xTitle = "Time (s)";
         private string _yTitle = "Level (div)";
-        private AxisTickStyle _xTickStyle = AxisTickStyle.Si;
-        private AxisTickStyle _yTickStyle = AxisTickStyle.Plain;
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _xTickStyle = Enf.OcsFFT.Charting.Views.AxisTickStyle.Si;
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _yTickStyle = Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain;
         private double _xMin = 0.0, _xMax = 0.002;
         private double _yMin = -4.0, _yMax = 4.0;
         private double _lastPushedXMin = 0.0, _lastPushedXMax = 0.002;
@@ -332,7 +332,7 @@ namespace Enf.OcsFFT.App.Controls
         // Axis & Line configuration API
         // =====================================================================
 
-        public void SetAxisStyle(string xTitle, string yTitle, AxisTickStyle xTicks, AxisTickStyle yTicks)
+        public void SetAxisStyle(string xTitle, string yTitle, Enf.OcsFFT.Charting.Views.AxisTickStyle xTicks, Enf.OcsFFT.Charting.Views.AxisTickStyle yTicks)
         {
             if (xTitle != null) _xTitle = xTitle;
             if (yTitle != null) _yTitle = yTitle;
@@ -1953,10 +1953,10 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
-        private static string FormatTick(double v, AxisTickStyle style)
+        private static string FormatTick(double v, Enf.OcsFFT.Charting.Views.AxisTickStyle style)
         {
             if (Math.Abs(v) < 1e-15) return "0";
-            if (style == AxisTickStyle.Plain) return v.ToString("0.##", CultureInfo.InvariantCulture);
+            if (style == Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain) return v.ToString("0.##", CultureInfo.InvariantCulture);
             double abs = Math.Abs(v);
             if (abs >= 1e6) return (v / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + "M";
             if (abs >= 1e3) return (v / 1e3).ToString("0.##", CultureInfo.InvariantCulture) + "k";

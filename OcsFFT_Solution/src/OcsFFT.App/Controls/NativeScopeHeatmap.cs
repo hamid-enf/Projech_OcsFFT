@@ -49,8 +49,8 @@ namespace Enf.OcsFFT.App.Controls
         private double _colorMin = 0.0, _colorMax = 1.0;
         private string _xTitle = "Time (s)";
         private string _yTitle = "Level (div)";
-        private AxisTickStyle _xTicks = AxisTickStyle.Si;
-        private AxisTickStyle _yTicks = AxisTickStyle.Plain;
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _xTicks = Enf.OcsFFT.Charting.Views.AxisTickStyle.Si;
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _yTicks = Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain;
         private bool _hasData;
 
         public NativeScopeHeatmap()
@@ -59,7 +59,7 @@ namespace Enf.OcsFFT.App.Controls
             Children.Add(_surface);
         }
 
-        public void SetAxisTicks(AxisTickStyle xTicks, AxisTickStyle yTicks)
+        public void SetAxisTicks(Enf.OcsFFT.Charting.Views.AxisTickStyle xTicks, Enf.OcsFFT.Charting.Views.AxisTickStyle yTicks)
         {
             _xTicks = xTicks;
             _yTicks = yTicks;
@@ -272,10 +272,10 @@ namespace Enf.OcsFFT.App.Controls
             dc.DrawText(minFt, new Point(barRect.Right + 4, barRect.Bottom - minFt.Height));
         }
 
-        private static string FormatTick(double v, AxisTickStyle style)
+        private static string FormatTick(double v, Enf.OcsFFT.Charting.Views.AxisTickStyle style)
         {
             if (Math.Abs(v) < 1e-15) return "0";
-            if (style == AxisTickStyle.Plain) return v.ToString("0.##", CultureInfo.InvariantCulture);
+            if (style == Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain) return v.ToString("0.##", CultureInfo.InvariantCulture);
             double abs = Math.Abs(v);
             if (abs >= 1e6) return (v / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + "M";
             if (abs >= 1e3) return (v / 1e3).ToString("0.##", CultureInfo.InvariantCulture) + "k";

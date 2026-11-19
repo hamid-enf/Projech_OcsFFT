@@ -1257,14 +1257,14 @@ namespace Enf.OcsFFT.App.Views
         /// DetachableHost.HostContent cannot compile) and handed to
         /// WaveformHost — every existing ScopeChart reference keeps
         /// resolving to this same instance, docked or floating.</summary>
-        private readonly NativeScopeChart ScopeChart;
+        private readonly Enf.OcsFFT.App.Controls.NativeScopeChart ScopeChart;
 
         public OscilloscopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
             // R181: build the waveform FIRST (before any wiring below
             // touches it), then hand it to the detachable host.
-            ScopeChart = new NativeScopeChart();
+            ScopeChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
             ScopeChart.IsOverviewVisible = OverviewCheck != null && OverviewCheck.IsChecked == true;
             if (ScopeZoomChart != null) ScopeZoomChart.IsOverviewVisible = false;
             WaveformHost.HostContent = ScopeChart;
@@ -1377,7 +1377,7 @@ namespace Enf.OcsFFT.App.Views
                         + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
                         + KnobFormat.Engineering(_rollingWindowSeconds, "s")
                         + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
-                        + " · render fifo=" + FormatRate(NativeScopeChart.RenderFifoMaxCapacity) + "pts fixed"
+                        + " · render fifo=" + FormatRate(Enf.OcsFFT.App.Controls.NativeScopeChart.RenderFifoMaxCapacity) + "pts fixed"
                         + " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
                         + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB"
                         + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86")
@@ -4962,7 +4962,7 @@ namespace Enf.OcsFFT.App.Views
                 + _runAcqCensusToken
                 + " · win " + KnobFormat.Engineering(_rollingWindowSeconds, "s")
                 + " · mirror " + FormatRate(RollingMirrorTarget()) + "S/ch"
-                + " · fifo " + FormatRate(NativeScopeChart.RenderFifoMaxCapacity) + "pts fixed"   // R282at-B13: the fixed ceiling (FIFO-ONCE)
+                + " · fifo " + FormatRate(Enf.OcsFFT.App.Controls.NativeScopeChart.RenderFifoMaxCapacity) + "pts fixed"   // R282at-B13: the fixed ceiling (FIFO-ONCE)
                 + " · budget " + StreamDrain.PointsPerTick(
                     _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate(),
                     TickIntervalMs).ToString(CultureInfo.InvariantCulture) + "/tick"
@@ -12346,15 +12346,15 @@ namespace Enf.OcsFFT.App.Views
 
         private int RollingMirrorTarget()
         {
-            if (_activeSampleRate <= 0) return NativeScopeChart.StreamMirrorCapacity;
+            if (_activeSampleRate <= 0) return Enf.OcsFFT.App.Controls.NativeScopeChart.StreamMirrorCapacity;
             double width = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
                 ? _liveViewWidthSeconds : _rollingWindowSeconds;
             if (width <= 0) width = _rollingWindowSeconds;
-            if (width <= 0) return NativeScopeChart.StreamMirrorCapacity;
+            if (width <= 0) return Enf.OcsFFT.App.Controls.NativeScopeChart.StreamMirrorCapacity;
             double spanSeconds = width + RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds) + 1.0 / _activeSampleRate;   // R282at-B7: the span law's one home
             long target = (long)Math.Ceiling(_activeSampleRate * spanSeconds * 1.05) + 64;
-            if (target < NativeScopeChart.StreamMirrorCapacity) target = NativeScopeChart.StreamMirrorCapacity;
-            if (target > NativeScopeChart.MirrorMaxCapacity) target = NativeScopeChart.MirrorMaxCapacity;
+            if (target < Enf.OcsFFT.App.Controls.NativeScopeChart.StreamMirrorCapacity) target = Enf.OcsFFT.App.Controls.NativeScopeChart.StreamMirrorCapacity;
+            if (target > Enf.OcsFFT.App.Controls.NativeScopeChart.MirrorMaxCapacity) target = Enf.OcsFFT.App.Controls.NativeScopeChart.MirrorMaxCapacity;
             return (int)target;
         }
 
