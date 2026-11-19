@@ -31,8 +31,8 @@ namespace Enf.OcsFFT.App.Controls
     {
         public const int LineCount = 7;
         public const int StreamMirrorCapacity = 131072;
-        public const int MirrorMaxCapacity = 4 * 1024 * 1024;
-        public const int RenderFifoMaxCapacity = 2 * 1024 * 1024;
+        public const int MirrorMaxCapacity = 8 * 1024 * 1024;
+        public const int RenderFifoMaxCapacity = 8 * 1024 * 1024;
         private const int DefaultMaxStreamPoints = RenderFifoMaxCapacity;
         private const double ZoomStepFactor = 0.75;
 
@@ -85,6 +85,8 @@ namespace Enf.OcsFFT.App.Controls
             public double[] BucketMax;
             public bool[] BucketHas;
             public int BucketCount;
+            public double BucketLeftX;
+            public double BucketRightX;
         }
 
         private sealed class PointMarkerGroup
@@ -196,6 +198,9 @@ namespace Enf.OcsFFT.App.Controls
         private double[] _guideYs = new double[0];
         private string[] _guideLabels = new string[0];
         private bool[] _guideLabelAbove = new bool[0];
+        private bool _showTrigTimeGuide;
+        private double _trigTimeGuideX;
+        private string _trigTimeGuideLabel = string.Empty;
         private double[] _regionStarts = new double[0];
         private double[] _regionEnds = new double[0];
         private string[] _regionLabels = new string[0];
@@ -824,6 +829,7 @@ namespace Enf.OcsFFT.App.Controls
             }
 
             double latestX = 0.0;
+            double bucketLeftX = 0.0, bucketRightX = 0.0;
             int outCount = 0;
             int filledBuckets = 0;
             bool continuousPoints = false;
@@ -846,6 +852,8 @@ namespace Enf.OcsFFT.App.Controls
                 double rightEdge = latestX - endOffsetSeconds;
                 double leftEdge = rightEdge - windowSeconds;
                 if (rightEdge <= leftEdge) return;
+                bucketLeftX = leftEdge;
+                bucketRightX = rightEdge;
 
                 long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
                 long minStart = Math.Max(_mirrorStart[line], total - fifo);
@@ -955,6 +963,8 @@ namespace Enf.OcsFFT.App.Controls
             _lastDrawnLatestX[line] = latestX;
             _lastDrawnSpanSec[line] = windowSeconds;
             lr.BucketCount = outCount;
+            lr.BucketLeftX = bucketLeftX;
+            lr.BucketRightX = bucketRightX;
             lr.Kind = LineKind.RollingEnvelope;
 
             if (continuousPoints && outCount > 0)
@@ -1189,6 +1199,16 @@ namespace Enf.OcsFFT.App.Controls
             _guideLabels = (string[])labels.Clone();
             _guideLabelAbove = (bool[])labelAbove.Clone();
             InvalidateOverlays();
+        }
+
+        public void SetTriggerTimeGuide(bool visible, double xSeconds, string label)
+        {
+            bool changed = _showTrigTimeGuide != visible
+                || (visible && (Math.Abs(_trigTimeGuideX - xSeconds) > 1e-12 || !string.Equals(_trigTimeGuideLabel, label ?? string.Empty, StringComparison.Ordinal)));
+            _showTrigTimeGuide = visible;
+            _trigTimeGuideX = xSeconds;
+            _trigTimeGuideLabel = label ?? string.Empty;
+            if (changed) InvalidateOverlays();
         }
 
         public void SetPointMarkers(double[] times, string[] labels)
@@ -1442,7 +1462,7 @@ namespace Enf.OcsFFT.App.Controls
                     }
                     else if (lr.Kind == LineKind.RollingEnvelope)
                     {
-                        DrawEnvelopeLine(dc, plot, pen, lr);
+                        DrawEnvelopeLine(dc, plot, pen, lr, line);
                     }
                     else if (lr.Kind == LineKind.Parametric)
                     {
@@ -1517,8 +1537,21 @@ namespace Enf.OcsFFT.App.Controls
             dc.DrawGeometry(null, pen, geom);
         }
 
-        private void DrawEnvelopeLine(DrawingContext dc, Rect plot, Pen pen, LineRenderState lr)
+        private void DrawEnvelopeLine(DrawingContext dc, Rect plot, Pen pen, LineRenderState lr, int line)
         {
+            double viewSpan = _xMax - _xMin;
+            double cachedSpan = lr.BucketRightX - lr.BucketLeftX;
+            bool cacheMatchesView = lr.BucketCount > 0 && lr.BucketX != null
+                && cachedSpan > 0.0 && viewSpan > 0.0
+                && Math.Abs(viewSpan - cachedSpan) <= cachedSpan * 0.06
+                && _xMin >= lr.BucketLeftX - cachedSpan * 0.03
+                && _xMax <= lr.BucketRightX + cachedSpan * 0.03;
+
+            if (!cacheMatchesView && viewSpan > 0.0)
+            {
+                if (DrawEnvelopeFromMirror(dc, plot, pen, line)) return;
+            }
+
             int n = lr.BucketCount;
             if (n <= 0 || lr.BucketX == null) return;
             var geom = new StreamGeometry();
@@ -1546,6 +1579,170 @@ namespace Enf.OcsFFT.App.Controls
             }
             geom.Freeze();
             dc.DrawGeometry(null, pen, geom);
+        }
+
+        private bool DrawEnvelopeFromMirror(DrawingContext dc, Rect plot, Pen pen, int line)
+        {
+            double left = _xMin;
+            double right = _xMax;
+            double span = right - left;
+            if (span <= 0.0) return false;
+
+            int maxBuckets = Math.Max(128, Math.Min(2048, (int)Math.Ceiling(plot.Width) * 2));
+            double[] bx = null;
+            double[] bmin = null;
+            double[] bmax = null;
+            bool[] bhas = null;
+            double[] ptX = null;
+            double[] ptY = null;
+            int count = 0;
+            bool pointMode = false;
+
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] < 2) return false;
+                long total = _gridTotal[line];
+                double[] ring = _mirrorY[line];
+                if (ring == null || ring.Length < 2) return false;
+                int ringLen = ring.Length;
+                List<MirrorEpoch> eps = _mirrorEpochs[line];
+                int epCount = eps.Count;
+                if (epCount == 0) return false;
+
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long minStart = Math.Max(_mirrorStart[line], total - fifo);
+
+                long totalSamples = 0;
+                for (int ei = 0; ei < epCount; ei++)
+                {
+                    MirrorEpoch ep = eps[ei];
+                    if (ep.Dx <= 0) continue;
+                    long epStart = Math.Max(ep.Start, minStart);
+                    long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                    if (epEnd < epStart) continue;
+                    long g0 = ep.Start + (long)Math.Floor((left - ep.X0) / ep.Dx) - 1L;
+                    long g1 = ep.Start + (long)Math.Ceiling((right - ep.X0) / ep.Dx) + 1L;
+                    if (g0 < epStart) g0 = epStart;
+                    if (g1 > epEnd) g1 = epEnd;
+                    if (g1 >= g0) totalSamples += (g1 - g0 + 1L);
+                }
+
+                if (totalSamples < 2) return false;
+
+                if (totalSamples <= maxBuckets)
+                {
+                    pointMode = true;
+                    ptX = new double[totalSamples];
+                    ptY = new double[totalSamples];
+                    for (int ei = 0; ei < epCount && count < totalSamples; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+                        long g0 = ep.Start + (long)Math.Floor((left - ep.X0) / ep.Dx) - 1L;
+                        long g1 = ep.Start + (long)Math.Ceiling((right - ep.X0) / ep.Dx) + 1L;
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+                        for (long g = g0; g <= g1 && count < totalSamples; g++)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            ptX[count] = ep.X0 + (g - ep.Start) * ep.Dx;
+                            ptY[count] = ring[slot];
+                            count++;
+                        }
+                    }
+                }
+                else
+                {
+                    bx = new double[maxBuckets];
+                    bmin = new double[maxBuckets];
+                    bmax = new double[maxBuckets];
+                    bhas = new bool[maxBuckets];
+                    count = maxBuckets;
+                    double invSpan = maxBuckets / span;
+                    long maxStep = Math.Max(1L, totalSamples / 16384L);
+
+                    for (int ei = 0; ei < epCount; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+                        long g0 = ep.Start + (long)Math.Floor((left - ep.X0) / ep.Dx);
+                        long g1 = ep.Start + (long)Math.Ceiling((right - ep.X0) / ep.Dx);
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+                        for (long g = g0; g <= g1; g += maxStep)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            double y = ring[slot];
+                            if (double.IsNaN(y) || double.IsInfinity(y)) continue;
+                            double x = ep.X0 + (g - ep.Start) * ep.Dx;
+                            int b = (int)((x - left) * invSpan);
+                            if (b < 0) b = 0;
+                            if (b >= maxBuckets) b = maxBuckets - 1;
+                            if (!bhas[b])
+                            {
+                                bhas[b] = true;
+                                bx[b] = left + (b + 0.5) / invSpan;
+                                bmin[b] = y;
+                                bmax[b] = y;
+                            }
+                            else
+                            {
+                                if (y < bmin[b]) bmin[b] = y;
+                                if (y > bmax[b]) bmax[b] = y;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (count < 2) return false;
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                bool open = false;
+                if (pointMode)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        double y = ptY[i];
+                        if (double.IsNaN(y) || double.IsInfinity(y)) { open = false; continue; }
+                        Point pt = new Point(XToScreen(ptX[i], plot), YToScreen(y, plot));
+                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                        else ctx.LineTo(pt, true, false);
+                    }
+                }
+                else
+                {
+                    int emptyRun = 0;
+                    for (int b = 0; b < count; b++)
+                    {
+                        if (!bhas[b])
+                        {
+                            emptyRun++;
+                            if (emptyRun > 3) open = false;
+                            continue;
+                        }
+                        emptyRun = 0;
+                        double px = XToScreen(bx[b], plot);
+                        Point pMin = new Point(px, YToScreen(bmin[b], plot));
+                        Point pMax = new Point(px, YToScreen(bmax[b], plot));
+                        if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
+                        else ctx.LineTo(pMin, true, false);
+                        if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                    }
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+            return true;
         }
 
         private void DrawParametricLine(DrawingContext dc, Rect plot, Pen pen, double[] xs, double[] ys)
@@ -1599,6 +1796,17 @@ namespace Enf.OcsFFT.App.Controls
         private void DrawGuidesAndMarkers(DrawingContext dc, Rect plot)
         {
             dc.PushClip(new RectangleGeometry(plot));
+            if (_showTrigTimeGuide && _trigTimeGuideX >= _xMin && _trigTimeGuideX <= _xMax)
+            {
+                double tx = XToScreen(_trigTimeGuideX, plot);
+                dc.DrawLine(GuidePen, new Point(tx, plot.Top), new Point(tx, plot.Bottom));
+                if (!string.IsNullOrEmpty(_trigTimeGuideLabel))
+                {
+                    var ft = MakeText(_trigTimeGuideLabel, 9.5, GuideTextBrush, true);
+                    double lx = Math.Min(plot.Right - ft.Width - 4, Math.Max(plot.Left + 4, tx + 4));
+                    dc.DrawText(ft, new Point(lx, plot.Top + 3));
+                }
+            }
             for (int i = 0; i < _guideYs.Length; i++)
             {
                 double gy = YToScreen(_guideYs[i], plot);

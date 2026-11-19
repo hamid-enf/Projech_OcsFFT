@@ -596,6 +596,7 @@ namespace Enf.OcsFFT.App.Views
         // asynchronous; the old task can outlive its Stop by one callback).
         private volatile bool _stopTriggered;
         private volatile int _triggerGeneration;
+        private int _triggerArmRevision;
         private Task _triggerTask;
         // R24/V2 S5-03: the AUTO sweep handoff's owner gate — while a
         // handoff is in flight (worker waits the old capture task, then
@@ -982,6 +983,11 @@ namespace Enf.OcsFFT.App.Views
         private double[][] _meterWinCache;
         private double[] _meterWinCacheT0;
         private double[] _meterWinCacheSpan;
+        private double[] _meterWinCacheRate;
+        private double[][] _meterStridedScratch;
+        private double[][] _meterStridedExactOut;
+        private double[][] _meterExactScratch;
+        private const int MeterWindowMaxSamples = 65536;
         // Jagged array: the rank specifiers are REQUIRED — 'new double[4]'
         // would be a double[4] (four doubles!), not four double[] slots.
         private readonly double[][] _deepWindow = new double[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
@@ -1524,6 +1530,7 @@ namespace Enf.OcsFFT.App.Views
                             AdoptPageAnchor(latestX, b, historySpan);
                         }
                         UpdateViewBadge();   // R282ae: the detach state is a badge state
+                        RenderRollingLiveView(true);
                     }
                 }
                 else if (!_viewLocked && DisplayMode == 0)
@@ -5310,7 +5317,10 @@ namespace Enf.OcsFFT.App.Views
             if (next_trigType == 1)
             {
                 next_pulseMin = Parse(PulseMinBox.Text, 0.0001, ref error, "pulse width");
-                next_pulseMax = Parse(PulseMaxBox.Text, 0.001, ref error, "pulse width max");
+                if (PulseCondCombo.SelectedIndex >= 2)
+                {
+                    next_pulseMax = Parse(PulseMaxBox.Text, 0.001, ref error, "pulse width max");
+                }
                 switch (PulseCondCombo.SelectedIndex)
                 {
                     case 1: next_pulseCondition = PulseCondition.GreaterThan; break;
@@ -5404,6 +5414,13 @@ namespace Enf.OcsFFT.App.Views
             if (next_trigType == 2 && next_trigLower > next_trigUpper)
             {
                 error = "Trigger lower level must not exceed the upper level.";
+                return false;
+            }
+            if (next_trigType == 2 && next_trigHyst > 0.5 * (next_trigUpper - next_trigLower))
+            {
+                error = "Window hysteresis (" + KnobFormat.Engineering(next_trigHyst, "V")
+                    + ") must be <= half the window span ("
+                    + KnobFormat.Engineering(0.5 * (next_trigUpper - next_trigLower), "V") + ").";
                 return false;
             }
             if ((next_trigType == 3 || next_trigType == 7 || next_trigType == 8) && next_trigLower >= next_trigUpper)
@@ -5875,12 +5892,13 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateTriggerLevelMarker()
         {
             if (ScopeChart == null || _vdiv == null || _position == null) return;   // during InitializeComponent
-            bool wanted = _triggerMode && DisplayMode == 0 && _trigType == 0 && !AutoScaleY;
+            bool wanted = _triggerMode && DisplayMode == 0 && !AutoScaleY;
             if (!wanted)
             {
                 if (_trigMarkerOn)
                 {
                     ScopeChart.SetHorizontalGuides(NoGuideValues, NoGuideLabels, NoGuideAbove);
+                    ScopeChart.SetTriggerTimeGuide(false, 0.0, string.Empty);
                     _trigMarkerOn = false;
                 }
                 if (_trigLevelTraceNote != null)
@@ -5894,33 +5912,114 @@ namespace Enf.OcsFFT.App.Views
             double vdiv = VdivOf(ch);
             if (!(vdiv > 0)) return;
             string trigUnit = ChannelUnit(ch);
-            double levelDiv = (_trigLevel - PositionOf(ch)) / vdiv;
-            string label = "TRIG CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " "
-                + KnobFormat.Engineering(_trigLevel, trigUnit);
-            if (Math.Abs(levelDiv) <= GraticuleHalfDivisions)
+            double posCh = PositionOf(ch);
+
+            var guideYs = new List<double>(4);
+            var guideLabels = new List<string>(4);
+            var guideAbove = new List<bool>(4);
+            var offScreenMsgs = new List<string>(2);
+
+            Action<double, string, int> addLevelGuide = delegate(double volts, string prefix, int targetCh)
             {
-                ScopeChart.SetHorizontalGuides(new double[] { levelDiv },
-                    new string[] { label }, new bool[] { levelDiv <= 0 });
-                _trigMarkerOn = true;
-                if (_trigLevelTraceNote != null)
+                double vd = VdivOf(targetCh);
+                if (!(vd > 0)) return;
+                double lDiv = (volts - PositionOf(targetCh)) / vd;
+                string u = ChannelUnit(targetCh);
+                if (Math.Abs(lDiv) <= GraticuleHalfDivisions)
                 {
-                    _trigLevelTraceNote = null;
-                    UpdateTraceNotices();
+                    guideYs.Add(lDiv);
+                    guideLabels.Add(prefix + " " + KnobFormat.Engineering(volts, u));
+                    guideAbove.Add(lDiv <= 0);
                 }
-                return;
+                else
+                {
+                    offScreenMsgs.Add(prefix + " (" + KnobFormat.Engineering(volts, u)
+                        + " at " + lDiv.ToString("0.0", CultureInfo.InvariantCulture) + " div on CH"
+                        + (targetCh + 1).ToString(CultureInfo.InvariantCulture) + ")");
+                }
+            };
+
+            switch (_trigType)
+            {
+                case 0: // Edge
+                    addLevelGuide(_trigLevel, "TRIG CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    if (_trigCoupling == TriggerCoupling.NoiseReject && _trigBand > 0)
+                    {
+                        double hiDiv = (_trigLevel + _trigBand - posCh) / vdiv;
+                        double loDiv = (_trigLevel - _trigBand - posCh) / vdiv;
+                        if (Math.Abs(hiDiv) <= GraticuleHalfDivisions)
+                        {
+                            guideYs.Add(hiDiv);
+                            guideLabels.Add("+HYST " + KnobFormat.Engineering(_trigLevel + _trigBand, trigUnit));
+                            guideAbove.Add(true);
+                        }
+                        if (Math.Abs(loDiv) <= GraticuleHalfDivisions)
+                        {
+                            guideYs.Add(loDiv);
+                            guideLabels.Add("-HYST " + KnobFormat.Engineering(_trigLevel - _trigBand, trigUnit));
+                            guideAbove.Add(false);
+                        }
+                    }
+                    break;
+                case 1: // Pulse width
+                    addLevelGuide(_trigLevel, "PULSE CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    break;
+                case 2: // Window
+                    addLevelGuide(_trigLower, "WIN LOW CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    addLevelGuide(_trigUpper, "WIN HIGH CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    break;
+                case 3: // Runt
+                    addLevelGuide(_trigLower, "RUNT LOW CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    addLevelGuide(_trigUpper, "RUNT HIGH CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    break;
+                case 4: // Glitch
+                    addLevelGuide(_trigLevel, "GLITCH CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    break;
+                case 5: // Timeout
+                    addLevelGuide(_trigLevel, "TIMEOUT CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    break;
+                case 6: // Nth edge
+                    addLevelGuide(_trigLevel, "Nth(" + _nthEdgeCount.ToString(CultureInfo.InvariantCulture)
+                        + ") CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    break;
+                case 7: // Rise time
+                    addLevelGuide(_trigLower, "RISE LOW CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    addLevelGuide(_trigUpper, "RISE HIGH CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    break;
+                case 8: // Fall time
+                    addLevelGuide(_trigLower, "FALL LOW CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    addLevelGuide(_trigUpper, "FALL HIGH CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    break;
+                case 9: // A->B (time)
+                case 10: // A->NxB (events)
+                    addLevelGuide(_cmbLevelA, "TRIG A CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    addLevelGuide(_cmbLevelB, "TRIG B CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    break;
+                case 11: // Setup & hold
+                {
+                    addLevelGuide(_trigLevel, "CLK CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
+                    int dCh = Math.Max(0, Math.Min(_vdiv.Length - 1, _shDataChannel));
+                    addLevelGuide(_shDataLevel, "DATA CH" + (dCh + 1).ToString(CultureInfo.InvariantCulture), dCh);
+                    break;
+                }
             }
-            // off the glass: the marker cannot be drawn, so SAY it
-            if (_trigMarkerOn)
+
+            if (guideYs.Count > 0)
+            {
+                ScopeChart.SetHorizontalGuides(guideYs.ToArray(), guideLabels.ToArray(), guideAbove.ToArray());
+                _trigMarkerOn = true;
+            }
+            else if (_trigMarkerOn)
             {
                 ScopeChart.SetHorizontalGuides(NoGuideValues, NoGuideLabels, NoGuideAbove);
                 _trigMarkerOn = false;
             }
-            string note = "Trigger level " + KnobFormat.Engineering(_trigLevel, trigUnit)
-                + " sits at " + levelDiv.ToString("0.0", CultureInfo.InvariantCulture)
-                + " div on CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
-                + " — OFF the ±" + GraticuleHalfDivisions.ToString(CultureInfo.InvariantCulture)
-                + " div screen at " + KnobFormat.Engineering(vdiv, "V")
-                + "/div, so no edge there can be seen (and an edge that never reaches it never fires).";
+            ScopeChart.SetTriggerTimeGuide(true, 0.0, "TRIG 0s");
+            _trigMarkerOn = true;
+
+            string note = offScreenMsgs.Count == 0 ? null
+                : "Trigger threshold OFF ±" + GraticuleHalfDivisions.ToString(CultureInfo.InvariantCulture)
+                    + " div screen: " + string.Join("; ", offScreenMsgs.ToArray()) + ".";
             if (note != _trigLevelTraceNote)
             {
                 _trigLevelTraceNote = note;
@@ -5978,6 +6077,7 @@ namespace Enf.OcsFFT.App.Views
                 // here and restored by the decimation below, and
                 // TriggeredAcquisition itself is not touched at all.
                 int capDecim = _decimFactor > 1 ? _decimFactor : 1;
+                int armRev = System.Threading.Volatile.Read(ref _triggerArmRevision);
                 try
                 {
                     double rawLevel;
@@ -6009,14 +6109,14 @@ namespace Enf.OcsFFT.App.Views
                         result = TriggeredAcquisition.CaptureMulti(
                             _sources, triggerChannel, rawLevel, edge,
                             _preSamples * capDecim, _postSamples * capDecim, 4096,
-                            delegate { return _stopTriggered || generation != _triggerGeneration; });
+                            delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); });
                     }
                     else
                     {
                         result = TriggeredAcquisition.CaptureMultiAdvanced(
                             _sources, triggerChannel, advanced,
                             _preSamples * capDecim, _postSamples * capDecim, 4096,
-                            delegate { return _stopTriggered || generation != _triggerGeneration; },
+                            delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); },
                             pairedChannel);
                     }
                 }
@@ -6031,6 +6131,7 @@ namespace Enf.OcsFFT.App.Views
                     break;
                 }
                 if (_stopTriggered || generation != _triggerGeneration) break;
+                if (armRev != System.Threading.Volatile.Read(ref _triggerArmRevision)) continue;
 
                 // R593/C04: the buffer has CLOSED — only now does the raw
                 // grid become the user's rate. The windows come back with
@@ -6536,40 +6637,54 @@ namespace Enf.OcsFFT.App.Views
             if (ch0 < 0) return;
             var ring = _deepBuffer != null ? _deepBuffer[ch0] : null;
             if (ring == null || ring.Count < 2) return;
-            long take = Math.Min(ringWindow, ring.Count);
-            if (take < 2) return;
+            long fullRecordCap = Math.Min(
+                (long)Enf.OcsFFT.App.Controls.NativeScopeChart.MirrorMaxCapacity,
+                (long)ring.Count);
+            long takeWindow = Math.Min(ringWindow, ring.Count);
+            if (takeWindow < 2 || fullRecordCap < 2) return;
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null) continue;
                 var chRing = _deepBuffer[ch];
                 if (chRing == null || chRing.Count < 2) continue;
-                int n = (int)Math.Min(take, chRing.Count);
-                var tail = new double[n];
-                int got = chRing.CopyTail(tail);
+                int nAll = (int)Math.Min(fullRecordCap, chRing.Count);
+                var fullTail = new double[nAll];
+                int gotAll = chRing.CopyTail(fullTail);
                 bool showCh = _chanVisible == null || _chanVisible[ch];
-                if (showCh && got >= 2)
+                if (showCh && gotAll >= 2)
                 {
-                    ScopeChart.SetLineData(ch, Transform(ch, tail),
+                    ScopeChart.SetLineData(ch, Transform(ch, fullTail),
                         ringFs,
-                        -(got - 1) / ringFs + XPosSeconds(ch),
+                        -(gotAll - 1) / ringFs + XPosSeconds(ch),
                         _profile.ScopeMaxPointsPerRender);
                 }
-                if (got >= 2)
+                int nWin = (int)Math.Min(takeWindow, gotAll);
+                if (nWin >= 2)
                 {
                     InvalidateSearchForNewWindow();
-                    _deepWindow[ch] = tail;   // a fresh array per channel (see the triggered branch)
+                    if (nWin == gotAll)
+                    {
+                        _deepWindow[ch] = fullTail;
+                    }
+                    else
+                    {
+                        var winSlice = new double[nWin];
+                        Array.Copy(fullTail, gotAll - nWin, winSlice, 0, nWin);
+                        _deepWindow[ch] = winSlice;
+                    }
                 }
             }
             ScopeChart.SetXRange(-ringWindow / ringFs, 1.0 / ringFs);
-            _lastWindowT0 = -(take - 1) / ringFs;
-            _lastWindowSpanSeconds = take / Math.Max(1e-9, ringFs);
+            _lastWindowT0 = -(takeWindow - 1) / ringFs;
+            _lastWindowSpanSeconds = takeWindow / Math.Max(1e-9, ringFs);
             _cursorOffsetsValid = false;   // the local-time axis re-anchors the cursors
             DrawReference();
             DrawMath();
             UpdateCursorReadout();
             ConfigHint.Text = "Frozen rolling record redrawn at "
                 + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div — "
-                + take.ToString("N0", CultureInfo.InvariantCulture) + " samples"
+                + takeWindow.ToString("N0", CultureInfo.InvariantCulture) + " of "
+                + fullRecordCap.ToString("N0", CultureInfo.InvariantCulture) + " retained samples"
                 + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
         }
 
@@ -12203,10 +12318,12 @@ namespace Enf.OcsFFT.App.Views
                 // by construction: at each consumed pull BOTH the drawn
                 // edge and sincePull move by the same quantum. Until the
                 // run's first rewrite the old mirror basis holds.
-                double right = !double.IsNaN(_drawnSpanRightSeconds)
-                    ? _drawnSpanRightSeconds - liveOffset
-                    : latestX + 1.0 / _activeSampleRate
-                        - liveOffset;
+                double right = !double.IsNaN(_pageAnchorRightSeconds)
+                    ? _pageAnchorRightSeconds
+                    : !double.IsNaN(_drawnSpanRightSeconds)
+                        ? _drawnSpanRightSeconds - liveOffset
+                        : latestX + 1.0 / _activeSampleRate
+                            - liveOffset;
                 // R282at-B27 (his 2 ms/div verdict — «یک دهم سیگنال رو روی
                 // چارت می‌بینم»): in a LIVE-FOLLOW view the axis may never
                 // sit ahead of the live edge. The drawn-edge latch only
@@ -12346,14 +12463,16 @@ namespace Enf.OcsFFT.App.Views
 
         private int RollingMirrorTarget()
         {
-            if (_activeSampleRate <= 0) return Enf.OcsFFT.App.Controls.NativeScopeChart.StreamMirrorCapacity;
+            int minTarget = Math.Max(Enf.OcsFFT.App.Controls.NativeScopeChart.StreamMirrorCapacity,
+                Math.Min(Enf.OcsFFT.App.Controls.NativeScopeChart.MirrorMaxCapacity, _deepBufferCap));
+            if (_activeSampleRate <= 0) return minTarget;
             double width = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
                 ? _liveViewWidthSeconds : _rollingWindowSeconds;
             if (width <= 0) width = _rollingWindowSeconds;
-            if (width <= 0) return Enf.OcsFFT.App.Controls.NativeScopeChart.StreamMirrorCapacity;
+            if (width <= 0) return minTarget;
             double spanSeconds = width + RollingSlideSeconds(width, _drainStatsPublished.PullIntervalSeconds) + 1.0 / _activeSampleRate;   // R282at-B7: the span law's one home
             long target = (long)Math.Ceiling(_activeSampleRate * spanSeconds * 1.05) + 64;
-            if (target < Enf.OcsFFT.App.Controls.NativeScopeChart.StreamMirrorCapacity) target = Enf.OcsFFT.App.Controls.NativeScopeChart.StreamMirrorCapacity;
+            if (target < minTarget) target = minTarget;
             if (target > Enf.OcsFFT.App.Controls.NativeScopeChart.MirrorMaxCapacity) target = Enf.OcsFFT.App.Controls.NativeScopeChart.MirrorMaxCapacity;
             return (int)target;
         }
@@ -17147,6 +17266,14 @@ namespace Enf.OcsFFT.App.Views
         /// render gaps that parked the axis behind the live edge). The
         /// cache holds ONE array per channel per stamp; a consumer outside
         /// a stamped refresh simply bumps first (the one-shot paths).</summary>
+        private double MeterWindowRate(int ch)
+        {
+            if (_meterWinCacheRate != null && ch >= 0 && ch < _meterWinCacheRate.Length
+                && _meterWinCacheRate[ch] > 0.0)
+                return _meterWinCacheRate[ch];
+            return _activeSampleRate;
+        }
+
         private double[] MeterWindowCached(int ch, out double t0, out double spanSeconds)
         {
             int n = _deepWindow != null ? _deepWindow.Length : 0;
@@ -17157,6 +17284,7 @@ namespace Enf.OcsFFT.App.Views
                 _meterWinCacheStamp = new long[n];
                 _meterWinCacheT0 = new double[n];
                 _meterWinCacheSpan = new double[n];
+                _meterWinCacheRate = new double[n];
                 for (int c = 0; c < n; c++) _meterWinCacheStamp[c] = -1;
             }
             if (ch < 0 || ch >= n || _meterWinCache == null)
@@ -17165,11 +17293,12 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_meterWinCacheStamp[ch] != _meterWinStamp)
             {
-                double t, s;
-                double[] w = MeterWindow(ch, out t, out s);   // the ONE copy this refresh
+                double t, s, r;
+                double[] w = MeterWindow(ch, out t, out s, out r);   // the ONE bounded copy this refresh
                 _meterWinCache[ch] = w;
                 _meterWinCacheT0[ch] = t;
                 _meterWinCacheSpan[ch] = s;
+                _meterWinCacheRate[ch] = r;
                 _meterWinCacheStamp[ch] = _meterWinStamp;
             }
             t0 = _meterWinCacheT0[ch];
@@ -17179,8 +17308,15 @@ namespace Enf.OcsFFT.App.Views
 
         private double[] MeterWindow(int ch, out double t0, out double spanSeconds)
         {
+            double rate;
+            return MeterWindow(ch, out t0, out spanSeconds, out rate);
+        }
+
+        private double[] MeterWindow(int ch, out double t0, out double spanSeconds, out double effectiveRate)
+        {
             t0 = 0.0;
             spanSeconds = 0.0;
+            effectiveRate = _activeSampleRate;
             if (DisplayMode != 0) return null;
             if (_activeSampleRate <= 0) return null;
             double[] window = _deepWindow[ch];
@@ -17190,6 +17326,7 @@ namespace Enf.OcsFFT.App.Views
                 spanSeconds = _lastWindowSpanSeconds > 0
                     ? _lastWindowSpanSeconds
                     : window.Length / _activeSampleRate;
+                effectiveRate = spanSeconds > 0 ? window.Length / spanSeconds : _activeSampleRate;
                 return window;
             }
             if (_running && !_triggerMode && _deepBuffer != null)
@@ -17202,16 +17339,74 @@ namespace Enf.OcsFFT.App.Views
                         && _liveViewWidthSeconds > 0
                         ? _liveViewWidthSeconds : _rollingWindowSeconds;
                     if (width <= 0) width = _rollingWindowSeconds;
-                    int take = (int)Math.Min(ring.Count,
+                    int want = (int)Math.Min(ring.Count,
                         Math.Max(2.0, width * _activeSampleRate));
-                    var tail = new double[take];
-                    ring.CopyTail(tail);
-                    spanSeconds = take / _activeSampleRate;
-                    double latestX;
-                    t0 = TryGetLiveEdgeX(out latestX)
-                        ? latestX - spanSeconds + 1.0 / _activeSampleRate
-                        : 0.0;
-                    return tail;
+                    if (want <= MeterWindowMaxSamples)
+                    {
+                        if (_meterExactScratch == null || _meterExactScratch.Length != _deepWindow.Length)
+                            _meterExactScratch = new double[_deepWindow.Length][];
+                        double[] buf = _meterExactScratch[ch];
+                        if (buf == null || buf.Length != want)
+                        {
+                            buf = new double[want];
+                            _meterExactScratch[ch] = buf;
+                        }
+                        int got = ring.CopyTail(buf);
+                        if (got < want)
+                        {
+                            if (_meterStridedExactOut == null || _meterStridedExactOut.Length != _deepWindow.Length)
+                                _meterStridedExactOut = new double[_deepWindow.Length][];
+                            double[] exactOut = _meterStridedExactOut[ch];
+                            if (exactOut == null || exactOut.Length != got)
+                            {
+                                exactOut = new double[got];
+                                _meterStridedExactOut[ch] = exactOut;
+                            }
+                            Array.Copy(buf, 0, exactOut, 0, got);
+                            buf = exactOut;
+                        }
+                        spanSeconds = buf.Length / _activeSampleRate;
+                        effectiveRate = _activeSampleRate;
+                        double latestX;
+                        t0 = TryGetLiveEdgeX(out latestX)
+                            ? latestX - spanSeconds + 1.0 / _activeSampleRate
+                            : 0.0;
+                        return buf;
+                    }
+                    else
+                    {
+                        if (_meterStridedScratch == null || _meterStridedScratch.Length != _deepWindow.Length)
+                            _meterStridedScratch = new double[_deepWindow.Length][];
+                        double[] buf = _meterStridedScratch[ch];
+                        if (buf == null || buf.Length != MeterWindowMaxSamples)
+                        {
+                            buf = new double[MeterWindowMaxSamples];
+                            _meterStridedScratch[ch] = buf;
+                        }
+                        int stride;
+                        int got = ring.CopyTailWindowStrided(buf, want, out stride);
+                        if (got < 2) return null;
+                        double[] outBuf = buf;
+                        if (got < buf.Length)
+                        {
+                            if (_meterStridedExactOut == null || _meterStridedExactOut.Length != _deepWindow.Length)
+                                _meterStridedExactOut = new double[_deepWindow.Length][];
+                            outBuf = _meterStridedExactOut[ch];
+                            if (outBuf == null || outBuf.Length != got)
+                            {
+                                outBuf = new double[got];
+                                _meterStridedExactOut[ch] = outBuf;
+                            }
+                            Array.Copy(buf, 0, outBuf, 0, got);
+                        }
+                        effectiveRate = _activeSampleRate / Math.Max(1, stride);
+                        spanSeconds = (got * Math.Max(1, stride)) / _activeSampleRate;
+                        double latestX;
+                        t0 = TryGetLiveEdgeX(out latestX)
+                            ? latestX - spanSeconds + 1.0 / _activeSampleRate
+                            : 0.0;
+                        return outBuf;
+                    }
                 }
             }
             return null;
@@ -17234,12 +17429,13 @@ namespace Enf.OcsFFT.App.Views
             double winT0, winSpan;
             double[] window = MeterWindowCached(ch, out winT0, out winSpan);   // R282at-B8 (agent 2): the B3 memo's own law — this call was the third 8 MB ring copy per refresh
             if (window == null || window.Length == 0) return null;
+            double meterRate = MeterWindowRate(ch);
             double a, b;
             TryGetGateSeconds(winT0, winSpan, out a, out b);
             try
             {
                 int i0, i1;
-                MeasurementMath.GateWindow(_activeSampleRate, window.Length,
+                MeasurementMath.GateWindow(meterRate, window.Length,
                     a - winT0, b - winT0, out i0, out i1);
                 int count = i1 - i0 + 1;
                 if (count < 1) return null;
@@ -17249,11 +17445,11 @@ namespace Enf.OcsFFT.App.Views
                     // copy was the whole window again (4 MB at the 5 s
                     // window, on top of the meter window's own copy).
                     // Analyze is a pure single pass; the window rides as-is.
-                    return DmmAnalysis.Analyze(window, _activeSampleRate);
+                    return DmmAnalysis.Analyze(window, meterRate);
                 }
                 var gated = new double[count];
                 Array.Copy(window, i0, gated, 0, count);
-                return DmmAnalysis.Analyze(gated, _activeSampleRate);
+                return DmmAnalysis.Analyze(gated, meterRate);
             }
             catch (ArgumentException)
             {
@@ -17473,7 +17669,7 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     int i0, i1;
-                    MeasurementMath.GateWindow(_activeSampleRate, window.Length,
+                    MeasurementMath.GateWindow(MeterWindowRate(ch), window.Length,
                         a - rowT0, b - rowT0, out i0, out i1);
                     MeasurementStats s = MeasurementMath.Statistics(window, i0, i1);
                     TextBlock[] cells = _statsCells[ch];
@@ -18458,6 +18654,101 @@ namespace Enf.OcsFFT.App.Views
         // panel's own sliders, and every value it writes is one the
         // operator can see and undo.
         // ==================================================================
+        private double[] _autoSetScanScratch;
+
+        private bool ReadAutoSetScan(int ch, bool preferRing, double baseRateHz,
+            out double[] scan, out int scan0, out int scan1, out double effectiveRateHz)
+        {
+            const int MaxScan = 65536;
+            scan = null;
+            scan0 = 0;
+            scan1 = -1;
+            effectiveRateHz = baseRateHz;
+
+            if (preferRing && _deepBuffer != null && _deepBuffer[ch] != null && _deepBuffer[ch].Count >= 2)
+            {
+                var ring = _deepBuffer[ch];
+                int want = ring.Count;
+                if (want <= MaxScan)
+                {
+                    if (_autoSetScanScratch == null || _autoSetScanScratch.Length != MaxScan)
+                        _autoSetScanScratch = new double[MaxScan];
+                    int got = ring.CopyTail(_autoSetScanScratch, 0, want);
+                    if (got >= 2)
+                    {
+                        scan = _autoSetScanScratch;
+                        scan0 = 0;
+                        scan1 = got - 1;
+                        effectiveRateHz = baseRateHz;
+                        return true;
+                    }
+                }
+                else
+                {
+                    if (_autoSetScanScratch == null || _autoSetScanScratch.Length != MaxScan)
+                        _autoSetScanScratch = new double[MaxScan];
+                    int stride;
+                    int got = ring.CopyTailWindowStrided(_autoSetScanScratch, want, out stride);
+                    if (got >= 2)
+                    {
+                        scan = _autoSetScanScratch;
+                        scan0 = 0;
+                        scan1 = got - 1;
+                        effectiveRateHz = baseRateHz / Math.Max(1, stride);
+                        return true;
+                    }
+                }
+            }
+
+            double[] window = _deepWindow != null && ch < _deepWindow.Length ? _deepWindow[ch] : null;
+            if (window != null && window.Length > 0)
+            {
+                if (window.Length <= MaxScan)
+                {
+                    scan = window;
+                    scan0 = 0;
+                    scan1 = window.Length - 1;
+                    effectiveRateHz = baseRateHz;
+                    return true;
+                }
+                if (_autoSetScanScratch == null || _autoSetScanScratch.Length != MaxScan)
+                    _autoSetScanScratch = new double[MaxScan];
+                int stride = (window.Length + MaxScan - 1) / MaxScan;
+                if (stride < 1) stride = 1;
+                int outIdx = 0;
+                for (int i = 0; i < window.Length && outIdx < MaxScan; i += stride)
+                {
+                    _autoSetScanScratch[outIdx++] = window[i];
+                }
+                if (outIdx >= 2)
+                {
+                    scan = _autoSetScanScratch;
+                    scan0 = 0;
+                    scan1 = outIdx - 1;
+                    effectiveRateHz = baseRateHz / stride;
+                    return true;
+                }
+            }
+
+            if ((_running || _loadedCapture == null) && _deepBuffer != null && _deepBuffer[ch] != null && _deepBuffer[ch].Count >= 2)
+            {
+                var ring = _deepBuffer[ch];
+                if (_autoSetScanScratch == null || _autoSetScanScratch.Length != MaxScan)
+                    _autoSetScanScratch = new double[MaxScan];
+                int stride;
+                int got = ring.CopyTailWindowStrided(_autoSetScanScratch, ring.Count, out stride);
+                if (got >= 2)
+                {
+                    scan = _autoSetScanScratch;
+                    scan0 = 0;
+                    scan1 = got - 1;
+                    effectiveRateHz = baseRateHz / Math.Max(1, stride);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private void OnFullAutoSet(object sender, RoutedEventArgs e)
         {
             if (!_running && IsLazyFileCapture && !_deepWindowFullRate)
@@ -18481,44 +18772,19 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            // The freshest RAW window: in live rolling mode read the deep
-            // rolling ring tail first so low-frequency signals (e.g. 1..100 Hz)
-            // have multiple full cycles rather than a stale/short snapshot.
-            double[] scan = null;
-            int scan0 = 0, scan1 = -1;
-            if (_running && !_triggerMode && _deepBuffer[ch].Count > 0)
-            {
-                int n = _deepBuffer[ch].CopyTail(_statsTail);
-                scan = _statsTail;
-                scan0 = 0;
-                scan1 = n - 1;
-            }
-            else
-            {
-                double[] window = _deepWindow[ch];
-                if (window != null && window.Length > 0)
-                {
-                    scan = window;
-                    scan0 = 0;
-                    scan1 = window.Length - 1;
-                }
-                else if ((_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0)
-                {
-                    int n = _deepBuffer[ch].CopyTail(_statsTail);
-                    scan = _statsTail;
-                    scan0 = 0;
-                    scan1 = n - 1;
-                }
-            }
-            if (scan == null || scan1 < scan0)
+            double fs = _activeSampleRate > 0 ? _activeSampleRate : _sources[ch].SampleRateHz;
+            double[] scan;
+            int scan0, scan1;
+            double scanRate;
+            bool preferRing = _running && !_triggerMode;
+            if (!ReadAutoSetScan(ch, preferRing, fs, out scan, out scan0, out scan1, out scanRate))
             {
                 ConfigHint.Text = "Full auto-set: no data on CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                     + " yet — press Run first.";
                 return;
             }
 
-            double fs = _activeSampleRate > 0 ? _activeSampleRate : _sources[ch].SampleRateHz;
-            AutoSetPlan plan = AutoSet.Plan(scan, scan0, scan1, fs,
+            AutoSetPlan plan = AutoSet.Plan(scan, scan0, scan1, scanRate,
                 VdivValues, SdivLadderValues, 10.0, 8.0);
             if (plan.VdivIndex < 0)
             {
@@ -18567,6 +18833,20 @@ namespace Enf.OcsFFT.App.Views
             if (plan.TriggerUsable)
             {
                 TrigLevelBox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                double spanV = plan.Top - plan.Base;
+                if (spanV > 0)
+                {
+                    double lo20 = plan.Base + 0.2 * spanV;
+                    double hi80 = plan.Base + 0.8 * spanV;
+                    if (TrigLowerBox != null && (_trigLower < plan.Base || _trigLower >= _trigUpper))
+                        TrigLowerBox.Text = lo20.ToString("0.####", CultureInfo.InvariantCulture);
+                    if (TrigUpperBox != null && (_trigUpper > plan.Top || _trigUpper <= _trigLower))
+                        TrigUpperBox.Text = hi80.ToString("0.####", CultureInfo.InvariantCulture);
+                    if (CmbLevelABox != null && (_cmbLevelA < plan.Base || _cmbLevelA > plan.Top))
+                        CmbLevelABox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                    if (CmbLevelBBox != null && (_cmbLevelB < plan.Base || _cmbLevelB > plan.Top))
+                        CmbLevelBBox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                }
                 if (TrigEdgeCombo != null && TrigEdgeCombo.SelectedIndex == 1 && plan.TriggerRising)
                 {
                     TrigEdgeCombo.SelectedIndex = 0;
@@ -18662,32 +18942,10 @@ namespace Enf.OcsFFT.App.Views
                 double min = double.NaN, max = double.NaN;
                 double[] scan = null;
                 int scan0 = 0, scan1 = -1;
-                double[] window = _deepWindow[ch];
-                if (window != null && window.Length > 0)
-                {
-                    // R664 (row "AUTOSET"): THE WHOLE WINDOW, like Full
-                    // auto-set beside it. The old `window.Length - 4096`
-                    // made the two buttons read different data from the
-                    // same capture — on a 100 000-sample window the
-                    // rescue judged the last 4.1 % of it, so a trace whose
-                    // extremes live anywhere earlier was scaled from a
-                    // span it never showed. TopBase is one O(n) pass and
-                    // this runs once per button press.
-                    scan = window;
-                    scan0 = 0;
-                    scan1 = window.Length - 1;
-                }
-                else if ((_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0)
-                {
-                    // A stopped file owns only CH1; never auto-scale its
-                    // absent channels from a previous live ring.
-                    // R232: the ring's tail copy (the old List scan is gone
-                    // with the List — the ring never shifts)
-                    int n = _deepBuffer[ch].CopyTail(_statsTail);
-                    scan = _statsTail;
-                    scan0 = 0;
-                    scan1 = n - 1;
-                }
+                double dummyRate;
+                double baseFs = _activeSampleRate > 0 ? _activeSampleRate
+                    : (_sources[ch] != null ? _sources[ch].SampleRateHz : 1.0);
+                ReadAutoSetScan(ch, false, baseFs, out scan, out scan0, out scan1, out dummyRate);
                 if (scan != null && scan1 >= scan0)
                 {
                     int finiteScan = 0;
@@ -18862,6 +19120,7 @@ namespace Enf.OcsFFT.App.Views
             if (sawData)
             {
                 ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+                UpdateTriggerLevelMarker();
                 if (!_running) RedrawFrozenRecord();
                 else if (!_triggerMode && DisplayMode == 0) RenderRollingLiveView(true);
             }
@@ -19670,7 +19929,40 @@ namespace Enf.OcsFFT.App.Views
             // handler is the TRIGGER panel.
             if (ReferenceEquals(sender, ModeCombo))
             {
-                ConfigChanged();
+                int modeSel = ModeCombo == null ? 0 : Math.Max(0, ModeCombo.SelectedIndex);
+                if (!_running)
+                {
+                    _triggerMode = modeSel > 0;
+                    _autoMode = modeSel == 2;
+                    string modeErr;
+                    if (_triggerMode) TryReadTriggerOptions(out modeErr);
+                    UpdateTriggerLevelMarker();
+                    UpdateStatus();
+                    return;
+                }
+                if (_triggerMode && modeSel > 0)
+                {
+                    bool nextAuto = modeSel == 2;
+                    if (_autoMode != nextAuto)
+                    {
+                        _autoMode = nextAuto;
+                        if (_autoMode)
+                        {
+                            _lastWindowTicks = MonoClock.Ticks;
+                            EnsureAutoTimer();
+                            _autoTimer.Start();
+                        }
+                        else if (_autoTimer != null)
+                        {
+                            _autoTimer.Stop();
+                        }
+                        UpdateStatus();
+                    }
+                    return;
+                }
+                Stop(null);
+                if (modeSel > 0) RestartAfterTeardown(false);
+                else StartRolling();
                 return;
             }
             // R259 (ENF's ruling: trigger options must apply WITHOUT a
@@ -19687,13 +19979,19 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return;
             }
+            string stoppedErr;
+            if (TryReadTriggerOptions(out stoppedErr))
+            {
+                UpdateTriggerLevelMarker();
+                UpdateStatus();
+            }
             ConfigChanged();
         }
 
-        /// <summary>R259: re-read the trigger panel while a triggered run is
-        /// LIVE. Invalid candidates leave the previous settings untouched;
-        /// normal captures snapshot the complete accepted set before arming.
-        /// A segmented collector keeps its armed settings until it ends.</summary>
+        /// <summary>R259 + real-time re-arm: re-read the trigger panel while
+        /// a triggered run is LIVE and immediately cancel the pending arm
+        /// revision so CollectTriggeredWindows re-arms on the new settings
+        /// without requiring Stop/Run.</summary>
         private void ApplyTriggerOptionsLive()
         {
             string error;
@@ -19703,18 +20001,24 @@ namespace Enf.OcsFFT.App.Views
                     + " — the last good trigger keeps running.";
                 return;
             }
+            UpdateTriggerLevelMarker();
+            UpdateStatus();
+            if (!_segmented)
+            {
+                System.Threading.Interlocked.Increment(ref _triggerArmRevision);
+            }
             string typeName = "?";
             if (TrigTypeCombo != null && TrigTypeCombo.SelectedItem is ComboBoxItem)
             {
                 typeName = ((ComboBoxItem)TrigTypeCombo.SelectedItem).Content.ToString();
             }
-            ConfigHint.Text = "Trigger options accepted: CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+            ConfigHint.Text = "Trigger LIVE: CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
                 + " " + typeName
                 + ", level " + _trigLevel.ToString("0.###", CultureInfo.InvariantCulture) + " V"
                 + ", " + _trigEdge
                 + (_segmented
                     ? " — staged for the next segmented run; this collector keeps its armed settings."
-                    : " — staged for the next arm: the currently armed capture keeps its previous settings. If it remains waiting, stop and re-arm to apply now.");
+                    : " — re-armed in real time.");
         }
 
         /// <summary>R180: the reject knob's unit label follows the coupling
@@ -19819,6 +20123,12 @@ namespace Enf.OcsFFT.App.Views
                     ApplyTriggerOptionsLive();
                 }
                 return;
+            }
+            string stoppedTypeErr;
+            if (TryReadTriggerOptions(out stoppedTypeErr))
+            {
+                UpdateTriggerLevelMarker();
+                UpdateStatus();
             }
             ConfigChanged();
         }

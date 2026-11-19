@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / ScopeAcquisition.cs
 // ---------------------------------------------------------------------------
 // R232 — THE ACQUISITION MODES + THE DEEP RING (ENF: «بریم سراغ بخش اصلی
@@ -633,6 +633,54 @@ namespace Enf.OcsFFT.Core.Signals
                         Array.Copy(_buffer, 0, dest, first, n - first);     // the seam
                     }
                     return n;
+                }
+            }
+
+            /// <summary>Bounded-cost strided read across the trailing
+            /// windowSamples samples into dest. Avoids multi-megabyte LOH
+            /// allocations and full multi-million-sample scans on UI ticks
+            /// at slow timebases (50 ms/div .. 1 s/div).</summary>
+            public int CopyTailWindowStrided(double[] dest, int windowSamples, out int stride)
+            {
+                if (dest == null) throw new ArgumentNullException("dest");
+                if (dest.Length == 0 || windowSamples <= 0)
+                {
+                    stride = 1;
+                    return 0;
+                }
+                lock (_gate)
+                {
+                    int available = _count < windowSamples ? _count : windowSamples;
+                    if (available <= 0)
+                    {
+                        stride = 1;
+                        return 0;
+                    }
+                    if (available <= dest.Length)
+                    {
+                        stride = 1;
+                        int logicalStart = _count - available;
+                        int physicalStart = (_head - _count + logicalStart + _capacity) % _capacity;
+                        int first = _capacity - physicalStart;
+                        if (first > available) first = available;
+                        Array.Copy(_buffer, physicalStart, dest, 0, first);
+                        if (first < available)
+                        {
+                            Array.Copy(_buffer, 0, dest, first, available - first);
+                        }
+                        return available;
+                    }
+                    int s = (available + dest.Length - 1) / dest.Length;
+                    if (s < 1) s = 1;
+                    stride = s;
+                    int logicalWindowStart = _count - available;
+                    int outIdx = 0;
+                    for (int offset = 0; offset < available && outIdx < dest.Length; offset += s)
+                    {
+                        int physical = (_head - _count + logicalWindowStart + offset + _capacity) % _capacity;
+                        dest[outIdx++] = _buffer[physical];
+                    }
+                    return outIdx;
                 }
             }
 
