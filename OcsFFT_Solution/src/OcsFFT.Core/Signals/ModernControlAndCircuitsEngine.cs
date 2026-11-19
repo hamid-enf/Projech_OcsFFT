@@ -70,6 +70,8 @@ namespace Enf.OcsFFT.Core.Signals
         public int ControllabilityRank;
         public int ObservabilityRank;
         public double SettlingTimeSec;
+        public string SettlingStatus = "Settled";
+        public double CareResidualNorm;
         public double PeakControlU;
         public string Summary = "";
     }
@@ -352,6 +354,33 @@ namespace Enf.OcsFFT.Core.Signals
             double rScalar = Math.Max(1e-3, rWeight);
             double[,] pMat = SolveCareByIntegration(a, b, qMat, rScalar, dim);
 
+            // Compute normalized CARE Frobenius residual ||A^T P + P A - P B R^-1 B^T P + Q||_F / ||Q||_F
+            double resSq = 0.0, qSq = 0.0;
+            for (int r = 0; r < dim; r++)
+            {
+                for (int cIdx = 0; cIdx < dim; cIdx++)
+                {
+                    double atp = 0.0, pa = 0.0;
+                    for (int m = 0; m < dim; m++)
+                    {
+                        atp += a[m, r] * pMat[m, cIdx];
+                        pa += pMat[r, m] * a[m, cIdx];
+                    }
+                    double pbrbtp = 0.0;
+                    double pbR = 0.0, btpC = 0.0;
+                    for (int m = 0; m < dim; m++)
+                    {
+                        pbR += pMat[r, m] * b[m];
+                        btpC += b[m] * pMat[m, cIdx];
+                    }
+                    pbrbtp = pbR * btpC / rScalar;
+                    double rij = atp + pa - pbrbtp + qMat[r, cIdx];
+                    resSq += rij * rij;
+                    qSq += qMat[r, cIdx] * qMat[r, cIdx];
+                }
+            }
+            double careResNorm = Math.Sqrt(resSq / Math.Max(1e-12, qSq));
+
             // K = R^-1 B^T P
             var kGain = new double[dim];
             for (int col = 0; col < dim; col++)
@@ -434,9 +463,38 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             double thresh = Math.Max(0.005, 0.03 * Math.Abs(initPerturb));
-            for (int i = nSim - 1; i >= 0; i--)
+            bool anyNonFinite = false;
+            int lastAbove = -1;
+            for (int i = 0; i < nSim; i++)
             {
-                if (Math.Abs(x1Arr[i]) > thresh) { settleT = tVec[Math.Min(nSim - 1, i + 1)]; break; }
+                if (double.IsNaN(x1Arr[i]) || double.IsInfinity(x1Arr[i]) || double.IsNaN(uArr[i]) || double.IsInfinity(uArr[i]))
+                {
+                    anyNonFinite = true;
+                    break;
+                }
+                if (Math.Abs(x1Arr[i]) > thresh) lastAbove = i;
+            }
+
+            string settleStatus;
+            if (anyNonFinite)
+            {
+                settleT = double.NaN;
+                settleStatus = "InvalidNonFinite";
+            }
+            else if (lastAbove < 0)
+            {
+                settleT = 0.0;
+                settleStatus = "AlreadySettled";
+            }
+            else if (lastAbove >= nSim - 1)
+            {
+                settleT = double.NaN;
+                settleStatus = "NotSettledWithinHorizon";
+            }
+            else
+            {
+                settleT = tVec[lastAbove + 1];
+                settleStatus = "Settled";
             }
 
             return new ModernControlResult
@@ -450,10 +508,14 @@ namespace Enf.OcsFFT.Core.Signals
                 ControllabilityRank = ctrlRank,
                 ObservabilityRank = obsRank,
                 SettlingTimeSec = settleT,
+                SettlingStatus = settleStatus,
+                CareResidualNorm = careResNorm,
                 PeakControlU = peakU,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "State-Space LQR ({0}): Rank(C)={1}/{3}, Rank(O)={2}/{3} | Settle={4:F2}s | Peak u={5:F2} | K0={6:F2}",
-                    plant, ctrlRank, obsRank, dim, settleT, peakU, kGain[0])
+                    "State-Space LQR ({0}): Rank(C)={1}/{3}, Rank(O)={2}/{3} | CARE Res={4:E2} | Settle={5} | Peak u={6:F2} | K0={7:F2}",
+                    plant, ctrlRank, obsRank, dim, careResNorm,
+                    double.IsNaN(settleT) ? settleStatus : string.Format(CultureInfo.InvariantCulture, "{0:F2}s ({1})", settleT, settleStatus),
+                    peakU, kGain[0])
             };
         }
 

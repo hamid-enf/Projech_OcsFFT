@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / DspStandardClosureEngine.cs
 // ---------------------------------------------------------------------
 // Package N — Complete Curriculum & Standards Closure (DSP/Electronics):
@@ -520,11 +520,33 @@ namespace Enf.OcsFFT.Core.Signals
 
             var rrList = new[] { rrSec * 1000.0, rrSec * 985.0, rrSec * 1018.0, rrSec * 994.0 };
             var rtl = new StringBuilder();
-            rtl.AppendLine("// Synthesizable IEEE 1364 Verilog-2001 AXI4-Stream 4-Tap Symmetric FIR");
-            rtl.AppendLine("module ocsfft_fir_rtl (input wire clk, input wire rst_n, input wire signed [15:0] s_axis_tdata, output reg signed [15:0] m_axis_tdata);");
+            rtl.AppendLine("// Synthesizable IEEE 1364 Verilog-2001 AXI4-Stream 4-Tap Symmetric FIR [1, 3, 3, 1]/8");
+            rtl.AppendLine("module ocsfft_fir_rtl (");
+            rtl.AppendLine("  input  wire               clk,");
+            rtl.AppendLine("  input  wire               rst_n,");
+            rtl.AppendLine("  input  wire               s_axis_tvalid,");
+            rtl.AppendLine("  output wire               s_axis_tready,");
+            rtl.AppendLine("  input  wire signed [15:0] s_axis_tdata,");
+            rtl.AppendLine("  output reg                m_axis_tvalid,");
+            rtl.AppendLine("  input  wire               m_axis_tready,");
+            rtl.AppendLine("  output reg  signed [15:0] m_axis_tdata");
+            rtl.AppendLine(");");
             rtl.AppendLine("  reg signed [15:0] d0, d1, d2;");
-            rtl.AppendLine("  always @(posedge clk) if (!rst_n) begin d0<=0; d1<=0; d2<=0; m_axis_tdata<=0; end");
-            rtl.AppendLine("  else begin d0<=s_axis_tdata; d1<=d0; d2<=d1; m_axis_tdata <= (s_axis_tdata>>>2)+(d0>>>1)+(d1>>>2); end");
+            rtl.AppendLine("  wire signed [19:0] mac_sum;");
+            rtl.AppendLine("  assign s_axis_tready = !m_axis_tvalid || m_axis_tready;");
+            rtl.AppendLine("  assign mac_sum = $signed(s_axis_tdata) + ($signed(d0) * 3) + ($signed(d1) * 3) + $signed(d2);");
+            rtl.AppendLine("  always @(posedge clk) begin");
+            rtl.AppendLine("    if (!rst_n) begin");
+            rtl.AppendLine("      d0 <= 16'sd0; d1 <= 16'sd0; d2 <= 16'sd0;");
+            rtl.AppendLine("      m_axis_tvalid <= 1'b0; m_axis_tdata <= 16'sd0;");
+            rtl.AppendLine("    end else if (s_axis_tready) begin");
+            rtl.AppendLine("      m_axis_tvalid <= s_axis_tvalid;");
+            rtl.AppendLine("      if (s_axis_tvalid) begin");
+            rtl.AppendLine("        d0 <= s_axis_tdata; d1 <= d0; d2 <= d1;");
+            rtl.AppendLine("        m_axis_tdata <= (mac_sum + 20'sd4) >>> 3;");
+            rtl.AppendLine("      end");
+            rtl.AppendLine("    end");
+            rtl.AppendLine("  end");
             rtl.AppendLine("endmodule");
 
             return new PanTompkinsHrvAndRtlResult

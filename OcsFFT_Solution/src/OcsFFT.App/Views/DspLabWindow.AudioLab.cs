@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.AudioLab.cs
 // ---------------------------------------------------------------------
 // Tab 9 of DspLabWindow: Unified Analog + Digital Audio & Acoustics Lab.
@@ -40,6 +40,11 @@ namespace Enf.OcsFFT.App.Views
         private WaveInMicrophone _activeAudMic;
         private volatile bool _audPlayStopRequested;
         private volatile bool _audDacBusy;
+        private long _audDacGeneration;
+        private int _audDacActiveCh = -1;
+        private readonly object _audDacGate = new object();
+        private bool _audBufIsVolts;
+        private double[] _audCalOffsets = new double[0];
 
         // ---- Digital Mixer state (9F) ----
         private double[] _mixCh2WavL;
@@ -92,6 +97,23 @@ namespace Enf.OcsFFT.App.Views
         {
             _audMicStopRequested = true;
             _audPlayStopRequested = true;
+            Interlocked.Increment(ref _audDacGeneration);
+            int chToStop = _audDacActiveCh;
+            _audDacActiveCh = -1;
+            if (chToStop >= 0)
+            {
+                EnfDevice board = BoardSession.Device;
+                if (board != null)
+                {
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        lock (_audDacGate)
+                        {
+                            try { board.SetDacStop(chToStop); } catch { }
+                        }
+                    });
+                }
+            }
             WaveInMicrophone mic = _activeAudMic;
             _activeAudMic = null;
             if (mic != null)
@@ -219,6 +241,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _audBufL = left;
             _audBufR = right;
+            _audBufIsVolts = false;
         }
 
         private void RunAudioSpectrumLab()
@@ -269,6 +292,7 @@ namespace Enf.OcsFFT.App.Views
             double[] calOffsets = !string.IsNullOrWhiteSpace(_audMicCalText)
                 ? AudioLabAdvancedEngine.ParseAndInterpolateMicCal(_audMicCalText, centerFreqs)
                 : new double[nb];
+            _audCalOffsets = calOffsets;
 
             for (int i = 0; i < nb; i++)
             {
@@ -282,7 +306,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             AudOctChart.ClearAll();
-            AudOctChart.SetAxisStyle("Frequency (Hz)", "Band Level (dBFS)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            AudOctChart.SetAxisStyle("Frequency (Hz)", _audBufIsVolts ? "Band Level (dBV)" : "Band Level (dBFS)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
             AudOctChart.SetParametricData(0, logF, flatDb);
             AudOctChart.SetParametricData(2, logF, weightDb);
             AudOctChart.SetScatterMode(2, true);
@@ -410,6 +434,7 @@ namespace Enf.OcsFFT.App.Views
                     _audBufFs = wav.SampleRateHz;
                     _audBufL = wav.Channels[0];
                     _audBufR = wav.ChannelCount > 1 ? wav.Channels[1] : null;
+                    _audBufIsVolts = false;
                     if (AudSrcStatusText != null)
                         AudSrcStatusText.Text = "WAV: " + IOPath.GetFileName(dlg.FileName) + " (" + wav.ChannelCount + "ch, " + wav.BitsPerSample + "-bit, " + wav.SampleCount + " smp)";
                 }
@@ -590,7 +615,10 @@ namespace Enf.OcsFFT.App.Views
             }
             double fs = hdr.SampleRateHz > 0 ? hdr.SampleRateHz : 48000.0;
             var buf1 = new double[32768];
-            int n1 = ScopeTapHub.Channels[stereo ? 0 : chIndex].SnapshotLatest(buf1);
+            long end1, ver1, ep1;
+            object win1;
+            int n1 = ScopeTapHub.Channels[stereo ? 0 : chIndex].SnapshotLatestForMeasurement(
+                buf1, hdr, out end1, out win1, out ver1, out ep1);
             if (n1 < 64)
             {
                 if (AudSrcStatusText != null) AudSrcStatusText.Text = "Oscilloscope CH" + (chIndex + 1) + " has < 64 samples.";
@@ -598,27 +626,41 @@ namespace Enf.OcsFFT.App.Views
             }
             var left = new double[n1];
             Array.Copy(buf1, left, n1);
-            _audBufL = NormalizeAcAndPeak(left);
+            _audBufL = RemoveDcOnly(left);
 
             if (stereo && ScopeTapHub.Channels.Length > 1)
             {
                 var buf2 = new double[32768];
-                int n2 = ScopeTapHub.Channels[1].SnapshotLatest(buf2);
-                if (n2 >= 64)
+                long end2, ver2, ep2;
+                object win2;
+                int n2 = ScopeTapHub.Channels[1].SnapshotLatestForMeasurement(
+                    buf2, hdr, out end2, out win2, out ver2, out ep2);
+                if (n2 >= 64 && ep1 == ep2)
                 {
                     int nMin = Math.Min(n1, n2);
                     var right = new double[nMin];
-                    Array.Copy(buf2, right, nMin);
-                    if (nMin != _audBufL.Length) Array.Resize(ref _audBufL, nMin);
-                    _audBufR = NormalizeAcAndPeak(right);
+                    Array.Copy(buf2, n2 - nMin, right, 0, nMin);
+                    if (nMin != _audBufL.Length)
+                    {
+                        var trimL = new double[nMin];
+                        Array.Copy(_audBufL, _audBufL.Length - nMin, trimL, 0, nMin);
+                        _audBufL = trimL;
+                    }
+                    _audBufR = RemoveDcOnly(right);
                 }
-                else _audBufR = null;
+                else
+                {
+                    _audBufR = null;
+                    if (n2 >= 64 && ep1 != ep2 && AudSrcStatusText != null)
+                        AudSrcStatusText.Text = "Warning: CH1/CH2 epoch mismatch; using CH1 mono only.";
+                }
             }
             else _audBufR = null;
 
+            _audBufIsVolts = true;
             _audBufFs = fs;
             if (AudFsBox != null) AudFsBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
-            string tag = stereo ? "Scope Stereo (CH1+CH2)" : ("Scope CH" + (chIndex + 1));
+            string tag = stereo ? "Scope Stereo (CH1+CH2, V_AC)" : ("Scope CH" + (chIndex + 1) + " (V_AC)");
             string rateWarn = fs > 192000.0 ? " (high-rate scope stream; audio THD/SINAD covers 20 Hz..20 kHz)" : "";
             if (AudSrcStatusText != null)
                 AudSrcStatusText.Text = tag + ": " + _audBufL.Length + " samples @ " + FormatSiValue(fs, "Hz") + rateWarn;
@@ -626,23 +668,13 @@ namespace Enf.OcsFFT.App.Views
             AnnounceSim("Captured " + tag + " (" + _audBufL.Length + " samples) into Audio Lab" + rateWarn);
         }
 
-        private static double[] NormalizeAcAndPeak(double[] x)
+        private static double[] RemoveDcOnly(double[] x)
         {
             double mean = 0.0;
             for (int i = 0; i < x.Length; i++) mean += x[i];
             mean /= Math.Max(1, x.Length);
-            double peak = 0.0;
             var y = new double[x.Length];
-            for (int i = 0; i < x.Length; i++)
-            {
-                y[i] = x[i] - mean;
-                if (Math.Abs(y[i]) > peak) peak = Math.Abs(y[i]);
-            }
-            if (peak > 1.0)
-            {
-                double s = 0.9 / peak;
-                for (int i = 0; i < y.Length; i++) y[i] *= s;
-            }
+            for (int i = 0; i < x.Length; i++) y[i] = x[i] - mean;
             return y;
         }
 
@@ -664,12 +696,20 @@ namespace Enf.OcsFFT.App.Views
             if (left == null || left.Length == 0) return;
 
             int n = Math.Min(left.Length, (int)Math.Max(256, fs * 30.0));
+            double commonPeak = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                if (Math.Abs(left[i]) > commonPeak) commonPeak = Math.Abs(left[i]);
+                if (right != null && i < right.Length && Math.Abs(right[i]) > commonPeak) commonPeak = Math.Abs(right[i]);
+            }
+            double commonGain = commonPeak > 1.0 ? (0.9 / commonPeak) : 1.0;
+
             var lVolts = new double[n];
             var rVolts = new double[n];
             for (int i = 0; i < n; i++)
             {
-                lVolts[i] = left[i] * 5.0;
-                rVolts[i] = (right != null && i < right.Length) ? right[i] * 5.0 : lVolts[i];
+                lVolts[i] = left[i] * commonGain * 5.0;
+                rVolts[i] = (right != null && i < right.Length) ? (right[i] * commonGain * 5.0) : lVolts[i];
             }
             _audioPlaying = true;
             _audPlayStopRequested = false;
@@ -726,67 +766,124 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnStopAudioDac(object sender, RoutedEventArgs e)
         {
+            long stopGen = Interlocked.Increment(ref _audDacGeneration);
             EnfDevice board = BoardSession.Device;
-            if (board == null) { GlobalHintText.Text = "Board not connected — DAC stop skipped."; return; }
-            int dacCh = AudDacPinCombo != null ? AudDacPinCombo.SelectedIndex : 0;
+            int selCh = AudDacPinCombo != null ? AudDacPinCombo.SelectedIndex : 0;
+            int activeCh = _audDacActiveCh;
+            _audDacActiveCh = -1;
+            if (board == null)
+            {
+                GlobalHintText.Text = "Board not connected — DAC stop recorded (generation #" + stopGen + ").";
+                return;
+            }
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string msg;
-                try { board.SetDacStop(dacCh); msg = "Audio DAC" + (dacCh + 1) + " stopped."; }
-                catch (Exception ex) { msg = "DAC stop failed: " + ex.Message; }
-                Dispatcher.BeginInvoke(new Action(delegate { GlobalHintText.Text = msg; }));
+                lock (_audDacGate)
+                {
+                    try
+                    {
+                        if (activeCh >= 0 && activeCh != selCh)
+                            board.SetDacStop(activeCh);
+                        board.SetDacStop(selCh);
+                        msg = "Audio DAC" + (selCh + 1) + " confirmed STOPPED.";
+                    }
+                    catch (Exception ex) { msg = "DAC stop failed (output state UNKNOWN): " + ex.Message; }
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    GlobalHintText.Text = msg;
+                    if (AudSrcStatusText != null) AudSrcStatusText.Text = msg;
+                }));
             });
         }
 
         private void SendArrayToBoardDac(double[] samples, double fs, string label)
         {
             if (_audDacBusy || samples == null || samples.Length < 16) return;
-            double vref = 3.3, scale = 1.0;
-            if (AudDacVrefBox != null) double.TryParse(AudDacVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out vref);
-            if (AudDacScaleBox != null) double.TryParse(AudDacScaleBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out scale);
-            if (vref <= 0.1 || vref > 10.0) vref = 3.3;
-
-            int pts = Math.Min(4096, samples.Length);
-            double stride = (double)samples.Length / pts;
-            var voltsTable = new double[pts];
-            double midV = 0.5 * vref;
-            for (int i = 0; i < pts; i++)
+            CalTable cal = BoardSession.ActiveCalibration;
+            double vref = cal != null && cal.EffectiveVrefVolts > 0.5 ? cal.EffectiveVrefVolts : 3.3;
+            double uiVref;
+            if (AudDacVrefBox != null && double.TryParse(AudDacVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out uiVref)
+                && !double.IsNaN(uiVref) && !double.IsInfinity(uiVref) && uiVref >= 0.5 && uiVref <= 10.0)
             {
-                int srcIdx = Math.Min(samples.Length - 1, (int)(i * stride));
-                voltsTable[i] = midV + samples[srcIdx] * scale * midV;
+                vref = uiVref;
             }
-            int clipped;
-            ushort[] codes = DacClock.EncodeCodes(voltsTable, vref, out clipped);
-            double targetLoopHz = Math.Max(1.0, fs / Math.Max(1.0, samples.Length));
-            DacClock.DacClockPlan clkPlan = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, targetLoopHz, pts, 1);
-            if (!string.IsNullOrEmpty(clkPlan.Refusal))
+            double scale = 1.0;
+            if (AudDacScaleBox != null && (!double.TryParse(AudDacScaleBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out scale)
+                || double.IsNaN(scale) || double.IsInfinity(scale) || scale <= 0.0))
             {
-                GlobalHintText.Text = "Board DAC plan refused: " + clkPlan.Refusal;
+                GlobalHintText.Text = "Audio DAC aborted: invalid Scale factor.";
                 return;
             }
 
             int dacCh = AudDacPinCombo != null ? AudDacPinCombo.SelectedIndex : 0;
+            int pts = Math.Min(4096, samples.Length);
+            double stride = (double)samples.Length / pts;
+            var voltsTable = new double[pts];
+            double midV = 0.5 * vref;
+            // Anti-alias boxcar decimation across each stride bin before DAC table encoding
+            for (int i = 0; i < pts; i++)
+            {
+                int i0 = Math.Max(0, Math.Min(samples.Length - 1, (int)Math.Floor(i * stride)));
+                int i1 = Math.Max(i0 + 1, Math.Min(samples.Length, (int)Math.Ceiling((i + 1) * stride)));
+                double acc = 0.0;
+                for (int j = i0; j < i1; j++) acc += samples[j];
+                double avg = acc / (i1 - i0);
+                voltsTable[i] = _audBufIsVolts ? (midV + avg * scale) : (midV + avg * scale * midV);
+            }
+            int clipped;
+            DacCalPoint dacCal = cal != null ? cal.FindDac(dacCh) : null;
+            ushort[] codes = DacClock.EncodeCodes(voltsTable, vref, out clipped, dacCal);
+            double targetLoopHz = fs / Math.Max(1.0, samples.Length);
+            DacClock.DacClockPlan clkPlan = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, targetLoopHz, pts, 1);
+            if (!string.IsNullOrEmpty(clkPlan.Refusal))
+            {
+                GlobalHintText.Text = "Board DAC plan refused (loop=" + targetLoopHz.ToString("F3", CultureInfo.InvariantCulture) + " Hz): " + clkPlan.Refusal;
+                return;
+            }
+            if (clipped > 0)
+            {
+                GlobalHintText.Text = string.Format(CultureInfo.InvariantCulture,
+                    "Warning: {0}/{1} DAC samples clip against [0, {2:F2} V]. Reduce scale before precision measurement.",
+                    clipped, pts, vref);
+            }
+
+            long myGen = Interlocked.Increment(ref _audDacGeneration);
             var app = Application.Current as App;
             EnfBoardSettings link = app != null && app.Config != null ? app.Config.EnfBoard : new EnfBoardSettings();
             _audDacBusy = true;
             if (AudSendDacBtn != null) AudSendDacBtn.IsEnabled = false;
-            GlobalHintText.Text = "Uploading " + label + " (" + pts + " pts) to Board DAC" + (dacCh + 1) + "…";
+            GlobalHintText.Text = "Uploading " + label + " (" + pts + " pts @ " + FormatSiValue(clkPlan.Fout, "Hz") + " loop) to Board DAC" + (dacCh + 1) + "…";
 
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string verdict;
                 bool ok = false;
-                try
+                lock (_audDacGate)
                 {
-                    EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
-                    EnfDacEcho echo = board.SetDacWaveform(dacCh, codes, clkPlan.Psc, clkPlan.Arr, targetLoopHz);
-                    ok = echo.Received == echo.Points;
-                    verdict = "Audio -> DAC" + (dacCh + 1) + (dacCh == 0 ? " (PA4)" : " (PA5)")
-                        + " ACTIVE (" + pts + " pts @ " + FormatSiValue(clkPlan.Fout, "Hz") + " loop, clipped=" + clipped + ")";
-                }
-                catch (Exception ex)
-                {
-                    verdict = "Board DAC upload (" + pts + " pts, clipped=" + clipped + ") skipped: " + ex.Message;
+                    if (Interlocked.Read(ref _audDacGeneration) != myGen)
+                    {
+                        verdict = "Audio DAC upload cancelled by newer Stop/Upload command.";
+                    }
+                    else
+                    {
+                        try
+                        {
+                            EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
+                            EnfDacEcho echo = board.SetDacWaveform(dacCh, codes, clkPlan.Psc, clkPlan.Arr, targetLoopHz);
+                            ok = echo.Received == echo.Points;
+                            if (ok) _audDacActiveCh = dacCh;
+                            verdict = ok
+                                ? ("Audio -> DAC" + (dacCh + 1) + (dacCh == 0 ? " (PA4)" : " (PA5)")
+                                    + " ACTIVE (" + pts + " pts @ " + FormatSiValue(clkPlan.Fout, "Hz") + " loop, clipped=" + clipped + ")")
+                                : ("Audio -> DAC" + (dacCh + 1) + " ACK mismatch (sent=" + pts + ", rx=" + echo.Received + ")");
+                        }
+                        catch (Exception ex)
+                        {
+                            verdict = "Board DAC upload FAILED (" + pts + " pts, clipped=" + clipped + "): " + ex.Message;
+                        }
+                    }
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -794,7 +891,8 @@ namespace Enf.OcsFFT.App.Views
                     if (AudSendDacBtn != null) AudSendDacBtn.IsEnabled = true;
                     if (AudSrcStatusText != null) AudSrcStatusText.Text = verdict;
                     AnnounceSim(verdict);
-                    if (ok) Services.ScopeTapHub.ReportAwgLive(dacCh, clkPlan.Fout, clkPlan.Path == "exact");
+                    if (ok && Interlocked.Read(ref _audDacGeneration) == myGen)
+                        Services.ScopeTapHub.ReportAwgLive(dacCh, clkPlan.Fout, clkPlan.Path == "exact");
                 }));
             });
         }
@@ -816,15 +914,18 @@ namespace Enf.OcsFFT.App.Views
             if (_audOctResult == null || _audOctResult.Bands.Count == 0) return;
             int n = _audOctResult.Bands.Count;
             var f = new double[n];
-            var flat = new double[n];
+            var calDb = new double[n];
             var wt = new double[n];
             for (int i = 0; i < n; i++)
             {
+                double calOff = (_audCalOffsets != null && i < _audCalOffsets.Length) ? _audCalOffsets[i] : 0.0;
                 f[i] = _audOctResult.Bands[i].CenterHz;
-                flat[i] = _audOctResult.Bands[i].Rms > 1e-12 ? 20.0 * Math.Log10(_audOctResult.Bands[i].Rms) : -140.0;
-                wt[i] = _audOctResult.Bands[i].WeightedRms > 1e-12 ? 20.0 * Math.Log10(_audOctResult.Bands[i].WeightedRms) : -140.0;
+                double rawDb = _audOctResult.Bands[i].Rms > 1e-12 ? 20.0 * Math.Log10(_audOctResult.Bands[i].Rms) : -140.0;
+                calDb[i] = rawDb + calOff;
+                wt[i] = (_audOctResult.Bands[i].WeightedRms > 1e-12 ? 20.0 * Math.Log10(_audOctResult.Bands[i].WeightedRms) : -140.0) + calOff;
             }
-            ExportTwoColumnsCsv("audio_octave_bands.csv", "center_hz,flat_db,weighted_db", f, flat, wt);
+            string unitCol = _audBufIsVolts ? "cal_dbv,weighted_dbv" : "cal_dbfs,weighted_dbfs";
+            ExportTwoColumnsCsv("audio_octave_bands.csv", "center_hz," + unitCol, f, calDb, wt);
         }
 
         private void OnExportAudPng(object sender, RoutedEventArgs e)
@@ -1229,7 +1330,8 @@ namespace Enf.OcsFFT.App.Views
                 sb.Append((b > 0 ? ", " : "") + (double.IsNaN(v) ? "-" : v.ToString("F2", CultureInfo.InvariantCulture) + "s"));
             }
             sb.AppendLine();
-            sb.AppendLine("STI=" + _audStiResult.Sti.ToString("F3", CultureInfo.InvariantCulture) + " | STIPA=" + _audAdvRoomResult.Stipa.ToString("F3", CultureInfo.InvariantCulture)
+            sb.AppendLine("STI (SNR-only model est., independent of IR)=" + _audStiResult.Sti.ToString("F3", CultureInfo.InvariantCulture)
+                + " | STIPA=" + _audAdvRoomResult.Stipa.ToString("F3", CultureInfo.InvariantCulture)
                 + " | Schroeder fS=" + _audAdvRoomResult.SchroederFreqHz.ToString("F0", CultureInfo.InvariantCulture) + " Hz");
             sb.Append("1st Room Modes: ");
             for (int i = 0; i < Math.Min(4, _audAdvRoomResult.Modes.Count); i++)
@@ -1238,7 +1340,7 @@ namespace Enf.OcsFFT.App.Views
                 sb.Append((i > 0 ? " | " : "") + "(" + md.P + "," + md.Q + "," + md.R + ") " + md.FreqHz.ToString("F1", CultureInfo.InvariantCulture) + "Hz " + md.Kind);
             }
             sb.AppendLine();
-            sb.AppendLine("=== FARINA ESS DECONVOLUTION ===");
+            sb.AppendLine("=== FARINA ESS DECONVOLUTION (SYNTHETIC DEMO) ===");
             sb.AppendLine(_audEssResult.Summary);
             AudRoomReadoutBox.Text = sb.ToString();
         }
@@ -1595,7 +1697,7 @@ namespace Enf.OcsFFT.App.Views
             if (got < 64) { GlobalHintText.Text = "Scope CH" + (ch + 1) + " has < 64 samples."; return; }
             var raw = new double[got];
             Array.Copy(buf, raw, got);
-            _mixCh2WavL = NormalizeAcAndPeak(raw);
+            _mixCh2WavL = RemoveDcOnly(raw);
             _mixCh2WavR = null;
             _mixCh2Fs = hdr.SampleRateHz > 0 ? hdr.SampleRateHz : 48000.0;
             if (MixCh2SrcCombo != null) MixCh2SrcCombo.SelectedIndex = ch + 1;
@@ -1643,7 +1745,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     var trimmed = new double[got];
                     Array.Copy(tmp, trimmed, got);
-                    ch2L = NormalizeAcAndPeak(trimmed);
+                    ch2L = RemoveDcOnly(trimmed);
                 }
                 else ch2L = DigitalSignalMixer.GenerateTestWave(MixerWaveShape.Sine, 2200.0, 4400.0, 0.5, fs, len, 101);
             }

@@ -1,7 +1,7 @@
 <Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ArbWaveEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         Title="ENF OcsFFT — Waveform Editor"
         Width="1280" Height="860" MinWidth="980" MinHeight="620"
         WindowStartupLocation="CenterOwner"
@@ -287,6 +287,16 @@
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="HwVrefBox" MinWidth="44" Text="3.3"
                                      ToolTip="The DAC's reference (the pin's own step is Vref/4096)." />
+                            <TextBlock Text="DAC LUT:" VerticalAlignment="Center" Margin="8,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="DacLutResCombo" MinWidth="82" SelectedIndex="0"
+                                      ToolTip="Hardware DAC LUT resolution per loop cycle for Compute and Send to DAC (Auto keeps first-return length up to 4096; explicit 512..4096 resamples periodically while preserving whole cycles).">
+                                <ComboBoxItem Content="Auto (loop)" />
+                                <ComboBoxItem Content="512 pts" />
+                                <ComboBoxItem Content="1024 pts" />
+                                <ComboBoxItem Content="2048 pts" />
+                                <ComboBoxItem Content="4096 pts" />
+                            </ComboBox>
                             <Button Content="Compute" MinWidth="64" Margin="4,0,0,0" Click="OnHardwarePlan"
                                     ToolTip="THE H7 PROGRAM: cut the channel at its first return (the seamless loop), solve the integer clock law for the target, and report everything the firmware needs — the pacing timer's PSC/ARR (TRGO → the DAC trigger), the circular half-word DMA (NDTR = the loop's points), the 12-bit codes (DHR12Rx), the exact-or-ppm frequency, the zero-order-hold staircase truth and the 1 Msps settling warning. What you see here is what the pin does." />
                         </WrapPanel>
@@ -346,224 +356,97 @@
             <GridSplitter Grid.Column="1" Width="4" Margin="4,10,4,0" HorizontalAlignment="Center"
                           VerticalAlignment="Stretch" Background="#FF3A3A42" />
 
-            <!-- ============ Right: the view area (bars ABOVE the charts — the R221 law) ============ -->
+            <!-- ============ Right: unified NativeScopeChart view area ============ -->
             <Grid Grid.Column="2" Margin="0,10,0,0">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <!-- the view selector (segmented, the R219 pattern) + the honest view note -->
-                <StackPanel Grid.Row="0" Margin="0,0,0,8">
-                <WrapPanel>
-                    <Button x:Name="ViewAbButton" Content="A · B" MinWidth="64" MinHeight="26" Click="OnViewAb"
-                            ToolTip="Jump to the A·B pages: channel A's chart fills the whole screen, scroll down for channel B's own full-page chart (each with its own V/div and s/div)." />
-                    <Button x:Name="ViewSumButton" Content="SUM A+B" MinWidth="82" MinHeight="26" Margin="4,0,0,0" Click="OnViewSum"
-                            ToolTip="Jump to the SUM page (scroll down from B): the honest loop sum — two looping tables BEAT at LCM(lenA, lenB) — that is what AO1+AO2 really produces. One clock (equal fs) required." />
-                    <Button x:Name="ViewXyButton" Content="XY" MinWidth="52" MinHeight="26" Margin="4,0,0,0" Click="OnViewXy"
-                            ToolTip="Jump to the XY page (the fourth full-page chart): the Lissajous view — channel A on X, channel B on Y (the shortest table's window)." />
-                    <Button Content="Native raw preview" MinHeight="26" Margin="12,0,0,0"
-                            Click="OnNativeRawTablePreviewClicked"
-                            ToolTip="Open a separate experimental snapshot of the active channel's raw stored table and stored sample rate (2–8192 samples). It excludes scale, offset, invert and range fit; it is not the DAC output. No data is changed or truncated." />
-                    <Button x:Name="DrawToggleButton" Content="Draw: A" MinWidth="72" MinHeight="26" Margin="12,0,0,0"
-                            Click="OnDrawToggle"
-                            ToolTip="Draw on the ACTIVE channel's chart with the mouse: left-drag paints samples (gaps fill linearly — the pencil never leaves holes). While on, rubber-band zoom is suspended (the wheel still zooms). One stroke = one undo step. Tables up to 1,000,000 samples." />
-                    <CheckBox x:Name="PeaksToggle" VerticalAlignment="Center" Margin="12,0,0,0" Content="Mark peaks"
-                              Checked="OnPeaksToggle" Unchecked="OnPeaksToggle"
-                              ToolTip="Point markers at each channel's max and min samples (value + time)." />
-                    <CheckBox x:Name="SeamGuidesToggle" VerticalAlignment="Center" Margin="12,0,0,0" Content="Seam lines"
-                              Checked="OnSeamGuidesToggle" Unchecked="OnSeamGuidesToggle"
-                              ToolTip="The seam gauge on each channel's chart: a dashed MIDLINE at (min+max)/2, the START line at the first sample's value and the END line at the last sample's value. When the loop is continuous the start and end lines LAND ON EACH OTHER (the pin output never pops); their distance is the seam step. Draggable? No — these are the honest auto guides; use the cursors to measure." />
-                    <CheckBox x:Name="CursorsToggle" VerticalAlignment="Center" Margin="12,0,0,0" Content="Cursors"
-                              Checked="OnCursorsToggle" Unchecked="OnCursorsToggle"
-                              ToolTip="The measurement cursors on each channel's chart: two DRAGGABLE vertical time cursors (A/B) defaulting to one measured period — the readout gives the sample-exact Δt and f = fs/Δsmp, the number you type into the Signal Generator — and two draggable horizontal voltage cursors (C/D) defaulting to the table's max/min (ΔV = Vpp). Dragging pauses while Draw mode is on." />
-                    <TextBlock x:Name="ViewNoteText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" Text="" />
-                </WrapPanel>
+                <!-- Top view selector + tools -->
+                <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                    <WrapPanel>
+                        <Button x:Name="ViewChAButton" Content="CH A" MinWidth="56" MinHeight="26" Click="OnViewChA"
+                                ToolTip="View Channel A (AO1) with its loop ghost continuation." />
+                        <Button x:Name="ViewChBButton" Content="CH B" MinWidth="56" MinHeight="26" Margin="4,0,0,0" Click="OnViewChB"
+                                ToolTip="View Channel B (AO2) with its loop ghost continuation." />
+                        <Button x:Name="ViewOverlayButton" Content="A &amp; B Overlay" MinWidth="92" MinHeight="26" Margin="4,0,0,0" Click="OnViewOverlay"
+                                ToolTip="Overlay Channel A (orange) and Channel B (cyan) on the same time and voltage axes." />
+                        <Button x:Name="ViewSumButton" Content="Math (A op B)" MinWidth="94" MinHeight="26" Margin="4,0,0,0" Click="OnViewSum"
+                                ToolTip="View the Math combination (selected in Math op: A+B, A−B, or A×B) at the true LCM beat." />
+                        <Button x:Name="ViewXyButton" Content="XY (Lissajous)" MinWidth="94" MinHeight="26" Margin="4,0,0,0" Click="OnViewXy"
+                                ToolTip="View A (X) vs B (Y) Lissajous trajectory." />
+                        <Button Content="Native raw preview" MinHeight="26" Margin="12,0,0,0"
+                                Click="OnNativeRawTablePreviewClicked"
+                                ToolTip="Open a separate snapshot of the active channel's raw stored table and stored sample rate (2–8192 samples)." />
+                        <Button x:Name="DrawToggleButton" Content="Draw: A" MinWidth="72" MinHeight="26" Margin="10,0,0,0"
+                                Click="OnDrawToggle"
+                                ToolTip="Draw on the ACTIVE channel's chart with the mouse: left-drag paints samples (gaps fill linearly). While on, drag-pan is suspended (wheel still zooms)." />
+                        <CheckBox x:Name="PeaksToggle" VerticalAlignment="Center" Margin="10,0,0,0" Content="Mark peaks"
+                                  Checked="OnPeaksToggle" Unchecked="OnPeaksToggle"
+                                  ToolTip="Point markers at each channel's max and min samples (value + time)." />
+                        <CheckBox x:Name="SeamGuidesToggle" VerticalAlignment="Center" Margin="10,0,0,0" Content="Seam lines"
+                                  Checked="OnSeamGuidesToggle" Unchecked="OnSeamGuidesToggle"
+                                  ToolTip="Show dashed midline, start sample level, and end sample level." />
+                        <CheckBox x:Name="CursorsToggle" VerticalAlignment="Center" Margin="10,0,0,0" Content="Cursors"
+                                  Checked="OnCursorsToggle" Unchecked="OnCursorsToggle"
+                                  ToolTip="Draggable A/B time cursors and C/D voltage cursors." />
+                        <TextBlock x:Name="ViewNoteText" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                    </WrapPanel>
 
-                    <!-- R226: the cursor readout (sample-exact — below the bar, never on a chart) -->
                     <TextBlock x:Name="CursorReadoutText" Margin="0,4,0,0" FontSize="11"
                                FontFamily="Consolas" TextWrapping="Wrap"
                                Foreground="{DynamicResource Brush.TextDim}" Text="" />
                 </StackPanel>
 
-                <!-- R228 (corrected): THE CHARTS OWN THE SPACE — the left panel stays
-                     its compact single-page self; the view area is a vertical scroll
-                     of FOUR full-page charts (A · B · SUM · XY), each exactly one
-                     screen tall: «فضای چارت‌های سمت راست بزرگ‌تر، یکی از چارت‌ها کل
-                     صفحه رو داشته باشه. اگه خواستم چهار تا چارت رو ببینم، اسکرول
-                     کنم پایین». Each chart's own bar rides above it (the R221 law);
-                     the view buttons JUMP to their page; a page renders when it
-                     scrolls into view. -->
-                <ScrollViewer x:Name="ChartsScroll" Grid.Row="1"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled"
-                              ScrollChanged="OnChartsScrollChanged">
-                    <StackPanel>
+                <!-- Unified axis / zoom / readout bar above NativeScopeChart -->
+                <WrapPanel Grid.Row="1" Margin="0,0,0,6">
+                    <Border x:Name="ViewBadgeBorder" Background="#FFF08C1E" CornerRadius="3" Padding="7,1" VerticalAlignment="Center">
+                        <TextBlock x:Name="ViewBadgeText" Text="AO1 · A" Foreground="Black" FontSize="11" FontWeight="Bold" />
+                    </Border>
+                    <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="10,0,4,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="ChartVdivCombo" MinWidth="76" SelectedIndex="0" SelectionChanged="OnChartVdivChanged">
+                        <ComboBoxItem Content="auto" />
+                        <ComboBoxItem Content="1 mV" />  <ComboBoxItem Content="2 mV" />
+                        <ComboBoxItem Content="5 mV" />  <ComboBoxItem Content="10 mV" />
+                        <ComboBoxItem Content="20 mV" /> <ComboBoxItem Content="50 mV" />
+                        <ComboBoxItem Content="100 mV" /><ComboBoxItem Content="200 mV" />
+                        <ComboBoxItem Content="500 mV" /><ComboBoxItem Content="1 V" />
+                        <ComboBoxItem Content="2 V" />   <ComboBoxItem Content="5 V" />
+                        <ComboBoxItem Content="10 V" />  <ComboBoxItem Content="20 V" />
+                        <ComboBoxItem Content="50 V" />
+                    </ComboBox>
+                    <TextBlock Text="s/div:" VerticalAlignment="Center" Margin="10,0,4,0"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="ChartSdivCombo" MinWidth="84" SelectedIndex="0" SelectionChanged="OnChartSdivChanged">
+                        <ComboBoxItem Content="auto" />
+                        <ComboBoxItem Content="100 ns" /> <ComboBoxItem Content="200 ns" />
+                        <ComboBoxItem Content="500 ns" /> <ComboBoxItem Content="1 µs" />
+                        <ComboBoxItem Content="2 µs" />   <ComboBoxItem Content="5 µs" />
+                        <ComboBoxItem Content="10 µs" />  <ComboBoxItem Content="20 µs" />
+                        <ComboBoxItem Content="50 µs" />  <ComboBoxItem Content="100 µs" />
+                        <ComboBoxItem Content="200 µs" /> <ComboBoxItem Content="500 µs" />
+                        <ComboBoxItem Content="1 ms" />   <ComboBoxItem Content="2 ms" />
+                        <ComboBoxItem Content="5 ms" />   <ComboBoxItem Content="10 ms" />
+                        <ComboBoxItem Content="20 ms" />  <ComboBoxItem Content="50 ms" />
+                        <ComboBoxItem Content="100 ms" /> <ComboBoxItem Content="200 ms" />
+                        <ComboBoxItem Content="500 ms" /> <ComboBoxItem Content="1 s" />
+                        <ComboBoxItem Content="2 s" />    <ComboBoxItem Content="5 s" />
+                        <ComboBoxItem Content="10 s" />
+                    </ComboBox>
+                    <Button Content="Fit" MinWidth="40" Margin="10,0,0,0" Click="OnZoomFit" ToolTip="Zoom to fit waveform extents (or double-click chart)." />
+                    <Button Content="+" MinWidth="28" Margin="4,0,0,0" Click="OnZoomIn" ToolTip="Zoom in X." />
+                    <Button Content="−" MinWidth="28" Margin="4,0,0,0" Click="OnZoomOut" ToolTip="Zoom out X." />
+                    <TextBlock x:Name="ChartReadoutText" VerticalAlignment="Center" Margin="10,0,0,0"
+                               FontFamily="Consolas" FontSize="11" TextWrapping="Wrap"
+                               Text="A: no table yet" Foreground="{DynamicResource Brush.TextDim}" />
+                </WrapPanel>
 
-                        <!-- PAGE 1/4 · AO1 · A (the whole screen) -->
-                        <Grid Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                            </Grid.RowDefinitions>
-
-                            <!-- A's bar (above A's chart — never on it) -->
-                    <WrapPanel Grid.Row="0" Margin="0,0,0,4">
-                        <Border Background="#FFF08C1E" CornerRadius="3" Padding="7,1" VerticalAlignment="Center">
-                            <TextBlock Text="AO1 · A" Foreground="Black" FontSize="11" FontWeight="Bold" />
-                        </Border>
-                        <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="12,0,4,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="AvDivCombo" MinWidth="76" SelectedIndex="0" SelectionChanged="OnAvDivChanged">
-                            <ComboBoxItem Content="auto" />
-                            <ComboBoxItem Content="1 mV" />  <ComboBoxItem Content="2 mV" />
-                            <ComboBoxItem Content="5 mV" />  <ComboBoxItem Content="10 mV" />
-                            <ComboBoxItem Content="20 mV" /> <ComboBoxItem Content="50 mV" />
-                            <ComboBoxItem Content="100 mV" /><ComboBoxItem Content="200 mV" />
-                            <ComboBoxItem Content="500 mV" /><ComboBoxItem Content="1 V" />
-                            <ComboBoxItem Content="2 V" />   <ComboBoxItem Content="5 V" />
-                            <ComboBoxItem Content="10 V" />  <ComboBoxItem Content="20 V" />
-                            <ComboBoxItem Content="50 V" />
-                        </ComboBox>
-                        <TextBlock Text="s/div:" VerticalAlignment="Center" Margin="12,0,4,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="AsDivCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnAsDivChanged">
-                            <ComboBoxItem Content="auto" />
-                            <ComboBoxItem Content="100 ns" /> <ComboBoxItem Content="200 ns" />
-                            <ComboBoxItem Content="500 ns" /> <ComboBoxItem Content="1 µs" />
-                            <ComboBoxItem Content="2 µs" />   <ComboBoxItem Content="5 µs" />
-                            <ComboBoxItem Content="10 µs" />  <ComboBoxItem Content="20 µs" />
-                            <ComboBoxItem Content="50 µs" />  <ComboBoxItem Content="100 µs" />
-                            <ComboBoxItem Content="200 µs" /> <ComboBoxItem Content="500 µs" />
-                            <ComboBoxItem Content="1 ms" />   <ComboBoxItem Content="2 ms" />
-                            <ComboBoxItem Content="5 ms" />   <ComboBoxItem Content="10 ms" />
-                            <ComboBoxItem Content="20 ms" />  <ComboBoxItem Content="50 ms" />
-                            <ComboBoxItem Content="100 ms" /> <ComboBoxItem Content="200 ms" />
-                            <ComboBoxItem Content="500 ms" /> <ComboBoxItem Content="1 s" />
-                            <ComboBoxItem Content="2 s" />    <ComboBoxItem Content="5 s" />
-                            <ComboBoxItem Content="10 s" />
-                        </ComboBox>
-                        <TextBlock x:Name="ReadoutAText" VerticalAlignment="Center" Margin="12,0,0,0"
-                                   FontFamily="Consolas" FontSize="11" Text="A: no table yet"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                    </WrapPanel>
-                    <Grid Grid.Row="1">
-                        <charting:SimpleLineChart x:Name="ChartA" />
-                        <charting:ZoomToolbar x:Name="ZoomA" HorizontalAlignment="Right"
-                                              VerticalAlignment="Top" Margin="0,16,16,0" />
-                    </Grid>
-                        </Grid>
-
-                        <!-- PAGE 2/4 · AO2 · B (the whole screen) -->
-                        <Grid Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                            </Grid.RowDefinitions>
-
-                            <!-- B's bar -->
-                            <WrapPanel Grid.Row="0" Margin="0,0,0,4">
-                        <Border Background="#FF39B7D8" CornerRadius="3" Padding="7,1" VerticalAlignment="Center">
-                            <TextBlock Text="AO2 · B" Foreground="Black" FontSize="11" FontWeight="Bold" />
-                        </Border>
-                        <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="12,0,4,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="BvDivCombo" MinWidth="76" SelectedIndex="0" SelectionChanged="OnBvDivChanged">
-                            <ComboBoxItem Content="auto" />
-                            <ComboBoxItem Content="1 mV" />  <ComboBoxItem Content="2 mV" />
-                            <ComboBoxItem Content="5 mV" />  <ComboBoxItem Content="10 mV" />
-                            <ComboBoxItem Content="20 mV" /> <ComboBoxItem Content="50 mV" />
-                            <ComboBoxItem Content="100 mV" /><ComboBoxItem Content="200 mV" />
-                            <ComboBoxItem Content="500 mV" /><ComboBoxItem Content="1 V" />
-                            <ComboBoxItem Content="2 V" />   <ComboBoxItem Content="5 V" />
-                            <ComboBoxItem Content="10 V" />  <ComboBoxItem Content="20 V" />
-                            <ComboBoxItem Content="50 V" />
-                        </ComboBox>
-                        <TextBlock Text="s/div:" VerticalAlignment="Center" Margin="12,0,4,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="BsDivCombo" MinWidth="86" SelectedIndex="0" SelectionChanged="OnBsDivChanged">
-                            <ComboBoxItem Content="auto" />
-                            <ComboBoxItem Content="100 ns" /> <ComboBoxItem Content="200 ns" />
-                            <ComboBoxItem Content="500 ns" /> <ComboBoxItem Content="1 µs" />
-                            <ComboBoxItem Content="2 µs" />   <ComboBoxItem Content="5 µs" />
-                            <ComboBoxItem Content="10 µs" />  <ComboBoxItem Content="20 µs" />
-                            <ComboBoxItem Content="50 µs" />  <ComboBoxItem Content="100 µs" />
-                            <ComboBoxItem Content="200 µs" /> <ComboBoxItem Content="500 µs" />
-                            <ComboBoxItem Content="1 ms" />   <ComboBoxItem Content="2 ms" />
-                            <ComboBoxItem Content="5 ms" />   <ComboBoxItem Content="10 ms" />
-                            <ComboBoxItem Content="20 ms" />  <ComboBoxItem Content="50 ms" />
-                            <ComboBoxItem Content="100 ms" /> <ComboBoxItem Content="200 ms" />
-                            <ComboBoxItem Content="500 ms" /> <ComboBoxItem Content="1 s" />
-                            <ComboBoxItem Content="2 s" />    <ComboBoxItem Content="5 s" />
-                            <ComboBoxItem Content="10 s" />
-                        </ComboBox>
-                        <TextBlock x:Name="ReadoutBText" VerticalAlignment="Center" Margin="12,0,0,0"
-                                   FontFamily="Consolas" FontSize="11" Text="B: no table yet"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                    </WrapPanel>
-                    <Grid Grid.Row="1">
-                        <charting:SimpleLineChart x:Name="ChartB" />
-                        <charting:ZoomToolbar x:Name="ZoomB" HorizontalAlignment="Right"
-                                              VerticalAlignment="Top" Margin="0,16,16,0" />
-                    </Grid>
-                        </Grid>
-
-                        <!-- PAGE 3/4 · SUM (the whole screen) -->
-                        <Grid Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                            </Grid.RowDefinitions>
-                            <WrapPanel Grid.Row="0" Margin="0,0,0,4">
-                        <Border Background="#FF5FBF6E" CornerRadius="3" Padding="7,1" VerticalAlignment="Center">
-                            <TextBlock Text="AO1 + AO2 · SUM" Foreground="Black" FontSize="11" FontWeight="Bold" />
-                        </Border>
-                        <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="12,0,4,0"
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="SumVdivCombo" MinWidth="76" SelectedIndex="0" SelectionChanged="OnSumVdivChanged">
-                            <ComboBoxItem Content="auto" />
-                            <ComboBoxItem Content="1 mV" />  <ComboBoxItem Content="2 mV" />
-                            <ComboBoxItem Content="5 mV" />  <ComboBoxItem Content="10 mV" />
-                            <ComboBoxItem Content="20 mV" /> <ComboBoxItem Content="50 mV" />
-                            <ComboBoxItem Content="100 mV" /><ComboBoxItem Content="200 mV" />
-                            <ComboBoxItem Content="500 mV" /><ComboBoxItem Content="1 V" />
-                            <ComboBoxItem Content="2 V" />   <ComboBoxItem Content="5 V" />
-                            <ComboBoxItem Content="10 V" />  <ComboBoxItem Content="20 V" />
-                            <ComboBoxItem Content="50 V" />
-                        </ComboBox>
-                        <TextBlock x:Name="SumReadoutText" VerticalAlignment="Center" Margin="12,0,0,0"
-                                   FontFamily="Consolas" FontSize="11" Text=""
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                    </WrapPanel>
-                    <Grid Grid.Row="1">
-                        <charting:SimpleLineChart x:Name="ChartSum" />
-                        <charting:ZoomToolbar x:Name="ZoomSum" HorizontalAlignment="Right"
-                                              VerticalAlignment="Top" Margin="0,16,16,0" />
-                    </Grid>
-                        </Grid>
-
-                        <!-- PAGE 4/4 · XY / Lissajous (the whole screen) -->
-                        <Grid Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                            </Grid.RowDefinitions>
-                            <WrapPanel Grid.Row="0" Margin="0,0,0,4">
-                        <Border Background="#FFB48CE0" CornerRadius="3" Padding="7,1" VerticalAlignment="Center">
-                            <TextBlock Text="A (X) vs B (Y) · LISSAJOUS" Foreground="Black" FontSize="11" FontWeight="Bold" />
-                        </Border>
-                        <TextBlock x:Name="XyReadoutText" VerticalAlignment="Center" Margin="12,0,0,0"
-                                   FontFamily="Consolas" FontSize="11" Text=""
-                                   Foreground="{DynamicResource Brush.TextDim}" />
-                    </WrapPanel>
-                    <Grid Grid.Row="1">
-                        <charting:XyTraceChart x:Name="ChartXy" />
-                    </Grid>
-                        </Grid>
-
-                    </StackPanel>
-                </ScrollViewer>
+                <!-- Unified GPU-free NativeScopeChart -->
+                <controls:NativeScopeChart Grid.Row="2" x:Name="ScopeChart" IsOverviewVisible="True" />
             </Grid>
         </Grid>
 

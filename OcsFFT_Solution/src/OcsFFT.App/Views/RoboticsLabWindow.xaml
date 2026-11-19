@@ -34,14 +34,15 @@
                         </ComboBox>
                         <ToggleButton x:Name="RobTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRobTheoryDrawer"
                                       Padding="9,5" Margin="0,2,6,2" />
-                        <Button x:Name="RobEstopBtn" Content="E-STOP" Click="OnToggleEstop" Padding="14,5"
-                                Background="#B91C1C" Foreground="White" FontWeight="Bold" Margin="0,2,6,2" />
+                        <Button x:Name="RobEstopBtn" Content="SIM PAUSE / STOP" Click="OnToggleEstop" Padding="14,5"
+                                Background="#B91C1C" Foreground="White" FontWeight="Bold" Margin="0,2,6,2"
+                                ToolTip="Non-safety-rated software simulation pause/stop (not hardware ISO 10218 E-Stop)" />
                         <Button Content="Reset Pose" Click="OnResetAllPose" Padding="9,5" Margin="0,2,0,2" />
                     </WrapPanel>
                     <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="ROBOTICS 2D / 3D / VR-AR DIGITAL TWIN LAB" FontWeight="Bold" FontSize="13.5"
                                    Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" Margin="0,2,8,2" />
-                        <TextBlock x:Name="RobHeaderStatus" Text=" · ISO 10218 / ISO TS 15066 · UR5e / KUKA KR6 D-H · VR Stereo HMD &amp; 3D LiDAR"
+                        <TextBlock x:Name="RobHeaderStatus" Text=" · ISO 10218 / TS 15066 (Illustrative Sim) · UR5e / KUKA KR6 D-H · VR Stereo HMD &amp; 2D LiDAR (3D)"
                                    FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,8,2" />
                     </WrapPanel>
                 </DockPanel>
@@ -337,8 +338,8 @@
                 </Grid>
             </TabItem>
 
-            <!-- TAB 3: VR STEREO HMD / AR SPATIAL TWIN · 3D LIDAR · ISO/TS 15066 SAFETY -->
-            <TabItem Header="3. VR Stereo HMD · AR Spatial Twin · 3D LiDAR · ISO/TS 15066">
+            <!-- TAB 3: VR STEREO HMD / AR SPATIAL TWIN · 2D LIDAR (3D VIEW) · ISO/TS 15066 SAFETY (SIM) -->
+            <TabItem Header="3. VR Stereo HMD · AR Spatial Twin · 2D LiDAR (3D View) · ISO/TS 15066 (Sim)">
                 <Grid Margin="6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="350" />
@@ -377,13 +378,13 @@
                                         <TextBox Grid.Row="2" Grid.Column="1" x:Name="RobTcpSpeedBox" Text="0.85" Margin="0,2" />
                                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Payload Mass (kg):" VerticalAlignment="Center" />
                                         <TextBox Grid.Row="3" Grid.Column="1" x:Name="RobPayloadBox" Text="2.0" Margin="0,2" />
-                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="3D LiDAR Rays:" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="2D LiDAR Rays:" VerticalAlignment="Center" />
                                         <TextBox Grid.Row="4" Grid.Column="1" x:Name="RobLidarRaysBox" Text="90" Margin="0,2" />
-                                        <CheckBox Grid.Row="5" Grid.ColumnSpan="2" x:Name="RobArHudCheck" Content="AR Fiducials, 3D Laser Beams &amp; VR Telemetry HUD" IsChecked="True" Margin="0,4"
+                                        <CheckBox Grid.Row="5" Grid.ColumnSpan="2" x:Name="RobArHudCheck" Content="AR Fiducials, 2D Planar Laser Beams &amp; VR Telemetry HUD" IsChecked="True" Margin="0,4"
                                                   Checked="OnArHudToggled" Unchecked="OnArHudToggled" />
                                     </Grid>
                                     <WrapPanel Margin="0,6,0,0">
-                                        <Button Content="Update VR/AR Twin &amp; 3D LiDAR" Click="OnUpdateSpatialArena" Padding="10,5" Margin="0,0,6,4"
+                                        <Button Content="Update VR/AR Twin &amp; 2D LiDAR" Click="OnUpdateSpatialArena" Padding="10,5" Margin="0,0,6,4"
                                                 Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                         <Button Content="Zhang · IBVS · ESKF · ISO15066 (AD3)" Click="OnRunRobTab3Ad3VisionSafety" Padding="9,5" Margin="0,0,6,4" />
                                         <Button Content="Zhang + Live IBVS Loop (AE3)" Click="OnRunRobTab3Ae3ZhangIbvs" Padding="9,5" Margin="0,0,6,4" />

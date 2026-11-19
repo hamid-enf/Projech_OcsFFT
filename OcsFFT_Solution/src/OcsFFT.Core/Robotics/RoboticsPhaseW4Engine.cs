@@ -164,12 +164,13 @@ namespace Enf.OcsFFT.Core.Robotics
                     qd[j] += qdd * dt;
                     q[j] += qd[j] * dt;
 
-                    // Baseline PID (no feedforward dynamics compensation)
+                    // Baseline PID (independent plant state qdPid)
                     double ep = qRef - qPid[j];
                     double edp = qdRef - qdPid[j];
                     intPid[j] += ep * dt;
                     double tPid = 32.0 * ep + 7.5 * edp + 6.0 * intPid[j];
-                    double qddPid = (tPid - cTerm - gravScale[j] * Math.Cos(qPid[j]) - jExt) / mDiag[j];
+                    double cTermPid = (j == 1 ? 0.45 * qdPid[2] * qdPid[1] : (j == 2 ? -0.35 * qdPid[1] * qdPid[1] : 0.12 * qdPid[j]));
+                    double qddPid = (tPid - cTermPid - gravScale[j] * Math.Cos(qPid[j]) - jExt) / mDiag[j];
                     qdPid[j] += qddPid * dt;
                     qPid[j] += qdPid[j] * dt;
 
@@ -200,7 +201,7 @@ namespace Enf.OcsFFT.Core.Robotics
                 RmseDeg = rmse,
                 PeakTorqueNm = maxTau,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Full 3D 6-DOF RNE + Computed Torque (Load={0:F1}kg, ExtFz={1:F1}N): 6-Joint RMSE={2:F3}°, Peak τ_J2={3:F1}Nm | M_diag=[{4:F1},{5:F1},{6:F1},{7:F1},{8:F1},{9:F1}]",
+                    "6-DOF Diagonal Lumped-Inertia Computed-Torque (Load={0:F1}kg, ExtFz={1:F1}N): 6-Joint RMSE={2:F3}°, Peak τ_J2={3:F1}Nm | M_diag=[{4:F1},{5:F1},{6:F1},{7:F1},{8:F1},{9:F1}]",
                     mLoad, fz, rmse, maxTau, mDiag[0], mDiag[1], mDiag[2], mDiag[3], mDiag[4], mDiag[5])
             };
         }

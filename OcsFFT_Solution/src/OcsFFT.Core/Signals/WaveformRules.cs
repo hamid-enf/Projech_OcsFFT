@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / WaveformRules.cs
 // ---------------------------------------------------------------------------
 // R152 (Epoch 4.7 opener, the PARITY+ sprint): the ONE waveform rule
@@ -205,18 +205,20 @@ namespace Enf.OcsFFT.Core.Signals
                         rule.Kind == WaveformRuleKind.Glitch && !rule.GlitchPolarityEnabled))
                     {
                         double width = (pulse.End - pulse.Start) / sampleRateHz;
+                        double tolMin = 1e-9 * Math.Max(1e-12, rule.MinSeconds);
+                        double tolMax = 1e-9 * Math.Max(1e-12, rule.MaxSeconds);
                         bool hit;
                         if (rule.Kind == WaveformRuleKind.Glitch)
                         {
-                            hit = width <= rule.MaxSeconds;
+                            hit = width <= rule.MaxSeconds + tolMax;
                         }
                         else if (rule.Mode == WaveformWidthMode.Inside)
                         {
-                            hit = width >= rule.MinSeconds && width <= rule.MaxSeconds;
+                            hit = width >= rule.MinSeconds - tolMin && width <= rule.MaxSeconds + tolMax;
                         }
                         else
                         {
-                            hit = width < rule.MinSeconds || width > rule.MaxSeconds;
+                            hit = width < rule.MinSeconds - tolMin || width > rule.MaxSeconds + tolMax;
                         }
                         if (hit) Add(matches, pulse.Start, sampleRateHz);
                     }

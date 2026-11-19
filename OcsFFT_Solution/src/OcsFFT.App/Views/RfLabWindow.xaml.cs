@@ -576,17 +576,31 @@ namespace Enf.OcsFFT.App.Views
                 Filter = "Touchstone (*.s1p;*.s2p;*.snp)|*.s1p;*.s2p;*.snp|All (*.*)|*.*"
             };
             if (dlg.ShowDialog(this) != true) return;
-            RfTouchstoneBox.Text = File.ReadAllText(dlg.FileName, Encoding.UTF8);
-            RunSparamSim();
-            AnnounceRf("Loaded Touchstone: " + IOPath.GetFileName(dlg.FileName));
+            try
+            {
+                RfTouchstoneBox.Text = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                RunSparamSim();
+                AnnounceRf("Loaded Touchstone: " + IOPath.GetFileName(dlg.FileName));
+            }
+            catch (Exception ex)
+            {
+                RfSparamReadoutBox.Text = "Touchstone load error: " + ex.Message;
+            }
         }
 
         private void OnSaveTouchstone(object sender, RoutedEventArgs e)
         {
             var dlg = new SaveFileDialog { Filter = "Touchstone 2-Port (*.s2p)|*.s2p|Touchstone 1-Port (*.s1p)|*.s1p", FileName = "rflab_network.s2p" };
             if (dlg.ShowDialog(this) != true) return;
-            File.WriteAllText(dlg.FileName, RfTouchstoneBox.Text ?? "", Encoding.ASCII);
-            AnnounceRf("Saved Touchstone -> " + IOPath.GetFileName(dlg.FileName));
+            try
+            {
+                File.WriteAllText(dlg.FileName, RfTouchstoneBox.Text ?? "", new UTF8Encoding(false));
+                AnnounceRf("Saved Touchstone -> " + IOPath.GetFileName(dlg.FileName));
+            }
+            catch (Exception ex)
+            {
+                RfSparamReadoutBox.Text = "Touchstone save error: " + ex.Message;
+            }
         }
 
         private void RunSparamSim()
@@ -650,11 +664,20 @@ namespace Enf.OcsFFT.App.Views
 
                 var sb = new StringBuilder();
                 sb.AppendLine("=== 2-Port ABCD Fixture De-Embedding (Core.Rf.Deembedding) ===");
-                for (int i = 0; i < nf; i++)
+                if (de.FailedIndices != null && de.FailedIndices.Length > 0)
                 {
                     sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "f={0:F0} MHz | IL_meas={1:F2} dB -> IL_DUT={2:F2} dB",
-                        net.FreqHz[i] / 1e6, ilRaw[i], ilDut[i]));
+                        "WARNING: {0} bin(s) failed or fell outside fixture coverage (flagged invalid).",
+                        de.FailedIndices.Length));
+                }
+                for (int i = 0; i < nf; i++)
+                {
+                    string tag = (de.ValidMask != null && i < de.ValidMask.Length && de.ValidMask[i])
+                        ? "OK"
+                        : ("INVALID: " + (de.FailureReasons != null && i < de.FailureReasons.Length ? de.FailureReasons[i] : "error"));
+                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "f={0:F0} MHz | IL_meas={1:F2} dB -> IL_DUT={2:F2} dB [{3}]",
+                        net.FreqHz[i] / 1e6, ilRaw[i], ilDut[i], tag));
                 }
                 RfSparamReadoutBox.Text = sb.ToString();
 

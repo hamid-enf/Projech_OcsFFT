@@ -152,6 +152,7 @@ namespace Enf.OcsFFT.App.Controls
         private readonly DispatcherTimer _overviewTimer;
 
         private readonly LineRenderState[] _renderLines = new LineRenderState[LineCount];
+        private readonly Pen[] _customLinePens = new Pen[LineCount];
         private readonly object[] _mirrorGates = new object[LineCount];
         private readonly double[][] _mirrorY = new double[LineCount][];
         private readonly long[] _mirrorHead = new long[LineCount];
@@ -221,6 +222,16 @@ namespace Enf.OcsFFT.App.Controls
         private double _dragZoomAnchorX, _dragZoomAnchorY;
         private bool _boxZooming;
         private Point _boxStartPt, _boxCurrentPt;
+        private bool _editMode;
+        private bool _freehandDrawing;
+        private double[] _xyTrailX;
+        private double[] _xyTrailY;
+        private int _xyTrailCap;
+        private int _xyTrailCount;
+        private int _xyTrailHead;
+
+        public bool AutoStickyZoom { get; set; }
+        public bool EnableMouseDragPan { get; set; }
 
         private enum OverviewDragKind
         {
@@ -250,9 +261,12 @@ namespace Enf.OcsFFT.App.Controls
         public event EventHandler CursorMoved;
         public event EventHandler UserViewChanged;
         public event EventHandler ViewFit;
+        public event EventHandler<Enf.OcsFFT.Charting.Views.SimpleLineChart.FreehandEditEventArgs> FreehandEdit;
 
         public NativeScopeChart()
         {
+            AutoStickyZoom = true;
+            EnableMouseDragPan = true;
             RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -427,6 +441,137 @@ namespace Enf.OcsFFT.App.Controls
             CheckLine(line);
             _renderLines[line].Visible = visible;
             InvalidateTraces();
+        }
+
+        public void SetLineStroke(int line, byte r, byte g, byte b, double thickness, double[] dash)
+        {
+            CheckLine(line);
+            var brush = Freeze(new SolidColorBrush(Color.FromRgb(r, g, b)));
+            var pen = new Pen(brush, Math.Max(0.5, thickness));
+            if (dash != null && dash.Length > 0)
+            {
+                pen.DashStyle = new DashStyle(dash, 0.0);
+            }
+            _customLinePens[line] = FreezePen(pen);
+            InvalidateTraces();
+        }
+
+        private Pen GetLinePen(int line)
+        {
+            return _customLinePens[line] ?? LinePens[line];
+        }
+
+        public void ClearMarkers()
+        {
+            ClearPointMarkers();
+            ClearRegionMarkers();
+        }
+
+        public void SetEditMode(bool enabled)
+        {
+            _editMode = enabled;
+            if (!enabled && _freehandDrawing)
+            {
+                _freehandDrawing = false;
+                _plotSurface.ReleaseMouseCapture();
+            }
+            _plotSurface.Cursor = enabled ? Cursors.Pen : Cursors.Arrow;
+        }
+
+        public void BeginStream(int fifoCapacity)
+        {
+            ClearAll();
+            BeginFixedFifoStream(fifoCapacity);
+        }
+
+        public void EndStream()
+        {
+            _streaming = false;
+            InvalidateTraces();
+        }
+
+        public void BeginTrail(int capacity)
+        {
+            BeginXyTrail(capacity);
+        }
+
+        public void AppendTrail(double[] xs, double[] ys)
+        {
+            AppendXyTrail(xs, ys);
+        }
+
+        public void AppendStream(int line, double[] samples, double sampleRateHz)
+        {
+            AppendStream(line, samples, sampleRateHz, 0.0);
+        }
+
+        public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)
+        {
+            CheckLine(line);
+            if (samples == null || samples.Length == 0) return;
+            FeedStreamMirror(line, samples, sampleRateHz, tSkewSeconds);
+
+            double span = 0.0;
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] < 2) return;
+                long total = _gridTotal[line];
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long minStart = Math.Max(_mirrorStart[line], total - fifo);
+                long visCount = Math.Max(2L, total - minStart);
+                double dx = _gridDx[line] > 0 ? _gridDx[line] : (1.0 / Math.Max(1.0, sampleRateHz));
+                span = (visCount - 1L) * dx;
+            }
+            if (span <= 0.0) return;
+            BeginStreamRenderPass();
+            RenderStreamWindow(line, span, 0.0, 2048, 1);
+            EndStreamRenderPass();
+            if (_autoRangeY && !_userZoomed) FitDataBounds(false, true);
+        }
+
+        public void BeginXyTrail(int capacity)
+        {
+            int cap = Math.Max(64, Math.Min(20000, capacity));
+            _xyTrailCap = cap;
+            _xyTrailX = new double[cap];
+            _xyTrailY = new double[cap];
+            _xyTrailCount = 0;
+            _xyTrailHead = 0;
+        }
+
+        public void AppendXyTrail(double[] xs, double[] ys)
+        {
+            if (xs == null || ys == null) return;
+            int n = Math.Min(xs.Length, ys.Length);
+            if (n <= 0) return;
+            if (_xyTrailX == null || _xyTrailCap < 64) BeginXyTrail(2048);
+
+            for (int i = 0; i < n; i++)
+            {
+                int slot = (_xyTrailHead + _xyTrailCount) % _xyTrailCap;
+                if (_xyTrailCount < _xyTrailCap)
+                {
+                    _xyTrailX[slot] = xs[i];
+                    _xyTrailY[slot] = ys[i];
+                    _xyTrailCount++;
+                }
+                else
+                {
+                    _xyTrailX[_xyTrailHead] = xs[i];
+                    _xyTrailY[_xyTrailHead] = ys[i];
+                    _xyTrailHead = (_xyTrailHead + 1) % _xyTrailCap;
+                }
+            }
+
+            double[] outX = new double[_xyTrailCount];
+            double[] outY = new double[_xyTrailCount];
+            for (int i = 0; i < _xyTrailCount; i++)
+            {
+                int idx = (_xyTrailHead + i) % _xyTrailCap;
+                outX[i] = _xyTrailX[idx];
+                outY[i] = _xyTrailY[idx];
+            }
+            SetParametricData(0, outX, outY);
         }
 
         public void SetLineSkew(int line, double tSkewSeconds)
@@ -1466,7 +1611,7 @@ namespace Enf.OcsFFT.App.Controls
                     LineRenderState lr = _renderLines[line];
                     if (!lr.Visible || lr.Kind == LineKind.None) continue;
 
-                    Pen pen = LinePens[line];
+                    Pen pen = GetLinePen(line);
                     if (lr.Kind == LineKind.UniformStatic)
                     {
                         DrawUniformLine(dc, plot, pen, lr.StaticY, lr.StaticX0, lr.StaticDx);
@@ -2004,7 +2149,7 @@ namespace Enf.OcsFFT.App.Controls
                             }
                         }
                         geom.Freeze();
-                        dc.DrawGeometry(null, LinePens[line], geom);
+                        dc.DrawGeometry(null, GetLinePen(line), geom);
                     }
                 }
                 else if (lr.Kind == LineKind.UniformStatic && lr.StaticY != null && lr.StaticY.Length > 1 && lr.StaticDx > 0)
@@ -2029,7 +2174,7 @@ namespace Enf.OcsFFT.App.Controls
                         }
                     }
                     geom.Freeze();
-                    dc.DrawGeometry(null, LinePens[line], geom);
+                    dc.DrawGeometry(null, GetLinePen(line), geom);
                 }
                 else if (lr.Kind == LineKind.Parametric && lr.ParamX != null && lr.ParamY != null && lr.ParamX.Length > 1)
                 {
@@ -2053,7 +2198,7 @@ namespace Enf.OcsFFT.App.Controls
                         }
                     }
                     geom.Freeze();
-                    dc.DrawGeometry(null, LinePens[line], geom);
+                    dc.DrawGeometry(null, GetLinePen(line), geom);
                 }
             }
 
@@ -2272,11 +2417,36 @@ namespace Enf.OcsFFT.App.Controls
             _plotSurface.CaptureMouse();
         }
 
+        private void RaiseFreehand(Point pt, Rect plot, bool isStart)
+        {
+            var handler = FreehandEdit;
+            if (handler == null) return;
+            double cx = Math.Max(plot.Left, Math.Min(plot.Right, pt.X));
+            double cy = Math.Max(plot.Top, Math.Min(plot.Bottom, pt.Y));
+            double t = ScreenToX(cx, plot);
+            double v = ScreenToY(cy, plot);
+            handler(this, new Enf.OcsFFT.Charting.Views.SimpleLineChart.FreehandEditEventArgs
+            {
+                TimeSec = t,
+                Value = v,
+                IsStrokeStart = isStart
+            });
+        }
+
         private void OnPlotMouseDown(object sender, MouseButtonEventArgs e)
         {
             Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
             if (plot.IsEmpty) return;
             Point pt = e.GetPosition(_plotSurface);
+
+            if (_editMode && plot.Contains(pt) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            {
+                _freehandDrawing = true;
+                _plotSurface.CaptureMouse();
+                RaiseFreehand(pt, plot, true);
+                e.Handled = true;
+                return;
+            }
 
             if (e.ClickCount == 2)
             {
@@ -2361,6 +2531,19 @@ namespace Enf.OcsFFT.App.Controls
             Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
             if (plot.IsEmpty) return;
             Point pt = e.GetPosition(_plotSurface);
+
+            if (_freehandDrawing)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _freehandDrawing = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                RaiseFreehand(pt, plot, false);
+                e.Handled = true;
+                return;
+            }
 
             if (_boxZooming)
             {
@@ -2478,13 +2661,22 @@ namespace Enf.OcsFFT.App.Controls
                 _plotSurface.Cursor = Cursors.SizeNS;
                 return;
             }
-            _plotSurface.Cursor = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
-                ? Cursors.Cross
-                : (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? Cursors.SizeNESW : Cursors.Arrow);
+            _plotSurface.Cursor = _editMode
+                ? Cursors.Pen
+                : (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
+                    ? Cursors.Cross
+                    : (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? Cursors.SizeNESW : Cursors.Arrow));
         }
 
         private void OnPlotMouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (_freehandDrawing)
+            {
+                _freehandDrawing = false;
+                _plotSurface.ReleaseMouseCapture();
+                e.Handled = true;
+                return;
+            }
             if (_boxZooming)
             {
                 FinishBoxZoom(false);

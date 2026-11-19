@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / ControlSystemLabEngine.cs
 // ---------------------------------------------------------------------
 // Continuous & Discrete (ZOH) Control Systems Laboratory:
@@ -109,6 +109,7 @@ namespace Enf.OcsFFT.Core.Signals
         public double PhaseCrossoverRadS = double.NaN;
         public double PeakSensitivityMs = 1.0;
         public bool ClosedLoopStable = true;
+        public bool DigitalClosedLoopStable = true;
 
         public StepResponse ContinuousMetrics = new StepResponse();
         public StepResponse DigitalMetrics = new StepResponse();
@@ -353,8 +354,8 @@ namespace Enf.OcsFFT.Core.Signals
                 tVec[i] = tNow;
                 rVec[i] = 1.0;
 
-                // Digital ZOH update check
-                if (tNow + 1e-12 >= nextSampleT)
+                // Digital ZOH update check (while loop ensures no sample tick is skipped if dt > ts)
+                while (tNow + 1e-12 >= nextSampleT)
                 {
                     if (cfg.ControllerKind == ControlLoopKind.LeadLag)
                     {
@@ -391,6 +392,23 @@ namespace Enf.OcsFFT.Core.Signals
 
             StepResponse mCont = StepMetrics.Analyze(yCont, dt, 1.0);
             StepResponse mDig = StepMetrics.Analyze(yDig, dt, 1.0);
+
+            bool digStable = true;
+            double tailMaxErr = 0.0;
+            double midMaxErr = 0.0;
+            for (int i = 0; i < simN; i++)
+            {
+                if (double.IsNaN(yDig[i]) || double.IsInfinity(yDig[i]) || Math.Abs(yDig[i]) >= 25.0)
+                {
+                    digStable = false;
+                    break;
+                }
+                double e = Math.Abs(yDig[i] - 1.0);
+                if (i >= simN / 2 && i < (3 * simN) / 4 && e > midMaxErr) midMaxErr = e;
+                if (i >= (3 * simN) / 4 && e > tailMaxErr) tailMaxErr = e;
+            }
+            if (digStable && tailMaxErr > 0.5 && tailMaxErr > midMaxErr * 1.15)
+                digStable = false;
 
             PidGains znGains = new PidGains { Kp = cfg.Kp, Ki = cfg.Ki, Kd = cfg.Kd };
             bool znValid = false;
@@ -445,12 +463,14 @@ namespace Enf.OcsFFT.Core.Signals
                 PhaseCrossoverRadS = wPc,
                 PeakSensitivityMs = peakMs,
                 ClosedLoopStable = stable,
+                DigitalClosedLoopStable = digStable,
                 ContinuousMetrics = mCont,
                 DigitalMetrics = mDig,
                 SuggestedZnGains = znGains,
                 Summary = string.Format(
-                    "Stable={0} | GM={1} | PM={2} | Ms={3:F2} | Cont OS={4:F1}% Ts2%={5:F3}s | Dig(Ts={6:F1}ms) OS={7:F1}% | {8}",
+                    "Cont={0} Dig={1} | GM={2} | PM={3} | Ms={4:F2} | Cont OS={5:F1}% Ts2%={6:F3}s | Dig(Ts={7:F1}ms) OS={8:F1}% | {9}",
                     stable ? "YES" : "UNSTABLE",
+                    digStable ? "STABLE" : "UNSTABLE",
                     double.IsInfinity(gmDb) ? "Inf dB" : gmDb.ToString("F1") + " dB",
                     double.IsNaN(pmDeg) ? "N/A" : pmDeg.ToString("F1") + " deg",
                     peakMs,

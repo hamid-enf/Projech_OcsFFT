@@ -747,7 +747,7 @@ namespace Enf.OcsFFT.Core.Rf
 
             FftEngine.Forward(rxTimeRe, rxTimeIm);
 
-            // True channel frequency response + LS pilot interpolation
+            // True channel frequency response + LS pilot interpolation (mapped with fftshift to -N/2..+N/2-1)
             var subIdx = new double[nFft];
             var hTrueDb = new double[nFft];
             var hEstDb = new double[nFft];
@@ -756,18 +756,19 @@ namespace Enf.OcsFFT.Core.Rf
             var pilotIdx = new List<int>();
             var pilotH = new List<Complex>();
 
+            var hTruePhysicalDb = new double[nFft];
+            var specPhysicalDb = new double[nFft];
             for (int k = 0; k < nFft; k++)
             {
-                subIdx[k] = k - nFft / 2;
                 Complex hk = Complex.Zero;
                 for (int t = 0; t < hTaps.Length; t++)
                 {
                     double ph = -2.0 * Math.PI * k * t / nFft;
                     hk += hTaps[t] * new Complex(Math.Cos(ph), Math.Sin(ph));
                 }
-                hTrueDb[k] = 20.0 * Math.Log10(Math.Max(1e-4, hk.Magnitude));
+                hTruePhysicalDb[k] = 20.0 * Math.Log10(Math.Max(1e-4, hk.Magnitude));
                 double rxMag = Math.Sqrt(rxTimeRe[k] * rxTimeRe[k] + rxTimeIm[k] * rxTimeIm[k]);
-                specDb[k] = 20.0 * Math.Log10(Math.Max(1e-5, rxMag));
+                specPhysicalDb[k] = 20.0 * Math.Log10(Math.Max(1e-5, rxMag));
                 if (isPilot[k])
                 {
                     pilotIdx.Add(k);
@@ -775,7 +776,7 @@ namespace Enf.OcsFFT.Core.Rf
                 }
             }
 
-            // Linear interpolation between pilots
+            // Linear interpolation between pilots (physical bin space 0..N-1)
             for (int k = 0; k < nFft; k++)
             {
                 if (pilotIdx.Count == 0) hEst[k] = Complex.One;
@@ -788,7 +789,16 @@ namespace Enf.OcsFFT.Core.Rf
                     double frac = (double)(k - pilotIdx[p]) / Math.Max(1, pilotIdx[p + 1] - pilotIdx[p]);
                     hEst[k] = pilotH[p] * (1.0 - frac) + pilotH[p + 1] * frac;
                 }
-                hEstDb[k] = 20.0 * Math.Log10(Math.Max(1e-4, hEst[k].Magnitude));
+            }
+
+            // Build fftshifted arrays for centered plotting (-N/2 .. +N/2-1, DC at 0)
+            for (int m = 0; m < nFft; m++)
+            {
+                int physK = (m + nFft / 2) % nFft;
+                subIdx[m] = m - nFft / 2;
+                hTrueDb[m] = hTruePhysicalDb[physK];
+                hEstDb[m] = 20.0 * Math.Log10(Math.Max(1e-4, hEst[physK].Magnitude));
+                specDb[m] = specPhysicalDb[physK];
             }
 
             var rxI = new List<double>();
@@ -1024,11 +1034,12 @@ namespace Enf.OcsFFT.Core.Rf
             const int n = 1024;
             var rng = new Random(909);
 
-            // Generate wideband multi-carrier OFDM-like baseband signal
+            // Generate centered wideband multi-carrier OFDM-like baseband signal (symmetric +/-39 bins around DC)
             var xRe = new double[n];
             var xIm = new double[n];
-            for (int k = 12; k <= 90; k++)
+            for (int k = -39; k <= 39; k++)
             {
+                if (k == 0) continue;
                 double ph = rng.NextDouble() * 2.0 * Math.PI;
                 for (int i = 0; i < n; i++)
                 {
@@ -1086,11 +1097,24 @@ namespace Enf.OcsFFT.Core.Rf
             double acprBef = ComputeCenteredAcpr(paBefore, 20.0, out fMhz, out psdBef);
             double acprAft = ComputeCenteredAcpr(paAfter, 20.0, out fMhz, out psdAft);
 
+            // Estimate bulk complex gain g = sum(conj(x)*y)/sum(|x|^2) before computing aligned EVM
+            Complex numG = Complex.Zero;
+            double denG = 0.0;
+            for (int i = mDep + 10; i < n; i++)
+            {
+                Complex xC = new Complex(xRe[i], xIm[i]);
+                numG += Complex.Conjugate(xC) * paAfter[i];
+                denG += xRe[i] * xRe[i] + xIm[i] * xIm[i];
+            }
+            Complex gBulk = denG > 1e-12 ? (numG / denG) : Complex.One;
+            if (gBulk.Magnitude < 1e-9) gBulk = Complex.One;
+
             double errP = 0.0, refP = 0.0;
             for (int i = mDep + 10; i < n; i++)
             {
-                double ei = paAfter[i].Real - xRe[i];
-                double eq = paAfter[i].Imaginary - xIm[i];
+                Complex aligned = paAfter[i] / gBulk;
+                double ei = aligned.Real - xRe[i];
+                double eq = aligned.Imaginary - xIm[i];
                 errP += ei * ei + eq * eq;
                 refP += xRe[i] * xRe[i] + xIm[i] * xIm[i];
             }
@@ -1106,7 +1130,7 @@ namespace Enf.OcsFFT.Core.Rf
                 AcprImprovementDb = acprBef - acprAft,
                 EvmAfterPct = evmPct,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Memory-Polynomial DPD (K={0}, M={1}): ACPR {2:F1} -> {3:F1} dBc (Gain={4:F1} dB) | EVM={5:F2}%",
+                    "Memory-Polynomial DPD (K={0}, M={1}, BW=20 MHz, gain-aligned): ACPR {2:F1} -> {3:F1} dBc (Gain={4:F1} dB) | EVM={5:F2}%",
                     kOrd, mDep, acprBef, acprAft, acprBef - acprAft, evmPct)
             };
         }
@@ -1199,6 +1223,12 @@ namespace Enf.OcsFFT.Core.Rf
             return x >= 0.0 ? res : (2.0 - res);
         }
 
+        // Standard Gray-coded 4-PAM and 8-PAM mappings (bit label -> ordered amplitude index)
+        private static readonly int[] Gray4Enc = { 0, 1, 3, 2 };          // 00->-3, 01->-1, 11->+1, 10->+3
+        private static readonly int[] Gray4Dec = { 0, 1, 3, 2 };          // ordered level idx -> Gray symbol
+        private static readonly int[] Gray8Enc = { 0, 1, 3, 2, 7, 6, 4, 5 }; // 000->-7, 001->-5, 011->-3, 010->-1, 110->+1, 111->+3, 101->+5, 100->+7
+        private static readonly int[] Gray8Dec = { 0, 1, 3, 2, 6, 7, 5, 4 }; // ordered level idx {-7,-5,-3,-1,+1,+3,+5,+7} -> Gray symbol
+
         private static void MapSymbol(RfDigitalModScheme scheme, int sym, out double iVal, out double qVal)
         {
             if (scheme == RfDigitalModScheme.Bpsk) { iVal = sym == 0 ? -1.0 : 1.0; qVal = 0.0; return; }
@@ -1212,15 +1242,13 @@ namespace Enf.OcsFFT.Core.Rf
             if (scheme == RfDigitalModScheme.Qam16)
             {
                 int ix = sym & 3, qx = (sym >> 2) & 3;
-                double[] lvl = { -3.0, -1.0, 3.0, 1.0 }; // Gray-coded 4-PAM
-                iVal = lvl[ix] / Math.Sqrt(10.0);
-                qVal = lvl[qx] / Math.Sqrt(10.0);
+                iVal = (-3.0 + 2.0 * Gray4Enc[ix]) / Math.Sqrt(10.0);
+                qVal = (-3.0 + 2.0 * Gray4Enc[qx]) / Math.Sqrt(10.0);
                 return;
             }
             int i6 = sym & 7, q6 = (sym >> 3) & 7;
-            double[] lvl6 = { -7.0, -5.0, -1.0, -3.0, 7.0, 5.0, 1.0, 3.0 };
-            iVal = lvl6[i6] / Math.Sqrt(42.0);
-            qVal = lvl6[q6] / Math.Sqrt(42.0);
+            iVal = (-7.0 + 2.0 * Gray8Enc[i6]) / Math.Sqrt(42.0);
+            qVal = (-7.0 + 2.0 * Gray8Enc[q6]) / Math.Sqrt(42.0);
         }
 
         private static int DemapSymbol(RfDigitalModScheme scheme, double iVal, double qVal)
@@ -1238,18 +1266,20 @@ namespace Enf.OcsFFT.Core.Rf
 
         private static int NearestGray4(double v)
         {
-            if (v < -2.0) return 0;
-            if (v < 0.0) return 1;
-            if (v < 2.0) return 3;
-            return 2;
+            int levelIdx = v < -2.0 ? 0 : (v < 0.0 ? 1 : (v < 2.0 ? 2 : 3));
+            return Gray4Dec[levelIdx];
         }
 
         private static int NearestGray8(double v)
         {
-            double[] lvl6 = { -7.0, -5.0, -1.0, -3.0, 7.0, 5.0, 1.0, 3.0 };
-            int best = 0; double bestD = 1e9;
-            for (int k = 0; k < 8; k++) { double d = Math.Abs(v - lvl6[k]); if (d < bestD) { bestD = d; best = k; } }
-            return best;
+            int levelIdx = v < -6.0 ? 0
+                : (v < -4.0 ? 1
+                : (v < -2.0 ? 2
+                : (v < 0.0 ? 3
+                : (v < 2.0 ? 4
+                : (v < 4.0 ? 5
+                : (v < 6.0 ? 6 : 7))))));
+            return Gray8Dec[levelIdx];
         }
 
         private static Complex[] ApplyMemoryPa(double[] xRe, double[] xIm)
@@ -1326,16 +1356,19 @@ namespace Enf.OcsFFT.Core.Rf
             double inBand = 0.0, adjBand = 0.0;
             double maxP = 1e-18;
             var pShift = new double[n];
+            int bIn = Math.Max(4, (int)Math.Round(0.045 * n));   // +/- 4.5% around DC (matches +/-39 bins of 1024)
+            int bGuard = Math.Max(2, (int)Math.Round(0.015 * n));
+            int bAdjEnd = Math.Min(n / 2 - 1, bIn + bGuard + Math.Max(8, (int)Math.Round(0.09 * n)));
             for (int k = 0; k < n; k++)
             {
                 int src = (k + n / 2) % n;
                 double p = re[src] * re[src] + im[src] * im[src];
                 pShift[k] = p;
                 if (p > maxP) maxP = p;
-                fMhz[k] = ((double)k / n - 0.5) * bwMhz * 4.0;
+                fMhz[k] = ((double)k / n - 0.5) * bwMhz;
                 int distFromDc = Math.Abs(src <= n / 2 ? src : src - n);
-                if (distFromDc >= 10 && distFromDc <= 95) inBand += p;
-                else if (distFromDc >= 110 && distFromDc <= 220) adjBand += p;
+                if (distFromDc >= 1 && distFromDc <= bIn) inBand += p;
+                else if (distFromDc > bIn + bGuard && distFromDc <= bAdjEnd) adjBand += p;
             }
             for (int k = 0; k < n; k++) psdDb[k] = Math.Max(-80.0, 10.0 * Math.Log10(Math.Max(1e-12, pShift[k] / maxP)));
             return 10.0 * Math.Log10(Math.Max(1e-15, adjBand) / Math.Max(1e-15, inBand));

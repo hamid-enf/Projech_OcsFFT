@@ -251,14 +251,20 @@ namespace Enf.OcsFFT.App.Views
         private void OnPullLiveHwTapRob(object sender, RoutedEventArgs e)
         {
             ScopeTapRunHeader hdr = ScopeTapHub.Current;
-            if (hdr == null || hdr.SampleRateHz <= 0.0 || ScopeTapHub.Channels.Length == 0)
+            if (hdr == null || hdr.SampleRateHz <= 0.0 || hdr.RunId <= 0 || ScopeTapHub.Channels.Length == 0)
             {
                 RobAdvReadoutBox.Text = "No live ScopeTapHub board running — start Oscilloscope acquisition to feed live encoder/current telemetry!";
                 return;
             }
             var buf = new double[1024];
-            int n = ScopeTapHub.Channels[0].SnapshotLatest(buf);
-            if (n < 16) return;
+            long endWritten, winId;
+            uint ver, ep;
+            int n = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(buf, hdr, out endWritten, out winId, out ver, out ep);
+            if (n < 16)
+            {
+                RobAdvReadoutBox.Text = "ScopeTapHub epoch mismatch or insufficient samples — waiting for fresh oscilloscope capture.";
+                return;
+            }
             var xs = new double[n];
             var ys = new double[n];
             for (int i = 0; i < n; i++) { xs[i] = i / hdr.SampleRateHz; ys[i] = buf[i]; }
@@ -267,7 +273,8 @@ namespace Enf.OcsFFT.App.Views
             RobAdvTopChart.ClearAll();
             RobAdvTopChart.SetParametricData(0, xs, ys);
             RobAdvTopChart.ZoomExtents();
-            RobAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture, "Live ScopeTapHub Servo/Current Capture: {0} samples @ {1:F0} Hz", n, hdr.SampleRateHz);
+            RobAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                "Live ScopeTapHub Servo/Current Capture: {0} samples @ {1:F0} Hz (Run={2}, Epoch={3})", n, hdr.SampleRateHz, hdr.RunId, ep);
         }
 
         private void OnPullLiveEnfDeviceRob(object sender, RoutedEventArgs e)
@@ -328,13 +335,22 @@ namespace Enf.OcsFFT.App.Views
             if (RobAdvKpiBar != null) RobAdvKpiBar.SetCard(3, "BUS SYNC", "OK", KpiStatusKind.Pass);
         }
 
+        public void StopRoboticsAdvancedTimers()
+        {
+            if (_robArenaTimer != null) _robArenaTimer.Stop();
+            if (_slamAnimTimerAh3 != null) _slamAnimTimerAh3.Stop();
+            if (RobAdvPlayBtn != null) RobAdvPlayBtn.Content = "▶ Play Arena";
+        }
+
         private void OnToggleRobArenaAnim(object sender, RoutedEventArgs e)
         {
+            if (_eStopActive) return;
             if (_robArenaTimer == null)
             {
                 _robArenaTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
                 _robArenaTimer.Tick += delegate
                 {
+                    if (_eStopActive) { _robArenaTimer.Stop(); return; }
                     if (_animPathX.Length < 2) return;
                     _robArenaStep = (_robArenaStep + 1) % _animPathX.Length;
                     _robSpatialRenderer = DrawAnimatedArenaFrame;
@@ -406,16 +422,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnOfflineBatchGradeRob(object sender, RoutedEventArgs e)
         {
-            string s1 = PhaseW1OfflineAndBatchEngine.BuildSignedOcslabSubmission("rob_01", "ROB-W4", "ISO 9283", "SO-1", 96.0, "offline-secret");
-            string s2 = PhaseW1OfflineAndBatchEngine.BuildSignedOcslabSubmission("rob_02", "ROB-W4", "ISO/TS 15066", "SO-6", 88.5, "offline-secret");
+            string s1 = PhaseW1OfflineAndBatchEngine.BuildSignedOcslabSubmission("demo_rob_01", "ROB-W4", "ISO 9283", "SO-1", 96.0, "offline-secret");
+            string s2 = PhaseW1OfflineAndBatchEngine.BuildSignedOcslabSubmission("demo_rob_02", "ROB-W4", "ISO/TS 15066", "SO-6", 88.5, "offline-secret");
             OfflineBatchGradeReport rep = PhaseW1OfflineAndBatchEngine.GradeOcslabPayloads(
-                new[] { "rob_01.ocslab", "rob_02.ocslab" }, new[] { s1, s2 }, "offline-secret");
+                new[] { "demo_rob_01.ocslab", "demo_rob_02.ocslab" }, new[] { s1, s2 }, "offline-secret");
             if (RobAdvReadoutBox != null)
                 RobAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
-                    "Offline Robotics Batch Grader: Total={0}, Mean={1:F1}%, Pass={2:F1}%\r\n{3}\r\n{4}",
+                    "[DEMO / SYNTHETIC PAYLOADS — NOT LIVE STUDENT SUBMISSIONS]\r\nOffline Robotics Batch Grader: Total={0}, Mean={1:F1}%, Pass={2:F1}%\r\n{3}\r\n{4}",
                     rep.TotalSubmissions, rep.MeanScorePct, rep.PassRatePct, rep.AbetSummary, rep.CsvExport);
             if (RobAdvKpiBar != null)
-                RobAdvKpiBar.SetCard(2, "BATCH MEAN", rep.MeanScorePct.ToString("F1", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Pass);
+                RobAdvKpiBar.SetCard(2, "DEMO BATCH", rep.MeanScorePct.ToString("F1", CultureInfo.InvariantCulture) + "%", KpiStatusKind.Neutral);
         }
 
         private void OnRobAdvSearchChanged(object sender, TextChangedEventArgs e)
@@ -853,14 +869,15 @@ namespace Enf.OcsFFT.App.Views
                 var sb = new StringBuilder();
                 sb.AppendLine(mc.Summary);
                 sb.AppendLine();
+                sb.AppendLine("[RUBRIC ACCEPTANCE WINDOWS — SYNTHETIC MIDPOINT CHECK (NOT STUDENT MEASUREMENT)]");
                 for (int i = 0; i < all.Length; i++)
                 {
                     double val = 0.5 * (all[i].AcceptanceMin + all[i].AcceptanceMax);
                     LabGradingResult g = LabCurriculumEngine.GradeExperiment(all[i], val);
-                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "[{0}] {1} -> {2} ({3:F0}%)",
-                        all[i].Id, all[i].Title, g.VerdictText, g.ScorePct));
+                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "[{0}] {1} -> Sample Midpoint {2:F2} in [{3:F2},{4:F2}] ({5})",
+                        all[i].Id, all[i].Title, val, all[i].AcceptanceMin, all[i].AcceptanceMax, g.VerdictText));
                 }
-                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawLabelBanner(cv, w, h, "Robotics Monte Carlo & ISO/IEC 17025 Grader"); };
+                _robSpatialRenderer = delegate(Canvas cv, double w, double h) { DrawLabelBanner(cv, w, h, "Robotics Monte Carlo & Rubric Reference (Demo)"); };
                 RobAdvReadoutBox.Text = sb.ToString();
             }
             else if (mode == 6)
@@ -2272,6 +2289,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRobTab4PlaySlamAckermannAh3(object sender, RoutedEventArgs e)
         {
+            if (_eStopActive) return;
             AckermannNav2Ah3Result ack = RoboticsPhaseAH3ZeroGapEngine.RunAckermannMpcAndNav2InflationAh3(null, 28.0, 4.2);
             if (RobPidChart != null)
             {
@@ -2285,6 +2303,7 @@ namespace Enf.OcsFFT.App.Views
             _slamAnimTimerAh3 = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
             _slamAnimTimerAh3.Tick += delegate
             {
+                if (_eStopActive) { _slamAnimTimerAh3.Stop(); return; }
                 _slamTickAh3++;
                 if (RobArenaCanvas != null)
                 {

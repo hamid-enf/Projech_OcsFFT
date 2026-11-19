@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / FaultInjection.cs
 // ---------------------------------------------------------------------------
 // R282at-B24 (his order «هر کدوم که بدرد میخوره پیاده‌اش کن»): the V4
@@ -91,6 +91,26 @@ namespace Enf.OcsFFT.Core.Signals
             _seenMax = double.MinValue;
             _inHigh = false;
             _pulseIndex = 0;
+            _suppressThisPulse = false;
+        }
+
+        /// <summary>Pre-seed the adaptive runt detector bounds so sample 0 is already
+        /// calibrated (used by periodic circular DAC table synthesis so a short table
+        /// does not lose its first 64 samples to calibration).</summary>
+        public void SeedRuntLevels(double minVolts, double maxVolts, int startPulseIndex = 0)
+        {
+            if (double.IsNaN(minVolts) || double.IsInfinity(minVolts)
+                || double.IsNaN(maxVolts) || double.IsInfinity(maxVolts)
+                || !(maxVolts > minVolts))
+            {
+                return;
+            }
+            _seenMin = minVolts;
+            _seenMax = maxVolts;
+            _calibrateCount = 64;
+            _calibrated = true;
+            _inHigh = false;
+            _pulseIndex = startPulseIndex;
             _suppressThisPulse = false;
         }
 

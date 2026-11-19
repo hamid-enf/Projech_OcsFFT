@@ -116,6 +116,16 @@ namespace Enf.OcsFFT.Core.Rf
                 double freq = measNorm.FreqHz[f];
                 bool outside = freq < aMin || freq > aMax || freq < bMin || freq > bMax;
                 outOfCoverage[f] = outside;
+                if (outside)
+                {
+                    failed.Add(f);
+                    reasons[f] = "Out of fixture coverage (extrapolation disallowed)";
+                    outS[f, 0, 0] = measNorm.S[f, 0, 0];
+                    outS[f, 1, 0] = measNorm.S[f, 1, 0];
+                    outS[f, 0, 1] = measNorm.S[f, 0, 1];
+                    outS[f, 1, 1] = measNorm.S[f, 1, 1];
+                    continue;
+                }
 
                 Complex[,] mMat = Slice2x2(measNorm, f);
                 Complex[,] aMat = Interpolate2x2(fixANorm, freq);
@@ -141,7 +151,7 @@ namespace Enf.OcsFFT.Core.Rf
                     outS[f, 1, 0] = dMat[1, 0];
                     outS[f, 1, 1] = dMat[1, 1];
                     validMask[f] = true;
-                    reasons[f] = outside ? "Valid (extrapolated fixture coverage)" : "Valid";
+                    reasons[f] = "Valid";
                 }
                 catch (Exception ex)
                 {

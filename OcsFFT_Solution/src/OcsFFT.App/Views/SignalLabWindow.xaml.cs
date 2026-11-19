@@ -28,6 +28,7 @@ using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
@@ -147,11 +148,10 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
 
             PreviewChart.SetAxisStyle("Time (s)", "Amplitude (V)",
-                AxisTickStyle.Si, AxisTickStyle.Si);
+                Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
             PreviewChart.AutoStickyZoom = true;
             PreviewChart.EnableMouseDragPan = true;
             PreviewChart.IsOverviewVisible = false;
-            PreviewZoomBar.Target = PreviewChart;
             PreviewChart.UserViewChanged += delegate
             {
                 if (_playing && !_timedActive) _playFollowX = false;
@@ -1995,7 +1995,7 @@ namespace Enf.OcsFFT.App.Views
             _retainedPlayB.Clear();
             PreviewChart.ClearAll();
             PreviewChart.ClearMarkers();
-            XyChart.ClearTrace();
+            XyChart.ClearAll();
             // R220: the digital lanes are the DIGITAL section's — its own
             // Clear button (OnRackClear) clears them.
             ShowChannelLegend(false, false, false);
@@ -2987,14 +2987,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_retainedPlayB.Count == _retainedPlayA.Count)
                 {
-                    XyChart.SetTrace(_retainedPlayA.ToArray(), _retainedPlayB.ToArray(), _profile.ScopeMaxPointsPerRender);
+                    XyChart.SetParametricData(0, _retainedPlayA.ToArray(), _retainedPlayB.ToArray());
                     ShowChannelLegend(true, true, false);
                     PreviewStatus.Text = "XY Lissajous (CH1 on X vs CH2 on Y) — " + _retainedPlayA.Count + " samples";
                     return;
                 }
                 if (_previewShows == "played")
                 {
-                    XyChart.ClearTrace();
+                    XyChart.ClearAll();
                     ShowChannelLegend(false, false, false);
                     PreviewStatus.Text = "No paired B history was retained; XY is unavailable for this play.";
                     UpdateStatus("Stop and start a new dual-channel Play, or press Preview for a new recipe.");
@@ -4313,14 +4313,15 @@ namespace Enf.OcsFFT.App.Views
 
         private int SelectedBoardDacPoints()
         {
-            if (BoardDacPointsCombo == null) return SignalLabDacPlanner.DefaultPoints;
+            if (BoardDacPointsCombo == null) return 0;
             switch (BoardDacPointsCombo.SelectedIndex)
             {
-                case 0: return 250;
-                case 1: return 500;
-                case 2: return 1000;
-                case 3: return 2000;
-                case 4: return 4096;
+                case 0: return 0;   // Auto (H743 optimal solver)
+                case 1: return 250;
+                case 2: return 500;
+                case 3: return 1000;
+                case 4: return 2000;
+                case 5: return 4096;
                 default: return SignalLabDacPlanner.DefaultPoints;
             }
         }
@@ -4392,6 +4393,8 @@ namespace Enf.OcsFFT.App.Views
 
             int reqPoints = SelectedBoardDacPoints();
             bool centerHalf = BoardDacCenterCheck != null && BoardDacCenterCheck.IsChecked == true;
+            bool zohPrecomp = BoardDacZohCompCheck != null && BoardDacZohCompCheck.IsChecked == true;
+            bool an4566Span = BoardDacAn4566Check != null && BoardDacAn4566Check.IsChecked == true;
             bool enforceSeamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
             SignalLabMathOp mathOp = SelectedMathOp();
 
@@ -4405,7 +4408,7 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo1)
             {
                 SignalLabDacRoute r1 = SelectedRouteForCombo(Ao1SourceCombo);
-                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0));
+                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0), zohPrecomp, an4566Span);
                 if (!plan1.Ok)
                 {
                     BoardDacStatusText.Text = "AO1 (PA4) refused — " + plan1.Refusal;
@@ -4415,7 +4418,7 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo2)
             {
                 SignalLabDacRoute r2 = SelectedRouteForCombo(Ao2SourceCombo);
-                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1));
+                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1), zohPrecomp, an4566Span);
                 if (!plan2.Ok)
                 {
                     BoardDacStatusText.Text = "AO2 (PA5) refused — " + plan2.Refusal;
@@ -4548,10 +4551,28 @@ namespace Enf.OcsFFT.App.Views
             VdivCombo.IsEnabled = !xy;
             if (xy)
             {
-                XyChart.SetAxisTitles("AO1 (V)", "AO2 (V)");
+                XyChart.SetAxisStyle("AO1 (V)", "AO2 (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
                 UpdateStatus("XY view: AO1 on X, AO2 on Y - needs Channel B "
                     + "(wheel/rubber-band zoom sticks; double-click fits).");
             }
+        }
+
+        private void OnPreviewFit(object sender, RoutedEventArgs e)
+        {
+            var active = _xyMode ? XyChart : PreviewChart;
+            if (active != null) active.ZoomExtents();
+        }
+
+        private void OnPreviewZoomIn(object sender, RoutedEventArgs e)
+        {
+            var active = _xyMode ? XyChart : PreviewChart;
+            if (active != null) active.ZoomIn();
+        }
+
+        private void OnPreviewZoomOut(object sender, RoutedEventArgs e)
+        {
+            var active = _xyMode ? XyChart : PreviewChart;
+            if (active != null) active.ZoomOut();
         }
 
         /// <summary>True when the recipe can drive the XY view (both

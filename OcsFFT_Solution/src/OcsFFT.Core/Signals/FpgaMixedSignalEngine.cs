@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / FpgaMixedSignalEngine.cs
 // ---------------------------------------------------------------------
 // Advanced FPGA DSP IP & Mixed-Signal Verification Engines:
@@ -598,6 +598,10 @@ namespace Enf.OcsFFT.Core.Signals
         public static CordicSimResult SimulateCordic(CordicConfig cfg)
         {
             if (cfg == null) throw new ArgumentNullException("cfg");
+            if (double.IsNaN(cfg.InputAngleDeg) || double.IsInfinity(cfg.InputAngleDeg))
+                throw new ArgumentOutOfRangeException("cfg", "InputAngleDeg must be finite.");
+            if (double.IsNaN(cfg.InputX) || double.IsInfinity(cfg.InputX) || double.IsNaN(cfg.InputY) || double.IsInfinity(cfg.InputY))
+                throw new ArgumentOutOfRangeException("cfg", "Input vector (InputX, InputY) must be finite.");
             int iters = Math.Max(2, Math.Min(26, cfg.Iterations));
             int bits = Math.Max(6, Math.Min(28, cfg.DataBits));
             double scale = 1L << (bits - 2);
@@ -606,9 +610,8 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < iters; i++)
                 gainKn *= Math.Sqrt(1.0 + Math.Pow(2.0, -2 * i));
 
-            double targetAngleRad = cfg.InputAngleDeg * Math.PI / 180.0;
-            while (targetAngleRad > Math.PI) targetAngleRad -= 2.0 * Math.PI;
-            while (targetAngleRad < -Math.PI) targetAngleRad += 2.0 * Math.PI;
+            double wrappedDeg = Math.IEEERemainder(cfg.InputAngleDeg, 360.0);
+            double targetAngleRad = wrappedDeg * Math.PI / 180.0;
 
             double trueX, trueY, trueAngleDeg;
             if (cfg.IsVectoring)
@@ -846,14 +849,16 @@ namespace Enf.OcsFFT.Core.Signals
             if (cfg == null) throw new ArgumentNullException("cfg");
 
             double fs = Math.Max(500.0, cfg.SampleRateHz);
-            int osFactor = 16;
-            double fAnalog = fs * osFactor;
-            double dur = Math.Max(0.001, Math.Min(0.2, cfg.DurationMs * 1e-3));
-            int nAna = NextPow2(Math.Max(512, Math.Min(16384, (int)Math.Round(dur * fAnalog))));
-            double dtAna = 1.0 / fAnalog;
-
             double f1 = Math.Max(10.0, cfg.SignalFreqHz);
             double f2 = Math.Max(0.0, cfg.SignalFreq2Hz);
+            double fMaxRef = Math.Max(Math.Max(f1, f2), Math.Max(cfg.AntiAliasCutoffHz, cfg.ReconCutoffHz));
+            int osFactor = Math.Max(16, (int)Math.Ceiling(12.0 * fMaxRef / fs));
+            if (osFactor > 256) osFactor = 256;
+            double fAnalog = fs * osFactor;
+            double dur = Math.Max(0.001, Math.Min(0.2, cfg.DurationMs * 1e-3));
+            int nAna = NextPow2(Math.Max(512, Math.Min(65536, (int)Math.Round(dur * fAnalog))));
+            double dtAna = 1.0 / fAnalog;
+
             int bits = Math.Max(2, Math.Min(16, cfg.AdcBits));
 
             var tAna = new double[nAna];
@@ -1117,7 +1122,8 @@ namespace Enf.OcsFFT.Core.Signals
 
                 for (int b = 0; b < bins; b++)
                 {
-                    double mag = 2.0 * Math.Sqrt(re[b] * re[b] + im[b] * im[b]) / Math.Max(1.0, winSum);
+                    double scale = (b == 0) ? (1.0 / Math.Max(1.0, winSum)) : (2.0 / Math.Max(1.0, winSum));
+                    double mag = Math.Sqrt(re[b] * re[b] + im[b] * im[b]) * scale;
                     double db = 20.0 * Math.Log10(Math.Max(1e-6, mag));
                     if (db < -110.0) db = -110.0;
                     power[b, f] = db;
@@ -1272,13 +1278,13 @@ namespace Enf.OcsFFT.Core.Signals
                 outQ[m] = qHb[m * 2];
             }
 
-            // 6. Complex Baseband Spectrum (fftshifted across [-fsOut/2, +fsOut/2))
-            int skip = Math.Min(nOut / 4, 16);
-            int fftLen = NextPow2(Math.Max(32, nOut - skip));
-            if (fftLen > nOut) fftLen = NextPow2(nOut) / 2;
-            fftLen = Math.Max(32, fftLen);
-            int start = Math.Max(0, nOut - fftLen);
-            int avail = Math.Min(fftLen, nOut - start);
+            // 6. Complex Baseband Spectrum (fftshifted across [-fsOut/2, +fsOut/2), skipping filter startup transient)
+            int skip = Math.Min(nOut / 2, Math.Max(16, cicStages * 4 + hbInfo.Taps.Length / 2));
+            int availAfterSkip = Math.Max(0, nOut - skip);
+            int fftLen = NextPow2(Math.Max(32, availAfterSkip));
+            if (availAfterSkip >= 32 && fftLen > availAfterSkip) fftLen = Math.Max(32, fftLen / 2);
+            int start = skip + Math.Max(0, availAfterSkip - fftLen);
+            int avail = Math.Min(fftLen, Math.Max(0, nOut - start));
 
             var cRe = new double[fftLen];
             var cIm = new double[fftLen];

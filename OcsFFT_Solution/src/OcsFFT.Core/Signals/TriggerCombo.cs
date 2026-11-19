@@ -395,18 +395,20 @@ namespace Enf.OcsFFT.Core.Signals
                         if (familyMatch)
                         {
                             double width = (stamp - _lastCrossIndex) / _sampleRateHz;
+                            double tolMin = 1e-9 * Math.Max(1e-12, _rule.MinSeconds);
+                            double tolMax = 1e-9 * Math.Max(1e-12, _rule.MaxSeconds);
                             bool hit;
                             if (_rule.Kind == WaveformRuleKind.Glitch)
                             {
-                                hit = width <= _rule.MaxSeconds;
+                                hit = width <= _rule.MaxSeconds + tolMax;
                             }
                             else if (_rule.Mode == WaveformWidthMode.Inside)
                             {
-                                hit = width >= _rule.MinSeconds && width <= _rule.MaxSeconds;
+                                hit = width >= _rule.MinSeconds - tolMin && width <= _rule.MaxSeconds + tolMax;
                             }
                             else
                             {
-                                hit = width < _rule.MinSeconds || width > _rule.MaxSeconds;
+                                hit = width < _rule.MinSeconds - tolMin || width > _rule.MaxSeconds + tolMax;
                             }
                             if (hit)
                             {

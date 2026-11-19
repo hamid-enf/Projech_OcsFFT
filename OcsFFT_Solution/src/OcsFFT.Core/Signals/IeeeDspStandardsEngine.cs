@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / IeeeDspStandardsEngine.cs
 // ---------------------------------------------------------------------
 // Tab 10 IEEE Computational Standards & Statistical DSP Engine:
@@ -806,41 +806,73 @@ namespace Enf.OcsFFT.Core.Signals
             double ringFreq = 1.8 / uiSec;
             double ringAmp = Math.Max(0.0, overshootPct) * 0.01;
 
-            // Generate alternating PRBS-like edges with controlled rise, ringing, RJ + PJ
+            // Generate PRBS7 NRZ bit stream with controlled rise, ringing, RJ + PJ
             var bits = new int[nUi];
-            for (int u = 0; u < nUi; u++) bits[u] = (u % 2 == 0) ? 1 : 0; // clean clock for IEEE 181 + TIE
+            int lfsr = 0x7F;
+            for (int u = 0; u < nUi; u++)
+            {
+                bits[u] = lfsr & 1;
+                int newBit = ((lfsr >> 6) ^ (lfsr >> 5)) & 1;
+                lfsr = ((lfsr << 1) | newBit) & 0x7F;
+                if (lfsr == 0) lfsr = 0x7F;
+            }
 
-            // Build smooth multi-cycle clock with RJ + PJ jittered edges
+            // Build smooth multi-UI waveform using actual jittered transition timestamps
             var edgeTimes = new double[nUi];
+            var isTransition = new bool[nUi];
             double pjFreq = 1.0 / (16.0 * uiSec);
             for (int u = 0; u < nUi; u++)
             {
                 double tIdeal = u * uiSec;
                 double jit = rjSec * NextGaussian(rng) + pjSec * Math.Sin(2.0 * Math.PI * pjFreq * tIdeal);
+                // Clamp edge perturbation inside +/- 0.42 UI so adjacent edges never invert order
+                jit = Math.Max(-0.42 * uiSec, Math.Min(0.42 * uiSec, jit));
                 edgeTimes[u] = tIdeal + jit;
-                if (u > 0) tieList.Add(jit);
+                isTransition[u] = u > 0 && bits[u] != bits[u - 1];
             }
 
+            int activeUi = 0;
             for (int i = 0; i < nTotal; i++)
             {
                 double t = i / fsHz;
-                int u = Math.Min(nUi - 1, (int)Math.Floor(t / uiSec));
-                double prevEdge = edgeTimes[u];
-                double dt = t - prevEdge;
-                int target = bits[u];
-                int prev = (u > 0) ? bits[u - 1] : 0;
+                while (activeUi + 1 < nUi && edgeTimes[activeUi + 1] <= t)
+                    activeUi++;
+
+                double dtEdge = t - edgeTimes[activeUi];
+                int target = bits[activeUi];
+                int prev = (activeUi > 0) ? bits[activeUi - 1] : 0;
                 double val;
-                if (dt >= 0.0)
+                if (activeUi == 0)
                 {
-                    double step = 0.5 * (1.0 + Math.Tanh((dt - 0.12 * uiSec) / (0.07 * uiSec)));
-                    double ring = ringAmp * Math.Exp(-dt / (0.28 * uiSec)) * Math.Sin(2.0 * Math.PI * ringFreq * dt);
+                    val = target;
+                }
+                else if (target != prev && dtEdge >= 0.0)
+                {
+                    double step = 0.5 * (1.0 + Math.Tanh((dtEdge - 0.12 * uiSec) / (0.07 * uiSec)));
+                    double ring = ringAmp * Math.Exp(-dtEdge / (0.28 * uiSec)) * Math.Sin(2.0 * Math.PI * ringFreq * dtEdge);
                     val = prev + (target - prev) * (step + ring);
                 }
                 else
                 {
-                    val = prev;
+                    val = target;
                 }
                 pulseTrain[i] = val + 0.004 * NextGaussian(rng);
+            }
+
+            // Measure actual 50%-crossing TIE directly from rendered pulseTrain (linearly interpolated vs recovered UI clock)
+            double idealMidOffset = 0.12 * uiSec;
+            for (int i = 1; i < nTotal; i++)
+            {
+                double a = pulseTrain[i - 1] - 0.5;
+                double b = pulseTrain[i] - 0.5;
+                if ((a < 0.0 && b >= 0.0) || (a >= 0.0 && b < 0.0))
+                {
+                    double frac = Math.Abs(b - a) > 1e-12 ? (-a / (b - a)) : 0.5;
+                    double tCross = (i - 1 + frac) / fsHz - idealMidOffset;
+                    long kIdeal = (long)Math.Round(tCross / uiSec);
+                    if (kIdeal >= 1 && kIdeal < nUi)
+                        tieList.Add(tCross - kIdeal * uiSec);
+                }
             }
 
             // 1. Core IEEE 181 Pulse Metrology

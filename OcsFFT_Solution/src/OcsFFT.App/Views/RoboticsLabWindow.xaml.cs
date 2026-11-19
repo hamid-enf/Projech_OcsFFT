@@ -13,6 +13,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -39,7 +40,7 @@ namespace Enf.OcsFFT.App.Views
         private DispatcherTimer _anim2dTimer;
         private JointTrajectory _animJ1;
         private JointTrajectory _animJ2;
-        private int _animIdx;
+        private Stopwatch _anim2dSw;
 
         // 3D Pick & Place animation + Quintic trajectory + TCP trail
         private DispatcherTimer _pickPlaceTimer;
@@ -83,6 +84,15 @@ namespace Enf.OcsFFT.App.Views
                 RefreshRobCatalogList();
                 RunRobAdvModule();
             };
+            Closed += delegate { StopAllRoboticsTimers(); };
+        }
+
+        private void StopAllRoboticsTimers()
+        {
+            if (_anim2dTimer != null) _anim2dTimer.Stop();
+            if (_pickPlaceTimer != null) _pickPlaceTimer.Stop();
+            if (_quinticTimer != null) _quinticTimer.Stop();
+            StopRoboticsAdvancedTimers();
         }
 
         private static void SetupPlot(NativeLinePlot plot, string xt, string yt, AxisTickStyle xs, AxisTickStyle ys)
@@ -109,18 +119,16 @@ namespace Enf.OcsFFT.App.Views
             _eStopActive = !_eStopActive;
             if (_eStopActive)
             {
-                if (_anim2dTimer != null) _anim2dTimer.Stop();
-                if (_pickPlaceTimer != null) _pickPlaceTimer.Stop();
-                if (_quinticTimer != null) _quinticTimer.Stop();
+                StopAllRoboticsTimers();
             }
             if (RobEstopBtn != null)
             {
-                RobEstopBtn.Content = _eStopActive ? "E-STOP LATCHED (CLICK RESET)" : "E-STOP";
+                RobEstopBtn.Content = _eStopActive ? "SIM STOP ACTIVE (CLICK RESET)" : "SIM PAUSE / STOP";
                 RobEstopBtn.Background = new SolidColorBrush(_eStopActive ? Color.FromRgb(220, 38, 38) : Color.FromRgb(185, 28, 28));
             }
             RobFooterText.Text = _eStopActive
-                ? "E-STOP ACTIVE — all joint motion halted (ISO 10218 Category 0 Stop)."
-                : "E-STOP cleared — servo drives re-enabled.";
+                ? "SIMULATION STOP ACTIVE — simulated motion timers & sliders paused (non-safety-rated software pause; not a hardware ISO 10218 E-Stop)."
+                : "Simulation stop cleared — simulated motion resumed.";
         }
 
         private void OnResetAllPose(object sender, RoutedEventArgs e)
@@ -129,9 +137,8 @@ namespace Enf.OcsFFT.App.Views
             _carryingWorkpiece = false;
             _pickPlacePhase = "Manual";
             _tcpTrail.Clear();
-            if (_pickPlaceTimer != null) _pickPlaceTimer.Stop();
-            if (_quinticTimer != null) _quinticTimer.Stop();
-            if (RobEstopBtn != null) RobEstopBtn.Content = "E-STOP";
+            StopAllRoboticsTimers();
+            if (RobEstopBtn != null) RobEstopBtn.Content = "SIM PAUSE / STOP";
             _suppressSliders = true;
             if (RobJ1Slider != null) RobJ1Slider.Value = 25;
             if (RobJ2Slider != null) RobJ2Slider.Value = -25;
@@ -179,8 +186,29 @@ namespace Enf.OcsFFT.App.Views
             bool elbowUp = Rob2dElbowUpCheck == null || Rob2dElbowUpCheck.IsChecked == true;
 
             IkResult2Link ik = KinematicsEngine2Link.TryIk(l1, l2, tx, ty, elbowUp);
-            double th1 = ik.Reachable ? ik.Solution.Theta1 : Math.Atan2(ty, tx);
-            double th2 = ik.Reachable ? ik.Solution.Theta2 : 0.0;
+            double th1, th2;
+            if (ik.Reachable)
+            {
+                th1 = ik.Solution.Theta1;
+                th2 = ik.Solution.Theta2;
+            }
+            else
+            {
+                double rTarget = Math.Sqrt(tx * tx + ty * ty);
+                double rMin = Math.Abs(l1 - l2);
+                if (rTarget < rMin)
+                {
+                    // Clamp to inner annular workspace boundary |l1 - l2| (folded elbow)
+                    th2 = Math.PI;
+                    th1 = Math.Atan2(ty, tx) - (l1 >= l2 ? 0.0 : Math.PI);
+                }
+                else
+                {
+                    // Clamp to outer circular workspace boundary l1 + l2 (extended elbow)
+                    th2 = 0.0;
+                    th1 = Math.Atan2(ty, tx);
+                }
+            }
 
             PlanarManipulabilityResult ell = RoboticsLabWorldEngine.ComputePlanarManipulability(l1, l2, th1, th2);
             Draw2dArmScene(l1, l2, th1, th2, tx, ty, ik.Reachable, ell);
@@ -202,7 +230,9 @@ namespace Enf.OcsFFT.App.Views
             }
 
             Point2D fk = KinematicsEngine2Link.Fk(l1, l2, th1, th2);
-            double trDur = tr1.Time.Length > 0 ? tr1.Time[tr1.Time.Length - 1] : 0.0;
+            double tDur1 = tr1.Time.Length > 0 ? tr1.Time[tr1.Time.Length - 1] : 0.0;
+            double tDur2 = tr2.Time.Length > 0 ? tr2.Time[tr2.Time.Length - 1] : 0.0;
+            double trDur = Math.Max(tDur1, tDur2);
             if (Rob2dReadoutBox != null)
             {
                 Rob2dReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
@@ -211,37 +241,68 @@ namespace Enf.OcsFFT.App.Views
                     "FK End-Eff  : ({3:F3}, {4:F3}) m\r\n" +
                     "Yoshikawa w : {5:F4}  ({6})\r\n" +
                     "Ellipsoid   : σ1={7:F3}, σ2={8:F3}, cond={9:F2}\r\n" +
-                    "S-Curve Dur : {10:F2} s ({11} pts @ 100 Hz)",
+                    "S-Curve Dur : {10:F2} s (J1={11:F2}s, J2={12:F2}s @ 100 Hz)",
                     ik.Reachable ? "REACHABLE" : "CLAMPED (OUT OF WORKSPACE)",
                     th1 * 180.0 / Math.PI, th2 * 180.0 / Math.PI,
                     fk.X, fk.Y,
                     ell.YoshikawaIndex, ell.IsSingular ? "NEAR SINGULARITY!" : "Well-Conditioned",
                     ell.MajorAxis, ell.MinorAxis, ell.ConditionNumber,
-                    trDur, tr1.Time.Length);
+                    trDur, tDur1, tDur2);
             }
+        }
+
+        private static double SampleTrajectoryAtTime(JointTrajectory tr, double tSec)
+        {
+            if (tr == null || tr.Time == null || tr.Position == null || tr.Time.Length == 0) return 0.0;
+            int n = tr.Time.Length;
+            if (tSec <= tr.Time[0]) return tr.Position[0];
+            if (tSec >= tr.Time[n - 1]) return tr.Position[n - 1];
+            for (int i = 1; i < n; i++)
+            {
+                if (tr.Time[i] >= tSec)
+                {
+                    double dt = tr.Time[i] - tr.Time[i - 1];
+                    double alpha = dt > 1e-12 ? (tSec - tr.Time[i - 1]) / dt : 1.0;
+                    return tr.Position[i - 1] + alpha * (tr.Position[i] - tr.Position[i - 1]);
+                }
+            }
+            return tr.Position[n - 1];
         }
 
         private void OnAnimate2dArm(object sender, RoutedEventArgs e)
         {
             if (_eStopActive) return;
             Solve2dArm();
-            if (_animJ1 == null || _animJ1.Position.Length < 2) return;
+            if (_animJ1 == null || _animJ2 == null || _animJ1.Time.Length < 2 || _animJ2.Time.Length < 2) return;
             if (_anim2dTimer != null) _anim2dTimer.Stop();
-            _animIdx = 0;
+            double totalDur = Math.Max(
+                _animJ1.Time[_animJ1.Time.Length - 1],
+                _animJ2.Time[_animJ2.Time.Length - 1]);
+            _anim2dSw = Stopwatch.StartNew();
             _anim2dTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(22) };
             _anim2dTimer.Tick += delegate
             {
-                if (_eStopActive || _animIdx >= _animJ1.Position.Length)
+                double tNow = _anim2dSw != null ? _anim2dSw.Elapsed.TotalSeconds : totalDur;
+                if (_eStopActive || tNow >= totalDur)
                 {
                     _anim2dTimer.Stop();
+                    if (!_eStopActive)
+                    {
+                        double l1F = Math.Max(0.05, ParseD(Rob2dL1Box, 0.34));
+                        double l2F = Math.Max(0.05, ParseD(Rob2dL2Box, 0.28));
+                        double th1F = SampleTrajectoryAtTime(_animJ1, totalDur) * Math.PI / 180.0;
+                        double th2F = SampleTrajectoryAtTime(_animJ2, totalDur) * Math.PI / 180.0;
+                        PlanarManipulabilityResult ellF = RoboticsLabWorldEngine.ComputePlanarManipulability(l1F, l2F, th1F, th2F);
+                        Draw2dArmScene(l1F, l2F, th1F, th2F, ParseD(Rob2dXBox, 0.36), ParseD(Rob2dYBox, 0.24), true, ellF);
+                    }
                     return;
                 }
-                double l1 = ParseD(Rob2dL1Box, 0.34), l2 = ParseD(Rob2dL2Box, 0.28);
-                double th1 = _animJ1.Position[_animIdx] * Math.PI / 180.0;
-                double th2 = _animIdx < _animJ2.Position.Length ? _animJ2.Position[_animIdx] * Math.PI / 180.0 : 0.0;
+                double l1 = Math.Max(0.05, ParseD(Rob2dL1Box, 0.34));
+                double l2 = Math.Max(0.05, ParseD(Rob2dL2Box, 0.28));
+                double th1 = SampleTrajectoryAtTime(_animJ1, tNow) * Math.PI / 180.0;
+                double th2 = SampleTrajectoryAtTime(_animJ2, tNow) * Math.PI / 180.0;
                 PlanarManipulabilityResult ell = RoboticsLabWorldEngine.ComputePlanarManipulability(l1, l2, th1, th2);
                 Draw2dArmScene(l1, l2, th1, th2, ParseD(Rob2dXBox, 0.36), ParseD(Rob2dYBox, 0.24), true, ell);
-                _animIdx += 2;
             };
             _anim2dTimer.Start();
         }
@@ -362,6 +423,12 @@ namespace Enf.OcsFFT.App.Views
         private void OnRob6DofSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_suppressSliders || !IsLoaded) return;
+            if (_eStopActive)
+            {
+                if (RobFooterText != null)
+                    RobFooterText.Text = "SIMULATION STOP ACTIVE — clear Sim Stop before moving simulated joints.";
+                return;
+            }
             _pickPlacePhase = "Manual";
             Render3d6DofArm();
         }
@@ -374,6 +441,16 @@ namespace Enf.OcsFFT.App.Views
             double z = ParseD(Rob3dIkZBox, 0.48);
             double payload = Math.Max(0.0, ParseD(Rob3dPayloadBox, 1.5));
             Arm6DofChainResult ik = RoboticsLabWorldEngine.Solve6DofPositionIk(x, y, z, Read6DofSliders(), CurrentPreset, payload);
+            if (!ik.IkConverged)
+            {
+                if (Rob3dReadoutBox != null)
+                    Rob3dReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                        "IK FAILED (Target=({0:F3},{1:F3},{2:F3}) m, Residual={3:F4} m >= 0.025 m) — target unreachable or blocked by joint limits; sliders unchanged.",
+                        x, y, z, ik.IkErrorMeters);
+                if (RobFooterText != null)
+                    RobFooterText.Text = string.Format(CultureInfo.InvariantCulture, "6-DOF IK failed to converge (err={0:F4} m).", ik.IkErrorMeters);
+                return;
+            }
             _suppressSliders = true;
             RobJ1Slider.Value = ik.JointAnglesDeg[0];
             RobJ2Slider.Value = ik.JointAnglesDeg[1];
@@ -383,7 +460,8 @@ namespace Enf.OcsFFT.App.Views
             RobJ6Slider.Value = ik.JointAnglesDeg[5];
             _suppressSliders = false;
             _pickPlacePhase = "IK Target";
-            Render3d6DofArm(ik);
+            // Recompute FK from the actual clamped UI slider values so display & telemetry match
+            Render3d6DofArm(null);
         }
 
         private void OnQuinticMoveToTarget(object sender, RoutedEventArgs e)
@@ -395,6 +473,14 @@ namespace Enf.OcsFFT.App.Views
             double payload = Math.Max(0.0, ParseD(Rob3dPayloadBox, 1.5));
             double[] startQ = Read6DofSliders();
             Arm6DofChainResult ik = RoboticsLabWorldEngine.Solve6DofPositionIk(x, y, z, startQ, CurrentPreset, payload);
+            if (!ik.IkConverged)
+            {
+                if (Rob3dReadoutBox != null)
+                    Rob3dReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
+                        "Quintic Move ABORTED: IK did not converge for ({0:F3},{1:F3},{2:F3}) m (err={3:F4} m).",
+                        x, y, z, ik.IkErrorMeters);
+                return;
+            }
             _quinticFrames = RoboticsLabWorldEngine.PlanQuinticJointTrajectory(startQ, ik.JointAnglesDeg, 1.6, 48, CurrentPreset, payload);
             if (_quinticFrames == null || _quinticFrames.Length == 0) return;
             if (_pickPlaceTimer != null) _pickPlaceTimer.Stop();
@@ -432,6 +518,15 @@ namespace Enf.OcsFFT.App.Views
                 new Point3DInfo(0.42, -0.28, 0.16),
                 new Point3DInfo(0.38, 0.30, 0.16));
             if (_pickPlaceFrames == null || _pickPlaceFrames.Length == 0) return;
+            PickPlaceKeyframe lastKf = _pickPlaceFrames[_pickPlaceFrames.Length - 1];
+            if (lastKf.IkFailed)
+            {
+                if (Rob3dReadoutBox != null)
+                    Rob3dReadoutBox.Text = "Pick & Place ABORTED: " + lastKf.FailureReason;
+                if (RobFooterText != null)
+                    RobFooterText.Text = lastKf.FailureReason;
+                return;
+            }
             if (_pickPlaceTimer != null) _pickPlaceTimer.Stop();
             _pickPlaceIdx = 0;
             _pickPlaceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
@@ -1029,7 +1124,9 @@ namespace Enf.OcsFFT.App.Views
         {
             if (box == null) return fallback;
             double v;
-            return double.TryParse(box.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : fallback;
+            if (!double.TryParse(box.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                return fallback;
+            return (double.IsNaN(v) || double.IsInfinity(v)) ? fallback : v;
         }
     }
 }

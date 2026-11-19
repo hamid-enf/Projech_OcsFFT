@@ -184,23 +184,56 @@ namespace Enf.OcsFFT.Core.Robotics
                     double ez = targetZ - t06[2, 3];
                     double posErr = Math.Sqrt(ex * ex + ey * ey + ez * ez);
 
-                    // Orientation error vector in world frame: 0.5 * sum (n_cur x n_des + s_cur x s_des + a_cur x a_des)
-                    double rx = 0.5 * (t06[1, 0] * rTarget[2, 0] - t06[2, 0] * rTarget[1, 0]
-                                     + t06[1, 1] * rTarget[2, 1] - t06[2, 1] * rTarget[1, 1]
-                                     + t06[1, 2] * rTarget[2, 2] - t06[2, 2] * rTarget[1, 2]);
-                    double ry = 0.5 * (t06[2, 0] * rTarget[0, 0] - t06[0, 0] * rTarget[2, 0]
-                                     + t06[2, 1] * rTarget[0, 1] - t06[0, 1] * rTarget[2, 1]
-                                     + t06[2, 2] * rTarget[0, 2] - t06[0, 2] * rTarget[2, 2]);
-                    double rz = 0.5 * (t06[0, 0] * rTarget[1, 0] - t06[1, 0] * rTarget[0, 0]
-                                     + t06[0, 1] * rTarget[1, 1] - t06[1, 1] * rTarget[0, 1]
-                                     + t06[0, 2] * rTarget[1, 2] - t06[1, 2] * rTarget[0, 2]);
-
-                    // Exact rotation angle from trace(R_target * R_cur^T)
-                    double trace = 0.0;
+                    // SO(3) axis-angle orientation error via R_err = R_target * R_cur^T (stable near 180 deg)
+                    double[,] rErr = new double[3, 3];
                     for (int r = 0; r < 3; r++)
-                        for (int c = 0; c < 3; c++) trace += rTarget[r, c] * t06[r, c];
+                        for (int c = 0; c < 3; c++)
+                            rErr[r, c] = rTarget[r, 0] * t06[c, 0] + rTarget[r, 1] * t06[c, 1] + rTarget[r, 2] * t06[c, 2];
+
+                    double trace = rErr[0, 0] + rErr[1, 1] + rErr[2, 2];
                     double cosAng = Math.Max(-1.0, Math.Min(1.0, 0.5 * (trace - 1.0)));
-                    double oriErrDeg = Math.Acos(cosAng) * 180.0 / Math.PI;
+                    double angRad = Math.Acos(cosAng);
+                    double oriErrDeg = angRad * 180.0 / Math.PI;
+                    double rx, ry, rz;
+                    if (angRad < 1e-6)
+                    {
+                        rx = 0.5 * (rErr[2, 1] - rErr[1, 2]);
+                        ry = 0.5 * (rErr[0, 2] - rErr[2, 0]);
+                        rz = 0.5 * (rErr[1, 0] - rErr[0, 1]);
+                    }
+                    else if (Math.PI - angRad < 0.05)
+                    {
+                        // Near 180 deg: extract rotation axis from diagonal of (R_err + I)/2 so gradient stays non-zero
+                        double ax = Math.Sqrt(Math.Max(0.0, 0.5 * (rErr[0, 0] + 1.0)));
+                        double ay = Math.Sqrt(Math.Max(0.0, 0.5 * (rErr[1, 1] + 1.0)));
+                        double az = Math.Sqrt(Math.Max(0.0, 0.5 * (rErr[2, 2] + 1.0)));
+                        if (ax >= ay && ax >= az)
+                        {
+                            ay = rErr[0, 1] >= 0 ? ay : -ay;
+                            az = rErr[0, 2] >= 0 ? az : -az;
+                        }
+                        else if (ay >= ax && ay >= az)
+                        {
+                            ax = rErr[1, 0] >= 0 ? ax : -ax;
+                            az = rErr[1, 2] >= 0 ? az : -az;
+                        }
+                        else
+                        {
+                            ax = rErr[2, 0] >= 0 ? ax : -ax;
+                            ay = rErr[2, 1] >= 0 ? ay : -ay;
+                        }
+                        double nrm = Math.Max(1e-9, Math.Sqrt(ax * ax + ay * ay + az * az));
+                        rx = angRad * ax / nrm;
+                        ry = angRad * ay / nrm;
+                        rz = angRad * az / nrm;
+                    }
+                    else
+                    {
+                        double sFac = angRad / (2.0 * Math.Sin(angRad));
+                        rx = sFac * (rErr[2, 1] - rErr[1, 2]);
+                        ry = sFac * (rErr[0, 2] - rErr[2, 0]);
+                        rz = sFac * (rErr[1, 0] - rErr[0, 1]);
+                    }
 
                     double cost = posErr + 0.005 * oriErrDeg;
                     if (cost < seedBestCost)
@@ -516,9 +549,22 @@ namespace Enf.OcsFFT.Core.Robotics
                         }
                 }
 
-            int sc = ClampIdx((int)(startX / res), n), sr = ClampIdx((int)(startY / res), n);
-            int gc = ClampIdx((int)(goalX / res), n), gr = ClampIdx((int)(goalY / res), n);
-            blocked[sr, sc] = false; blocked[gr, gc] = false;
+            int sc = (int)Math.Floor(startX / res), sr = (int)Math.Floor(startY / res);
+            int gc = (int)Math.Floor(goalX / res), gr = (int)Math.Floor(goalY / res);
+            if (sc < 0 || sc >= n || sr < 0 || sr >= n || gc < 0 || gc >= n || gr < 0 || gr >= n
+                || blocked[sr, sc] || blocked[gr, gc])
+            {
+                return new PlannedPathResult
+                {
+                    PathX = new double[0],
+                    PathY = new double[0],
+                    PathLengthM = 0.0,
+                    NodesExplored = 0,
+                    Found = false,
+                    PlannerName = "A* Grid",
+                    Summary = "A* Grid: Failed — start or goal is out of bounds or inside an inflated obstacle."
+                };
+            }
 
             var gScore = new double[n, n];
             var fScore = new double[n, n];
@@ -559,6 +605,8 @@ namespace Enf.OcsFFT.Core.Robotics
                 {
                     int nr = r + dr[k], nc = c + dc[k];
                     if (nr < 0 || nr >= n || nc < 0 || nc >= n || blocked[nr, nc] || closed[nr, nc]) continue;
+                    // Prevent diagonal corner cutting through adjacent blocked cells
+                    if (k >= 4 && (blocked[r, nc] || blocked[nr, c])) continue;
                     double step = k < 4 ? 1.0 : 1.41421356;
                     double candG = gScore[r, c] + step;
                     if (candG < gScore[nr, nc])
@@ -655,19 +703,36 @@ namespace Enf.OcsFFT.Core.Robotics
                 int newIdx = nodesX.Count;
                 nodesX.Add(candX); nodesY.Add(candY); parent.Add(bestPar); cost.Add(bestC);
 
-                // Rewire neighbors
+                // Rewire neighbors and propagate updated cost to descendants
                 for (int i = 0; i < newIdx; i++)
                 {
                     double d = Math.Sqrt((candX - nodesX[i]) * (candX - nodesX[i]) + (candY - nodesY[i]) * (candY - nodesY[i]));
                     if (d < rewireRadius && bestC + d < cost[i] && IsSegmentClear(candX, candY, nodesX[i], nodesY[i], obstacles, 0.08))
                     {
+                        double delta = cost[i] - (bestC + d);
                         parent[i] = newIdx;
                         cost[i] = bestC + d;
+                        // Propagate cost reduction to descendants
+                        var qBfs = new Queue<int>();
+                        qBfs.Enqueue(i);
+                        while (qBfs.Count > 0)
+                        {
+                            int curN = qBfs.Dequeue();
+                            for (int ch = 0; ch < nodesX.Count; ch++)
+                            {
+                                if (parent[ch] == curN)
+                                {
+                                    cost[ch] -= delta;
+                                    qBfs.Enqueue(ch);
+                                }
+                            }
+                        }
                     }
                 }
 
                 double dGoal = Math.Sqrt((candX - goalX) * (candX - goalX) + (candY - goalY) * (candY - goalY));
-                if (dGoal < 0.25 && bestC + dGoal < bestGoalCost)
+                if (dGoal < 0.25 && bestC + dGoal < bestGoalCost
+                    && IsSegmentClear(candX, candY, goalX, goalY, obstacles, 0.08))
                 {
                     bestGoalCost = bestC + dGoal;
                     goalNode = newIdx;
@@ -677,7 +742,8 @@ namespace Enf.OcsFFT.Core.Robotics
             var px = new List<double>();
             var py = new List<double>();
             double len = 0.0;
-            bool found = goalNode >= 0;
+            bool found = goalNode >= 0 && IsSegmentClear(startX, startY, startX, startY, obstacles, 0.08)
+                && IsSegmentClear(goalX, goalY, goalX, goalY, obstacles, 0.08);
             if (found)
             {
                 px.Add(goalX); py.Add(goalY);
@@ -689,7 +755,16 @@ namespace Enf.OcsFFT.Core.Robotics
                 }
                 px.Reverse(); py.Reverse();
                 for (int i = 1; i < px.Count; i++)
+                {
+                    if (!IsSegmentClear(px[i - 1], py[i - 1], px[i], py[i], obstacles, 0.08))
+                    {
+                        found = false;
+                        px.Clear();
+                        py.Clear();
+                        break;
+                    }
                     len += Math.Sqrt((px[i] - px[i - 1]) * (px[i] - px[i - 1]) + (py[i] - py[i - 1]) * (py[i] - py[i - 1]));
+                }
             }
 
             return new PlannedPathResult
@@ -866,7 +941,7 @@ namespace Enf.OcsFFT.Core.Robotics
                 OdomAteRmseM = odomRmse,
                 EkfAteRmseM = ekfRmse,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "EKF-SLAM ({0} steps, {1} landmarks): Odometry Drift ATE={2:F3} m -> EKF ATE={3:F3} m (3σ={4:F3} m)",
+                    "EKF Localization (Known Landmarks, {0} steps, {1} landmarks): Odom Drift ATE={2:F3} m -> EKF ATE={3:F3} m (3σ={4:F3} m)",
                     n, lmX.Length, odomRmse, ekfRmse, sigMaj[n - 1])
             };
         }
@@ -1024,7 +1099,7 @@ namespace Enf.OcsFFT.Core.Robotics
             };
         }
 
-        // ---- Shared Kinematics Helpers ----
+        // ---- Shared Kinematics Helpers (unified with RoboticsLabWorldEngine) ----
         public static double[,] ComputeT06(double[] qDeg, Robot6DofPreset preset)
         {
             DhFrameEntry[] dh = BuildDhTable(qDeg, preset);
@@ -1036,39 +1111,26 @@ namespace Enf.OcsFFT.Core.Robotics
 
         public static DhFrameEntry[] BuildDhTable(double[] qDeg, Robot6DofPreset preset)
         {
-            double[] d, a, alpha;
-            if (preset == Robot6DofPreset.KukaKr6)
-            {
-                d = new[] { 0.40, 0.0, 0.0, 0.42, 0.0, 0.09 };
-                a = new[] { 0.025, 0.455, 0.035, 0.0, 0.0, 0.0 };
-                alpha = new[] { 90.0, 0.0, 90.0, -90.0, 90.0, 0.0 };
-            }
-            else if (preset == Robot6DofPreset.DesktopArm)
-            {
-                d = new[] { 0.14, 0.0, 0.0, 0.19, 0.0, 0.07 };
-                a = new[] { 0.0, -0.24, -0.20, 0.0, 0.0, 0.0 };
-                alpha = new[] { 90.0, 0.0, 0.0, 90.0, -90.0, 0.0 };
-            }
-            else
-            {
-                d = new[] { 0.163, 0.0, 0.0, 0.133, 0.100, 0.100 };
-                a = new[] { 0.0, -0.425, -0.392, 0.0, 0.0, 0.0 };
-                alpha = new[] { 90.0, 0.0, 0.0, 90.0, -90.0, 0.0 };
-            }
+            double[] a, d, alphaRad, thetaOffRad, massKg, minDeg, maxDeg;
+            RoboticsLabWorldEngine.GetUnifiedPresetModel(
+                preset, out a, out d, out alphaRad, out thetaOffRad, out massKg, out minDeg, out maxDeg);
 
             var entries = new DhFrameEntry[6];
             double[,] t = Identity4();
             for (int i = 0; i < 6; i++)
             {
-                double th = (qDeg != null && i < qDeg.Length) ? qDeg[i] : 0.0;
-                t = Mul4(t, DhMatrix(th * Math.PI / 180.0, d[i], a[i], alpha[i] * Math.PI / 180.0));
+                double qRaw = (qDeg != null && i < qDeg.Length && !double.IsNaN(qDeg[i]) && !double.IsInfinity(qDeg[i])) ? qDeg[i] : 0.0;
+                double qClamped = Math.Max(minDeg[i], Math.Min(maxDeg[i], qRaw));
+                double thTotalDeg = qClamped + thetaOffRad[i] * 180.0 / Math.PI;
+                double alphaDeg = alphaRad[i] * 180.0 / Math.PI;
+                t = Mul4(t, DhMatrix(thTotalDeg * Math.PI / 180.0, d[i], a[i], alphaRad[i]));
                 entries[i] = new DhFrameEntry
                 {
                     JointIndex = i + 1,
-                    ThetaDeg = th,
+                    ThetaDeg = thTotalDeg,
                     D_Meters = d[i],
                     A_Meters = a[i],
-                    AlphaDeg = alpha[i],
+                    AlphaDeg = alphaDeg,
                     Origin = new Point3DInfo(t[0, 3], t[1, 3], t[2, 3])
                 };
             }

@@ -1,4 +1,4 @@
-﻿// Actual Signal Lab recipe-preview body, split for a testable partial boundary.
+// Actual Signal Lab recipe-preview body, split for a testable partial boundary.
 // The product XAML handler delegates here; generation and SciChart are unchanged.
 using System;
 using System.Windows;
@@ -75,7 +75,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         both[0] = chA;
                         both[1] = chB;
-                        XyChart.SetTrace(both[0], both[1], _profile.ScopeMaxPointsPerRender);
+                        XyChart.SetParametricData(0, both[0], both[1]);
                     }
 
                     UpdateContinuityBadge(

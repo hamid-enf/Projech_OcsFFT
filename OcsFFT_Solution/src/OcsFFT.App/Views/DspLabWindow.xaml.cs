@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly DispatcherTimer _hwTimer;
 
         // ---- Tab 1 state (RC / RL / RLC) ----
+        private bool _userRanCircuitTab1;
         private CircuitSpec _lastCircuitSpec;
         private CircuitSimulationResult _lastCircuitSim;
         private CircuitBodeResult _lastCircuitBode;
@@ -93,6 +94,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _vfyVivadoOut;
         private double _vfyFs = 48000.0;
         private string _vfySourceLabel = "Sim Target";
+        private string _vfyTargetContextSig = "";
         private VivadoFilterVerificationReport _vfyReport;
         private int _vfyRunCounter;
 
@@ -155,7 +157,9 @@ namespace Enf.OcsFFT.App.Views
             Closed += delegate
             {
                 StopControlHilPid();
+                StopHardwareSweepAndPwmOnClose();
                 StopAudioLabResources();
+                StopCurriculumTimers();
                 _hwTimer.Stop();
                 if (_scopeTap != null) _scopeTap.Dispose();
                 DspLabBridge.StimulusPublished -= OnBridgeStimulusPublished;
@@ -461,6 +465,7 @@ namespace Enf.OcsFFT.App.Views
             if (VfyNBox != null) VfyNBox.Text = _vfyInput.Length.ToString(CultureInfo.InvariantCulture);
             if (VfyFsBox != null) VfyFsBox.Text = _vfyFs.ToString("0.###", CultureInfo.InvariantCulture);
             if (VfyStimSourceCombo != null) VfyStimSourceCombo.SelectedIndex = 5;
+            MarkVerifyTargetStaleIfPresent("Bridge stimulus replaced verify input.");
 
             _xfftInRe = (double[])payload.Primary.Clone();
             _xfftInIm = payload.Secondary != null && payload.Secondary.Length == payload.Primary.Length
@@ -471,7 +476,7 @@ namespace Enf.OcsFFT.App.Views
             if (XfftSourceCombo != null) XfftSourceCombo.SelectedIndex = 2;
 
             RunXfftReference();
-            GlobalHintText.Text = "Loaded Signal Lab waveform ('" + payload.Label + "', "
+            GlobalHintText.Text = "Loaded Signal Lab waveform ('" + payload.Label + "', layout=" + payload.ChannelLayout + ", units=" + payload.Units + ", "
                 + payload.Primary.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
                 + payload.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz) into Filter Verification & XFFT tabs.";
         }
@@ -564,6 +569,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunCircuitSim(object sender, RoutedEventArgs e)
         {
+            _userRanCircuitTab1 = true;
             RunCircuitSimulation();
             AnnounceSim("Tab 1 Passive Circuit simulated (" + (_lastCircuitSpec != null ? _lastCircuitSpec.Topology.ToString() : "OK") + ")");
         }
@@ -1037,10 +1043,13 @@ namespace Enf.OcsFFT.App.Views
             if (twoCh)
             {
                 if (_hilVinBuf == null || _hilVinBuf.Length != want) _hilVinBuf = new double[want];
-                // Read both channels back-to-back in same UI tick and crop from common tail
-                int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatest(_hilVinBuf);
-                int gotOut2 = ScopeTapHub.Channels[voutCh].SnapshotLatest(_hilScopeBuf);
-                if (gotIn >= 32 && gotOut2 >= 32)
+                long endIn, verIn, epIn, endOut, verOut, epOut;
+                object winIn, winOut;
+                int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatestForMeasurement(
+                    _hilVinBuf, hdr, out endIn, out winIn, out verIn, out epIn);
+                int gotOut2 = ScopeTapHub.Channels[voutCh].SnapshotLatestForMeasurement(
+                    _hilScopeBuf, hdr, out endOut, out winOut, out verOut, out epOut);
+                if (gotIn >= 32 && gotOut2 >= 32 && epIn == epOut)
                 {
                     int n = Math.Min(gotIn, gotOut2);
                     var vinSlice = new double[n];
@@ -1225,6 +1234,7 @@ namespace Enf.OcsFFT.App.Views
             _fltFc1 = fc1;
             _fltFc2 = fc2;
             _fltPassType = pass;
+            MarkVerifyTargetStaleIfPresent("Filter design parameters updated.");
 
             try
             {
@@ -1766,7 +1776,34 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _vfyInput = x;
+            MarkVerifyTargetStaleIfPresent("Verification stimulus rebuilt.");
             VfyFileStatusText.Text = "Stimulus ready (" + n.ToString("N0", CultureInfo.InvariantCulture) + " samples @ " + FormatSiHz(fs) + ").";
+        }
+
+        private string ComputeVerifyContextSig()
+        {
+            double inHash = 0.0;
+            if (_vfyInput != null)
+            {
+                for (int i = 0; i < _vfyInput.Length; i += Math.Max(1, _vfyInput.Length / 32))
+                    inHash = inHash * 1.00013 + _vfyInput[i] * (i + 1);
+            }
+            int tapCount = _fltFirTaps != null ? _fltFirTaps.Length : (_fltSos != null ? _fltSos.SectionCount * 6 : (_fltCustomB != null ? _fltCustomB.Length : 0));
+            FixedPointFormat fp = ReadVerifyFp();
+            return string.Format(CultureInfo.InvariantCulture,
+                "{0}|{1:G6}|{2:G8}|{3:G6}|{4:G6}|{5}|{6}|{7}.{8}",
+                _vfyInput != null ? _vfyInput.Length : 0, _vfyFs, inHash,
+                _fltFs, _fltFc1, _fltPassType, tapCount, fp.WordBits, fp.FractionalBits);
+        }
+
+        private void MarkVerifyTargetStaleIfPresent(string reason)
+        {
+            if (_vfyVivadoOut != null && _vfyVivadoOut.Length > 0 && !string.IsNullOrEmpty(_vfyTargetContextSig))
+            {
+                string cur = ComputeVerifyContextSig();
+                if (!string.Equals(cur, _vfyTargetContextSig, StringComparison.Ordinal) && VfyFileStatusText != null)
+                    VfyFileStatusText.Text = "STALE TARGET: " + reason + " Reload or re-simulate Vivado target before verifying.";
+            }
         }
 
         private void OnImportVerifyStimulus(object sender, RoutedEventArgs e)
@@ -1860,6 +1897,7 @@ namespace Enf.OcsFFT.App.Views
 
                 _vfyVivadoOut = res.Y;
                 _vfySourceLabel = IOPath.GetFileName(dlg.FileName);
+                _vfyTargetContextSig = ComputeVerifyContextSig();
                 VfyFileStatusText.Text = "Loaded " + res.LinesParsed.ToString("N0", CultureInfo.InvariantCulture)
                     + " Vivado output samples from " + _vfySourceLabel
                     + (res.WarningLines.Length > 0 ? (" (" + res.WarningLines.Length + " skipped lines)") : "") + ".";
@@ -1884,6 +1922,7 @@ namespace Enf.OcsFFT.App.Views
 
             _vfyVivadoOut = target;
             _vfySourceLabel = "Sim Q" + (fp.WordBits - fp.FractionalBits) + "." + fp.FractionalBits + " (lag=" + delay + ")";
+            _vfyTargetContextSig = ComputeVerifyContextSig();
             VfyFileStatusText.Text = "Simulated FPGA target output (" + _vfySourceLabel + ").";
             RunFilterVerification();
             AnnounceSim("Tab 5 Vivado Filter Target simulated: " + _vfySourceLabel);
@@ -1906,9 +1945,20 @@ namespace Enf.OcsFFT.App.Views
             double[] qRefOut = ComputeReferenceFilterOutput(_vfyInput, true);
             if (refOut == null) return;
 
+            string curSig = ComputeVerifyContextSig();
+            bool isStale = !string.IsNullOrEmpty(_vfyTargetContextSig)
+                && !string.Equals(curSig, _vfyTargetContextSig, StringComparison.Ordinal);
+
             bool autoAlign = VfyAutoAlignCheck == null || VfyAutoAlignCheck.IsChecked == true;
             _vfyReport = VivadoVerificationEngine.VerifyFilterWithVivado(
                 _vfyInput, refOut, _vfyVivadoOut, _vfyFs, autoAlign, qRefOut, _fltFc1, _fltPassType);
+
+            if (isStale)
+            {
+                _vfyReport.Verdict = VerdictStatus.Suspect;
+                _vfyReport.Findings.Insert(0, "STALE TARGET: Stimulus, sample rate, Q-format, or Tab 2 filter changed after loading target output. Re-export stimulus and reload Vivado output.");
+                VfyFileStatusText.Text = "STALE TARGET WARNING: input/filter modified since target load (" + _vfySourceLabel + ").";
+            }
 
             _vfyRunCounter++;
             if (VfyHistoryList != null)
@@ -2170,6 +2220,14 @@ namespace Enf.OcsFFT.App.Views
                 _xfftReport.Strengths.Clear();
                 _xfftReport.Findings.Clear();
                 _xfftReport.Findings.Add("No Vivado XFFT target output loaded — showing IEEE-754 reference spectrum only.");
+            }
+            if (XfftSourceCombo != null && XfftSourceCombo.SelectedIndex == 2 && _bridgePayload != null)
+            {
+                if (Math.Abs(fs - _bridgePayload.SampleRateHz) > 0.5)
+                    _xfftReport.Findings.Add(string.Format(CultureInfo.InvariantCulture,
+                        "WARNING: Bridge payload Fs={0:0.###} Hz was overridden to {1:0.###} Hz without resampling; frequency axis is scaled.",
+                        _bridgePayload.SampleRateHz, fs));
+                _xfftReport.Findings.Add("Bridge payload metadata: layout=" + _bridgePayload.ChannelLayout + ", units=" + _bridgePayload.Units + ".");
             }
 
             RenderXfftChartsAndReport(hasTarget);

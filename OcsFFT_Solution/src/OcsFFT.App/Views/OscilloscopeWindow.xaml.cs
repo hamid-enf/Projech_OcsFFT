@@ -4561,11 +4561,13 @@ namespace Enf.OcsFFT.App.Views
         private int AutoSweepBudgetMs()
         {
             // Keep AUTO free-run responsive while giving slow timebases, low sample rates,
-            // and rare multi-sample rules (Runt/Glitch/Pulse) enough budget to capture a full window.
+            // and rare multi-sample rules (Runt/Glitch/Sequence/EventCount) enough budget
+            // to capture a full pre+post window containing an infrequent pulse event.
             double windowSeconds = _displayWindowSamples / Math.Max(1.0, _activeSampleRate);
             int minForWindow = (int)Math.Ceiling(windowSeconds * 2200.0) + 300;
-            int minBudget = _trigType != 0 ? 650 : 260;
-            return Math.Max(minBudget, Math.Min(4000, Math.Max(minForWindow, (int)(windowSeconds * 2500.0))));
+            bool rareRule = _trigType == 3 || _trigType == 4 || _trigType == 9 || _trigType == 10;
+            int minBudget = rareRule ? 1500 : (_trigType != 0 ? 650 : 260);
+            return Math.Max(minBudget, Math.Min(4500, Math.Max(minForWindow, (int)(windowSeconds * 2500.0))));
         }
 
         private void OnAutoSweepTimer(object sender, EventArgs e)
@@ -4768,16 +4770,19 @@ namespace Enf.OcsFFT.App.Views
             }
             _lastTriggerStatus = "AUTO (free-run)";
             // If the operator switched to Runt/Glitch before any window was captured (or before manually
-            // tuning the thresholds), automatically fit unedited defaults to the first real observed waveform
+            // tuning the thresholds), automatically fit unedited defaults to the observed waveform
             // so Runt [0.1..0.7 V] and Glitch [0 V / 100 us] don't silently miss 0..3.3 V or AC-coupled signals.
+            // Only lock _userEditedTrigFamily when an actual Runt/Glitch pulse was observed in the chunk
+            // so an empty first sweep never prevents locking onto a Runt/Glitch that arrives later.
             if ((_trigType == 3 || _trigType == 4)
                 && _trigType < _userEditedTrigFamily.Length
                 && !_userEditedTrigFamily[_trigType]
                 && _lastAutoSweepChunk != null && _lastAutoSweepChunk.Length >= 8)
             {
-                if (FitTriggerParametersForFamily(_trigType, _trigChannel, false))
+                bool observedHit;
+                if (FitTriggerParametersForFamilyCore(_trigType, _trigChannel, false, out observedHit))
                 {
-                    _userEditedTrigFamily[_trigType] = true;
+                    if (observedHit) _userEditedTrigFamily[_trigType] = true;
                     UpdateTriggerControls();
                     ApplyTriggerOptionsLive();
                 }
@@ -6300,6 +6305,7 @@ namespace Enf.OcsFFT.App.Views
             TriggerEdge cachedEdge = TriggerEdge.Rising;
             IStreamTrigger cachedAdvanced = null;
             int cachedPairedChannel = -1;
+            bool triedNormalAutoFit = false;
             // R24/V2 S5-03: the generation rides the loop head — a task
             // that missed the stop flag's 250 ms window still exits at its
             // NEXT iteration once a newer arm owns the run (the old
@@ -6429,6 +6435,11 @@ namespace Enf.OcsFFT.App.Views
                             pairedChannel = cachedPairedChannel;
                         }
                     }
+                    bool probeNormalFit = !_singleShot && !_autoMode && !triedNormalAutoFit
+                        && (triggerType == 3 || triggerType == 4)
+                        && triggerType < _userEditedTrigFamily.Length
+                        && !_userEditedTrigFamily[triggerType];
+                    long armStartTicks = probeNormalFit ? MonoClock.Ticks : 0L;
                     if (triggerType == 0 && advanced == null)
                     {
                         result = TriggeredAcquisition.CaptureMulti(
@@ -6442,9 +6453,48 @@ namespace Enf.OcsFFT.App.Views
                         result = TriggeredAcquisition.CaptureMultiAdvanced(
                             _sources, triggerChannel, advanced,
                             _preSamples * capDecim, _postSamples * capDecim, 4096,
-                            delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); },
+                            delegate
+                            {
+                                if (_stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision))
+                                    return true;
+                                return probeNormalFit && MonoClock.DueSince(armStartTicks, 900);
+                            },
                             pairedChannel,
                             true);
+                    }
+                    if (result == null && probeNormalFit
+                        && !_stopTriggered && generation == _triggerGeneration
+                        && armRev == System.Threading.Volatile.Read(ref _triggerArmRevision)
+                        && triggerChannel >= 0 && triggerChannel < _sources.Length && _sources[triggerChannel] != null)
+                    {
+                        triedNormalAutoFit = true;
+                        int probeCount = Math.Max(256, Math.Min(8192, (_preSamples + _postSamples) * capDecim));
+                        double[] probeRaw = _sources[triggerChannel].Generate(probeCount);
+                        if (probeRaw != null && probeRaw.Length >= 8)
+                        {
+                            double[] probeDisp = Transform(triggerChannel, probeRaw);
+                            int fitCh = triggerChannel;
+                            int fitType = triggerType;
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (!_running || generation != _triggerGeneration || _autoMode) return;
+                                if (fitType < _userEditedTrigFamily.Length && _userEditedTrigFamily[fitType]) return;
+                                if (fitCh >= 0 && fitCh < _deepWindow.Length)
+                                {
+                                    _deepWindow[fitCh] = probeDisp;
+                                    bool observedHit;
+                                    if (FitTriggerParametersForFamilyCore(fitType, fitCh, false, out observedHit))
+                                    {
+                                        if (observedHit) _userEditedTrigFamily[fitType] = true;
+                                        UpdateTriggerControls();
+                                        UpdateTriggerSignalStats();
+                                        ApplyTriggerOptionsLive();
+                                    }
+                                }
+                            }));
+                            System.Threading.Thread.Sleep(40);
+                            continue;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -19651,6 +19701,13 @@ namespace Enf.OcsFFT.App.Views
 
             if (sawData)
             {
+                if (_trigType > 0 && _trigType < _userEditedTrigFamily.Length && !_userEditedTrigFamily[_trigType])
+                {
+                    int tch = Math.Max(0, Math.Min(_deepWindow.Length - 1, _trigChannel));
+                    FitTriggerParametersForFamily(_trigType, tch, false);
+                    UpdateTriggerControls();
+                    if (_running && _triggerMode) ApplyTriggerOptionsLive();
+                }
                 _viewLocked = false;
                 ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
                 ApplyGraticule();
@@ -20913,6 +20970,13 @@ namespace Enf.OcsFFT.App.Views
 
         private bool FitTriggerParametersForFamily(int type, int ch, bool userRequested)
         {
+            bool ignored;
+            return FitTriggerParametersForFamilyCore(type, ch, userRequested, out ignored);
+        }
+
+        private bool FitTriggerParametersForFamilyCore(int type, int ch, bool userRequested, out bool observedHit)
+        {
+            observedHit = false;
             double[] samples = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
             double fs = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
             if (samples == null || samples.Length < 4 || !(fs > 0))
@@ -20943,12 +21007,14 @@ namespace Enf.OcsFFT.App.Views
                 {
                     case 0: // Edge
                         TrigLevelBox.Text = FormatTrigVolt(midV);
+                        observedHit = crossings > 0;
                         break;
                     case 1: // Pulse width
                     {
                         TrigLevelBox.Text = FormatTrigVolt(midV);
                         TrigHystBox.Text = FormatTrigVolt(hyst);
                         double pw = posPulseS > 0 ? posPulseS : (negPulseS > 0 ? negPulseS : (periodS > 0 ? 0.5 * periodS : 10 * dt));
+                        observedHit = posPulseS > 0 || negPulseS > 0;
                         if (PulseCondCombo.SelectedIndex >= 2)
                         {
                             PulseMinBox.Text = FormatTrigTime(0.6 * pw, dt);
@@ -20968,6 +21034,7 @@ namespace Enf.OcsFFT.App.Views
                         TrigLowerBox.Text = FormatTrigVolt(lo20);
                         TrigUpperBox.Text = FormatTrigVolt(hi80);
                         TrigHystBox.Text = FormatTrigVolt(Math.Min(hyst, 0.25 * (hi80 - lo20)));
+                        observedHit = spanV > 1e-4;
                         break;
                     case 3: // Runt
                     {
@@ -20977,6 +21044,7 @@ namespace Enf.OcsFFT.App.Views
                         int fitDir = prefDir;
                         bool foundRunt = TryFindObservedRuntBounds(samples, minV, maxV, spanV, prefDir,
                             out fitLo, out fitHi, out fitDir);
+                        observedHit = foundRunt;
                         if (!foundRunt)
                         {
                             fitLo = minV + 0.25 * spanV;
@@ -21010,6 +21078,7 @@ namespace Enf.OcsFFT.App.Views
                         double shortestObservedSec;
                         bool foundGlitch = TryFindObservedGlitchLimit(samples, fs, minV, maxV, midV, hyst,
                             posPulseS, negPulseS, out fitLevel, out fitMaxSec, out fitPol, out shortestObservedSec);
+                        observedHit = foundGlitch;
                         if (!foundGlitch && fitMaxSec < 3.0 * dt)
                         {
                             fitMaxSec = 3.0 * dt;
@@ -21141,17 +21210,32 @@ namespace Enf.OcsFFT.App.Views
             fitDir = preferredDir >= 0 && preferredDir <= 1 ? preferredDir : 0;
             if (samples == null || samples.Length < 6 || !(spanV > 1e-9)) return false;
 
-            double loBand = minV + 0.15 * spanV;
-            double hiBand = maxV - 0.15 * spanV;
-            double minExcursion = 0.08 * spanV;
+            // Use robust Top/Base when available so single-sample overshoot/undershoot on STM32 DAC
+            // square edges never pushes hiBand/loBand past the true plateau and hides real Runts.
+            double baseV = minV, topV = maxV;
+            try
+            {
+                double tbTop, tbBase;
+                MeasurementMath.TopBase(samples, 0, samples.Length - 1, out tbTop, out tbBase);
+                if (!double.IsNaN(tbBase) && !double.IsNaN(tbTop) && (tbTop - tbBase) > 0.4 * spanV)
+                {
+                    baseV = tbBase;
+                    topV = tbTop;
+                }
+            }
+            catch { }
+            double refSpan = Math.Max(1e-9, topV - baseV);
+            double loBand = baseV + 0.15 * refSpan;
+            double hiBand = topV - 0.12 * refSpan;
+            double minExcursion = 0.08 * refSpan;
             // Scan local peaks that exceed loBand by >= 8% span and return below loBand before reaching hiBand (positive runt)
             // and local troughs that dip below hiBand by >= 8% span and return above hiBand before reaching loBand (negative runt).
             double bestPosPeak = double.NaN;
             double bestNegTrough = double.NaN;
             bool inPos = false;
-            double posMax = minV;
+            double posMax = baseV;
             bool inNeg = false;
-            double negMin = maxV;
+            double negMin = topV;
             for (int i = 0; i < samples.Length; i++)
             {
                 double v = samples[i];
@@ -21185,20 +21269,20 @@ namespace Enf.OcsFFT.App.Views
             bool hasNeg = !double.IsNaN(bestNegTrough);
             if (hasNeg && (!hasPos || preferredDir == 1))
             {
-                fitHi = maxV - 0.15 * (maxV - bestNegTrough);
-                fitLo = minV + 0.5 * (bestNegTrough - minV);
+                fitHi = topV - 0.15 * (topV - bestNegTrough);
+                fitLo = baseV + 0.5 * (bestNegTrough - baseV);
                 if (fitHi > fitLo + 1e-5) { fitDir = 1; return true; }
             }
             if (hasPos)
             {
-                fitLo = minV + 0.15 * (bestPosPeak - minV);
-                fitHi = bestPosPeak + 0.5 * (maxV - bestPosPeak);
+                fitLo = baseV + 0.15 * (bestPosPeak - baseV);
+                fitHi = bestPosPeak + 0.5 * (topV - bestPosPeak);
                 if (fitHi > fitLo + 1e-5) { fitDir = 0; return true; }
             }
             if (hasNeg)
             {
-                fitHi = maxV - 0.15 * (maxV - bestNegTrough);
-                fitLo = minV + 0.5 * (bestNegTrough - minV);
+                fitHi = topV - 0.15 * (topV - bestNegTrough);
+                fitLo = baseV + 0.5 * (bestNegTrough - baseV);
                 if (fitHi > fitLo + 1e-5) { fitDir = 1; return true; }
             }
             return false;
@@ -22089,8 +22173,9 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private static double Parse(string text, double fallback, ref string error, string field)
         {
+            string raw = (text ?? "").Trim();
             double value;
-            if (double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
             {
                 // R19/V2 S5-02 (the one numeric gateway for 25+ boxes):
                 // double.TryParse happily parses "NaN" and "Infinity", and
@@ -22105,12 +22190,49 @@ namespace Enf.OcsFFT.App.Views
                 if (double.IsNaN(value) || double.IsInfinity(value))
                 {
                     if (error == null) error = "Invalid number for " + field + ": \""
-                        + (text ?? "").Trim() + "\" (must be finite).";
+                        + raw + "\" (must be finite).";
                     return fallback;
                 }
                 return value;
             }
-            if (error == null) error = "Invalid number for " + field + ": \"" + (text ?? "").Trim() + "\"";
+            // Accept common SI engineering unit suffixes (e.g. 100us, 50u, 1ms, 500mV, 1kHz)
+            // so typing human-readable lab units into Glitch/Pulse/Level boxes works seamlessly.
+            if (raw.Length >= 2)
+            {
+                string trimmed = raw.Replace(" ", "");
+                int split = trimmed.Length;
+                while (split > 0 && !char.IsDigit(trimmed[split - 1]) && trimmed[split - 1] != '.')
+                {
+                    split--;
+                }
+                if (split > 0 && split < trimmed.Length)
+                {
+                    string numPart = trimmed.Substring(0, split);
+                    string unitPart = trimmed.Substring(split);
+                    double mult = 0.0;
+                    if (unitPart.Equals("ns", StringComparison.OrdinalIgnoreCase)) mult = 1e-9;
+                    else if (unitPart.Equals("us", StringComparison.OrdinalIgnoreCase)
+                        || unitPart.Equals("\u00b5s", StringComparison.OrdinalIgnoreCase)
+                        || unitPart.Equals("\u03bcs", StringComparison.OrdinalIgnoreCase)
+                        || unitPart.Equals("u", StringComparison.OrdinalIgnoreCase)) mult = 1e-6;
+                    else if (unitPart.Equals("ms", StringComparison.OrdinalIgnoreCase)
+                        || unitPart.Equals("mv", StringComparison.OrdinalIgnoreCase)
+                        || unitPart.Equals("m", StringComparison.Ordinal)) mult = 1e-3;
+                    else if (unitPart.Equals("s", StringComparison.OrdinalIgnoreCase)
+                        || unitPart.Equals("v", StringComparison.OrdinalIgnoreCase)
+                        || unitPart.Equals("hz", StringComparison.OrdinalIgnoreCase)) mult = 1.0;
+                    else if (unitPart.Equals("k", StringComparison.OrdinalIgnoreCase)
+                        || unitPart.Equals("khz", StringComparison.OrdinalIgnoreCase)) mult = 1e3;
+                    else if (unitPart.Equals("mhz", StringComparison.OrdinalIgnoreCase)
+                        || unitPart.Equals("M", StringComparison.Ordinal)) mult = 1e6;
+                    if (mult > 0.0 && double.TryParse(numPart, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                        && !double.IsNaN(value) && !double.IsInfinity(value))
+                    {
+                        return value * mult;
+                    }
+                }
+            }
+            if (error == null) error = "Invalid number for " + field + ": \"" + raw + "\"";
             return fallback;
         }
 

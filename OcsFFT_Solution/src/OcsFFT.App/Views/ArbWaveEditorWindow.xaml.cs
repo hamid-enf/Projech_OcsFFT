@@ -32,6 +32,7 @@ using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Units;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
@@ -135,16 +136,9 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
 
-            foreach (SimpleLineChart chart in new[] { ChartA, ChartB, ChartSum })
-            {
-                chart.SetAxisStyle("Time (s)", "Voltage (V)",
-                    AxisTickStyle.Si, AxisTickStyle.Si);
-                chart.AutoStickyZoom = true;
-            }
-            ZoomA.Target = ChartA;
-            ZoomB.Target = ChartB;
-            ZoomSum.Target = ChartSum;
-            ChartXy.SetAxisTitles("AO1 · A (V)", "AO2 · B (V)");
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)",
+                Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+            ScopeChart.AutoStickyZoom = true;
 
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
 
@@ -155,16 +149,13 @@ namespace Enf.OcsFFT.App.Views
             }
             if (LibraryCombo.Items.Count > 0) LibraryCombo.SelectedIndex = 0;
 
-            // R224: the freehand edit hook (both charts; the handler checks
-            // which one is ACTIVE)
-            ChartA.FreehandEdit += OnFreehandEdit;
-            ChartB.FreehandEdit += OnFreehandEdit;
-            // R226: the draggable measurement cursors (per channel)
-            ChartA.CursorMoved += delegate { OnChartCursorMoved(_chA, ChartA); };
-            ChartB.CursorMoved += delegate { OnChartCursorMoved(_chB, ChartB); };
+            // R224: the freehand edit hook on unified NativeScopeChart
+            ScopeChart.FreehandEdit += OnFreehandEdit;
+            // R226: the draggable measurement cursors (for active channel view)
+            ScopeChart.CursorMoved += delegate { OnChartCursorMoved(); };
 
             SetEditingChannel(false);
-            SetView(ViewMode.Ab);
+            SetView(ViewMode.ChA);
         }
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -187,7 +178,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private enum ViewMode { Ab, Sum, Xy }
+        private enum ViewMode { ChA, ChB, Overlay, MathResult, Xy }
         private ViewMode _view;
 
         // ==================================================================
@@ -218,6 +209,16 @@ namespace Enf.OcsFFT.App.Views
             PaintSegment(EditChAButton, !_editingB);
             PaintSegment(EditChBButton, _editingB);
             if (_drawMode) ApplyDrawMode();   // the pencil follows the edited channel
+            if (_view == ViewMode.ChA || _view == ViewMode.ChB)
+            {
+                _view = _editingB ? ViewMode.ChB : ViewMode.ChA;
+                PaintSegment(ViewChAButton, _view == ViewMode.ChA);
+                PaintSegment(ViewChBButton, _view == ViewMode.ChB);
+                PaintSegment(ViewOverlayButton, false);
+                PaintSegment(ViewSumButton, false);
+                PaintSegment(ViewXyButton, false);
+                RenderAll();
+            }
             UpdateOpButtons();
         }
 
@@ -820,19 +821,18 @@ namespace Enf.OcsFFT.App.Views
                 : "Draw off - the chart's rubber-band zoom is back.";
         }
 
-        /// <summary>The pencil rides the ACTIVE channel's chart only; the
-        /// other chart keeps its normal modifiers.</summary>
+        /// <summary>The pencil rides the unified chart for the active channel.</summary>
         private void ApplyDrawMode()
         {
-            ChartA.SetEditMode(_drawMode && !_editingB);
-            ChartB.SetEditMode(_drawMode && _editingB);
+            if (ScopeChart == null) return;
+            bool canDraw = _drawMode && (_view == ViewMode.ChA || _view == ViewMode.ChB || _view == ViewMode.Overlay);
+            ScopeChart.SetEditMode(canDraw);
         }
 
         private void OnFreehandEdit(object sender, SimpleLineChart.FreehandEditEventArgs e)
         {
             if (!_drawMode) return;
-            SimpleLineChart chart = sender as SimpleLineChart;
-            if (_editingB != (chart == ChartB)) return;   // only the ACTIVE channel's chart
+            if (_view != ViewMode.ChA && _view != ViewMode.ChB && _view != ViewMode.Overlay) return;
             if (Active.Table == null || Active.Table.Length == 0 || Active.Fs <= 0) return;
 
             int index = (int)Math.Round(e.TimeSec * Active.Fs);
@@ -1047,10 +1047,19 @@ namespace Enf.OcsFFT.App.Views
             PushUndo("first-return cut");
             Active.Table = cut;
             Active.LengthText = fr.CutLength.ToString(CultureInfo.InvariantCulture);
+            LengthBox.Text = Active.LengthText;
             Active.SourceNote = Active.SourceNote + " · cut at the first return ("
                 + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + ", K=" + fr.Cycles + ")";
             RenderAll();
             double fLoop = Active.Fs > 0 ? fr.Cycles * Active.Fs / fr.CutLength : 0;
+            if (BoardOutText != null)
+            {
+                BoardOutText.Text = "SNAP (ch " + (_editingB ? "B" : "A") + "): S="
+                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " pts (K=" + fr.Cycles
+                    + " cycles, " + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture) + " dropped)"
+                    + (fLoop > 0 ? " · loop f=" + fLoop.ToString("0.###", CultureInfo.InvariantCulture) + " Hz" : "")
+                    + " · ρ=" + FormatRho(LoopSeam.SeamRatio(cut)) + " (" + fr.Path + ").";
+            }
             // R231: THE POINT-ON-POINT TRUTH — why the end SAMPLE is one step
             // below the start, and why forcing it onto the start is worse.
             double frStep = cut.Length >= 2 ? cut[1] - cut[0] : 0;
@@ -1148,13 +1157,45 @@ namespace Enf.OcsFFT.App.Views
                 + nonfinite.ToString(CultureInfo.InvariantCulture) + ")") + ".";
         }
 
+        private int SelectedDacLutResolution()
+        {
+            if (DacLutResCombo == null) return 0;
+            switch (DacLutResCombo.SelectedIndex)
+            {
+                case 1: return 512;
+                case 2: return 1024;
+                case 3: return 2048;
+                case 4: return 4096;
+                default: return 0;
+            }
+        }
+
+        private double[] ResolveHardwareLoop(double[] table, int maxCap, out LoopSeam.FirstReturnReport fr, out string lutNote)
+        {
+            lutNote = "";
+            double[] loop = LoopSeam.CutToFirstReturn(table, 16, maxCap, out fr);
+            if (loop == null) return null;
+            int targetPts = SelectedDacLutResolution();
+            if (targetPts > 0 && loop.Length != targetPts)
+            {
+                loop = ArbTableOps.ResamplePeriodic(loop, targetPts);
+                fr.CutLength = targetPts;
+                lutNote = " · LUT resampled → " + targetPts.ToString(CultureInfo.InvariantCulture) + " pts";
+            }
+            return loop;
+        }
+
         // R230 H7 program estimate: integer timer/loop laws and an ideal
         // zero-order-hold model, using current UI/calibration snapshots.
         // No pin is measured; Send may later use different settings. The
         // authored table is never mutated here.
         private void OnHardwarePlan(object sender, RoutedEventArgs e)
         {
-            if (NoTable()) return;
+            if (NoTable())
+            {
+                if (BoardOutText != null) BoardOutText.Text = HintText.Text;
+                return;
+            }
             // R282al (his 1638-line bench caught it): the plan encodes the
             // channel's OUTPUT table, the range fit included, exactly like
             // the send — the compute line read codes 807..3289 / 2.000 Vpp
@@ -1164,7 +1205,9 @@ namespace Enf.OcsFFT.App.Views
             double[] table = Effective(Active);
             if (table == null || table.Length < 16)
             {
-                HintText.Text = "H7 program: the table needs at least 16 samples.";
+                string msg = "H7 program: the table needs at least 16 samples.";
+                HintText.Text = msg;
+                if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
             }
             double target, timclk, vref;
@@ -1175,28 +1218,35 @@ namespace Enf.OcsFFT.App.Views
                 || !double.TryParse(HwVrefBox.Text, System.Globalization.NumberStyles.Float,
                     CultureInfo.InvariantCulture, out vref) || vref <= 0)
             {
-                HintText.Text = "H7 program: f*, TIMxCLK and Vref must be positive numbers.";
+                string msg = "H7 program: f*, TIMxCLK and Vref must be positive numbers.";
+                HintText.Text = msg;
+                if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
             }
             // 1) the seamless loop: the first-return cut (reported, not materialized)
             LoopSeam.FirstReturnReport fr;
-            double[] loop = LoopSeam.CutToFirstReturn(table, 16, DacClock.NdtrMax, out fr);
+            string lutNote;
+            double[] loop = ResolveHardwareLoop(table, DacClock.NdtrMax, out fr, out lutNote);
             if (loop == null)
             {
-                HintText.Text = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
+                string msg = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
                     + (fr.Period <= 0 || fr.Strength <= 0
                         ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
                         : " — the content is not stationary enough (strength "
                             + fr.Strength.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.75)")
                     + ".";
+                HintText.Text = msg;
+                if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
             }
             // 2) the integer clock
             DacClock.DacClockPlan plan = DacClock.Solve(timclk, target, fr.CutLength, fr.Cycles);
             if (plan.Path == "refused")
             {
-                HintText.Text = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
+                string msg = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
                     + ": " + plan.Refusal + ".";
+                HintText.Text = msg;
+                if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
             }
             // 3) the 12-bit staircase model — R282n's scaling, R282p's two
@@ -1322,6 +1372,18 @@ namespace Enf.OcsFFT.App.Views
                 + (plan.Path == "exact" ? "EXACT"
                     : "(" + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture)
                         + " Hz, " + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " ppm)");
+            if (BoardOutText != null)
+            {
+                BoardOutText.Text = "Compute (ch " + (_editingB ? "B" : "A") + "): N="
+                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                    + " (K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture) + ")" + lutNote
+                    + " · " + Active.PinNote
+                    + " · codes " + codeMin.ToString(CultureInfo.InvariantCulture)
+                    + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
+                    + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture) + "% FS)"
+                    + (clipped > 0 ? " · [!] " + clipped.ToString(CultureInfo.InvariantCulture) + " clipped" : " · 0 clipped")
+                    + (fr.CutLength > 4096 ? " · [!] >4096 LUT (select 512..4096 in DAC LUT)" : "");
+            }
             // R282ak: the PLAN's audit line — every number the pin will
             // obey, on the record BEFORE the send (the 3012 Hz mystery of
             // this bench would have been one grep)
@@ -1513,7 +1575,8 @@ namespace Enf.OcsFFT.App.Views
             }
             // the seamless loop, capped at the BOARD'S table law (4096)
             LoopSeam.FirstReturnReport fr;
-            double[] loop = LoopSeam.CutToFirstReturn(table, 16, 4096, out fr);
+            string lutNote;
+            double[] loop = ResolveHardwareLoop(table, 4096, out fr, out lutNote);
             if (loop == null)
             {
                 BoardOutText.Text = "Board: channel " + label + " REFUSED — the first return is not identifiable ("
@@ -1791,18 +1854,15 @@ namespace Enf.OcsFFT.App.Views
             RenderAll();
         }
 
-        /// <summary>Place/re-place the cursors on one chart: the stored
-        /// positions when they exist, otherwise the honest defaults — A/B
-        /// at the measured period (the first two rising midline crossings),
-        /// C/D at the table's max/min (ΔV = Vpp).</summary>
-        private void ApplyCursors(ChannelState ch, SimpleLineChart chart)
+        private void ApplyCursors(ChannelState ch)
         {
-            if (CursorsToggle == null) return;
+            if (CursorsToggle == null || ScopeChart == null) return;
             double[] eff = Effective(ch);
-            bool on = CursorsToggle.IsChecked == true && eff != null && eff.Length >= 2 && ch.Fs > 0;
+            bool allowView = _view == ViewMode.ChA || _view == ViewMode.ChB || _view == ViewMode.Overlay;
+            bool on = allowView && CursorsToggle.IsChecked == true && eff != null && eff.Length >= 2 && ch.Fs > 0;
             if (!on)
             {
-                chart.SetCursors(false, false, 0, 0, 0, 0);
+                ScopeChart.SetCursors(false, false, 0, 0, 0, 0);
                 return;
             }
             double duration = (eff.Length - 1) / ch.Fs;
@@ -1822,19 +1882,19 @@ namespace Enf.OcsFFT.App.Views
                 ch.CursorVoltD = min;
                 ch.CursorsPlaced = true;
             }
-            // clamp into the window (a rebuild may have shortened it)
             if (ch.CursorTimeA < 0) ch.CursorTimeA = 0;
             if (ch.CursorTimeB < 0) ch.CursorTimeB = 0;
             if (ch.CursorTimeA > duration) ch.CursorTimeA = duration;
             if (ch.CursorTimeB > duration) ch.CursorTimeB = duration;
-            chart.SetCursors(true, true, ch.CursorTimeA, ch.CursorTimeB, ch.CursorVoltC, ch.CursorVoltD);
+            ScopeChart.SetCursors(true, true, ch.CursorTimeA, ch.CursorTimeB, ch.CursorVoltC, ch.CursorVoltD);
         }
 
-        private void OnChartCursorMoved(ChannelState ch, SimpleLineChart chart)
+        private void OnChartCursorMoved()
         {
-            if (CursorsToggle == null || CursorsToggle.IsChecked != true) return;
+            if (CursorsToggle == null || CursorsToggle.IsChecked != true || ScopeChart == null) return;
+            ChannelState ch = (_view == ViewMode.ChB) ? _chB : (_view == ViewMode.ChA ? _chA : Active);
             double a, b, c, d;
-            chart.GetCursorPositions(out a, out b, out c, out d);
+            ScopeChart.GetCursorPositions(out a, out b, out c, out d);
             ch.CursorTimeA = a;
             ch.CursorTimeB = b;
             ch.CursorVoltC = c;
@@ -1955,183 +2015,84 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Views: A·B / SUM / XY  (+ the V/div + s/div rungs)
+        // Views: CH A / CH B / A&B Overlay / Math Result / XY
         // ==================================================================
         private void SetView(ViewMode mode)
         {
             _view = mode;
-            PaintSegment(ViewAbButton, mode == ViewMode.Ab);
-            PaintSegment(ViewSumButton, mode == ViewMode.Sum);
+            PaintSegment(ViewChAButton, mode == ViewMode.ChA);
+            PaintSegment(ViewChBButton, mode == ViewMode.ChB);
+            PaintSegment(ViewOverlayButton, mode == ViewMode.Overlay);
+            PaintSegment(ViewSumButton, mode == ViewMode.MathResult);
             PaintSegment(ViewXyButton, mode == ViewMode.Xy);
-            // R228 (corrected): the charts own the space — one chart per FULL
-            // PAGE, the scroll walks the four pages; the buttons JUMP to
-            // their page. Each page is exactly one viewport tall, so page k
-            // starts at k × ViewportHeight.
-            if (ChartsScroll != null)
-            {
-                if (mode == ViewMode.Sum)
-                    ChartsScroll.ScrollToVerticalOffset(2.0 * ChartsScroll.ViewportHeight);
-                else if (mode == ViewMode.Xy)
-                    ChartsScroll.ScrollToVerticalOffset(3.0 * ChartsScroll.ViewportHeight);
-                else
-                    ChartsScroll.ScrollToHome();
-            }
+            if (_drawMode) ApplyDrawMode();
             RenderAll();
         }
 
-        /// <summary>R228: is chart page k (0=A, 1=B, 2=SUM, 3=XY) on screen
-        /// right now? A full-page chart renders when its page is visible —
-        /// the SUM beat (up to the 16M cap) and the Lissajous never burn
-        /// time on pages nobody is looking at.</summary>
-        private bool PageVisible(int pageIndex)
+        private void OnViewChA(object sender, RoutedEventArgs e)
         {
-            if (ChartsScroll == null) return pageIndex == 0;
-            double h = ChartsScroll.ViewportHeight;
-            if (h <= 0) return pageIndex == 0;
-            double top = pageIndex * h;
-            return ChartsScroll.VerticalOffset < top + h
-                && ChartsScroll.VerticalOffset + h > top;
+            SetEditingChannel(false);
+            SetView(ViewMode.ChA);
         }
 
-        private void OnChartsScrollChanged(object sender, ScrollChangedEventArgs e)
+        private void OnViewChB(object sender, RoutedEventArgs e)
         {
-            // a page scrolled into view renders NOW (tables may have changed
-            // while it was off-screen)
-            if (PageVisible(2)) RenderSum();
-            if (PageVisible(3)) RenderXy();
+            SetEditingChannel(true);
+            SetView(ViewMode.ChB);
         }
 
-        private void OnViewAb(object sender, RoutedEventArgs e) { SetView(ViewMode.Ab); }
-        private void OnViewSum(object sender, RoutedEventArgs e) { SetView(ViewMode.Sum); }
+        private void OnViewOverlay(object sender, RoutedEventArgs e) { SetView(ViewMode.Overlay); }
+        private void OnViewSum(object sender, RoutedEventArgs e) { SetView(ViewMode.MathResult); }
         private void OnViewXy(object sender, RoutedEventArgs e) { SetView(ViewMode.Xy); }
         private void OnNativeRawTablePreviewClicked(object sender, RoutedEventArgs e)
         {
             OnNativeRawTablePreview(sender, e);
         }
 
-        private void OnAvDivChanged(object sender, SelectionChangedEventArgs e)
+        private void OnZoomFit(object sender, RoutedEventArgs e) { if (ScopeChart != null) ScopeChart.ZoomExtents(); }
+        private void OnZoomIn(object sender, RoutedEventArgs e) { if (ScopeChart != null) ScopeChart.ZoomIn(); }
+        private void OnZoomOut(object sender, RoutedEventArgs e) { if (ScopeChart != null) ScopeChart.ZoomOut(); }
+
+        private void OnChartVdivChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ChartA == null) return;
-            ApplyVdiv(AvDivCombo, ChartA);
+            if (ScopeChart == null) return;
+            ApplyRungs();
         }
 
-        private void OnBvDivChanged(object sender, SelectionChangedEventArgs e)
+        private void OnChartSdivChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ChartB == null) return;
-            ApplyVdiv(BvDivCombo, ChartB);
+            if (ScopeChart == null) return;
+            ApplyRungs();
         }
 
-        private void OnSumVdivChanged(object sender, SelectionChangedEventArgs e)
+        private void ApplyRungs()
         {
-            if (ChartSum == null) return;
-            ApplyVdiv(SumVdivCombo, ChartSum);
-        }
-
-        /// <summary>The R215 law: 'auto' fits the data; a rung pins the Y
-        /// axis to 8 zero-centred divisions and it STICKS.</summary>
-        private static void ApplyVdiv(ComboBox combo, SimpleLineChart chart)
-        {
-            int index = combo.SelectedIndex;
-            if (index <= 0)
+            if (ScopeChart == null || ChartVdivCombo == null || ChartSdivCombo == null) return;
+            if (_view == ViewMode.Xy)
             {
-                chart.SetAxisAutoRange(true, true);
+                ScopeChart.SetAxisAutoRange(true, true);
                 return;
             }
-            double vdiv = VdivLadder[index - 1];
-            chart.SetAxisAutoRange(true, false);
-            chart.SetYRange(-4.0 * vdiv, 4.0 * vdiv);
-        }
-
-        private void OnAsDivChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (ChartA == null || _chA.Table == null) return;
-            ApplySdiv(AsDivCombo, ChartA, _chA.Table.Length / _chA.Fs);
-        }
-
-        private void OnBsDivChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (ChartB == null || _chB.Table == null) return;
-            ApplySdiv(BsDivCombo, ChartB, _chB.Table.Length / _chB.Fs);
-        }
-
-        /// <summary>The time law: 'auto' fits the whole table; a rung
-        /// windows 10 divisions from t = 0 (the scope graticule — the
-        /// signal may occupy part of it).</summary>
-        private static void ApplySdiv(ComboBox combo, SimpleLineChart chart, double duration)
-        {
-            int index = combo.SelectedIndex;
-            if (index <= 0 || double.IsNaN(duration) || duration <= 0)
+            bool autoX = ChartSdivCombo.SelectedIndex <= 0;
+            bool autoY = ChartVdivCombo.SelectedIndex <= 0;
+            ScopeChart.SetAxisAutoRange(autoX, autoY);
+            if (!autoY)
             {
-                chart.SetAxisAutoRange(true, true);
-                return;
+                double vdiv = VdivLadder[ChartVdivCombo.SelectedIndex - 1];
+                ScopeChart.SetYRange(-4.0 * vdiv, 4.0 * vdiv);
             }
-            double window = 10.0 * SdivLadder[index - 1];
-            chart.SetAxisAutoRange(false, true);
-            chart.SetXRange(0, window);
+            if (!autoX)
+            {
+                double window = 10.0 * SdivLadder[ChartSdivCombo.SelectedIndex - 1];
+                ScopeChart.SetXRange(0, window);
+            }
         }
 
         // ==================================================================
-        // Render (the honest WYSIWYG: charts carry the EFFECTIVE tables)
+        // Render (unified NativeScopeChart WYSIWYG)
         // ==================================================================
-        private void RenderAll()
+        private void UpdateCachedSpan(ChannelState ch)
         {
-            RenderChannel(_chA, ChartA, ReadoutAText, "A", AvDivCombo, AsDivCombo);
-            RenderChannel(_chB, ChartB, ReadoutBText, "B", BvDivCombo, BsDivCombo);
-            RenderSum();
-            RenderXy();
-            UpdateSeamText();
-            ApplyCursors(_chA, ChartA);
-            ApplyCursors(_chB, ChartB);
-            UpdateCursorReadout();
-        }
-
-        private void RenderChannel(ChannelState ch, SimpleLineChart chart, TextBlock readout,
-            string label, ComboBox vdivCombo, ComboBox sdivCombo)
-        {
-            double[] effective = Effective(ch);
-            if (effective == null)
-            {
-                chart.ClearAll();
-                readout.Text = label + ": no table yet";
-                return;
-            }
-            // R282n (his «اند همون اول نشون میده — کدومش درسته؟» verdict):
-            // the trace draws EXACTLY the table's N samples — the last one
-            // sits one natural step below the start (the wrap supplies that
-            // step; forcing it onto the start would play the start twice).
-            // The loop is told by the GHOST: the first G samples re-drawn,
-            // dimmed and dashed, one loop-length to the right — the viewer
-            // SEES the wrap continue without a fake 289th data point.
-            chart.SetLineData(0, effective, ch.Fs, _profile.ScopeMaxPointsPerRender);
-            int ghostLen = Math.Min(64, Math.Max(4, effective.Length / 8));
-            if (effective.Length >= 16)
-            {
-                var ghost = new double[ghostLen];
-                Array.Copy(effective, ghost, ghostLen);
-                chart.SetLineData(1, ghost, ch.Fs,
-                    effective.Length / ch.Fs, _profile.ScopeMaxPointsPerRender);
-                chart.SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.0, new double[] { 2, 3 });
-                chart.SetLineVisible(1, true);
-            }
-            else
-            {
-                chart.SetLineVisible(1, false);
-            }
-            // re-apply the rungs (SetLineData re-ranges)
-            if (vdivCombo.SelectedIndex > 0) ApplyVdiv(vdivCombo, chart);
-            if (sdivCombo.SelectedIndex > 0) ApplySdiv(sdivCombo, chart, effective.Length / ch.Fs);
-
-            int maxAt = 0, minAt = 0;
-            double min = double.PositiveInfinity, max = double.NegativeInfinity, sumSquares = 0;
-            for (int i = 0; i < effective.Length; i++)
-            {
-                double v = effective[i];
-                if (v < min) { min = v; minAt = i; }
-                if (v > max) { max = v; maxAt = i; }
-                sumSquares += v * v;
-            }
-            // R282ak: the SOURCE table's own span, cached for the range
-            // fit's pen inverse (the fit maps THIS span onto the range)
             if (ch.Table != null && ch.Table.Length > 0)
             {
                 double tmin = double.PositiveInfinity, tmax = double.NegativeInfinity;
@@ -2144,14 +2105,124 @@ namespace Enf.OcsFFT.App.Views
                 ch.TableMax = tmax;
                 ch.TableSpanKnown = tmax > tmin;
             }
-            // R226: ONE deterministic annotation pipeline — clear, then add
-            // exactly what is on (this also ends the old additive leak, where
-            // repeated renders stacked duplicate peak markers while peaks stayed on)
-            chart.ClearMarkers();
-            // R224: the peak markers (each channel's own max/min)
+        }
+
+        private string FormatChannelReadout(ChannelState ch, string label, double[] effective)
+        {
+            int maxAt = 0, minAt = 0;
+            double min = double.PositiveInfinity, max = double.NegativeInfinity, sumSquares = 0;
+            for (int i = 0; i < effective.Length; i++)
+            {
+                double v = effective[i];
+                if (v < min) { min = v; minAt = i; }
+                if (v > max) { max = v; maxAt = i; }
+                sumSquares += v * v;
+            }
+            double rms = Math.Sqrt(sumSquares / effective.Length);
+            double peak = Math.Max(Math.Abs(min), Math.Abs(max));
+            double seamRho = LoopSeam.SeamRatio(effective);
+            return label + ": " + effective.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " smp · fs " + EngineeringFormat.Format(ch.Fs, "Hz")
+                + " · loop " + EngineeringFormat.Format(effective.Length / ch.Fs, "s")
+                + " (f " + EngineeringFormat.Format(ch.Fs / effective.Length, "Hz") + ")"
+                + (string.IsNullOrEmpty(ch.PinNote) ? "" : " · PIN: " + ch.PinNote)
+                + (string.IsNullOrEmpty(ch.PinVoltsNote) ? "" : " · " + ch.PinVoltsNote)
+                + " · " + EngineeringFormat.Format(max - min, "Vpp")
+                + " · out: " + OutputLawNote(ch)
+                + " · RMS " + EngineeringFormat.Format(rms, "V")
+                + " · " + ArbTableOps.DbmInto(peak, 50).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω"
+                + (ch.Invert ? " · inverted" : "")
+                + " · seam ρ=" + FormatRho(seamRho) + (LoopSeam.IsSeamless(effective) ? " ✓" : " ✗");
+        }
+
+        private void SetBadge(string text, byte r, byte g, byte b)
+        {
+            if (ViewBadgeText != null) ViewBadgeText.Text = text;
+            if (ViewBadgeBorder != null)
+            {
+                ViewBadgeBorder.Background = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(r, g, b));
+            }
+        }
+
+        private void RenderAll()
+        {
+            if (ScopeChart == null) return;
+            UpdateCachedSpan(_chA);
+            UpdateCachedSpan(_chB);
+            ScopeChart.ClearAll();
+            ScopeChart.ClearHorizontalGuides();
+
+            if (_view == ViewMode.ChA)
+            {
+                SetBadge("AO1 · A", 0xF0, 0x8C, 0x1E);
+                RenderSingleChannelView(_chA, "A", 0xF0, 0x8C, 0x1E);
+            }
+            else if (_view == ViewMode.ChB)
+            {
+                SetBadge("AO2 · B", 0x39, 0xB7, 0xD8);
+                RenderSingleChannelView(_chB, "B", 0x39, 0xB7, 0xD8);
+            }
+            else if (_view == ViewMode.Overlay)
+            {
+                SetBadge("AO1 + AO2 · OVERLAY", 0x7A, 0xC6, 0xF0);
+                RenderOverlayView();
+            }
+            else if (_view == ViewMode.MathResult)
+            {
+                SetBadge("MATH (A op B)", 0x5F, 0xBF, 0x6E);
+                RenderMathView();
+            }
+            else
+            {
+                SetBadge("A (X) vs B (Y) · XY", 0xB4, 0x8C, 0xE0);
+                RenderXyView();
+            }
+
+            UpdateSeamText();
+            ApplyCursors(_view == ViewMode.ChB ? _chB : (_view == ViewMode.ChA ? _chA : Active));
+            UpdateCursorReadout();
+        }
+
+        private void RenderSingleChannelView(ChannelState ch, string label, byte r, byte g, byte b)
+        {
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+            double[] effective = Effective(ch);
+            if (effective == null)
+            {
+                ChartReadoutText.Text = label + ": no table yet";
+                ViewNoteText.Text = "";
+                return;
+            }
+            ScopeChart.SetLineStroke(0, r, g, b, 1.8, null);
+            ScopeChart.SetLineData(0, effective, ch.Fs, _profile.ScopeMaxPointsPerRender);
+            ScopeChart.SetLineVisible(0, true);
+            int ghostLen = Math.Min(64, Math.Max(4, effective.Length / 8));
+            if (effective.Length >= 16)
+            {
+                var ghost = new double[ghostLen];
+                Array.Copy(effective, ghost, ghostLen);
+                ScopeChart.SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.1, new double[] { 2, 3 });
+                ScopeChart.SetLineData(1, ghost, ch.Fs,
+                    effective.Length / ch.Fs, _profile.ScopeMaxPointsPerRender);
+                ScopeChart.SetLineVisible(1, true);
+            }
+            else
+            {
+                ScopeChart.SetLineVisible(1, false);
+            }
+            ApplyRungs();
+
+            int maxAt = 0, minAt = 0;
+            double min = double.PositiveInfinity, max = double.NegativeInfinity;
+            for (int i = 0; i < effective.Length; i++)
+            {
+                if (effective[i] < min) { min = effective[i]; minAt = i; }
+                if (effective[i] > max) { max = effective[i]; maxAt = i; }
+            }
             if (_markPeaks)
             {
-                chart.SetPointMarkers(
+                ScopeChart.SetPointMarkers(
                     new double[] { maxAt / ch.Fs, minAt / ch.Fs },
                     new string[]
                     {
@@ -2159,16 +2230,10 @@ namespace Enf.OcsFFT.App.Views
                         "min " + EngineeringFormat.Format(min, "V") + " @ " + EngineeringFormat.Format(minAt / ch.Fs, "s")
                     });
             }
-            // R226: the SEAM GAUGE — the dashed midline + the start/end lines.
-            // The start line sits at the FIRST sample's value, the end line at
-            // the LAST sample's value: when the loop is continuous they LAND ON
-            // EACH OTHER (the pin output never pops at the repeat point); their
-            // separation IS the seam step. Judged on the EFFECTIVE (output)
-            // table — the pin is the judge, not the picture.
             if (_seamGuides && effective.Length >= 2)
             {
                 double mid = 0.5 * (min + max);
-                chart.SetHorizontalGuides(
+                ScopeChart.SetHorizontalGuides(
                     new double[] { mid, effective[0], effective[effective.Length - 1] },
                     new string[]
                     {
@@ -2178,88 +2243,106 @@ namespace Enf.OcsFFT.App.Views
                     },
                     new bool[] { true, true, false });
             }
-            double rms = Math.Sqrt(sumSquares / effective.Length);
-            double peak = Math.Max(Math.Abs(min), Math.Abs(max));
-            // R282n (his «این فرکانس‌ها چرت هستن» verdict): the 48 kHz and
-            // its derived f are the AUTHORING grid (the expression's own
-            // time axis) — the PIN's frequency comes from the DAC plan
-            // (the pacing timer), and it rides this line as its own fact.
-            readout.Text = label + ": " + effective.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " smp · authoring fs " + EngineeringFormat.Format(ch.Fs, "Hz")
-                + " · loop " + EngineeringFormat.Format(effective.Length / ch.Fs, "s")
-                + " (f " + EngineeringFormat.Format(ch.Fs / effective.Length, "Hz")
-                + " at the authoring fs)"
-                + (string.IsNullOrEmpty(ch.PinNote)
-                    ? " · PIN: not planned — Compute or → DAC"
-                    : " · PIN: " + ch.PinNote)
-                + (string.IsNullOrEmpty(ch.PinVoltsNote)
-                    ? ""
-                    : " · " + ch.PinVoltsNote)
-                + " · " + EngineeringFormat.Format(max - min, "Vpp")
-                + " · out: " + OutputLawNote(ch)
-                + " · peak " + EngineeringFormat.Format(peak, "V")
-                + " · RMS " + EngineeringFormat.Format(rms, "V")
-                + " · " + ArbTableOps.DbmInto(peak, 50).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω"
-                + (peak > 10 ? " · OVER ±10 V" : "")
-                + (ch.Invert ? " · inverted" : "");
-            // R225: the seam verdict on the OUTPUT table (the pin is the judge)
-            double seamRho = LoopSeam.SeamRatio(effective);
-            readout.Text += " · seam ρ=" + FormatRho(seamRho) + (LoopSeam.IsSeamless(effective) ? " ✓" : " ✗");
+            ChartReadoutText.Text = FormatChannelReadout(ch, label, effective);
+            ViewNoteText.Text = "";
         }
 
-        private void RenderSum()
+        private void RenderOverlayView()
         {
-            if (!PageVisible(2) && _view != ViewMode.Sum) return;
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
+            double[] a = Effective(_chA);
+            double[] b = Effective(_chB);
+            if (a == null && b == null)
+            {
+                ChartReadoutText.Text = "A & B Overlay: build A and/or B first.";
+                return;
+            }
+            if (a != null)
+            {
+                ScopeChart.SetLineStroke(0, 0xF0, 0x8C, 0x1E, 1.8, null);
+                ScopeChart.SetLineData(0, a, _chA.Fs, _profile.ScopeMaxPointsPerRender);
+                ScopeChart.SetLineVisible(0, true);
+            }
+            else ScopeChart.SetLineVisible(0, false);
+
+            if (b != null)
+            {
+                ScopeChart.SetLineStroke(1, 0x39, 0xB7, 0xD8, 1.6, null);
+                ScopeChart.SetLineData(1, b, _chB.Fs, _profile.ScopeMaxPointsPerRender);
+                ScopeChart.SetLineVisible(1, true);
+            }
+            else ScopeChart.SetLineVisible(1, false);
+
+            ApplyRungs();
+            ChartReadoutText.Text = (a != null ? "A: " + a.Length + " smp @ " + EngineeringFormat.Format(_chA.Fs, "Hz") : "A: —")
+                + "   |   "
+                + (b != null ? "B: " + b.Length + " smp @ " + EngineeringFormat.Format(_chB.Fs, "Hz") : "B: —");
+            ViewNoteText.Text = "Orange = A · Cyan = B";
+        }
+
+        private void RenderMathView()
+        {
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
             double[] a = Effective(_chA);
             double[] b = Effective(_chB);
             if (a == null || b == null)
             {
-                ChartSum.ClearAll();
-                SumReadoutText.Text = "SUM: both channels need tables.";
+                ChartReadoutText.Text = "Math (A op B): both channels need tables.";
+                ViewNoteText.Text = "";
                 return;
             }
             try
             {
+                char op = MathOpCombo != null && MathOpCombo.SelectedIndex == 1 ? '-'
+                    : (MathOpCombo != null && MathOpCombo.SelectedIndex == 2 ? '*' : '+');
+                string opName = op == '+' ? "A + B" : (op == '-' ? "A − B" : "A × B");
                 bool truncated;
                 long lcm;
-                double[] sum = ArbTableOps.SumLoop(a, _chA.Fs, b, _chB.Fs, SumCapSamples,
+                double[] combined = ArbTableOps.CombineLoop(a, _chA.Fs, b, _chB.Fs, op, SumCapSamples,
                     out truncated, out lcm);
-                ChartSum.SetLineData(0, sum, _chA.Fs, _profile.ScopeMaxPointsPerRender);
-                if (SumVdivCombo.SelectedIndex > 0) ApplyVdiv(SumVdivCombo, ChartSum);
-                SumReadoutText.Text = "SUM: period LCM(" + a.Length + ", " + b.Length + ") = "
+                ScopeChart.SetLineStroke(0, 0x5F, 0xBF, 0x6E, 1.8, null);
+                ScopeChart.SetLineData(0, combined, _chA.Fs, _profile.ScopeMaxPointsPerRender);
+                ScopeChart.SetLineVisible(0, true);
+                ScopeChart.SetLineVisible(1, false);
+                ApplyRungs();
+                ChartReadoutText.Text = opName + ": period LCM(" + a.Length + ", " + b.Length + ") = "
                     + lcm.ToString("N0", CultureInfo.InvariantCulture) + " samples ("
                     + EngineeringFormat.Format(lcm / _chA.Fs, "s") + " — the true beat)"
-                    + (truncated ? " · window capped at " + SumCapSamples.ToString("N0", CultureInfo.InvariantCulture)
-                        + " (honest truncation)" : "")
-                    + (a.Length != b.Length ? " · lengths differ — the beat is real, not an artifact" : "");
+                    + (truncated ? " · window capped at " + SumCapSamples.ToString("N0", CultureInfo.InvariantCulture) : "")
+                    + (a.Length != b.Length ? " · lengths differ — beat is real" : "");
                 ViewNoteText.Text = "";
             }
             catch (Exception ex)
             {
-                ChartSum.ClearAll();
-                SumReadoutText.Text = "SUM: " + ex.Message;
+                ScopeChart.ClearAll();
+                ChartReadoutText.Text = "Math view: " + ex.Message;
             }
         }
 
-        private void RenderXy()
+        private void RenderXyView()
         {
-            if (!PageVisible(3) && _view != ViewMode.Xy) return;
+            ScopeChart.SetAxisStyle("AO1 · A (V)", "AO2 · B (V)", Enf.OcsFFT.App.Controls.AxisTickStyle.Si, Enf.OcsFFT.App.Controls.AxisTickStyle.Si);
             double[] a = Effective(_chA);
             double[] b = Effective(_chB);
             if (a == null || b == null)
             {
-                ChartXy.ClearTrace();
-                XyReadoutText.Text = "XY: both channels need tables.";
+                ChartReadoutText.Text = "XY: both channels need tables.";
+                ViewNoteText.Text = "";
                 return;
             }
             double[] xs, ys;
             ArbTableOps.XyPairs(a, b, out xs, out ys);
-            ChartXy.SetTrace(xs, ys, _profile.ScopeMaxPointsPerRender);
-            XyReadoutText.Text = "XY: " + xs.Length.ToString("N0", CultureInfo.InvariantCulture)
+            ScopeChart.SetAxisAutoRange(true, true);
+            ScopeChart.SetLineStroke(0, 0xB4, 0x8C, 0xE0, 1.7, null);
+            ScopeChart.SetParametricData(0, xs, ys);
+            ScopeChart.SetLineVisible(0, true);
+            ScopeChart.SetLineVisible(1, false);
+            ChartReadoutText.Text = "XY: " + xs.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " points (the shortest table: " + a.Length + " vs " + b.Length + ")"
                 + (a.Length != b.Length
-                    ? " · the lengths differ — the real trace DRIFTS; resample one channel to see the steady figure"
+                    ? " · lengths differ — real trace drifts; resample to stabilize"
                     : "");
+            ViewNoteText.Text = "";
         }
 
         // ==================================================================
@@ -2292,8 +2375,8 @@ namespace Enf.OcsFFT.App.Views
             _chA.Invert = false;
             _chA.RangeFit = false;
             _chA.SourceNote = string.IsNullOrWhiteSpace(sourceNote) ? "Signal Lab" : sourceNote.Trim();
-            if (AvDivCombo != null) AvDivCombo.SelectedIndex = 0;
-            if (AsDivCombo != null) AsDivCombo.SelectedIndex = 0;
+            if (ChartVdivCombo != null) ChartVdivCombo.SelectedIndex = 0;
+            if (ChartSdivCombo != null) ChartSdivCombo.SelectedIndex = 0;
             SetEditingChannel(false);
             UpdateOpButtons();
             RenderAll();
@@ -2329,10 +2412,8 @@ namespace Enf.OcsFFT.App.Views
             _chB.Invert = false;
             _chB.RangeFit = false;
             _chB.SourceNote = baseNote + " (B)";
-            if (AvDivCombo != null) AvDivCombo.SelectedIndex = 0;
-            if (AsDivCombo != null) AsDivCombo.SelectedIndex = 0;
-            if (BvDivCombo != null) BvDivCombo.SelectedIndex = 0;
-            if (BsDivCombo != null) BsDivCombo.SelectedIndex = 0;
+            if (ChartVdivCombo != null) ChartVdivCombo.SelectedIndex = 0;
+            if (ChartSdivCombo != null) ChartSdivCombo.SelectedIndex = 0;
             SetEditingChannel(false);
             UpdateOpButtons();
             RenderAll();

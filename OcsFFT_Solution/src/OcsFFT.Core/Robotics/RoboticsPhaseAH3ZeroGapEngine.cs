@@ -58,35 +58,151 @@ namespace Enf.OcsFFT.Core.Robotics
                 GravityComponentNm = new double[n]
             };
 
-            // Backward Recursive Wrench Propagation from End-Effector (ISO 9787 / IEEE 1872)
-            double fEnd = Math.Max(0.2, payloadKg) * 9.81;
-            double cumMoment = 0.0;
-            double cumLength = 0.0;
+            // True 3D Forward/Backward Recursive Newton-Euler (Craig Ch. 6) using aM, alphaDeg, dM, thetaDeg
+            double mLoad = Math.Max(0.2, payloadKg);
+            const double linkMass = 2.8;
+            const double qDot = 1.25;
+            const double qDDot = 2.4;
+
+            var rLocalToPrev = new double[n + 1][,];
+            var pInPrev = new double[n + 1][];
+            var omega = new double[n + 1][];
+            var omegaDot = new double[n + 1][];
+            var vDot = new double[n + 1][];
+            var vDotGravOnly = new double[n + 1][];
+
+            omega[0] = new double[] { 0.0, 0.0, 0.0 };
+            omegaDot[0] = new double[] { 0.0, 0.0, 0.0 };
+            vDot[0] = new double[] { 0.0, 0.0, 9.81 };         // base upward reaction = -g
+            vDotGravOnly[0] = new double[] { 0.0, 0.0, 9.81 };
+
+            var fGravCom = new double[n][];
+            var fDynCom = new double[n][];
+            var nDynCom = new double[n][];
+            var pCom = new double[n][];
             double kinEnergy = 0.0;
 
-            for (int i = n - 1; i >= 0; i--)
+            for (int i = 0; i < n; i++)
             {
                 res.JointIndex[i] = i + 1;
                 double ai = (aM != null && i < aM.Length) ? aM[i] : 0.32;
-                double thi = ((thetaDeg != null && i < thetaDeg.Length) ? thetaDeg[i] : 30.0) * Math.PI / 180.0;
-                double linkMass = 2.8;
-                double qDot = 1.25;
-                double qDDot = 2.4;
+                double di = (dM != null && i < dM.Length) ? dM[i] : 0.0;
+                double al = ((alphaDeg != null && i < alphaDeg.Length) ? alphaDeg[i] : 0.0) * Math.PI / 180.0;
+                double th = ((thetaDeg != null && i < thetaDeg.Length) ? thetaDeg[i] : 30.0) * Math.PI / 180.0;
 
-                cumLength += ai * Math.Cos(thi);
-                double gTorque = Math.Abs((fEnd + linkMass * 9.81 * 0.5) * ai * Math.Cos(thi)) + cumMoment;
-                double inertialTorque = (linkMass * ai * ai / 3.0 + payloadKg * ai * ai) * qDDot;
-                res.GravityComponentNm[i] = gTorque;
-                res.RneTorqueNm[i] = gTorque + inertialTorque;
-                cumMoment = res.RneTorqueNm[i] * 0.72;
-                kinEnergy += 0.5 * (linkMass * ai * ai / 3.0) * qDot * qDot;
+                double ct = Math.Cos(th), st = Math.Sin(th);
+                double ca = Math.Cos(al), sa = Math.Sin(al);
+                // Craig Modified-DH rotation R_{i}^{i-1}: maps vector in frame i to frame i-1
+                double[,] rMat =
+                {
+                    { ct, -st, 0.0 },
+                    { st * ca, ct * ca, -sa },
+                    { st * sa, ct * sa, ca }
+                };
+                rLocalToPrev[i + 1] = rMat;
+                pInPrev[i + 1] = new[] { ai, -sa * di, ca * di };
+
+                // Transpose (frame i-1 -> frame i)
+                double[] omPrev = MulT(rMat, omega[i]);
+                double[] omdPrev = MulT(rMat, omegaDot[i]);
+                double[] omCur = { omPrev[0], omPrev[1], omPrev[2] + qDot };
+                double[] zQd = { 0.0, 0.0, qDot };
+                double[] cxZ = Cross3(omPrev, zQd);
+                double[] omdCur = { omdPrev[0] + cxZ[0], omdPrev[1] + cxZ[1], omdPrev[2] + cxZ[2] + qDDot };
+
+                double[] aBase = Add3(vDot[i], Add3(Cross3(omegaDot[i], pInPrev[i + 1]), Cross3(omega[i], Cross3(omega[i], pInPrev[i + 1]))));
+                double[] vDotCur = MulT(rMat, aBase);
+                double[] vDotG = MulT(rMat, vDotGravOnly[i]);
+
+                omega[i + 1] = omCur;
+                omegaDot[i + 1] = omdCur;
+                vDot[i + 1] = vDotCur;
+                vDotGravOnly[i + 1] = vDotG;
+
+                double lenEff = Math.Sqrt(ai * ai + di * di);
+                pCom[i] = new[] { 0.5 * ai, 0.0, 0.5 * di };
+                double[] vDotC = Add3(vDotCur, Add3(Cross3(omdCur, pCom[i]), Cross3(omCur, Cross3(omCur, pCom[i]))));
+
+                double iRod = linkMass * Math.Max(0.02, lenEff * lenEff) / 12.0;
+                double[] inertiaDiag = { iRod * 0.2, iRod, iRod };
+                double[] iOmd = { inertiaDiag[0] * omdCur[0], inertiaDiag[1] * omdCur[1], inertiaDiag[2] * omdCur[2] };
+                double[] iOm = { inertiaDiag[0] * omCur[0], inertiaDiag[1] * omCur[1], inertiaDiag[2] * omCur[2] };
+                double[] nC = Add3(iOmd, Cross3(omCur, iOm));
+
+                fGravCom[i] = new[] { linkMass * vDotG[0], linkMass * vDotG[1], linkMass * vDotG[2] };
+                fDynCom[i] = new[] { linkMass * vDotC[0], linkMass * vDotC[1], linkMass * vDotC[2] };
+                nDynCom[i] = nC;
+
+                kinEnergy += 0.5 * (inertiaDiag[2] * omCur[2] * omCur[2] + linkMass * (lenEff * 0.5 * omCur[2]) * (lenEff * 0.5 * omCur[2]));
+            }
+
+            // Backward Wrench Propagation (with payload wrench at end-effector)
+            double[] fNextDyn = { 0.0, 0.0, mLoad * 9.81 };
+            double[] fNextGrav = { 0.0, 0.0, mLoad * 9.81 };
+            double[] nNextDyn = { 0.0, 0.0, 0.0 };
+            double[] nNextGrav = { 0.0, 0.0, 0.0 };
+
+            for (int i = n - 1; i >= 0; i--)
+            {
+                double[,] rNext = (i < n - 1) ? rLocalToPrev[i + 2] : new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+                double[] pNext = (i < n - 1) ? pInPrev[i + 2] : new[] { (aM != null && i < aM.Length) ? aM[i] : 0.32, 0.0, 0.0 };
+
+                double[] rfDyn = MulMat3(rNext, fNextDyn);
+                double[] rnDyn = MulMat3(rNext, nNextDyn);
+                double[] fCurDyn = Add3(fDynCom[i], rfDyn);
+                double[] nCurDyn = Add3(nDynCom[i], Add3(rnDyn, Add3(Cross3(pCom[i], fDynCom[i]), Cross3(pNext, rfDyn))));
+
+                double[] rfGrav = MulMat3(rNext, fNextGrav);
+                double[] rnGrav = MulMat3(rNext, nNextGrav);
+                double[] fCurGrav = Add3(fGravCom[i], rfGrav);
+                double[] nCurGrav = Add3(rnGrav, Add3(Cross3(pCom[i], fGravCom[i]), Cross3(pNext, rfGrav)));
+
+                res.GravityComponentNm[i] = Math.Abs(nCurGrav[2]);
+                res.RneTorqueNm[i] = Math.Abs(nCurDyn[2]);
+                fNextDyn = fCurDyn; nNextDyn = nCurDyn;
+                fNextGrav = fCurGrav; nNextGrav = nCurGrav;
             }
 
             res.TotalKineticEnergyJ = kinEnergy;
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AH3 N={0}-DOF Recursive Newton-Euler (RNE)] Base Joint Tau={1:F2}Nm | Payload={2:F1}kg | KE={3:F2}J.",
-                n, res.RneTorqueNm[0], payloadKg, kinEnergy);
+                "[AH3 N={0}-DOF Recursive Newton-Euler (nominal link mass=2.8kg, qd={1:F2}, qdd={2:F1})] Base Tau={3:F2}Nm | Payload={4:F1}kg | KE={5:F2}J.",
+                n, qDot, qDDot, res.RneTorqueNm[0], payloadKg, kinEnergy);
             return res;
+        }
+
+        private static double[] MulT(double[,] r, double[] v)
+        {
+            return new[]
+            {
+                r[0, 0] * v[0] + r[1, 0] * v[1] + r[2, 0] * v[2],
+                r[0, 1] * v[0] + r[1, 1] * v[1] + r[2, 1] * v[2],
+                r[0, 2] * v[0] + r[1, 2] * v[1] + r[2, 2] * v[2]
+            };
+        }
+
+        private static double[] MulMat3(double[,] r, double[] v)
+        {
+            return new[]
+            {
+                r[0, 0] * v[0] + r[0, 1] * v[1] + r[0, 2] * v[2],
+                r[1, 0] * v[0] + r[1, 1] * v[1] + r[1, 2] * v[2],
+                r[2, 0] * v[0] + r[2, 1] * v[1] + r[2, 2] * v[2]
+            };
+        }
+
+        private static double[] Add3(double[] a, double[] b)
+        {
+            return new[] { a[0] + b[0], a[1] + b[1], a[2] + b[2] };
+        }
+
+        private static double[] Cross3(double[] a, double[] b)
+        {
+            return new[]
+            {
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0]
+            };
         }
 
         public static ZhangCalibSvdAh3Result RunRealZhangSvdCalibrationAh3(int numViews, double pixelNoiseSigma)

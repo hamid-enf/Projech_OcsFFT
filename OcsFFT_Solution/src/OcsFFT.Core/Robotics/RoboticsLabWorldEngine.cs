@@ -107,6 +107,8 @@ namespace Enf.OcsFFT.Core.Robotics
         public double[] JointsDeg = new double[6];
         public bool GripperClosed;
         public bool CarryingWorkpiece;
+        public bool IkFailed;
+        public string FailureReason = "";
         public string PhaseLabel = "";
     }
 
@@ -162,6 +164,7 @@ namespace Enf.OcsFFT.Core.Robotics
             double s2 = Math.Sqrt(lam2);
             double angle = 0.5 * Math.Atan2(2.0 * a01, diff);
             double yosh = Math.Abs(KinematicsEngine2Link.JacobianDet(l1, l2, th2));
+            double scaleEps = 1e-3 * Math.Max(1e-6, Math.Abs(l1 * l2));
 
             return new PlanarManipulabilityResult
             {
@@ -170,15 +173,28 @@ namespace Enf.OcsFFT.Core.Robotics
                 MinorAxis = s2,
                 MajorAngleRad = angle,
                 ConditionNumber = s2 > 1e-6 ? s1 / s2 : 999.0,
-                IsSingular = KinematicsEngine2Link.IsSingular(j, 1e-3)
+                IsSingular = KinematicsEngine2Link.IsSingular(j, scaleEps)
             };
         }
 
         // ==============================================================
-        // 2. 3D 6-DOF ARTICULATED MANIPULATOR (STANDARD D-H + DLS IK)
+        // 2. 3D 6-DOF ARTICULATED MANIPULATOR (UNIFIED STANDARD D-H + DLS IK)
         // ==============================================================
-        private static void GetPresetDh(Robot6DofPreset preset, out double[] aLen, out double[] dOff, out double[] linkMassKg)
+        public static void GetUnifiedPresetModel(
+            Robot6DofPreset preset,
+            out double[] aLen,
+            out double[] dOff,
+            out double[] alphaRad,
+            out double[] thetaOffsetRad,
+            out double[] linkMassKg,
+            out double[] minJointDeg,
+            out double[] maxJointDeg)
         {
+            alphaRad = new[] { Math.PI * 0.5, 0.0, 0.0, Math.PI * 0.5, -Math.PI * 0.5, 0.0 };
+            thetaOffsetRad = new[] { 0.0, Math.PI * 0.5, 0.0, -Math.PI * 0.5, 0.0, 0.0 };
+            minJointDeg = new[] { -170.0, -120.0, -140.0, -170.0, -170.0, -170.0 };
+            maxJointDeg = new[] { 170.0, 120.0, 140.0, 170.0, 170.0, 170.0 };
+
             if (preset == Robot6DofPreset.KukaKr6)
             {
                 aLen = new[] { 0.025, 0.455, 0.420, 0.0, 0.0, 0.0 };
@@ -202,14 +218,18 @@ namespace Enf.OcsFFT.Core.Robotics
 
         public static Arm6DofChainResult Compute6DofFk(double[] jointsDeg, Robot6DofPreset preset = Robot6DofPreset.Ur5eCobot, double payloadKg = 1.5)
         {
+            double[] aLen, dOff, alpha, thetaOffset, linkMassKg, minDeg, maxDeg;
+            GetUnifiedPresetModel(preset, out aLen, out dOff, out alpha, out thetaOffset, out linkMassKg, out minDeg, out maxDeg);
+
             var q = new double[6];
             if (jointsDeg != null)
-                for (int i = 0; i < Math.Min(6, jointsDeg.Length); i++) q[i] = jointsDeg[i];
-
-            double[] aLen, dOff, linkMassKg;
-            GetPresetDh(preset, out aLen, out dOff, out linkMassKg);
-            double[] alpha = { Math.PI * 0.5, 0.0, 0.0, Math.PI * 0.5, -Math.PI * 0.5, 0.0 };
-            double[] thetaOffset = { 0.0, Math.PI * 0.5, 0.0, -Math.PI * 0.5, 0.0, 0.0 };
+            {
+                for (int i = 0; i < Math.Min(6, jointsDeg.Length); i++)
+                {
+                    double v = double.IsNaN(jointsDeg[i]) || double.IsInfinity(jointsDeg[i]) ? 0.0 : jointsDeg[i];
+                    q[i] = Math.Max(minDeg[i], Math.Min(maxDeg[i], v));
+                }
+            }
 
             double[,] t = Identity4();
             var res = new Arm6DofChainResult();
@@ -311,11 +331,13 @@ namespace Enf.OcsFFT.Core.Robotics
                         jjt[r, c] = acc + (r == c ? damping * damping : 0.0);
                     }
                 double[] v = Solve3x3(jjt, new[] { ex, ey, ez });
+                double[] aLenU, dOffU, alphaU, thetaOffU, massU, minDeg, maxDeg;
+                GetUnifiedPresetModel(preset, out aLenU, out dOffU, out alphaU, out thetaOffU, out massU, out minDeg, out maxDeg);
                 for (int j = 0; j < 6; j++)
                 {
                     double dqRad = jac[0, j] * v[0] + jac[1, j] * v[1] + jac[2, j] * v[2];
                     double dqDeg = Math.Max(-18.0, Math.Min(18.0, dqRad * 180.0 / Math.PI));
-                    q[j] = Math.Max(-175.0, Math.Min(175.0, q[j] + dqDeg * 0.85));
+                    q[j] = Math.Max(minDeg[j], Math.Min(maxDeg[j], q[j] + dqDeg * 0.85));
                 }
             }
 
@@ -330,22 +352,40 @@ namespace Enf.OcsFFT.Core.Robotics
 
         public static void CheckRobotEnvironmentCollision(Arm6DofChainResult chain, SpatialObstacle[] obstacles, double linkRadiusM = 0.045)
         {
-            if (chain == null || obstacles == null) return;
+            if (chain == null) return;
             double minClearance = 9.99;
             int hitLink = -1;
 
-            for (int l = 1; l < 6; l++)
+            if (obstacles != null)
             {
-                Point3DInfo a = chain.JointPositions[l];
-                Point3DInfo b = chain.JointPositions[l + 1];
-                for (int o = 0; o < obstacles.Length; o++)
+                // Check all 6 links (base->J1 .. J5->TCP) against obstacle vertical cylinder extents [0, max(0.05, ob.Z)]
+                for (int l = 0; l < 6; l++)
                 {
-                    SpatialObstacle ob = obstacles[o];
-                    double d = PointToSegDist3D(ob.X, ob.Y, ob.Z * 0.5, a, b) - (ob.Radius + linkRadiusM);
-                    if (d < minClearance)
+                    Point3DInfo a = chain.JointPositions[l];
+                    Point3DInfo b = chain.JointPositions[l + 1];
+                    for (int o = 0; o < obstacles.Length; o++)
                     {
-                        minClearance = d;
-                        if (d < 0.02) hitLink = l;
+                        SpatialObstacle ob = obstacles[o];
+                        double d = SegmentToVerticalCylinderDist3D(a, b, ob.X, ob.Y, 0.0, Math.Max(0.08, ob.Z), ob.Radius) - linkRadiusM;
+                        if (d < minClearance)
+                        {
+                            minClearance = d;
+                            if (d < 0.02) hitLink = l;
+                        }
+                    }
+                }
+            }
+            // Self-collision check between non-adjacent links (|i - j| >= 2)
+            for (int i = 0; i < 6; i++)
+            {
+                for (int j = i + 2; j < 6; j++)
+                {
+                    double ds = SegToSegDist3D(chain.JointPositions[i], chain.JointPositions[i + 1],
+                                               chain.JointPositions[j], chain.JointPositions[j + 1]) - 2.0 * linkRadiusM;
+                    if (ds < minClearance)
+                    {
+                        minClearance = ds;
+                        if (ds < 0.01) hitLink = j;
                     }
                 }
             }
@@ -384,6 +424,20 @@ namespace Enf.OcsFFT.Core.Robotics
             for (int w = 0; w < waypoints.Length; w++)
             {
                 Arm6DofChainResult sol = Solve6DofPositionIk(waypoints[w].X, waypoints[w].Y, waypoints[w].Z, curQ, preset);
+                if (!sol.IkConverged || sol.IkErrorMeters >= 0.025)
+                {
+                    list.Add(new PickPlaceKeyframe
+                    {
+                        JointsDeg = (double[])curQ.Clone(),
+                        GripperClosed = false,
+                        CarryingWorkpiece = false,
+                        IkFailed = true,
+                        FailureReason = string.Format(CultureInfo.InvariantCulture,
+                            "Halted at waypoint '{0}' (#{1}): IK failed (err={2:F3} m).", labels[w], w + 1, sol.IkErrorMeters),
+                        PhaseLabel = "IK FAILED: " + labels[w]
+                    });
+                    return list.ToArray();
+                }
                 int subSteps = 6;
                 for (int s = 1; s <= subSteps; s++)
                 {
@@ -471,13 +525,19 @@ namespace Enf.OcsFFT.Core.Robotics
                 if (dist < minDist) minDist = dist;
             }
 
-            IsoSafetyZoneKind zone = minDist < 0.30
+            // Illustrative SSM/PFL educational model: incorporate stopping distance margin s_stop = v*t_react + v^2/(2*a_max)
+            double vSafe = Math.Max(0.0, tcpSpeedMps);
+            double stopDistM = vSafe * 0.12 + (vSafe * vSafe) / (2.0 * 4.0) + 0.08;
+            double redThresh = 0.22 + stopDistM;
+            double yellowThresh = redThresh + 0.35;
+
+            IsoSafetyZoneKind zone = minDist < redThresh
                 ? IsoSafetyZoneKind.EmergencyStopRed
-                : (minDist < 0.65 ? IsoSafetyZoneKind.ReducedSpeedYellow : IsoSafetyZoneKind.SafeGreen);
+                : (minDist < yellowThresh ? IsoSafetyZoneKind.ReducedSpeedYellow : IsoSafetyZoneKind.SafeGreen);
 
             double effMassKg = 2.5 + Math.Max(0.0, payloadKg);
             double vEff = zone == IsoSafetyZoneKind.EmergencyStopRed ? 0.0
-                : (zone == IsoSafetyZoneKind.ReducedSpeedYellow ? tcpSpeedMps * 0.35 : tcpSpeedMps);
+                : (zone == IsoSafetyZoneKind.ReducedSpeedYellow ? vSafe * 0.35 : vSafe);
             double kineticJ = 0.5 * effMassKg * vEff * vEff;
             double contactForceN = vEff * Math.Sqrt(effMassKg * 35000.0);
 
@@ -496,10 +556,10 @@ namespace Enf.OcsFFT.Core.Robotics
             }
 
             string summary = string.Format(CultureInfo.InvariantCulture,
-                "ISO/TS 15066 Zone: {0} | Min Separation={1:F3} m\r\n" +
-                "Effective Speed={2:F2} m/s | Kinetic Energy={3:F2} J | Est. Contact Force={4:F1} N (Limit 140 N)\r\n" +
-                "360° LiDAR: {5} rays ({6} obstacle hits) | AR Tags Tracked: {7}",
-                zone, minDist, vEff, kineticJ, contactForceN,
+                "[Illustrative / Non-Safety-Rated] Zone: {0} | Min Sep={1:F3} m (StopThresh={2:F2} m)\r\n" +
+                "Eff. Speed={3:F2} m/s | KE={4:F2} J | Illustrative Contact Force={5:F1} N\r\n" +
+                "2D Planar LiDAR (rendered in 3D): {6} rays ({7} obstacle hits) | AR Tags: {8}",
+                zone, minDist, redThresh, vEff, kineticJ, contactForceN,
                 rayCount, CountTrue(hasHit), tags.Length);
 
             return new SpatialLidarSafetyResult
@@ -524,14 +584,14 @@ namespace Enf.OcsFFT.Core.Robotics
         public static MobilePathResult SimulateDifferentialDrive(
             double[] wx, double[] wy, double lookaheadM, double speedMps, double dt)
         {
-            if (wx == null || wy == null || wx.Length < 2)
-            {
-                wx = new[] { 0.0, 1.0, 2.0, 2.5, 1.5, 0.5 };
-                wy = new[] { 0.0, 0.2, 1.2, 2.2, 2.6, 1.8 };
-            }
-            if (lookaheadM < 0.08) lookaheadM = 0.35;
-            if (speedMps < 0.05) speedMps = 0.6;
-            if (dt <= 0.002) dt = 0.04;
+            if (wx == null || wy == null || wx.Length < 2 || wx.Length != wy.Length)
+                throw new ArgumentException("Need >=2 matching waypoints.");
+            if (double.IsNaN(lookaheadM) || double.IsInfinity(lookaheadM) || lookaheadM <= 0.0)
+                throw new ArgumentOutOfRangeException("lookaheadM", "Lookahead must be finite and > 0.");
+            if (double.IsNaN(speedMps) || double.IsInfinity(speedMps) || speedMps <= 0.0)
+                throw new ArgumentOutOfRangeException("speedMps", "Speed must be finite and > 0.");
+            if (double.IsNaN(dt) || double.IsInfinity(dt) || dt <= 0.0)
+                throw new ArgumentOutOfRangeException("dt", "Time step dt must be finite and > 0.");
 
             double rx = wx[0], ry = wy[0];
             double th = Math.Atan2(wy[1] - wy[0], wx[1] - wx[0]);
@@ -546,6 +606,7 @@ namespace Enf.OcsFFT.Core.Robotics
 
             double gx = wx[wx.Length - 1], gy = wy[wy.Length - 1];
             double sumErr = 0.0;
+            bool reachedGoal = false;
 
             for (int step = 0; step < maxSteps; step++)
             {
@@ -564,7 +625,7 @@ namespace Enf.OcsFFT.Core.Robotics
                 sumErr += minSegDist;
 
                 double goalDist = Math.Sqrt((gx - rx) * (gx - rx) + (gy - ry) * (gy - ry));
-                if (goalDist < 0.08) break;
+                if (goalDist < 0.08 && step > 10) { reachedGoal = true; break; }
 
                 while (segIdx < wx.Length - 2)
                 {
@@ -576,52 +637,61 @@ namespace Enf.OcsFFT.Core.Robotics
                 // Circle-line intersection along active segments
                 double tx = gx, ty = gy;
                 bool found = false;
-                for (int s = segIdx; s < wx.Length - 1; s++)
+                if (goalDist <= lookaheadM)
                 {
-                    double dx = wx[s + 1] - wx[s], dy = wy[s + 1] - wy[s];
-                    double fx = wx[s] - rx, fy = wy[s] - ry;
-                    double a = dx * dx + dy * dy;
-                    double b = 2.0 * (fx * dx + fy * dy);
-                    double c = fx * fx + fy * fy - lookaheadM * lookaheadM;
-                    double disc = b * b - 4.0 * a * c;
-                    if (disc >= 0.0 && a > 1e-12)
+                    tx = gx; ty = gy; found = true;
+                }
+                else
+                {
+                    for (int s = segIdx; s < wx.Length - 1; s++)
                     {
-                        double sd = Math.Sqrt(disc);
-                        double t2 = (-b + sd) / (2.0 * a);
-                        double t1 = (-b - sd) / (2.0 * a);
-                        if (t2 >= 0.0 && t2 <= 1.0)
+                        double dx = wx[s + 1] - wx[s], dy = wy[s + 1] - wy[s];
+                        double fx = wx[s] - rx, fy = wy[s] - ry;
+                        double a = dx * dx + dy * dy;
+                        double b = 2.0 * (fx * dx + fy * dy);
+                        double c = fx * fx + fy * fy - lookaheadM * lookaheadM;
+                        double disc = b * b - 4.0 * a * c;
+                        if (disc >= 0.0 && a > 1e-12)
                         {
-                            tx = wx[s] + t2 * dx; ty = wy[s] + t2 * dy;
-                            found = true; break;
-                        }
-                        if (t1 >= 0.0 && t1 <= 1.0)
-                        {
-                            tx = wx[s] + t1 * dx; ty = wy[s] + t1 * dy;
-                            found = true; break;
+                            double sd = Math.Sqrt(disc);
+                            double t2 = (-b + sd) / (2.0 * a);
+                            double t1 = (-b - sd) / (2.0 * a);
+                            if (t2 >= 0.0 && t2 <= 1.0)
+                            {
+                                tx = wx[s] + t2 * dx; ty = wy[s] + t2 * dy;
+                                found = true; break;
+                            }
+                            if (t1 >= 0.0 && t1 <= 1.0)
+                            {
+                                tx = wx[s] + t1 * dx; ty = wy[s] + t1 * dy;
+                                found = true; break;
+                            }
                         }
                     }
-                }
-                if (!found && goalDist > lookaheadM)
-                {
-                    int nextIdx = Math.Min(segIdx + 1, wx.Length - 1);
-                    tx = wx[nextIdx]; ty = wy[nextIdx];
+                    if (!found)
+                    {
+                        int nextIdx = Math.Min(segIdx + 1, wx.Length - 1);
+                        tx = wx[nextIdx]; ty = wy[nextIdx];
+                    }
                 }
 
+                double distToTarget = Math.Max(0.05, Math.Sqrt((tx - rx) * (tx - rx) + (ty - ry) * (ty - ry)));
                 double alpha = WrapAngle(Math.Atan2(ty - ry, tx - rx) - th);
-                double curvature = (2.0 * Math.Sin(alpha)) / Math.Max(0.1, lookaheadM);
-                double omega = Math.Max(-3.5, Math.Min(3.5, speedMps * curvature));
+                double curvature = (2.0 * Math.Sin(alpha)) / distToTarget;
+                double vStep = goalDist < lookaheadM ? speedMps * Math.Max(0.25, goalDist / lookaheadM) : speedMps;
+                double omega = Math.Max(-3.5, Math.Min(3.5, vStep * curvature));
 
-                rx += speedMps * Math.Cos(th) * dt;
-                ry += speedMps * Math.Sin(th) * dt;
+                rx += vStep * Math.Cos(th) * dt;
+                ry += vStep * Math.Sin(th) * dt;
                 th = WrapAngle(th + omega * dt);
             }
 
             double finalDist = Math.Sqrt((gx - rx) * (gx - rx) + (gy - ry) * (gy - ry));
             double meanCte = sumErr / Math.Max(1, cteList.Count);
             string summary = string.Format(CultureInfo.InvariantCulture,
-                "Differential Drive Pure-Pursuit (v={0:F2} m/s, Ld={1:F2} m, {2} steps)\r\n" +
-                "Mean Cross-Track Error = {3:F3} m | Final Goal Error = {4:F3} m",
-                speedMps, lookaheadM, tList.Count, meanCte, finalDist);
+                "Differential Drive Pure-Pursuit (v={0:F2} m/s, Ld={1:F2} m, {2} steps, {3})\r\n" +
+                "Mean Cross-Track Error = {4:F3} m | Final Goal Error = {5:F3} m",
+                speedMps, lookaheadM, tList.Count, reachedGoal ? "GOAL REACHED" : "NOT REACHED", meanCte, finalDist);
 
             return new MobilePathResult
             {
@@ -775,7 +845,7 @@ namespace Enf.OcsFFT.Core.Robotics
             return frames;
         }
 
-        /// <summary>Coulter Pure-Pursuit augmented with Artificial Potential Field (APF) obstacle repulsion.</summary>
+        /// <summary>APF reactive obstacle-avoidance steering guided toward Pure-Pursuit lookahead target.</summary>
         public static MobilePathResult SimulateMobileWithObstacles(
             double[] wpX,
             double[] wpY,
@@ -787,6 +857,12 @@ namespace Enf.OcsFFT.Core.Robotics
         {
             if (wpX == null || wpY == null || wpX.Length < 2 || wpY.Length != wpX.Length)
                 throw new ArgumentException("Need >=2 matching waypoints.");
+            if (double.IsNaN(lookaheadM) || double.IsInfinity(lookaheadM) || lookaheadM <= 0.0)
+                throw new ArgumentOutOfRangeException("lookaheadM", "Lookahead must be finite and > 0.");
+            if (double.IsNaN(speedMps) || double.IsInfinity(speedMps) || speedMps <= 0.0)
+                throw new ArgumentOutOfRangeException("speedMps", "Speed must be finite and > 0.");
+            if (double.IsNaN(dt) || double.IsInfinity(dt) || dt <= 0.0)
+                throw new ArgumentOutOfRangeException("dt", "Time step dt must be finite and > 0.");
             if (obstacles == null || obstacles.Length == 0)
                 return SimulateDifferentialDrive(wpX, wpY, lookaheadM, speedMps, dt);
 
@@ -905,10 +981,11 @@ namespace Enf.OcsFFT.Core.Robotics
 
             double finalDist = Math.Sqrt((gx - rx) * (gx - rx) + (gy - ry) * (gy - ry));
             double meanCte = sumErr / Math.Max(1, cteList.Count);
+            bool reachedApf = finalDist < 0.12;
             string summary = string.Format(CultureInfo.InvariantCulture,
-                "APF + Pure-Pursuit (v={0:F2} m/s, Ld={1:F2} m, {2} steps)\r\n" +
-                "Mean CTE = {3:F3} m | Final Goal Err = {4:F3} m | Min Obs Clear = {5:F3} m",
-                speedMps, lookaheadM, tList.Count, meanCte, finalDist, minClearance);
+                "APF Reactive Steering + Pure-Pursuit Target (v={0:F2} m/s, Ld={1:F2} m, {2} steps, {3})\r\n" +
+                "Mean CTE = {4:F3} m | Final Goal Err = {5:F3} m | Min Obs Clear = {6:F3} m",
+                speedMps, lookaheadM, tList.Count, reachedApf ? "GOAL REACHED" : "NOT REACHED", meanCte, finalDist, minClearance);
 
             return new MobilePathResult
             {
@@ -1007,11 +1084,45 @@ namespace Enf.OcsFFT.Core.Robotics
             return Math.Sqrt((px - nx) * (px - nx) + (py - ny) * (py - ny) + (pz - nz) * (pz - nz));
         }
 
+        private static double SegmentToVerticalCylinderDist3D(
+            Point3DInfo a, Point3DInfo b, double cx, double cy, double zMin, double zMax, double radius)
+        {
+            double minD = double.PositiveInfinity;
+            const int samples = 9;
+            for (int s = 0; s <= samples; s++)
+            {
+                double t = (double)s / samples;
+                double px = a.X + t * (b.X - a.X);
+                double py = a.Y + t * (b.Y - a.Y);
+                double pz = a.Z + t * (b.Z - a.Z);
+                double dx = px - cx, dy = py - cy;
+                double dRad = Math.Max(0.0, Math.Sqrt(dx * dx + dy * dy) - radius);
+                double dZ = pz < zMin ? (zMin - pz) : (pz > zMax ? (pz - zMax) : 0.0);
+                double d = Math.Sqrt(dRad * dRad + dZ * dZ);
+                if (d < minD) minD = d;
+            }
+            return minD;
+        }
+
+        private static double SegToSegDist3D(Point3DInfo a1, Point3DInfo b1, Point3DInfo a2, Point3DInfo b2)
+        {
+            double minD = double.PositiveInfinity;
+            const int samples = 7;
+            for (int s = 0; s <= samples; s++)
+            {
+                double t = (double)s / samples;
+                double px = a1.X + t * (b1.X - a1.X);
+                double py = a1.Y + t * (b1.Y - a1.Y);
+                double pz = a1.Z + t * (b1.Z - a1.Z);
+                double d = PointToSegDist3D(px, py, pz, a2, b2);
+                if (d < minD) minD = d;
+            }
+            return minD;
+        }
+
         private static double WrapAngle(double a)
         {
-            while (a > Math.PI) a -= 2.0 * Math.PI;
-            while (a < -Math.PI) a += 2.0 * Math.PI;
-            return a;
+            return Math.IEEERemainder(a, 2.0 * Math.PI);
         }
 
         private static int CountTrue(bool[] flags)

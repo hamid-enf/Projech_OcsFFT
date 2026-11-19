@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / SignalPresets.cs
 // ---------------------------------------------------------------------------
 // Stage 3.8: the multitone/signal PRESET LIBRARY — named, standard test
@@ -48,6 +48,20 @@ namespace Enf.OcsFFT.Core.Signals
         private static ToneRecipe Tone(double hz, double amplitude, WaveShape shape)
         {
             return new ToneRecipe { FrequencyHz = hz, Amplitude = amplitude, PhaseDeg = 0, Duty = 0.5, Shape = shape };
+        }
+
+        private static double[] BuildGlitchPresetTable(int totalPoints, int glitchSamples, double highV, double lowV)
+        {
+            var t = new double[totalPoints];
+            for (int i = 0; i < totalPoints; i++) t[i] = lowV;
+            int half = totalPoints / 2;
+            for (int i = 0; i < half / 2; i++) t[i] = highV; // normal wide pulse (~25% duty)
+            int glitchAt = (int)(totalPoints * 0.75);
+            for (int k = 0; k < glitchSamples && glitchAt + k < totalPoints; k++)
+            {
+                t[glitchAt + k] = highV; // narrow glitch pulse (1% of period = 20 us @ 500 Hz)
+            }
+            return t;
         }
 
         /// <summary>The built-in presets, in display order.</summary>
@@ -138,6 +152,25 @@ namespace Enf.OcsFFT.Core.Signals
                     SampleRateHz = 48000,
                     PwmFrequencyHz = 1000,
                     PwmDuty = 0.25
+                }),
+
+            new SignalPreset("Runt pulse train 1 kHz (every 5)", "1 kHz square with every 5th pulse reduced to 45% amplitude — ideal for live Scope Runt trigger testing on STM32H743 DAC",
+                new SignalRecipe
+                {
+                    Kind = SignalRecipeKind.Tones,
+                    SampleRateHz = 48000,
+                    Tones = { Tone(1000, 1.0, WaveShape.Square) },
+                    RuntEveryNPulses = 5,
+                    RuntAmplitudeFraction = 0.45,
+                    ImperfectionSeed = 1
+                }),
+
+            new SignalPreset("Glitch pulse train 500 Hz + 20 us spike", "500 Hz periodic table with a narrow 20 us positive glitch pulse — ideal for live Scope Glitch trigger testing on STM32H743 DAC",
+                new SignalRecipe
+                {
+                    Kind = SignalRecipeKind.Arbitrary,
+                    SampleRateHz = 500000,
+                    Table = BuildGlitchPresetTable(1000, 10, 0.9, -0.9)
                 }),
 
             new SignalPreset("Damped 1 kHz (arb)", "sin(2*pi*1000*t)*exp(-3*t) — 1 s table built by the 3.7 expression composer",

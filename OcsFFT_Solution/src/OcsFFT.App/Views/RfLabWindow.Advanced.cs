@@ -682,7 +682,8 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 4) // BER vs Eb/N0
             {
-                BerSweepResult res = RfAdvancedLabEngine.SimulateBerVsEbN0((RfDigitalModScheme)Math.Min(3, sub), (RfChannelKind)(sub % 3), 12000);
+                int bitsPerPt = Math.Max(4000, Math.Min(48000, (int)Math.Round(Math.Max(1.0, pA) * 600.0)));
+                BerSweepResult res = RfAdvancedLabEngine.SimulateBerVsEbN0((RfDigitalModScheme)Math.Min(3, sub), (RfChannelKind)(sub % 3), bitsPerPt);
                 var simLog = new double[res.SimulatedBer.Length];
                 var anaLog = new double[res.AnalyticalBer.Length];
                 for (int i = 0; i < simLog.Length; i++)
@@ -698,28 +699,32 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvBotTitle.Text = "WATERFALL BER LINEAR SCALE";
                 RfAdvBotChart.SetAxisStyle("Eb/N0 (dB)", "BER", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(1, res.EbN0Db, res.SimulatedBer);
-                RfAdvReadoutBox.Text = res.Summary;
+                RfAdvReadoutBox.Text = res.Summary + string.Format(CultureInfo.InvariantCulture, " [ParamA->{0} bits/pt]", bitsPerPt);
             }
             else if (mode == 5) // IEEE 802.11 OFDM
             {
-                OfdmLinkResult res = RfAdvancedLabEngine.SimulateOfdmLink(64, 16, pA, 0.04, true);
+                int nSub = sub >= 1 ? 128 : 64;
+                int cpLen = nSub / 4;
+                double cfo = Math.Max(0.0, Math.Min(0.40, pB > 0 ? pB / 250.0 : 0.04));
+                OfdmLinkResult res = RfAdvancedLabEngine.SimulateOfdmLink(nSub, cpLen, pA, cfo, true);
                 RfAdvTopTitle.Text = "IEEE 802.11 OFDM 16-QAM EQUALIZED CONSTELLATION";
                 RfAdvTopChart.SetAxisStyle("In-Phase (I)", "Quadrature (Q)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetScatterMode(0, true);
                 RfAdvTopChart.SetParametricData(0, res.RxI, res.RxQ);
 
-                RfAdvBotTitle.Text = "MULTIPATH CHANNEL |H(k)| vs LS PILOT-INTERPOLATED ESTIMATE (dB)";
-                RfAdvBotChart.SetAxisStyle("Subcarrier k", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                RfAdvBotTitle.Text = "CENTERED CHANNEL |H(k)| vs LS PILOT-INTERPOLATED ESTIMATE (dB, -N/2..+N/2-1)";
+                RfAdvBotChart.SetAxisStyle("Centered Subcarrier (k - N/2)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(4, res.SubcarrierIdx, res.ChannelMagDb);
                 RfAdvBotChart.SetParametricData(2, res.SubcarrierIdx, res.EstChannelMagDb);
-                RfAdvReadoutBox.Text = res.Summary;
+                RfAdvReadoutBox.Text = res.Summary + string.Format(CultureInfo.InvariantCulture, " [N={0}, CP={1}, CFO={2:F3}]", nSub, cpLen, cfo);
             }
             else if (mode == 6) // 3D UPA Planar Phased Array
             {
-                PlanarArray3DResult res = RfAdvancedLabEngine.ComputePlanarArray3DPattern(8, 8, 0.5, 0.5, pB, 30.0);
+                double steerTheta = Math.Max(-75.0, Math.Min(75.0, pA));
+                PlanarArray3DResult res = RfAdvancedLabEngine.ComputePlanarArray3DPattern(8, 8, 0.5, 0.5, steerTheta, pB);
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
                 RfAdvMesh3D.Visibility = Visibility.Visible;
-                RfAdvTopTitle.Text = "3D UPA PLANAR PHASED ARRAY PATTERN (8x8, NativeMesh3DPlot Surface)";
+                RfAdvTopTitle.Text = string.Format(CultureInfo.InvariantCulture, "3D UPA PLANAR PHASED ARRAY PATTERN (8x8, θ0={0:F1}°, φ0={1:F1}°)", steerTheta, pB);
                 RfAdvMesh3D.SetSurfaceData(res.PatternDb, -45.0, 0.0, "dB");
 
                 RfAdvBotTitle.Text = "PRINCIPAL PLANE AZIMUTH PATTERN CUT (dB)";
@@ -748,18 +753,21 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 8) // MP-DPD & ESPRIT Coherent DOA
             {
-                MemoryPolyDpdResult dpd = RfAdvancedLabEngine.TrainMemoryPolynomialDpd(5, 3);
-                CoherentDoaResult doa = RfAdvancedLabEngine.CompareEspritAndSpatialSmoothing(10, pA, -18.0, 22.0);
+                int kOrd = 3 + 2 * (sub % 3);
+                int mDep = 2 + (sub % 3);
+                int mElements = Math.Max(6, Math.Min(16, (int)Math.Round(pB > 0 ? pB : 10)));
+                MemoryPolyDpdResult dpd = RfAdvancedLabEngine.TrainMemoryPolynomialDpd(kOrd, mDep);
+                CoherentDoaResult doa = RfAdvancedLabEngine.CompareEspritAndSpatialSmoothing(mElements, pA, -18.0, 22.0);
                 RfAdvTopTitle.Text = "MEMORY-POLYNOMIAL DPD ACPR LINEARIZATION (■ PA Before  ■ PA After DPD)";
                 RfAdvTopChart.SetAxisStyle("Offset Freq (MHz)", "PSD (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(1, dpd.FreqMhz, dpd.PaBeforePsdDb);
                 RfAdvTopChart.SetParametricData(2, dpd.FreqMhz, dpd.PaAfterDpdPsdDb);
 
-                RfAdvBotTitle.Text = "COHERENT MULTIPATH DOA: ■ Standard MUSIC (Fails)  ■ FB-Spatial-Smoothed MUSIC";
+                RfAdvBotTitle.Text = string.Format(CultureInfo.InvariantCulture, "COHERENT MULTIPATH DOA (M={0} elem, SNR={1:F1} dB): ■ Standard MUSIC  ■ FB-Spatial-Smoothed", mElements, pA);
                 RfAdvBotChart.SetAxisStyle("Angle θ (deg)", "Pseudospectrum (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvBotChart.SetParametricData(4, doa.AnglesDeg, doa.StandardMusicDb);
                 RfAdvBotChart.SetParametricData(0, doa.AnglesDeg, doa.SmoothedMusicDb);
-                RfAdvReadoutBox.Text = dpd.Summary + "\r\n\r\n" + doa.Summary;
+                RfAdvReadoutBox.Text = dpd.Summary + "\r\n\r\n" + doa.Summary + string.Format(CultureInfo.InvariantCulture, " [M={0} elem, angles -18/+22°]", mElements);
             }
             else if (mode == 9) // Monte Carlo + RF Auto-Grader
             {

@@ -59,6 +59,8 @@ namespace Enf.OcsFFT.App.Views
 
         // ---- Tab 1 Swept-Sine hardware Bode state ----
         private volatile bool _sweptSineBusy;
+        private volatile bool _sweptSineCancelRequested;
+        private int _sweptSineActiveDacCh = -1;
         private List<SweptSinePoint> _sweptSinePoints;
 
         // ---- Tab 2 state (Active / Nonlinear I-V / PWM-DAC / Transistor) ----
@@ -66,6 +68,9 @@ namespace Enf.OcsFFT.App.Views
         private NonlinearIvResult _actIvResult;
         private PwmDacResult _actPwmResult;
         private TransistorCurveTraceResult _actTrResult;
+        private long _pwmCmdGen;
+        private int _activePwmOutput = -1;
+        private readonly object _pwmGate = new object();
 
         // ---- Tab 3 state (Control Systems & STM32 HIL PID) ----
         private ControlLabResult _ctrlResult;
@@ -74,11 +79,80 @@ namespace Enf.OcsFFT.App.Views
         private bool _ctrlHilRunning;
         private volatile bool _ctrlHilDacBusy;
         private int _ctrlHilActiveDacCh;
+        private long _ctrlHilDacGen;
+        private readonly object _ctrlHilGate = new object();
+        private long _ctrlHilLastEndWritten;
+        private DateTime _ctrlHilLastSampleUtc;
+        private double _ctrlHilFixedVref = 3.3;
+        private DacClock.DacClockPlan _ctrlHilClockPlan;
         private DateTime _ctrlHilStartUtc;
         private readonly List<double> _ctrlHilTimeLog = new List<double>();
         private readonly List<double> _ctrlHilMeasLog = new List<double>();
         private readonly List<double> _ctrlHilSpLog = new List<double>();
         private readonly List<double> _ctrlHilULog = new List<double>();
+
+        private void StopHardwareSweepAndPwmOnClose()
+        {
+            _sweptSineCancelRequested = true;
+            Interlocked.Increment(ref _pwmCmdGen);
+            int pwmCh = _activePwmOutput;
+            _activePwmOutput = -1;
+            int sweepCh = _sweptSineActiveDacCh;
+            _sweptSineActiveDacCh = -1;
+            EnfDevice board = BoardSession.Device;
+            if (board != null && (pwmCh >= 0 || sweepCh >= 0))
+            {
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    if (pwmCh >= 0) { lock (_pwmGate) { try { board.SetPwmStop(pwmCh); } catch { } } }
+                    if (sweepCh >= 0) { try { board.SetDacStop(sweepCh); } catch { } }
+                });
+            }
+        }
+
+        private bool TryReadFiniteDouble(TextBox tb, string name, double minVal, double maxVal, out double value, TextBox errTarget = null)
+        {
+            value = 0.0;
+            if (tb == null || !double.TryParse(tb.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                || double.IsNaN(value) || double.IsInfinity(value) || value < minVal || value > maxVal)
+            {
+                string msg = string.Format(CultureInfo.InvariantCulture,
+                    "Invalid {0}: expected finite number in [{1:G4}, {2:G4}].", name, minVal, maxVal);
+                if (errTarget != null) errTarget.Text = msg;
+                if (GlobalHintText != null) GlobalHintText.Text = msg;
+                return false;
+            }
+            return true;
+        }
+
+        private bool TryReadFiniteSi(TextBox tb, string name, double minVal, double maxVal, out double value, TextBox errTarget = null)
+        {
+            value = 0.0;
+            if (tb == null || !TryParseSi(tb.Text, out value) || value < minVal || value > maxVal)
+            {
+                string msg = string.Format(CultureInfo.InvariantCulture,
+                    "Invalid {0}: expected finite value in [{1:G4}, {2:G4}].", name, minVal, maxVal);
+                if (errTarget != null) errTarget.Text = msg;
+                if (GlobalHintText != null) GlobalHintText.Text = msg;
+                return false;
+            }
+            return true;
+        }
+
+        private bool TryReadIntRange(TextBox tb, string name, int minVal, int maxVal, out int value, TextBox errTarget = null)
+        {
+            value = 0;
+            if (tb == null || !int.TryParse(tb.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+                || value < minVal || value > maxVal)
+            {
+                string msg = string.Format(CultureInfo.InvariantCulture,
+                    "Invalid {0}: expected integer in [{1}, {2}].", name, minVal, maxVal);
+                if (errTarget != null) errTarget.Text = msg;
+                if (GlobalHintText != null) GlobalHintText.Text = msg;
+                return false;
+            }
+            return true;
+        }
 
         // ---- Tab 6 state (FPGA IPs: CIC, Halfband, DDS, CORDIC, DDC) ----
         private CicDesignResult _cicResult;
@@ -886,6 +960,8 @@ namespace Enf.OcsFFT.App.Views
             int voutCh = HilScopeChCombo != null ? HilScopeChCombo.SelectedIndex : 1;
 
             _sweptSineBusy = true;
+            _sweptSineCancelRequested = false;
+            _sweptSineActiveDacCh = dacCh;
             HilSweptSineBtn.IsEnabled = false;
             HilStatusText.Text = "Running 12-point hardware Swept-Sine Lock-In Bode…";
 
@@ -903,6 +979,11 @@ namespace Enf.OcsFFT.App.Views
 
                     for (int k = 0; k < steps; k++)
                     {
+                        if (_sweptSineCancelRequested)
+                        {
+                            statusMsg = "Swept-Sine cancelled (" + pts.Count + " points).";
+                            break;
+                        }
                         double f = fMin * Math.Pow(fMax / fMin, (double)k / (steps - 1));
                         var recipe = new SignalRecipe
                         {
@@ -916,33 +997,53 @@ namespace Enf.OcsFFT.App.Views
                             SignalLabDacPlanner.DefaultTimclkHz, cal.FindDac(dacCh));
                         if (!plan.Ok) continue;
 
+                        ScopeTapRunHeader startHdr = ScopeTapHub.Current;
+                        if (startHdr == null || startHdr.RunId <= 0 || startHdr.SampleRateHz <= 0.0)
+                        {
+                            statusMsg = "Swept-Sine aborted: Oscilloscope stream stopped.";
+                            break;
+                        }
+                        long endBeforeIn = ScopeTapHub.Channels[vinCh].TotalWritten;
+                        long endBeforeOut = ScopeTapHub.Channels[voutCh].TotalWritten;
+
                         board.SetDacWaveform(dacCh, plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
-                        Thread.Sleep(180);
+                        double actualStimHz = plan.TargetLoopHz > 0.0 ? plan.TargetLoopHz : f;
+                        int settleMs = Math.Max(180, Math.Min(450, (int)Math.Ceiling(1000.0 * 6.0 / Math.Max(20.0, actualStimHz))));
+                        Thread.Sleep(settleMs);
 
                         ScopeTapRunHeader hdr = ScopeTapHub.Current;
-                        if (hdr != null && hdr.SampleRateHz > 0.0)
+                        if (hdr != null && hdr.RunId == startHdr.RunId && hdr.SampleRateHz > 0.0)
                         {
                             var bufIn = new double[4096];
                             var bufOut = new double[4096];
-                            int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatest(bufIn);
-                            int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatest(bufOut);
+                            long endIn, verIn, epIn, endOut, verOut, epOut;
+                            object winIn, winOut;
+                            int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatestForMeasurement(
+                                bufIn, hdr, out endIn, out winIn, out verIn, out epIn);
+                            int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatestForMeasurement(
+                                bufOut, hdr, out endOut, out winOut, out verOut, out epOut);
                             int n = Math.Min(gotIn, gotOut);
-                            if (n >= 128)
+                            if (n >= 128 && epIn == epOut && endIn > endBeforeIn && endOut > endBeforeOut)
                             {
                                 var sIn = new double[n];
                                 var sOut = new double[n];
                                 Array.Copy(bufIn, gotIn - n, sIn, 0, n);
                                 Array.Copy(bufOut, gotOut - n, sOut, 0, n);
-                                pts.Add(AnalogActiveLabEngine.AnalyzeSweptSineLockIn(sIn, sOut, hdr.SampleRateHz, f));
+                                pts.Add(AnalogActiveLabEngine.AnalyzeSweptSineLockIn(sIn, sOut, hdr.SampleRateHz, actualStimHz));
                             }
                         }
                     }
-                    try { board.SetDacStop(dacCh); } catch { }
-                    statusMsg = "HW Swept-Sine Lock-In complete (" + pts.Count + " points).";
+                    if (!_sweptSineCancelRequested)
+                        statusMsg = "HW Swept-Sine Lock-In complete (" + pts.Count + " synchronized points).";
                 }
                 catch (Exception ex)
                 {
                     statusMsg = "Swept-Sine failed: " + ex.Message;
+                }
+                finally
+                {
+                    try { board.SetDacStop(dacCh); } catch { }
+                    _sweptSineActiveDacCh = -1;
                 }
 
                 Dispatcher.BeginInvoke(new Action(delegate
@@ -1243,18 +1344,28 @@ namespace Enf.OcsFFT.App.Views
             }
             var ch1 = new double[4096];
             var ch2 = new double[4096];
-            int n1 = ScopeTapHub.Channels[0].SnapshotLatest(ch1);
-            int n2 = ScopeTapHub.Channels[1].SnapshotLatest(ch2);
+            long end1, ver1, ep1, end2, ver2, ep2;
+            object win1, win2;
+            int n1 = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(ch1, hdr, out end1, out win1, out ver1, out ep1);
+            int n2 = ScopeTapHub.Channels[1].SnapshotLatestForMeasurement(ch2, hdr, out end2, out win2, out ver2, out ep2);
             int n = Math.Min(n1, n2);
             if (n < 32) { ActMetricsBox.Text = "Insufficient scope samples (" + n + ")."; return; }
+            if (ep1 != ep2 || Math.Abs(end1 - end2) > Math.Max(16, n / 8))
+            {
+                ActMetricsBox.Text = string.Format(CultureInfo.InvariantCulture,
+                    "CH1/CH2 snapshots not aligned (epoch {0}/{1}, tail delta={2}). Re-capture steady 2-Ch frame.",
+                    ep1, ep2, Math.Abs(end1 - end2));
+                return;
+            }
+
+            double rSer;
+            if (!TryReadFiniteSi(ActDiodeRserBox, "Series Resistor Rser", 1.0, 1e8, out rSer, ActMetricsBox)) return;
 
             var vin = new double[n];
             var vd = new double[n];
             Array.Copy(ch1, n1 - n, vin, 0, n);
             Array.Copy(ch2, n2 - n, vd, 0, n);
-            double rSer = 220.0;
-            TryParseSi(ActDiodeRserBox.Text, out rSer);
-            _actIvResult = AnalogActiveLabEngine.AnalyzeMeasuredDiodeIv(vin, vd, Math.Max(1.0, rSer), "HW Scope CH1/CH2");
+            _actIvResult = AnalogActiveLabEngine.AnalyzeMeasuredDiodeIv(vin, vd, rSer, "HW Scope CH1/CH2 (epoch=" + ep1 + ")");
             RenderDiodeIvCharts();
         }
 
@@ -1269,6 +1380,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int output = ActPwmPinCombo != null ? ActPwmPinCombo.SelectedIndex : 0;
+            long myGen = Interlocked.Increment(ref _pwmCmdGen);
             var req = new EnfPwmRequest
             {
                 Output = output,
@@ -1279,25 +1391,54 @@ namespace Enf.OcsFFT.App.Views
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string msg;
-                try
+                lock (_pwmGate)
                 {
-                    EnfPwmEcho echo = board.SetPwm(req);
-                    msg = "STM32 PWM#" + echo.Output + " LIVE (PSC=" + echo.Psc + ", ARR=" + echo.Arr + ", CCR=" + echo.Ccr + ")";
+                    if (Interlocked.Read(ref _pwmCmdGen) != myGen)
+                    {
+                        msg = "PWM#" + output + " upload superseded by newer Stop/Drive command.";
+                    }
+                    else
+                    {
+                        try
+                        {
+                            EnfPwmEcho echo = board.SetPwm(req);
+                            _activePwmOutput = echo.Output;
+                            msg = "STM32 PWM#" + echo.Output + " CONFIRMED LIVE (PSC=" + echo.Psc + ", ARR=" + echo.Arr + ", CCR=" + echo.Ccr + ")";
+                        }
+                        catch (Exception ex) { msg = "SetPwm failed (output state UNKNOWN): " + ex.Message; }
+                    }
                 }
-                catch (Exception ex) { msg = "SetPwm failed: " + ex.Message; }
                 Dispatcher.BeginInvoke(new Action(delegate { ActMetricsBox.Text = _actPwmResult.Summary + Environment.NewLine + msg; }));
             });
         }
 
         private void OnStopBoardPwm(object sender, RoutedEventArgs e)
         {
+            long stopGen = Interlocked.Increment(ref _pwmCmdGen);
             EnfDevice board = BoardSession.Device;
-            if (board == null) return;
-            int output = ActPwmPinCombo != null ? ActPwmPinCombo.SelectedIndex : 0;
+            int selOutput = ActPwmPinCombo != null ? ActPwmPinCombo.SelectedIndex : 0;
+            int activeOut = _activePwmOutput;
+            _activePwmOutput = -1;
+            if (board == null)
+            {
+                ActMetricsBox.Text += Environment.NewLine + "Board offline — PWM stop recorded (gen #" + stopGen + ").";
+                return;
+            }
             ThreadPool.QueueUserWorkItem(delegate
             {
-                try { board.SetPwmStop(output); } catch { }
-                Dispatcher.BeginInvoke(new Action(delegate { ActMetricsBox.Text += Environment.NewLine + "PWM#" + output + " stopped."; }));
+                string msg;
+                lock (_pwmGate)
+                {
+                    try
+                    {
+                        if (activeOut >= 0 && activeOut != selOutput)
+                            board.SetPwmStop(activeOut);
+                        board.SetPwmStop(selOutput);
+                        msg = "PWM#" + selOutput + (activeOut >= 0 && activeOut != selOutput ? (" & PWM#" + activeOut) : "") + " confirmed STOPPED.";
+                    }
+                    catch (Exception ex) { msg = "PWM stop failed (output state UNKNOWN): " + ex.Message; }
+                }
+                Dispatcher.BeginInvoke(new Action(delegate { ActMetricsBox.Text += Environment.NewLine + msg; }));
             });
         }
 
@@ -1622,16 +1763,33 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            double kp = 1.2, ki = 4.0, kd = 0.05, vref = 3.3, dtMs = 25.0;
-            double.TryParse(CtrlKpBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out kp);
-            double.TryParse(CtrlKiBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out ki);
-            double.TryParse(CtrlKdBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out kd);
-            double.TryParse(CtrlHilVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out vref);
-            double.TryParse(CtrlHilDtBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dtMs);
-            vref = Math.Max(0.5, Math.Min(10.0, vref));
-            dtMs = Math.Max(10.0, Math.Min(500.0, dtMs));
+            double kp, ki, kd, vref, dtMs;
+            if (!TryReadFiniteDouble(CtrlKpBox, "Kp", 0.0, 1e5, out kp)
+                || !TryReadFiniteDouble(CtrlKiBox, "Ki", 0.0, 1e5, out ki)
+                || !TryReadFiniteDouble(CtrlKdBox, "Kd", 0.0, 1e5, out kd)
+                || !TryReadFiniteDouble(CtrlHilVrefBox, "Vref", 0.5, 10.0, out vref)
+                || !TryReadFiniteDouble(CtrlHilDtBox, "HIL dt (ms)", 10.0, 500.0, out dtMs))
+            {
+                if (CtrlHilStatusText != null) CtrlHilStatusText.Text = "HIL PID aborted: fix invalid control parameter(s).";
+                return;
+            }
 
+            DacClock.DacClockPlan clk = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, 1000.0, 16, 1);
+            if (!string.IsNullOrEmpty(clk.Refusal))
+            {
+                if (CtrlHilStatusText != null) CtrlHilStatusText.Text = "HIL PID DAC clock refused: " + clk.Refusal;
+                return;
+            }
+
+            CalTable cal = BoardSession.ActiveCalibration;
+            if (cal != null && cal.EffectiveVrefVolts > 0.5 && CtrlHilVrefBox != null && string.IsNullOrWhiteSpace(CtrlHilVrefBox.Text))
+                vref = cal.EffectiveVrefVolts;
+
+            _ctrlHilClockPlan = clk;
+            _ctrlHilFixedVref = vref;
             _ctrlHilActiveDacCh = CtrlHilDacCombo != null ? CtrlHilDacCombo.SelectedIndex : 0;
+            _ctrlHilLastEndWritten = 0;
+            _ctrlHilLastSampleUtc = DateTime.UtcNow;
             _ctrlHilPid = new PidController
             {
                 Kp = kp,
@@ -1656,15 +1814,14 @@ namespace Enf.OcsFFT.App.Views
             _ctrlHilTimer.Interval = TimeSpan.FromMilliseconds(dtMs);
             _ctrlHilTimer.Start();
             if (CtrlHilToggleBtn != null) CtrlHilToggleBtn.Content = "Stop HIL PID";
-            if (CtrlHilStatusText != null) CtrlHilStatusText.Text = "HIL PID RUNNING (dt=" + dtMs.ToString("F0", CultureInfo.InvariantCulture) + " ms)...";
+            if (CtrlHilStatusText != null) CtrlHilStatusText.Text = "HIL PID RUNNING (nominal dt=" + dtMs.ToString("F0", CultureInfo.InvariantCulture) + " ms)...";
         }
 
         private void OnStepControlHilSetpoint(object sender, RoutedEventArgs e)
         {
             if (CtrlHilSetpointBox == null) return;
-            double sp = 1.65, vref = 3.3;
-            double.TryParse(CtrlHilSetpointBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out sp);
-            double.TryParse(CtrlHilVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out vref);
+            double sp = 1.65, vref = _ctrlHilFixedVref;
+            TryReadFiniteDouble(CtrlHilSetpointBox, "Setpoint", 0.0, 10.0, out sp);
             sp = (sp + 0.5 > vref - 0.1) ? 0.5 : (sp + 0.5);
             CtrlHilSetpointBox.Text = sp.ToString("F2", CultureInfo.InvariantCulture);
         }
@@ -1674,7 +1831,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_ctrlHilRunning || _ctrlHilDacBusy) return;
             EnfDevice board = BoardSession.Device;
             ScopeTapRunHeader hdr = ScopeTapHub.Current;
-            if (board == null || hdr == null || hdr.RunId <= 0)
+            if (board == null || hdr == null || hdr.RunId <= 0 || hdr.SampleRateHz <= 0.0)
             {
                 StopControlHilPid();
                 return;
@@ -1683,46 +1840,92 @@ namespace Enf.OcsFFT.App.Views
             int scopeCh = CtrlHilScopeCombo != null ? CtrlHilScopeCombo.SelectedIndex : 0;
             if (scopeCh < 0 || scopeCh >= ScopeTapHub.Channels.Length) scopeCh = 0;
             var buf = new double[256];
-            int got = ScopeTapHub.Channels[scopeCh].SnapshotLatest(buf);
+            long endWritten, snapVer, epoch;
+            object winId;
+            int got = ScopeTapHub.Channels[scopeCh].SnapshotLatestForMeasurement(
+                buf, hdr, out endWritten, out winId, out snapVer, out epoch);
             if (got < 4) return;
+            if (endWritten <= _ctrlHilLastEndWritten)
+            {
+                if ((DateTime.UtcNow - _ctrlHilLastSampleUtc).TotalSeconds > 1.0 && CtrlHilStatusText != null)
+                    CtrlHilStatusText.Text = "HIL PID stalled: waiting for fresh Scope samples (stale capture).";
+                return;
+            }
+
+            DateTime nowUtc = DateTime.UtcNow;
+            double dt = Math.Max(0.005, Math.Min(0.5, (nowUtc - _ctrlHilLastSampleUtc).TotalSeconds));
+            _ctrlHilLastEndWritten = endWritten;
+            _ctrlHilLastSampleUtc = nowUtc;
 
             int avgCount = Math.Min(16, got);
             double ySum = 0.0;
             for (int i = got - avgCount; i < got; i++) ySum += buf[i];
             double yMeas = ySum / avgCount;
 
-            double sp = 1.65, vref = 3.3, kp = 1.2, ki = 4.0, kd = 0.05;
-            double.TryParse(CtrlHilSetpointBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out sp);
-            double.TryParse(CtrlHilVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out vref);
-            double.TryParse(CtrlKpBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out kp);
-            double.TryParse(CtrlKiBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out ki);
-            double.TryParse(CtrlKdBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out kd);
-            vref = Math.Max(0.5, Math.Min(10.0, vref));
+            double sp;
+            if (!TryReadFiniteDouble(CtrlHilSetpointBox, "Setpoint", 0.0, _ctrlHilFixedVref, out sp))
+            {
+                if (CtrlHilStatusText != null) CtrlHilStatusText.Text = "HIL PID: invalid Setpoint (holding previous output).";
+                return;
+            }
+            double kp, ki, kd;
+            if (TryReadFiniteDouble(CtrlKpBox, "Kp", 0.0, 1e5, out kp)
+                && TryReadFiniteDouble(CtrlKiBox, "Ki", 0.0, 1e5, out ki)
+                && TryReadFiniteDouble(CtrlKdBox, "Kd", 0.0, 1e5, out kd))
+            {
+                _ctrlHilPid.Kp = kp;
+                _ctrlHilPid.Ki = ki;
+                _ctrlHilPid.Kd = kd;
+            }
 
-            _ctrlHilPid.Kp = kp;
-            _ctrlHilPid.Ki = ki;
-            _ctrlHilPid.Kd = kd;
-            _ctrlHilPid.UMin = 0.0;
-            _ctrlHilPid.UMax = vref;
-
-            double dt = Math.Max(0.005, _ctrlHilTimer.Interval.TotalSeconds);
+            double vref = _ctrlHilFixedVref;
             double uVolts = _ctrlHilPid.Update(sp, yMeas, dt);
-            double norm = Math.Max(0.0, Math.Min(1.0, uVolts / vref));
-            ushort code = (ushort)Math.Round(norm * 4095.0);
-            var codes = new ushort[16];
-            for (int i = 0; i < 16; i++) codes[i] = code;
-
-            DacClock.DacClockPlan clk = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, 1000.0, 16, 1);
+            var volts = new double[16];
+            for (int i = 0; i < 16; i++) volts[i] = uVolts;
             int dacCh = _ctrlHilActiveDacCh;
+            CalTable cal = BoardSession.ActiveCalibration;
+            int clipped;
+            ushort[] codes = DacClock.EncodeCodes(volts, vref, out clipped, cal != null ? cal.FindDac(dacCh) : null);
+            ushort code = codes[0];
+            DacClock.DacClockPlan clk = _ctrlHilClockPlan;
+            long myGen = Interlocked.Increment(ref _ctrlHilDacGen);
             _ctrlHilDacBusy = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                try { board.SetDacWaveform(dacCh, codes, clk.Psc, clk.Arr, 1000.0); }
-                catch { }
-                finally { _ctrlHilDacBusy = false; }
+                string ackText;
+                bool ok = false;
+                lock (_ctrlHilGate)
+                {
+                    if (Interlocked.Read(ref _ctrlHilDacGen) != myGen || !_ctrlHilRunning)
+                    {
+                        ackText = "HIL PID DAC update skipped (stopped/superseded).";
+                    }
+                    else
+                    {
+                        try
+                        {
+                            EnfDacEcho echo = board.SetDacWaveform(dacCh, codes, clk.Psc, clk.Arr, 1000.0);
+                            ok = echo.Received == echo.Points;
+                            ackText = ok
+                                ? string.Format(CultureInfo.InvariantCulture,
+                                    "HIL PID LIVE | dt={0:F0}ms | SP={1:F3}V | Meas={2:F3}V | Req u={3:F3}V | ACK code={4}",
+                                    dt * 1000.0, sp, yMeas, uVolts, code)
+                                : ("HIL PID ACK mismatch (rx=" + echo.Received + "/" + echo.Points + ")");
+                        }
+                        catch (Exception ex)
+                        {
+                            ackText = "HIL PID DAC upload FAILED (output UNKNOWN): " + ex.Message;
+                        }
+                    }
+                }
+                _ctrlHilDacBusy = false;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (CtrlHilStatusText != null) CtrlHilStatusText.Text = ackText;
+                }));
             });
 
-            double tNow = (DateTime.UtcNow - _ctrlHilStartUtc).TotalSeconds;
+            double tNow = (nowUtc - _ctrlHilStartUtc).TotalSeconds;
             _ctrlHilTimeLog.Add(tNow);
             _ctrlHilMeasLog.Add(yMeas);
             _ctrlHilSpLog.Add(sp);
@@ -1745,15 +1948,12 @@ namespace Enf.OcsFFT.App.Views
                 CtrlStepChart.SetLineVisible(3, CtrlShowUCheck == null || CtrlShowUCheck.IsChecked == true);
                 CtrlStepChart.ZoomExtents();
             }
-            if (CtrlHilStatusText != null)
-                CtrlHilStatusText.Text = string.Format(CultureInfo.InvariantCulture,
-                    "HIL PID LIVE | SP={0:F3} V | Meas={1:F3} V | u_DAC={2:F3} V (code {3})",
-                    sp, yMeas, uVolts, code);
         }
 
         private void StopControlHilPid()
         {
             _ctrlHilRunning = false;
+            Interlocked.Increment(ref _ctrlHilDacGen);
             if (_ctrlHilTimer != null) _ctrlHilTimer.Stop();
             EnfDevice board = BoardSession.Device;
             int dacCh = _ctrlHilActiveDacCh;
@@ -1761,11 +1961,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 ThreadPool.QueueUserWorkItem(delegate
                 {
-                    try { board.SetDacStop(dacCh); } catch { }
+                    string msg;
+                    lock (_ctrlHilGate)
+                    {
+                        try { board.SetDacStop(dacCh); msg = "HIL PID: Stopped (DAC" + (dacCh + 1) + " confirmed off)."; }
+                        catch (Exception ex) { msg = "HIL PID: Stop FAILED (DAC state UNKNOWN): " + ex.Message; }
+                    }
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (CtrlHilStatusText != null) CtrlHilStatusText.Text = msg;
+                    }));
                 });
             }
             if (CtrlHilToggleBtn != null) CtrlHilToggleBtn.Content = "Start HIL PID";
-            if (CtrlHilStatusText != null) CtrlHilStatusText.Text = "HIL PID: Stopped.";
+            if (CtrlHilStatusText != null && board == null) CtrlHilStatusText.Text = "HIL PID: Stopped.";
         }
 
         // ==================================================================
@@ -1936,14 +2145,17 @@ namespace Enf.OcsFFT.App.Views
         private void RunCicCompDesign()
         {
             if (CicStagesBox == null) return;
-            int n = 4, r = 16, inBits = 16, compTaps = 31;
-            double fs = 1000000.0, fEdge = 15000.0;
-            int.TryParse(CicStagesBox.Text.Trim(), out n);
-            int.TryParse(CicRateBox.Text.Trim(), out r);
-            int.TryParse(CicInBitsBox.Text.Trim(), out inBits);
-            int.TryParse(CicCompTapsBox.Text.Trim(), out compTaps);
-            TryParseSi(CicFsBox.Text, out fs);
-            TryParseSi(CicPassEdgeBox.Text, out fEdge);
+            int n, r, inBits, compTaps;
+            double fs, fEdge;
+            if (!TryReadIntRange(CicStagesBox, "CIC Stages N", 1, 10, out n, CicSummaryBox)
+                || !TryReadIntRange(CicRateBox, "CIC Rate R", 2, 1024, out r, CicSummaryBox)
+                || !TryReadIntRange(CicInBitsBox, "Input Bits", 4, 32, out inBits, CicSummaryBox)
+                || !TryReadIntRange(CicCompTapsBox, "Comp FIR Taps", 3, 255, out compTaps, CicSummaryBox)
+                || !TryReadFiniteSi(CicFsBox, "Sample Rate Fs", 1000.0, 1e10, out fs, CicSummaryBox)
+                || !TryReadFiniteSi(CicPassEdgeBox, "Passband Edge", 10.0, fs * 0.48, out fEdge, CicSummaryBox))
+            {
+                return;
+            }
 
             var cfg = new CicDesignConfig
             {
@@ -2026,13 +2238,16 @@ namespace Enf.OcsFFT.App.Views
         private void RunDdsSimulation()
         {
             if (DdsClkBox == null) return;
-            double clk = 100e6, fOut = 7.1e6;
-            int accBits = 28, lutBits = 10, outBits = 14;
-            TryParseSi(DdsClkBox.Text, out clk);
-            TryParseSi(DdsFoutBox.Text, out fOut);
-            int.TryParse(DdsAccBitsBox.Text.Trim(), out accBits);
-            int.TryParse(DdsLutBitsBox.Text.Trim(), out lutBits);
-            int.TryParse(DdsOutBitsBox.Text.Trim(), out outBits);
+            double clk, fOut;
+            int accBits, lutBits, outBits;
+            if (!TryReadFiniteSi(DdsClkBox, "DDS Clock", 1000.0, 2e10, out clk, DdsSummaryBox)
+                || !TryReadFiniteSi(DdsFoutBox, "DDS Output Freq", 1.0, clk * 0.49, out fOut, DdsSummaryBox)
+                || !TryReadIntRange(DdsAccBitsBox, "Phase Acc Bits", 8, 48, out accBits, DdsSummaryBox)
+                || !TryReadIntRange(DdsLutBitsBox, "LUT Addr Bits", 4, 18, out lutBits, DdsSummaryBox)
+                || !TryReadIntRange(DdsOutBitsBox, "Output Bits", 4, 24, out outBits, DdsSummaryBox))
+            {
+                return;
+            }
 
             var cfg = new DdsConfig
             {
@@ -2105,13 +2320,16 @@ namespace Enf.OcsFFT.App.Views
         private void RunCordicSimulation()
         {
             if (CordicIterBox == null) return;
-            int iters = 14, bits = 16;
-            double ang = 37.5, x = 0.75, y = 0.55;
-            int.TryParse(CordicIterBox.Text.Trim(), out iters);
-            int.TryParse(CordicBitsBox.Text.Trim(), out bits);
-            double.TryParse(CordicAngleBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out ang);
-            double.TryParse(CordicXBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out x);
-            double.TryParse(CordicYBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out y);
+            int iters, bits;
+            double ang, x, y;
+            if (!TryReadIntRange(CordicIterBox, "CORDIC Iterations", 2, 26, out iters, CordicSummaryBox)
+                || !TryReadIntRange(CordicBitsBox, "Data Bits", 6, 28, out bits, CordicSummaryBox)
+                || !TryReadFiniteDouble(CordicAngleBox, "Angle (deg)", -1e6, 1e6, out ang, CordicSummaryBox)
+                || !TryReadFiniteDouble(CordicXBox, "Input X", -1000.0, 1000.0, out x, CordicSummaryBox)
+                || !TryReadFiniteDouble(CordicYBox, "Input Y", -1000.0, 1000.0, out y, CordicSummaryBox))
+            {
+                return;
+            }
 
             var cfg = new CordicConfig
             {
@@ -2160,17 +2378,20 @@ namespace Enf.OcsFFT.App.Views
         private void RunDdcChainSimulation()
         {
             if (DdcFsBox == null) return;
-            double fsIn = 10000000.0, fTone = 2490000.0, fInterf = 3250000.0, fNco = 2450000.0;
-            int lutBits = 10, cicN = 3, cicR = 16, compTaps = 21, hbOrd = 18;
-            TryParseSi(DdcFsBox.Text, out fsIn);
-            TryParseSi(DdcToneBox.Text, out fTone);
-            TryParseSi(DdcInterfBox.Text, out fInterf);
-            TryParseSi(DdcNcoBox.Text, out fNco);
-            int.TryParse(DdcLutBitsBox.Text.Trim(), out lutBits);
-            int.TryParse(DdcCicNBox.Text.Trim(), out cicN);
-            int.TryParse(DdcCicRBox.Text.Trim(), out cicR);
-            int.TryParse(DdcCompTapsBox.Text.Trim(), out compTaps);
-            int.TryParse(DdcHbOrderBox.Text.Trim(), out hbOrd);
+            double fsIn, fTone, fInterf, fNco;
+            int lutBits, cicN, cicR, compTaps, hbOrd;
+            if (!TryReadFiniteSi(DdcFsBox, "DDC Fs_in", 1000.0, 1e10, out fsIn, DdcSummaryBox)
+                || !TryReadFiniteSi(DdcToneBox, "Desired Tone", 0.0, fsIn * 0.49, out fTone, DdcSummaryBox)
+                || !TryReadFiniteSi(DdcInterfBox, "Interferer Freq", 0.0, fsIn * 0.49, out fInterf, DdcSummaryBox)
+                || !TryReadFiniteSi(DdcNcoBox, "NCO Freq", 0.0, fsIn * 0.49, out fNco, DdcSummaryBox)
+                || !TryReadIntRange(DdcLutBitsBox, "NCO LUT Bits", 4, 18, out lutBits, DdcSummaryBox)
+                || !TryReadIntRange(DdcCicNBox, "CIC Stages N", 1, 8, out cicN, DdcSummaryBox)
+                || !TryReadIntRange(DdcCicRBox, "CIC Rate R", 2, 256, out cicR, DdcSummaryBox)
+                || !TryReadIntRange(DdcCompTapsBox, "Comp Taps", 3, 127, out compTaps, DdcSummaryBox)
+                || !TryReadIntRange(DdcHbOrderBox, "Halfband Order", 6, 94, out hbOrd, DdcSummaryBox))
+            {
+                return;
+            }
 
             var cfg = new DdcChainConfig
             {
@@ -2254,15 +2475,18 @@ namespace Enf.OcsFFT.App.Views
         private void RunMixedSignalLab()
         {
             if (MixF1Box == null) return;
-            double f1 = 6500, f2 = 1200, fs = 10000, aaFc = 4500, recFc = 4500, durMs = 4.0;
-            int bits = 8;
-            TryParseSi(MixF1Box.Text, out f1);
-            TryParseSi(MixF2Box.Text, out f2);
-            TryParseSi(MixFsBox.Text, out fs);
-            int.TryParse(MixBitsBox.Text.Trim(), out bits);
-            TryParseSi(MixAaFcBox.Text, out aaFc);
-            TryParseSi(MixReconFcBox.Text, out recFc);
-            double.TryParse(MixDurBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out durMs);
+            double f1, f2, fs, aaFc, recFc, durMs;
+            int bits;
+            if (!TryReadFiniteSi(MixF1Box, "Tone f1", 10.0, 1e8, out f1, MixMetricsBox)
+                || !TryReadFiniteSi(MixF2Box, "Tone f2", 0.0, 1e8, out f2, MixMetricsBox)
+                || !TryReadFiniteSi(MixFsBox, "Sample Rate Fs", 500.0, 1e8, out fs, MixMetricsBox)
+                || !TryReadIntRange(MixBitsBox, "ADC Bits", 2, 16, out bits, MixMetricsBox)
+                || !TryReadFiniteSi(MixAaFcBox, "AA Cutoff", 50.0, 1e8, out aaFc, MixMetricsBox)
+                || !TryReadFiniteSi(MixReconFcBox, "Recon Cutoff", 50.0, 1e8, out recFc, MixMetricsBox)
+                || !TryReadFiniteDouble(MixDurBox, "Duration (ms)", 0.5, 200.0, out durMs, MixMetricsBox))
+            {
+                return;
+            }
 
             var cfg = new MixedSignalConfig
             {

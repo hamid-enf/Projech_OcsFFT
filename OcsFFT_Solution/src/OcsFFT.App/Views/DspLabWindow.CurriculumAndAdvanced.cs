@@ -38,6 +38,11 @@ namespace Enf.OcsFFT.App.Views
         private double _interactivePoleRadius = 0.78;
         private double _interactivePoleAngleDeg = 42.0;
         private bool _draggingPzPole;
+        private double _evidenceFourierOvershootPct = double.NaN;
+        private double _evidenceLqrSettlingSec = double.NaN;
+        private string _evidenceLqrStatus = "NotEvaluated";
+        private double _evidenceSdEnobBits = double.NaN;
+        private double _evidenceOmpSnrDb = double.NaN;
         private MysteryFaultChallenge _activeMysteryFault;
         private OnlineLabPackage _lastLabPackage;
         private bool _dspTheoryFarsi;
@@ -357,6 +362,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 FourierSeriesResult res = SignalsSystemsLabEngine.AnalyzeFourierSeries(
                     (FourierSeriesWaveKind)Math.Min(3, sub), nVal, 1.0, 512);
+                _evidenceFourierOvershootPct = res.GibbsOvershootPct;
                 SigSysTopTitle.Text = "FOURIER SERIES PARTIAL SUM vs IDEAL (■ Ideal  ■ N-Harmonic Partial Sum)";
                 SigSysTopChart.SetAxisStyle("Time t (s)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 SigSysTopChart.SetParametricData(4, res.TimeSec, res.IdealWave);
@@ -486,6 +492,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 ModernControlResult res = ModernControlAndCircuitsEngine.SimulateStateSpaceLqr(
                     (PhysicalPlantKind)Math.Min(3, preset), qWeight, rWeight, 0.25);
+                _evidenceLqrSettlingSec = res.SettlingTimeSec;
+                _evidenceLqrStatus = res.SettlingStatus;
                 ModCtrlTopTitle.Text = "CARE LQR STATE & LUENBERGER OBSERVER: ■ True State x1  ■ Estimated x̂1  ■ State x2";
                 ModCtrlTopChart.SetAxisStyle("Time (s)", "State", AxisTickStyle.Time, AxisTickStyle.Plain);
                 ModCtrlTopChart.SetParametricData(0, res.TimeSec, res.StateX1);
@@ -566,6 +574,7 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 4)
             {
                 SigmaDeltaAdcResult sd = ModernControlAndCircuitsEngine.SimulateSigmaDeltaAdc(2, osr, 0.45);
+                _evidenceSdEnobBits = sd.EnobBits;
                 SarAdcTraceResult sar = ModernControlAndCircuitsEngine.SimulateSarAdcTrace(2.14, 3.3, 10);
                 ModCtrlTopTitle.Text = "IEEE 1241 2ND-ORDER ΣΔ NOISE-SHAPING PSD";
                 ModCtrlTopChart.SetAxisStyle("Frequency (Hz)", "PSD (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
@@ -953,6 +962,7 @@ namespace Enf.OcsFFT.App.Views
             if (mode == 0)
             {
                 CompressedSensingResult res = ModernControlAndCircuitsEngine.RunCompressedSensingOmp(128, ompM, ompK);
+                _evidenceOmpSnrDb = res.OmpSnrDb;
                 PhdDspTopTitle.Text = "OMP COMPRESSED SENSING RECOVERY (■ True Sparse Signal  ■ OMP Reconstructed)";
                 PhdDspTopChart.SetAxisStyle("Time Sample n", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 PhdDspTopChart.SetParametricData(4, res.TimeAxis, res.TrueSignal);
@@ -1139,27 +1149,68 @@ namespace Enf.OcsFFT.App.Views
             int idx = Math.Max(0, Math.Min(_guidedExperiments.Length - 1, GuidedMissionCombo.SelectedIndex));
             GuidedLabExperiment exp = _guidedExperiments[idx];
 
-            double measured = 0.5 * (exp.AcceptanceMin + exp.AcceptanceMax);
+            double measured = double.NaN;
+            string evidenceNote = null;
             if (exp.Id == "DSP-01")
             {
-                CircuitSpec sp = CircuitLabEngine.Describe(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 100.0, 10e-3, 100e-9);
-                double fs = Math.Max(10000.0, sp.RecommendedSampleRateHz);
-                double[] step = CircuitLabEngine.BuildStimulus(CircuitStimulusMode.Step, fs, 512, 5.0, 0.0, sp.RecommendedSquareHz, sp);
-                CircuitSimulationResult r = CircuitLabEngine.Simulate(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 100.0, 10e-3, 100e-9, step, fs);
-                measured = r.StepMetrics.OvershootPct;
+                if (_lastMeasuredBode != null && !double.IsNaN(_lastMeasuredBode.MeasuredCutoff3DbHz))
+                {
+                    measured = _lastMeasuredBode.MeasuredCutoff3DbHz;
+                    evidenceNote = "Evaluated from measured Tab 1 Bode (-3 dB cutoff).";
+                }
+                else if (_lastCircuitSpec != null && _userRanCircuitTab1)
+                {
+                    measured = _lastCircuitSpec.CutoffOrResonanceHz;
+                    evidenceNote = "Evaluated from user-run Tab 1 Passive Analog simulation.";
+                }
             }
             else if (exp.Id == "DSP-02")
             {
-                ModernControlResult lqr = ModernControlAndCircuitsEngine.SimulateStateSpaceLqr(PhysicalPlantKind.InvertedPendulumCart, 15.0, 0.25, 0.25);
-                measured = lqr.SettlingTimeSec;
+                if (!double.IsNaN(_evidenceFourierOvershootPct))
+                {
+                    measured = _evidenceFourierOvershootPct;
+                    evidenceNote = "Evaluated from user-run Tab 11A Fourier Series analysis.";
+                }
+            }
+            else if (exp.Id == "DSP-03")
+            {
+                if (!double.IsNaN(_evidenceLqrSettlingSec) && (_evidenceLqrStatus == "Settled" || _evidenceLqrStatus == "AlreadySettled"))
+                {
+                    measured = _evidenceLqrSettlingSec;
+                    evidenceNote = "Evaluated from user-run Tab 11B LQR simulation (" + _evidenceLqrStatus + ").";
+                }
             }
             else if (exp.Id == "DSP-04")
             {
-                CompressedSensingResult omp = ModernControlAndCircuitsEngine.RunCompressedSensingOmp(128, 44, 3);
-                measured = omp.OmpSnrDb;
+                if (!double.IsNaN(_evidenceSdEnobBits))
+                {
+                    measured = _evidenceSdEnobBits;
+                    evidenceNote = "Evaluated from user-run Tab 11B Sigma-Delta ADC simulation.";
+                }
+            }
+            else if (exp.Id == "DSP-05")
+            {
+                if (!double.IsNaN(_evidenceOmpSnrDb))
+                {
+                    measured = _evidenceOmpSnrDb;
+                    evidenceNote = "Evaluated from user-run Tab 11C OMP Compressed Sensing recovery.";
+                }
             }
 
-            LabGradingResult grade = LabCurriculumEngine.GradeExperiment(exp, measured, "Evaluated directly from live Core solver.");
+            if (double.IsNaN(measured) || double.IsInfinity(measured))
+            {
+                _lastLabPackage = null;
+                _lastGuidedReportMd = string.Format(CultureInfo.InvariantCulture,
+                    "# {0} — NOT EVALUATED\r\n\r\nNo user-submitted experiment evidence found yet. Run the corresponding lab tab with your parameters before grading.",
+                    exp.Id);
+                GuidedGradeBox.Text = string.Format(CultureInfo.InvariantCulture,
+                    "VERDICT: NOT EVALUATED (0.0%)\r\nSCORE: 0.0%\r\nMEASURED: N/A (run {0} experiment tab first)\r\nSTATUS: Evidence required — no automatic passing fallback.",
+                    exp.Id);
+                GuidedReportPreviewBox.Text = _lastGuidedReportMd;
+                return;
+            }
+
+            LabGradingResult grade = LabCurriculumEngine.GradeExperiment(exp, measured, evidenceNote ?? "Evaluated from user-submitted lab run.");
             _lastLabPackage = OnlineLabPlatformEngine.CreateLabPackage(
                 exp.Id, "student_local", exp.Domain, 42, measured, grade.ScorePct, grade.Passed, grade.Feedback);
             GuidedGradeBox.Text = string.Format(CultureInfo.InvariantCulture,
@@ -1174,13 +1225,19 @@ namespace Enf.OcsFFT.App.Views
         private void OnExportOcslabPackage(object sender, RoutedEventArgs e)
         {
             if (_lastLabPackage == null) RunAndGradeSelectedMission();
+            if (_lastLabPackage == null)
+            {
+                GuidedReportPreviewBox.Text = "EXPORT BLOCKED: Experiment is NotEvaluated. Run the corresponding lab experiment first to produce verifiable evidence.";
+                AnnounceSim("Export blocked: experiment not evaluated");
+                return;
+            }
             string pkgJson = OnlineLabPlatformEngine.SerializeLabPackageJson(_lastLabPackage);
-            string hmacSig = OnlineLabGatewayEngine.SignLabPackageHmac(_lastLabPackage, "ocsfft-2026-hmac");
+            string hmacSig = OnlineLabGatewayEngine.SignLabPackageHmac(_lastLabPackage, "ocsfft-local-demo-hmac");
             string ltiJson = OnlineLabPlatformEngine.BuildLti13GradePassbackJson(_lastLabPackage, "https://lms.edu/lti/lineitems/ocsfft");
-            string ltiJwt = OnlineLabGatewayEngine.BuildLti13SignedJwt(_lastLabPackage, "https://ocsfft.edu", "lti13-secret");
-            GuidedReportPreviewBox.Text = "=== .OCSLAB REPRODUCIBLE PACKAGE ===\r\n" + pkgJson
-                + "\r\nHMAC-SHA256 Signature: " + hmacSig
-                + "\r\n\r\n=== IMS LTI 1.3 GRADE PASSBACK + RFC 7519 JWT ===\r\n" + ltiJson
+            string ltiJwt = OnlineLabGatewayEngine.BuildLti13SignedJwt(_lastLabPackage, "https://ocsfft.edu", "lti13-local-demo");
+            GuidedReportPreviewBox.Text = "=== .OCSLAB REPRODUCIBLE PACKAGE (LOCAL DEMO SIGNATURE) ===\r\n" + pkgJson
+                + "\r\nLocal Demo HMAC-SHA256: " + hmacSig
+                + "\r\n\r\n=== IMS LTI 1.3 GRADE PASSBACK + RFC 7519 JWT (LOCAL DEMO) ===\r\n" + ltiJson
                 + "\r\n\r\nJWT (HS256): " + ltiJwt;
             var dlg = new SaveFileDialog
             {
@@ -1333,19 +1390,28 @@ namespace Enf.OcsFFT.App.Views
         private void OnExportAbetNotebook(object sender, RoutedEventArgs e)
         {
             string sid = OnlineStudentIdBox != null ? OnlineStudentIdBox.Text.Trim() : "student_01";
-            var pkg = _lastLabPackage ?? new OnlineLabPackage { ExperimentId = "DSP-01", StudentId = sid, Seed = 1876, ScorePct = 96.0, Passed = true };
-            string hmac = OnlineLabGatewayEngine.SignLabPackageHmac(pkg, "ocsfft-instructor-key");
+            if (_lastLabPackage == null) RunAndGradeSelectedMission();
+            OnlineLabPackage pkg = _lastLabPackage ?? new OnlineLabPackage
+            {
+                ExperimentId = "DSP-01",
+                StudentId = sid,
+                Seed = 0,
+                ScorePct = 0.0,
+                Passed = false,
+                Notes = "DEMO / NOT EVALUATED: run experiment tab before official submission."
+            };
+            string hmac = OnlineLabGatewayEngine.SignLabPackageHmac(pkg, "ocsfft-local-demo-key");
             GumUncertaintyResult gum = DspDeepFrontierAndAnalogEngine.ComputeGumUncertaintyBudget(null, 0.000805, 0.0015, 0.0004);
             string html = OnlineCloudFederationEngine.BuildAbetDigitalLabNotebookHtml(pkg, gum, hmac);
             var dlg = new SaveFileDialog
             {
                 Filter = "ABET GUM HTML Notebook (*.html)|*.html",
-                FileName = "OcsFFT_ABET_GUM_Notebook.html"
+                FileName = pkg.Passed ? "OcsFFT_ABET_GUM_Notebook.html" : "OcsFFT_DEMO_NotEvaluated_Notebook.html"
             };
             if (dlg.ShowDialog() == true)
             {
                 File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
-                AnnounceSim("Exported ABET + GUM Digital Lab Notebook (.html)");
+                AnnounceSim(pkg.Passed ? "Exported ABET + GUM Digital Lab Notebook (.html)" : "Exported DEMO / Not-Evaluated ABET Notebook (.html)");
             }
         }
 
@@ -1361,7 +1427,8 @@ namespace Enf.OcsFFT.App.Views
                 else if (idx == 4) DspPkgNModeCombo.SelectedIndex = 11; // Industry RTL
             }
             UpdateDspTheoryDrawer();
-            AnnounceSim("Academic Tier filter applied: " + (DspTierCombo.SelectedItem as ComboBoxItem)?.Content);
+            ComboBoxItem selItem = DspTierCombo.SelectedItem as ComboBoxItem;
+            AnnounceSim("Academic Tier filter applied: " + (selItem != null ? selItem.Content : null));
         }
 
         private void OnToggleDspTheoryDrawer(object sender, RoutedEventArgs e)
@@ -4317,16 +4384,30 @@ namespace Enf.OcsFFT.App.Views
             if (AudReadoutBox != null) AudReadoutBox.Text = res.Summary;
         }
 
+        private EventHandler _convTickHandlerAh1;
+
+        private void StopCurriculumTimers()
+        {
+            if (_convTimerAh1 != null)
+            {
+                _convTimerAh1.Stop();
+                if (_convTickHandlerAh1 != null)
+                    _convTimerAh1.Tick -= _convTickHandlerAh1;
+                _convTickHandlerAh1 = null;
+                _convTimerAh1 = null;
+            }
+        }
+
         private void OnRunTab11aPlayConvRocAh1(object sender, RoutedEventArgs e)
         {
             double[] numB = DspPhaseAG1ParametricEngine.ParseCoeffCsv(Tab11aNumBox != null ? Tab11aNumBox.Text : null, new[] { 10.0, 20.0 });
             double[] denA = DspPhaseAG1ParametricEngine.ParseCoeffCsv(Tab11aDenBox != null ? Tab11aDenBox.Text : null, new[] { 1.0, 5.0, 6.0 });
             PartialFractionRocAh1Result pfe = DspPhaseAH1ZeroGapEngine.ComputePartialFractionAndRocAh1(numB, denA, true);
 
-            if (_convTimerAh1 != null) _convTimerAh1.Stop();
+            StopCurriculumTimers();
             _convTickAh1 = 0;
             _convTimerAh1 = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
-            _convTimerAh1.Tick += delegate
+            _convTickHandlerAh1 = delegate
             {
                 _convTickAh1++;
                 if (Tab11aSlideSlider != null)
@@ -4336,8 +4417,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 OnRunTab11aFlipSlideAf1(null, null);
                 if (SigSysReadoutBox != null) SigSysReadoutBox.Text = pfe.Summary + "\r\n" + pfe.ExpansionText;
-                if (_convTickAh1 >= 12) _convTimerAh1.Stop();
+                if (_convTickAh1 >= 12) StopCurriculumTimers();
             };
+            _convTimerAh1.Tick += _convTickHandlerAh1;
             _convTimerAh1.Start();
             if (SigSysReadoutBox != null) SigSysReadoutBox.Text = pfe.Summary + "\r\n" + pfe.ExpansionText;
         }

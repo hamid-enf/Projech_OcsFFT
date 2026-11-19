@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / SignalLabDacPlanner.cs
 // ---------------------------------------------------------------------------
 // R176 — REAL BOARD DAC OUTPUT FOR SIGNAL LAB (STM32H743 PA4 = AO1 / DAC1,
@@ -380,8 +380,83 @@ namespace Enf.OcsFFT.Core.Signals
                 requestedPoints, vrefVolts, centerAtHalfVref, true, timclkHz);
         }
 
+        /// <summary>Adaptive STM32H743 (N, K, PSC, ARR) LUT point-count solver across 0.1 Hz..62.5 kHz.</summary>
+        public static int SolveOptimalPointCount(double timclkHz, double loopHz, double maxFreqHz,
+            int minPointsFloor)
+        {
+            int[] candidates = new int[] { 4096, 2048, 2000, 1024, 1000, 512, 500, 256, 250, 128, 64, 32, 16 };
+            int bestN = 1024;
+            double bestScore = double.NegativeInfinity;
+            int floorPts = Math.Max(16, Math.Min(MaxTablePoints, minPointsFloor));
+
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                int n = candidates[i];
+                if (n < floorPts) continue;
+                double fs = n * loopHz;
+                if (maxFreqHz > 0.0 && fs <= 2.12 * maxFreqHz) continue;
+                bool inSpec = fs <= DacClock.SpecMaxFs;
+                DacClock.DacClockPlan p = DacClock.Solve(timclkHz, loopHz, n, 1);
+                if (p.Path == "refused") continue;
+
+                // Prioritize in-spec <= 1 MS/s, minimal ppm frequency error, and higher LUT resolution.
+                double ppmPenalty = Math.Min(5000.0, Math.Abs(p.ErrorPpm));
+                double score = (inSpec ? 100000.0 : -fs / 1000.0) - ppmPenalty * 10.0 + Math.Log(n, 2.0) * 5.0;
+                if (p.Path == "exact") score += 2000.0;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestN = n;
+                }
+            }
+            return bestN;
+        }
+
+        private static double[] ApplyZohSincPrecompensation(double[] samples, double loopHz, double fs)
+        {
+            if (samples == null || samples.Length < 8 || loopHz <= 0.0 || fs <= 0.0) return samples;
+            int n = samples.Length;
+            // Apply frequency-domain 1/sinc(f/fs) boost up to 0.40 * fs (capped at 1.4x)
+            // using real DFT only for moderate LUT sizes <= 4096.
+            double[] re = new double[n];
+            double[] im = new double[n];
+            double twoPiOverN = 2.0 * Math.PI / n;
+            int maxHarmonic = Math.Min(n / 2 - 1, (int)Math.Floor(0.40 * n));
+            double[] outSamples = new double[n];
+
+            // Compute DC
+            double dc = 0.0;
+            for (int i = 0; i < n; i++) dc += samples[i];
+            dc /= n;
+            for (int i = 0; i < n; i++) outSamples[i] = dc;
+
+            for (int k = 1; k <= maxHarmonic; k++)
+            {
+                double ck = 0.0, sk = 0.0;
+                double w = twoPiOverN * k;
+                for (int i = 0; i < n; i++)
+                {
+                    double ang = w * i;
+                    ck += samples[i] * Math.Cos(ang);
+                    sk -= samples[i] * Math.Sin(ang);
+                }
+                double amp = Math.Sqrt(ck * ck + sk * sk) * (2.0 / n);
+                if (amp < 1e-12) continue;
+                double fk = k * loopHz;
+                double gain = DacClock.ZohGain(fk, fs);
+                double comp = gain > 0.70 ? Math.Min(1.42, 1.0 / gain) : 1.0;
+                double factor = (2.0 / n) * comp;
+                for (int i = 0; i < n; i++)
+                {
+                    double ang = w * i;
+                    outSamples[i] += factor * (ck * Math.Cos(ang) - sk * Math.Sin(ang));
+                }
+            }
+            return outSamples;
+        }
+
         /// <summary>R179/R184: full DAC planner with dual-channel math operation, periodic continuity, and optional DAC output trim.</summary>
-        public static SignalLabDacPlan PlanWithMath(SignalRecipe recipe, SignalLabDacRoute route, SignalLabMathOp mathOp, int requestedPoints, double vrefVolts, bool centerAtHalfVref, bool enforceSeamless = true, double timclkHz = DefaultTimclkHz, DacChannelCal dacCal = null)
+        public static SignalLabDacPlan PlanWithMath(SignalRecipe recipe, SignalLabDacRoute route, SignalLabMathOp mathOp, int requestedPoints, double vrefVolts, bool centerAtHalfVref, bool enforceSeamless = true, double timclkHz = DefaultTimclkHz, DacChannelCal dacCal = null, bool zohSincPrecomp = false, bool an4566LinearSpan = false)
         {
             var result = new SignalLabDacPlan
             {
@@ -408,9 +483,10 @@ namespace Enf.OcsFFT.Core.Signals
                 result.Refusal = "DAC Vref must be finite in (0.1 .. 10.0] V.";
                 return result;
             }
-            if (requestedPoints < 16 || requestedPoints > MaxTablePoints)
+            bool autoPoints = requestedPoints <= 0;
+            if (!autoPoints && (requestedPoints < 16 || requestedPoints > MaxTablePoints))
             {
-                result.Refusal = "Table length must be 16.." + MaxTablePoints.ToString(CultureInfo.InvariantCulture) + " points.";
+                result.Refusal = "Table length must be 16.." + MaxTablePoints.ToString(CultureInfo.InvariantCulture) + " points (or 0 for Auto).";
                 return result;
             }
 
@@ -425,7 +501,8 @@ namespace Enf.OcsFFT.Core.Signals
 
             double loopHz;
             double maxFreqHz;
-            ResolveLoopAndMaxFrequency(recipe, route, requestedPoints, out loopHz, out maxFreqHz);
+            int seedPoints = autoPoints ? DefaultPoints : requestedPoints;
+            ResolveLoopAndMaxFrequency(recipe, route, seedPoints, out loopHz, out maxFreqHz);
             if (!(loopHz > 0.0) || double.IsNaN(loopHz) || double.IsInfinity(loopHz))
             {
                 result.Refusal = "Could not resolve a positive loop frequency from this recipe.";
@@ -435,8 +512,13 @@ namespace Enf.OcsFFT.Core.Signals
             // Respect STM32H743 AN4566 1 MS/s buffered DAC settling ceiling when
             // possible by scaling points/cycle down to >= 16 at higher frequencies,
             // while ensuring synthesis sample rate stays safely above 2.1x highest
-            // recipe component so SignalRecipe.Validate() passes cleanly.
-            int effectivePoints = requestedPoints;
+            // recipe component and multi-pulse runt patterns have >= 16 pts/pulse.
+            int runtFloor = (recipe.RuntEveryNPulses > 1)
+                ? Math.Min(MaxTablePoints, recipe.RuntEveryNPulses * 16)
+                : 16;
+            int effectivePoints = autoPoints
+                ? SolveOptimalPointCount(timclkHz, loopHz, maxFreqHz, runtFloor)
+                : Math.Max(requestedPoints, runtFloor);
             if (!needsDual && recipe.Kind == SignalRecipeKind.Arbitrary && recipe.Table != null
                 && recipe.Table.Length >= 16 && recipe.Table.Length <= MaxTablePoints)
             {
@@ -517,6 +599,26 @@ namespace Enf.OcsFFT.Core.Signals
                 else
                 {
                     ISampleSource single = SignalFactory.Create(synthRecipe);
+                    var fis = single as FaultInjectionSource;
+                    if (fis != null && synthRecipe.RuntEveryNPulses > 0)
+                    {
+                        SignalRecipe baseProbe = SignalRecipe.FromDict(synthRecipe.ToDict());
+                        baseProbe.RuntEveryNPulses = 0;
+                        double[] probe = SignalFactory.Create(baseProbe).Generate(effectivePoints);
+                        if (probe != null && probe.Length > 0)
+                        {
+                            double pMin = probe[0], pMax = probe[0];
+                            for (int pi = 1; pi < probe.Length; pi++)
+                            {
+                                if (probe[pi] < pMin) pMin = probe[pi];
+                                if (probe[pi] > pMax) pMax = probe[pi];
+                            }
+                            if (pMax > pMin)
+                            {
+                                fis.SeedRuntLevels(pMin, pMax, 0);
+                            }
+                        }
+                    }
                     rawVolts = single.Generate(effectivePoints);
                 }
             }
@@ -561,15 +663,44 @@ namespace Enf.OcsFFT.Core.Signals
                 return result;
             }
 
+            if (zohSincPrecomp && !IsIntentionallyDiscontinuous(synthRecipe, route))
+            {
+                rawVolts = ApplyZohSincPrecompensation(rawVolts, loopHz, synthFs);
+                contNote = string.IsNullOrEmpty(contNote) ? "ZOH-comp" : (contNote + " + ZOH-comp");
+            }
+
             double dcBias = centerAtHalfVref ? (0.5 * vrefVolts) : 0.0;
             bool applyDacTrim = dacCal != null && !dacCal.IsIdentity;
             var pinVolts = new double[effectivePoints];
             var cmdVolts = applyDacTrim ? new double[effectivePoints] : pinVolts;
+            double rawLo = double.PositiveInfinity, rawHi = double.NegativeInfinity;
+            for (int i = 0; i < effectivePoints; i++)
+            {
+                double rv = rawVolts[i] + dcBias;
+                if (rv < rawLo) rawLo = rv;
+                if (rv > rawHi) rawHi = rv;
+            }
+            double spanScale = 1.0;
+            double spanShift = 0.0;
+            if (an4566LinearSpan && vrefVolts > 0.6 && rawHi > rawLo)
+            {
+                double railLo = 0.2;
+                double railHi = vrefVolts - 0.2;
+                if (rawLo < railLo || rawHi > railHi)
+                {
+                    double targetSpan = railHi - railLo;
+                    double srcSpan = rawHi - rawLo;
+                    spanScale = Math.Min(1.0, targetSpan / srcSpan);
+                    double midSrc = 0.5 * (rawLo + rawHi);
+                    double midDst = 0.5 * (railLo + railHi);
+                    spanShift = midDst - midSrc * spanScale;
+                }
+            }
             double minV = double.PositiveInfinity;
             double maxV = double.NegativeInfinity;
             for (int i = 0; i < effectivePoints; i++)
             {
-                double v = rawVolts[i] + dcBias;
+                double v = (rawVolts[i] + dcBias) * spanScale + spanShift;
                 pinVolts[i] = v;
                 if (applyDacTrim) cmdVolts[i] = dacCal.PrecompensateVolts(v);
                 if (v < minV) minV = v;
@@ -819,6 +950,11 @@ namespace Enf.OcsFFT.Core.Signals
                         if (lLoop > 0.0) loopHz = CombineHarmonically(loopHz, lLoop);
                     }
                 }
+            }
+            if (r != null && r.RuntEveryNPulses > 1 && loopHz > 0.0)
+            {
+                if (loopHz > maxFreqHz) maxFreqHz = loopHz;
+                loopHz = loopHz / r.RuntEveryNPulses;
             }
         }
 
