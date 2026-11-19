@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / RfLabEngine.cs
 // ---------------------------------------------------------------------
 // Multi-tier RF Engineering & Research Engine spanning:
@@ -264,11 +264,13 @@ namespace Enf.OcsFFT.Core.Rf
             double z0, double rLoad, double xLoad, double freqHz,
             double lengthMeters, double velocityFactor, double alphaDbPerM)
         {
-            if (!(z0 > 0.0)) z0 = 50.0;
-            if (!(freqHz > 0.0)) freqHz = 1.0e9;
+            if (!(z0 > 0.0 && !double.IsInfinity(z0))) z0 = 50.0;
+            if (double.IsNaN(rLoad) || double.IsInfinity(rLoad)) rLoad = 50.0;
+            if (double.IsNaN(xLoad) || double.IsInfinity(xLoad)) xLoad = 0.0;
+            if (!(freqHz > 0.0 && !double.IsInfinity(freqHz))) freqHz = 1.0e9;
             if (!(velocityFactor > 0.01 && velocityFactor <= 1.0)) velocityFactor = 0.66;
-            if (lengthMeters < 0.0) lengthMeters = 0.0;
-            if (alphaDbPerM < 0.0) alphaDbPerM = 0.0;
+            if (!(lengthMeters >= 0.0 && !double.IsInfinity(lengthMeters))) lengthMeters = 0.0;
+            if (!(alphaDbPerM >= 0.0 && !double.IsInfinity(alphaDbPerM))) alphaDbPerM = 0.0;
 
             double lambda = (SpeedOfLight * velocityFactor) / freqHz;
             double beta = 2.0 * Math.PI / lambda;
@@ -551,19 +553,34 @@ namespace Enf.OcsFFT.Core.Rf
                 if (s11 <= -10.0) bwCount++;
             }
 
-            // Smith chart trajectory from load to origin
+            // Smith chart trajectory from load to origin along constant-r / constant-g matching arc
             int trajPts = 48;
             res.SmithTrajectoryRe = new double[trajPts];
             res.SmithTrajectoryIm = new double[trajPts];
+            Complex zNorm = new Complex(Math.Max(1e-3, rLoad / z0), xLoad / z0);
+            Complex yMid = new Complex(1.0, zNorm.Imaginary >= 0.0 ? -Math.Sqrt(Math.Max(0.0, 1.0 / Math.Max(0.05, zNorm.Real) - 1.0)) : Math.Sqrt(Math.Max(0.0, 1.0 / Math.Max(0.05, zNorm.Real) - 1.0)));
+            Complex gMid = zNorm.Real >= 1.0
+                ? (new Complex(1.0, 0.0) - yMid) / (new Complex(1.0, 0.0) + yMid)
+                : (new Complex(1.0, -Math.Sqrt(Math.Max(0.0, 1.0 / Math.Max(0.05, zNorm.Real) - 1.0))) - Complex.One)
+                  / (new Complex(1.0, -Math.Sqrt(Math.Max(0.0, 1.0 / Math.Max(0.05, zNorm.Real) - 1.0))) + Complex.One);
             Complex gStart = (new Complex(rLoad, xLoad) - z0) / (new Complex(rLoad, xLoad) + z0);
+            int half = trajPts / 2;
             for (int i = 0; i < trajPts; i++)
             {
-                double u = (double)i / (trajPts - 1);
-                Complex gPt = gStart * (1.0 - u);
-                // Add curved arc to illustrate reactive transformation
-                double bend = Math.Sin(Math.PI * u) * 0.16 * (xLoad >= 0 ? -1.0 : 1.0);
-                res.SmithTrajectoryRe[i] = gPt.Real;
-                res.SmithTrajectoryIm[i] = gPt.Imaginary + bend;
+                if (i <= half)
+                {
+                    double u = (double)i / Math.Max(1, half);
+                    Complex gPt = gStart + (gMid - gStart) * u;
+                    res.SmithTrajectoryRe[i] = gPt.Real;
+                    res.SmithTrajectoryIm[i] = gPt.Imaginary;
+                }
+                else
+                {
+                    double u = (double)(i - half) / Math.Max(1, trajPts - 1 - half);
+                    Complex gPt = gMid * (1.0 - u);
+                    res.SmithTrajectoryRe[i] = gPt.Real;
+                    res.SmithTrajectoryIm[i] = gPt.Imaginary;
+                }
             }
 
             double dfStep = (2.0 * freqHz) / (pts - 1);
@@ -797,7 +814,7 @@ namespace Enf.OcsFFT.Core.Rf
             }
             // Log-distance shadowing with d0 = 1 m
             double pl0 = 20.0 * Math.Log10(Math.Max(1.0, 4.0 * Math.PI / lambda));
-            return pl0 + 10.0 * Math.Max(1.8, pathExpN) * Math.Log10(Math.Max(1.0, dM));
+            return pl0 + 10.0 * Math.Max(0.5, pathExpN) * Math.Log10(Math.Max(1.0, dM));
         }
 
         // ==============================================================
@@ -894,29 +911,28 @@ namespace Enf.OcsFFT.Core.Rf
             double noiseSigma = Math.Pow(10.0, -snrDb / 20.0) / Math.Sqrt(2.0);
             var cfoComplex = new Complex[numSymbols];
 
-            double fadeMag = 1.0;
+            Complex fadeH = Complex.One;
+            const double riceNorm = 0.99498743710662; // sqrt(0.7^2 + 0.5^2 + 0.5^2) -> unit mean fading power E[|h|^2]=1
             for (int k = 0; k < numSymbols; k++)
             {
                 double sI = shapedI[k * sps];
                 double sQ = shapedQ[k * sps];
 
-                // Flat slow Rayleigh/Rician block fading
+                // Flat slow Rayleigh/Rician block fading (complex amplitude + phase preserved)
                 if (rayleighFading && (k % 32 == 0))
                 {
-                    double h1 = NextGaussian(rng) * 0.5 + 0.7;
-                    double h2 = NextGaussian(rng) * 0.5;
-                    fadeMag = Math.Max(0.25, Math.Sqrt(h1 * h1 + h2 * h2));
+                    double h1 = (NextGaussian(rng) * 0.5 + 0.7) / riceNorm;
+                    double h2 = (NextGaussian(rng) * 0.5) / riceNorm;
+                    fadeH = new Complex(h1, h2);
                 }
                 double cfoPhi = 2.0 * Math.PI * cfoHz * (k / symbolRateHz);
                 double pn = NextGaussian(rng) * pnRad;
                 double rot = cfoPhi + pn;
 
-                double rI = fadeMag * (sI * Math.Cos(rot) - sQ * Math.Sin(rot));
-                double rQ = fadeMag * (sI * Math.Sin(rot) + sQ * Math.Cos(rot));
-
-                // Normalize block gain back as ideal AGC
-                rI /= fadeMag;
-                rQ /= fadeMag;
+                Complex sRot = new Complex(sI * Math.Cos(rot) - sQ * Math.Sin(rot), sI * Math.Sin(rot) + sQ * Math.Cos(rot));
+                Complex faded = sRot * fadeH;
+                double rI = faded.Real;
+                double rQ = faded.Imaginary;
 
                 // IQ imbalance
                 double imbI = rI * gImb;
@@ -927,7 +943,8 @@ namespace Enf.OcsFFT.Core.Rf
                 cfoComplex[k] = new Complex(rxI[k], rxQ[k]);
             }
 
-            double estCfo = ModulationMath.CarrierFreqOffsetHz(cfoComplex, symbolRateHz, order == 4 ? 4 : 1);
+            int cfoPower = (order == 4 || order == 16 || order == 64 || order == 32) ? 4 : (order == 8 ? 8 : 4);
+            double estCfo = ModulationMath.CarrierFreqOffsetHz(cfoComplex, symbolRateHz, cfoPower);
 
             // Pilot-aided mean carrier phase/gain lock so static PA AM/PM delay does not spin the constellation
             Complex crossCorr = Complex.Zero;
@@ -991,7 +1008,7 @@ namespace Enf.OcsFFT.Core.Rf
 
             ObwResult obw = SpectrumMetrics.OccupiedBandwidth(psdLinear, freqShifted, 0.99);
             double chPow = SpectrumMetrics.ChannelPowerDbm(psdLinear, freqShifted, -0.6 * symbolRateHz, 0.6 * symbolRateHz, 50.0);
-            double acpr = SpectrumMetrics.AcprDb(psdLinear, freqShifted, 0.0, symbolRateHz * 1.1, symbolRateHz * 1.1, symbolRateHz * 1.5);
+            double acpr = SpectrumMetrics.AcprDb(psdLinear, freqShifted, 0.0, symbolRateHz * 1.1, symbolRateHz * 1.1, symbolRateHz * 2.2);
 
             // Peak-to-average power ratio
             double pk2 = 0.0, av2 = 0.0;
@@ -1125,11 +1142,23 @@ namespace Enf.OcsFFT.Core.Rf
                 sumPat2 += norm * norm * Math.Cos(thRad) * (Math.PI / (nAng - 1));
             }
 
-            // HPBW & First SLL
+            // HPBW & First SLL (linearly interpolated -3.0103 dB crossings)
             int left3 = peakIdx, right3 = peakIdx;
-            while (left3 > 0 && patDb[left3] > -3.0) left3--;
-            while (right3 < nAng - 1 && patDb[right3] > -3.0) right3++;
-            double hpbw = angDeg[right3] - angDeg[left3];
+            while (left3 > 0 && patDb[left3] > -3.0103) left3--;
+            while (right3 < nAng - 1 && patDb[right3] > -3.0103) right3++;
+            double leftAng = angDeg[left3];
+            if (left3 < peakIdx && patDb[left3] <= -3.0103 && patDb[left3 + 1] > -3.0103)
+            {
+                double frac = (-3.0103 - patDb[left3]) / Math.Max(1e-9, patDb[left3 + 1] - patDb[left3]);
+                leftAng = angDeg[left3] + frac * (angDeg[left3 + 1] - angDeg[left3]);
+            }
+            double rightAng = angDeg[right3];
+            if (right3 > peakIdx && patDb[right3] <= -3.0103 && patDb[right3 - 1] > -3.0103)
+            {
+                double frac = (-3.0103 - patDb[right3]) / Math.Max(1e-9, patDb[right3 - 1] - patDb[right3]);
+                rightAng = angDeg[right3] - frac * (angDeg[right3] - angDeg[right3 - 1]);
+            }
+            double hpbw = Math.Max(0.0, rightAng - leftAng);
 
             double maxSll = -50.0;
             for (int a = 1; a < nAng - 1; a++)
@@ -1848,12 +1877,13 @@ namespace Enf.OcsFFT.Core.Rf
             out double[] freqHz, out double[] specDb, out double[] psdLin)
         {
             int n = FftEngine.NextPowerOfTwo(Math.Min(2048, x.Length));
+            int nCopy = Math.Min(n, x.Length);
             var re = new double[n];
             var im = new double[n];
             double wSum = 0.0;
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < nCopy; i++)
             {
-                double w = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / (n - 1));
+                double w = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / Math.Max(1, nCopy - 1));
                 wSum += w * w;
                 re[i] = x[i].Real * w;
                 im[i] = x[i].Imaginary * w;

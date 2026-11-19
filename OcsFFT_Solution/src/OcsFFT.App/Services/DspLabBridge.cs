@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.App.Services
                 Secondary = secondary != null && secondary.Length > 0 ? (double[])secondary.Clone() : new double[0],
                 SampleRateHz = sampleRateHz > 0.0 ? sampleRateHz : 48000.0,
                 Label = string.IsNullOrWhiteSpace(label) ? "Signal Lab" : label,
-                ChannelLayout = (secondary != null && secondary.Length == primary.Length) ? "IQ" : "Real",
+                ChannelLayout = (secondary != null && secondary.Length > 0) ? "IQ" : "Real",
                 Units = "FS",
                 CreatedUtc = DateTime.UtcNow
             };
@@ -85,6 +85,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 Primary = (double[])primary.Clone(),
                 Secondary = secondary != null && secondary.Length > 0 ? (double[])secondary.Clone() : new double[0],
+                ChannelLayout = (secondary != null && secondary.Length > 0) ? "IQ" : "Real",
                 SampleRateHz = sampleRateHz > 0.0 ? sampleRateHz : 48000.0,
                 Label = string.IsNullOrWhiteSpace(label) ? "FFT Spectrum Editor" : label,
                 TargetInstrumentId = string.IsNullOrWhiteSpace(targetInstrumentId) ? "arb-editor" : targetInstrumentId,

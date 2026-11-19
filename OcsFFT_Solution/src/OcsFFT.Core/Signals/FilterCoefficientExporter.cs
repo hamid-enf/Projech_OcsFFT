@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / FilterCoefficientExporter.cs
 // ---------------------------------------------------------------------
 // LX-05.7: Multi-target filter coefficient export (CMSIS-DSP C header,
@@ -213,7 +213,7 @@ namespace Enf.OcsFFT.Core.Signals
                             ulong mask = wBits >= 64 ? ulong.MaxValue : ((1UL << wBits) - 1UL);
                             sb.Append(Convert.ToString((long)(((ulong)csvInts[i]) & mask), 2).PadLeft(wBits, '0'));
                         }
-                        else if (wantDec && fixedPt)
+                        else if (wantDec)
                         {
                             sb.Append(csvInts[i].ToString(CultureInfo.InvariantCulture));
                         }
@@ -267,7 +267,14 @@ namespace Enf.OcsFFT.Core.Signals
             int nSec = sos.SectionCount;
             bool cmsisNegate = opt.Target == ExportTarget.CHeaderCmsisDsp;
             double gainScale = Math.Abs(sos.Gain) > 0.0 ? sos.Gain : 1.0;
+            bool isIntegerExport = opt.FpFormat != null
+                || (opt.Target == ExportTarget.XilinxCoe && (opt.CoeRadix == 16 || opt.CoeRadix == 2))
+                || (opt.Target == ExportTarget.PlainCsv && (opt.CsvNumberFormat == SimNumberFormat.Hex
+                    || opt.CsvNumberFormat == SimNumberFormat.BinaryInt
+                    || opt.CsvNumberFormat == SimNumberFormat.DecimalInt
+                    || opt.CsvNumberFormat == SimNumberFormat.QFixed));
             var flat = new double[nSec * 5];
+            double maxAbs = 0.0;
             for (int s = 0; s < nSec; s++)
             {
                 double a0 = sos.Sos[s, 3];
@@ -277,12 +284,22 @@ namespace Enf.OcsFFT.Core.Signals
                 flat[s * 5 + 2] = (sos.Sos[s, 2] / a0) * gStage;
                 flat[s * 5 + 3] = (cmsisNegate ? -1.0 : 1.0) * (sos.Sos[s, 4] / a0);
                 flat[s * 5 + 4] = (cmsisNegate ? -1.0 : 1.0) * (sos.Sos[s, 5] / a0);
+                for (int k = 0; k < 5; k++) maxAbs = Math.Max(maxAbs, Math.Abs(flat[s * 5 + k]));
+            }
+            if (isIntegerExport && maxAbs >= 1.0)
+            {
+                // Scale all SOS coefficients by a common power-of-two shift so |a1| >= 1
+                // does not saturate Q1.15 / Q1.31 fixed-point exports (matches CMSIS postShift).
+                double postDiv = Math.Pow(2.0, Math.Ceiling(Math.Log(maxAbs + 1e-12, 2.0)));
+                for (int i = 0; i < flat.Length; i++) flat[i] /= postDiv;
             }
             // Never scale feedback poles (a1, a2) via NormalizeToUnity
             var safeOpt = new FilterExportOptions
             {
                 Target = opt.Target,
-                FpFormat = opt.FpFormat,
+                FpFormat = opt.FpFormat ?? (isIntegerExport ? FixedPointFormat.Q15 : null),
+                CsvNumberFormat = opt.CsvNumberFormat,
+                Delimiter = opt.Delimiter,
                 SymbolName = opt.SymbolName,
                 SampleRateHz = opt.SampleRateHz,
                 NormalizeToUnity = false,

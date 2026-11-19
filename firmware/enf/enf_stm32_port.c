@@ -2174,10 +2174,17 @@ void ENF_PWM_Stop(void)
  * by someone else aborts the start with an honest -1.
  */
 
-#define ENF_DAC_TONE_HZ   20000u                    /* TIM7 update rate */
-#define ENF_DAC_TIM7_ARR  ((ENF_TIM_CLK / ENF_DAC_TONE_HZ) - 1u)  /* 11999 */
-#define ENF_DAC_CR_CH     ((DAC_CR_TSEL1_2 | DAC_CR_TSEL1_1) | \
-                            DAC_CR_TEN1 | DAC_CR_DMAEN1)
+#define ENF_DAC_TONE_HZ     20000u                    /* TIM7 update rate */
+#define ENF_DAC_TIM7_ARR    ((ENF_TIM_CLK / ENF_DAC_TONE_HZ) - 1u)  /* 11999 */
+#define ENF_DAC_CR_CH       ((DAC_CR_TSEL1_2 | DAC_CR_TSEL1_1) | \
+                              DAC_CR_TEN1 | DAC_CR_DMAEN1)
+#define ENF_DAC_MAX_RATE_HZ 24000000u                 /* 24 MS/s unbuffered DMA1+TIMx ceiling (240 MHz / 10) */
+#ifndef DAC_MCR_HFSEL_0
+#define DAC_MCR_HFSEL_0     (1u << 14)                /* RM0433: APB1 = 120 MHz (> 80 MHz) */
+#endif
+#ifndef DAC_MCR_HFSEL_Msk
+#define DAC_MCR_HFSEL_Msk   (3u << 14)
+#endif
 
 static const uint16_t dac_sine_50[] = {
     2048, 2075, 2103, 2130, 2158, 2185, 2213, 2240, 2267, 2295, 2322, 2349,
@@ -2524,11 +2531,11 @@ int ENF_DAC_TestTones(void)
         return -1;
     }
 
-    /* DAC: both channels normal mode, buffer ON (MCR MODE = 000),
+    /* DAC: both channels normal mode, buffer ON (MCR MODE = 000), HFSEL=01 (APB1=120 MHz > 80 MHz),
      * TIM7-TRGO triggered, DMA armed BEFORE the trigger source runs so the
      * first trigger finds the streams ready (no DMA underrun). */
-    if (DAC1->MCR != 0u) {
-        DAC1->MCR = 0;                        /* R118 write-once law */
+    if (DAC1->MCR != DAC_MCR_HFSEL_0) {
+        DAC1->MCR = DAC_MCR_HFSEL_0;          /* R118 write-once law */
     }
     dac_clear_sr_flags(DAC_SR_DMAUDR1 | DAC_SR_DMAUDR2);
     cr = ENF_DAC_CR_CH | (ENF_DAC_CR_CH << 16);   /* channel 2 = ch1 << 16 */
@@ -2629,11 +2636,12 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
 {
     DMA_HandleTypeDef *h;
     TIM_HandleTypeDef *ht;
-    uint32_t span, fs_hz;
+    uint32_t span, fs_hz, div_total;
+    uint32_t want_mode, mode_mask, mcr_mask, mcr_want;
     uint16_t k;
 
     (void)ctx;
-    if (channel >= 2u || codes == NULL || points == 0u) {
+    if (channel >= 2u || codes == NULL || points < 16u) {
         return -1;
     }
     /* the host's plan is the law here. R282aa (his bench: the editor let
@@ -2643,14 +2651,23 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
      * (R282y) and every plan above fs = 1 MHz died HERE instead, silently
      * keeping the previous program running. The 1 Msps number is the
      * OUTPUT BUFFER's settle spec (AN4566: ~1.7 us for a full-scale step),
-     * NOT a pacing limit — the timer paces ANY expressible rate exactly
-     * and small steps settle faster; the physics is the HOST's verdict
-     * line's job to name, not the port's job to hide behind. The real
-     * hardware guards stay: NDTR is 16-bit and the table is 16..4096. */
+     * NOT a pacing limit — above 1 MS/s we bypass this channel's output
+     * buffer (MODE=010) and keep HFSEL=01 for APB1=120 MHz up to the
+     * 24 MS/s DMA1/TIMx ceiling. The real hardware guards stay: NDTR is
+     * 16-bit, the table is 16..4096, and fs <= ENF_DAC_MAX_RATE_HZ. */
     if (points > 4096u) {
         return -1;
     }
-    fs_hz = ENF_TIM_CLK / ((uint32_t)(psc + 1u) * (uint32_t)(arr + 1u));
+    div_total = (uint32_t)(psc + 1u) * (uint32_t)(arr + 1u);
+    if (div_total == 0u) {
+        return -1;
+    }
+    fs_hz = ENF_TIM_CLK / div_total;
+    if (fs_hz > ENF_DAC_MAX_RATE_HZ) {
+        ENF_DIAG("DBG awg: REFUSED ch%u - fs=%lu Hz exceeds 24 MS/s DMA1/DAC ceiling\n",
+                 (unsigned)channel, (unsigned long)fs_hz);
+        return -1;
+    }
 
     /* R122: retire ONLY this channel's boot tone (the old global
      * stop silenced the other pin on the first send — his bench).
@@ -2753,16 +2770,17 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
         return -1;                          /* NDTR = points (16..4096) */
     }
 
-    /* DAC: normal mode, buffer on (MCR 0 — both channels, the TestTones
-     * setting); the channel's TEN|DMAEN|TSEL join the CR with the OTHER
-     * channel's live bits preserved (read-modify-write).
-     * R118: MCR is SHARED (both channels' MODE bits) and the RM allows
-     * writing MODE only while the channel is disabled — yet every apply
-     * rewrote it unconditionally (the ONE non-channel-local write on
-     * this path; his bench: applying B glitched A). Write-once: the
-     * running twin's register image is never touched mid-flight. */
-    if (DAC1->MCR != 0u) {
-        DAC1->MCR = 0;
+    /* DAC: normal mode + high-frequency interface mode (HFSEL=01 for APB1=120MHz > 80MHz).
+     * For fs <= 1 MS/s keep output buffer ON (MODE=000).
+     * For fs > 1 MS/s (>62.5-100 kHz waveforms) bypass the internal output buffer
+     * (MODE=010) on THIS channel only, avoiding the 1.7 us buffer slew-rate limit
+     * while leaving the sibling channel's MODE bits untouched (R118 write-once law). */
+    want_mode = (fs_hz > 1000000u) ? (0x2u << (16u * channel)) : 0u;
+    mode_mask = (0x7u << (16u * channel));
+    mcr_mask = mode_mask | DAC_MCR_HFSEL_Msk;
+    mcr_want = want_mode | DAC_MCR_HFSEL_0;
+    if ((DAC1->MCR & mcr_mask) != mcr_want) {
+        DAC1->MCR = (DAC1->MCR & ~mcr_mask) | mcr_want;
     }
     DAC1->CR = (DAC1->CR & ~awg_cr_bits[channel]) | awg_cr_bits[channel];
     DAC1->CR |= (channel == 0u) ? DAC_CR_EN1 : (DAC_CR_EN1 << 16);
@@ -2808,7 +2826,7 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
            (unsigned long)((channel == 0u) ? DAC1->DOR1 : DAC1->DOR2),
            (unsigned long)awg_tim[channel]->CNT,
            (fs_hz > 1000000u)
-               ? " [!] above the DAC's 1 Msps settle spec (AN4566) - the pacing is EXACT, the slew is the physics"
+               ? " [!] above the DAC's 1 Msps settle spec (AN4566) - the pacing is EXACT, the slew is the physics; output buffer bypassed (MODE=010, HFSEL=01)"
                : "");
     return 0;
 }

@@ -118,7 +118,7 @@ namespace Enf.OcsFFT.Core.Rf
                 TrlRawErrorPct = rawErr,
                 TrlCalibratedErrorPct = calErr,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Touchstone .s2p Round-Trip ({0} pts) | Engen-Hoer TRL Fixture De-Embed: Raw={1:F2}% -> Calibrated={2:F4}%",
+                    "Touchstone .s2p Round-Trip ({0} pts) | Engen-Hoer TRL Fixture De-Embed [DEMO]: Raw={1:F2}% -> Calibrated={2:F4}%",
                     parsedF.Length, rawErr, calErr)
             };
         }
@@ -140,31 +140,17 @@ namespace Enf.OcsFFT.Core.Rf
 
         public static void ParseTouchstoneS2p(string text, out double[] freqGhz, out Complex[] s11, out Complex[] s21)
         {
-            var fList = new List<double>();
-            var s11List = new List<Complex>();
-            var s21List = new List<Complex>();
-            string[] lines = (text ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < lines.Length; i++)
+            SParameterSet s = TouchstoneParser.Parse(text ?? "", 2);
+            int n = s.FreqHz.Length;
+            freqGhz = new double[n];
+            s11 = new Complex[n];
+            s21 = new Complex[n];
+            for (int i = 0; i < n; i++)
             {
-                string ln = lines[i].Trim();
-                if (ln.Length == 0 || ln.StartsWith("!") || ln.StartsWith("#")) continue;
-                string[] tok = ln.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                if (tok.Length < 9) continue;
-                double f, r11, i11, r21, i21;
-                if (double.TryParse(tok[0], NumberStyles.Float, CultureInfo.InvariantCulture, out f)
-                    && double.TryParse(tok[1], NumberStyles.Float, CultureInfo.InvariantCulture, out r11)
-                    && double.TryParse(tok[2], NumberStyles.Float, CultureInfo.InvariantCulture, out i11)
-                    && double.TryParse(tok[3], NumberStyles.Float, CultureInfo.InvariantCulture, out r21)
-                    && double.TryParse(tok[4], NumberStyles.Float, CultureInfo.InvariantCulture, out i21))
-                {
-                    fList.Add(f);
-                    s11List.Add(new Complex(r11, i11));
-                    s21List.Add(new Complex(r21, i21));
-                }
+                freqGhz[i] = s.FreqHz[i] * 1e-9;
+                s11[i] = s.S[i, 0, 0];
+                s21[i] = s.S[i, 1, 0];
             }
-            freqGhz = fList.ToArray();
-            s11 = s11List.ToArray();
-            s21 = s21List.ToArray();
         }
 
         // ==============================================================
@@ -183,7 +169,8 @@ namespace Enf.OcsFFT.Core.Rf
 
             // FM carrier + Type-II PLL demodulator tracking phase
             double intMsg = 0.0, vcoPhase = 0.85; // initial phase offset 0.85 rad
-            double integ = 0.0, lockTime = 0.1;
+            double integ = 0.0;
+            double lockTime = double.NaN;
             const double kp = 0.42, ki = 0.045;
 
             for (int k = 0; k < n; k++)
@@ -205,7 +192,7 @@ namespace Enf.OcsFFT.Core.Rf
                 pllOut[k] = ctrl;
                 vcoPhase += 2.0 * Math.PI * fc / fs + ctrl;
 
-                if (k > 10 && Math.Abs(err) < 0.08 && lockTime >= 0.099)
+                if (k > 10 && Math.Abs(err) < 0.08 && double.IsNaN(lockTime))
                     lockTime = t;
             }
 
@@ -218,8 +205,8 @@ namespace Enf.OcsFFT.Core.Rf
                 PllLockedOutput = pllOut,
                 LockTimeSec = lockTime,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Analog FM + Type-II PLL Tracking (Δf={0:F0} Hz): Phase Lock Time={1:F1} ms | Final |e_φ|={2:F3} rad",
-                    fmDevHz, lockTime * 1000.0, Math.Abs(phErr[n - 1]))
+                    "Analog FM + Type-II PLL Tracking (Δf={0:F0} Hz): Phase Lock Time={1} | Final |e_φ|={2:F3} rad",
+                    fmDevHz, double.IsNaN(lockTime) ? "UNLOCKED" : (lockTime * 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " ms", Math.Abs(phErr[n - 1]))
             };
         }
 

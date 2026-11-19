@@ -439,7 +439,7 @@
                             <StackPanel>
                 <GroupBox Header="CH1">
                     <StackPanel>
-                        <CheckBox x:Name="Ch1Enable" Content="Enabled" IsChecked="False"
+                        <CheckBox x:Name="Ch1Enable" Content="Enabled" IsChecked="True"
                                   Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
                         <!-- R259: the channel's OWN front end — coupling, probe,
                              invert, BW limit and deskew live UNDER the channel
@@ -561,7 +561,7 @@
 
                 <GroupBox Header="CH2" Margin="0,10,0,0">
                     <StackPanel>
-                        <CheckBox x:Name="Ch2Enable" Content="Enabled" IsChecked="False"
+                        <CheckBox x:Name="Ch2Enable" Content="Enabled" IsChecked="True"
                                   Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
                         <!-- R259: the channel's OWN front end — coupling, probe,
                              invert, BW limit and deskew live UNDER the channel

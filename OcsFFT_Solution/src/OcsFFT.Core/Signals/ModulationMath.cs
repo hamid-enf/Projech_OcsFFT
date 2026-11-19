@@ -212,12 +212,13 @@ namespace Enf.OcsFFT.Core.Signals
                 int gy = NearestLevel(levels, q[s]);
                 int idx = gx * levelCount + gy;
                 result.DecidedIndices[s] = idx;
-                double ex = i[s] - ptsI[idx];
-                double eq = q[s] - ptsQ[idx];
+                int refIdx = referenceLabels != null ? referenceLabels[s] : idx;
+                double ex = i[s] - ptsI[refIdx];
+                double eq = q[s] - ptsQ[refIdx];
                 sumE2 += ex * ex + eq * eq;
                 sumR2 += i[s] * i[s] + q[s] * q[s];
-                // R666 (SL-15): the measured reference power.
-                sumRef2 += ptsI[idx] * ptsI[idx] + ptsQ[idx] * ptsQ[idx];
+                // R666 (SL-15): the measured reference power (reference-aided when labels are supplied).
+                sumRef2 += ptsI[refIdx] * ptsI[refIdx] + ptsQ[refIdx] * ptsQ[refIdx];
             }
 
             // R666 (SL-15): EVM AND MER NOW NAME THE SAME REFERENCE, AND

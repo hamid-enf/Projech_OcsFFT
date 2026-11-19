@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Audio / ActiveNoiseCanceller.cs
 // ---------------------------------------------------------------------
 // Comprehensive IEEE-Standard Active Noise Cancellation (ANC) &
@@ -642,7 +642,7 @@ namespace Enf.OcsFFT.Core.Audio
                 if (customB != null && customB.Length > 0)
                 {
                     desc = "Tab 4 Rational Filter";
-                    return RationalFilter.Apply(customB, customA ?? new[] { 1.0 }, input);
+                    return RationalFilter.Apply(input, customB, customA ?? new[] { 1.0 });
                 }
                 desc = "Tab 4 Filter (Not Designed)";
                 return (double[])input.Clone();

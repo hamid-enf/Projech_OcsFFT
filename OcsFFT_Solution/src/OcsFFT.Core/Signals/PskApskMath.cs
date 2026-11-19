@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Signals
@@ -274,13 +274,22 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
                 result.DecidedIndices[s] = best;
-                double ex = i[s] - ptsI[best];
-                double eq = q[s] - ptsQ[best];
+                int refM = best;
+                if (referenceLabels != null)
+                {
+                    int wantLbl = referenceLabels[s];
+                    for (int m = 0; m < order; m++)
+                    {
+                        if (labels[m] == wantLbl) { refM = m; break; }
+                    }
+                }
+                double ex = i[s] - ptsI[refM];
+                double eq = q[s] - ptsQ[refM];
                 sumE2 += ex * ex + eq * eq;
                 sumR2 += i[s] * i[s] + q[s] * q[s];
-                // R666 (SL-15): the reference power of the point actually
-                // decided -- the only denominator both EVM and MER may use.
-                sumRef2 += ptsI[best] * ptsI[best] + ptsQ[best] * ptsQ[best];
+                // R666 (SL-15): the reference power of the true (when supplied) or decided point
+                // -- the only denominator both EVM and MER may use.
+                sumRef2 += ptsI[refM] * ptsI[refM] + ptsQ[refM] * ptsQ[refM];
             }
 
             // R666 (SL-15): EVM AND MER NOW NAME THE SAME REFERENCE, AND

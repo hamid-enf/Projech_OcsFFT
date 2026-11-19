@@ -949,10 +949,19 @@ namespace Enf.OcsFFT.App.Views
                     EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
                     if (Interlocked.CompareExchange(ref _hilDacCmdGen, 0, 0) != cmdGen)
                         return;
-                    EnfDacEcho echo = board.SetDacWaveform(dacCh, plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
-                    ok = echo.Received == echo.Points;
-                    verdict = "DAC" + (dacCh + 1) + (dacCh == 0 ? " (PA4)" : " (PA5)")
-                        + " RUNNING @ " + FormatSiHz(plan.ClockPlan.Fout) + " (" + plan.Summary + ")";
+                    if (!SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, dacCh))
+                    {
+                        verdict = "DAC" + (dacCh + 1) + " (" + (dacCh == 0 ? "PA4" : "PA5")
+                            + ") unavailable — board exposes "
+                            + SignalLabDacPlanner.SupportedDacChannels(board.Capabilities) + " hardware DAC channel(s).";
+                    }
+                    else
+                    {
+                        EnfDacEcho echo = board.SetDacWaveform(dacCh, plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
+                        ok = echo.Received == echo.Points;
+                        verdict = "DAC" + (dacCh + 1) + (dacCh == 0 ? " (PA4)" : " (PA5)")
+                            + " RUNNING @ " + FormatSiHz(plan.ClockPlan.Fout) + " (" + plan.Summary + ")";
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1391,8 +1400,13 @@ namespace Enf.OcsFFT.App.Views
                     for (int s = 0; s < nSec; s++)
                     {
                         var row = new[] { _fltSos.Sos[s, 0], _fltSos.Sos[s, 1], _fltSos.Sos[s, 2], _fltSos.Sos[s, 3], _fltSos.Sos[s, 4], _fltSos.Sos[s, 5] };
-                        long[] qRow = FilterCoefficientExporter.QuantizeToIntegers(row, fp);
-                        for (int c = 0; c < 6; c++) qSosMat[s, c] = qRow[c] / scale;
+                        double maxAbs = 0.0;
+                        for (int c = 0; c < 6; c++) maxAbs = Math.Max(maxAbs, Math.Abs(row[c]));
+                        double stageDiv = maxAbs >= 1.0 ? Math.Pow(2.0, Math.Ceiling(Math.Log(maxAbs + 1e-12, 2.0))) : 1.0;
+                        var scaledRow = new double[6];
+                        for (int c = 0; c < 6; c++) scaledRow[c] = row[c] / stageDiv;
+                        long[] qRow = FilterCoefficientExporter.QuantizeToIntegers(scaledRow, fp);
+                        for (int c = 0; c < 6; c++) qSosMat[s, c] = (qRow[c] / scale) * stageDiv;
                         if (Math.Abs(qSosMat[s, 3]) < 1e-9) qSosMat[s, 3] = 1.0;
                     }
                     _fltQuantSos = new SosFilter { Sos = qSosMat, Gain = _fltSos.Gain, SampleRateHz = _fltFs };

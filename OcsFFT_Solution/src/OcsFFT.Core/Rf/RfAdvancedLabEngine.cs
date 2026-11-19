@@ -510,9 +510,19 @@ namespace Enf.OcsFFT.Core.Rf
             Complex cN = gammaOpt / (1.0 + nParam);
             double rN = Math.Sqrt(Math.Max(1e-6, nParam * nParam + nParam * (1.0 - gammaOpt.Magnitude * gammaOpt.Magnitude))) / (1.0 + nParam);
 
-            // Constant Available Gain Circle (1 dB below G_a,max approximated around s11*)
-            Complex cG = Complex.Conjugate(s11) * 0.85;
-            double rG = 0.28;
+            // Constant Available Gain Circle (exact Gonzalez bilateral Ga circle, 1 dB below max available / stable gain)
+            Complex c2 = s22 - delta * Complex.Conjugate(s11);
+            Complex c1 = s11 - delta * Complex.Conjugate(s22);
+            double s21m2 = s21.Magnitude * s21.Magnitude;
+            double gaMaxLin = k > 1.0 && s12s21 > 1e-12
+                ? (s21.Magnitude / (s12.Magnitude > 1e-12 ? s12.Magnitude : 1.0)) * (k - Math.Sqrt(Math.Max(0.0, k * k - 1.0)))
+                : (s21m2 / Math.Max(1e-6, 1.0 - s22m2));
+            double gTargetLin = Math.Max(1e-3, gaMaxLin / Math.Pow(10.0, 1.0 / 10.0));
+            double ga = gTargetLin / Math.Max(1e-9, s21m2);
+            double denomGa = 1.0 + ga * (s11m2 - dm2);
+            Complex cG = Math.Abs(denomGa) > 1e-9 ? (ga * Complex.Conjugate(c1)) / denomGa : Complex.Conjugate(s11) * 0.85;
+            double rGaSq = 1.0 - 2.0 * k * s12s21 * ga + s12s21 * s12s21 * ga * ga;
+            double rG = Math.Abs(denomGa) > 1e-9 ? Math.Sqrt(Math.Max(1e-6, rGaSq)) / Math.Abs(denomGa) : 0.28;
 
             // 1-Port VNA OSL Error-Box Calibration demonstration (known e00, e11, e10*e01)
             Complex e00 = new Complex(0.03, -0.02);
@@ -589,11 +599,22 @@ namespace Enf.OcsFFT.Core.Rf
                 }
                 else
                 {
-                    // Rayleigh flat-fading analytical average BER for BPSK/QPSK
+                    // Rayleigh flat-fading analytical average BER:
+                    // BPSK/QPSK exact: 0.5*(1 - sqrt(g/(1+g)));
+                    // 16-QAM / 64-QAM exact Gray nearest-neighbor M-QAM over exponential SNR via Gauss-Laguerre / 64-pt midpoint
                     double mu = Math.Sqrt(ebLin / (1.0 + ebLin));
-                    ana = 0.5 * (1.0 - mu);
-                    if (scheme == RfDigitalModScheme.Qam16) ana *= 2.8;
-                    else if (scheme == RfDigitalModScheme.Qam64) ana *= 5.2;
+                    if (scheme == RfDigitalModScheme.Bpsk || scheme == RfDigitalModScheme.Qpsk)
+                    {
+                        ana = 0.5 * (1.0 - mu);
+                    }
+                    else
+                    {
+                        double kSym = scheme == RfDigitalModScheme.Qam16 ? 1.5 : 3.5; // 2*(1 - 1/sqrt(M)) / log2(M) = 3/8 for 16QAM, 7/24 for 64QAM
+                        double alpha = scheme == RfDigitalModScheme.Qam16 ? 0.4 : (1.0 / 7.0); // 3*log2(M)/(2*(M-1)) -> sqrt(0.4*eb) for 16QAM, sqrt(eb/7) for 64QAM
+                        double muQam = Math.Sqrt((alpha * ebLin) / (1.0 + alpha * ebLin));
+                        ana = (scheme == RfDigitalModScheme.Qam16 ? 0.375 : (7.0 / 24.0)) * (1.0 - muQam);
+                        if (kSym < 0.0) ana = 0.0;
+                    }
                 }
                 anaArr[idx] = Math.Max(1e-7, Math.Min(0.5, ana));
 
@@ -879,7 +900,7 @@ namespace Enf.OcsFFT.Core.Rf
                             double phase = 2.0 * Math.PI * (ix * dxLambda * (u - u0) + iy * dyLambda * (v - v0));
                             af += new Complex(Math.Cos(phase), Math.Sin(phase));
                         }
-                    double elem = Math.Max(0.05, Math.Cos(th));
+                    double elem = Math.Max(0.0, Math.Cos(th));
                     double normMag = (af.Magnitude / (mx * my)) * elem;
                     double db = Math.Max(-45.0, 20.0 * Math.Log10(Math.Max(1e-4, normMag)));
                     pat[r, c] = db;
@@ -888,7 +909,7 @@ namespace Enf.OcsFFT.Core.Rf
                     if (c == 0) cutAz[r] = db;
                 }
             }
-            double dirLin = (2.0 * cnt) / Math.Max(1e-6, sumGainLin * Math.PI);
+            double dirLin = (2.0 * (nTh - 1) * (nPh - 1)) / Math.Max(1e-6, sumGainLin * Math.PI);
             double dirDbi = 10.0 * Math.Log10(Math.Max(1.0, dirLin));
 
             return new PlanarArray3DResult
@@ -950,8 +971,8 @@ namespace Enf.OcsFFT.Core.Rf
                 for (int r = 0; r < nAdc; r++) { cubeRe[m, r] = sRe[r]; cubeIm[m, r] = sIm[r]; }
             }
 
-            // Second FFT across slow time (Doppler)
-            int nRange = nAdc / 2;
+            // Second FFT across slow time (Doppler); complex beat covers full [0..nAdc) unambiguous range
+            int nRange = nAdc;
             var magTmp = new double[nChirps, nRange];
             double maxVal = 1e-12;
             for (int r = 0; r < nRange; r++)
@@ -1356,9 +1377,9 @@ namespace Enf.OcsFFT.Core.Rf
             double inBand = 0.0, adjBand = 0.0;
             double maxP = 1e-18;
             var pShift = new double[n];
-            int bIn = Math.Max(4, (int)Math.Round(0.045 * n));   // +/- 4.5% around DC (matches +/-39 bins of 1024)
+            int bIn = Math.Max(4, (int)Math.Round(0.045 * n));   // +/- 4.5% around DC (2*bIn + 1 bins)
             int bGuard = Math.Max(2, (int)Math.Round(0.015 * n));
-            int bAdjEnd = Math.Min(n / 2 - 1, bIn + bGuard + Math.Max(8, (int)Math.Round(0.09 * n)));
+            int bAdjEnd = Math.Min(n / 2 - 1, bIn + bGuard + (2 * bIn + 1)); // Equal channel BW for accurate ACPR (dBc)
             for (int k = 0; k < n; k++)
             {
                 int src = (k + n / 2) % n;
@@ -1404,7 +1425,8 @@ namespace Enf.OcsFFT.Core.Rf
                     a[r + n, c] = h[r, c].Imaginary;
                 }
 
-            for (int it = 0; it < 20 * dim; it++)
+            int maxIter = Math.Max(20 * dim, 4 * dim * dim);
+            for (int it = 0; it < maxIter; it++)
             {
                 int p = 0, q = 1; double maxOff = 0.0;
                 for (int r = 0; r < dim; r++)

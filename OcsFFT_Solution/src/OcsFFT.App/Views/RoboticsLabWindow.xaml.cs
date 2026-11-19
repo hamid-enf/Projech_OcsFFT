@@ -35,6 +35,8 @@ namespace Enf.OcsFFT.App.Views
     {
         private bool _eStopActive;
         private bool _suppressSliders;
+        private readonly double[] _frozenPoseDeg = { 25.0, -25.0, 65.0, -35.0, 45.0, 0.0 };
+        private bool _frozenGripClosed;
 
         // 2D animation
         private DispatcherTimer _anim2dTimer;
@@ -114,13 +116,32 @@ namespace Enf.OcsFFT.App.Views
             else if (idx == 4) { RefreshRobCatalogList(); RunRobAdvModule(); }
         }
 
+        private void SetPoseControlsEnabled(bool enabled)
+        {
+            if (RobJ1Slider != null) RobJ1Slider.IsEnabled = enabled;
+            if (RobJ2Slider != null) RobJ2Slider.IsEnabled = enabled;
+            if (RobJ3Slider != null) RobJ3Slider.IsEnabled = enabled;
+            if (RobJ4Slider != null) RobJ4Slider.IsEnabled = enabled;
+            if (RobJ5Slider != null) RobJ5Slider.IsEnabled = enabled;
+            if (RobJ6Slider != null) RobJ6Slider.IsEnabled = enabled;
+            if (RobGripClosedCheck != null) RobGripClosedCheck.IsEnabled = enabled;
+        }
+
         private void OnToggleEstop(object sender, RoutedEventArgs e)
         {
             _eStopActive = !_eStopActive;
             if (_eStopActive)
             {
                 StopAllRoboticsTimers();
+                _frozenPoseDeg[0] = RobJ1Slider != null ? RobJ1Slider.Value : _frozenPoseDeg[0];
+                _frozenPoseDeg[1] = RobJ2Slider != null ? RobJ2Slider.Value : _frozenPoseDeg[1];
+                _frozenPoseDeg[2] = RobJ3Slider != null ? RobJ3Slider.Value : _frozenPoseDeg[2];
+                _frozenPoseDeg[3] = RobJ4Slider != null ? RobJ4Slider.Value : _frozenPoseDeg[3];
+                _frozenPoseDeg[4] = RobJ5Slider != null ? RobJ5Slider.Value : _frozenPoseDeg[4];
+                _frozenPoseDeg[5] = RobJ6Slider != null ? RobJ6Slider.Value : _frozenPoseDeg[5];
+                _frozenGripClosed = RobGripClosedCheck != null && RobGripClosedCheck.IsChecked == true;
             }
+            SetPoseControlsEnabled(!_eStopActive);
             if (RobEstopBtn != null)
             {
                 RobEstopBtn.Content = _eStopActive ? "SIM STOP ACTIVE (CLICK RESET)" : "SIM PAUSE / STOP";
@@ -134,6 +155,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnResetAllPose(object sender, RoutedEventArgs e)
         {
             _eStopActive = false;
+            SetPoseControlsEnabled(true);
             _carryingWorkpiece = false;
             _pickPlacePhase = "Manual";
             _tcpTrail.Clear();
@@ -425,6 +447,14 @@ namespace Enf.OcsFFT.App.Views
             if (_suppressSliders || !IsLoaded) return;
             if (_eStopActive)
             {
+                _suppressSliders = true;
+                if (RobJ1Slider != null) RobJ1Slider.Value = _frozenPoseDeg[0];
+                if (RobJ2Slider != null) RobJ2Slider.Value = _frozenPoseDeg[1];
+                if (RobJ3Slider != null) RobJ3Slider.Value = _frozenPoseDeg[2];
+                if (RobJ4Slider != null) RobJ4Slider.Value = _frozenPoseDeg[3];
+                if (RobJ5Slider != null) RobJ5Slider.Value = _frozenPoseDeg[4];
+                if (RobJ6Slider != null) RobJ6Slider.Value = _frozenPoseDeg[5];
+                _suppressSliders = false;
                 if (RobFooterText != null)
                     RobFooterText.Text = "SIMULATION STOP ACTIVE — clear Sim Stop before moving simulated joints.";
                 return;
@@ -557,6 +587,8 @@ namespace Enf.OcsFFT.App.Views
 
         private double[] Read6DofSliders()
         {
+            if (_eStopActive)
+                return (double[])_frozenPoseDeg.Clone();
             return new[]
             {
                 RobJ1Slider != null ? RobJ1Slider.Value : 25.0,

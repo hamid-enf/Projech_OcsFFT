@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_r282y — THE ROLLING/RESCUE/WALL ROUND. His three benches:
 
@@ -201,8 +201,7 @@ def main():
 
     # ---- C. the DAC ceiling lifted ----
     ok_c1 = ("REFUSED — the plan needs fs" not in editor
-             and "is above the DAC's 1 Msps settle spec: full-scale steps will not settle" in editor
-             and "(the pacing is EXACT — the slew is the physics, yours to judge)" in editor)
+             and "is above the DAC's 1 Msps buffered spec (firmware bypassed output buffer MODE=010 + HFSEL=01 for high-speed >100 kHz output — use a high-Z load)" in editor)
     check("C1: the editor's fs > 1 Msps HARD REFUSAL is GONE — the plan "
           "proceeds and the verdict carries the honest settle warning with "
           "its own numbers (his 1.0084 MHz program now reaches the pin)",

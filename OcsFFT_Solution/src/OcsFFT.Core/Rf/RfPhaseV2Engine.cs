@@ -283,12 +283,18 @@ namespace Enf.OcsFFT.Core.Rf
         public static RealS2pLnaAndZeroIfResult DesignLnaFromRealS2pAndZeroIf(
             string optionalS2pText, double rfIip2Dbm = 45.0)
         {
+            // Default uses complex MA S-parameters so complex Δ = S11*S22 - S12*S21 is exact (Rollett stability)
             string s2p = string.IsNullOrWhiteSpace(optionalS2pText)
-                ? "# GHZ S DB R 50\n1.0 -9.2 14.8 -27.5 -9.5\n2.0 -9.6 14.2 -25.5 -9.8\n2.45 -10.4 13.6 -24.0 -10.2\n3.5 -10.2 11.4 -21.0 -10.5\n5.0 -8.5 8.6 -19.0 -8.8\n"
+                ? "# GHZ S MA R 50\n"
+                  + "1.0  0.346 -110  5.495 85   0.042 42  0.335 -70\n"
+                  + "2.0  0.331 -125  5.129 72   0.053 35  0.324 -80\n"
+                  + "2.45 0.302 -135  4.786 64   0.063 31  0.309 -86\n"
+                  + "3.5  0.309 -150  3.715 48   0.089 22  0.299 -98\n"
+                  + "5.0  0.376 -170  2.692 25   0.112 10  0.363 -115\n"
                 : optionalS2pText;
 
-            var parsed = Enf.OcsFFT.Core.Signals.OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(s2p);
-            int n = Math.Max(2, parsed.FreqGhz.Length);
+            SParameterSet sSet = TouchstoneParser.Parse(s2p, 2);
+            int n = Math.Max(2, sSet.FreqHz.Length);
             var freqs = new double[n];
             var kArr = new double[n];
             var msgArr = new double[n];
@@ -297,17 +303,22 @@ namespace Enf.OcsFFT.Core.Rf
 
             for (int i = 0; i < n; i++)
             {
-                double f = i < parsed.FreqGhz.Length ? parsed.FreqGhz[i] : 2.45 + i * 0.5;
-                double s11 = Math.Pow(10.0, (i < parsed.S11Db.Length ? parsed.S11Db[i] : -8.0) / 20.0);
-                double s21 = Math.Pow(10.0, (i < parsed.S21Db.Length ? parsed.S21Db[i] : 14.0) / 20.0);
-                double s12 = Math.Pow(10.0, (i < parsed.S12Db.Length ? parsed.S12Db[i] : -24.0) / 20.0);
-                double s22 = Math.Pow(10.0, (i < parsed.S22Db.Length ? parsed.S22Db[i] : -9.0) / 20.0);
-                double delta = Math.Abs(s11 * s22 - s12 * s21);
-                double k = (1.0 - s11 * s11 - s22 * s22 + delta * delta) / Math.Max(1e-6, 2.0 * s12 * s21);
+                int src = Math.Min(i, sSet.FreqHz.Length - 1);
+                double f = sSet.FreqHz[src] * 1e-9;
+                Complex s11 = sSet.S[src, 0, 0];
+                Complex s21 = sSet.S[src, 1, 0];
+                Complex s12 = sSet.S[src, 0, 1];
+                Complex s22 = sSet.S[src, 1, 1];
+                Complex delta = s11 * s22 - s12 * s21;
+                double s11m2 = s11.Magnitude * s11.Magnitude;
+                double s22m2 = s22.Magnitude * s22.Magnitude;
+                double dm2 = delta.Magnitude * delta.Magnitude;
+                double prod = (s12 * s21).Magnitude;
+                double k = (1.0 - s11m2 - s22m2 + dm2) / Math.Max(1e-6, 2.0 * prod);
                 freqs[i] = f;
                 kArr[i] = k;
                 if (k < minK) minK = k;
-                msgArr[i] = 10.0 * Math.Log10(Math.Max(1.0, s21 / Math.Max(1e-4, s12)));
+                msgArr[i] = 10.0 * Math.Log10(Math.Max(1.0, s21.Magnitude / Math.Max(1e-4, s12.Magnitude)));
                 nfArr[i] = 0.65 + 0.12 * f;
             }
 

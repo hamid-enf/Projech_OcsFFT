@@ -8687,9 +8687,9 @@ namespace Enf.OcsFFT.App.Views
                 _decimFactor = (int)Math.Ceiling(3700.0 / fs);
                 fs = 3700.0;   // the BOARD's request; the effective rate is set below
             }
-            else if (fs > 2000000.0)
+            else if (fs > Enf.OcsFFT.Transport.EnfDevice.RateCeilingHz)
             {
-                error = "The ENF board's honest sample-rate window is 3.7 kS/s .. 2.0 MS/s — the dial is at "
+                error = "The ENF board's honest sample-rate window is 3.7 kS/s .. 6.0 MS/s — the dial is at "
                     + FormatRate(fs) + "S/s. Turn the DECADE stair down and Run.";
                 return false;
             }
@@ -10061,7 +10061,7 @@ namespace Enf.OcsFFT.App.Views
         /// the LOG DIAL's continuous value — decade × mantissa,
         /// 1.0 Hz .. 9.9 GHz — no ladder, no index. Low rates are the FFT's
         /// frequency precision for slow signals (bin = fs/N). The board's
-        /// real window (3.7 kS/s .. 2.0 MS/s) is enforced honestly at Run
+        /// real window (3.7 kS/s .. 6.0 MS/s) is enforced honestly at Run
         /// (a refusal names the limit); the simulator accepts the span.</summary>
         private double SelectedSampleRate()
         {
@@ -12658,7 +12658,7 @@ namespace Enf.OcsFFT.App.Views
         private void RenderRollingLiveView(bool seriesRewrite)
         {
             if (IsChartRenderMuted) return;
-            if (!_running || DisplayMode != 0 || _viewLocked) return;
+            if (!_running || _idleZeroChannelRun || DisplayMode != 0 || _viewLocked) return;
             // R654 (F5): HOLD freezes the DISPLAY, and the gate sits here
             // rather than at the composition hook so that every caller is
             // frozen by one statement instead of each remembering to ask.
@@ -15593,7 +15593,7 @@ namespace Enf.OcsFFT.App.Views
                 // series DEPTH; if ser stays flat while the FPS floors,
                 // the renderer itself is on trial. The log file carries
                 // the whole M->N curve for every state of the sweep.
-                if (_running)
+                if (_running && !_idleZeroChannelRun)
                 {
                     // R282at A5: ONE pointer, every drain-owned number —
                     // the block is immutable after publish, so the whole
@@ -15835,7 +15835,7 @@ namespace Enf.OcsFFT.App.Views
                                 renderHeals++;
                             }
                         }
-                        for (int hh = 0; hh < _healPulledBase.Length; hh++)
+                        for (int hh = 0; _healPulledBase != null && stats != null && stats.PulledTotal != null && hh < _healPulledBase.Length && hh < stats.PulledTotal.Length; hh++)
                         {
                             _healPulledBase[hh] = stats.PulledTotal[hh];
                         }
@@ -16204,10 +16204,11 @@ namespace Enf.OcsFFT.App.Views
         private bool HasDeviceIndexIntegrityAnomaly()
         {
             DeviceStreamSource[] taps = _runDeviceTapsFrozen;
+            if (taps == null) return false;
             for (int i = 0; i < taps.Length; i++)
             {
                 DeviceStreamSource tap = taps[i];
-                if (tap.IndexIntegrityAnomaly) return true;
+                if (tap != null && tap.IndexIntegrityAnomaly) return true;
             }
             return false;
         }

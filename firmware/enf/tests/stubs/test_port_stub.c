@@ -780,8 +780,8 @@ int main(void)
                 DAC_CR_DMAEN1 | DAC_CR_EN1) |
                ((DAC_CR_TSEL1_2 | DAC_CR_TSEL1_1 | DAC_CR_TEN1 |
                  DAC_CR_DMAEN1 | DAC_CR_EN1) << 16)));
-        check("tones: MCR = 0 (normal mode, output buffer ON)",
-              stub_dac1.MCR == 0u);
+        check("tones: MCR = HFSEL(01) with normal mode, output buffer ON (MODE=000)",
+              stub_dac1.MCR == (1u << 14));
         check("tones: DAC clock via APB1LENR + TIM7 clock macro",
               (stub_rcc.APB1LENR & RCC_APB1LENR_DAC12EN) != 0u &&
               (stub_rcc_enables & 16u) != 0u);
@@ -1019,8 +1019,8 @@ int main(void)
               stub_dma_dir[2] == DMA_MEMORY_TO_PERIPH &&
               stub_dma1_stream2.NDTR == 100u &&
               stub_dma_dst[2] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R1);
-        check("awg: ch A's DAC CR = TEN|TSEL(TIM7)|DMAEN|EN",
-              stub_dac1.CR == cr_a && stub_dac1.MCR == 0u);
+        check("awg: ch A's DAC CR = TEN|TSEL(TIM7)|DMAEN|EN and buffered MCR (HFSEL=01)",
+              stub_dac1.CR == cr_a && stub_dac1.MCR == (1u << 14));
         check("awg: the D-cache CLEAN covers the used span rounded to a line"
               " (200 B -> 224)",
               stub_clean_calls == cleans_before + 1 && stub_clean_addr != NULL &&
@@ -1093,18 +1093,24 @@ int main(void)
          * out); 1 MHz stays accepted. */
         apply_rc = ENF_DeviceInstance.port->dac_apply(
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 119u);
-        check("awg: 2 MHz pacing ACCEPTED (the R282aa law — the settle physics is the host's verdict line, never a hidden refusal)",
+        check("awg: 2 MHz pacing ACCEPTED (the R282aa law — MODE=010, HFSEL=01)",
               apply_rc == 0 && stub_tim7.ARR == 119u &&
               stub_dma1_stream2.NDTR == 100u &&
-              (stub_tim7.CR1 & TIM_CR1_CEN) != 0u);
+              (stub_tim7.CR1 & TIM_CR1_CEN) != 0u &&
+              stub_dac1.MCR == ((1u << 14) | 0x2u));
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
         apply_rc = ENF_DeviceInstance.port->dac_apply(
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 239u);
-        check("awg: exactly 1 MHz pacing accepted (fs = 240 MHz/240)",
+        check("awg: exactly 1 MHz pacing accepted with buffer ON (MODE=000, HFSEL=01)",
               apply_rc == 0 && stub_tim7.ARR == 239u &&
               stub_dma1_stream2.NDTR == 100u &&
-              240000000u / 240u == 1000000u);
+              240000000u / 240u == 1000000u &&
+              stub_dac1.MCR == (1u << 14));
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
+        apply_rc = ENF_DeviceInstance.port->dac_apply(
+            ENF_DeviceInstance.port->ctx, 0, awg_codes, 16u, 0u, 7u);
+        check("awg: 30 MS/s (> 24 MS/s DMA/DAC ceiling) is honestly REFUSED",
+              apply_rc == -1);
 
         /* 5) the ownership guard: someone else's stream is an honest -1 */
         stub_dma1_stream2.CR = DMA_SxCR_EN;      /* pretend an owner came */

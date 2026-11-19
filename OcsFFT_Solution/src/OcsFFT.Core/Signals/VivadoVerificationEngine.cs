@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / VivadoVerificationEngine.cs
 // ---------------------------------------------------------------------
 // DSP Lab Phase 2 & 3: Smart Vivado FPGA vs OcsFFT Golden Reference
@@ -385,8 +385,8 @@ namespace Enf.OcsFFT.Core.Signals
                 double rm = Math.Sqrt(refRe[k] * refRe[k] + refIm[k] * refIm[k]);
                 double vm = magOnly ? Math.Abs(vivRe[k]) : Math.Sqrt(vivRe[k] * vivRe[k] + vivIm[k] * vivIm[k]);
                 if (rm > maxMagRef) maxMagRef = rm;
-                if (k > 0 && k < oneSided && rm > refPeakMag) { refPeakMag = rm; refPeakBin = k; }
-                if (k > 0 && k < oneSided && vm > vivPeakMag) { vivPeakMag = vm; vivPeakBin = k; }
+                if (k >= 0 && k < oneSided && rm > refPeakMag) { refPeakMag = rm; refPeakBin = k; }
+                if (k >= 0 && k < oneSided && vm > vivPeakMag) { vivPeakMag = vm; vivPeakBin = k; }
 
                 sumRefSq += rm * rm;
                 if (magOnly)
@@ -798,7 +798,9 @@ namespace Enf.OcsFFT.Core.Signals
             // 3. Signed vs Unsigned representation check
             if (rMin < -0.05 * rSpan && vMin >= -1e-6)
             {
-                double half = 0.5 * (vMax > 1.5 ? 2.0 : Math.Pow(2.0, Math.Ceiling(Math.Log(Math.Max(vMax, 1.0), 2.0))));
+                double half = 0.5 * (vMax > 1.5
+                    ? Math.Pow(2.0, Math.Ceiling(Math.Log(Math.Max(vMax, 1.0), 2.0)))
+                    : 2.0);
                 double full = 2.0 * half;
                 double sumR = 0.0, sumU = 0.0, num = 0.0, denR = 0.0, denU = 0.0;
                 for (int i = 0; i < n; i++)

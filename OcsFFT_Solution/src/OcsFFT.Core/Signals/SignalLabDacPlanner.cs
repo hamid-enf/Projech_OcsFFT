@@ -380,12 +380,12 @@ namespace Enf.OcsFFT.Core.Signals
                 requestedPoints, vrefVolts, centerAtHalfVref, true, timclkHz);
         }
 
-        /// <summary>Adaptive STM32H743 (N, K, PSC, ARR) LUT point-count solver across 0.1 Hz..62.5 kHz.</summary>
+        /// <summary>Adaptive STM32H743 (N, K, PSC, ARR) LUT point-count solver across 0.1 Hz..1.5 MHz.</summary>
         public static int SolveOptimalPointCount(double timclkHz, double loopHz, double maxFreqHz,
             int minPointsFloor)
         {
-            int[] candidates = new int[] { 4096, 2048, 2000, 1024, 1000, 512, 500, 256, 250, 128, 64, 32, 16 };
-            int bestN = 1024;
+            int[] candidates = new int[] { 4096, 2048, 2000, 1024, 1000, 512, 500, 256, 250, 200, 128, 120, 100, 80, 64, 50, 48, 40, 32, 24, 20, 16 };
+            int bestN = 16;
             double bestScore = double.NegativeInfinity;
             int floorPts = Math.Max(16, Math.Min(MaxTablePoints, minPointsFloor));
 
@@ -394,14 +394,20 @@ namespace Enf.OcsFFT.Core.Signals
                 int n = candidates[i];
                 if (n < floorPts) continue;
                 double fs = n * loopHz;
+                if (fs > DacClock.MaxHardwareFs) continue;
                 if (maxFreqHz > 0.0 && fs <= 2.12 * maxFreqHz) continue;
                 bool inSpec = fs <= DacClock.SpecMaxFs;
                 DacClock.DacClockPlan p = DacClock.Solve(timclkHz, loopHz, n, 1);
                 if (p.Path == "refused") continue;
 
-                // Prioritize in-spec <= 1 MS/s, minimal ppm frequency error, and higher LUT resolution.
+                // Prioritize in-spec <= 1 MS/s (buffered) when achievable; above 1 MS/s
+                // (unbuffered high-speed mode up to 24 MS/s), favor exact 0-ppm divisors,
+                // richer LUT resolution (higher N, lower ZOH droop), and comfortable settling <= 16 MS/s.
                 double ppmPenalty = Math.Min(5000.0, Math.Abs(p.ErrorPpm));
-                double score = (inSpec ? 100000.0 : -fs / 1000.0) - ppmPenalty * 10.0 + Math.Log(n, 2.0) * 5.0;
+                double hsBias = inSpec
+                    ? 100000.0 + Math.Log(n, 2.0) * 5.0
+                    : Math.Log(n, 2.0) * 50.0 - (fs > 16.0e6 ? (fs - 16.0e6) / 100000.0 : 0.0);
+                double score = hsBias - ppmPenalty * 10.0;
                 if (p.Path == "exact") score += 2000.0;
                 if (score > bestScore)
                 {
@@ -526,9 +532,12 @@ namespace Enf.OcsFFT.Core.Signals
                 // unless hardware DAC settling rate requires scaling it down.
                 effectivePoints = recipe.Table.Length;
             }
-            if (effectivePoints * loopHz > DacClock.SpecMaxFs)
+            double maxAllowedFs = (loopHz <= DacClock.SpecMaxFs / 16.0 && (maxFreqHz <= 0.0 || 2.12 * maxFreqHz <= DacClock.SpecMaxFs))
+                ? DacClock.SpecMaxFs
+                : DacClock.MaxHardwareFs;
+            if (effectivePoints * loopHz > maxAllowedFs)
             {
-                int specCap = (int)Math.Floor(DacClock.SpecMaxFs / loopHz);
+                int specCap = (int)Math.Floor(maxAllowedFs / loopHz);
                 if (specCap < 16) specCap = 16;
                 if (specCap < effectivePoints) effectivePoints = specCap;
             }
@@ -796,7 +805,7 @@ namespace Enf.OcsFFT.Core.Signals
             string clip = plan.ClippedCount > 0
                 ? (" · CLIPPED " + plan.ClippedCount + "/" + plan.EffectivePoints + " pts")
                 : "";
-            string spec = c.RateAboveSpec ? " · fs > 1 MS/s spec" : "";
+            string spec = c.RateAboveSpec ? " · unbuffered HS (>1 MS/s)" : "";
             string seam = " · seam ρ=" + plan.PostSeamRatio.ToString("0.00", CultureInfo.InvariantCulture)
                 + " (" + (plan.ContinuityNote ?? "ok") + ")";
             string routeName = plan.Route == SignalLabDacRoute.SumAB

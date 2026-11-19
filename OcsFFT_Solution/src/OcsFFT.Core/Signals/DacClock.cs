@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / DacClock.cs
 // ---------------------------------------------------------------------------
 // R230 — THE H7 CLOCK TRUTH (ENF: «سیگنال DAC تولید کنیم توی خروجی... هم
@@ -106,9 +106,14 @@ namespace Enf.OcsFFT.Core.Signals
         public const int NdtrMax = 65535;
         /// <summary>PSC+1 and ARR+1 are 16-bit values (1..65536).</summary>
         public const int TimerMax = 65536;
-        /// <summary>The 12-bit DAC is specified to 1 Msps (AN4566); the
-        /// H743's output buffer settles a full-scale step in ~1.7 µs typ.</summary>
+        /// <summary>The 12-bit DAC is specified to 1 Msps with its output
+        /// buffer enabled (AN4566: full-scale settling ~1.7 µs typ).</summary>
         public const double SpecMaxFs = 1e6;
+        /// <summary>Maximum STM32H743 DAC DMA update rate when the firmware
+        /// bypasses the internal output buffer (MODE=010) and enables HFSEL
+        /// for APB1=120 MHz (>80 MHz): 24 MS/s (240 MHz / 10), unlocking
+        /// high-speed waveforms > 100 kHz up to ~1.5 MHz.</summary>
+        public const double MaxHardwareFs = 24.0e6;
 
         /// <summary>Solve the integer clock law for the target frequency:
         /// d = K·TIMxCLK/(S·f*) must be a positive integer that factors
@@ -594,105 +599,83 @@ namespace Enf.OcsFFT.Core.Signals
                 return sel;
             }
 
-            // pass 1: the quality window [floor..cap]; pass 2: below the
-            // floor only when the wall forces it (the frequency ceiling
-            // N <= spec/f squeezes high targets down).
-            for (int pass = 0; pass < 2; pass++)
+            // regime 0: buffered in-spec (<= 1 MS/s); regime 1: unbuffered high-speed
+            // (<= 24 MS/s) when targetHz exceeds the 1 MS/s buffered envelope (>62.5 kHz,
+            // e.g. 100 kHz..1.5 MHz). Within each regime, pass 0 searches [floor..cap]
+            // ascending and pass 1 falls back to [minimum..floor-1] descending.
+            for (int regime = 0; regime < 2; regime++)
             {
-                int lo = pass == 0 ? floor : minimum;
-                int hi = pass == 0 ? cap : Math.Min(cap, floor - 1);
-                if (hi < lo) continue;
-                DacClockPlan best = null;
-                int bestN = 0;
-                // pass 0 scans ASCENDING (among equals the SMALLEST N wins —
-                // memory, DMA, retune latency); pass 1 — the wall already
-                // forced us below the shape's floor, so quality is all that
-                // is left: scan DESCENDING so among equals the LARGEST N
-                // holds (the doc's own law; the numeric sim caught the old
-                // ascending scan handing a 20 kHz square N=16 when N=50
-                // was sitting right there, equally exact)
-                int from = pass == 0 ? lo : hi;
-                int to = pass == 0 ? hi : lo;
-                int step = pass == 0 ? 1 : -1;
-                // R107 (S17c-01, his V2 audit): THE FACTOR CACHE — one
-                // dictionary spans the whole N-sweep (TryFactor16 is pure,
-                // and successive Ns revisit the same d values: d(N) = C/N
-                // falls by less than 1 per step once N > sqrt(C), so the
-                // large-N tail — the billion-op region — is where the
-                // repeats cluster).
-                var factorCache = new Dictionary<int, int[]>(16);
-                for (int n = from; pass == 0 ? n <= to : n >= to; n += step)
+                double rateLimitHz = regime == 0 ? SpecMaxFs : MaxHardwareFs;
+                if (regime == 1 && minimum * targetHz > rateLimitHz) break;
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    // the spec wall: fs = n·f must stay inside 1 Msps when
-                    // any within-spec candidate exists — skip the overspec
-                    // Ns entirely in the search (they are only a fallback)
-                    if (n * targetHz > SpecMaxFs) continue;
-                    // Even a hypothetical unrestricted integer divider cannot
-                    // beat this pass's current plan: factoring cannot help.
-                    if (best != null && BestIntegerError(timclkHz, targetHz, n) >= Math.Abs(best.ErrorHz)) continue;
-                    DacClockPlan plan = SolveCore(timclkHz, targetHz, n, 1, factorCache);
-                    if (plan.Path == "refused" || plan.RateAboveSpec) continue;
-                    if (best == null) { best = plan; bestN = n; }
-                    else
+                    int lo = pass == 0 ? floor : minimum;
+                    int hi = pass == 0 ? cap : Math.Min(cap, floor - 1);
+                    if (hi < lo) continue;
+                    DacClockPlan best = null;
+                    int bestN = 0;
+                    int from = pass == 0 ? lo : hi;
+                    int to = pass == 0 ? hi : lo;
+                    int step = pass == 0 ? 1 : -1;
+                    var factorCache = new Dictionary<int, int[]>(16);
+                    for (int n = from; pass == 0 ? n <= to : n >= to; n += step)
                     {
-                        // the §6 priority: (1) least frequency error — an
-                        // EXACT plan beats any approx; among approx, the
-                        // smaller |error| wins; (2) on a tie the SMALLER N
-                        // wins (memory, DMA, retune latency) — the ascending
-                        // scan already holds the smaller N, so only a
-                        // strictly better plan replaces it.
+                        if (n * targetHz > rateLimitHz) continue;
+                        if (best != null && BestIntegerError(timclkHz, targetHz, n) >= Math.Abs(best.ErrorHz)) continue;
+                        DacClockPlan plan = SolveCore(timclkHz, targetHz, n, 1, factorCache);
+                        if (plan.Path == "refused" || plan.Fs > rateLimitHz) continue;
                         bool better = false;
-                        if (plan.Path == "exact" && best.Path != "exact") better = true;
+                        if (best == null) better = true;
+                        else if (plan.Path == "exact" && best.Path != "exact") better = true;
                         else if (plan.Path == "approx" && best.Path == "approx"
                             && Math.Abs(plan.ErrorHz) < Math.Abs(best.ErrorHz)) better = true;
                         if (better) { best = plan; bestN = n; }
+                        if (plan.Path == "exact") break;
                     }
-                    // R107 (S17c-01): THE EARLY EXACT — the scan's own
-                    // priority makes the FIRST exact plan final (a second
-                    // exact is never 'better', and no approx beats one), so
-                    // the sweep returns the moment it holds one: pass 0
-                    // ascending = the smallest-N exact, pass 1 descending =
-                    // the largest-N exact — both the scan's own tie laws.
-                    if (plan.Path == "exact") break;
-                }
-                if (best != null)
-                {
-                    sel.Ok = true;
-                    sel.Points = bestN;
-                    sel.Plan = best;
-                    sel.BelowFloor = bestN < sel.QualityFloor;
-                    if (sel.BelowFloor)
+                    if (best != null)
                     {
-                        sel.Note = "N=" + bestN + " is below the " + shape + " quality floor ("
-                            + sel.QualityFloor + ") \u2014 the DAC's 1 Msps spec caps this frequency at N\u2264"
-                            + (SpecMaxFs / targetHz).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
-                            + "; the clock is still " + best.Path + ".";
+                        sel.Ok = true;
+                        sel.Points = bestN;
+                        sel.Plan = best;
+                        sel.BelowFloor = bestN < sel.QualityFloor;
+                        string hsSuffix = best.RateAboveSpec
+                            ? " (unbuffered high-speed mode: fs > 1 MS/s, firmware bypasses output buffer)"
+                            : "";
+                        if (sel.BelowFloor)
+                        {
+                            sel.Note = "N=" + bestN + " is below the " + shape + " quality floor ("
+                                + sel.QualityFloor + ") \u2014 the "
+                                + (best.RateAboveSpec ? "24 MS/s DMA ceiling" : "DAC's 1 Msps buffered spec")
+                                + " caps this frequency at N\u2264"
+                                + (rateLimitHz / targetHz).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                                + "; the clock is still " + best.Path + hsSuffix + ".";
+                        }
+                        else
+                        {
+                            sel.Note = (best.Path == "exact"
+                                ? "exact clock in the numeric model: " + best.Fout.ToString("0.########", System.Globalization.CultureInfo.InvariantCulture)
+                                    + " Hz (modeled error zero; PSC=" + best.Psc + ", ARR=" + best.Arr + ")"
+                                : "best integer clock: error " + best.ErrorHz.ToString("+0.######;-0.######", System.Globalization.CultureInfo.InvariantCulture)
+                                    + " Hz (" + best.ErrorPpm.ToString("+0.0;-0.0", System.Globalization.CultureInfo.InvariantCulture) + " ppm)")
+                                + hsSuffix;
+                        }
+                        return sel;
                     }
-                    else
-                    {
-                        sel.Note = best.Path == "exact"
-                            ? "exact clock in the numeric model: " + best.Fout.ToString("0.########", System.Globalization.CultureInfo.InvariantCulture)
-                                + " Hz (modeled error zero; PSC=" + best.Psc + ", ARR=" + best.Arr + ")"
-                            : "best integer clock: error " + best.ErrorHz.ToString("+0.######;-0.######", System.Globalization.CultureInfo.InvariantCulture)
-                                + " Hz (" + best.ErrorPpm.ToString("+0.0;-0.0", System.Globalization.CultureInfo.InvariantCulture) + " ppm)";
-                    }
-                    return sel;
                 }
             }
 
-            // nothing within the spec: the honest wall, with the numbers
-            double nSpec = SpecMaxFs / targetHz;
-            if (nSpec < 16)
+            // nothing within the 24 MS/s hardware DMA/DAC ceiling: honest wall
+            double nMaxHw = MaxHardwareFs / targetHz;
+            if (nMaxHw < 16)
             {
                 sel.Refusal = "the target (" + targetHz.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
-                    + " Hz) needs N\u2264" + nSpec.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
-                    + " to stay inside the DAC's 1 Msps spec \u2014 below the 16-point engine floor. "
-                    + "This silicon tops out near 15.6 kHz in cycle-based mode (DDS or an external "
-                    + "reconstruction amplifier is the next door).";
+                    + " Hz) needs N\u2264" + nMaxHw.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                    + " to stay inside the 24 MS/s DMA/DAC ceiling \u2014 below the 16-point engine floor "
+                    + "(unbuffered cycle-based mode tops out at 1.5 MHz with 16 points).";
             }
             else
             {
-                sel.Refusal = "no in-spec reachable clock was found for N = " + minimum + ".." + cap
+                sel.Refusal = "no reachable clock was found within 24 MS/s for N = " + minimum + ".." + cap
                     + " \u2014 check the actual sample rate and try a nearby frequency.";
             }
             return sel;

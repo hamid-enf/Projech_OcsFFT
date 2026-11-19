@@ -26479,7 +26479,7 @@ def check_r269_units_trust_round():
         ["_mathFedTotal[ch] = _chanPulledTotal[ch];",
          'ScopeChart.SetAxisStyle("Time (s)", "Level (div)", AxisTickStyle.Si, AxisTickStyle.Plain);',
          'xy ? "X (V)" : "Time (s)"',
-         "The ENF board's honest sample-rate window is 3.7 kS/s .. 2.0 MS/s",
+         "The ENF board's honest sample-rate window is 3.7 kS/s .. 6.0 MS/s",
          "_singleRollingPending = true;",
          "Single (rolling): one window captured",
          "private double RawTrigLevel()",
@@ -45356,7 +45356,7 @@ def check_r118_dac_sync():
     port = body("firmware/enf/enf_stm32_port.c", repo)
     if port is not None:
         for pin in ("static uint16_t awg_points[2];",
-                    "if (DAC1->MCR != 0u) {",
+                    "if ((DAC1->MCR & mcr_mask) != mcr_want) {",
                     "int port_dac_sync_all(void *ctx)",
                     "awg_tim[ch]->EGR = TIM_EGR_UG;          /* CNT = 0 — the phase origin */",
                     "port_dac_sync_all,     /* R118: the shared phase origin */",   # R148: the PWM hooks appended after it (the comma is new, the pin stands)

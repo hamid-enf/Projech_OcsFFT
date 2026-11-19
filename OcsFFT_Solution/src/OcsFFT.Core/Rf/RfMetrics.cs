@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / RfMetrics.cs
 // ---------------------------------------------------------------------
 // LX-13.2: S-parameter derived RF metrics, Smith chart mapping, TDR
@@ -391,11 +391,11 @@ namespace Enf.OcsFFT.Core.Rf
 
             FftEngine.Inverse(re, im);
 
-            // Step response by cumulative sum of windowed impulse response; impulse amplitude normalized by nFft / winSum.
+            // Step response by cumulative sum of windowed impulse response; impulse density normalized by 1/dt so integral equals step height.
             double dfUniform = fMax / (nPos - 1);
             double dt = 1.0 / (nFft * dfUniform);
             double vp = velocityFactor * SpeedOfLight;
-            double impScale = winSum > 0.0 ? (nFft / (winSum * dt)) : (1.0 / dt);
+            double impScale = 1.0 / dt;
 
             int outLen = nFft / 2;
             var tArr = new double[outLen];

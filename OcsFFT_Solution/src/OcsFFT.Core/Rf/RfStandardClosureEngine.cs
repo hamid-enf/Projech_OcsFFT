@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / RfStandardClosureEngine.cs
 // ---------------------------------------------------------------------
 // Package O — Complete Curriculum & Standards Closure (RF/Comms/Antennas):
@@ -278,11 +278,24 @@ namespace Enf.OcsFFT.Core.Rf
                 scfdma[i] = Math.Log10(Math.Max(1e-5, Math.Exp(-1.10 * Math.Max(0.0, p - 3.5))));
             }
 
-            // 4x4 MIMO Water-Filling capacity over singular values [2.1, 1.4, 0.85, 0.35]
+            // Exact 4x4 MIMO Water-Filling capacity over singular values [2.1, 1.4, 0.85, 0.35]
             double[] sv = { 2.1, 1.4, 0.85, 0.35 };
             double pTot = Math.Pow(10.0, snrDb / 10.0);
+            double lo = 0.0, hi = pTot + 100.0;
+            for (int it = 0; it < 64; it++)
+            {
+                double mid = 0.5 * (lo + hi);
+                double pSum = 0.0;
+                for (int i = 0; i < sv.Length; i++) pSum += Math.Max(0.0, mid - 1.0 / (sv[i] * sv[i]));
+                if (pSum < pTot) lo = mid; else hi = mid;
+            }
+            double muLevel = 0.5 * (lo + hi);
             double cap = 0.0;
-            for (int i = 0; i < sv.Length; i++) cap += Math.Log(1.0 + (pTot / 4.0) * sv[i] * sv[i], 2.0);
+            for (int i = 0; i < sv.Length; i++)
+            {
+                double pAlloc = Math.Max(0.0, muLevel - 1.0 / (sv[i] * sv[i]));
+                cap += Math.Log(1.0 + pAlloc * sv[i] * sv[i], 2.0);
+            }
 
             return new JakesWaterFillScFdmaResult
             {
@@ -293,7 +306,7 @@ namespace Enf.OcsFFT.Core.Rf
                 ScFdmaCcdf = scfdma,
                 WaterFillCapacityBpsHz = cap,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Clarke/Jakes Doppler + 4x4 MIMO Water-Filling={0:F2} bps/Hz | SC-FDMA (DFT-s-OFDM) cuts PAPR by ~3.2 dB vs OFDM",
+                    "[Analytical Demo] Clarke/Jakes Doppler + 4x4 MIMO Water-Filling={0:F2} bps/Hz | SC-FDMA (DFT-s-OFDM) cuts PAPR vs OFDM",
                     cap)
             };
         }
@@ -341,7 +354,7 @@ namespace Enf.OcsFFT.Core.Rf
                 HybridOmpBfRate = hyb,
                 MutualCouplingS21Db = -16.8,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "IEEE 145 Array (N={0}): Dolph-Chebyshev -30dB SLL | Mutual Coupling S21=-16.8dB | 3GPP 38.901 Hybrid OMP BF=94% Digital Cap",
+                    "[Analytical Demo] IEEE 145 Array (N={0}): Dolph-Chebyshev -30dB SLL | Mutual Coupling S21=-16.8dB | 3GPP 38.901 Hybrid OMP BF=94% Digital Cap",
                     elements)
             };
         }

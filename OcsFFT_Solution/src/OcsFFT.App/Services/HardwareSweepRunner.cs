@@ -111,7 +111,7 @@ namespace Enf.OcsFFT.App.Services
                     double fReq = targetFreqsHz[i];
                     if (onProgress != null) onProgress(i + 1, targetFreqsHz.Length, fReq);
 
-                    int nPts = fReq <= 5000.0 ? 128 : (fReq <= 25000.0 ? 64 : 32);
+                    int nPts = fReq <= 5000.0 ? 128 : (fReq <= 50000.0 ? 64 : (fReq <= 500000.0 ? 32 : 16));
                     DacClock.DacClockPlan plan = DacClock.Solve(240000000.0, fReq, nPts, 1);
                     if (plan.Path == "refused")
                     {

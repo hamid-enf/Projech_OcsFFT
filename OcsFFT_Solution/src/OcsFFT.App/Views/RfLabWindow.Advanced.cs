@@ -226,7 +226,11 @@ namespace Enf.OcsFFT.App.Views
             double fGhz = RfAdvClampDouble(RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "2.45", 2.45), 0.3, 40.0);
             RfPreComplianceGerberResult res = RfPhaseV2Engine.RunRfPreComplianceAndGerber(fGhz);
             var dlg = new SaveFileDialog { Filter = "Gerber RS-274X (*.gbr)|*.gbr", FileName = "MicrostripPatch.gbr" };
-            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, res.GerberRs274x, Encoding.ASCII);
+            if (dlg.ShowDialog() == true)
+            {
+                try { File.WriteAllText(dlg.FileName, res.GerberRs274x, Encoding.ASCII); }
+                catch (Exception ex) { if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "Gerber export failed: " + ex.Message; return; }
+            }
             if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.GerberRs274x;
         }
 
@@ -236,7 +240,11 @@ namespace Enf.OcsFFT.App.Views
                 "ENF OcsFFT RF & Microwave Report", "IEEE Std 287 / IEEE 145 / IEEE 802.11 / CISPR 32",
                 RfAdvReadoutBox != null ? RfAdvReadoutBox.Text : "", _lastRfX, _lastRfY, "Freq / Offset / Angle", "Magnitude / dB");
             var dlg = new SaveFileDialog { Filter = "Self-Contained HTML Report (*.html)|*.html", FileName = "OcsFFT_RF_Report.html" };
-            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
+            if (dlg.ShowDialog() == true)
+            {
+                try { File.WriteAllText(dlg.FileName, html, new UTF8Encoding(false)); }
+                catch (Exception ex) { if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "HTML export failed: " + ex.Message; return; }
+            }
             if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "Self-Contained RF HTML+SVG Offline Report Exported (" + html.Length + " bytes).";
         }
 
@@ -244,7 +252,10 @@ namespace Enf.OcsFFT.App.Views
         {
             var dlg = new OpenFileDialog { Filter = "Touchstone Calibration / DUT (*.s1p;*.s2p)|*.s1p;*.s2p|All files (*.*)|*.*" };
             if (dlg.ShowDialog() == true)
-                _loadedS2pText = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+            {
+                try { _loadedS2pText = File.ReadAllText(dlg.FileName, Encoding.UTF8); }
+                catch (Exception ex) { if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "Touchstone load failed: " + ex.Message; return; }
+            }
             if (RfAdvModeCombo != null) RfAdvModeCombo.SelectedIndex = 59;
             RunRfAdvModule();
         }
@@ -317,7 +328,11 @@ namespace Enf.OcsFFT.App.Views
             double lMm = 29.4 * (2.45 / fGhz);
             string dxf = OfflineDiskAndFormatsEngine.ExportMicrostripPatchDxf(wMm, lMm, 3.0);
             var dlg = new SaveFileDialog { Filter = "AutoCAD DXF (*.dxf)|*.dxf", FileName = "MicrostripPatch.dxf" };
-            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, dxf, Encoding.ASCII);
+            if (dlg.ShowDialog() == true)
+            {
+                try { File.WriteAllText(dlg.FileName, dxf, Encoding.ASCII); }
+                catch (Exception ex) { if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "DXF export failed: " + ex.Message; return; }
+            }
             RfAdvTopChart.Visibility = Visibility.Collapsed;
             RfAdvMesh3D.Visibility = Visibility.Collapsed;
             RfAdvHeatmap.Visibility = Visibility.Collapsed;
@@ -334,7 +349,11 @@ namespace Enf.OcsFFT.App.Views
         {
             RadarCfarSfdrLayoutResult rdr = RfPhaseT2StandardEngine.RunRadarCfarSfdrAndLayout(1e-4);
             var dlg = new SaveFileDialog { Filter = "KiCad Footprint (*.kicad_mod)|*.kicad_mod", FileName = "MicrostripPatch.kicad_mod" };
-            if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, rdr.KicadFootprintSnippet, Encoding.UTF8);
+            if (dlg.ShowDialog() == true)
+            {
+                try { File.WriteAllText(dlg.FileName, rdr.KicadFootprintSnippet, new UTF8Encoding(false)); }
+                catch (Exception ex) { if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = "KiCad export failed: " + ex.Message; return; }
+            }
             RfAdvReadoutBox.Text = "KiCad Footprint Ready:\r\n" + rdr.KicadFootprintSnippet;
         }
 

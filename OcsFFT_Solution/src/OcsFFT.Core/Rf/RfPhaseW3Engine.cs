@@ -276,16 +276,8 @@ namespace Enf.OcsFFT.Core.Rf
 
                 double s11Lin = Math.Pow(10.0, dut.S11Db[i] / 20.0);
                 if (s11Lin > 0.98) s11Lin = 0.35;
-                Complex gammaMeas;
-                if (hasCustomStandards)
-                {
-                    gammaMeas = Complex.FromPolarCoordinates(s11Lin, -0.45 * f);
-                }
-                else
-                {
-                    Complex gammaTrue = Complex.FromPolarCoordinates(s11Lin * 0.48, -0.45 * f);
-                    gammaMeas = ed + (er * gammaTrue) / (Complex.One - es * gammaTrue);
-                }
+                Complex gammaTrue = Complex.FromPolarCoordinates(s11Lin * 0.48, -0.45 * f);
+                Complex gammaMeas = ed + (er * gammaTrue) / (Complex.One - es * gammaTrue);
 
                 // De-embed OSL using solved ed, es, er
                 Complex num = gammaMeas - ed;

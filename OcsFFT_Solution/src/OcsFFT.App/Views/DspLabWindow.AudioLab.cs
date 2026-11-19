@@ -872,13 +872,22 @@ namespace Enf.OcsFFT.App.Views
                         try
                         {
                             EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
-                            EnfDacEcho echo = board.SetDacWaveform(dacCh, codes, clkPlan.Psc, clkPlan.Arr, targetLoopHz);
-                            ok = echo.Received == echo.Points;
-                            if (ok) _audDacActiveCh = dacCh;
-                            verdict = ok
-                                ? ("Audio -> DAC" + (dacCh + 1) + (dacCh == 0 ? " (PA4)" : " (PA5)")
-                                    + " ACTIVE (" + pts + " pts @ " + FormatSiValue(clkPlan.Fout, "Hz") + " loop, clipped=" + clipped + ")")
-                                : ("Audio -> DAC" + (dacCh + 1) + " ACK mismatch (sent=" + pts + ", rx=" + echo.Received + ")");
+                            if (!SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, dacCh))
+                            {
+                                verdict = "Audio -> DAC" + (dacCh + 1) + " (" + (dacCh == 0 ? "PA4" : "PA5")
+                                    + ") unavailable — board exposes "
+                                    + SignalLabDacPlanner.SupportedDacChannels(board.Capabilities) + " hardware DAC channel(s).";
+                            }
+                            else
+                            {
+                                EnfDacEcho echo = board.SetDacWaveform(dacCh, codes, clkPlan.Psc, clkPlan.Arr, targetLoopHz);
+                                ok = echo.Received == echo.Points;
+                                if (ok) _audDacActiveCh = dacCh;
+                                verdict = ok
+                                    ? ("Audio -> DAC" + (dacCh + 1) + (dacCh == 0 ? " (PA4)" : " (PA5)")
+                                        + " ACTIVE (" + pts + " pts @ " + FormatSiValue(clkPlan.Fout, "Hz") + " loop, clipped=" + clipped + ")")
+                                    : ("Audio -> DAC" + (dacCh + 1) + " ACK mismatch (sent=" + pts + ", rx=" + echo.Received + ")");
+                            }
                         }
                         catch (Exception ex)
                         {

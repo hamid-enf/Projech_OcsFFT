@@ -79,6 +79,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _ctrlHilRunning;
         private volatile bool _ctrlHilDacBusy;
         private int _ctrlHilActiveDacCh;
+        private int _ctrlHilLastSentCode = -1;
         private long _ctrlHilDacGen;
         private readonly object _ctrlHilGate = new object();
         private long _ctrlHilLastEndWritten;
@@ -1763,6 +1764,12 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            CalTable cal = BoardSession.ActiveCalibration;
+            if (cal != null && cal.EffectiveVrefVolts > 0.5 && CtrlHilVrefBox != null && string.IsNullOrWhiteSpace(CtrlHilVrefBox.Text))
+            {
+                CtrlHilVrefBox.Text = cal.EffectiveVrefVolts.ToString("0.###", CultureInfo.InvariantCulture);
+            }
+
             double kp, ki, kd, vref, dtMs;
             if (!TryReadFiniteDouble(CtrlKpBox, "Kp", 0.0, 1e5, out kp)
                 || !TryReadFiniteDouble(CtrlKiBox, "Ki", 0.0, 1e5, out ki)
@@ -1774,6 +1781,16 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            int reqDacCh = CtrlHilDacCombo != null ? CtrlHilDacCombo.SelectedIndex : 0;
+            if (!SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, reqDacCh))
+            {
+                if (CtrlHilStatusText != null)
+                    CtrlHilStatusText.Text = "HIL PID refused: DAC" + (reqDacCh + 1) + " (" + (reqDacCh == 0 ? "PA4" : "PA5")
+                        + ") is unavailable — connected board exposes "
+                        + SignalLabDacPlanner.SupportedDacChannels(board.Capabilities) + " hardware DAC channel(s).";
+                return;
+            }
+
             DacClock.DacClockPlan clk = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, 1000.0, 16, 1);
             if (!string.IsNullOrEmpty(clk.Refusal))
             {
@@ -1781,13 +1798,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            CalTable cal = BoardSession.ActiveCalibration;
-            if (cal != null && cal.EffectiveVrefVolts > 0.5 && CtrlHilVrefBox != null && string.IsNullOrWhiteSpace(CtrlHilVrefBox.Text))
-                vref = cal.EffectiveVrefVolts;
-
             _ctrlHilClockPlan = clk;
             _ctrlHilFixedVref = vref;
-            _ctrlHilActiveDacCh = CtrlHilDacCombo != null ? CtrlHilDacCombo.SelectedIndex : 0;
+            _ctrlHilActiveDacCh = reqDacCh;
+            _ctrlHilLastSentCode = -1;
             _ctrlHilLastEndWritten = 0;
             _ctrlHilLastSampleUtc = DateTime.UtcNow;
             _ctrlHilPid = new PidController
@@ -1888,43 +1902,54 @@ namespace Enf.OcsFFT.App.Views
             double[] encVolts = cal != null ? cal.CompensateDacTable(dacCh, volts) : volts;
             ushort[] codes = DacClock.EncodeCodes(encVolts, vref, out clipped);
             ushort code = codes[0];
-            DacClock.DacClockPlan clk = _ctrlHilClockPlan;
-            long myGen = Interlocked.Increment(ref _ctrlHilDacGen);
-            _ctrlHilDacBusy = true;
-            ThreadPool.QueueUserWorkItem(delegate
+            if (code == _ctrlHilLastSentCode)
             {
-                string ackText;
-                bool ok = false;
-                lock (_ctrlHilGate)
+                if (CtrlHilStatusText != null)
+                    CtrlHilStatusText.Text = string.Format(CultureInfo.InvariantCulture,
+                        "HIL PID LIVE (hold) | dt={0:F0}ms | SP={1:F3}V | Meas={2:F3}V | u={3:F3}V | code={4}",
+                        dt * 1000.0, sp, yMeas, uVolts, code);
+            }
+            else
+            {
+                DacClock.DacClockPlan clk = _ctrlHilClockPlan;
+                long myGen = Interlocked.Increment(ref _ctrlHilDacGen);
+                _ctrlHilDacBusy = true;
+                ThreadPool.QueueUserWorkItem(delegate
                 {
-                    if (Interlocked.Read(ref _ctrlHilDacGen) != myGen || !_ctrlHilRunning)
+                    string ackText;
+                    bool ok = false;
+                    lock (_ctrlHilGate)
                     {
-                        ackText = "HIL PID DAC update skipped (stopped/superseded).";
+                        if (Interlocked.Read(ref _ctrlHilDacGen) != myGen || !_ctrlHilRunning)
+                        {
+                            ackText = "HIL PID DAC update skipped (stopped/superseded).";
+                        }
+                        else
+                        {
+                            try
+                            {
+                                EnfDacEcho echo = board.SetDacWaveform(dacCh, codes, clk.Psc, clk.Arr, 1000.0);
+                                ok = echo.Received == echo.Points;
+                                if (ok) _ctrlHilLastSentCode = code;
+                                ackText = ok
+                                    ? string.Format(CultureInfo.InvariantCulture,
+                                        "HIL PID LIVE | dt={0:F0}ms | SP={1:F3}V | Meas={2:F3}V | Req u={3:F3}V | ACK code={4}",
+                                        dt * 1000.0, sp, yMeas, uVolts, code)
+                                    : ("HIL PID ACK mismatch (rx=" + echo.Received + "/" + echo.Points + ")");
+                            }
+                            catch (Exception ex)
+                            {
+                                ackText = "HIL PID DAC upload FAILED (output UNKNOWN): " + ex.Message;
+                            }
+                        }
                     }
-                    else
+                    _ctrlHilDacBusy = false;
+                    Dispatcher.BeginInvoke(new Action(delegate
                     {
-                        try
-                        {
-                            EnfDacEcho echo = board.SetDacWaveform(dacCh, codes, clk.Psc, clk.Arr, 1000.0);
-                            ok = echo.Received == echo.Points;
-                            ackText = ok
-                                ? string.Format(CultureInfo.InvariantCulture,
-                                    "HIL PID LIVE | dt={0:F0}ms | SP={1:F3}V | Meas={2:F3}V | Req u={3:F3}V | ACK code={4}",
-                                    dt * 1000.0, sp, yMeas, uVolts, code)
-                                : ("HIL PID ACK mismatch (rx=" + echo.Received + "/" + echo.Points + ")");
-                        }
-                        catch (Exception ex)
-                        {
-                            ackText = "HIL PID DAC upload FAILED (output UNKNOWN): " + ex.Message;
-                        }
-                    }
-                }
-                _ctrlHilDacBusy = false;
-                Dispatcher.BeginInvoke(new Action(delegate
-                {
-                    if (CtrlHilStatusText != null) CtrlHilStatusText.Text = ackText;
-                }));
-            });
+                        if (CtrlHilStatusText != null) CtrlHilStatusText.Text = ackText;
+                    }));
+                });
+            }
 
             double tNow = (nowUtc - _ctrlHilStartUtc).TotalSeconds;
             _ctrlHilTimeLog.Add(tNow);

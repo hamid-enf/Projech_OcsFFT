@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / DspLabAdvancedEngine.cs
 // ---------------------------------------------------------------------
 // Advanced R&D capabilities for DSP Lab:
@@ -341,15 +341,11 @@ namespace Enf.OcsFFT.Core.Signals
             RunFixedPointRadix2(inReN, inImN, n, stages, wordBits, isInverse, zeroShifts, out uRe, out uIm, out uPeaks, out uOvf);
             double unscaledSqnr = ComputeComplexSqnrDb(idealRe, idealIm, uRe, uIm, isInverse ? (1.0 / n) : 1.0);
 
-            // Compare Block Floating Point (per-stage adaptive shift only when max >= 0.5)
-            int[] bfpShifts = OptimizeStageShifts(inReN, inImN, n, stages, wordBits, isInverse);
-            double[] bPeaks;
-            bool[] bOvf;
+            // Compare Block Floating Point (true per-stage block exponent normalization)
             double[] bRe, bIm;
-            RunFixedPointRadix2(inReN, inImN, n, stages, wordBits, isInverse, bfpShifts, out bRe, out bIm, out bPeaks, out bOvf);
-            int bfpTot = 0;
-            for (int s = 0; s < stages; s++) bfpTot += bfpShifts[s];
-            double bfpSqnr = ComputeComplexSqnrDb(idealRe, idealIm, bRe, bIm, Math.Pow(2.0, bfpTot) * (isInverse ? (1.0 / n) : 1.0));
+            int bfpNetShift;
+            RunBlockFloatingPointRadix2(inReN, inImN, n, stages, wordBits, isInverse, out bRe, out bIm, out bfpNetShift);
+            double bfpSqnr = ComputeComplexSqnrDb(idealRe, idealIm, bRe, bIm, Math.Pow(2.0, bfpNetShift) * (isInverse ? (1.0 / n) : 1.0));
 
             // Pack into Vivado Radix-4 / Radix-2 2-bit-per-pair SCALE_SCH format (LSB = stage 0)
             int mask = 0;
@@ -683,9 +679,9 @@ namespace Enf.OcsFFT.Core.Signals
                         stepPeak = Math.Max(stepPeak, Math.Max(Math.Max(Math.Abs(uRe), Math.Abs(uIm)), Math.Max(Math.Abs(vRe), Math.Abs(vIm))));
                     }
                 }
-                int shift = stepPeak >= 0.96 ? 1 : 0;
+                int shift = stepPeak >= 1.92 ? 2 : (stepPeak >= 0.96 ? 1 : 0);
                 shifts[s] = shift;
-                double div = shift == 1 ? 0.5 : 1.0;
+                double div = shift == 2 ? 0.25 : (shift == 1 ? 0.5 : 1.0);
                 for (int k = 0; k < n; k += step)
                 {
                     for (int j = 0; j < half; j++)
@@ -705,6 +701,70 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             return shifts;
+        }
+
+        private static void RunBlockFloatingPointRadix2(
+            double[] inRe, double[] inIm, int n, int stages, int wordBits, bool isInverse,
+            out double[] outRe, out double[] outIm, out int netBlockShift)
+        {
+            outRe = (double[])inRe.Clone();
+            outIm = (double[])inIm.Clone();
+            BitReverseInPlace(outRe, outIm, n);
+            double qScale = Math.Pow(2.0, wordBits - 1);
+            double sign = isInverse ? 1.0 : -1.0;
+            netBlockShift = 0;
+
+            for (int s = 0; s < stages; s++)
+            {
+                int half = 1 << s;
+                int step = half << 1;
+                double stepPeak = 0.0;
+                for (int k = 0; k < n; k += step)
+                {
+                    for (int j = 0; j < half; j++)
+                    {
+                        double ang = sign * 2.0 * Math.PI * j / step;
+                        double wr = Math.Cos(ang), wi = Math.Sin(ang);
+                        int a = k + j, b = a + half;
+                        double tr = outRe[b] * wr - outIm[b] * wi;
+                        double ti = outRe[b] * wi + outIm[b] * wr;
+                        double uRe = outRe[a] + tr, uIm = outIm[a] + ti;
+                        double vRe = outRe[a] - tr, vIm = outIm[a] - ti;
+                        stepPeak = Math.Max(stepPeak, Math.Max(Math.Max(Math.Abs(uRe), Math.Abs(uIm)), Math.Max(Math.Abs(vRe), Math.Abs(vIm))));
+                    }
+                }
+
+                // True BFP stage exponent: shift right (positive) to prevent overflow up to 1+sqrt(2),
+                // or shift left (negative) when signal magnitude is below 0.48 to preserve dynamic range.
+                int expShift = 0;
+                if (stepPeak >= 1.92) expShift = 2;
+                else if (stepPeak >= 0.96) expShift = 1;
+                else if (stepPeak > 1e-12 && stepPeak < 0.48)
+                {
+                    int up = (int)Math.Floor(Math.Log(0.95 / stepPeak, 2.0));
+                    if (up > 0) expShift = -Math.Min(up, wordBits - 2);
+                }
+                netBlockShift += expShift;
+                double scale = Math.Pow(2.0, -expShift);
+
+                for (int k = 0; k < n; k += step)
+                {
+                    for (int j = 0; j < half; j++)
+                    {
+                        double ang = sign * 2.0 * Math.PI * j / step;
+                        double wr = Math.Cos(ang), wi = Math.Sin(ang);
+                        int a = k + j, b = a + half;
+                        double tr = outRe[b] * wr - outIm[b] * wi;
+                        double ti = outRe[b] * wi + outIm[b] * wr;
+                        double uRe = (outRe[a] + tr) * scale, uIm = (outIm[a] + ti) * scale;
+                        double vRe = (outRe[a] - tr) * scale, vIm = (outIm[a] - ti) * scale;
+                        outRe[a] = Math.Round(ClampUnit(uRe) * qScale) / qScale;
+                        outIm[a] = Math.Round(ClampUnit(uIm) * qScale) / qScale;
+                        outRe[b] = Math.Round(ClampUnit(vRe) * qScale) / qScale;
+                        outIm[b] = Math.Round(ClampUnit(vIm) * qScale) / qScale;
+                    }
+                }
+            }
         }
 
         private static void RunFixedPointRadix2(

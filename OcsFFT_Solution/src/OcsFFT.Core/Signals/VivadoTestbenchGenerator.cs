@@ -403,14 +403,21 @@ namespace Enf.OcsFFT.Core.Signals
             sb.AppendLine("        .m_axis_dout_tvalid(m_axis_dout_tvalid),");
             sb.AppendLine("        .m_axis_dout_tdata(m_axis_dout_tdata)");
             sb.AppendLine("    );");
+            int effBits = Math.Max(4, Math.Min(31, dataBits));
+            long halfScale = 1L << (effBits - 1);
+            long vecX = Math.Max(1L, halfScale / 4);
+            long vecY = Math.Max(1L, (halfScale * 3) / 8);
+            long vecPhase = Math.Max(1L, (long)Math.Round(0.208 * halfScale));
             sb.AppendLine("    initial begin");
             sb.AppendLine("        repeat (6) @(posedge aclk);");
             sb.AppendLine("        s_axis_cartesian_tvalid <= 1'b1;");
-            sb.AppendLine("        s_axis_cartesian_tdata  <= {16'sd8192, 16'sd12288};");
+            sb.AppendLine("        s_axis_cartesian_tdata  <= {" + laneBits + "'sd" + vecX.ToString(CultureInfo.InvariantCulture)
+                + ", " + laneBits + "'sd" + vecY.ToString(CultureInfo.InvariantCulture) + "};");
             if (!isVectoring)
             {
                 sb.AppendLine("        s_axis_phase_tvalid <= 1'b1;");
-                sb.AppendLine("        s_axis_phase_tdata  <= 16'sd5368; // ~37.5 deg scaled");
+                sb.AppendLine("        s_axis_phase_tdata  <= " + laneBits + "'sd" + vecPhase.ToString(CultureInfo.InvariantCulture)
+                    + "; // ~37.5 deg scaled for DATA_BITS=" + dataBits);
             }
             sb.AppendLine("        @(posedge aclk);");
             sb.AppendLine("        s_axis_cartesian_tvalid <= 1'b0;");

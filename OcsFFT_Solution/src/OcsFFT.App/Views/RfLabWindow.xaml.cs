@@ -375,8 +375,12 @@ namespace Enf.OcsFFT.App.Views
             if (_radarRes != null) sb.AppendLine("[7B. LFM Radar]\n" + WebUtility.HtmlEncode(_radarRes.Summary) + "\n");
             if (_dpdRes != null) sb.AppendLine("[7C. PA DPD]\n" + WebUtility.HtmlEncode(_dpdRes.Summary) + "\n");
             sb.AppendLine("</pre></body></html>");
-            File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
-            AnnounceRf("Exported RF HTML Report -> " + IOPath.GetFileName(dlg.FileName));
+            try
+            {
+                File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(false));
+                AnnounceRf("Exported RF HTML Report -> " + IOPath.GetFileName(dlg.FileName));
+            }
+            catch (Exception ex) { RfHintText.Text = "HTML report export failed: " + ex.Message; }
         }
 
         // ==================================================================
@@ -443,8 +447,12 @@ namespace Enf.OcsFFT.App.Views
             var dlg = new SaveFileDialog { Filter = "Touchstone 1-Port (*.s1p)|*.s1p", FileName = "txline_load.s1p" };
             if (dlg.ShowDialog(this) == true)
             {
-                File.WriteAllText(dlg.FileName, s1p, Encoding.ASCII);
-                AnnounceRf("Exported Touchstone .s1p -> " + IOPath.GetFileName(dlg.FileName));
+                try
+                {
+                    File.WriteAllText(dlg.FileName, s1p, Encoding.ASCII);
+                    AnnounceRf("Exported Touchstone .s1p -> " + IOPath.GetFileName(dlg.FileName));
+                }
+                catch (Exception ex) { RfHintText.Text = "Touchstone .s1p export failed: " + ex.Message; }
             }
         }
 
@@ -736,7 +744,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 GroupDelayResult gd = RfMetrics.GroupDelayDetailed(_sparamSet, 1, 0);
                 var ns = new double[gd.DelaysSeconds.Length];
-                for (int i = 0; i < ns.Length; i++) ns[i] = double.IsNaN(gd.DelaysSeconds[i]) ? 0.0 : gd.DelaysSeconds[i] * 1e9;
+                for (int i = 0; i < ns.Length; i++) ns[i] = double.IsNaN(gd.DelaysSeconds[i]) ? double.NaN : gd.DelaysSeconds[i] * 1e9;
                 RfSparamChartTitle.Text = "2-PORT GROUP DELAY τ_g(f) (ns)";
                 RfSparamChart.SetAxisStyle("Frequency (Hz)", "Group Delay (ns)", AxisTickStyle.Si, AxisTickStyle.Plain);
                 RfSparamChart.SetParametricData(2, _sparamSet.FreqHz, ns);
@@ -1313,7 +1321,10 @@ namespace Enf.OcsFFT.App.Views
         {
             if (tb == null) return fallback;
             double v;
-            return double.TryParse(tb.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : fallback;
+            return double.TryParse(tb.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                && !double.IsNaN(v) && !double.IsInfinity(v)
+                ? v
+                : fallback;
         }
     }
 }

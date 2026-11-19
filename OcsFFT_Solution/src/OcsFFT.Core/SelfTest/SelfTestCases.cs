@@ -1482,9 +1482,15 @@ namespace Enf.OcsFFT.Core
                 "AWG planner: 997 Hz (997 is prime to 240 MHz) has NO exact divider — the best plan is honest: N 74, PSC 0, ARR 3252, +0.69 mHz (+0.69 ppm), never bent samples");
             DacClock.PointSelection awgS100k = DacClock.SelectPoints(240000000.0, 100000.0,
                 DacClock.WaveShapeKind.Sine, 16, 4096);
-            SelfTest.Check(!awgS100k.Ok && awgS100k.Refusal != null
-                && awgS100k.Refusal.Contains("1 Msps") && awgS100k.Refusal.Contains("15.6 kHz"),
-                "AWG planner: 100 kHz is refused WITH THE NUMBERS — staying inside the 1 Msps spec needs N≤10, below the 16-point engine floor (cycle-based silicon tops out near 15.6 kHz)");
+            SelfTest.Check(awgS100k.Ok && !awgS100k.BelowFloor && awgS100k.Points == 75
+                && awgS100k.Plan.Path == "exact" && awgS100k.Plan.RateAboveSpec
+                && Math.Abs(awgS100k.Plan.Fout - 100000.0) <= 1e-6,
+                "AWG planner: 100 kHz sine succeeds in unbuffered high-speed mode (N=75, fs=7.5 MS/s <= 24 MS/s, exact)");
+            DacClock.PointSelection awgS2m = DacClock.SelectPoints(240000000.0, 2000000.0,
+                DacClock.WaveShapeKind.Sine, 16, 4096);
+            SelfTest.Check(!awgS2m.Ok && awgS2m.Refusal != null
+                && awgS2m.Refusal.Contains("24 MS/s") && awgS2m.Refusal.Contains("1.5 MHz"),
+                "AWG planner: 2 MHz is refused WITH THE NUMBERS — exceeding the 24 MS/s DMA/DAC ceiling (1.5 MHz with 16 points)");
             DacClock.PointSelection awgEmpty = DacClock.SelectPoints(240000000.0, 1000.0,
                 DacClock.WaveShapeKind.Sine, 4096, 64);
             SelfTest.Check(!awgEmpty.Ok && awgEmpty.Refusal != null

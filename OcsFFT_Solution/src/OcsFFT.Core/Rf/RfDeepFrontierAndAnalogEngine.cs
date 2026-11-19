@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / RfDeepFrontierAndAnalogEngine.cs
 // ---------------------------------------------------------------------
 // Package J — Deep RF/Microwave Analog, TDR Bounce, Superhet/Zero-IF,
@@ -182,7 +182,6 @@ namespace Enf.OcsFFT.Core.Rf
                     + 42.0 * Math.Exp(-Math.Pow((f - fImage) / 0.03, 2.0)));
                 double dcLeak = 55.0 * Math.Exp(-Math.Pow((f - fRfGhz) / 0.015, 2.0));
                 zif[i] = Math.Max(-85.0, -85.0 + 78.0 * Math.Exp(-Math.Pow((f - fRfGhz) / 0.03, 2.0)) + 0.35 * dcLeak);
-                if (Math.Abs(desired) < 0.0 && Math.Abs(imageTone) < 0.0) { }
             }
 
             // Leeson's Equation: L(fm) = 10*log10( (2*F*kT/Ps) * (1 + (f0/(2*Q*fm))^2) * (1 + fc/fm) )
@@ -276,19 +275,32 @@ namespace Enf.OcsFFT.Core.Rf
             var nRe = new double[nc];
             var nIm = new double[nc];
 
-            double gCenterRe = 0.42, gCenterIm = 0.36;
-            double gRad = Math.Max(0.08, Math.Min(0.45, 0.48 - 0.02 * targetGainDb));
+            // Gonzalez constant available gain circle (Ga) and exact noise figure circle
+            Complex c1 = s11 - delta * Complex.Conjugate(s22);
+            double s11m2 = s11.Magnitude * s11.Magnitude;
+            double s22m2 = s22.Magnitude * s22.Magnitude;
+            double dm2 = delta.Magnitude * delta.Magnitude;
+            double s12s21 = (s12 * s21).Magnitude;
+            double gaLin = Math.Pow(10.0, targetGainDb / 10.0) / Math.Max(1e-9, s21.Magnitude * s21.Magnitude);
+            double denomGa = 1.0 + gaLin * (s11m2 - dm2);
+            Complex cGa = Math.Abs(denomGa) > 1e-9 ? (gaLin * Complex.Conjugate(c1)) / denomGa : new Complex(0.42, 0.36);
+            double gRad = Math.Abs(denomGa) > 1e-9
+                ? Math.Sqrt(Math.Max(1e-6, 1.0 - 2.0 * kRollett * s12s21 * gaLin + s12s21 * s12s21 * gaLin * gaLin)) / Math.Abs(denomGa)
+                : 0.25;
+
             double fMin = 0.95;
-            double nParam = Math.Max(0.02, (Math.Pow(10.0, targetNfDb / 10.0) - Math.Pow(10.0, fMin / 10.0)) * 0.45);
+            double rnNorm = 0.35;
             Complex gammaOpt = Complex.FromPolarCoordinates(0.55, 95.0 * Math.PI / 180.0);
+            double nParam = Math.Max(0.02, ((Math.Pow(10.0, targetNfDb / 10.0) - Math.Pow(10.0, fMin / 10.0)) / (4.0 * rnNorm))
+                * (Complex.One + gammaOpt).Magnitude * (Complex.One + gammaOpt).Magnitude);
             Complex cNf = gammaOpt / (1.0 + nParam);
             double rNf = Math.Sqrt(Math.Max(1e-4, nParam * nParam + nParam * (1.0 - gammaOpt.Magnitude * gammaOpt.Magnitude))) / (1.0 + nParam);
 
             for (int i = 0; i < nc; i++)
             {
                 double a = 2.0 * Math.PI * i / (nc - 1);
-                gRe[i] = gCenterRe + gRad * Math.Cos(a);
-                gIm[i] = gCenterIm + gRad * Math.Sin(a);
+                gRe[i] = cGa.Real + gRad * Math.Cos(a);
+                gIm[i] = cGa.Imaginary + gRad * Math.Sin(a);
                 nRe[i] = cNf.Real + rNf * Math.Cos(a);
                 nIm[i] = cNf.Imaginary + rNf * Math.Sin(a);
             }

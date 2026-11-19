@@ -1255,12 +1255,12 @@ namespace Enf.OcsFFT.App.Views
             // the same EncodeForPin law as send. Compute is only a plan: the
             // calibration/settings can change before upload and no pin is read.
             CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
-            loop = activeCal.CompensateDacTable(_editingB ? 1 : 0, loop);
             bool dcShiftEnabled = DcShiftBox == null || DcShiftBox.IsChecked == true;
             double dcOffset;
             int dacBits, clipped, codeMin, codeMax;
             ushort[] codes = EncodeForPin(loop, vref,
-                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax);
+                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax,
+                activeCal, _editingB ? 1 : 0);
             // R666 (SL-05): the staircase numbers now ride the PLAN
             // (plan.ZohGain / ZohDroopDb / ZohPrecompGain / FirstImage*),
             // computed once by the solver that knows fs, so the report and
@@ -1440,11 +1440,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void SetDacButtonsEnabled(bool enabled)
         {
-            SendDacAButton.IsEnabled = enabled;
-            SendDacBButton.IsEnabled = enabled;
-            StopDacAButton.IsEnabled = enabled;
-            StopDacBButton.IsEnabled = enabled;
-            SyncDacButton.IsEnabled = enabled;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard
+                ?? Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = board != null ? board.Capabilities : null;
+            bool chASupported = !enabled || caps == null || SignalLabDacPlanner.IsHardwareChannelSupported(caps, 0);
+            bool chBSupported = !enabled || caps == null || SignalLabDacPlanner.IsHardwareChannelSupported(caps, 1);
+            SendDacAButton.IsEnabled = enabled && chASupported;
+            SendDacBButton.IsEnabled = enabled && chBSupported;
+            StopDacAButton.IsEnabled = enabled && chASupported;
+            StopDacBButton.IsEnabled = enabled && chBSupported;
+            SyncDacButton.IsEnabled = enabled && chASupported && chBSupported;
         }
 
         /// <summary>R282p: the EFFECTIVE bits off the panel's combo
@@ -1510,7 +1515,8 @@ namespace Enf.OcsFFT.App.Views
         /// clamp is COUNTED (the R282m law).</summary>
         private ushort[] EncodeForPin(double[] loop, double vref,
             out double dcOffset, out int bits, out int clipped,
-            out int codeMin, out int codeMax)
+            out int codeMin, out int codeMax,
+            CalTable cal = null, int dacChannel = -1)
         {
             bits = ReadDacBits();
             dcOffset = 0.0;
@@ -1529,6 +1535,10 @@ namespace Enf.OcsFFT.App.Views
                     encodeLoop = new double[loop.Length];
                     for (int i = 0; i < loop.Length; i++) encodeLoop[i] = loop[i] + dcOffset;
                 }
+            }
+            if (cal != null && dacChannel >= 0)
+            {
+                encodeLoop = cal.CompensateDacTable(dacChannel, encodeLoop);
             }
             ushort[] codes = DacClock.EncodeCodes(encodeLoop, vref, bits, out clipped);
             codeMin = int.MaxValue; codeMax = int.MinValue;
@@ -1615,9 +1625,9 @@ namespace Enf.OcsFFT.App.Views
             double dcOffset;
             int dacBits, clipped, codeMin, codeMax;
             CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
-            loop = activeCal.CompensateDacTable(channelB ? 1 : 0, loop);
             ushort[] codes = EncodeForPin(loop, vref,
-                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax);
+                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax,
+                activeCal, channelB ? 1 : 0);
             // R282ah: the pin's own volts + the ZOH number ride the verdict
             // (his >21 kHz attenuation bench needs BOTH on the line: the
             // pin volts are what the scope must read, the ZOH is what the
@@ -1640,6 +1650,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 BoardOutText.Text = "Board: NO live board — start a board run on the scope first"
                     + " (the one-session law: the editor never opens its own device; the scope owns the board).";
+                return;
+            }
+            int hwChannel = channelB ? 1 : 0;
+            if (!SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, hwChannel))
+            {
+                BoardOutText.Text = "Board: DAC " + label + " (" + (channelB ? "PA5" : "PA4")
+                    + ") unavailable — connected board exposes "
+                    + SignalLabDacPlanner.SupportedDacChannels(board.Capabilities) + " hardware DAC channel(s).";
                 return;
             }
             _dacUploadBusy = true;
@@ -1700,8 +1718,7 @@ namespace Enf.OcsFFT.App.Views
                             : " — nothing clipped")
                         + (plan.RateAboveSpec
                             ? " — [!] fs " + EngineeringFormat.Format(plan.Fs, "Hz")
-                                + " is above the DAC's 1 Msps settle spec: full-scale steps will not settle"
-                                + " (the pacing is EXACT — the slew is the physics, yours to judge)"
+                                + " is above the DAC's 1 Msps buffered spec (firmware bypassed output buffer MODE=010 + HFSEL=01 for high-speed >100 kHz output — use a high-Z load)"
                             : "");
                 }
                 catch (Exception ex)
