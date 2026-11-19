@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """mirror_hw_proto.py — the golden twin of the ENF wire protocols v1.1.
 
@@ -139,7 +139,7 @@ ADC_COUNT = 3
 HW_CAPS = 0x19F                         # dual_interleave | third_adc | dac | fast_gpio | pwm | pattern(R151) | comp_pair
                                         # | pwm (bit4) | comp_pair (bit8) — R148
 MODEL_NAME = b"EWB-NANO-FULL V6"        # R148 descriptor v2 (display only)
-ADC_PIN_NAMES = b"PA3\x00PA6\x00PF7"    # R148: NUL-separated, channel order
+ADC_PIN_NAMES = b"PF7\x00PA6\x00PA3"    # CH1=PF7/ADC3, CH2=PA6/ADC2, CH3=PA3/ADC1 (channel order)
 # R148: (timer, channel, pin_code, flags) per PWM output — the bytes of
 # ENF_PWM_BOARD (mirror_r148_pwm_outputs owns the table's adjudication;
 # here it is the GET_INFO payload the goldens pin)
@@ -149,7 +149,7 @@ PWM_OUTPUTS = bytes([   # R151: flag bit4 (pattern) on all but TIM12
     17, 1, 0x17, 0x1B,  5, 1, 0x7A, 0x14])
 SDRAM_BYTES = 32 * 1024 * 1024
 TIM_CLK = 240_000_000                   # APB1 timer clock (480 MHz core, APB1/2)
-MODE_RATE_CAPS = {0: 3_600_000, 1: 3_600_000, 2: 7_200_000, 3: 10_800_000}
+MODE_RATE_CAPS = {0: 24_000_000, 1: 3_600_000, 2: 7_200_000, 3: 10_800_000}
 
 DEVICE_IP = "192.168.137.2"
 DEVICE_PORT = 50001
@@ -1314,7 +1314,7 @@ def selftest():
           st == ST_OK and c.echo_tlvs() == echo1 and c.checksum() == ck1)
 
     c2 = Config()
-    st, _ = c2.apply(tlv(TAG_RATE, struct.pack("<I", 5_000_000)))  # mode defaults 0
+    st, _ = c2.apply(tlv(TAG_RATE, struct.pack("<I", 25_000_000)))  # above mode 0 cap (24M)
     check("config: rate above mode cap → PARAM", st == ST_PARAM)
     st, _ = c2.apply(tlv(TAG_RATE, struct.pack("<I", 0)))
     check("config: rate 0 → PARAM", st == ST_PARAM)
@@ -1337,13 +1337,13 @@ def selftest():
     st, _ = c3.apply(tlv(TAG_RATE, struct.pack("<I", 7_200_000)) + tlv(TAG_MODE, b"\x02"))
     check("config: 7.2 MHz in mode 2 (interleaved) → resolves 7 058 824",
           st == ST_OK and c3.rate == 7_058_824)
-    st, _ = c3.apply(tlv(TAG_MODE, b"\x00"))
+    st, _ = c3.apply(tlv(TAG_MODE, b"\x01"))
     check("config: mode-only re-SET leaving sticky rate above cap → PARAM",
           st == ST_PARAM)
-    st, _ = c3.apply(tlv(TAG_MODE, b"\x00") + tlv(TAG_RATE, struct.pack("<I", 7_200_000)))
+    st, _ = c3.apply(tlv(TAG_MODE, b"\x00") + tlv(TAG_RATE, struct.pack("<I", 25_000_000)))
     check("config: request above cap is PARAM in ANY TLV order",
           st == ST_PARAM)
-    st, _ = c3.apply(tlv(TAG_RATE, struct.pack("<I", 7_200_000)) + tlv(TAG_MODE, b"\x00"))
+    st, _ = c3.apply(tlv(TAG_RATE, struct.pack("<I", 25_000_000)) + tlv(TAG_MODE, b"\x00"))
     check("config: ...and in the other order too", st == ST_PARAM)
 
     # ---- 5. rate ladder -----------------------------------------------------
@@ -1935,7 +1935,7 @@ def selftest():
           vals[0x05] == struct.pack("<I", 32 * 1024 * 1024))
     check("info: R148 model name / ADC pin names / 8 PWM outputs",
           vals[0x40] == b"EWB-NANO-FULL V6" and
-          vals[0x41] == b"PA3\x00PA6\x00PF7" and
+          vals[0x41] == b"PF7\x00PA6\x00PA3" and
           len(vals[0x42]) == 32 and vals[0x42][:4] == b"\x01\x01\x08\x18" and
           vals[0x42][-4:] == b"\x05\x01\x7A\x14")
     d6.ctl_feed(ctl_frame(CMD_SET_NET, 0x02,

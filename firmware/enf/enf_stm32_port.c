@@ -549,20 +549,18 @@ static uint64_t port_now_us(void *ctx)
  * representable integer rate is 3663. Below it: honest rejection, never
  * a silently truncated ARR (the latent -p1a..-p1e bug). */
 #define ENF_ADC_RATE_MIN 3663u
-/* 17 cycles @ the 36 MHz async kernel = 472.2 ns -> 2.117 MS/s hard;
- * the 2.0 M cap keeps ~5.6% margin (the P1 cap was 1.6 M @ 30 MHz). */
-#define ENF_ADC_RATE_MAX 2000000u
 /* R278: the kernel clock, named once — the sampling-time coupling law's
- * own constant (it lived only in comments until now). */
+ * own constant. At 36 MHz and 8-bit 1.5c (6 cycles), max silicon rate is
+ * 6.0 MS/s; higher kernel clocks or external ADCs scale via this constant
+ * and port_rate_ceiling_hz() with no artificial 2 MS/s cap. */
 #define ENF_ADC_KERNEL_HZ 36000000u
+#define ENF_ADC_RATE_MAX (ENF_ADC_KERNEL_HZ / 6u)
 /* R278 (his order: the smart rate coupling): a paced rate must leave the
  * ADC time to FINISH each conversion — t_conv = t_sample + N/2 + 0.5
  * cycles (AN5354). All in tenths of a cycle so the integer math is exact:
- * rate_max = kernel*10 / (smp_x10 + 5*bits + 5). At the P1 default
- * (8.5 c, 16-bit) this is 360M/170 = 2 117 647 Hz — the hard ceiling the
- * 2.0 M cap already sat under, so the default law is BIT-IDENTICAL to
- * the shipped window; the LONG rungs tighten it (810.5 c @ 16-bit caps
- * at 43 956 Hz). */
+ * rate_max = kernel*10 / (smp_x10 + 5*bits + 5). At 36 MHz, 8-bit 1.5 c
+ * yields 6 000 000 Hz, 16-bit 1.5 c yields 3 600 000 Hz, and 16-bit 8.5 c
+ * yields 2 117 647 Hz. */
 static uint32_t port_rate_ceiling_hz(uint16_t sample_time_x10,
                                      uint8_t resolution)
 {
@@ -571,7 +569,9 @@ static uint32_t port_rate_ceiling_hz(uint16_t sample_time_x10,
     return (ENF_ADC_KERNEL_HZ * 10u) / tenths;
 }
 
-/* per-engine immutable facts — the §12 table, one row per ADC */
+/* per-engine immutable facts — CH1 uses ADC3/PF7 (FAST INP3), CH2 uses
+ * ADC2/PA6 (FAST INP3), and CH3 maps to ADC1/PA3 (SLOW INP15, off by
+ * default so both oscilloscope channels ride FAST INP3 pins). */
 static const struct {
     ADC_TypeDef        *adc;
     DMA_Stream_TypeDef *stream;
@@ -585,15 +585,15 @@ static const struct {
     uint32_t            ext_trig;     /* the per-ADC EXTSEL row */
     volatile uint16_t  *ring;
 } enf_hw[3] = {
-    { ADC1, DMA1_Stream1, DMA_REQUEST_ADC1, GPIOA, GPIO_PIN_3,
-      ADC_CHANNEL_15, TIM6, &RCC->AHB1ENR, RCC_AHB1ENR_ADC12EN,
-      ADC_EXTERNALTRIG_T6_TRGO, ENF_ADC_RING_PTR1 },
-    { ADC2, DMA1_Stream4, DMA_REQUEST_ADC2, GPIOA, GPIO_PIN_6,
-      ADC_CHANNEL_3, TIM8, &RCC->AHB1ENR, RCC_AHB1ENR_ADC12EN,
-      ADC_EXTERNALTRIG_T8_TRGO, ENF_ADC_RING_PTR2 },
     { ADC3, DMA1_Stream5, DMA_REQUEST_ADC3, GPIOF, GPIO_PIN_7,
       ADC_CHANNEL_3, TIM3, &RCC->AHB4ENR, RCC_AHB4ENR_ADC3EN,
       ADC_EXTERNALTRIG_T3_TRGO, ENF_ADC_RING_PTR3 },
+    { ADC2, DMA1_Stream4, DMA_REQUEST_ADC2, GPIOA, GPIO_PIN_6,
+      ADC_CHANNEL_3, TIM8, &RCC->AHB1ENR, RCC_AHB1ENR_ADC12EN,
+      ADC_EXTERNALTRIG_T8_TRGO, ENF_ADC_RING_PTR2 },
+    { ADC1, DMA1_Stream1, DMA_REQUEST_ADC1, GPIOA, GPIO_PIN_3,
+      ADC_CHANNEL_15, TIM6, &RCC->AHB1ENR, RCC_AHB1ENR_ADC12EN,
+      ADC_EXTERNALTRIG_T6_TRGO, ENF_ADC_RING_PTR1 },
 };
 
 /* per-engine running state (the handles + the write-cursor bookkeeping) */
@@ -624,9 +624,19 @@ static uint32_t adc_tc_laps_prev[3];
 
 void ENF_STM32_OnAdcDmaTc(int ch)
 {
-    if (ch >= 0 && ch < 3 && enf_eng[ch].running != 0u) {
-        if (adc_tc_laps[ch] != UINT32_MAX) {
-            adc_tc_laps[ch]++;
+    if (ch >= 0 && ch < 3) {
+        int target = ch;
+        if (enf_eng[target].running == 0u) {
+            if (ch == 2 && enf_eng[0].running != 0u && enf_hw[0].adc == ADC3) {
+                target = 0;
+            } else if (ch == 0 && enf_eng[2].running != 0u && enf_hw[2].adc == ADC1) {
+                target = 2;
+            } else {
+                return;
+            }
+        }
+        if (adc_tc_laps[target] != UINT32_MAX) {
+            adc_tc_laps[target]++;
         }
     }
 }
@@ -636,8 +646,8 @@ uint32_t ENF_STM32_AdcLapsSeen(void)
     return adc_laps_seen;
 }
 
-/* R185: 0u = Independent Per-ADC Pacers (TIM6/TIM8/TIM3); 1u = Synchronous
- * Shared TIM6_TRGO across ADC1+ADC2+ADC3 (0 ns inter-channel skew, freeing
+/* R185: 0u = Independent Per-ADC Pacers (TIM3/TIM8/TIM6); 1u = Synchronous
+ * Shared TIM6_TRGO across ADC3+ADC2+ADC1 (0 ns inter-channel skew, freeing
  * TIM8 & TIM3 silicon timers; ENF_CMD_START selects 1u by default). */
 static uint8_t adc_shared_tim6;
 /* Channel-selective ADC arming mask (bits 0..2 = CH1..CH3). Defaults to
@@ -647,6 +657,7 @@ static uint8_t adc_shared_tim6;
 static uint8_t adc_ch_mask = 0x07u;
 static uint8_t adc_armed_mask;
 static uint8_t adc_shared_tim6_armed;
+static TIM_HandleTypeDef adc_shared_htim6;
 
 static void port_engine_set_pacing(void *ctx, uint8_t shared_tim6)
 {
@@ -662,7 +673,7 @@ static void port_engine_set_channels(void *ctx, uint8_t channel_mask)
 
 uint8_t ENF_STM32_AdcOwnsAuxTimers(void)
 {
-    return (((enf_eng[1].running != 0u) || (enf_eng[2].running != 0u))
+    return (((enf_eng[0].running != 0u) || (enf_eng[1].running != 0u))
             && adc_shared_tim6 == 0u) ? 1u : 0u;
 }
 
@@ -825,7 +836,7 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
         __HAL_RCC_GPIOF_CLK_ENABLE();
     }
     __HAL_RCC_DMA1_CLK_ENABLE();
-    if (adc_shared_tim6 == 0u || i == 0) {
+    if (adc_shared_tim6 == 0u) {
         enf_tim_clk_enable(enf_hw[i].tim);
     }
 
@@ -937,10 +948,10 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
 
     /* the pacing timer: one TRGO per sample period (240 MHz/rate law,
      * the ARR computed once by the caller — the 16-bit floor is checked
-     * there before anything moves). R185: in Shared TIM6_TRGO mode only
-     * engine 0 configures TIM6, and TIM6 starts AFTER all 3 ADCs arm DMA
-     * so sample[0] across CH1/CH2/CH3 is captured on the exact same edge. */
-    if (adc_shared_tim6 == 0u || i == 0) {
+     * there before anything moves). R185: in Shared TIM6_TRGO mode, TIM6
+     * is configured and started once AFTER all active ADCs arm DMA so
+     * sample[0] across active channels is captured on the exact same edge. */
+    if (adc_shared_tim6 == 0u) {
         memset(&e->htim, 0, sizeof(e->htim));
         e->htim.Instance = enf_hw[i].tim;
         e->htim.Init.Prescaler = 0;
@@ -961,6 +972,8 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
             return adc_start_fail(ENF_ADC_START_TIMER_CONFIG, i, resolution, (uint8_t)hal,
                                   UINT32_MAX, UINT32_MAX);
         }
+    } else {
+        memset(&e->htim, 0, sizeof(e->htim));
     }
 
     e->w = 0;
@@ -988,7 +1001,7 @@ static void engine_disarm(int i)
 {
     enf_engine_t *e = &enf_eng[i];
     e->running = 0;                         /* status freezes here */
-    if ((adc_shared_tim6 == 0u || i == 0) && e->htim.Instance != NULL) {
+    if (adc_shared_tim6 == 0u && e->htim.Instance != NULL) {
         (void)HAL_TIM_Base_Stop(&e->htim);  /* stop the pacing first */
     }
     if (e->hadc.Instance != NULL) {
@@ -1017,16 +1030,23 @@ void ENF_STM32_SetAdcStageForce(uint8_t force)
 
 static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
 {
-    uint32_t k;
     volatile uint16_t *src = enf_hw[ch].ring;
     uint16_t *dst = adc_stage[ch];
     if (count > ENF_ADC_RING) {
         w_from += (count - ENF_ADC_RING);
         count = ENF_ADC_RING;
     }
-    for (k = 0u; k < count; k++) {
-        uint32_t n = w_from + k;
-        dst[n & ENF_ADC_STAGE_MASK] = src[n & (ENF_ADC_RING - 1u)];
+    while (count != 0u) {
+        uint32_t si = w_from & (ENF_ADC_RING - 1u);
+        uint32_t di = w_from & ENF_ADC_STAGE_MASK;
+        uint32_t s_rem = ENF_ADC_RING - si;
+        uint32_t d_rem = ENF_ADC_STAGE_RING - di;
+        uint32_t chunk = count;
+        if (s_rem < chunk) chunk = s_rem;
+        if (d_rem < chunk) chunk = d_rem;
+        memcpy(dst + di, (const void *)(src + si), (size_t)chunk * sizeof(uint16_t));
+        w_from += chunk;
+        count -= chunk;
     }
 }
 
@@ -1034,25 +1054,24 @@ static int arm_shared_tim6(uint32_t arr, uint8_t resolution)
 {
     TIM_MasterConfigTypeDef mc;
     HAL_StatusTypeDef hal;
-    enf_engine_t *e0 = &enf_eng[0];
 
-    enf_tim_clk_enable(enf_hw[0].tim);
-    memset(&e0->htim, 0, sizeof(e0->htim));
-    e0->htim.Instance = enf_hw[0].tim;
-    e0->htim.Init.Prescaler = 0;
-    e0->htim.Init.CounterMode = TIM_COUNTERMODE_UP;
-    e0->htim.Init.Period = arr;
-    e0->htim.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-    e0->htim.Init.RepetitionCounter = 0;
-    e0->htim.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-    hal = HAL_TIM_Base_Init(&e0->htim);
+    enf_tim_clk_enable(TIM6);
+    memset(&adc_shared_htim6, 0, sizeof(adc_shared_htim6));
+    adc_shared_htim6.Instance = TIM6;
+    adc_shared_htim6.Init.Prescaler = 0;
+    adc_shared_htim6.Init.CounterMode = TIM_COUNTERMODE_UP;
+    adc_shared_htim6.Init.Period = arr;
+    adc_shared_htim6.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    adc_shared_htim6.Init.RepetitionCounter = 0;
+    adc_shared_htim6.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    hal = HAL_TIM_Base_Init(&adc_shared_htim6);
     if (hal != HAL_OK) {
         return adc_start_fail(ENF_ADC_START_TIMER_INIT, 0, resolution, (uint8_t)hal,
                               UINT32_MAX, UINT32_MAX);
     }
     mc.MasterOutputTrigger = TIM_TRGO_UPDATE;
     mc.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
-    hal = HAL_TIMEx_MasterConfigSynchronization(&e0->htim, &mc);
+    hal = HAL_TIMEx_MasterConfigSynchronization(&adc_shared_htim6, &mc);
     if (hal != HAL_OK) {
         return adc_start_fail(ENF_ADC_START_TIMER_CONFIG, 0, resolution, (uint8_t)hal,
                               UINT32_MAX, UINT32_MAX);
@@ -1076,8 +1095,9 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
                               UINT32_MAX, UINT32_MAX);
     }
     /* the window is real silicon, not a wish: the 16-bit ARR floor and
-     * the 36 MHz kernel ceiling (a rate outside it NEVER arms anything) */
-    if (rate < ENF_ADC_RATE_MIN || rate > ENF_ADC_RATE_MAX) {
+     * the timer kernel ceiling; per-resolution silicon rate limit is
+     * enforced below via port_rate_ceiling_hz() */
+    if (rate < ENF_ADC_RATE_MIN || rate > ENF_TIM_CLK) {
         return adc_start_fail(ENF_ADC_START_RATE, -1, resolution, 0xFFu,
                               UINT32_MAX, UINT32_MAX);
     }
@@ -1089,10 +1109,7 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
     /* R278: and so is the (rate, sampling, resolution) COUPLING — a pace
      * above kernel/(smp + N/2 + 0.5) would request a conversion while
      * the previous one still runs; the ring would still fill, but with
-     * silently duplicated samples. At the P1 default the ceiling is
-     * 2.117 MS/s (above the 2.0 M cap — bit-identical window); the long
-     * rungs tighten it, and START answers ERR_PARAM with the refusal
-     * the app already knows how to show. */
+     * silently duplicated samples. */
     ceiling = port_rate_ceiling_hz(sample_time_x10, resolution);
     if (rate > ceiling) {
         return adc_start_fail(ENF_ADC_START_RATE_WINDOW, -1, resolution, 0xFFu,
@@ -1133,18 +1150,16 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
         adc_armed_mask |= (uint8_t)(1u << i);
     }
     if (adc_shared_tim6 != 0u) {
-        if ((adc_armed_mask & 0x01u) == 0u) {
-            if (arm_shared_tim6(arr, resolution) != 0) {
-                for (i = 2; i >= 0; i--) {
-                    if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u) {
-                        engine_disarm(i);
-                    }
+        if (arm_shared_tim6(arr, resolution) != 0) {
+            for (i = 2; i >= 0; i--) {
+                if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u) {
+                    engine_disarm(i);
                 }
-                adc_armed_mask = 0u;
-                return -1;
             }
+            adc_armed_mask = 0u;
+            return -1;
         }
-        hal = HAL_TIM_Base_Start(&enf_eng[0].htim);
+        hal = HAL_TIM_Base_Start(&adc_shared_htim6);
         if (hal != HAL_OK) {
             for (i = 2; i >= 0; i--) {
                 if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u) {
@@ -1181,14 +1196,15 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
 {
     int i, result = 0;
     uint64_t frozen, observed_lost = 0u;
-    for (i = 0; i < 3; i++) {
-        if (adc_shared_tim6 == 0u) {
+    if (adc_shared_tim6 != 0u) {
+        if (adc_shared_tim6_armed != 0u &&
+            HAL_TIM_Base_Stop(&adc_shared_htim6) != HAL_OK) {
+            result = -1;
+        }
+    } else {
+        for (i = 0; i < 3; i++) {
             if (enf_eng[i].running != 0u &&
                 HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK) {
-                result = -1;
-            }
-        } else if (i == 0 && adc_shared_tim6_armed != 0u) {
-            if (HAL_TIM_Base_Stop(&enf_eng[0].htim) != HAL_OK) {
                 result = -1;
             }
         }
@@ -1391,6 +1407,47 @@ static int16_t port_engine_sample64(uint8_t ch, uint64_t n, uint8_t resolution)
     /* STM32's 16,384/65,536 rings divide 2^32, so low bits select
      * precisely the same slot on both sides of a 32-bit wrap. */
     return port_engine_sample(ch, (uint32_t)n, resolution);
+}
+
+static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
+                                         uint32_t count, uint8_t resolution,
+                                         uint8_t *dst)
+{
+    const volatile uint16_t *ring;
+    uint32_t ring_mask;
+    uint32_t idx;
+    if (ch > 2u || dst == NULL || count == 0u) {
+        return;
+    }
+    if (adc_stage_on != 0u) {
+        ring = adc_stage[ch];
+        ring_mask = ENF_ADC_STAGE_MASK;
+    } else {
+        ring = enf_hw[ch].ring;
+        ring_mask = ENF_ADC_RING - 1u;
+    }
+    idx = (uint32_t)n_from & ring_mask;
+    while (count != 0u) {
+        uint32_t contig = (ring_mask + 1u) - idx;
+        uint32_t chunk = (count < contig) ? count : contig;
+        const volatile uint16_t *src = ring + idx;
+        uint32_t k;
+        if (resolution == 8u) {
+            for (k = 0u; k < chunk; k++) {
+                dst[k] = (uint8_t)((src[k] ^ 0x80u) & 0xFFu);
+            }
+            dst += chunk;
+        } else {
+            for (k = 0u; k < chunk; k++) {
+                uint16_t v = (uint16_t)(src[k] ^ 0x8000u);
+                dst[2u * k]      = (uint8_t)(v & 0xFFu);
+                dst[2u * k + 1u] = (uint8_t)(v >> 8);
+            }
+            dst += 2u * chunk;
+        }
+        idx = (idx + chunk) & ring_mask;
+        count -= chunk;
+    }
 }
 
 /* ---- R148: the PWM output engine (SET_PWM) + the board table ---------
@@ -5108,7 +5165,8 @@ static const ENF_Port stm32_port = {
     port_engine_freeze64,
     port_logic_stream_queued,     /* R688: honest stop-time loss (audit C-4) */
     port_logic_quiesce,           /* R694: deliver the held-back tail (M-3) */
-    port_engine_set_channels      /* channel-selective ADC arming mask */
+    port_engine_set_channels,     /* channel-selective ADC arming mask */
+    port_engine_sample_raw_block  /* fast linear RAW 8/16-bit block packer */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

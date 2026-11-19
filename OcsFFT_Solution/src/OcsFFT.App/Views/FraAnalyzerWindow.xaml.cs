@@ -1,6 +1,6 @@
 // R191 (A1) + R185: FRA / Bode analyzer window — supports both deterministic
 // reference DUT models and live calibrated STM32H743 hardware sweeps
-// (PA4 DAC1 stimulus -> PA3 CH1 V_in & PA6 CH2 V_out locked onto Shared
+// (PA4 DAC1 stimulus -> PF7 CH1 V_in & PA6 CH2 V_out locked onto Shared
 // TIM6_TRGO for 0.0 ns inter-ADC phase alignment).
 
 using System;

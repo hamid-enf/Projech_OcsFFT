@@ -7400,7 +7400,7 @@ def check_r282_transfer_family():
          "private ushort SelectedTransferK()",
          "private void OnTransferModeChanged(object sender, SelectionChangedEventArgs e)",
          "private string TransferHint()",
-         "board.Configure(request, xferMode, xferK);",
+         "board.Configure(request, xferMode, xferK",
          "boardEffGrid = board.EffectiveSampleRateHz;",
          "boardChannels[k].Id, boardEffGrid,",
          "_activeSampleRate = _decimFactor > 1 ? boardEffGrid / _decimFactor : boardEffGrid;",
@@ -7442,7 +7442,7 @@ def check_r282_transfer_family():
          "R282: AVG16 and RMS16 decode",
          "R282: SUM32 lands in SumWindows",
          "R282: the decim-K TLV rides only with the aggregates",
-         "R282: the ceiling buys WIRE values"],
+         "Real wire-budget ceiling:"],
         "the protocol battery: the family's decode + the TLV law + the rate laws")
 
     pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
@@ -9612,7 +9612,7 @@ def check_r282q_acq_honesty():
     for needle, why in (
             ("public static uint ResolveRateHz(uint requestedHz, uint capHz)",
              "the ladder twin"),
-            ("public const uint AcqMode0CapHz = 3600000;", "the mode-0 cap"),
+            ("public const uint AcqMode0CapHz = 24000000;", "the mode-0 cap"),
             ("const ulong tim = 240000000ul;", "the 240 MHz law, integer for integer"),
             ("(tim * 2ul + requestedHz) / (2ul * requestedHz)", "the C rounding law")):
         if needle not in proto:
@@ -25650,19 +25650,20 @@ def check_r251r_senderceiling():
 
     pins("src/OcsFFT.Transport/EnfProtocol.cs",
         ["public static class EnfStreamLimits",
-         "public const double MaxTotalStreamSamplesPerSecond = 2.0e6",
+         "public const long MaxLinkBudgetBytesPerSecond = 10000000L;",
+         "public static bool FitsLinkBudget(",
          "public static bool TotalStreamRateFits(double sampleRateHz, int channelCount)"],
-        "the sender ceiling: Transport must carry the law (2.0M stream samples/s)")
+        "the sender ceiling: Transport must carry the wire-budget law (10 MB/s)")
 
     win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-        ["EnfStreamLimits.TotalStreamRateFits(",
-         "above the board's own sender ceiling"],
+        ["EnfStreamLimits.FitsLinkBudget(",
+         "above the transport link budget"],
         "the sender ceiling: the pre-flight refusal must fire before the board is opened")
     if "EnfWireCeilingBitsPerSecond" in win:
         problems.append("the sender ceiling: the dangling bits-based constant (R251p's unused draft — wrong arithmetic, never a real guard) must be gone")
 
     pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
-        ["the sender ceiling: the board's proven boundary"],
+        ["wire budget gate:"],
         "the sender ceiling: the boundary table must be self-tested")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",

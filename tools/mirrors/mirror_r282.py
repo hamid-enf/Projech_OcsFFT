@@ -276,10 +276,9 @@ def main():
 
     # S2 — the run rides the family end to end
     check("S2a the sender ceiling is mode-aware (the refusal names the family)",
-          "TotalStreamRateFits(\n                        fs, enfChannels.Count, xferMode, xferK)" in win
-          and "XFER MINMAX" in win)
+          "FitsLinkBudget(" in win and "XFER" in win)
     check("S2b Configure carries the family on the REAL start path",
-          "board.Configure(request, xferMode, xferK);" in win)
+          "board.Configure(request, xferMode, xferK" in win)
     check("S2c the tap's grid is the board's OWN effective rate (never the raw clock)",
           "boardChannels[k].Id, boardEffGrid," in win)
     check("S2d _activeSampleRate composes the effective grid (and the low-rate law on top)",

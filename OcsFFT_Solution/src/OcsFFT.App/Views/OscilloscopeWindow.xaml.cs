@@ -3599,17 +3599,44 @@ namespace Enf.OcsFFT.App.Views
             return count;
         }
 
+        private long ActiveTransportLinkBudgetBps()
+        {
+            Enf.OcsFFT.Transport.EnfDevice dev = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            if (dev != null && dev.Capabilities != null && dev.Capabilities.LinkBudgetBytesPerSecond > 0)
+                return dev.Capabilities.LinkBudgetBytesPerSecond;
+            return Enf.OcsFFT.Transport.EnfStreamLimits.MaxLinkBudgetBytesPerSecond;
+        }
+
+        private double CurrentAdcSiliconCeilingHz()
+        {
+            Enf.OcsFFT.Transport.EnfDevice dev = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            double siliconCeiling = AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits());
+            if (dev != null && dev.Capabilities != null
+                && dev.Capabilities.MaxSampleRateHz > Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz)
+            {
+                return dev.Capabilities.MaxSampleRateHz;
+            }
+            return siliconCeiling;
+        }
+
         private double CurrentStartRateCeilingHz(int channelCount)
         {
-            double adcCeiling = Math.Min(
-                Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz,
-                AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()));
+            double adcCeiling = CurrentAdcSiliconCeilingHz();
             if (channelCount <= 0) return adcCeiling;
+            int bits = AdcResolutionBits();
+            bool packedRaw = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
             byte xferMode = SelectedTransferMode();
             ushort xferK = xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
                 ? (ushort)1 : SelectedTransferK();
             return Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
-                channelCount, adcCeiling, xferMode, xferK);
+                channelCount, adcCeiling, xferMode, xferK, bits, packedRaw,
+                ActiveTransportLinkBudgetBps());
+        }
+
+        private void OnPackedRawChanged(object sender, RoutedEventArgs e)
+        {
+            if (AdcSampleTimeCombo == null) return;
+            UpdateSampleTimeHint();
         }
 
         private void UpdateSampleTimeHint()
@@ -3617,8 +3644,9 @@ namespace Enf.OcsFFT.App.Views
             if (AdcSampleTimeCombo == null || DisplayHint == null) return;   // during InitializeComponent
             int x10 = AdcSampleTimeX10();
             int bits = AdcResolutionBits();
-            double ceiling = AdcSampleTimeTable.MaxRateHz(x10, bits);
-            double boardCeiling = Math.Min(Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz, ceiling);
+            bool packedRaw = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
+            long linkBudgetBps = ActiveTransportLinkBudgetBps();
+            double boardCeiling = CurrentAdcSiliconCeilingHz();
             int enabledCount = CountEnabledChannels();
             double startCeiling = CurrentStartRateCeilingHz(enabledCount);
             byte xferMode = SelectedTransferMode();
@@ -3631,22 +3659,32 @@ namespace Enf.OcsFFT.App.Views
             if (enabledCount == 0)
             {
                 double dualRawMax = Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
-                    2, boardCeiling, xferMode, xferK);
+                    2, boardCeiling, xferMode, xferK, bits, packedRaw, linkBudgetBps);
                 sb.Append(" · 0 ch enabled (Run stays idle, no ADC data sent; start limit: ")
                   .Append(FormatRate(boardCeiling)).Append("S/s for 1 ch, ")
                   .Append(FormatRate(dualRawMax)).Append("S/s for 2 ch ")
                   .Append(Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode))
-                  .Append(xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw ? ")" : " ÷" + xferK.ToString(CultureInfo.InvariantCulture) + ")");
+                  .Append(xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                      ? (packedRaw && (bits == 10 || bits == 12 || bits == 14) ? " packed)" : ")")
+                      : " ÷" + xferK.ToString(CultureInfo.InvariantCulture) + ")");
             }
             else
             {
                 sb.Append(" · ").Append(enabledCount.ToString(CultureInfo.InvariantCulture))
                   .Append(" ch active (").Append(Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode))
-                  .Append(xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw ? "" : " ÷" + xferK.ToString(CultureInfo.InvariantCulture))
+                  .Append(xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                      ? (packedRaw && (bits == 10 || bits == 12 || bits == 14) ? " packed" : "")
+                      : " ÷" + xferK.ToString(CultureInfo.InvariantCulture))
                   .Append(") — max start rate ").Append(FormatRate(startCeiling)).Append("S/s");
-                if (enabledCount == 1 && ceiling > Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz)
+                if (startCeiling < boardCeiling - 1.0)
                 {
-                    sb.Append(" (the board's 2.0 MS/s window caps it)");
+                    sb.Append(" (").Append((linkBudgetBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture))
+                      .Append(" MB/s link-limited; ADC silicon max ")
+                      .Append(FormatRate(boardCeiling)).Append("S/s)");
+                }
+                else
+                {
+                    sb.Append(" (ADC conversion ceiling)");
                 }
             }
             sb.Append(" · aperture −3 dB ").Append(FormatRate(AdcSampleTimeTable.ApertureMinus3DbHz(x10)))
@@ -3658,13 +3696,13 @@ namespace Enf.OcsFFT.App.Views
                 sb.Append("  ⚠ THE DIAL (").Append(FormatRate(fs))
                   .Append("S/s) EXCEEDS THE START LIMIT (").Append(FormatRate(startCeiling))
                   .Append("S/s for ").Append(enabledCount.ToString(CultureInfo.InvariantCulture))
-                  .Append(" ch) — Run will refuse. Lower the rate, enable fewer channels, or lift via XFER.");
+                  .Append(" ch) — Run will refuse. Lower the rate, enable fewer channels, lower resolution, or lift via XFER.");
             }
             else if (enabledCount == 0 && fs > boardCeiling)
             {
                 sb.Append("  ⚠ THE DIAL (").Append(FormatRate(fs))
                   .Append("S/s) EXCEEDS THE 1-CH CEILING (").Append(FormatRate(boardCeiling))
-                  .Append("S/s) — lower the rate or adjust SMP before enabling channels.");
+                  .Append("S/s) — lower the rate or adjust SMP/resolution before enabling channels.");
             }
             DisplayHint.Text = sb.ToString();
         }
@@ -8735,49 +8773,42 @@ namespace Enf.OcsFFT.App.Views
                 // a stream the RAW ceiling refuses, BEFORE any hardware is
                 // touched (the same honest-refusal seam).
                 byte xferMode = SelectedTransferMode();
-                // R282b (his bench: «برنامه اجرا نمیشه»): the K combo's
-                // rungs start at ÷2 — its index 0 is NOT "no K". With XFER
-                // on RAW the disabled combo still read ÷2, the law saw
-                // RAW-with-K and refused EVERY default run. K is 1 by law
-                // on RAW (the firmware forces it, the SET omits the tag).
                 ushort xferK = xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
                     ? (ushort)1 : SelectedTransferK();
-                if (!Enf.OcsFFT.Transport.EnfStreamLimits.TotalStreamRateFits(
-                        fs, enfChannels.Count, xferMode, xferK))
+                int reqBits = AdcResolutionBits();
+                bool packedRawPref = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
+                long linkBudgetBps = ActiveTransportLinkBudgetBps();
+                double siliconMaxHz = CurrentAdcSiliconCeilingHz();
+                if (fs > siliconMaxHz)
                 {
-                    double wireRate = Enf.OcsFFT.Transport.EnfStreamLimits.WireValuesPerSecond(
-                        fs, enfChannels.Count, xferMode, xferK);
-                    double startCeiling = CurrentStartRateCeilingHz(enfChannels.Count);
-                    error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
-                        + " channel(s) at "
-                        + FormatRate(fs) + "S/s in "
-                        + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
-                        + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw ? ""
-                            : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
-                        + " = " + FormatRate(wireRate) + "S/s of wire values — above the start limit ("
-                        + FormatRate(startCeiling) + "S/s max for "
-                        + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
-                        + " ch; sender ceiling "
-                        + FormatRate(Enf.OcsFFT.Transport.EnfStreamLimits.MaxTotalStreamSamplesPerSecond)
-                        + "S/s). "
-                        + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                            ? (enfChannels.Count == 2
-                                  ? "Drop to 1 channel (up to 2.0 MS/s) or <= " + FormatRate(startCeiling) + "S/s for 2 ch, or lift via XFER: "
-                                  : "Drop to <= " + FormatRate(startCeiling) + "S/s, or lift it with the transfer family: ")
-                              + "XFER MINMAX \u00f74 sends a minimum and maximum per window, not the intervening samples or their order."
-                            : "Raising K reduces aggregate output values; it does not preserve the individual input samples.");
+                    error = "ENF board: " + FormatRate(fs) + "S/s at "
+                        + reqBits.ToString(CultureInfo.InvariantCulture) + "-bit / "
+                        + AdcSampleTimeTable.Label(AdcSampleTimeX10())
+                        + " exceeds the ADC conversion ceiling (" + FormatRate(siliconMaxHz)
+                        + "S/s). Lower the sample rate, use a shorter sampling time, or select 8/10/12-bit.";
                     return false;
                 }
                 if (!Enf.OcsFFT.Transport.EnfStreamLimits.FitsLinkBudget(
-                        fs, enfChannels.Count, xferMode, xferK))
+                        fs, enfChannels.Count, xferMode, xferK, reqBits, packedRawPref, linkBudgetBps))
                 {
                     long wireBps = Enf.OcsFFT.Transport.EnfStreamLimits.StreamAggregateBytesPerSecond(
-                        fs, enfChannels.Count, xferMode, xferK);
+                        fs, enfChannels.Count, xferMode, xferK, reqBits, packedRawPref);
+                    double startCeiling = CurrentStartRateCeilingHz(enfChannels.Count);
+                    string chHint = enfChannels.Count == 2
+                        ? "Drop to 1 channel or a lower rate rung"
+                        : "Drop to fewer channels or a lower rate rung";
                     error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
-                        + " channel(s) at " + FormatRate(fs) + "S/s requires "
-                        + (wireBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
-                        + " MB/s on the wire — above the 100 Mbit Ethernet link budget (10 MB/s). "
-                        + "Lower the rate, enable fewer channels, or raise aggregate decimation K.";
+                        + " channel(s) at " + FormatRate(fs) + "S/s ("
+                        + reqBits.ToString(CultureInfo.InvariantCulture) + "-bit "
+                        + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
+                        + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                            ? (packedRawPref && (reqBits == 10 || reqBits == 12 || reqBits == 14) ? " packed" : "")
+                            : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
+                        + ") requires " + (wireBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                        + " MB/s on the wire — above the transport link budget ("
+                        + (linkBudgetBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                        + " MB/s; max " + FormatRate(startCeiling)
+                        + "S/s for this config). " + chHint + ", select 8-bit / Packed RAW, or use XFER decimation.";
                     return false;
                 }
                 // R282am: freeze the run's acquisition law for the census
@@ -8936,7 +8967,7 @@ namespace Enf.OcsFFT.App.Views
                                 // BOTH the mode and K, and the board's own
                                 // effective rate becomes the app's grid.
                                 board.IndependentAdcTimers = _expertIndependentAdcTimers;
-                                board.Configure(request, xferMode, xferK);
+                                board.Configure(request, xferMode, xferK, packedRawPref);
                                 // GPT-F05: the wire facts come from the
                                 // ECHO (board.TransferMode/DecimK are the
                                 // board's own verified word, never the UI
@@ -22859,7 +22890,7 @@ namespace Enf.OcsFFT.App.Views
                         Enf.OcsFFT.App.Services.ScopeTapHub.ReportAwgLive(0, plan.Fout, plan.Path == "exact");
                         SetCalStudioStatus("PA4 reference commanded: target 1 kHz / 2 Vpp, timing plan "
                             + plan.Fout.ToString("0.###", CultureInfo.InvariantCulture)
-                            + " Hz. Output and physical voltage unverified; jumper PA4 -> PA3 (CH1) to inspect.", 2);
+                            + " Hz. Output and physical voltage unverified; jumper PA4 -> PF7 (CH1) to inspect.", 2);
                     }));
                 }
                 catch (Exception ex)
@@ -22939,7 +22970,7 @@ namespace Enf.OcsFFT.App.Views
                 // epochs. An explicit default-No warning is not provenance.
                 if (MessageBox.Show(this,
                     "This estimates PA4 trim using CH1 display samples. Window history and its ADC calibration are unverified; "
-                    + "PA4-to-PA3 wiring and the physical reference are not independently verified. "
+                    + "PA4-to-PF7 wiring and the physical reference are not independently verified. "
                     + "This is not a two-point bench calibration. Continue with a tentative correction?",
                     "Unverified PA4 auto-trim", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                 {
@@ -22993,7 +23024,7 @@ namespace Enf.OcsFFT.App.Views
                     || double.IsNaN(measVpp) || double.IsInfinity(measVpp)
                     || measVpp < 0.25 || measVpp > 3.6)
                 {
-                    SetCalStudioStatus("CH1 Vpp/mean is unavailable or out of range; check the PA4 reference and PA4 -> PA3 connection. No trim applied.", 2);
+                    SetCalStudioStatus("CH1 Vpp/mean is unavailable or out of range; check the PA4 reference and PA4 -> PF7 connection. No trim applied.", 2);
                     return;
                 }
 

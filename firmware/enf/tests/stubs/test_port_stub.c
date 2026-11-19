@@ -446,7 +446,7 @@ int main(void)
               stub_tim3.ARR == 1199u &&
               stub_tim6.PSC == 0u && stub_tim8.PSC == 0u &&
               stub_tim3.PSC == 0u);
-        check("engine: PA3 (CH1) + PA6 (CH2) + PF7 (CH3) analog",
+        check("engine: PF7 (CH1/ADC3) + PA6 (CH2/ADC2) + PA3 (CH3/ADC1) analog",
               stub_gpioa_modes[3] == GPIO_MODE_ANALOG &&
               stub_gpioa_modes[6] == GPIO_MODE_ANALOG &&
               stub_gpiof_modes[7] == GPIO_MODE_ANALOG);
@@ -494,10 +494,10 @@ int main(void)
         check("engine: NDTR movement gated the invalidate (R243h)",
               stub_invalidate_calls > 0);
 
-        /* per-channel sample read: each engine has ITS OWN ring */
-        stub_adc_ring[0][0] = 0x8000u;         /* ch0 mid-scale -> 0 */
-        stub_adc_ring[1][1] = 0xFFFFu;         /* ch1 full-scale -> 32767 */
-        stub_adc_ring[2][1] = 0x7FFFu;         /* ch2 one-below-mid -> -1 */
+        /* per-channel sample read: CH1->ADC3(ring[2]), CH2->ADC2(ring[1]), CH3->ADC1(ring[0]) */
+        stub_adc_ring[2][0] = 0x8000u;         /* ch0 (ADC3) mid-scale -> 0 */
+        stub_adc_ring[1][1] = 0xFFFFu;         /* ch1 (ADC2) full-scale -> 32767 */
+        stub_adc_ring[0][1] = 0x7FFFu;         /* ch2 (ADC1) one-below-mid -> -1 */
         check("engine: sample(ch) reads ring[ch] (offset-binary ^ 0x8000)",
               port->engine_sample(0, 0u, 16) == 0 &&
               port->engine_sample(1, 1u, 16) == 32767 &&
@@ -518,10 +518,10 @@ int main(void)
          * mid-scale is 0x80 -- not 0x8000. Proving it here pins the
          * ring's 8-bit content convention, which is what the R590
          * left-alignment math depends on. */
-        stub_adc_ring[0][2] = 0x0080u;         /* 8-bit mid-scale */
+        stub_adc_ring[2][2] = 0x0080u;         /* 8-bit mid-scale on CH1 (ADC3) */
         check("engine: 8-bit mid-scale (code 128) is exactly zero (R590)",
               port->engine_sample(0, 2u, 8) == 0);
-        stub_adc_ring[0][3] = 0x00FFu;         /* 8-bit full-scale */
+        stub_adc_ring[2][3] = 0x00FFu;         /* 8-bit full-scale on CH1 (ADC3) */
         check("engine: 8-bit full-scale (code 255) left-aligns to 32512 (R590)",
               port->engine_sample(0, 3u, 8) == 32512);
 
@@ -555,8 +555,8 @@ int main(void)
               port->engine_start(NULL, 200000u, 12u, 85u) == 0);
         check("engine: the ADC resolution register follows the ask (12B)",
               stub_adc_init_by[0].Resolution == ADC_RESOLUTION_12B);
-        stub_adc_ring[0][2] = 0x0800u;    /* the 12-bit mid-scale code */
-        stub_adc_ring[0][3] = 0x0FFFu;    /* the 12-bit full-scale code */
+        stub_adc_ring[2][2] = 0x0800u;    /* the 12-bit mid-scale code on CH1 (ADC3) */
+        stub_adc_ring[2][3] = 0x0FFFu;    /* the 12-bit full-scale code on CH1 (ADC3) */
         check("engine: a 12-bit code normalizes into the 16-bit container",
               port->engine_sample(0, 2u, 12) == 0 &&
               port->engine_sample(0, 3u, 12) == 32752);
@@ -1734,13 +1734,13 @@ int main(void)
         uint16_t pairs;
         uint32_t k;
 
-        /* 1) ADC 65,536-sample deep SDRAM staging ring across 3x RAM_D2 wraps */
+        /* 1) ADC 65,536-sample deep SDRAM staging ring across 3x RAM_D2 wraps (CH1 = ADC3 = ring[2]) */
         ENF_STM32_SetAdcStageForce(1u);
         check("r186: ADC deep SDRAM staging arms cleanly",
               port->engine_start(NULL, 500000u, 16u, 85u) == 0);
         /* Batch 1: 12,000 samples [0..11999] */
         for (k = 0u; k < 12000u; k++) {
-            stub_adc_ring[0][k] = (uint16_t)(0x8000u + (k & 0x0FFFu));
+            stub_adc_ring[2][k] = (uint16_t)(0x8000u + (k & 0x0FFFu));
         }
         stub_dma1_stream1.NDTR = ENF_ADC_RING - 12000u;
         stub_dma1_stream4.NDTR = ENF_ADC_RING - 12000u;
@@ -1748,7 +1748,7 @@ int main(void)
         (void)port->engine_status(NULL, 0u, &adc_lost);
         /* Batch 2: wrap past 16,384 to 26,000 (overwrites RAM_D2 [0..9615]!) */
         for (k = 12000u; k < 26000u; k++) {
-            stub_adc_ring[0][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 5000u + (k & 0x0FFFu));
+            stub_adc_ring[2][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 5000u + (k & 0x0FFFu));
         }
         stub_dma1_stream1.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
         stub_dma1_stream4.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
@@ -1756,7 +1756,7 @@ int main(void)
         /* Batch 3: wrap again to 40,000 total samples (still <= 65,536 SDRAM stage!) */
         (void)port->engine_status(NULL, 0u, &adc_lost);
         for (k = 26000u; k < 40000u; k++) {
-            stub_adc_ring[0][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 9000u + (k & 0x0FFFu));
+            stub_adc_ring[2][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 9000u + (k & 0x0FFFu));
         }
         stub_dma1_stream1.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
         stub_dma1_stream4.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
@@ -3169,7 +3169,7 @@ int main(void)
             uint32_t k;
             (void)port->engine_status64(NULL, 0u, &lost);
             for (k = 0u; k < ENF_ADC_RING; k++) {
-                stub_adc_ring[0][k] = (uint16_t)(0x4000u + (k & 0x0FFFu));
+                stub_adc_ring[2][k] = (uint16_t)(0x4000u + (k & 0x0FFFu));
             }
             stub_dma1_stream1.NDTR = ENF_ADC_RING - pos;
             stub_dma1_stream4.NDTR = ENF_ADC_RING - pos;
@@ -3181,7 +3181,7 @@ int main(void)
                   && lost == (uint64_t)total - (uint64_t)ENF_ADC_RING);
             check("1msps staged lap: final sample in adc_stage matches surviving DMA ring slot",
                   port->engine_sample(0u, w64 - 1u, 16u)
-                  == (int16_t)(stub_adc_ring[0][(w64 - 1u) & (ENF_ADC_RING - 1u)] ^ 0x8000u));
+                  == (int16_t)(stub_adc_ring[2][(w64 - 1u) & (ENF_ADC_RING - 1u)] ^ 0x8000u));
         }
         port->engine_stop(NULL);
         ENF_STM32_SetAdcStageForce(0u);
@@ -3206,7 +3206,7 @@ int main(void)
               && (uint32_t)stub_adc_init_calls_by[1] == init1
               && (uint32_t)stub_adc_init_calls_by[2] == init2);
 
-        /* 2) CH1 only (0x01): only ADC1 + DMA1_Stream1 armed; CH2 & CH3 untouched */
+        /* 2) CH1 only (0x01): only ADC3 (PF7, idx=2) + DMA1_Stream5 armed; CH2 & CH3 untouched */
         init0 = (uint32_t)stub_adc_init_calls_by[0];
         init1 = (uint32_t)stub_adc_init_calls_by[1];
         init2 = (uint32_t)stub_adc_init_calls_by[2];
@@ -3221,18 +3221,18 @@ int main(void)
         port->engine_set_channels(NULL, 0x01u);
         check("ch_select: 0x01 arms CH1 only; CH2 and CH3 remain unclocked/uncalibrated/off-DMA",
               port->engine_start(NULL, 1000000u, 16u, 85u) == 0
-              && (uint32_t)stub_adc_init_calls_by[0] == init0 + 1u
+              && (uint32_t)stub_adc_init_calls_by[0] == init0
               && (uint32_t)stub_adc_init_calls_by[1] == init1
-              && (uint32_t)stub_adc_init_calls_by[2] == init2
-              && (uint32_t)stub_adc_cal_calls_by[0] == cal0 + 1u
+              && (uint32_t)stub_adc_init_calls_by[2] == init2 + 1u
+              && (uint32_t)stub_adc_cal_calls_by[0] == cal0
               && (uint32_t)stub_adc_cal_calls_by[1] == cal1
-              && (uint32_t)stub_adc_cal_calls_by[2] == cal2
-              && (uint32_t)stub_adc_startdma_by[0] == dma0 + 1u
+              && (uint32_t)stub_adc_cal_calls_by[2] == cal2 + 1u
+              && (uint32_t)stub_adc_startdma_by[0] == dma0
               && (uint32_t)stub_adc_startdma_by[1] == dma1
-              && (uint32_t)stub_adc_startdma_by[2] == dma2);
-        stub_dma1_stream1.NDTR = ENF_ADC_RING - 32u;
+              && (uint32_t)stub_adc_startdma_by[2] == dma2 + 1u);
+        stub_dma1_stream1.NDTR = ENF_ADC_RING; /* CH3 idle */
         stub_dma1_stream4.NDTR = ENF_ADC_RING; /* CH2 idle */
-        stub_dma1_stream5.NDTR = ENF_ADC_RING; /* CH3 idle */
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - 32u; /* CH1 active */
         w64 = port->engine_status64(NULL, 0u, &lost);
         port->engine_stop(NULL);
         check("ch_select: 0x01 advances W on CH1 alone and stops only 1 ADC DMA",
@@ -3257,7 +3257,7 @@ int main(void)
               && (uint32_t)stub_adc_startdma_by[0] == dma0
               && (uint32_t)stub_adc_startdma_by[1] == dma1 + 1u
               && (uint32_t)stub_adc_startdma_by[2] == dma2);
-        stub_dma1_stream1.NDTR = ENF_ADC_RING; /* CH1 idle (w=0) */
+        stub_dma1_stream5.NDTR = ENF_ADC_RING; /* CH1 idle (w=0) */
         stub_dma1_stream4.NDTR = ENF_ADC_RING - 48u;
         w64 = port->engine_status64(NULL, 0u, &lost);
         port->engine_stop(NULL);
@@ -3265,24 +3265,92 @@ int main(void)
               w64 == 48u && lost == 0u
               && (uint32_t)stub_adc_stopdma_calls == stops0 + 1u);
 
-        /* 4) CH1+CH2 (0x03): CH3 remains unclocked/off-DMA */
+        /* 4) CH1+CH2 (0x03): CH3 (ADC1, idx=0) remains unclocked/off-DMA */
         init0 = (uint32_t)stub_adc_init_calls_by[0];
         init1 = (uint32_t)stub_adc_init_calls_by[1];
         init2 = (uint32_t)stub_adc_init_calls_by[2];
-        dma2  = (uint32_t)stub_adc_startdma_by[2];
+        dma0  = (uint32_t)stub_adc_startdma_by[0];
         stops0 = (uint32_t)stub_adc_stopdma_calls;
         port->engine_set_channels(NULL, 0x03u);
         check("ch_select: 0x03 arms CH1+CH2 and leaves CH3 completely idle",
               port->engine_start(NULL, 1000000u, 16u, 85u) == 0
-              && (uint32_t)stub_adc_init_calls_by[0] == init0 + 1u
+              && (uint32_t)stub_adc_init_calls_by[0] == init0
               && (uint32_t)stub_adc_init_calls_by[1] == init1 + 1u
-              && (uint32_t)stub_adc_init_calls_by[2] == init2
-              && (uint32_t)stub_adc_startdma_by[2] == dma2);
+              && (uint32_t)stub_adc_init_calls_by[2] == init2 + 1u
+              && (uint32_t)stub_adc_startdma_by[0] == dma0);
         port->engine_stop(NULL);
         check("ch_select: 0x03 stops only 2 ADC DMAs",
               (uint32_t)stub_adc_stopdma_calls == stops0 + 2u);
 
         /* Restore legacy default mask (0x07) */
+        port->engine_set_channels(NULL, 0x07u);
+    }
+
+    /* ---- Physical silicon rate ceilings (36 MHz kernel, 1.5c) + fast block packer ---- */
+    {
+        uint8_t blk8[64], blk16[128];
+        uint32_t i;
+        int ok8 = 1, ok16 = 1;
+
+        port->engine_set_channels(NULL, 0x01u);
+        check("silicon_rate: 8-bit 1.5c arms up to 6.00 MS/s and refuses 6.01 MS/s",
+              port->engine_start(NULL, 6000000u, 8u, 15u) == 0
+              && port->engine_start(NULL, 6010000u, 8u, 15u) != 0);
+        port->engine_stop(NULL);
+
+        check("silicon_rate: 12-bit 1.5c arms up to 4.50 MS/s and refuses 4.51 MS/s",
+              port->engine_start(NULL, 4500000u, 12u, 15u) == 0
+              && port->engine_start(NULL, 4510000u, 12u, 15u) != 0);
+        port->engine_stop(NULL);
+
+        check("silicon_rate: 16-bit 1.5c arms up to 3.60 MS/s and refuses 3.61 MS/s",
+              port->engine_start(NULL, 3600000u, 16u, 15u) == 0
+              && port->engine_start(NULL, 3610000u, 16u, 15u) != 0);
+        port->engine_stop(NULL);
+
+        /* Fast block packer across ring wrap boundary (from = ENF_ADC_RING - 16, count = 32) */
+        check("raw_block: 8-bit 6 MS/s engine arms cleanly for block-packer parity",
+              port->engine_start(NULL, 6000000u, 8u, 15u) == 0);
+        for (i = 0u; i < 64u; i++) {
+            uint32_t slot = (ENF_ADC_RING - 16u + i) & (ENF_ADC_RING - 1u);
+            stub_adc_ring[2][slot] = (uint16_t)(i * 3u + 17u);
+        }
+        {
+            uint64_t rb_lost = 0u;
+            stub_dma1_stream5.NDTR = ENF_ADC_RING - 16u;
+            ENF_STM32_OnAdcDmaTc(2u);
+            (void)port->engine_status64(NULL, 0u, &rb_lost);
+            stub_dma1_stream5.NDTR = ENF_ADC_RING - 16u - 16u;
+            (void)port->engine_status64(NULL, 0u, &rb_lost);
+        }
+        port->engine_sample_raw_block(0u, (uint64_t)(ENF_ADC_RING - 16u), 32u, 8u, blk8);
+        for (i = 0u; i < 32u; i++) {
+            int16_t s = port->engine_sample64(0u, (uint64_t)(ENF_ADC_RING - 16u + i), 8u);
+            uint8_t expect = (uint8_t)((uint16_t)s >> 8);
+            if (blk8[i] != expect) ok8 = 0;
+        }
+        check("raw_block: 8-bit block across DMA ring wrap matches engine_sample64 byte-for-byte",
+              ok8);
+        port->engine_stop(NULL);
+
+        check("raw_block: 16-bit 3.6 MS/s engine arms cleanly for block-packer parity",
+              port->engine_start(NULL, 3600000u, 16u, 15u) == 0);
+        for (i = 0u; i < 64u; i++) {
+            uint32_t slot = (ENF_ADC_RING - 16u + i) & (ENF_ADC_RING - 1u);
+            stub_adc_ring[2][slot] = (uint16_t)(0x4000u + i * 257u);
+        }
+        port->engine_sample_raw_block(0u, (uint64_t)(ENF_ADC_RING - 16u), 32u, 16u, blk16);
+        for (i = 0u; i < 32u; i++) {
+            int16_t s = port->engine_sample64(0u, (uint64_t)(ENF_ADC_RING - 16u + i), 16u);
+            uint16_t u = (uint16_t)s;
+            if (blk16[i * 2u] != (uint8_t)(u & 0xFFu) ||
+                blk16[i * 2u + 1u] != (uint8_t)(u >> 8)) {
+                ok16 = 0;
+            }
+        }
+        check("raw_block: 16-bit block across DMA ring wrap matches engine_sample64 byte-for-byte",
+              ok16);
+        port->engine_stop(NULL);
         port->engine_set_channels(NULL, 0x07u);
     }
 

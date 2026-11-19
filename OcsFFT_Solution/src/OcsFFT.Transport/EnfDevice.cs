@@ -399,14 +399,12 @@ namespace Enf.OcsFFT.Transport
         /// <summary>STOP gets more patience (the device may be draining its
         /// send backlog — the bench uses tries=5).</summary>
         public int StopRetries = 5;
-        /// <summary>The P1f engine rate window (the START gate enforces it
-        /// on the device; the caps mirror it — R250). The ceiling: 16-bit
-        /// conversion at the 36 MHz async kernel takes 17 cycles = 472 ns
-        /// (a 2.117 MS/s hard ceiling; the cap keeps margin). The floor is
-        /// the honest 16-bit ARR law: below 240 MHz/65536 there is no
-        /// PSC=0 solution and the device REFUSES — a silently truncated
-        /// ARR is the -p1a..-p1e bug this bound kills app-side too.</summary>
-        public const double RateCeilingHz = 2000000.0;
+        /// <summary>Hardware physical ADC ceiling at 36 MHz async kernel + 1.5c
+        /// sample time in 8-bit mode (36 MHz / 6 = 6.0 MS/s). The active
+        /// configuration's true silicon ceiling is computed dynamically from
+        /// AdcSampleTimeTable.MaxRateHz(smpX10, resolutionBits) and the
+        /// transport link budget (TagLinkBudgetBps / 10 MB/s on 100 Mbps Ethernet).</summary>
+        public const double RateCeilingHz = 6000000.0;
         public const double RateFloorHz = 3663.0;
         /// <summary>Where the board must SEND its UDP stream (the SET_NET
         /// destination) — this PC. The firmware's compiled default is the
@@ -1123,6 +1121,11 @@ namespace Enf.OcsFFT.Transport
         /// sample grid the app actually receives.</summary>
         public void Configure(AcquisitionRequest request, byte transferMode, ushort decimK)
         {
+            Configure(request, transferMode, decimK, false);
+        }
+
+        public void Configure(AcquisitionRequest request, byte transferMode, ushort decimK, bool preferPackedRaw)
+        {
             if (request == null) throw new ArgumentNullException("request");
             // the mode laws, client-side first (an honest refusal BEFORE
             // the wire beats a refused wire answer)
@@ -1174,68 +1177,14 @@ namespace Enf.OcsFFT.Transport
                 _lastTransferMode = transferMode;
                 _lastDecimK = decimK;
             }
-            try { ConfigureCore(request, transferMode, decimK); }
+            try { ConfigureCore(request, transferMode, decimK, preferPackedRaw); }
             finally { lock (_gate) { _configuring = false; } }
         }
 
-        private void ConfigureCore(AcquisitionRequest request, byte transferMode, ushort decimK)
+        private void ConfigureCore(AcquisitionRequest request, byte transferMode, ushort decimK, bool preferPackedRaw)
         {
             string problem = request.Validate(_caps);
             if (problem != null) throw new ArgumentException(problem);
-
-            if (!EnfStreamLimits.TotalStreamRateFits(
-                    request.SampleRateHz, request.Channels.Count, transferMode, decimK))
-            {
-                double maxStart = EnfStreamLimits.MaxStartSampleRateHz(
-                    request.Channels.Count, EnfDeviceOptions.RateCeilingHz, transferMode, decimK);
-                throw new ArgumentException(
-                    "Requested stream rate (" + request.SampleRateHz.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
-                    + " S/s x " + request.Channels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    + " channel(s)) exceeds the board's start ceiling ("
-                    + maxStart.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
-                    + " S/s max for this channel/transfer configuration).");
-            }
-            if (!EnfStreamLimits.FitsLinkBudget(
-                    request.SampleRateHz, request.Channels.Count, transferMode, decimK))
-            {
-                long bps = EnfStreamLimits.StreamAggregateBytesPerSecond(
-                    request.SampleRateHz, request.Channels.Count, transferMode, decimK);
-                throw new ArgumentException(
-                    "Aggregate wire throughput (" + bps.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    + " B/s across " + request.Channels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    + " channel(s)) exceeds the 100 Mbit Ethernet link budget ("
-                    + EnfStreamLimits.MaxLinkBudgetBytesPerSecond.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    + " B/s). Lower the sample rate, drop a channel, or use an aggregate transfer mode.");
-            }
-            // R251 (the R250 mask law): the board's START gate accepts any
-            // mask subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3, one ADC per
-            // channel) — the request may select any non-empty subset of the
-            // caps' channels and the mask is built FROM the request, in
-            // caps order. Validate() has already refused unknown ids,
-            // duplicates and out-of-window rates (the caps carry the honest
-            // 3663 Hz..2.0 MS/s bounds); this loop only maps ids to bits.
-            var sessionChannels = new List<DeviceChannel>();
-            var sessionChannelBytes = new List<byte>();
-            byte mask = 0;
-            for (int i = 0; i < _caps.Channels.Count && i < 3; i++)
-            {
-                DeviceChannel channel = _caps.Channels[i];
-                foreach (ChannelRequest selected in request.Channels)
-                {
-                    if (selected.ChannelId == channel.Id)
-                    {
-                        mask |= (byte)(1 << i);
-                        sessionChannels.Add(channel);
-                        sessionChannelBytes.Add((byte)i);
-                        break;
-                    }
-                }
-            }
-            if (mask == 0)
-            {
-                throw new ArgumentException(
-                    "The ENF board acquires CH1, CH2 and CH3 — request at least one of them.");
-            }
 
             // R264 (the full ADC chain): the request's resolution rides the
             // SET payload's TagResolution (the wire field always existed;
@@ -1265,25 +1214,83 @@ namespace Enf.OcsFFT.Transport
                     + (smpX10 / 10.0).ToString("0.0",
                         System.Globalization.CultureInfo.InvariantCulture) + " cycles.");
             }
-            // R64 (S2-05 — the defense in depth): the sample-time rate
-            // ceiling lived only in the UI — a direct Configure (SCPI,
-            // script) could ask 1 MS/s at 810.5 cycles, where the silicon
-            // ceiling is 36e6 / (810.5 + 8.5 SAR) = 43,956 Hz: the pacing
-            // timer would demand conversions faster than the SAR can run
-            // them. The builder is the last line of defence (the audit's
-            // own prescription), by name, with the number.
-            double sampleTimeCeilingHz = AdcSampleTimeTable.MaxRateHz(smpX10, bits);
-            if (request.SampleRateHz > sampleTimeCeilingHz)
+            byte widthFlag = (byte)(bits == 10 ? 1
+                : bits == 12 ? 2
+                : bits == 14 ? 4 : 0);
+            bool usePackedForBudget = preferPackedRaw
+                && transferMode == EnfProtocol.TmRaw
+                && widthFlag != 0
+                && (_packedRawWidths & widthFlag) != 0;
+            long linkBudget = _caps != null && _caps.LinkBudgetBytesPerSecond > 0
+                ? _caps.LinkBudgetBytesPerSecond
+                : EnfStreamLimits.MaxLinkBudgetBytesPerSecond;
+            if (!EnfStreamLimits.FitsLinkBudget(
+                    request.SampleRateHz, request.Channels.Count, transferMode, decimK,
+                    bits, usePackedForBudget, linkBudget))
+            {
+                long bps = EnfStreamLimits.StreamAggregateBytesPerSecond(
+                    request.SampleRateHz, request.Channels.Count, transferMode, decimK,
+                    bits, usePackedForBudget);
+                double maxStart = EnfStreamLimits.MaxStartSampleRateHz(
+                    request.Channels.Count,
+                    _caps != null ? _caps.MaxSampleRateHz : EnfDeviceOptions.RateCeilingHz,
+                    transferMode, decimK, bits, usePackedForBudget, linkBudget);
+                throw new ArgumentException(
+                    "Aggregate wire throughput (" + bps.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " B/s across " + request.Channels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " channel(s) at " + bits.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + "-bit) exceeds the transport link budget ("
+                    + linkBudget.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " B/s; max " + maxStart.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+                    + " S/s). Lower the sample rate, drop a channel, lower resolution, or use an aggregate/packed transfer mode.");
+            }
+            // R251 (the R250 mask law): the board's START gate accepts any
+            // mask subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3, one ADC per
+            // channel) — the request may select any non-empty subset of the
+            // caps' channels and the mask is built FROM the request, in
+            // caps order. Validate() has already refused unknown ids,
+            // duplicates and out-of-window rates; this loop only maps ids to bits.
+            var sessionChannels = new List<DeviceChannel>();
+            var sessionChannelBytes = new List<byte>();
+            byte mask = 0;
+            for (int i = 0; i < _caps.Channels.Count && i < 3; i++)
+            {
+                DeviceChannel channel = _caps.Channels[i];
+                foreach (ChannelRequest selected in request.Channels)
+                {
+                    if (selected.ChannelId == channel.Id)
+                    {
+                        mask |= (byte)(1 << i);
+                        sessionChannels.Add(channel);
+                        sessionChannelBytes.Add((byte)i);
+                        break;
+                    }
+                }
+            }
+            if (mask == 0)
             {
                 throw new ArgumentException(
-                    "The ADC cannot run " + request.SampleRateHz.ToString("0",
-                        System.Globalization.CultureInfo.InvariantCulture)
-                    + " Hz at " + (smpX10 / 10.0).ToString("0.0",
-                        System.Globalization.CultureInfo.InvariantCulture)
-                    + " cycles sampling time — the silicon ceiling is "
-                    + sampleTimeCeilingHz.ToString("0",
-                        System.Globalization.CultureInfo.InvariantCulture)
-                    + " Hz (a shorter sampling rung or a lower rate).");
+                    "The ENF board acquires CH1, CH2 and CH3 — request at least one of them.");
+            }
+
+            // R64 (S2-05 — the defense in depth): enforce real silicon SAR
+            // conversion time ceiling for internal STM32 ADCs (when the board
+            // reports internal STM32 bounds <= 6 MS/s).
+            if (_caps == null || _caps.MaxSampleRateHz <= EnfDeviceOptions.RateCeilingHz)
+            {
+                double sampleTimeCeilingHz = AdcSampleTimeTable.MaxRateHz(smpX10, bits);
+                if (request.SampleRateHz > sampleTimeCeilingHz)
+                {
+                    throw new ArgumentException(
+                        "The ADC cannot run " + request.SampleRateHz.ToString("0",
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz at " + (smpX10 / 10.0).ToString("0.0",
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " cycles sampling time — the silicon ceiling is "
+                        + sampleTimeCeilingHz.ToString("0",
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " Hz (a shorter sampling rung or a lower rate).");
+                }
             }
             CalTable activeCal = _calibration;
             uint calVrefUv = 0;
@@ -3695,13 +3702,38 @@ namespace Enf.OcsFFT.Transport
                 uint uv = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
                 if (uv >= 1600000u && uv <= 3800000u) measuredVrefV = uv / 1000000.0;
             }
+            long linkBudgetBps = EnfStreamLimits.MaxLinkBudgetBytesPerSecond;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagLinkBudgetBps, out v) && v.Length >= 4)
+            {
+                uint bps = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                if (bps >= 100000u) linkBudgetBps = (long)bps;
+            }
+            var adcPinNames = new List<string>();
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagAdcPinNames, out v) && v.Length > 0)
+            {
+                int segStart = 0;
+                for (int i = 0; i <= v.Length; i++)
+                {
+                    if (i == v.Length || v[i] == 0)
+                    {
+                        if (i > segStart)
+                        {
+                            adcPinNames.Add(System.Text.Encoding.ASCII.GetString(v, segStart, i - segStart));
+                        }
+                        segStart = i + 1;
+                    }
+                }
+            }
+            double boardMaxRateHz = stmBoard
+                ? EnfDeviceOptions.RateCeilingHz
+                : (double)EnfStreamLimits.AcqMode0CapHz;
             // Do not stamp an explicitly different future board with an
             // STM32 identity: its advertised LA width would then be clamped
             // to the current H-only profile. Missing identity remains the
             // conservative legacy STM32 default.
             string displayModel = stmBoard
                 ? (modelName != null ? modelName + " — " : "")
-                    + "STM32H743 ENF (3-engine front end: PA3/PA6/PF7, one ADC per channel)"
+                    + "STM32H743 ENF (3-engine front end: PF7/PA6/PA3, one ADC per channel)"
                 : (!string.IsNullOrEmpty(modelName) ? modelName : board);
             var caps = new DeviceCapabilities
             {
@@ -3709,7 +3741,7 @@ namespace Enf.OcsFFT.Transport
                 Model = displayModel,
                 Firmware = fw,
                 IsReplayOnly = false,
-                MaxSampleRateHz = EnfDeviceOptions.RateCeilingHz,
+                MaxSampleRateHz = boardMaxRateHz,
                 MemorySamples = 0,           // P1 is streaming-only (records = P3)
                 SupportsTrigger = false,     // triggering arrives in P3
                 HwCaps = hwCaps,
@@ -3719,34 +3751,39 @@ namespace Enf.OcsFFT.Transport
                 LaChannelCount = laChannelCount,
                 LaPinNames = laPins,
                 LaSupportedGroups = laGroups,
-                MeasuredVrefVolts = measuredVrefV
+                MeasuredVrefVolts = measuredVrefV,
+                LinkBudgetBytesPerSecond = linkBudgetBps
             };
-            // R251: the R250 board — THREE channels, one ADC each. The rate
-            // bounds are the device's honest START window (the caps make the
-            // refusal local: below 3663 Hz the 16-bit ARR has no PSC=0
-            // solution, above 2.0 MS/s the 36 MHz kernel cannot convert).
+            // R251: the R250 board — THREE channels, one ADC each.
+            // CH1 = PF7 (ADC3_INP3, TIM3-paced), CH2 = PA6 (ADC2_INP3, TIM8-paced),
+            // CH3 = PA3 (ADC1_INP15, TIM6-paced). Bounds mirror physical silicon
+            // (3663 Hz ARR floor .. 6.0 MS/s 8-bit 1.5c ceiling, further gated per
+            // resolution & sample time by AdcSampleTimeTable + transport budget).
+            string ch1Label = adcPinNames.Count > 0 ? adcPinNames[0] : "PF7";
+            string ch2Label = adcPinNames.Count > 1 ? adcPinNames[1] : "PA6";
+            string ch3Label = adcPinNames.Count > 2 ? adcPinNames[2] : "PA3";
             caps.Channels.Add(new DeviceChannel
             {
                 Id = "CH1",
-                Name = "PA3 (ADC1_INP15, TIM6-paced)",
+                Name = ch1Label == "PA3" ? "PA3 (ADC1_INP15, TIM6-paced)" : ch1Label + " (ADC3_INP3, TIM3-paced)",
                 MinRateHz = EnfDeviceOptions.RateFloorHz,
-                MaxRateHz = EnfDeviceOptions.RateCeilingHz,
+                MaxRateHz = boardMaxRateHz,
                 Profile = SensorProfile.Volts()
             });
             caps.Channels.Add(new DeviceChannel
             {
                 Id = "CH2",
-                Name = "PA6 (ADC12_INP3, TIM8-paced)",
+                Name = ch2Label + " (ADC2_INP3, TIM8-paced)",
                 MinRateHz = EnfDeviceOptions.RateFloorHz,
-                MaxRateHz = EnfDeviceOptions.RateCeilingHz,
+                MaxRateHz = boardMaxRateHz,
                 Profile = SensorProfile.Volts()
             });
             caps.Channels.Add(new DeviceChannel
             {
                 Id = "CH3",
-                Name = "PF7 (ADC3_INP3, TIM3-paced)",
+                Name = ch3Label == "PF7" ? "PF7 (ADC3_INP3, TIM3-paced)" : ch3Label + " (ADC1_INP15, TIM6-paced)",
                 MinRateHz = EnfDeviceOptions.RateFloorHz,
-                MaxRateHz = EnfDeviceOptions.RateCeilingHz,
+                MaxRateHz = boardMaxRateHz,
                 Profile = SensorProfile.Volts()
             });
             return caps;

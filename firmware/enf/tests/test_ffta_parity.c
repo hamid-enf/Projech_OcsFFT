@@ -1501,7 +1501,8 @@ static ENF_Port mock_port = {
     NULL,                  /* optional observed STOP freeze */
     NULL,                  /* R688: optional staged-sample count */
     NULL,                  /* R694: optional quiesce (M-3) */
-    NULL                   /* channel-selective ADC mask hook */
+    NULL,                  /* channel-selective ADC mask hook */
+    NULL                   /* fast RAW block packer */
 };
 
 static ENF_Device dev;

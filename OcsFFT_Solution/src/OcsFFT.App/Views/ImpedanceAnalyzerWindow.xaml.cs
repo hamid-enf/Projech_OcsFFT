@@ -1,7 +1,7 @@
 // R196 (B2) + R203 + R185: Impedance / LCR & Thiele-Small analyzer window —
 // supports reference R/L/C/RLC models AND live calibrated STM32H743 hardware
 // LCR sweeps via a user-entered reference resistor R_ref:
-//   PA4 (DAC1) + PA3 (CH1 V_in) ──[ R_ref ]──┬── PA6 (CH2 V_dut)
+//   PA4 (DAC1) + PF7 (CH1 V_in) ──[ R_ref ]──┬── PA6 (CH2 V_dut)
 //                                            └── [ DUT ] ── GND
 // Z_dut(f) = V_dut / I_dut = R_ref * H(f) / (1 - H(f)), where H(f) = V_dut / V_in
 // is fitted per frequency step under Shared TIM6_TRGO (0.0 ns inter-ADC skew).

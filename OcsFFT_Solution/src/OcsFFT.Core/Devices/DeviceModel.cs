@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Devices / DeviceModel.cs
 // ---------------------------------------------------------------------------
 // Epoch 2.1 (R112): the DEVICE ABSTRACTION BORDER. Everything above this
@@ -194,6 +194,10 @@ namespace Enf.OcsFFT.Core.Devices
         /// measured VDDA rail in Volts advertised by GET_INFO tag 0x48 (0 = not reported).</summary>
         public double MeasuredVrefVolts;
         public bool HasMeasuredVref { get { return MeasuredVrefVolts >= 1.6 && MeasuredVrefVolts <= 3.8; } }
+        /// <summary>Reported transport link budget in bytes/sec advertised by GET_INFO tag 0x49
+        /// (10,000,000 B/s for 100 Mbps Ethernet today; scales automatically to 480 Mbps USB
+        /// or external ADC/DAC boards without host hardcodes).</summary>
+        public long LinkBudgetBytesPerSecond = 10000000L;
         /// <summary>True = a stored-data replay device (FileBackend). Replay
         /// is the free-SKU on-ramp (A5) — the licensing acquisition policy
         /// never gates it. Live sources (simulation now, hardware in 2.6)

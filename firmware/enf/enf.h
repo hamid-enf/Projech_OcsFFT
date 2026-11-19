@@ -568,6 +568,7 @@ typedef struct {
 #define ENF_TAG_LA_PIN_NAMES   0x46  /* char[]: R183 NUL-separated LA pin labels ("PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15") */
 #define ENF_TAG_LA_GROUPS      0x47  /* u8: R183 board-supported capture group mask (ENF_BOARD_LA_GROUPS = 0x01 on STM32H743 Port H) */
 #define ENF_TAG_VREF_MEAS_UV   0x48  /* u32: R184 factory-trimmed VREFINT (0x1FF1E860) measured VDDA in uV */
+#define ENF_TAG_LINK_BUDGET_BPS 0x49 /* u32: active transport link budget in bytes/s */
 /* GET_INFO packed RAW descriptor: [wire version=1][width flags: 10/12/14].
  * This tag is outside all currently defined ENF TLV tags. */
 #define ENF_TAG_PACKED_RAW_CAPS 0x60
@@ -1684,12 +1685,19 @@ typedef struct ENF_AdcStartFault {
  * header to every datagram. At 3 channels of RAW it is 2.1%, which is
  * the difference between fitting a rate and dropping it. */
 #define ENF_LINK_BUDGET_BPS   10000000u   /* 80 Mbit/s of 100BASE-TX, /8 */
+#define ENF_ACQ_MODE0_CAP_HZ  24000000u   /* config ladder ceiling (240M/10); START checks real ADC/link */
 
 uint32_t ENF_StreamGridPerDatagram(uint8_t nch, uint8_t transfer, uint16_t k);
 uint64_t ENF_StreamWireBytes(uint8_t nch, uint8_t transfer, uint16_t k,
                              uint64_t grid);
 uint64_t ENF_StreamAggregateBps(uint8_t nch, uint8_t transfer, uint16_t k,
                                 uint32_t rate_hz);
+uint32_t ENF_StreamGridPerDatagramEx(uint8_t nch, uint8_t transfer, uint16_t k,
+                                     uint8_t resolution);
+uint64_t ENF_StreamWireBytesEx(uint8_t nch, uint8_t transfer, uint16_t k,
+                               uint8_t resolution, uint64_t grid);
+uint64_t ENF_StreamAggregateBpsEx(uint8_t nch, uint8_t transfer, uint16_t k,
+                                  uint8_t resolution, uint32_t rate_hz);
 uint64_t ENF_StreamPackedAggregateBps(uint8_t nch, uint8_t bits,
                                       uint32_t rate_hz);
 
@@ -1954,6 +1962,14 @@ typedef struct ENF_Port {
      * by default) are never calibrated, armed, or DMA-polled. Appended
      * LAST (the R118 law). */
     void     (*engine_set_channels)(void *ctx, uint8_t channel_mask);
+    /* Optional block fast-path for RAW 8-bit and 16-bit streaming: packs
+     * `count` contiguous samples starting at grid index `n_from` for
+     * channel `ch` directly into `dst` (i8 for 8-bit, LE i16 for 16-bit).
+     * Avoids per-sample indirect calls on high-rate memory transfers.
+     * Appended LAST (the R118 law). */
+    void     (*engine_sample_raw_block)(uint8_t ch, uint64_t n_from,
+                                        uint32_t count, uint8_t resolution,
+                                        uint8_t *dst);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

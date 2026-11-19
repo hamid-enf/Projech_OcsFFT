@@ -9,13 +9,13 @@
         Style="{DynamicResource WindowStyle}">
     <!-- R191 (A1) + R185: FRA / Bode analyzer — supports both deterministic
          reference models and live calibrated STM32H743 hardware sweeps
-         (PA4 DAC1 stimulus -> PA3 CH1 V_in & PA6 CH2 V_out under Shared TIM6_TRGO). -->
+         (PA4 DAC1 stimulus -> PF7 CH1 V_in & PA6 CH2 V_out under Shared TIM6_TRGO). -->
     <DockPanel>
         <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
             <WrapPanel VerticalAlignment="Center">
                 <TextBlock Text="DUT:" VerticalAlignment="Center" />
                 <ComboBox x:Name="DutCombo" MinWidth="220" Margin="6,0,0,4" SelectedIndex="0"
-                          ToolTip="Select a reference model OR Live STM32H743 Hardware (wire PA4 -> PA3 CH1 &amp; DUT input; wire DUT output -> PA6 CH2).">
+                          ToolTip="Select a reference model OR Live STM32H743 Hardware (wire PA4 -> PF7 CH1 &amp; DUT input; wire DUT output -> PA6 CH2).">
                     <ComboBoxItem Content="RC low-pass (fc = 1 kHz)" />
                     <ComboBoxItem Content="Attenuator ×0.5" />
                     <ComboBoxItem Content="Gain ×2" />

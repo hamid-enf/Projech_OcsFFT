@@ -108,7 +108,7 @@
                 <TextBlock x:Name="StatusText" FontFamily="Consolas" FontSize="11.5" />
                 <TextBlock TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
                            Foreground="{DynamicResource Brush.TextDim}"
-                           Text="The preview is rendered from the exact register integers that will play (PSC/ARR/CCR + the DTG byte), at the timer clock — what it shows is what the pins do, and the oscilloscope's ADC channels (PA3/PA6/PF7) let you verify any output with a jumper wire. A timer's frequency is SHARED by its outputs (one PSC/ARR); each output owns its duty and polarity. Outputs power up parked; Apply all runs the enabled ones." />
+                           Text="The preview is rendered from the exact register integers that will play (PSC/ARR/CCR + the DTG byte), at the timer clock — what it shows is what the pins do, and the oscilloscope's ADC channels (PF7/PA6/PA3) let you verify any output with a jumper wire. A timer's frequency is SHARED by its outputs (one PSC/ARR); each output owns its duty and polarity. Outputs power up parked; Apply all runs the enabled ones." />
             </StackPanel>
         </GroupBox>
 

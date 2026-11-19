@@ -377,7 +377,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                    (const uint8_t *)"EWB-NANO-FULL V6", 16));
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
                                    ENF_TAG_ADC_PIN_NAMES,
-                                   (const uint8_t *)"PA3\0PA6\0PF7", 11));
+                                   (const uint8_t *)"PF7\0PA6\0PA3", 11));
         {
             uint8_t outs[ENF_PWM_OUTPUT_COUNT * 4u];
             uint16_t k;
@@ -426,6 +426,9 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                 }
             }
         }
+        wr32b(v, (uint32_t)ENF_LINK_BUDGET_BPS);
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_LINK_BUDGET_BPS, v, 4));
         if (packed_raw_available(dev)) {
             v[0] = ENF_PACKED_RAW_VERSION;
             v[1] = ENF_PACKED_RAW_WIDTHS;
@@ -564,10 +567,11 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             if (nch != 0u) {
                 bps = wants_packed
                     ? ENF_StreamPackedAggregateBps(nch, dev->cfg.resolution, dev->cfg.rate)
-                    : ENF_StreamAggregateBps(nch, dev->cfg.transfer,
-                                             (uint16_t)(dev->cfg.transfer == ENF_TM_RAW
-                                                        ? 1u : dev->cfg.k),
-                                             dev->cfg.rate);
+                    : ENF_StreamAggregateBpsEx(nch, dev->cfg.transfer,
+                                               (uint16_t)(dev->cfg.transfer == ENF_TM_RAW
+                                                          ? 1u : dev->cfg.k),
+                                               dev->cfg.resolution,
+                                               dev->cfg.rate);
             }
             if (nch != 0u && bps > (uint64_t)ENF_LINK_BUDGET_BPS) {
                 return start_refuse(dev, b, ENF_START_SUB_LINK_BUDGET,

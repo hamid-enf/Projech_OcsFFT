@@ -10,7 +10,7 @@
     <!-- R196 (B2) + R203 + R185: Impedance / LCR + Thiele-Small analyzer —
          supports reference R/L/C/RLC models AND live calibrated STM32H743
          hardware impedance sweeps via a reference resistor R_ref:
-           PA4 (DAC1) + PA3 (CH1 V_in) ──[ R_ref ]──┬── PA6 (CH2 V_dut)
+           PA4 (DAC1) + PF7 (CH1 V_in) ──[ R_ref ]──┬── PA6 (CH2 V_dut)
                                                     └── [ DUT ] ── GND -->
     <DockPanel>
         <Grid DockPanel.Dock="Top" Margin="10,10,10,4">

@@ -134,7 +134,10 @@ uint32_t ENF_ResolveRate(uint32_t requested, uint32_t cap)
 
 /* ---- apply (atomic) ----------------------------------------------------- */
 
-static const uint32_t mode_caps[4] = { 3600000u, 3600000u, 7200000u, 10800000u };
+static const uint32_t mode_caps[4] = {
+    ENF_ACQ_MODE0_CAP_HZ, ENF_ACQ_MODE0_CAP_HZ,
+    ENF_ACQ_MODE0_CAP_HZ, ENF_ACQ_MODE0_CAP_HZ
+};
 
 uint8_t ENF_ConfigApply(ENF_Config *cfg, const uint8_t *payload, uint16_t len)
 {

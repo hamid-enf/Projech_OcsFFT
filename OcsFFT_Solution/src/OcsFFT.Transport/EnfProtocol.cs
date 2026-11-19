@@ -120,6 +120,8 @@ namespace Enf.OcsFFT.Transport
         public const byte TagLaGroups = 0x47;
         /// <summary>R184: factory-trimmed silicon VREFINT (0x1FF1E860 / ADC3_INP19) measured VDDA in uV.</summary>
         public const byte TagVrefMeasUv = 0x48;
+        /// <summary>Reported transport link budget in bytes/sec (ENF_TAG_LINK_BUDGET_BPS in enf.h).</summary>
+        public const byte TagLinkBudgetBps = 0x49;
         /// <summary>Optional GET_INFO descriptor [version=1][width flags: 10/12/14].</summary>
         public const byte TagPackedRawCaps = 0x60;
         public const byte PackedRawVersion = 1;
@@ -2470,48 +2472,36 @@ namespace Enf.OcsFFT.Transport
     }
 
     /// <summary>
-    /// R251r (the honest refusal): the board's SENDER ceiling, in total
-    /// stream samples per second (rate x channels). The engines sample
-    /// fine well past it — the two board rounds PROVED the loss is in the
-    /// board's own TX queue, named by its own finals: at 3 x 1 MS/s it
-    /// produced everything and DROPPED at the source (2,897,827 in the
-    /// R251-p round, 6,910,845 in the R251-q round — 82% delivered both
-    /// times, the sender tops out ~2.4M samples/s), while 2 x 1 MS/s and
-    /// 3 x 500 kS/s shipped produced = sent both rounds. The app refuses
-    /// a stream ABOVE the ceiling BEFORE opening the board — an honest
-    /// refusal beats a silently lossy run the finals would name only at
-    /// Stop (and the host wall would bleed for the whole session).
+    /// Wire-bandwidth and physical-ceiling model for ENF streaming.
+    /// Limits reflect only real transport link bandwidth (10 MB/s on 100 Mbps
+    /// Ethernet today; scales via GET_INFO tag 0x49 to 480 Mbps USB or higher)
+    /// and real hardware ADC/memory conversion bounds, with no artificial
+    /// 2.0 MS/s software sample-count ceiling.
     /// </summary>
     public static class EnfStreamLimits
     {
-        /// <summary>The last total stream rate the board shipped losslessly
-        /// (2 x 1 MS/s); above it the board's own queue starts dropping.
-        /// The per-ENGINE rate ceiling (ENF_ADC_RATE_MAX, 2.0 MS/s) is a
-        /// separate law the board enforces itself.</summary>
-        public const double MaxTotalStreamSamplesPerSecond = 2.0e6;
+        /// <summary>Default 100 Mbit Ethernet wire budget (80 Mbit/s = 10 MB/s),
+        /// matching firmware ENF_LINK_BUDGET_BPS in enf.h / enf_stream.c.
+        /// Boards with faster links (e.g. 480 Mbps USB) advertise their true
+        /// budget via GET_INFO tag 0x49.</summary>
+        public const long MaxLinkBudgetBytesPerSecond = 10000000L;
+
+        /// <summary>Theoretical 1-byte/sample ceiling implied by the default
+        /// 10 MB/s transport link budget (no artificial 2.0 MS/s cap).</summary>
+        public const double MaxTotalStreamSamplesPerSecond = (double)MaxLinkBudgetBytesPerSecond;
 
         /// <summary>Largest aggregate window that fits one bounded firmware
         /// poll. Older firmware accepted larger K but could not make live
         /// progress. This is a host safety limit, not a throughput promise.</summary>
         public const ushort MaxAggregateWindowK = 2048;
 
-        /// <summary>Does a stream of channelCount channels at sampleRateHz
-        /// fit the board's sender? Degenerate asks (no channels, a
-        /// non-positive rate) are refused — a refusal is always honest,
-        /// never an exception.</summary>
+        /// <summary>Does a 16-bit RAW stream of channelCount channels at
+        /// sampleRateHz fit the default transport link budget?</summary>
         public static bool TotalStreamRateFits(double sampleRateHz, int channelCount)
         {
-            if (channelCount <= 0) return false;
-            if (!(sampleRateHz > 0)) return false;
-            return sampleRateHz * channelCount <= MaxTotalStreamSamplesPerSecond;
+            return FitsLinkBudget(sampleRateHz, channelCount, EnfProtocol.TmRaw, 1, 16, false,
+                MaxLinkBudgetBytesPerSecond);
         }
-
-        // ---- R282 (his transfer order): the ceiling is on the WIRE ------
-        // The board's sender budget buys WIRE VALUES per second, not ADC
-        // samples: the aggregate modes pack K input samples into one wire
-        // value (two for MINMAX), so a decimated stream buys K times the
-        // ADC rate (K/2 for MINMAX). 3 x 1 MS/s MINMAX/4 ships where RAW
-        // was refused — the whole point of his order.
 
         /// <summary>Wire values per second for a stream: RAW = the sample
         /// rate; SKIP/AVG/RMS = rate/K; MINMAX = 2*rate/K (both extremes);
@@ -2526,30 +2516,49 @@ namespace Enf.OcsFFT.Transport
             return sampleRateHz * perInput * channelCount;
         }
 
-        /// <summary>B3: 100 Mbit Ethernet wire budget (80 Mbit/s = 10 MB/s),
-        /// matching firmware ENF_LINK_BUDGET_BPS in enf.h / enf_stream.c.</summary>
-        public const long MaxLinkBudgetBytesPerSecond = 10000000L;
-
         private const int StreamMaxPayload = 1460;
         private const int StreamHeaderBytes = 12;
         private const int ChunkHeaderBytes = 3;
+        private const int EnfMtuPayload = 1472;
 
         /// <summary>Host-side mirror of firmware ENF_StreamAggregateBps /
         /// ENF_StreamWireBytes: exact wire bytes/second including UDP/ENF-STREAM
-        /// headers and per-channel chunk headers.</summary>
+        /// headers and per-channel chunk headers (16-bit RAW assumption).</summary>
         public static long StreamAggregateBytesPerSecond(double sampleRateHz, int channelCount,
             byte transferMode, ushort decimK)
+        {
+            return StreamAggregateBytesPerSecond(sampleRateHz, channelCount, transferMode, decimK, 16, false);
+        }
+
+        /// <summary>Resolution- and packing-aware wire bytes/second, matching
+        /// firmware ENF_StreamAggregateBpsEx (8-bit RAW = 1 B/sample) and
+        /// ENF_StreamPackedAggregateBps (10/12/14-bit packed RAW).</summary>
+        public static long StreamAggregateBytesPerSecond(double sampleRateHz, int channelCount,
+            byte transferMode, ushort decimK, int resolutionBits, bool packedRaw)
         {
             if (channelCount <= 0 || !(sampleRateHz > 0) || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz))
                 return long.MaxValue;
             ulong grid = (ulong)Math.Ceiling(sampleRateHz);
             if (grid == 0ul) return 0L;
+            if (transferMode == EnfProtocol.TmRaw && packedRaw
+                && (resolutionBits == 10 || resolutionBits == 12 || resolutionBits == 14))
+            {
+                long usable = EnfMtuPayload - 20 - 7 * channelCount;
+                if (usable <= 0) return long.MaxValue;
+                long perCh = usable / channelCount;
+                long spg = (perCh * 8L) / resolutionBits;
+                if (spg <= 0L) return long.MaxValue;
+                ulong dgramsP = (grid + (ulong)spg - 1ul) / (ulong)spg;
+                ulong payloadP = ((grid * (ulong)resolutionBits + 7ul) / 8ul) * (ulong)channelCount;
+                ulong totalP = dgramsP * (20ul + 7ul * (ulong)channelCount) + payloadP;
+                return totalP > (ulong)long.MaxValue ? long.MaxValue : (long)totalP;
+            }
             uint k = decimK < 1 ? 1u : (uint)decimK;
             uint wbytes;
             uint wgrid;
             if (transferMode == EnfProtocol.TmRaw)
             {
-                wbytes = 2u; wgrid = 1u;
+                wbytes = (resolutionBits == 8) ? 1u : 2u; wgrid = 1u;
             }
             else if (transferMode == EnfProtocol.TmMinmax)
             {
@@ -2574,54 +2583,76 @@ namespace Enf.OcsFFT.Transport
             return total > (ulong)long.MaxValue ? long.MaxValue : (long)total;
         }
 
-        /// <summary>B3: verifies that the stream fits the 100 Mbit Ethernet wire
-        /// budget (ENF_LINK_BUDGET_BPS = 10,000,000 B/s).</summary>
+        /// <summary>Verifies that the stream fits the transport link budget
+        /// (default 10,000,000 B/s on 100 Mbit Ethernet).</summary>
         public static bool FitsLinkBudget(double sampleRateHz, int channelCount,
             byte transferMode, ushort decimK)
         {
-            if (channelCount <= 0 || !(sampleRateHz > 0)) return false;
-            return StreamAggregateBytesPerSecond(sampleRateHz, channelCount, transferMode, decimK)
-                <= MaxLinkBudgetBytesPerSecond;
+            return FitsLinkBudget(sampleRateHz, channelCount, transferMode, decimK, 16, false,
+                MaxLinkBudgetBytesPerSecond);
         }
 
-        /// <summary>The sender-ceiling question, transfer-mode aware.</summary>
+        /// <summary>Resolution-, packing-, and link-budget-aware transport fit check.</summary>
+        public static bool FitsLinkBudget(double sampleRateHz, int channelCount,
+            byte transferMode, ushort decimK, int resolutionBits, bool packedRaw,
+            long linkBudgetBytesPerSecond)
+        {
+            if (channelCount <= 0 || !(sampleRateHz > 0)) return false;
+            long budget = linkBudgetBytesPerSecond > 0 ? linkBudgetBytesPerSecond : MaxLinkBudgetBytesPerSecond;
+            return StreamAggregateBytesPerSecond(sampleRateHz, channelCount, transferMode, decimK,
+                       resolutionBits, packedRaw) <= budget;
+        }
+
+        /// <summary>Transfer-, resolution-, and packing-aware wire fit check.</summary>
         public static bool TotalStreamRateFits(double sampleRateHz, int channelCount,
             byte transferMode, ushort decimK)
         {
-            if (channelCount <= 0) return false;
-            if (!(sampleRateHz > 0)) return false;
-            return WireValuesPerSecond(sampleRateHz, channelCount, transferMode, decimK)
-                <= MaxTotalStreamSamplesPerSecond;
+            return FitsLinkBudget(sampleRateHz, channelCount, transferMode, decimK, 16, false,
+                MaxLinkBudgetBytesPerSecond);
+        }
+
+        public static bool TotalStreamRateFits(double sampleRateHz, int channelCount,
+            byte transferMode, ushort decimK, int resolutionBits, bool packedRaw,
+            long linkBudgetBytesPerSecond)
+        {
+            return FitsLinkBudget(sampleRateHz, channelCount, transferMode, decimK,
+                resolutionBits, packedRaw, linkBudgetBytesPerSecond);
         }
 
         /// <summary>Exact start sample-rate limit (Hz) for the currently
         /// enabled board channel count, ADC sampling/resolution ceiling,
-        /// wire transfer mode, and decimation factor K. Returns 0 when
-        /// channelCount &lt;= 0 (no board acquisition active).</summary>
+        /// wire transfer mode, decimation factor K, ADC resolution, packed
+        /// RAW flag, and transport link budget. Returns 0 when channelCount <= 0.</summary>
         public static double MaxStartSampleRateHz(int channelCount, double adcCeilingHz,
             byte transferMode, ushort decimK)
+        {
+            return MaxStartSampleRateHz(channelCount, adcCeilingHz, transferMode, decimK,
+                16, false, MaxLinkBudgetBytesPerSecond);
+        }
+
+        public static double MaxStartSampleRateHz(int channelCount, double adcCeilingHz,
+            byte transferMode, ushort decimK, int resolutionBits, bool packedRaw,
+            long linkBudgetBytesPerSecond)
         {
             if (channelCount <= 0) return 0.0;
             ushort effectiveK = transferMode == EnfProtocol.TmRaw
                 ? (ushort)1
                 : (decimK < 1 ? (ushort)1 : decimK);
-            double perInput = transferMode == EnfProtocol.TmRaw ? 1.0
-                : transferMode == EnfProtocol.TmMinmax ? 2.0 / effectiveK
-                : 1.0 / effectiveK;
-            double senderCeiling = MaxTotalStreamSamplesPerSecond / (channelCount * perInput);
             double ceiling = (adcCeilingHz > 0 && !double.IsNaN(adcCeilingHz) && !double.IsInfinity(adcCeilingHz))
-                ? Math.Min(adcCeilingHz, senderCeiling)
-                : senderCeiling;
+                ? adcCeilingHz
+                : (double)AcqMode0CapHz;
             double capped = Math.Floor(ceiling);
             if (capped <= 0) return 0.0;
-            if (FitsLinkBudget(capped, channelCount, transferMode, effectiveK))
+            if (FitsLinkBudget(capped, channelCount, transferMode, effectiveK,
+                    resolutionBits, packedRaw, linkBudgetBytesPerSecond))
                 return capped;
             long lo = 0L;
             long hi = (long)capped;
             while (lo < hi)
             {
                 long mid = lo + ((hi - lo + 1L) / 2L);
-                if (FitsLinkBudget((double)mid, channelCount, transferMode, effectiveK))
+                if (FitsLinkBudget((double)mid, channelCount, transferMode, effectiveK,
+                        resolutionBits, packedRaw, linkBudgetBytesPerSecond))
                     lo = mid;
                 else
                     hi = mid - 1L;
@@ -2654,11 +2685,10 @@ namespace Enf.OcsFFT.Transport
         // verify the echo against the LADDER instead of the request, and
         // the panel can say requested -> actual with the honest delta.
 
-        /// <summary>Mode 0 (free-run) resolves against the 3.6 MHz cap
-        /// (the C mode_caps[0] — the R243 ruling: an exact 3.6 MS/s is
-        /// NOT representable from 240 MHz; the ladder truth is
-        /// 240/67 = 3 582 090 Hz and the echo always carries it).</summary>
-        public const uint AcqMode0CapHz = 3600000;
+        /// <summary>Mode 0 (free-run) resolves against ENF_ACQ_MODE0_CAP_HZ
+        /// (24 MHz), allowing full 8-bit 6.0 MS/s and future faster ADCs while
+        /// preserving exact 240 MHz timer ladder rounding.</summary>
+        public const uint AcqMode0CapHz = 24000000;
 
         /// <summary>The host-side twin of ENF_ResolveRate — the rung the
         /// board's echo will name for a request. Integer math throughout

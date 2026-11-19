@@ -519,16 +519,33 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
             uint16_t o = (uint16_t)(h + 3);
             dev->dg[h] = chans[ci];
             wr16(dev->dg + h + 1, clen);
-            for (w = 0; w < wcount; w++) {
-                uint16_t wlen = pack_window_src(cfg->transfer, k, chans[ci],
-                                                n + w * k, cfg->resolution,
-                                                src_device, dev,
-                                                dev->dg + o,
-                                                (uint16_t)(ENF_MTU_PAYLOAD - o));
-                if (wlen != wb) {
-                    return;                 /* internal inconsistency: abort */
+            if (cfg->transfer == ENF_TM_RAW
+                && (cfg->resolution == 8u || cfg->resolution == 16u)
+                && dev->port != NULL
+                && dev->port->engine_sample_raw_block != NULL
+                && ((dev->port->engine_status64 != NULL
+                     && dev->port->engine_sample64 != NULL)
+                    || (dev->port->engine_sample != NULL
+                        && dev->sample_fn == dev->port->engine_sample))) {
+                if ((uint32_t)o + (uint32_t)clen > ENF_MTU_PAYLOAD) {
+                    return;
                 }
-                o = (uint16_t)(o + wlen);
+                dev->port->engine_sample_raw_block(chans[ci], n, wcount,
+                                                   cfg->resolution,
+                                                   dev->dg + o);
+                o = (uint16_t)(o + clen);
+            } else {
+                for (w = 0; w < wcount; w++) {
+                    uint16_t wlen = pack_window_src(cfg->transfer, k, chans[ci],
+                                                    n + w * k, cfg->resolution,
+                                                    src_device, dev,
+                                                    dev->dg + o,
+                                                    (uint16_t)(ENF_MTU_PAYLOAD - o));
+                    if (wlen != wb) {
+                        return;                 /* internal inconsistency: abort */
+                    }
+                    o = (uint16_t)(o + wlen);
+                }
             }
             h = (uint16_t)(h + 3 + clen);
         }
@@ -577,11 +594,12 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
  * window_bytes / window_grid is the transfer mode's compression: RAW
  * spends 2 bytes on 1 grid sample, MIN/MAX spends 4 on K, and every
  * single-value mode (AVG, RMS, SUM, SKIP) spends 2 on K. */
-static void enf_window_shape(uint8_t transfer, uint16_t k,
-                             uint32_t *wbytes, uint32_t *wgrid)
+static void enf_window_shape_ex(uint8_t transfer, uint16_t k, uint8_t resolution,
+                                uint32_t *wbytes, uint32_t *wgrid)
 {
     if (transfer == ENF_TM_RAW || k == 0u) {
-        *wbytes = 2u; *wgrid = 1u;
+        *wbytes = (resolution == 8u) ? 1u : 2u;
+        *wgrid = 1u;
     } else if (transfer == ENF_TM_MINMAX || transfer == ENF_TM_SUM) {
         /* MIN/MAX is two i16 extremes; SUM is one i32 accumulator. Both
          * spend FOUR bytes per window. Measuring caught this: the first
@@ -595,38 +613,59 @@ static void enf_window_shape(uint8_t transfer, uint16_t k,
     }
 }
 
-uint32_t ENF_StreamGridPerDatagram(uint8_t nch, uint8_t transfer, uint16_t k)
+uint32_t ENF_StreamGridPerDatagramEx(uint8_t nch, uint8_t transfer, uint16_t k,
+                                     uint8_t resolution)
 {
     uint32_t usable, per_ch, wbytes, wgrid, windows;
     if (nch == 0u) return 0u;
-    enf_window_shape(transfer, k, &wbytes, &wgrid);
+    enf_window_shape_ex(transfer, k, resolution, &wbytes, &wgrid);
     /* the datagram header, then three bytes of chunk header per channel */
     usable = (uint32_t)ENF_MTU_PAYLOAD - 20u - 3u * (uint32_t)nch;
     per_ch = usable / (uint32_t)nch;
-    per_ch &= ~1u;                      /* whole 16-bit samples only */
+    if (wbytes >= 2u) {
+        per_ch &= ~1u;                  /* whole 16-bit samples only */
+    }
     windows = per_ch / wbytes;
     if (windows == 0u) return 0u;
     return windows * wgrid;
 }
 
-uint64_t ENF_StreamWireBytes(uint8_t nch, uint8_t transfer, uint16_t k,
-                             uint64_t grid)
+uint64_t ENF_StreamWireBytesEx(uint8_t nch, uint8_t transfer, uint16_t k,
+                               uint8_t resolution, uint64_t grid)
 {
-    uint32_t gpd = ENF_StreamGridPerDatagram(nch, transfer, k);
+    uint32_t gpd = ENF_StreamGridPerDatagramEx(nch, transfer, k, resolution);
     uint32_t wbytes, wgrid;
     uint64_t dgrams, payload;
     if (gpd == 0u || nch == 0u || grid == 0u) return 0u;
-    enf_window_shape(transfer, k, &wbytes, &wgrid);
+    enf_window_shape_ex(transfer, k, resolution, &wbytes, &wgrid);
     dgrams = (grid + gpd - 1u) / gpd;
     payload = (grid / wgrid) * (uint64_t)wbytes * (uint64_t)nch;
     return dgrams * (20u + 3u * (uint64_t)nch) + payload;
 }
 
+uint64_t ENF_StreamAggregateBpsEx(uint8_t nch, uint8_t transfer, uint16_t k,
+                                  uint8_t resolution, uint32_t rate_hz)
+{
+    /* One second of grid samples is exactly `rate_hz` of them. */
+    return ENF_StreamWireBytesEx(nch, transfer, k, resolution,
+                                 (uint64_t)rate_hz);
+}
+
+uint32_t ENF_StreamGridPerDatagram(uint8_t nch, uint8_t transfer, uint16_t k)
+{
+    return ENF_StreamGridPerDatagramEx(nch, transfer, k, 16u);
+}
+
+uint64_t ENF_StreamWireBytes(uint8_t nch, uint8_t transfer, uint16_t k,
+                             uint64_t grid)
+{
+    return ENF_StreamWireBytesEx(nch, transfer, k, 16u, grid);
+}
+
 uint64_t ENF_StreamAggregateBps(uint8_t nch, uint8_t transfer, uint16_t k,
                                 uint32_t rate_hz)
 {
-    /* One second of grid samples is exactly `rate_hz` of them. */
-    return ENF_StreamWireBytes(nch, transfer, k, (uint64_t)rate_hz);
+    return ENF_StreamAggregateBpsEx(nch, transfer, k, 16u, rate_hz);
 }
 
 uint64_t ENF_StreamPackedAggregateBps(uint8_t nch, uint8_t bits,

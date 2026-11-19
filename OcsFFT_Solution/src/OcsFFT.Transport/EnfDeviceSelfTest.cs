@@ -95,10 +95,12 @@ namespace Enf.OcsFFT.Transport
 
         internal static void CheckB3LinkBudgetAndStartFault()
         {
-            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(2000000.0, 1, EnfProtocol.TmRaw, 1),
-                "B3 link budget: 1 ch x 2 MS/s RAW fits 10 MB/s Ethernet wire budget");
+            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(3600000.0, 1, EnfProtocol.TmRaw, 1, 16, false, 10000000L),
+                "B3 link budget: 1 ch x 3.6 MS/s 16-bit RAW fits 10 MB/s Ethernet wire budget");
+            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(6000000.0, 1, EnfProtocol.TmRaw, 1, 8, false, 10000000L),
+                "B3 link budget: 1 ch x 6.0 MS/s 8-bit RAW fits 10 MB/s Ethernet wire budget");
             SelfTest.Check(!EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmRaw, 1),
-                "B3 link budget: 3 ch x 2 MS/s RAW exceeds 10 MB/s Ethernet wire budget");
+                "B3 link budget: 3 ch x 2 MS/s 16-bit RAW exceeds 10 MB/s Ethernet wire budget");
             SelfTest.Check(EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmMinmax, 4),
                 "B3 link budget: 3 ch x 2 MS/s MINMAX/4 fits 10 MB/s Ethernet wire budget");
 
@@ -115,33 +117,49 @@ namespace Enf.OcsFFT.Transport
                 dev.Open();
                 byte[] pl1, pl2;
                 byte seq1, seq2;
-                var req1 = new AcquisitionRequest { SampleRateHz = 2000000 };
+                var req1 = new AcquisitionRequest { SampleRateHz = 6000000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
                 req1.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 dev.Configure(req1);
                 bool mask1Ok = fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out pl1, out seq1)
                     && pl1 != null && pl1.Length >= 3 && pl1[0] == 0x10 && pl1[2] == 0x01;
 
-                var req2Fail = new AcquisitionRequest { SampleRateHz = 2000000 };
+                var req2Fail = new AcquisitionRequest { SampleRateHz = 6000000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
                 req2Fail.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 req2Fail.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
-                bool dual2mRefused = false;
+                bool dual6mRefused = false;
                 try { dev.Configure(req2Fail); }
-                catch (ArgumentException) { dual2mRefused = true; }
+                catch (ArgumentException) { dual6mRefused = true; }
 
-                var req2Ok = new AcquisitionRequest { SampleRateHz = 1000000 };
+                var req2Ok = new AcquisitionRequest { SampleRateHz = 4500000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
                 req2Ok.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 req2Ok.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
                 dev.Configure(req2Ok);
                 bool mask2Ok = fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out pl2, out seq2)
                     && pl2 != null && pl2.Length >= 3 && pl2[0] == 0x10 && pl2[2] == 0x03;
 
-                var req2Minmax = new AcquisitionRequest { SampleRateHz = 2000000 };
-                req2Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
-                req2Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
-                dev.Configure(req2Minmax, EnfProtocol.TmMinmax, 4);
+                var req3Minmax = new AcquisitionRequest { SampleRateHz = 2000000, ResolutionBits = 16, SampleTimeCyclesX10 = 15 };
+                req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+                dev.Configure(req3Minmax, EnfProtocol.TmMinmax, 4);
 
-                SelfTest.Check(mask1Ok && dual2mRefused && mask2Ok,
-                    "Channel-selective start limit: 1 ch @ 2 MS/s (mask 0x01) & 2 ch @ 1 MS/s (mask 0x03) pass; 2 ch @ 2 MS/s RAW refused");
+                SelfTest.Check(mask1Ok && dual6mRefused && mask2Ok,
+                    "Resolution- & link-aware start limit: 1 ch @ 6 MS/s 8b & 2 ch @ 4.5 MS/s 8b pass; 2 ch @ 6 MS/s 8b refused");
+            }
+
+            // Future 480 Mbps USB / external ADC board: GET_INFO TagLinkBudgetBps (0x49)
+            // lifts the wire budget to 40 MB/s and non-STM32 board ID unlocks > 6 MS/s up to 24 MS/s.
+            using (var fakeUsb = new FakeEnfBoard { BoardId = "FPGA-USB2", BoardModel = "Future USB2 ADC", LinkBudgetBps = 40000000u })
+            using (var devUsb = new EnfDevice(fakeUsb, fakeUsb.Source, null))
+            {
+                devUsb.Open();
+                var reqFast = new AcquisitionRequest { SampleRateHz = 16000000, ResolutionBits = 16, SampleTimeCyclesX10 = 15 };
+                reqFast.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                devUsb.Configure(reqFast);
+                SelfTest.Check(devUsb.Capabilities.LinkBudgetBytesPerSecond == 40000000L
+                    && devUsb.Capabilities.MaxSampleRateHz == 24000000.0
+                    && devUsb.State == DeviceState.Armed,
+                    "Future 480 Mbps USB / external ADC scaling: TagLinkBudgetBps=40 MB/s permits 1 ch @ 16 MS/s 16-bit");
             }
         }
 
@@ -229,8 +247,10 @@ namespace Enf.OcsFFT.Transport
                     && device.Capabilities.Channels[1].Id == "CH2"
                     && device.Capabilities.Channels[2].Id == "CH3"
                     && device.Capabilities.Channels[1].Profile.Unit == "V"
-                    && device.Capabilities.Channels[2].Name.Contains("ADC3")
-                    && device.Capabilities.MaxSampleRateHz == 2000000.0
+                    && device.Capabilities.Channels[0].Name.Contains("ADC3")
+                    && device.Capabilities.Channels[2].Name.Contains("ADC1")
+                    && device.Capabilities.MaxSampleRateHz == 6000000.0
+                    && device.Capabilities.LinkBudgetBytesPerSecond == 10000000L
                     && device.Capabilities.DacChannelCount == 2
                     && device.Capabilities.DacPinNames.Count == 2
                     && device.Capabilities.DacPinNames[0] == "PA4"
@@ -240,10 +260,10 @@ namespace Enf.OcsFFT.Transport
                     && device.Capabilities.LaPinNames[0] == "PH8"
                     && device.Capabilities.LaPinNames[2] == "PH11"
                     && device.Capabilities.LaSupportedGroups == 0x01,
-                    "capabilities from GET_INFO (fw p1f, model, CH1/CH2/CH3, 2.0 MHz cap, 2x DAC PA4/PA5, 7x Port H LA)");
+                    "capabilities from GET_INFO (fw p1f, model, CH1=PF7/ADC3, CH2=PA6/ADC2, CH3=PA3/ADC1, 6.0 MHz silicon cap, 10 MB/s link budget)");
                 SelfTest.Check(device.Capabilities.Channels[0].MinRateHz == 3663.0
-                    && device.Capabilities.Channels[2].MaxRateHz == 2000000.0,
-                    "the honest rate window in the caps (3663 Hz ARR floor .. 2.0 MS/s kernel ceiling)");
+                    && device.Capabilities.Channels[2].MaxRateHz == 6000000.0,
+                    "the honest rate window in the caps (3663 Hz ARR floor .. 6.0 MS/s 8-bit 1.5c ceiling)");
                 SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) >= 1,
                     "open sent the blind STOP first (the leftover-session law)");
                 List<byte> openSequence = fake.CommandSequence();
@@ -736,34 +756,31 @@ namespace Enf.OcsFFT.Transport
                 why = "";
                 try
                 {
-                    var request = new AcquisitionRequest { SampleRateHz = 2500000 };
+                    var request = new AcquisitionRequest { SampleRateHz = 6500000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
                     request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                     device.Configure(request);
                 }
                 catch (ArgumentException ex) { refused = true; why = ex.Message; }
-                SelfTest.Check(refused && why.Contains("2000000"),
-                    "above the kernel ceiling: refused locally (2.0 MS/s)",
+                SelfTest.Check(refused && why.Contains("6000000"),
+                    "above the physical silicon ceiling: refused locally (6.0 MS/s @ 8-bit 1.5c)",
                     why);
                 SelfTest.Check(device.State == DeviceState.Idle
                     && fakeWindow.CommandCount(EnfProtocol.CmdSetAcqConfig) == 0,
                     "the refusals never touched the wire (no SET_ACQ_CONFIG sent)");
             }
 
-            // ---- R251r: the sender ceiling — the pre-flight refusal's law
-            //      (rate x channels > 2.0M samples/s: the board's own finals
-            //      dropped 2.9M then 6.9M at the source at 3 x 1 MS/s, while
-            //      2 x 1 MS/s and 3 x 500 kS/s shipped produced = sent) ----
+            // ---- Real wire-budget gate (10 MB/s on 100 Mbps Ethernet) ----
             SelfTest.Check(
                 EnfStreamLimits.TotalStreamRateFits(500000.0, 3)
                 && EnfStreamLimits.TotalStreamRateFits(1000000.0, 2)
                 && EnfStreamLimits.TotalStreamRateFits(2000000.0, 1)
                 && EnfStreamLimits.TotalStreamRateFits(100000.0, 4)
-                && !EnfStreamLimits.TotalStreamRateFits(1000000.0, 3)
-                && !EnfStreamLimits.TotalStreamRateFits(500000.0, 5)
+                && EnfStreamLimits.TotalStreamRateFits(1000000.0, 3)
+                && !EnfStreamLimits.TotalStreamRateFits(2000000.0, 3)
                 && !EnfStreamLimits.TotalStreamRateFits(1000000.0, 0)
                 && !EnfStreamLimits.TotalStreamRateFits(0.0, 2)
-                && EnfStreamLimits.MaxTotalStreamSamplesPerSecond == 2.0e6,
-                "the sender ceiling: the board's proven boundary — 3 x 500k, 2 x 1M, 1 x 2M and 4 x 100k all FIT (<= 2.0M stream samples/s), 3 x 1M and 5 x 500k are REFUSED (the board dropped 2.9M then 6.9M at the source at 3 x 1M — its own finals), and degenerate asks (no channels, no rate) are refused, never thrown");
+                && EnfStreamLimits.MaxLinkBudgetBytesPerSecond == 10000000L,
+                "wire budget gate: 3 x 500k, 2 x 1M, 1 x 2M, 3 x 1M all FIT 10 MB/s; 3 x 2M (12 MB/s) and degenerate asks are REFUSED");
 
             // ---- R280: the hardware-FFT parity plane. SET_FFT_CONFIG is
             //      the one command LEGAL WHILE STREAMING, and the 0xFC
@@ -1954,6 +1971,7 @@ namespace Enf.OcsFFT.Transport
         // not claim to implement a future board's acquisition engine.
         public string BoardId = "ENF-H743";
         public string BoardModel = "EWB-NANO-FULL V6";
+        public uint LinkBudgetBps = 10000000u;
         public byte LogicCount = 7;
         public byte LogicGroups = 0x01;
         // Mirrors the device's sticky TLV semantics, not its acquisition engine.
@@ -2032,7 +2050,7 @@ namespace Enf.OcsFFT.Transport
             17, 1, 0x17, 0x1B,  5, 1, 0x7A, 0x14
         };
         private static readonly byte[] FakePwmPinNames =
-            Encoding.ASCII.GetBytes("PA3\0PA6\0PF7");
+            Encoding.ASCII.GetBytes("PF7\0PA6\0PA3");
         // R151: the fake's pattern core state (mini enf_pwm.c)
         private sealed class FakePattern
         {
@@ -2162,7 +2180,8 @@ namespace Enf.OcsFFT.Transport
                         EnfProtocol.Tlv(EnfProtocol.TagLaPinNames,
                             Encoding.ASCII.GetBytes(LogicPinNames)),
                         EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { LogicGroups }),
-                        EnfProtocol.TlvU32(EnfProtocol.TagVrefMeasUv, 3284000u)));
+                        EnfProtocol.TlvU32(EnfProtocol.TagVrefMeasUv, 3284000u),
+                        EnfProtocol.TlvU32(EnfProtocol.TagLinkBudgetBps, LinkBudgetBps)));
                     break;
                 case EnfProtocol.CmdSetPwm:
                     HandleSetPwm(cmd, seq, payload);
