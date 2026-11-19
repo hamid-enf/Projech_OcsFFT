@@ -19195,7 +19195,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateVerticalReadouts();
             UpdateTimebaseReadout();
             UpdateXReadouts();
-            ConfigureVerticalGraticule();
+            ApplyGraticule();
             if (!_running)
             {
                 RedrawFrozenRecord();
@@ -19325,7 +19325,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _viewLocked = false;
                 ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
-                ConfigureVerticalGraticule();
+                ApplyGraticule();
                 UpdateVerticalReadouts();
                 UpdateTriggerLevelMarker();
                 UpdateTriggerSignalStats();

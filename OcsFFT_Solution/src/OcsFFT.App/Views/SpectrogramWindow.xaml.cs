@@ -1509,10 +1509,10 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_programmaticPin) return;
             UpdateSlice();
-            NativeSpectrogramChart src = ReferenceEquals(sender, SpectrogramChart2)
+            Controls.NativeSpectrogramChart src = ReferenceEquals(sender, SpectrogramChart2)
                 ? SpectrogramChart2
                 : SpectrogramChart;
-            NativeSpectrogramChart other = ReferenceEquals(src, SpectrogramChart)
+            Controls.NativeSpectrogramChart other = ReferenceEquals(src, SpectrogramChart)
                 ? SpectrogramChart2
                 : SpectrogramChart;
             double x0, x1, y0, y1;
