@@ -1264,6 +1264,7 @@ namespace Enf.OcsFFT.App.Views
         /// WaveformHost — every existing ScopeChart reference keeps
         /// resolving to this same instance, docked or floating.</summary>
         private readonly Enf.OcsFFT.App.Controls.NativeScopeChart ScopeChart;
+        private bool _uiReady;
 
         public OscilloscopeWindow(PerformanceProfile profile)
         {
@@ -1763,6 +1764,9 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.App.Services.ScopeTapHub.AssistantActionRequested += OnAssistantActionRequested;
             Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested += OnCrossWindowNavigate;
             Closed += OnWindowClosed;
+            _uiReady = true;
+            UpdateCouplingUnit();
+            UpdateTriggerControls();
             UpdateStatus();
         }
 
@@ -4676,6 +4680,10 @@ namespace Enf.OcsFFT.App.Views
                 double sweepRate = _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;
                 _lastWindowT0 = 0;
                 _lastWindowSpanSeconds = sweepRate > 0 ? n / sweepRate : 0;
+                if (display == 0 && !IsChartRenderMuted && !_viewLocked && _lastWindowSpanSeconds > 0)
+                {
+                    ScopeChart.SetXRange(0.0, _lastWindowSpanSeconds);
+                }
                 _captureCount++;
                 InvalidateSearchForNewWindow();   // R221: a new window invalidates the search marks over the old one
             }
@@ -5222,6 +5230,12 @@ namespace Enf.OcsFFT.App.Views
         private bool TryReadTriggerOptions(out string error)
         {
             error = null;
+            if (TrigChannelCombo == null || TrigTypeCombo == null || TrigEdgeCombo == null
+                || TrigCouplingCombo == null || TrigLevelBox == null || _chanCfg == null)
+            {
+                error = "Trigger controls are initializing.";
+                return false;
+            }
             // Stage the entire candidate before publishing it. A refused
             // live edit must leave the last accepted trigger untouched.
             var next_trigChannel = _trigChannel;
@@ -5640,6 +5654,14 @@ namespace Enf.OcsFFT.App.Views
             // lines — fast. Every triggered run now starts with the same
             // clean slate (the first capture redraws within one window).
             ScopeChart.ClearAll();
+            _viewLocked = false;
+            ReleasePageAnchor();
+            if (_activeSampleRate > 0 && _preSamples + _postSamples > 0)
+            {
+                ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+                ScopeChart.SetXRange(-_preSamples / _activeSampleRate, _postSamples / _activeSampleRate);
+            }
+            UpdateTriggerLevelMarker();
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", ArmRunResolutionBits(),
@@ -5891,7 +5913,7 @@ namespace Enf.OcsFFT.App.Views
         /// them.</para></summary>
         private void UpdateTriggerLevelMarker()
         {
-            if (ScopeChart == null || _vdiv == null || _position == null) return;   // during InitializeComponent
+            if (!_uiReady || ScopeChart == null || _vdiv == null || _position == null || _chanCfg == null) return;   // during InitializeComponent
             bool wanted = _triggerMode && DisplayMode == 0 && !AutoScaleY;
             if (!wanted)
             {
@@ -6109,7 +6131,8 @@ namespace Enf.OcsFFT.App.Views
                         result = TriggeredAcquisition.CaptureMulti(
                             _sources, triggerChannel, rawLevel, edge,
                             _preSamples * capDecim, _postSamples * capDecim, 4096,
-                            delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); });
+                            delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); },
+                            true);
                     }
                     else
                     {
@@ -6117,7 +6140,8 @@ namespace Enf.OcsFFT.App.Views
                             _sources, triggerChannel, advanced,
                             _preSamples * capDecim, _postSamples * capDecim, 4096,
                             delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); },
-                            pairedChannel);
+                            pairedChannel,
+                            true);
                     }
                 }
                 catch (Exception ex)
@@ -15490,6 +15514,10 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateStatusInner()
         {
+            if (!_uiReady || StatusText == null || _measurements == null || _cells == null || _chanCfg == null)
+            {
+                return;
+            }
             string tier = _profile.Tier.Label();
             if (_running && _triggerMode)
             {
@@ -19905,6 +19933,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAcquisitionConfigChanged(object sender, RoutedEventArgs e)
         {
+            if (!_uiReady) return;
             UpdateCouplingUnit();
             // R665 (B12): this handler carries the WHOLE trigger panel --
             // the same boxes BuildFileTrigger reads for the search. Marks
@@ -20107,7 +20136,7 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private void OnTrigTypeChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (PulseTrigPanel == null) return; // during InitializeComponent
+            if (!_uiReady || PulseTrigPanel == null) return; // during InitializeComponent
             UpdateTriggerControls();
             // R665 (B12): the family IS the question — leaving pulse-width
             // marks on screen under a runt panel was the worst of the
