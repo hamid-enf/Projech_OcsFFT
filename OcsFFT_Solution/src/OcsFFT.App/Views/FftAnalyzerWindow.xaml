@@ -257,12 +257,21 @@
             <StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="130" />
+                        <ColumnDefinition Width="105" />
+                        <ColumnDefinition Width="72" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Label Content="Excursion (dB)" />
                     <TextBox Grid.Column="1" x:Name="ExcursionBox" Text="6"
                              ToolTip="A peak qualifies when its topographic prominence reaches this many dB." />
+                    <TextBlock Grid.Column="2" Text="Ch:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                    <ComboBox Grid.Column="3" x:Name="MarkerChannelCombo" SelectedIndex="0" SelectionChanged="OnMarkerChannelChanged"
+                              ToolTip="Target channel for Peak search &amp; readout when Dual-Channel (CH1 + CH2) is active.">
+                        <ComboBoxItem Content="Auto (Both)" />
+                        <ComboBoxItem Content="CH1" />
+                        <ComboBoxItem Content="CH2" />
+                    </ComboBox>
                 </Grid>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                     <Button Content="Peak" MinWidth="58" Click="OnMarkerPeak"
@@ -283,16 +292,30 @@
                           Checked="OnMarkerRefineChanged" Unchecked="OnMarkerRefineChanged"
                           ToolTip="F-09: the marker readout rides the SAME estimator the analyzer's f0 path rides (the Interp combo's selection) applied to the local max under the marker — the refined line is marked '·ref'; without a peak in the marker's ±1-bin window the plain nearest-bin readout answers (never a fabricated value). Default off: the nearest-bin law." />
                 <TextBlock Text="Hold:" Margin="0,8,0,2" />
-                <ComboBox x:Name="HoldCombo" SelectedIndex="0" SelectionChanged="OnHoldChanged">
-                    <ComboBoxItem Content="Off (live trace only)" />
-                    <ComboBoxItem Content="Max hold" />
-                    <ComboBoxItem Content="Min hold" />
-                    <ComboBoxItem Content="Average hold (dB trace)" />
-                    <ComboBoxItem Content="CISPR quasi-peak detector" />
-                    <ComboBoxItem Content="CISPR average detector" />
-                    <ComboBoxItem Content="RMS power hold (FFTA)" />
-                    <ComboBoxItem Content="Exponential hold α (FFTA)" />
-                </ComboBox>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="98" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox Grid.Column="0" x:Name="HoldCombo" SelectedIndex="0" SelectionChanged="OnHoldChanged">
+                        <ComboBoxItem Content="Off (live trace only)" />
+                        <ComboBoxItem Content="Max hold" />
+                        <ComboBoxItem Content="Min hold" />
+                        <ComboBoxItem Content="Average hold (dB trace)" />
+                        <ComboBoxItem Content="CISPR quasi-peak detector" />
+                        <ComboBoxItem Content="CISPR average detector" />
+                        <ComboBoxItem Content="RMS power hold (FFTA)" />
+                        <ComboBoxItem Content="Exponential hold α (FFTA)" />
+                    </ComboBox>
+                    <ComboBox Grid.Column="1" x:Name="HoldTargetCombo" SelectedIndex="0" Margin="6,0,0,0"
+                              SelectionChanged="OnHoldTargetChanged"
+                              ToolTip="Select which channel(s) Hold applies to in Dual-Channel mode (CH1: green, CH2: violet).">
+                        <ComboBoxItem Content="Auto" />
+                        <ComboBoxItem Content="CH1" />
+                        <ComboBoxItem Content="CH2" />
+                        <ComboBoxItem Content="Both" />
+                    </ComboBox>
+                </Grid>
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                     <TextBlock Text="α (exp):" VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextDim}" />
@@ -424,9 +447,21 @@
         </GroupBox>
 
         <!-- ======================= Spectrum editor ======================= -->
-                        <GroupBox Header="SPECTRUM EDITOR — FFTA-aligned masks · bin editing · IFFT round-trip" Margin="0,10,0,0">
+                        <GroupBox Header="SPECTRUM EDITOR — masks · harmonics · IFFT → DAC / Lab" Margin="0,10,0,0">
             <!-- R71: VERTICAL rows (the dockable panel is ~340 px wide). -->
             <StackPanel>
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="88" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Edit target:" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" x:Name="EditorChannelCombo" SelectedIndex="0" SelectionChanged="OnEditorChannelChanged"
+                              ToolTip="Which channel the Spectrum Editor analyzes, edits, and reconstructs via IFFT in Dual-Channel mode.">
+                        <ComboBoxItem Content="CH1 (Primary)" />
+                        <ComboBoxItem Content="CH2 (Secondary)" />
+                    </ComboBox>
+                </Grid>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="88" />
@@ -545,7 +580,80 @@
                     <Button x:Name="RedoButton" Content="Redo" MinWidth="64" Margin="8,0,0,0" Click="OnRedo" />
                     <Button Content="Reset" MinWidth="64" Margin="8,0,0,0" Click="OnResetEditor" />
                 </StackPanel>
-                <TextBlock x:Name="EditorStateText" Text="no analysis yet" Margin="0,8,0,0" FontSize="11"
+
+                <!-- Harmonic Surgery & Spectral Noise Gate -->
+                <Separator Margin="0,8,0,6" Background="{DynamicResource Brush.Border}" />
+                <TextBlock Text="Harmonic surgery &amp; noise gate:" FontWeight="SemiBold" FontSize="11"
+                           Foreground="{DynamicResource Brush.Text}" />
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="68" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Orders:" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="HarmonicOrdersBox" Text="2,3,5"
+                             ToolTip="Comma-separated harmonic orders relative to f0 (e.g. 2,3,5 or 0 for DC)." />
+                    <Button Grid.Column="2" Content="Kill H" MinWidth="48" Margin="4,0,0,0" Click="OnKillHarmonicOrders"
+                            ToolTip="Zero the listed harmonic orders (with sidelobe guard) around f0." />
+                    <Button Grid.Column="3" Content="Keep H" MinWidth="50" Margin="4,0,0,0" Click="OnKeepHarmonicOrders"
+                            ToolTip="Keep ONLY the listed harmonic orders (plus optional DC) and zero all other bins." />
+                </Grid>
+                <WrapPanel Margin="0,6,0,0">
+                    <Button Content="Kill DC" MinWidth="56" Margin="0,0,4,4" Click="OnKillDc"
+                            ToolTip="Zero DC bin (0 Hz)." />
+                    <Button Content="Kill f0" MinWidth="56" Margin="0,0,4,4" Click="OnKillFundamental"
+                            ToolTip="Zero the fundamental H1 lobe (leave harmonics/spurs for inspection or IFFT)." />
+                    <Button Content="Keep f0" MinWidth="58" Margin="0,0,4,4" Click="OnKeepFundamentalOnly"
+                            ToolTip="Keep only the fundamental f0 lobe and zero all harmonics &amp; noise before IFFT." />
+                    <Button Content="Kill H2..8" MinWidth="64" Margin="0,0,4,4" Click="OnKillHarmonics2To8"
+                            ToolTip="Zero harmonics H2 through H8 to clean harmonic distortion before IFFT." />
+                </WrapPanel>
+                <Grid Margin="0,2,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="68" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Gate (dB):" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="SpectralGateDbBox" Text="-45"
+                             ToolTip="Zero all bins weaker than this dB threshold (spectral noise gate before IFFT)." />
+                    <Button Grid.Column="2" Content="Noise Gate" MinWidth="82" Margin="6,0,0,0" Click="OnApplySpectralGate"
+                            ToolTip="Zero all spectrum bins below the dB gate threshold." />
+                </Grid>
+
+                <!-- IFFT Reconstruction -> DAC Conditioning -> Lab Routing -->
+                <Separator Margin="0,8,0,6" Background="{DynamicResource Brush.Border}" />
+                <TextBlock Text="IFFT reconstruction → DAC &amp; Lab export:" FontWeight="SemiBold" FontSize="11"
+                           Foreground="{DynamicResource Brush.Text}" />
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="68" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="DAC fit:" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" x:Name="IfftDacModeCombo" SelectedIndex="1"
+                              SelectionChanged="OnIfftDacModeChanged"
+                              ToolTip="Conditioning applied when exporting the IFFT-reconstructed waveform to Waveform Editor, Signal Lab, or DAC.">
+                        <ComboBoxItem Content="Raw IFFT (V, unscaled)" />
+                        <ComboBoxItem Content="DAC Unipolar fit (0.15 .. Vref-0.15 V)" />
+                        <ComboBoxItem Content="DAC Centered (2.0 Vpp @ Vref/2)" />
+                    </ComboBox>
+                </Grid>
+                <TextBlock x:Name="IfftDacInfoText" Margin="0,4,0,0" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                           Text="Analyze &amp; edit to preview DAC-ready IFFT waveform." />
+                <WrapPanel Margin="0,6,0,0">
+                    <Button Content="→ Wave Editor" MinWidth="92" Margin="0,0,5,4" Click="OnSendIfftToArbEditor"
+                            ToolTip="Send the IFFT-reconstructed (DAC-fitted) waveform into Arbitrary Waveform Editor (CH1→A, CH2→B)." />
+                    <Button Content="→ Signal Lab" MinWidth="84" Margin="0,0,5,4" Click="OnSendIfftToSignalLab"
+                            ToolTip="Send the IFFT-reconstructed waveform into Signal Lab as an Arbitrary table/pair." />
+                    <Button Content="→ DAC Out" MinWidth="78" Margin="0,0,0,4" Click="OnSendIfftToBoardDac"
+                            ToolTip="Upload the DAC-fitted IFFT waveform directly to live STM32 DAC PA4 (and PA5 in dual mode)." />
+                </WrapPanel>
+
+                <TextBlock x:Name="EditorStateText" Text="no analysis yet" Margin="0,6,0,0" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
             </StackPanel>
         </GroupBox>
@@ -685,16 +793,28 @@
                 </Grid>
             </GroupBox>
             <GridSplitter x:Name="WaveformSplitter" Grid.Row="1" Height="7" HorizontalAlignment="Stretch" Background="#33FFFFFF" />
-            <GroupBox x:Name="WaveformGroup" Grid.Row="2" Header="WAVEFORM (t) — cyan: analyzed signal · orange: edited reconstruction (window-compensated IFFT round-trip)">
-                <!-- R78 (stage 7.3): tear-off — the waveform detaches into its
-                     own window (close = redock); while it floats the spectrum
-                     owns this window. DetachableHost's first deployment.
-                     R79: the chart is created in CODE-BEHIND and handed to the
-                     host — a UserControl is a XAML namescope boundary, so an
-                     x:Name'd child inside DetachableHost.HostContent cannot
-                     compile ("...already had a name registered when it was
-                     defined in another scope" — the R78 build lesson). -->
-                <controls:DetachableHost x:Name="WaveformHost" WindowTitle="FFT Analyzer — waveform" HostId="fft/waveform" />
+            <GroupBox x:Name="WaveformGroup" Grid.Row="2" Header="WAVEFORM (t) — cyan: CH1 · green: CH2 · orange: edited IFFT reconstruction">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,2,4">
+                        <TextBlock Text="Display:" VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="WaveformChannelCombo" SelectedIndex="0" Width="138" Margin="6,0,8,0"
+                                  SelectionChanged="OnWaveformChannelChanged"
+                                  ToolTip="Select which channel(s) to display on WaveformChart in Dual-Channel mode.">
+                            <ComboBoxItem Content="Both (CH1 + CH2)" />
+                            <ComboBoxItem Content="CH1 only" />
+                            <ComboBoxItem Content="CH2 only" />
+                        </ComboBox>
+                        <TextBlock x:Name="WaveformLegendText" VerticalAlignment="Center" FontSize="10.5"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="cyan: CH1 · green: CH2 · orange: IFFT" />
+                    </StackPanel>
+                    <controls:DetachableHost Grid.Row="1" x:Name="WaveformHost" WindowTitle="FFT Analyzer — waveform" HostId="fft/waveform" />
+                </Grid>
             </GroupBox>
             <Border x:Name="FftRenderPausedBanner" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed"
                     Background="#F01B1C22" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"

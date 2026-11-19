@@ -20,6 +20,16 @@ namespace Enf.OcsFFT.App.Services
         public DateTime CreatedUtc = DateTime.UtcNow;
     }
 
+    public sealed class FftWaveHandoffPayload
+    {
+        public double[] Primary = new double[0];
+        public double[] Secondary = new double[0];
+        public double SampleRateHz = 48000.0;
+        public string Label = "FFT Spectrum Editor";
+        public string TargetInstrumentId = "arb-editor";
+        public DateTime CreatedUtc = DateTime.UtcNow;
+    }
+
     public static class DspLabBridge
     {
         private static readonly object Gate = new object();
@@ -29,6 +39,9 @@ namespace Enf.OcsFFT.App.Services
 
         /// <summary>Registered by MainWindow so child instruments can focus/open another workbench instrument cleanly.</summary>
         public static Action<string> OpenInstrumentHandler;
+
+        /// <summary>Registered by MainWindow so FFT Analyzer Spectrum Editor can route reconstructed IFFT waveforms into ArbWaveEditor or SignalLab.</summary>
+        public static Action<FftWaveHandoffPayload> FftHandoffHandler;
 
         public static DspLabStimulusPayload LatestStimulus
         {
@@ -55,6 +68,24 @@ namespace Enf.OcsFFT.App.Services
         {
             Action<string> h = OpenInstrumentHandler;
             if (h != null && !string.IsNullOrEmpty(instrumentId)) h(instrumentId);
+        }
+
+        public static bool PublishFftWaveform(double[] primary, double[] secondary, double sampleRateHz, string label, string targetInstrumentId)
+        {
+            if (primary == null || primary.Length == 0) return false;
+            Action<FftWaveHandoffPayload> h = FftHandoffHandler;
+            if (h == null) return false;
+            var payload = new FftWaveHandoffPayload
+            {
+                Primary = (double[])primary.Clone(),
+                Secondary = secondary != null && secondary.Length > 0 ? (double[])secondary.Clone() : new double[0],
+                SampleRateHz = sampleRateHz > 0.0 ? sampleRateHz : 48000.0,
+                Label = string.IsNullOrWhiteSpace(label) ? "FFT Spectrum Editor" : label,
+                TargetInstrumentId = string.IsNullOrWhiteSpace(targetInstrumentId) ? "arb-editor" : targetInstrumentId,
+                CreatedUtc = DateTime.UtcNow
+            };
+            h(payload);
+            return true;
         }
     }
 }

@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.App.Controls
 {
     public sealed class NativeFftChart : Grid, IZoomableChart, IVerticalPanChart
     {
-        public const int LineCount = 6;
+        public const int LineCount = 7;
 
         private enum LineKind
         {
@@ -157,7 +157,8 @@ namespace Enf.OcsFFT.App.Controls
             Color.FromRgb(0, 200, 216),    // 2: Cyan (CH2 live trace)
             Color.FromRgb(64, 220, 134),   // 3: Green (hold / detector trace)
             Color.FromRgb(0, 200, 216),    // 4: Cyan dashed (before overlay in bars/comb)
-            Color.FromRgb(255, 82, 118)    // 5: Coral/Red (harmonic limits)
+            Color.FromRgb(255, 82, 118),   // 5: Coral/Red (harmonic limits)
+            Color.FromRgb(186, 132, 255)   // 6: Violet (CH2 hold / detector trace)
         };
 
         private readonly LineState[] _lines = new LineState[LineCount];
@@ -237,6 +238,10 @@ namespace Enf.OcsFFT.App.Controls
         public event EventHandler CursorMoved;
         public event EventHandler UserViewChanged;
         public event EventHandler ViewFit;
+
+        /// <summary>When true (for low-rate time-domain waveforms with sparse visible samples),
+        /// applies gentle overshoot-clamped Catmull-Rom interpolation when visible <= 180 samples.</summary>
+        public bool SmoothLowDensityWaveform { get; set; }
 
         public NativeFftChart()
         {
@@ -994,8 +999,8 @@ namespace Enf.OcsFFT.App.Controls
             dc.PushClip(new RectangleGeometry(plot));
             DrawRegions(dc, plot);
 
-            // Draw lines in back-to-front priority (4, 3, 2, 1, 0 so primary line 0 is crisp on top)
-            int[] drawOrder = { 5, 4, 3, 2, 1, 0 };
+            // Draw lines in back-to-front priority (6, 5, 4, 3, 2, 1, 0 so primary line 0 is crisp on top)
+            int[] drawOrder = { 6, 5, 4, 3, 2, 1, 0 };
             for (int k = 0; k < drawOrder.Length; k++)
             {
                 int idx = drawOrder[k];
@@ -1066,7 +1071,47 @@ namespace Enf.OcsFFT.App.Controls
             using (StreamGeometryContext ctx = geom.Open())
             {
                 bool open = false;
-                if (visible <= maxCols * 2)
+                if (SmoothLowDensityWaveform && pen != null && pen.DashStyle == null
+                    && visible >= 4 && visible <= 180)
+                {
+                    const int SubSteps = 4;
+                    for (int i = iStart; i < iEnd; i++)
+                    {
+                        double y1 = ys[i];
+                        double y2 = ys[i + 1];
+                        if (double.IsNaN(y1) || double.IsInfinity(y1) || double.IsNaN(y2) || double.IsInfinity(y2))
+                        {
+                            open = false;
+                            continue;
+                        }
+                        double y0 = (i > 0 && !double.IsNaN(ys[i - 1]) && !double.IsInfinity(ys[i - 1])) ? ys[i - 1] : y1;
+                        double y3 = (i + 2 < n && !double.IsNaN(ys[i + 2]) && !double.IsInfinity(ys[i + 2])) ? ys[i + 2] : y2;
+                        double x1 = x0 + i * dx;
+                        double x2 = x0 + (i + 1) * dx;
+                        double segMin = Math.Min(y1, y2) - 0.12 * Math.Abs(y2 - y1);
+                        double segMax = Math.Max(y1, y2) + 0.12 * Math.Abs(y2 - y1);
+                        if (!open)
+                        {
+                            ctx.BeginFigure(new Point(XToScreen(x1, plot), YToScreen(y1, plot)), false, false);
+                            open = true;
+                        }
+                        for (int s = 1; s <= SubSteps; s++)
+                        {
+                            double t = (double)s / SubSteps;
+                            double t2 = t * t;
+                            double t3 = t2 * t;
+                            double yInterp = 0.5 * ((2.0 * y1)
+                                + (-y0 + y2) * t
+                                + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * t2
+                                + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * t3);
+                            if (yInterp < segMin) yInterp = segMin;
+                            if (yInterp > segMax) yInterp = segMax;
+                            double xInterp = x1 + (x2 - x1) * t;
+                            ctx.LineTo(new Point(XToScreen(xInterp, plot), YToScreen(yInterp, plot)), true, false);
+                        }
+                    }
+                }
+                else if (visible <= maxCols * 2)
                 {
                     for (int i = iStart; i <= iEnd; i++)
                     {

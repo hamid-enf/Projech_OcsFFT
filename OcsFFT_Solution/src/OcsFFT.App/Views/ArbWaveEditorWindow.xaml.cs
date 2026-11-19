@@ -407,14 +407,28 @@ namespace Enf.OcsFFT.App.Views
         /// (Signal Peeler / Zero-Phase Filter / Demodulator) into ArbWaveEditor Channel A.</summary>
         public void LoadExternalWaveform(double[] samples, double sampleRateHz, string sourceLabel)
         {
-            if (samples == null || samples.Length == 0) return;
+            LoadExternalDualWaveform(samples, null, sampleRateHz, sourceLabel);
+        }
+
+        /// <summary>1-click dual-channel waveform handoff (e.g. from FFT Spectrum Editor IFFT reconstruction)
+        /// into ArbWaveEditor Channel A (and optional Channel B).</summary>
+        public void LoadExternalDualWaveform(double[] chA, double[] chB, double sampleRateHz, string sourceLabel)
+        {
+            if (chA == null || chA.Length == 0) return;
             double fs = sampleRateHz > 0.0 ? sampleRateHz : 48000.0;
+            string label = string.IsNullOrEmpty(sourceLabel) ? "External waveform" : sourceLabel;
+            if (chB != null && chB.Length > 0)
+            {
+                SetEditingChannel(true);
+                SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
+                BuiltTable((double[])chB.Clone(), fs, label + " (CH2)");
+            }
             SetEditingChannel(false);
             SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
-            string label = string.IsNullOrEmpty(sourceLabel) ? "MSO Signal Peeler" : sourceLabel;
-            BuiltTable((double[])samples.Clone(), fs, label);
-            HintText.Text = "Loaded " + samples.Length.ToString(CultureInfo.InvariantCulture)
-                + " recovered samples @ " + fs.ToString("0.###", CultureInfo.InvariantCulture)
+            BuiltTable((double[])chA.Clone(), fs, label + (chB != null && chB.Length > 0 ? " (CH1)" : ""));
+            HintText.Text = "Loaded " + chA.Length.ToString(CultureInfo.InvariantCulture)
+                + (chB != null && chB.Length > 0 ? " (CH1+CH2)" : "")
+                + " samples @ " + fs.ToString("0.###", CultureInfo.InvariantCulture)
                 + " Hz from " + label + ".";
         }
 

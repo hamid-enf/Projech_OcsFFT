@@ -4526,9 +4526,11 @@ namespace Enf.OcsFFT.App.Views
 
         private int AutoSweepBudgetMs()
         {
-            // Keep AUTO free-run responsive even on slow timebases / low sample rates.
+            // Keep AUTO free-run responsive while giving slow timebases / low sample rates
+            // enough wall-clock budget to complete a full triggered window capture.
             double windowSeconds = _displayWindowSamples / Math.Max(1.0, _activeSampleRate);
-            return Math.Max(180, Math.Min(1200, (int)(windowSeconds * 2500.0)));
+            int minForWindow = (int)Math.Ceiling(windowSeconds * 2200.0) + 300;
+            return Math.Max(260, Math.Min(4000, Math.Max(minForWindow, (int)(windowSeconds * 2500.0))));
         }
 
         private void OnAutoSweepTimer(object sender, EventArgs e)
@@ -4744,14 +4746,23 @@ namespace Enf.OcsFFT.App.Views
                 RefreshOrInvalidateSearchForNewWindow(false);
             }
             _lastTriggerStatus = "AUTO (free-run)";
+            // _lastAutoSweepChunk is already front-end processed (display volts), so
+            // pass display-domain thresholds (_trigLevel/_trigLower/_trigUpper) and
+            // pass _glitchMax for Glitch instead of _pulseMax.
             string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
-                _lastAutoSweepChunk, _activeSampleRate, _trigType, RawTrigLevel(),
-                OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _trigHyst,
-                _pulseMin, _pulseMax, _trigChannel, _setupHoldDataChannel,
+                _lastAutoSweepChunk, _activeSampleRate, _trigType, _trigLevel,
+                _trigLower, _trigUpper, _trigHyst,
+                _pulseMin, _trigType == 4 ? _glitchMax : _pulseMax,
+                _trigChannel, _setupHoldDataChannel,
                 null, _shDataLevel);
             if (!string.IsNullOrEmpty(diag))
             {
                 ConfigHint.Text = "AUTO (free-run) — " + diag;
+            }
+            else if (ConfigHint.Text != null && (ConfigHint.Text.StartsWith("AUTO (free-run)", StringComparison.Ordinal)
+                || ConfigHint.Text.StartsWith("Triggered \u2014 still WAITING", StringComparison.Ordinal)))
+            {
+                ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();
             }
             UpdateTriggerLevelMarker();   // R664: AUTO is still waiting for that level — show it
             UpdateStatus();
@@ -5845,13 +5856,13 @@ namespace Enf.OcsFFT.App.Views
                     {
                         diagChunk = _deepWindow[_trigChannel];
                     }
-                    double diagLevel = (_chanCfg != null && _trigChannel >= 0 && _trigChannel < _chanCfg.Length
-                        && _chanCfg[_trigChannel].Coupling == ChannelCoupling.AC)
-                        ? _trigLevel : RawTrigLevel();
+                    // diagChunk is in display volts (coupled); diagnose against display thresholds
+                    // and pass _glitchMax for Glitch instead of _pulseMax.
                     string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
-                        diagChunk, _activeSampleRate, _trigType, diagLevel,
+                        diagChunk, _activeSampleRate, _trigType, _trigLevel,
                         _trigLower, _trigUpper, _trigHyst,
-                        _pulseMin, _pulseMax, _trigChannel, _setupHoldDataChannel,
+                        _pulseMin, _trigType == 4 ? _glitchMax : _pulseMax,
+                        _trigChannel, _setupHoldDataChannel,
                         null, _shDataLevel);
                     string familyNote = "";
                     if (_trigType == 3)
@@ -6014,7 +6025,7 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateTriggerLevelMarker()
         {
             if (!_uiReady || ScopeChart == null || _vdiv == null || _position == null || _chanCfg == null) return;   // during InitializeComponent
-            bool wanted = _triggerMode && DisplayMode == 0 && !AutoScaleY;
+            bool wanted = _triggerMode && DisplayMode == 0;
             if (!wanted)
             {
                 if (_trigMarkerOn)
@@ -6035,6 +6046,22 @@ namespace Enf.OcsFFT.App.Views
             if (!(vdiv > 0)) return;
             string trigUnit = ChannelUnit(ch);
             double posCh = PositionOf(ch);
+            double visYMin = -GraticuleHalfDivisions;
+            double visYMax = GraticuleHalfDivisions;
+            if (AutoScaleY)
+            {
+                double autoLo, autoHi;
+                if (ScopeChart.TryGetVisibleYRange(out autoLo, out autoHi) && autoHi > autoLo)
+                {
+                    visYMin = autoLo;
+                    visYMax = autoHi;
+                }
+                else
+                {
+                    visYMin = -1e6;
+                    visYMax = 1e6;
+                }
+            }
 
             var guideYs = new List<double>(4);
             var guideLabels = new List<string>(4);
@@ -6047,11 +6074,11 @@ namespace Enf.OcsFFT.App.Views
                 if (!(vd > 0)) return;
                 double lDiv = (volts - PositionOf(targetCh)) / vd;
                 string u = ChannelUnit(targetCh);
-                if (Math.Abs(lDiv) <= GraticuleHalfDivisions)
+                if (lDiv >= visYMin && lDiv <= visYMax)
                 {
                     guideYs.Add(lDiv);
                     guideLabels.Add(prefix + " " + KnobFormat.Engineering(volts, u));
-                    guideAbove.Add(lDiv <= 0);
+                    guideAbove.Add(lDiv <= 0.5 * (visYMin + visYMax));
                 }
                 else
                 {
@@ -6711,6 +6738,15 @@ namespace Enf.OcsFFT.App.Views
                 ? "TRIGGERED (T at " + result.TriggerIndexInWindow + " of "
                   + maxWindowLength + ", examined " + result.Examined + " samples)"
                 : "NO TRIGGER — tail shown (source exhausted or stopped)";
+            if (requireRunning && result.Triggered && ConfigHint != null && !string.IsNullOrEmpty(ConfigHint.Text))
+            {
+                if (ConfigHint.Text.StartsWith("AUTO (free-run)", StringComparison.Ordinal)
+                    || ConfigHint.Text.StartsWith("Triggered \u2014 still WAITING", StringComparison.Ordinal)
+                    || ConfigHint.Text.StartsWith("AUTO: the capture task", StringComparison.Ordinal))
+                {
+                    ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();
+                }
+            }
             UpdateStatus();
             // R654 (F5): a held readout keeps describing the trace that is
             // on screen. A frozen trace under live numbers is a lie with
@@ -13530,8 +13566,11 @@ namespace Enf.OcsFFT.App.Views
         private int _searchGeneration;    // R665 (B12): the worker's R282i supersession guard
         private bool _liveSearchActive;   // Sticky/live Mark-all across incoming triggered windows
         private volatile bool _liveSearchBusy;
+        private volatile bool _liveSearchPending;
         private long _lastLiveSearchTicks;
         private bool _suppressAutoSeed;
+        private bool _suppressTriggerApply;
+        private string _lastFitSummaryNote;
         private readonly bool[] _userEditedTrigFamily = new bool[12];
         private long _lastSignalStatsTicks;
 
@@ -13553,15 +13592,17 @@ namespace Enf.OcsFFT.App.Views
             UpdateSearchLiveBadge();
             if (_liveSearchActive && DisplayMode == 0 && _deepWindowFullRate && (!_running || _triggerMode))
             {
-                if (!immediate)
+                if (!immediate && (_liveSearchBusy || MonoClock.MsBetween(_lastLiveSearchTicks, nowTicks) < 120.0))
                 {
-                    if (_liveSearchBusy || MonoClock.MsBetween(_lastLiveSearchTicks, nowTicks) < 120.0)
-                        return;
+                    _liveSearchPending = true;
+                    return;
                 }
+                _liveSearchPending = false;
                 _lastLiveSearchTicks = nowTicks;
                 StartSearchScan(true);
                 return;
             }
+            _liveSearchPending = false;
             InvalidateSearchForNewWindow();
         }
 
@@ -13830,7 +13871,7 @@ namespace Enf.OcsFFT.App.Views
             // that is no longer on screen.
             int generation = ++_searchGeneration;
             long scanned = scan.LongLength;
-            double t0 = _lastWindowT0;
+            double t0 = _lastWindowT0 + XPosSeconds(searchChannel);
             int viewLength = view.Length;
             // R664's zone-in-VOLTS law, unchanged, now evaluated on the
             // worker: `scan` is the coupled display volts every other
@@ -13917,6 +13958,12 @@ namespace Enf.OcsFFT.App.Views
                     _liveSearchBusy = false;
                     if (generation != _searchGeneration) return;   // superseded
                     ApplySearchResult(result, fs, scan, searchChannel, seams.Length, scanned, viewLength);
+                    if (_liveSearchPending && _liveSearchActive && DisplayMode == 0 && _deepWindowFullRate && (!_running || _triggerMode))
+                    {
+                        _liveSearchPending = false;
+                        _lastLiveSearchTicks = MonoClock.Ticks;
+                        StartSearchScan(true);
+                    }
                 }));
             });
         }
@@ -20309,7 +20356,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAcquisitionConfigChanged(object sender, RoutedEventArgs e)
         {
-            if (!_uiReady) return;
+            if (!_uiReady || _suppressTriggerApply) return;
             UpdateCouplingUnit();
             if (!_suppressAutoSeed && TrigTypeCombo != null && IsTriggerParameterControl(sender))
             {
@@ -20724,16 +20771,26 @@ namespace Enf.OcsFFT.App.Views
             if (!_uiReady || TrigTypeCombo == null) return;
             int type = Math.Max(0, TrigTypeCombo.SelectedIndex);
             int ch = TrigChannelCombo == null ? 0 : Math.Max(0, Math.Min(_deepWindow.Length - 1, TrigChannelCombo.SelectedIndex));
+            _lastFitSummaryNote = null;
             if (FitTriggerParametersForFamily(type, ch, true))
             {
                 UpdateTriggerControls();
                 UpdateTriggerSignalStats();
                 InvalidateSearchForNewCriteria();
-                if (_running && _triggerMode) ApplyTriggerOptionsLive();
+                if (_running && _triggerMode)
+                {
+                    ApplyTriggerOptionsLive();
+                    if (!string.IsNullOrEmpty(_lastFitSummaryNote) && ConfigHint != null
+                        && ConfigHint.Text != null && ConfigHint.Text.StartsWith("Trigger LIVE:", StringComparison.Ordinal))
+                    {
+                        ConfigHint.Text = _lastFitSummaryNote;
+                    }
+                }
                 else
                 {
                     string err;
                     if (TryReadTriggerOptions(out err)) { UpdateTriggerLevelMarker(); UpdateStatus(); }
+                    else if (!string.IsNullOrEmpty(err) && ConfigHint != null) ConfigHint.Text = "Fit trigger: " + err;
                 }
             }
         }
@@ -20752,12 +20809,18 @@ namespace Enf.OcsFFT.App.Views
             int crossings;
             MeasureSignalSummary(samples, fs, out minV, out maxV, out midV, out lo20, out hi80,
                 out riseS, out fallS, out posPulseS, out negPulseS, out periodS, out crossings);
-            double spanV = Math.Max(1e-6, maxV - minV);
+            double spanV = Math.Max(1e-4, maxV - minV);
+            if (hi80 <= lo20 + 1e-5)
+            {
+                lo20 = midV - 0.3 * spanV;
+                hi80 = midV + 0.3 * spanV;
+            }
             double dt = 1.0 / fs;
             double hyst = Math.Round(0.02 * spanV, 6);
             string familyFitNote = null;
 
             _suppressAutoSeed = true;
+            _suppressTriggerApply = true;
             try
             {
                 switch (type)
@@ -20794,31 +20857,39 @@ namespace Enf.OcsFFT.App.Views
                     {
                         double fitLo = lo20;
                         double fitHi = hi80;
-                        int fitDir = RuntDirCombo != null ? RuntDirCombo.SelectedIndex : 0;
-                        bool foundRunt = TryFindObservedRuntBounds(samples, minV, maxV, spanV,
+                        int prefDir = RuntDirCombo != null ? RuntDirCombo.SelectedIndex : 0;
+                        int fitDir = prefDir;
+                        bool foundRunt = TryFindObservedRuntBounds(samples, minV, maxV, spanV, prefDir,
                             out fitLo, out fitHi, out fitDir);
+                        if (fitHi <= fitLo + 1e-4) fitHi = fitLo + Math.Max(1e-4, 0.2 * spanV);
                         TrigLowerBox.Text = FormatTrigVolt(fitLo);
                         TrigUpperBox.Text = FormatTrigVolt(fitHi);
                         if (RuntDirCombo != null && fitDir >= 0 && fitDir <= 1)
                             RuntDirCombo.SelectedIndex = fitDir;
-                        TrigHystBox.Text = FormatTrigVolt(Math.Min(hyst, 0.15 * Math.Max(1e-6, fitHi - fitLo)));
+                        TrigHystBox.Text = FormatTrigVolt(Math.Min(hyst, 0.15 * Math.Max(1e-4, fitHi - fitLo)));
                         if (!foundRunt)
                         {
                             familyFitNote = "note: no partial-amplitude Runt pulse detected in CH"
                                 + (ch + 1).ToString(CultureInfo.InvariantCulture)
                                 + " (Normal Trigger waits for one; switch to Triggered (auto) to free-run).";
                         }
+                        else
+                        {
+                            familyFitNote = "locked onto " + (fitDir == 1 ? "Negative" : "Positive")
+                                + " Runt [" + FormatTrigVolt(fitLo) + " .. " + FormatTrigVolt(fitHi) + " V].";
+                        }
                         break;
                     }
                     case 4: // Glitch
                     {
-                        TrigLevelBox.Text = FormatTrigVolt(midV);
-                        TrigHystBox.Text = FormatTrigVolt(hyst);
+                        double fitLevel = midV;
                         double fitMaxSec;
                         int fitPol;
                         double shortestObservedSec;
-                        bool foundGlitch = TryFindObservedGlitchLimit(samples, fs, midV, hyst,
-                            posPulseS, negPulseS, out fitMaxSec, out fitPol, out shortestObservedSec);
+                        bool foundGlitch = TryFindObservedGlitchLimit(samples, fs, minV, maxV, midV, hyst,
+                            posPulseS, negPulseS, out fitLevel, out fitMaxSec, out fitPol, out shortestObservedSec);
+                        TrigLevelBox.Text = FormatTrigVolt(fitLevel);
+                        TrigHystBox.Text = FormatTrigVolt(hyst);
                         GlitchMaxBox.Text = FormatTrigTime(fitMaxSec, dt);
                         if (GlitchPolarityCombo != null && fitPol >= 0 && fitPol <= 2)
                             GlitchPolarityCombo.SelectedIndex = fitPol;
@@ -20831,6 +20902,12 @@ namespace Enf.OcsFFT.App.Views
                                     : "")
                                 + " — Normal Trigger waits for <= " + KnobFormat.Engineering(fitMaxSec, "s")
                                 + " (use Triggered (auto) to free-run).";
+                        }
+                        else
+                        {
+                            string polName = fitPol == 1 ? "Negative" : fitPol == 2 ? "Either" : "Positive";
+                            familyFitNote = "locked onto " + polName + " Glitch <= "
+                                + KnobFormat.Engineering(fitMaxSec, "s") + " @ " + FormatTrigVolt(fitLevel) + " V.";
                         }
                         break;
                     }
@@ -20915,30 +20992,34 @@ namespace Enf.OcsFFT.App.Views
             }
             finally
             {
+                _suppressTriggerApply = false;
                 _suppressAutoSeed = false;
             }
-            if (userRequested && ConfigHint != null)
+            if (userRequested)
             {
-                ConfigHint.Text = "Trigger fitted to CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                string summary = "Trigger fitted to CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                     + " signal (" + FormatTrigVolt(minV) + " .. " + FormatTrigVolt(maxV) + " V @ "
                     + KnobFormat.Engineering(fs, "S/s") + ")"
                     + (familyFitNote != null ? " — " + familyFitNote : ".");
+                _lastFitSummaryNote = summary;
+                if (ConfigHint != null) ConfigHint.Text = summary;
             }
             return true;
         }
 
         private static bool TryFindObservedRuntBounds(double[] samples, double minV, double maxV, double spanV,
-            out double fitLo, out double fitHi, out int fitDir)
+            int preferredDir, out double fitLo, out double fitHi, out int fitDir)
         {
             fitLo = minV + 0.2 * spanV;
             fitHi = minV + 0.8 * spanV;
-            fitDir = 0;
+            fitDir = preferredDir >= 0 && preferredDir <= 1 ? preferredDir : 0;
             if (samples == null || samples.Length < 6 || !(spanV > 1e-9)) return false;
 
             double loBand = minV + 0.15 * spanV;
             double hiBand = maxV - 0.15 * spanV;
-            // Scan local peaks that exceed loBand but turn around before reaching hiBand (positive runt)
-            // and local troughs that dip below hiBand but turn around before reaching loBand (negative runt).
+            double minExcursion = 0.08 * spanV;
+            // Scan local peaks that exceed loBand by >= 8% span and return below loBand before reaching hiBand (positive runt)
+            // and local troughs that dip below hiBand by >= 8% span and return above hiBand before reaching loBand (negative runt).
             double bestPosPeak = double.NaN;
             double bestNegTrough = double.NaN;
             bool inPos = false;
@@ -20955,7 +21036,8 @@ namespace Enf.OcsFFT.App.Views
                     if (v > posMax) posMax = v;
                     if (v < loBand)
                     {
-                        if (posMax < hiBand && (double.IsNaN(bestPosPeak) || posMax > bestPosPeak))
+                        if (posMax < hiBand && posMax >= loBand + minExcursion
+                            && (double.IsNaN(bestPosPeak) || posMax > bestPosPeak))
                             bestPosPeak = posMax;
                         inPos = false;
                     }
@@ -20966,88 +21048,141 @@ namespace Enf.OcsFFT.App.Views
                     if (v < negMin) negMin = v;
                     if (v > hiBand)
                     {
-                        if (negMin > loBand && (double.IsNaN(bestNegTrough) || negMin < bestNegTrough))
+                        if (negMin > loBand && negMin <= hiBand - minExcursion
+                            && (double.IsNaN(bestNegTrough) || negMin < bestNegTrough))
                             bestNegTrough = negMin;
                         inNeg = false;
                     }
                 }
             }
-            if (!double.IsNaN(bestPosPeak))
-            {
-                fitLo = minV + 0.15 * (bestPosPeak - minV);
-                fitHi = bestPosPeak + 0.5 * (maxV - bestPosPeak);
-                if (fitHi > fitLo + 1e-6) { fitDir = 0; return true; }
-            }
-            if (!double.IsNaN(bestNegTrough))
+            bool hasPos = !double.IsNaN(bestPosPeak);
+            bool hasNeg = !double.IsNaN(bestNegTrough);
+            if (hasNeg && (!hasPos || preferredDir == 1))
             {
                 fitHi = maxV - 0.15 * (maxV - bestNegTrough);
                 fitLo = minV + 0.5 * (bestNegTrough - minV);
-                if (fitHi > fitLo + 1e-6) { fitDir = 1; return true; }
+                if (fitHi > fitLo + 1e-5) { fitDir = 1; return true; }
+            }
+            if (hasPos)
+            {
+                fitLo = minV + 0.15 * (bestPosPeak - minV);
+                fitHi = bestPosPeak + 0.5 * (maxV - bestPosPeak);
+                if (fitHi > fitLo + 1e-5) { fitDir = 0; return true; }
+            }
+            if (hasNeg)
+            {
+                fitHi = maxV - 0.15 * (maxV - bestNegTrough);
+                fitLo = minV + 0.5 * (bestNegTrough - minV);
+                if (fitHi > fitLo + 1e-5) { fitDir = 1; return true; }
             }
             return false;
         }
 
-        private static bool TryFindObservedGlitchLimit(double[] samples, double fs, double midV, double hyst,
+        private static bool TryFindObservedGlitchLimit(double[] samples, double fs,
+            double minV, double maxV, double midV, double hyst,
             double posPulseS, double negPulseS,
-            out double fitMaxSec, out int fitPol, out double shortestObservedSec)
+            out double fitLevel, out double fitMaxSec, out int fitPol, out double shortestObservedSec)
         {
             double dt = 1.0 / Math.Max(1.0, fs);
             double fallbackPw = posPulseS > 0 ? posPulseS : (negPulseS > 0 ? negPulseS : 8.0 * dt);
+            fitLevel = midV;
             fitMaxSec = Math.Max(2.0 * dt, 0.35 * fallbackPw);
             fitPol = 2; // Either
             shortestObservedSec = 0.0;
             if (samples == null || samples.Length < 4 || !(fs > 0)) return false;
 
-            var posWidths = new List<double>();
-            var negWidths = new List<double>();
-            bool above = samples[0] >= midV;
-            int lastCross = -1;
-            double armHi = midV + hyst;
-            double armLo = midV - hyst;
-            for (int i = 1; i < samples.Length; i++)
-            {
-                double v = samples[i];
-                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
-                if (!above && v >= armHi)
-                {
-                    above = true;
-                    if (lastCross >= 0) negWidths.Add((i - lastCross) / fs);
-                    lastCross = i;
-                }
-                else if (above && v <= armLo)
-                {
-                    above = false;
-                    if (lastCross >= 0) posWidths.Add((i - lastCross) / fs);
-                    lastCross = i;
-                }
-            }
-            double minPos = double.MaxValue, maxPos = 0.0;
-            for (int i = 0; i < posWidths.Count; i++)
-            {
-                if (posWidths[i] < minPos) minPos = posWidths[i];
-                if (posWidths[i] > maxPos) maxPos = posWidths[i];
-            }
-            double minNeg = double.MaxValue, maxNeg = 0.0;
-            for (int i = 0; i < negWidths.Count; i++)
-            {
-                if (negWidths[i] < minNeg) minNeg = negWidths[i];
-                if (negWidths[i] > maxNeg) maxNeg = negWidths[i];
-            }
-            double globalMin = Math.Min(minPos, minNeg);
-            if (globalMin < double.MaxValue) shortestObservedSec = globalMin;
+            double spanV = Math.Max(1e-6, maxV - minV);
+            double[] candidateLevels = new double[] { midV, midV + 0.25 * spanV, midV - 0.25 * spanV };
+            double bestScore = double.MaxValue;
+            bool bestFound = false;
+            double bestLevel = midV;
+            double bestMaxSec = fitMaxSec;
+            int bestPol = 2;
+            double bestShortest = 0.0;
 
-            bool posHasGlitch = posWidths.Count >= 2 && minPos < maxPos * 0.6;
-            bool negHasGlitch = negWidths.Count >= 2 && minNeg < maxNeg * 0.6;
-            if (posHasGlitch && (!negHasGlitch || minPos <= minNeg))
+            for (int c = 0; c < candidateLevels.Length; c++)
             {
-                fitPol = 0; // Positive
-                fitMaxSec = Math.Max(dt, Math.Min(maxPos * 0.75, minPos * 1.25));
-                return true;
+                double lvl = candidateLevels[c];
+                var posWidths = new List<double>();
+                var negWidths = new List<double>();
+                bool above = samples[0] >= lvl;
+                int lastCross = -1;
+                double armHi = lvl + hyst;
+                double armLo = lvl - hyst;
+                for (int i = 1; i < samples.Length; i++)
+                {
+                    double v = samples[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    if (!above && v >= armHi)
+                    {
+                        above = true;
+                        if (lastCross >= 0) negWidths.Add((i - lastCross) / fs);
+                        lastCross = i;
+                    }
+                    else if (above && v <= armLo)
+                    {
+                        above = false;
+                        if (lastCross >= 0) posWidths.Add((i - lastCross) / fs);
+                        lastCross = i;
+                    }
+                }
+                double minPos = double.MaxValue, maxPos = 0.0;
+                for (int i = 0; i < posWidths.Count; i++)
+                {
+                    if (posWidths[i] < minPos) minPos = posWidths[i];
+                    if (posWidths[i] > maxPos) maxPos = posWidths[i];
+                }
+                double minNeg = double.MaxValue, maxNeg = 0.0;
+                for (int i = 0; i < negWidths.Count; i++)
+                {
+                    if (negWidths[i] < minNeg) minNeg = negWidths[i];
+                    if (negWidths[i] > maxNeg) maxNeg = negWidths[i];
+                }
+                double globalMin = Math.Min(minPos, minNeg);
+                if (globalMin < double.MaxValue && (bestShortest <= 0 || globalMin < bestShortest))
+                    bestShortest = globalMin;
+
+                double windowDur = samples.Length / fs;
+                bool posIsolatedGlitch = posWidths.Count == 1
+                    && ((negWidths.Count >= 1 && minPos < maxNeg * 0.4) || minPos < 0.12 * windowDur);
+                bool negIsolatedGlitch = negWidths.Count == 1
+                    && ((posWidths.Count >= 1 && minNeg < maxPos * 0.4) || minNeg < 0.12 * windowDur);
+                bool posHasGlitch = (posWidths.Count >= 2 && minPos < maxPos * 0.6) || posIsolatedGlitch;
+                bool negHasGlitch = (negWidths.Count >= 2 && minNeg < maxNeg * 0.6) || negIsolatedGlitch;
+
+                if (posHasGlitch && (!negHasGlitch || minPos <= minNeg))
+                {
+                    double ceiling = posWidths.Count >= 2 ? maxPos * 0.8 : (negWidths.Count >= 1 ? maxNeg * 0.8 : 0.25 * windowDur);
+                    double limit = Math.Max(2.0 * dt, Math.Min(ceiling, Math.Max(minPos * 1.35, minPos + 2.5 * dt)));
+                    if (!bestFound || minPos < bestScore)
+                    {
+                        bestFound = true;
+                        bestScore = minPos;
+                        bestLevel = lvl;
+                        bestMaxSec = limit;
+                        bestPol = 0;
+                    }
+                }
+                else if (negHasGlitch)
+                {
+                    double ceiling = negWidths.Count >= 2 ? maxNeg * 0.8 : (posWidths.Count >= 1 ? maxPos * 0.8 : 0.25 * windowDur);
+                    double limit = Math.Max(2.0 * dt, Math.Min(ceiling, Math.Max(minNeg * 1.35, minNeg + 2.5 * dt)));
+                    if (!bestFound || minNeg < bestScore)
+                    {
+                        bestFound = true;
+                        bestScore = minNeg;
+                        bestLevel = lvl;
+                        bestMaxSec = limit;
+                        bestPol = 1;
+                    }
+                }
             }
-            if (negHasGlitch)
+            shortestObservedSec = bestShortest;
+            if (bestFound)
             {
-                fitPol = 1; // Negative
-                fitMaxSec = Math.Max(dt, Math.Min(maxNeg * 0.75, minNeg * 1.25));
+                fitLevel = bestLevel;
+                fitMaxSec = bestMaxSec;
+                fitPol = bestPol;
                 return true;
             }
             return false;
@@ -21055,12 +21190,12 @@ namespace Enf.OcsFFT.App.Views
 
         private static string FormatTrigVolt(double v)
         {
-            return v.ToString("0.####", CultureInfo.InvariantCulture);
+            return v.ToString("0.######", CultureInfo.InvariantCulture);
         }
 
         private static string FormatTrigTime(double t, double dt)
         {
-            return Math.Max(dt, t).ToString("0.########", CultureInfo.InvariantCulture);
+            return Math.Max(dt, t).ToString("0.#########", CultureInfo.InvariantCulture);
         }
 
         private static void MeasureSignalSummary(double[] samples, double fs,

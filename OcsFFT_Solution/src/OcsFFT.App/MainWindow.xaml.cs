@@ -80,7 +80,35 @@ namespace Enf.OcsFFT.App
             {
                 Dispatcher.BeginInvoke(new Action(delegate { ShowInstrument(instrumentId); }));
             };
-            Closed += delegate { Services.DspLabBridge.OpenInstrumentHandler = null; };
+            Services.DspLabBridge.FftHandoffHandler = delegate (Services.FftWaveHandoffPayload payload)
+            {
+                if (payload == null || payload.Primary == null || payload.Primary.Length == 0) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    string target = payload.TargetInstrumentId ?? WorkbenchInstruments.ArbEditor;
+                    ShowInstrument(target);
+                    Window win;
+                    if (!_instrumentWindows.TryGetValue(target, out win) || win == null) return;
+                    if (win is Views.ArbWaveEditorWindow)
+                    {
+                        ((Views.ArbWaveEditorWindow)win).LoadExternalDualWaveform(
+                            payload.Primary, payload.Secondary, payload.SampleRateHz, payload.Label);
+                    }
+                    else if (win is Views.SignalLabWindow)
+                    {
+                        var sl = (Views.SignalLabWindow)win;
+                        if (payload.Secondary != null && payload.Secondary.Length > 0)
+                            sl.LoadArbitraryPair(payload.Primary, payload.SampleRateHz, payload.Secondary, payload.SampleRateHz);
+                        else
+                            sl.LoadArbitraryTable(payload.Primary, payload.SampleRateHz);
+                    }
+                }));
+            };
+            Closed += delegate
+            {
+                Services.DspLabBridge.OpenInstrumentHandler = null;
+                Services.DspLabBridge.FftHandoffHandler = null;
+            };
 
             // R84 (stage 7.6): restore the saved touch mode (larger hit
             // targets) — its style dictionary merges AFTER the theme.
