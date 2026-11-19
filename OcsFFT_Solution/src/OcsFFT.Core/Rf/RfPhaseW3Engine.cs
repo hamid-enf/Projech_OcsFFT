@@ -237,8 +237,8 @@ namespace Enf.OcsFFT.Core.Rf
             var dirDb = new double[n];
 
             // Parse user-supplied 1-port Open/Short/Load standards & 2-port Thru if provided
-            double[] openF, shortF, loadF;
-            Complex[] openG, shortG, loadG;
+            double[] openF = null, shortF = null, loadF = null;
+            Complex[] openG = null, shortG = null, loadG = null;
             bool hasCustomStandards = TryParseTouchstoneS1pComplex(openS1pText, out openF, out openG)
                 && TryParseTouchstoneS1pComplex(shortS1pText, out shortF, out shortG)
                 && TryParseTouchstoneS1pComplex(loadS1pText, out loadF, out loadG);
