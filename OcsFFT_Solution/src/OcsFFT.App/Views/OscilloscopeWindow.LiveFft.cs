@@ -68,6 +68,9 @@ namespace Enf.OcsFFT.App.Views
         private long _scopeFftSeq;
         private long _scopeFftLastConfigVersion = -1;
         private readonly double[][] _scopeFftReadBuf = new double[2][];
+        private readonly long[] _scopeFftLastWritten = new long[2];
+        private long _scopeFftLastRunId = -1;
+        private double _scopeFftLastFs;
         private bool _scopeFftClosed;
 
         private void InitScopeLiveFft()
@@ -184,7 +187,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_scopeFftTap == null)
                     _scopeFftTap = ScopeTapHub.Subscribe();
-                int ms = ScopeFftCadenceMs(cfg.BlockSize);
+                ScopeTapRunHeader hdr = ScopeTapHub.Current;
+                int ms = ScopeFftCadenceMs(cfg.BlockSize, hdr != null ? hdr.SampleRateHz : 0.0);
                 if (_scopeFftTimer != null)
                 {
                     if (_scopeFftTimer.Interval != TimeSpan.FromMilliseconds(ms))
@@ -205,12 +209,20 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private static int ScopeFftCadenceMs(int blockSize)
+        private static int ScopeFftCadenceMs(int blockSize, double sampleRateHz)
         {
-            if (blockSize >= 131072) return 700;
-            if (blockSize >= 65536) return 450;
-            if (blockSize >= 32768) return 320;
-            return 220;
+            int ms = blockSize >= 131072 ? 700 : (blockSize >= 65536 ? 450 : (blockSize >= 32768 ? 320 : 240));
+            if (sampleRateHz > 0)
+            {
+                double windowMs = (blockSize / sampleRateHz) * 1000.0;
+                if (windowMs > 800.0)
+                {
+                    // At low Fs (e.g. 1 kS/s with N=4096 => 4.1 s window), avoid redundant 4 Hz re-FFTs.
+                    int lowFsMs = (int)Math.Min(650.0, Math.Max(300.0, windowMs * 0.10));
+                    if (lowFsMs > ms) ms = lowFsMs;
+                }
+            }
+            return ms;
         }
 
         private void HandleScopeFftControlChanged()
@@ -253,6 +265,8 @@ namespace Enf.OcsFFT.App.Views
 
             if (updated.Enabled)
             {
+                _scopeFftLastWritten[0] = 0;
+                _scopeFftLastWritten[1] = 0;
                 // Trigger an immediate compute pass so parameter changes apply immediately
                 TriggerScopeLiveFftCompute();
             }
@@ -314,6 +328,19 @@ namespace Enf.OcsFFT.App.Views
                 UpdateScopeFftStatusLine(cfg, header);
                 return;
             }
+            if (_scopeFftLastRunId != header.RunId || Math.Abs(_scopeFftLastFs - header.SampleRateHz) > 1e-9)
+            {
+                _scopeFftLastRunId = header.RunId;
+                _scopeFftLastFs = header.SampleRateHz;
+                _scopeFftLastWritten[0] = 0;
+                _scopeFftLastWritten[1] = 0;
+                if (_scopeFftTimer != null)
+                {
+                    int targetMs = ScopeFftCadenceMs(cfg.BlockSize, header.SampleRateHz);
+                    if (_scopeFftTimer.Interval != TimeSpan.FromMilliseconds(targetMs))
+                        _scopeFftTimer.Interval = TimeSpan.FromMilliseconds(targetMs);
+                }
+            }
             if (Interlocked.CompareExchange(ref _scopeFftBusy, 1, 0) != 0)
                 return;
 
@@ -361,6 +388,9 @@ namespace Enf.OcsFFT.App.Views
                         bool wantCh = ch == 0 ? cfg.ComputeCh1 : cfg.ComputeCh2;
                         if (!wantCh || ch >= h.Channels) continue;
 
+                        long chWritten = ScopeTapHub.Channels[ch].Written;
+                        if (chWritten <= 0 || chWritten == _scopeFftLastWritten[ch]) continue;
+
                         int wanted = cfg.BlockSize;
                         if (triggered)
                         {
@@ -378,12 +408,12 @@ namespace Enf.OcsFFT.App.Views
                         }
                         int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
                         if (got < 16) continue;
+                        _scopeFftLastWritten[ch] = chWritten;
 
                         int analyzeN = LargestPowerOfTwoLE(got);
                         double[] input = buf;
                         if (analyzeN != buf.Length)
                         {
-                            // SnapshotLatest fills tail or head? Copy tail/head exact valid slice
                             input = new double[analyzeN];
                             int offset = got - analyzeN;
                             Array.Copy(buf, offset, input, 0, analyzeN);
@@ -399,42 +429,8 @@ namespace Enf.OcsFFT.App.Views
                             ? res.LobeFitAmplitude : res.FundamentalAmplitude;
                         double peakDb = ampV > 0 ? 20.0 * Math.Log10(ampV) : SpectrumAnalyzer.DbFloor;
 
-                        double snrDb = double.NaN;
-                        double sinadDb = double.NaN;
-                        double enob = double.NaN;
-                        double sfdrDb = double.NaN;
-                        try
-                        {
-                            QualityCleanedSpectrum q = SpectrumQualityPreprocess.Clean(res.Re, res.Im, res.EnbwBins);
-                            var harmBins = new List<int>();
-                            if (f0 > 0 && res.BinWidthHz > 0 && res.HarmonicAmplitudes != null)
-                            {
-                                int maxH = res.HarmonicAmplitudes.Length + 1;
-                                for (int hh = 2; hh <= maxH; hh++)
-                                {
-                                    int hb = (int)Math.Round(hh * f0 / res.BinWidthHz);
-                                    if (hb > 0 && hb < q.Bins) harmBins.Add(hb);
-                                }
-                            }
-                            snrDb = SpectrumAnalyzer.SnrPowerRatioDb(
-                                res.Re, res.Im, q.PeakBin, q.SnrGuard, q.DcPocket, harmBins.ToArray());
-                            if (double.IsNaN(snrDb))
-                            {
-                                SnrResult snrPreset = SpectrumPresets.SnrAnalyze(
-                                    q.Re, q.Im, res.SampleRateHz, cfg.Window, wParams);
-                                snrDb = snrPreset.SnrDb;
-                            }
-                            ThdPlusNResult thdn = DistortionMetrics.ThdPlusNAnalyze(
-                                q.Re, q.Im, res.SampleRateHz, cfg.Window, wParams);
-                            sinadDb = thdn.SinadDb;
-                            enob = !double.IsNaN(snrDb)
-                                ? (snrDb - 1.76) / 6.02
-                                : (sinadDb - 1.76) / 6.02;
-                            SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(
-                                q.Re, q.Im, res.SampleRateHz, cfg.Window, wParams);
-                            sfdrDb = sfdr.SfdrDb;
-                        }
-                        catch { }
+                        double snrDb, sinadDb, enob, sfdrDb;
+                        ComputeFastLiveDistortionMetrics(res, f0, out snrDb, out sinadDb, out enob, out sfdrDb);
 
                         var snap = new ScopeTapHub.LiveFftChannelSnapshot
                         {
@@ -474,6 +470,90 @@ namespace Enf.OcsFFT.App.Views
                     Interlocked.Exchange(ref _scopeFftBusy, 0);
                 }
             });
+        }
+
+        private static void ComputeFastLiveDistortionMetrics(SpectrumResult res, double f0,
+            out double snrDb, out double sinadDb, out double enob, out double sfdrDb)
+        {
+            snrDb = double.NaN;
+            sinadDb = double.NaN;
+            enob = double.NaN;
+            sfdrDb = double.NaN;
+            if (res == null || res.Re == null || res.Im == null || res.BinWidthHz <= 0) return;
+
+            int bins = Math.Min(res.Re.Length, res.Im.Length);
+            if (bins < 8) return;
+
+            int halfGuard = Math.Max(2, (int)Math.Ceiling(res.EnbwBins * 2.0));
+            int dcPocket = Math.Max(1, Math.Min(halfGuard, 4));
+            int peakBin = f0 > 0 ? (int)Math.Round(f0 / res.BinWidthHz) : -1;
+            if (peakBin <= dcPocket || peakBin >= bins)
+            {
+                double maxP = 0.0;
+                for (int k = dcPocket + 1; k < bins; k++)
+                {
+                    double p = res.Re[k] * res.Re[k] + res.Im[k] * res.Im[k];
+                    if (p > maxP) { maxP = p; peakBin = k; }
+                }
+            }
+            if (peakBin <= dcPocket || peakBin >= bins) return;
+
+            double sigPow = 0.0;
+            double noisePow = 0.0;
+            double harmPow = 0.0;
+            double maxSpurPow = 0.0;
+
+            int harmCount = res.HarmonicAmplitudes != null ? res.HarmonicAmplitudes.Length : 0;
+            double fFund = f0 > 0 ? f0 : peakBin * res.BinWidthHz;
+
+            for (int k = dcPocket + 1; k < bins; k++)
+            {
+                double p = res.Re[k] * res.Re[k] + res.Im[k] * res.Im[k];
+                if (Math.Abs(k - peakBin) <= halfGuard)
+                {
+                    sigPow += p;
+                    continue;
+                }
+
+                bool isHarm = false;
+                if (harmCount > 0 && fFund > 0)
+                {
+                    for (int h = 2; h <= harmCount + 1; h++)
+                    {
+                        int hb = (int)Math.Round((h * fFund) / res.BinWidthHz);
+                        if (hb >= bins) break;
+                        if (Math.Abs(k - hb) <= halfGuard)
+                        {
+                            isHarm = true;
+                            break;
+                        }
+                    }
+                }
+                if (isHarm)
+                    harmPow += p;
+                else
+                    noisePow += p;
+
+                if (p > maxSpurPow) maxSpurPow = p;
+            }
+
+            if (sigPow > 0.0)
+            {
+                if (noisePow > 0.0)
+                    snrDb = 10.0 * Math.Log10(sigPow / noisePow);
+                double ndPow = noisePow + harmPow;
+                if (ndPow > 0.0)
+                {
+                    sinadDb = 10.0 * Math.Log10(sigPow / ndPow);
+                    enob = (sinadDb - 1.76) / 6.02;
+                }
+                else if (!double.IsNaN(snrDb))
+                {
+                    enob = (snrDb - 1.76) / 6.02;
+                }
+                if (maxSpurPow > 0.0)
+                    sfdrDb = 10.0 * Math.Log10(sigPow / maxSpurPow);
+            }
         }
 
         private static int LargestPowerOfTwoLE(int value)

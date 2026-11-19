@@ -120,7 +120,6 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush RegionFillBrush = Freeze(new SolidColorBrush(Color.FromArgb(48, 224, 92, 92)));
         private static readonly Pen RegionBorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(145, 235, 110, 110))), 1.0));
         private static readonly Brush MarkerBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 108, 108)));
-        private static readonly Pen MarkerLinePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(165, 255, 108, 108))), 1.0) { DashStyle = new DashStyle(new double[] { 4, 4 }, 0) });
         private static readonly Brush TextBrush = Freeze(new SolidColorBrush(Color.FromRgb(196, 208, 224)));
         private static readonly Brush DimBrush = Freeze(new SolidColorBrush(Color.FromRgb(136, 150, 170)));
         private static readonly Brush OverviewWindowFill = Freeze(new SolidColorBrush(Color.FromArgb(46, 76, 180, 255)));
@@ -489,6 +488,9 @@ namespace Enf.OcsFFT.App.Controls
             lr.StaticY = samples;
             lr.StaticX0 = t0Seconds;
             lr.StaticDx = dx;
+            lr.ParamX = null;
+            lr.ParamY = null;
+            lr.BucketCount = 0;
 
             // Update uniform mirror for cursors / TryGetDrawnValueAt
             lock (_mirrorGates[line])
@@ -1846,9 +1848,6 @@ namespace Enf.OcsFFT.App.Controls
                     {
                         ft = MakeText(lbl, 10.5, MarkerBrush, true);
                     }
-                    double lineTop = plot.Top + ft.Height + 1.0;
-                    if (lineTop < plot.Bottom)
-                        dc.DrawLine(MarkerLinePen, new Point(mx, lineTop), new Point(mx, plot.Bottom));
                     dc.DrawText(ft, new Point(mx - ft.Width * 0.5, plot.Top + 1.0));
                 }
             }

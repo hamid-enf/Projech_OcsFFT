@@ -48,7 +48,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (_analyzerClosed || _liveRunning || _loadedCapture != null) return;
                     ScopeTapRunHeader hdr = ScopeTapHub.Current;
-                    if (hdr != null && hdr.Running && hdr.Channels > _liveChannel && hdr.SampleRateHz > 0)
+                    int reqCh = IsDualLive ? 2 : (PrimaryLiveChannel + 1);
+                    if (hdr != null && hdr.Running && hdr.Channels >= reqCh && hdr.SampleRateHz > 0)
                     {
                         _syncingFromScopeHub = true;
                         try { OnLiveToggle(this, new RoutedEventArgs()); }
@@ -66,8 +67,20 @@ namespace Enf.OcsFFT.App.Views
         private void OnAnalyzerSyncedParamChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_syncingFromScopeHub || _analyzerClosed) return;
+            if (ReferenceEquals(sender, LiveChannelCombo) && LiveChannelCombo != null)
+            {
+                _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
+                _liveLastWritten[0] = 0;
+                _liveLastWritten[1] = 0;
+                if (!_liveRunning || !IsDualLive) _lastMeasureCh2 = null;
+                if (_liveRunning)
+                {
+                    PullLiveSnapshot();
+                    if (_liveBlock != null && !_analyzing) RunAnalysis();
+                }
+            }
             PushAnalyzerConfigToScopeHub(null);
-            if (_liveRunning && !_analyzing) RunAnalysis();
+            if (_liveRunning && !_analyzing && !ReferenceEquals(sender, LiveChannelCombo)) RunAnalysis();
         }
 
         private void OnAnalyzerSyncedCheckChanged(object sender, RoutedEventArgs e)
@@ -171,19 +184,27 @@ namespace Enf.OcsFFT.App.Views
                     needReanalyze = true;
                 }
 
-                if (LiveChannelCombo != null && !_liveRunning
-                    && cfg.ActiveChannel >= 0 && cfg.ActiveChannel < LiveChannelCombo.Items.Count
-                    && LiveChannelCombo.SelectedIndex != cfg.ActiveChannel)
+                int targetChIdx = (cfg.ComputeCh1 && cfg.ComputeCh2)
+                    ? Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount
+                    : (cfg.ComputeCh2 && !cfg.ComputeCh1 ? 1 : 0);
+                if (LiveChannelCombo != null
+                    && targetChIdx >= 0 && targetChIdx < LiveChannelCombo.Items.Count
+                    && LiveChannelCombo.SelectedIndex != targetChIdx)
                 {
-                    LiveChannelCombo.SelectedIndex = cfg.ActiveChannel;
-                    _liveChannel = cfg.ActiveChannel;
+                    LiveChannelCombo.SelectedIndex = targetChIdx;
+                    _liveChannel = targetChIdx;
+                    _liveLastWritten[0] = 0;
+                    _liveLastWritten[1] = 0;
+                    if (!IsDualLive) _lastMeasureCh2 = null;
+                    if (_liveRunning) needReanalyze = true;
                 }
 
                 if (!initialLoad && _loadedCapture == null)
                 {
                     ScopeTapRunHeader hdr = ScopeTapHub.Current;
+                    int reqCh = IsDualLive ? 2 : (PrimaryLiveChannel + 1);
                     if (cfg.Enabled && !_liveRunning && hdr != null && hdr.Running
-                        && hdr.Channels > _liveChannel && hdr.SampleRateHz > 0)
+                        && hdr.Channels >= reqCh && hdr.SampleRateHz > 0)
                     {
                         OnLiveToggle(this, new RoutedEventArgs());
                     }
@@ -243,8 +264,21 @@ namespace Enf.OcsFFT.App.Views
                 c.KaiserBeta = beta;
                 c.GaussianSigma = sigma;
                 c.ActiveChannel = activeCh;
-                if (activeCh == 0) c.ComputeCh1 = true;
-                else if (activeCh == 1) c.ComputeCh2 = true;
+                if (activeCh >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount)
+                {
+                    c.ComputeCh1 = true;
+                    c.ComputeCh2 = true;
+                }
+                else if (activeCh == 0)
+                {
+                    c.ComputeCh1 = true;
+                    c.ComputeCh2 = false;
+                }
+                else if (activeCh == 1)
+                {
+                    c.ComputeCh1 = false;
+                    c.ComputeCh2 = true;
+                }
                 return c;
             }, "fft-window");
 

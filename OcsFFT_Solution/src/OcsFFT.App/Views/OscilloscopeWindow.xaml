@@ -346,7 +346,18 @@
      so WPF clipped everything past the window edge: the tail
      (lock=, box=, buf=, and the R272b math=/mspread= instruments)
      was physically invisible. Wrap it: the whole line shows. -->
-        <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" FontFamily="Consolas" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap" />
+        <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="StatusText" Grid.Column="0" FontFamily="Consolas" FontSize="11.5" Margin="0,2,8,0" TextWrapping="Wrap" />
+            <CheckBox x:Name="FooterStatusCheck" Grid.Column="1" Content="Status" IsChecked="True" FontSize="10"
+                      VerticalAlignment="Top" Margin="0,2,2,0" Opacity="0.72"
+                      Foreground="{DynamicResource Brush.TextDim}"
+                      Checked="OnFooterStatusToggled" Unchecked="OnFooterStatusToggled"
+                      ToolTip="Compute and show the bottom live status readout. Uncheck to eliminate status formatting overhead." />
+        </Grid>
 
         <!-- ======================= R67: fill = tabbed options panel + splitter + chart ======================= -->
         <!-- R68: 5x5 dock grid [dockL][splitL][FILL][splitR][dockR] x

@@ -65,7 +65,17 @@ namespace Enf.OcsFFT.App.Views
         private System.Windows.Threading.DispatcherTimer _liveTimer;
         private bool _liveRunning;
         private int _liveChannel;
+        private bool IsDualLive { get { return _liveChannel >= ChannelCatalog.AnalogInputCount; } }
+        private int PrimaryLiveChannel { get { return IsDualLive ? 0 : Math.Max(0, _liveChannel); } }
         private double[] _liveBlock;      // the newest snapshot (cloned — the worker reads it async)
+        private double[] _liveBlockCh2;   // secondary CH2 snapshot when CH1 + CH2 is active
+        private double[] _liveReadCh2;
+        private double[] _liveShortCh2;
+        private readonly double[][] _livePoolCh2 = new double[2][];
+        private int _livePoolSlotCh2;
+        private readonly long[] _liveLastWritten = new long[2];
+        private bool _liveHasFreshData;
+        private SpectrumResult _lastMeasureCh2;
         // ---- R667 (B10): THE LIVE PATH'S PER-FRAME ALLOCATIONS -------
         //
         // The row asks for an allocation audit of the FFT tail, and the
@@ -364,7 +374,7 @@ namespace Enf.OcsFFT.App.Views
         private Border[] _windowChips;
         private Border[] _blockChips;
         private int _windowIndex = 1;      // Hann — the previous combo default
-        private int _blockIndex = 2;       // 65536 — the previous combo default
+        private int _blockIndex = 0;       // 4096 — default block size
         private bool _spectrumCursorSet;   // R78: the A/B cursor pair on the spectrum
         private double _spectrumCursorA;
         private double _spectrumCursorB;
@@ -394,9 +404,10 @@ namespace Enf.OcsFFT.App.Views
             // the reference is 1 V — neither a full-scale claim (none
             // exists in the volt domain) nor the RMS dB-V convention (it
             // would lie by 3.01 dB on every sine)).
-            string liveUnit = ScopeTapHub.Current.UnitOf(_liveChannel);
+            string liveUnit = ScopeTapHub.Current.UnitOf(PrimaryLiveChannel);
             SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + liveUnit + ")",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
+            SpectrumChart.SetLineStroke(2, 0x00, 0xC8, 0xD8, 1.35, null);
             // R267 (his «روی Chart بالایی فقط یک سیگنال هست» verdict): line
             // 4 is the BEFORE overlay for the bar and comb display modes —
             // styled as a DASHED THIN CYAN line, the instantly-readable
@@ -480,6 +491,7 @@ namespace Enf.OcsFFT.App.Views
                 LiveChannelCombo.Items.Add("CH" + (ch + 1).ToString(
                     CultureInfo.InvariantCulture));
             }
+            LiveChannelCombo.Items.Add("CH1 + CH2");
             LiveChannelCombo.SelectedIndex = 0;
             Closed += delegate
             {
@@ -949,13 +961,21 @@ namespace Enf.OcsFFT.App.Views
             }
             ScopeTapRunHeader header = ScopeTapHub.Current;
             _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
-            if (!header.Running || header.Channels <= _liveChannel || header.SampleRateHz <= 0)
+            int requiredCh = IsDualLive ? 2 : (_liveChannel + 1);
+            if (!header.Running || header.Channels < requiredCh || header.SampleRateHz <= 0)
             {
-                HintText.Text = "No live run to tap — start the oscilloscope first (rolling or triggered; this window reads its stream, it never opens the board itself).";
+                HintText.Text = IsDualLive
+                    ? "Dual CH1 + CH2 requires both CH1 and CH2 enabled in the running oscilloscope."
+                    : "No live run to tap — start the oscilloscope first (rolling or triggered; this window reads its stream, it never opens the board itself).";
                 return;
             }
             _liveTap = ScopeTapHub.Subscribe();
             _liveBlock = null;
+            _liveBlockCh2 = null;
+            _lastMeasureCh2 = null;
+            _liveLastWritten[0] = 0;
+            _liveLastWritten[1] = 0;
+            _liveHasFreshData = false;
             _liveFrameCount = 0;
             _liveSkippedTicks = 0;
             _livePausedAnnounced = false;
@@ -967,53 +987,23 @@ namespace Enf.OcsFFT.App.Views
             SetSpanMode(true);
             _liveRunning = true;
             LiveButton.Content = "Live scope ■";
-            LiveChannelCombo.IsEnabled = false;
+            LiveChannelCombo.IsEnabled = true;
             AnalyzeButton.IsEnabled = true;
-            // R282at-B6 (his 229-line bench: five FFT live sessions,
-            // every one frames=0): the DispatcherTimer default is
-            // Background, and a WPF Dispatcher runs Background items
-            // only when the Render queue empties — under the per-pull
-            // rewrite it never does. The live FFT rides Normal: the
-            // Normal-priority heartbeat's own survival through the
-            // same starved seconds is the proof. (B6b, his build's
-            // CS0117: WPF's DispatcherTimer takes its priority by the
-            // CONSTRUCTOR — the object-initializer 'Priority' does not
-            // exist.)
             _liveTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Normal)
             {
-                // R258: the CADENCE follows the block size (the scope's
-                // sweep-time law): a small block refreshes 4x a second, a
-                // 131072-point block sweeps once a second — the big block's
-                // per-tick allocations (result + editor + measure, several
-                // MB of doubles) were GC-storming the UI at 4 Hz.
-                Interval = TimeSpan.FromMilliseconds(LiveIntervalMs(EffectiveLiveBlock()))   // R282j: the mask's N when riding
+                Interval = TimeSpan.FromMilliseconds(LiveIntervalMs(EffectiveLiveBlock(), header.SampleRateHz))
             };
             _liveTimer.Tick += OnLiveTick;
             _liveTimer.Start();
             if (!_syncingFromScopeHub)
                 PushAnalyzerConfigToScopeHub(true);
-            // R282ak (his standing ask — the log names what the bench
-            // asked): the analyzer's live session announces itself — the
-            // block, the cadence and the tapped channel, so the scope's
-            // fft=1 segments and the tk= dips correlate on the record
-            // (this bench: fft=1 held the drain at pull 229k for 198 s).
-            Log.Info("FFT live start CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+            string chLabel = IsDualLive ? "CH1+CH2" : ("CH" + (PrimaryLiveChannel + 1).ToString(CultureInfo.InvariantCulture));
+            Log.Info("FFT live start " + chLabel
                 + " block=" + EffectiveLiveBlock().ToString(CultureInfo.InvariantCulture)
-                + " intervalMs=" + LiveIntervalMs(EffectiveLiveBlock()).ToString(CultureInfo.InvariantCulture)
+                + " intervalMs=" + LiveIntervalMs(EffectiveLiveBlock(), header.SampleRateHz).ToString(CultureInfo.InvariantCulture)
                 + " src=" + (header.Mode ?? "?") + "@" + FormatRate(header.SampleRateHz) + "S/s");
-            ScopeTapHub.ResetLiveTickMax();   // R282at-B9: the cost meter arms with the session
-            // GPT-F14 (the report's triggered-message item): the source
-            // label reads the LATCHED front-end state — the RAW/pre-coupling
-            // phrase appears ONLY for a feed that genuinely bypassed the
-            // channel front end; when the front end ran (it has on every
-            // scope feed path since R260 — BUG-020 closed), the applied
-            // chain is NAMED (coupling, probe, scale) beside the mode. And
-            // Remove DC is explained as what it is: optional ANALYSIS
-            // preprocessing — never ADC/coupling compensation, never proof
-            // of rawness. The old text claimed the triggered windows were
-            // RAW, pre-coupling while the data had been coupled in place —
-            // the message contradicted the data's own path.
-            Enf.OcsFFT.Core.Signals.ChannelFrontEndState liveFrontEnd = ScopeTapHub.FrontEndOf(_liveChannel);
+            ScopeTapHub.ResetLiveTickMax();
+            Enf.OcsFFT.Core.Signals.ChannelFrontEndState liveFrontEnd = ScopeTapHub.FrontEndOf(PrimaryLiveChannel);
             string frontEndText;
             if (liveFrontEnd == null)
             {
@@ -1028,22 +1018,27 @@ namespace Enf.OcsFFT.App.Views
                 frontEndText = " (front end: " + liveFrontEnd.Summary
                     + "; Remove DC, when ticked, is optional ANALYSIS preprocessing — not coupling compensation, not a rawness verdict)";
             }
-            HintText.Text = "Live · CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+            HintText.Text = "Live · " + chLabel
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(header.SampleRateHz)
                 + "S/s — analyzing the newest block as it arrives"
                 + frontEndText
                 + ".";
         }
 
-        /// <summary>R258: the live cadence for a block size — the sweep
-        /// time grows with N (250 ms up to 32k, 500 ms at 64k, 1 s at
-        /// 128k) so a big block never floods the GC with per-tick
-        /// result/editor/measure allocations.</summary>
-        private static int LiveIntervalMs(int blockSamples)
+        /// <summary>R258: the live cadence for a block size and sample rate.</summary>
+        private static int LiveIntervalMs(int blockSamples, double sampleRateHz)
         {
-            if (blockSamples <= 32768) return 250;
-            if (blockSamples <= 65536) return 500;
-            return 1000;
+            int ms = blockSamples <= 32768 ? 250 : (blockSamples <= 65536 ? 500 : 1000);
+            if (sampleRateHz > 0.0)
+            {
+                double windowMs = (blockSamples / sampleRateHz) * 1000.0;
+                if (windowMs > 1000.0)
+                {
+                    int scaled = (int)Math.Min(650.0, Math.Max(300.0, windowMs * 0.10));
+                    if (scaled > ms) ms = scaled;
+                }
+            }
+            return ms;
         }
 
         /// <summary>R282j (his «اینقدر FPS نگیره» — the mask-on-rolling
@@ -1153,13 +1148,13 @@ namespace Enf.OcsFFT.App.Views
             // frozen-looking panel must never leave the user guessing.
             AnnounceLiveState();
             PullLiveSnapshot();
-            if (_liveBlock != null)
+            if (_liveBlock != null && _liveHasFreshData)
             {
                 // R258: the cadence follows the block the user picked (the
                 // sweep-time law — a mid-live block change re-arms it).
                 if (_liveTimer != null)
                 {
-                    int interval = LiveIntervalMs(EffectiveLiveBlock());   // R282j: the mask's N when riding
+                    int interval = LiveIntervalMs(EffectiveLiveBlock(), _liveBlockFs);
                     if (_liveTimer.Interval != TimeSpan.FromMilliseconds(interval))
                     {
                         _liveTimer.Interval = TimeSpan.FromMilliseconds(interval);
@@ -1216,17 +1211,18 @@ namespace Enf.OcsFFT.App.Views
         {
             ScopeTapRunHeader header = ScopeTapHub.Current;
             string key;
+            int reqChannels = IsDualLive ? 2 : (PrimaryLiveChannel + 1);
             if (!header.Running)
             {
                 key = "stopped";
                 LiveState(key, "The scope's run STOPPED — holding the last block on screen. Live resumes the moment a run starts (the mask stays armed).");
             }
-            else if (header.Channels <= _liveChannel)
+            else if (header.Channels < reqChannels)
             {
                 key = "nochannel";
-                LiveState(key, "CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+                LiveState(key, (IsDualLive ? "CH1 + CH2" : "CH" + (PrimaryLiveChannel + 1).ToString(CultureInfo.InvariantCulture))
                     + " is not in the scope's current run (it streams " + header.Channels.ToString(CultureInfo.InvariantCulture)
-                    + " channel(s) — the set is fixed at Run). Stop Live, pick a channel the run carries, or restart the scope's Run with this channel enabled.");
+                    + " channel(s) — the set is fixed at Run). Stop Live, pick a channel the run carries, or restart the scope's Run with all needed channels enabled.");
             }
             else if (_liveBlock == null)
             {
@@ -1257,21 +1253,11 @@ namespace Enf.OcsFFT.App.Views
         /// .Length — a stale tail must never ride along).</summary>
         private void PullLiveSnapshot()
         {
+            _liveHasFreshData = false;
             ScopeTapRunHeader header = ScopeTapHub.Current;
-            if (!header.Running || header.Channels <= _liveChannel) return;
-            // GPT-F04: the SESSION CURSOR — a restart of the scope's run (a
-            // new RunId), a rate change, or a channel change never INHERITS
-            // the previous run's block. The old shape kept _liveBlock across
-            // the restart and RunAnalysis re-read the hub's rate at analysis
-            // time — run A's spectrum under run B's header. The block, the
-            // mask and the counters RESET here; the pull re-arms only when
-            // the NEW run's ring actually holds signal (the pull's own
-            // >= 16 law below), and AnnounceLiveState names the warm-up.
-            // GPT-F05: the provenance SIGNATURE joins the cursor — a
-            // transfer/K/acquire-mode/depth/bits change mid-run is a new
-            // session for the block too (the mask's bins were the OLD
-            // representation's; an envelope block under a mean's mask is
-            // a fabricated measurement).
+            int pCh = PrimaryLiveChannel;
+            int reqChannels = IsDualLive ? 2 : (pCh + 1);
+            if (!header.Running || header.Channels < reqChannels) return;
             if (header.RunId != _liveSourceRunId || header.SampleRateHz != _liveSourceFs
                 || _liveChannel != _liveSourceChannel
                 || header.Provenance.Signature != _liveSourceSign)
@@ -1281,33 +1267,39 @@ namespace Enf.OcsFFT.App.Views
                 _liveSourceFs = header.SampleRateHz;
                 _liveSourceChannel = _liveChannel;
                 _liveSourceSign = header.Provenance.Signature;
+                _liveLastWritten[0] = 0;
+                _liveLastWritten[1] = 0;
                 if (cursorWasArmed)
                 {
                     _liveBlock = null;
+                    _liveBlockCh2 = null;
                     _liveRead = null;
+                    _liveReadCh2 = null;
                     _liveFrameCount = 0;
                     _liveHoleSeqSaid = 0;
                     _liveWindowAt = 0;
                     _liveMaskWaitAnnounced = false;
                     if (_liveMaskGain != null)
                     {
-                        _liveMaskGain = null;   // the mask's bins were the OLD session's — re-apply on the new one
+                        _liveMaskGain = null;
                     }
-                    _liveProvenance = null;    // GPT-F05: the pair's provenance arm dies with the block
-                    _liveStateKey = "";         // the warm-up state re-announces on the new run
+                    _liveProvenance = null;
+                    _liveStateKey = "";
                     HintText.Text = "New run — the previous run's block was RETIRED (its spectrum never rides the new run's header; the mask retired with it). Warming up…";
                 }
             }
+            long wPrimary = ScopeTapHub.Channels[pCh].Written;
+            long wSec = IsDualLive ? ScopeTapHub.Channels[1].Written : 0;
+            bool primaryChanged = wPrimary > 0 && wPrimary != _liveLastWritten[0];
+            bool secChanged = IsDualLive && wSec > 0 && wSec != _liveLastWritten[1];
+            if (!primaryChanged && !secChanged && _liveBlock != null)
+            {
+                return;
+            }
             int wanted = SelectedBlock();
-            // R270 (his trigger-mode verdict: «روی channel 1، روی trigger
-            // رفته پایین. احتمالاً به خاطر اینه که نمونه‌هاش کمتر از 4096
-            // از trigger در هر بار» — exactly right): triggered windows
-            // are DISJOINT captures — a block spanning several windows
-            // stitches a fabricated signal. The analyzer caps the pull at
-            // ONE window and says so.
             if (ScopeTapHub.Current.Mode == "triggered")
             {
-                int windowSamples = ScopeTapHub.Channels[_liveChannel].LastChunkLength;
+                int windowSamples = ScopeTapHub.Channels[pCh].LastChunkLength;
                 if (windowSamples >= 16 && windowSamples < wanted)
                 {
                     if (_liveWindowAt != windowSamples)
@@ -1335,12 +1327,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveRead = new double[wanted];
             }
-            int got = ScopeTapHub.Channels[_liveChannel].SnapshotLatest(_liveRead);
-            // GPT-F04: the MID-PULL RECHECK — the tap is fed on the
-            // streamer's thread; a run restart can land BETWEEN this pull's
-            // header read and its snapshot. The pull is DISCARDED whole
-            // (the next tick's cursor resets on the new RunId) — a block
-            // never mixes two runs' samples, and a torn pair never lands.
+            int got = ScopeTapHub.Channels[pCh].SnapshotLatest(_liveRead);
             {
                 ScopeTapRunHeader afterHeader = ScopeTapHub.Current;
                 if (afterHeader.RunId != header.RunId
@@ -1349,13 +1336,9 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
             }
-            // P1-4 (the audit's wire-hole item): a retained wire hole TRIMS
-            // the block to the post-gap tail — stitching it would fake the
-            // spectrum (splatter and spurs, the R270 law wire-side). The
-            // trim is NAMED, once per hole (the honest-naming law).
             {
-                long holeMissing = ScopeTapHub.Channels[_liveChannel].LastWireGapSamples;
-                long holeSeq = ScopeTapHub.Channels[_liveChannel].GapSeq;
+                long holeMissing = ScopeTapHub.Channels[pCh].LastWireGapSamples;
+                long holeSeq = ScopeTapHub.Channels[pCh].GapSeq;
                 if (holeMissing > 0 && got < wanted && holeSeq != _liveHoleSeqSaid)
                 {
                     _liveHoleSeqSaid = holeSeq;
@@ -1365,28 +1348,65 @@ namespace Enf.OcsFFT.App.Views
                         + "); stitching it would fake the spectrum.";
                 }
             }
-            if (got < 16) return;   // not enough signal yet — wait for the next tick
+            if (got < 16) return;
             _liveFrameCount++;
+            _liveLastWritten[0] = wPrimary;
             if (got == _liveRead.Length)
             {
                 double[] swap = _liveBlock;
                 _liveBlock = _liveRead;
-                _liveRead = swap;   // the old front becomes the next back
+                _liveRead = swap;
             }
             else
             {
-                // R667 (B10): finding 1. _liveBlock is never handed to the
-                // worker (every consumer below copies out of it, which is
-                // exactly what R264 and R282as established), so ONE reused
-                // staging buffer is sound here. It is re-allocated only
-                // when the short length actually changes - a warm-up grows
-                // for a few ticks and then stops.
                 if (_liveShort == null || _liveShort.Length != got) _liveShort = new double[got];
                 Array.Copy(_liveRead, _liveShort, got);
                 _liveBlock = _liveShort;
             }
-            _liveBlockFs = header.SampleRateHz;   // GPT-F04: the PAIR LAW — the block and its rate commit together
-            _liveProvenance = header.Provenance;  // GPT-F05: the TRIPLE commits — samples + rate + what the samples ARE (the eligibility verdict rides the block's own provenance, never a fresh hub read)
+            if (IsDualLive)
+            {
+                if (_liveReadCh2 == null || _liveReadCh2.Length != wanted)
+                    _liveReadCh2 = new double[wanted];
+                int got2 = ScopeTapHub.Channels[1].SnapshotLatest(_liveReadCh2);
+                if (got2 >= 16)
+                {
+                    _liveLastWritten[1] = wSec;
+                    if (got2 == _liveReadCh2.Length)
+                    {
+                        double[] swap2 = _liveBlockCh2;
+                        _liveBlockCh2 = _liveReadCh2;
+                        _liveReadCh2 = swap2;
+                    }
+                    else
+                    {
+                        if (_liveShortCh2 == null || _liveShortCh2.Length != got2) _liveShortCh2 = new double[got2];
+                        Array.Copy(_liveReadCh2, _liveShortCh2, got2);
+                        _liveBlockCh2 = _liveShortCh2;
+                    }
+                }
+                else
+                {
+                    _liveBlockCh2 = null;
+                }
+            }
+            else
+            {
+                _liveBlockCh2 = null;
+            }
+            _liveHasFreshData = true;
+            _liveBlockFs = header.SampleRateHz;
+            _liveProvenance = header.Provenance;
+        }
+
+        private double[] LiveFrameBufferCh2(int n)
+        {
+            double[] buf = _livePoolCh2[_livePoolSlotCh2];
+            if (buf == null || buf.Length != n)
+            {
+                buf = new double[n];
+                _livePoolCh2[_livePoolSlotCh2] = buf;
+            }
+            return buf;
         }
 
         /// <summary>R667 (B10): the live path's frame buffer - slot
@@ -1425,12 +1445,15 @@ namespace Enf.OcsFFT.App.Views
                 // lock evidence — the reads/snapshots THIS analyzer drove,
                 // beside the frames it ran (the bench's per-session
                 // correlation; the run's full line logs at RunStopped).
+                int savedCh = _liveChannel;
+                _liveChannel = PrimaryLiveChannel;
                 ScopeTapLockReport locks = ScopeTapHub.LockStats(_liveChannel);
                 if (locks != null && locks.ReadNewHold.Count + locks.SnapshotHold.Count > 0)
                 {
                     Log.Info("FFT live lock evidence CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
                         + ": " + locks.Describe() + " — GPT-F15 stage 1");
                 }
+                _liveChannel = savedCh;
             }
             if (_liveTap != null)
             {
@@ -1535,6 +1558,7 @@ namespace Enf.OcsFFT.App.Views
         private void RunAnalysis()
         {
             double[] samples;
+            double[] samplesCh2 = null;
             double fs;
 
             if (_loadedCapture != null && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 0)
@@ -1544,29 +1568,12 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (_liveRunning && _liveBlock != null && _liveBlock.Length > 0)
             {
-                // R257: the live tap — the newest block off the scope's
-                // stream, at the run's OWN rate (the header never lies).
-                // GPT-F04 (the pair law): the rate is the one PAIRED with
-                // this block at its pull — RunAnalysis never re-reads the
-                // hub (a scope restart between the pull and this line would
-                // pair run A's samples with run B's rate: a 10x
-                // frequency-axis lie). The session cursor retired the stale
-                // block at the pull; the pair reaching here is one session's.
                 fs = _liveBlockFs;
-                // R261/R262: while the mask rides, the analyzed block IS the
-                // mask's N — taken as the NEWEST maskN samples of the block,
-                // never shrunk by SelectBlock (a shrink changes the spectrum
-                // length and kills the ride — the «یه لحظه میاد و می‌ره»
-                // root). A short ring (warmup; a just-restarted run) WAITS
-                // — announced once; the last spectrum stays on screen.
                 int rideN = _liveMaskGain != null ? 2 * (_liveMaskGain.Length - 1) : 0;
                 if (rideN > 0)
                 {
                     if (_liveBlock.Length < rideN)
                     {
-                        // R269: the wait states its PROGRESS — a held panel
-                        // that says how far along it is can never read as
-                        // a hang (his «update نمی‌شه» verdict).
                         if (!_liveMaskWaitAnnounced)
                         {
                             _liveMaskWaitAnnounced = true;
@@ -1577,43 +1584,33 @@ namespace Enf.OcsFFT.App.Views
                             + " samples (the last spectrum stays on screen).";
                         return;
                     }
-                    // R264: a FRESH array per frame. The reused buffer was
-                    // aliased into the async worker (and _rawBlock for the
-                    // display) while the next tick overwrote it — torn
-                    // spectra and a tearing cyan waveform.
-                    // R667 (B10): the hazard R264 named is real and is
-                    // still closed - the array the worker holds is never
-                    // the array the next tick writes. What changed is
-                    // WHERE the array comes from: a two-slot pool whose
-                    // slot advances only at the hand-off, instead of a
-                    // 512 KB large-object allocation on every frame.
                     var ride = LiveFrameBuffer(rideN);
                     Array.Copy(_liveBlock, _liveBlock.Length - rideN, ride, 0, rideN);
-                    samples = ride;   // the newest maskN samples
+                    samples = ride;
                     _liveMaskWaitAnnounced = false;
                 }
                 else
                 {
-                    // R282as (agent C F-13): the live block is COPIED, not
-                    // aliased — SelectBlock's whole-capture branch returns
-                    // _liveBlock itself, and a later PullLiveSnapshot writes
-                    // into that same array (the double-buffer's back becomes
-                    // the old front). The _analyzing flag is the only guard
-                    // today; the ride's own one-fresh-array-per-frame law
-                    // applies here verbatim.
                     double[] liveSel = SelectBlock(_liveBlock);
                     if (liveSel == _liveBlock)
                     {
-                        // R667 (B10): the same copy, out of the same
-                        // two-slot pool. SelectBlock's OTHER branches
-                        // already return an array of their own, so they
-                        // are left exactly as they are - this is the one
-                        // branch that aliased the live buffer.
                         var fresh = LiveFrameBuffer(liveSel.Length);
                         Array.Copy(liveSel, fresh, liveSel.Length);
                         liveSel = fresh;
                     }
                     samples = liveSel;
+                }
+
+                if (IsDualLive && _liveBlockCh2 != null && _liveBlockCh2.Length >= 16)
+                {
+                    double[] liveSel2 = SelectBlock(_liveBlockCh2);
+                    if (liveSel2 == _liveBlockCh2)
+                    {
+                        var fresh2 = LiveFrameBufferCh2(liveSel2.Length);
+                        Array.Copy(liveSel2, fresh2, liveSel2.Length);
+                        liveSel2 = fresh2;
+                    }
+                    samplesCh2 = liveSel2;
                 }
             }
             else
@@ -1655,7 +1652,7 @@ namespace Enf.OcsFFT.App.Views
             string lastSourceKind = _loadedCapture != null ? "file" : "live";
             string lastSourceName = _loadedCapture != null
                 ? (_loadedFileName ?? "capture")
-                : "live CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+                : (IsDualLive ? "live CH1 + CH2" : "live CH" + (PrimaryLiveChannel + 1).ToString(CultureInfo.InvariantCulture))
                   + " · " + (liveHeader.Mode ?? "?") + " · "
                   // GPT-F04 (the pair law): when a block exists the label
                   // rides its PAIRED rate (never a fresh hub read — the
@@ -1673,27 +1670,22 @@ namespace Enf.OcsFFT.App.Views
             _analyzing = true;
             // R667 (B10): the generation THIS analysis owns.
             int analysisGen = ++_analysisGeneration;
-            // R667 (B10): THE HAND-OFF. From here the worker owns whatever
-            // array `samples` names, so the pool must stop writing into
-            // it. Advancing the slot HERE - and only here - is what makes
-            // two buffers provably sufficient: a tick that returned early
-            // (no analysis started) refills the same slot, and a tick that
-            // started one moves to the other.
             _livePoolSlot ^= 1;
+            if (samplesCh2 != null) _livePoolSlotCh2 ^= 1;
             AnalyzeButton.IsEnabled = false;
             HintText.Text = "Analyzing…";
-            // R260: the live mask snapshot, taken on the UI thread (the
-            // worker never touches the field — the user may Undo mid-flight;
-            // the in-flight analysis simply finishes unmasked or masked per
-            // THIS snapshot).
             double[] liveMask = _liveRunning ? _liveMaskGain : null;
-            bool liveMaskWasWanted = liveMask != null;   // R260: for the retirement announcement
+            bool liveMaskWasWanted = liveMask != null;
             System.Threading.Tasks.Task.Run(delegate
             {
                 try
                 {
                     SpectrumResult result = SpectrumAnalyzer.Analyze(samples, fs, window, 8,
                         windowParams, interpolation, true, removeDc, detrend);
+                    SpectrumResult resultCh2 = samplesCh2 != null
+                        ? SpectrumAnalyzer.Analyze(samplesCh2, fs, window, 8,
+                            windowParams, interpolation, true, removeDc, detrend)
+                        : null;
 
                     string hint = "";
                     if (samples.Length != result.Length)
@@ -1878,6 +1870,7 @@ namespace Enf.OcsFFT.App.Views
                             _rawVpp = rawVpp;
                             _editor = editor;
                             _originalDb = originalDb;
+                            _lastMeasureCh2 = resultCh2;
                             _originalFrame = null;   // R258: lazy (the editor computes it on demand)
                             _editedFrame = null;     // R258: lazy (unmodified renders never read them;
                             _editedRe = null;        // the first edit re-derives them from the editor)
@@ -2154,6 +2147,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (m.Db[k] > dataMaxDb) dataMaxDb = m.Db[k];
             }
+            if (_lastMeasureCh2 != null && _lastMeasureCh2.Db != null)
+            {
+                for (int k = 0; k < _lastMeasureCh2.Db.Length; k++)
+                {
+                    if (_lastMeasureCh2.Db[k] > dataMaxDb) dataMaxDb = _lastMeasureCh2.Db[k];
+                }
+            }
             // R266 (his «اعمال شدهش خیلی افت می‌کنه، می‌ره پایین و معلوم
             // نیست» verdict — the level axis under a mask): while the
             // editor is MODIFIED the chart carries BOTH traces (line 0 =
@@ -2216,7 +2216,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 SpectrumGroup.Header = _editor.IsModified
                     ? "SPECTRUM dB — SOLID orange: AFTER (filtered/live) · DASHED cyan: BEFORE (original)"
-                    : "SPECTRUM dB — orange: the spectrum";
+                    : (_lastMeasureCh2 != null
+                        ? "SPECTRUM dB — orange: CH1 · cyan: CH2"
+                        : "SPECTRUM dB — orange: the spectrum");
             }
             // R259a: the display mode owns the spectrum's shape — the line
             // (trace), the bar graph (bars), or the bars with the peak-hold
@@ -2378,10 +2380,19 @@ namespace Enf.OcsFFT.App.Views
             }
 
             // Refresh SpectrumChart vertical axis engineering unit on every render
-            string topUnit = _loadedCapture != null ? "V" : ScopeTapHub.Current.UnitOf(_liveChannel);
+            string topUnit = _loadedCapture != null ? "V" : ScopeTapHub.Current.UnitOf(PrimaryLiveChannel);
             SpectrumChart.SetAxisStyle("Frequency (Hz)",
                 "Level (" + Enf.OcsFFT.Core.Units.ChannelUnits.SpectrumDbUnit(topUnit) + ")",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
+
+            if (_displayMode == 0 && _lastMeasureCh2 != null && _lastMeasureCh2.Db != null)
+            {
+                SpectrumChart.SetLineData(2, _lastMeasureCh2.Db, _lastMeasureCh2.Length / _analysisFs, SpectrumChart.PointBudget);
+            }
+            else
+            {
+                SpectrumChart.ClearLine(2);
+            }
 
             // R267 (the both-signals law): in the BAR and COMB display
             // modes the before/after pair must be as visible as it is in
@@ -2570,7 +2581,7 @@ namespace Enf.OcsFFT.App.Views
                 // pinned END-TO-END 0..fs/2 (the spectrum's whole honest
                 // span — Nyquist is the edge, never beyond it), the Y axis
                 // reuses this render's both-traces dB fit.
-                string liveUnit = ScopeTapHub.Current.UnitOf(_liveChannel);
+                string liveUnit = ScopeTapHub.Current.UnitOf(PrimaryLiveChannel);
                 WaveformChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + liveUnit + ")",   // R72: the same stated reference on the lower spectrum view's own anchor
                     AxisTickStyle.Si, AxisTickStyle.Plain);
                 WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, new double[] { 4.0, 3.0 });   // R269: the before dashes (the top chart's pair language)
@@ -2591,7 +2602,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                string wfUnit = _loadedCapture != null ? "V" : ScopeTapHub.Current.UnitOf(_liveChannel);
+                string wfUnit = _loadedCapture != null ? "V" : ScopeTapHub.Current.UnitOf(PrimaryLiveChannel);
                 WaveformChart.SetAxisStyle("Time (s)", "Amplitude (" + wfUnit + ")",
                     AxisTickStyle.Si, AxisTickStyle.Plain);
                 WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, null);   // R269: solid again (the analyzed signal, not a reference)
@@ -2619,7 +2630,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void CommitMeasurementsOnly(SpectrumResult m)
         {
-            MeasureText.Text = FormatMeasurements(m);
+            string meas = FormatMeasurements(m);
+            if (_lastMeasureCh2 != null)
+            {
+                meas += "\n── CH2 ──\n" + FormatMeasurements(_lastMeasureCh2);
+            }
+            MeasureText.Text = meas;
             RenderHarmonicLimits(m);   // R123 (E3.1 UI): the limit bars + verdict
             UpdateEditorPanels();
 
@@ -2631,7 +2647,16 @@ namespace Enf.OcsFFT.App.Views
                     ? m.InterpolatedFundamentalHz : m.FundamentalHz;
                 if (f0Live > 0)
                 {
-                    Enf.OcsFFT.App.Services.ScopeTapHub.ReportSpectrumPeak(_liveChannel, f0Live);
+                    Enf.OcsFFT.App.Services.ScopeTapHub.ReportSpectrumPeak(PrimaryLiveChannel, f0Live);
+                }
+                if (_lastMeasureCh2 != null)
+                {
+                    double f0Ch2 = _lastMeasureCh2.InterpolatedFundamentalHz > 0
+                        ? _lastMeasureCh2.InterpolatedFundamentalHz : _lastMeasureCh2.FundamentalHz;
+                    if (f0Ch2 > 0)
+                    {
+                        Enf.OcsFFT.App.Services.ScopeTapHub.ReportSpectrumPeak(1, f0Ch2);
+                    }
                 }
             }
             UpdateEmcVerdict();

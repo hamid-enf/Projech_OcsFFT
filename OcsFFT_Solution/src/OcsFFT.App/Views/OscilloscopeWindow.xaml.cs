@@ -2543,7 +2543,19 @@ namespace Enf.OcsFFT.App.Views
         /// frame) never reaches the screen.</summary>
         private void ResumeLiveWindow()
         {
-            if (!_running || _triggerMode || DisplayMode != 0) return;
+            if (DisplayMode != 0) return;
+            if (_triggerMode)
+            {
+                if (_lastWindowSpanSeconds > 0 && !double.IsNaN(_lastWindowT0) && !double.IsInfinity(_lastWindowT0))
+                {
+                    _viewLocked = false;
+                    ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+                    ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
+                    UpdateViewBadge();
+                }
+                return;
+            }
+            if (!_running) return;
             double latestX;
             if (TryGetLiveEdgeX(out latestX))   // R282g: the run's own clock, never the first channel's turn
             {
@@ -4601,9 +4613,17 @@ namespace Enf.OcsFFT.App.Views
             object tapWindowId = null;   // allocated only when a tap actually listens
             for (int ch = 0; ch < _sources.Length; ch++)
             {
-                if (_sources[ch] == null) continue;
+                if (_sources[ch] == null)
+                {
+                    if (display == 0 && !IsChartRenderMuted) ScopeChart.ClearLine(ch);
+                    continue;
+                }
                 double[] chunk = _sources[ch].Generate(n);
-                if (chunk == null || chunk.Length == 0) continue;
+                if (chunk == null || chunk.Length == 0)
+                {
+                    if (display == 0 && !IsChartRenderMuted) ScopeChart.ClearLine(ch);
+                    continue;
+                }
                 _chanCfg[ch].SetSampleRate(_activeSampleRate);
                 bool observeTapFrontEnd = ScopeTapHub.HasSubscribers;
                 long tapSubscriptionEpoch = observeTapFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
@@ -4685,30 +4705,36 @@ namespace Enf.OcsFFT.App.Views
                 Array.Copy(chunk, published, chunk.Length);
                 _deepWindow[ch] = published;
                 _frozenRecord[ch] = published;
-                _frozenPre[ch] = 0;          // a free-run sweep has no pre-trigger: t=0 IS its first sample
+                int sweepPre = Math.Max(0, Math.Min(_preSamples, chunk.Length - 1));
+                _frozenPre[ch] = sweepPre;
                 _frozenDrawnStart[ch] = 0;   // R665: the sweep draws its whole record
                 sweptAny = true;
 
-                double[] view = Transform(ch, chunk);
+                bool showCh = !IsChartRenderMuted && (_chanVisible == null || _chanVisible[ch]) && !_displayHold;
                 if (display == 0)
                 {
-                    ScopeChart.SetLineData(ch, view, acqRate, XPosSeconds(ch), _profile.ScopeMaxPointsPerRender);
+                    if (showCh)
+                    {
+                        double[] view = Transform(ch, chunk);
+                        double t0 = -sweepPre / acqRate + XPosSeconds(ch);
+                        ScopeChart.SetLineData(ch, view, acqRate, t0, _profile.ScopeMaxPointsPerRender);
+                    }
+                    else if (!IsChartRenderMuted)
+                    {
+                        ScopeChart.ClearLine(ch);
+                    }
                 }
             }
             if (sweptAny)
             {
-                // R664: the window-level facts, in the same shape
-                // DisplayTriggered writes them.
-                // R173's flag is a BOOLEAN ("these samples sit on the true
-                // grid"), and a free-run sweep's do: AutoSweep never
-                // decimates — it draws exactly what Generate produced.
                 _deepWindowFullRate = true;
                 double sweepRate = _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;
-                _lastWindowT0 = 0;
+                int preRef = Math.Max(0, Math.Min(_preSamples, n - 1));
+                _lastWindowT0 = sweepRate > 0 ? -preRef / sweepRate : 0.0;
                 _lastWindowSpanSeconds = sweepRate > 0 ? n / sweepRate : 0;
                 if (display == 0 && !IsChartRenderMuted && !_viewLocked && _lastWindowSpanSeconds > 0)
                 {
-                    ScopeChart.SetXRange(0.0, _lastWindowSpanSeconds);
+                    ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
                 }
                 _captureCount++;
                 RefreshOrInvalidateSearchForNewWindow(false);
@@ -6410,11 +6436,12 @@ namespace Enf.OcsFFT.App.Views
             var persistWindows = new List<double[]>();
             double[] xyX = null, xyY = null;
             int xch = SelectedXyXChannel(), ych = SelectedXyYChannel();
-            for (int ch = 0; ch < result.Windows.Length && ch < _sources.Length; ch++)
+            for (int ch = 0; ch < _sources.Length; ch++)
             {
-                double[] window = result.Windows[ch];
+                double[] window = ch < result.Windows.Length ? result.Windows[ch] : null;
                 if (window == null || window.Length == 0 || _sources[ch] == null)
                 {
+                    if (display == 0 && !IsChartRenderMuted) ScopeChart.ClearLine(ch);
                     continue;
                 }
                 if (window.Length > maxWindowLength) maxWindowLength = window.Length;
@@ -6472,6 +6499,10 @@ namespace Enf.OcsFFT.App.Views
                         + TriggeredGroupCentreSeconds();   // R637 (C05): the group's CENTRE instant, not its first raw sample
                     ScopeChart.SetLineData(ch, view, _activeSampleRate, t0,
                         _profile.ScopeMaxPointsPerRender);
+                }
+                else if (display == 0 && !IsChartRenderMuted && !_displayHold)
+                {
+                    ScopeChart.ClearLine(ch);
                 }
                 else if (showCh && display == 1)
                 {
@@ -13084,6 +13115,11 @@ namespace Enf.OcsFFT.App.Views
                 _autoPausedByMaxPerf = false;
                 OnRunStop(this, new RoutedEventArgs());
             }
+            if (FooterStatusCheck != null && FooterStatusCheck.IsChecked != true)
+            {
+                Enf.OcsFFT.Core.UiStallTrail.Mark("ui-tick-end");
+                return;
+            }
             if (PackedRawStatusText != null)
             {
                 var board = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
@@ -13092,6 +13128,21 @@ namespace Enf.OcsFFT.App.Views
             }
             UpdateStatus();
             Enf.OcsFFT.Core.UiStallTrail.Mark("ui-tick-end");
+        }
+
+        private void OnFooterStatusToggled(object sender, RoutedEventArgs e)
+        {
+            if (!_uiReady || StatusText == null) return;
+            bool show = FooterStatusCheck == null || FooterStatusCheck.IsChecked == true;
+            StatusText.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (!show)
+            {
+                StatusText.Text = string.Empty;
+            }
+            else
+            {
+                UpdateStatus();
+            }
         }
 
         /// <summary>R180/R256: the file path honours the coupling — and
@@ -15592,6 +15643,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateStatus()
         {
+            if (FooterStatusCheck != null && FooterStatusCheck.IsChecked != true)
+                return;
             // R251g: the status refresh is a periodic UI-thread guest — its
             // per-second worst cost lands in the census (smax)
             long stat0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -19017,35 +19070,14 @@ namespace Enf.OcsFFT.App.Views
             ReleasePageAnchor();
             ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
 
-            // Apply to the PANEL's own controls — never to a hidden copy.
-            // If large DC offset causes PositionDiv to exceed the panel's +/-5 div slider,
-            // step up V/div so the whole waveform (midline + half-span) fits inside +/-4 div.
-            int chosenVdivIdx = plan.VdivIndex;
-            double chosenVdiv = VdivValues[Math.Max(0, Math.Min(VdivValues.Length - 1, chosenVdivIdx))];
-            double posDiv = plan.PositionDiv;
-            double maxSliderPos = _position[ch].Maximum;
-            double minSliderPos = _position[ch].Minimum;
-            if (posDiv > maxSliderPos || posDiv < minSliderPos)
-            {
-                while (chosenVdivIdx + 1 < VdivValues.Length)
-                {
-                    double clampedP = Math.Max(minSliderPos, Math.Min(maxSliderPos, plan.MidVolts / chosenVdiv));
-                    double topDiv = plan.Top / chosenVdiv - clampedP;
-                    double baseDiv = plan.Base / chosenVdiv - clampedP;
-                    if (topDiv <= GraticuleHalfDivisions - 0.15 && baseDiv >= -GraticuleHalfDivisions + 0.15)
-                        break;
-                    chosenVdivIdx++;
-                    chosenVdiv = VdivValues[chosenVdivIdx];
-                }
-                posDiv = plan.MidVolts / chosenVdiv;
-            }
+            // Apply to the PANEL's own controls — keeping the user's current Position/offset
+            // and scaling V/div so the trace fits cleanly inside +/-3.55 div.
+            double primaryPosDiv = _position[ch].Value;
+            int chosenVdivIdx = ChooseVdivIndexKeepingPosition(plan.Base, plan.Top, primaryPosDiv);
             _vdiv[ch].Value = chosenVdivIdx;
-            if (posDiv < minSliderPos) posDiv = minSliderPos;
-            if (posDiv > maxSliderPos) posDiv = maxSliderPos;
-            _position[ch].Value = posDiv;
 
-            // Optimize vertical scale & position for every other enabled channel as well,
-            // keeping the Channels tab sliders & readouts in real-time sync across all active lanes.
+            // Optimize vertical V/div consistently across every other enabled channel
+            // without shifting their vertical Position/offset.
             int extraAdjusted = 0;
             for (int otherCh = 0; otherCh < _enable.Length; otherCh++)
             {
@@ -19066,34 +19098,8 @@ namespace Enf.OcsFFT.App.Views
                 MeasurementMath.TopBase(oScan, o0, o1, out oMax, out oMin);
                 if (double.IsNaN(oMin) || double.IsNaN(oMax)) continue;
 
-                double oMid = 0.5 * (oMin + oMax);
-                double want = Math.Max(Math.Max((oMax - oMin) / 6.0,
-                    Math.Max(Math.Abs(oMin), Math.Abs(oMax)) / 4.0), 1e-9);
-                int bestIdx = VdivValues.Length - 1;
-                for (int i = 0; i < VdivValues.Length; i++)
-                {
-                    if (VdivValues[i] >= want) { bestIdx = i; break; }
-                }
-                double oMaxPos = _position[otherCh].Maximum;
-                double oMinPos = _position[otherCh].Minimum;
-                double oPos = oMid / VdivValues[bestIdx];
-                if (oPos > oMaxPos || oPos < oMinPos)
-                {
-                    while (bestIdx + 1 < VdivValues.Length)
-                    {
-                        double clampedP = Math.Max(oMinPos, Math.Min(oMaxPos, oMid / VdivValues[bestIdx]));
-                        double topD = oMax / VdivValues[bestIdx] - clampedP;
-                        double baseD = oMin / VdivValues[bestIdx] - clampedP;
-                        if (topD <= GraticuleHalfDivisions - 0.15 && baseD >= -GraticuleHalfDivisions + 0.15)
-                            break;
-                        bestIdx++;
-                    }
-                    oPos = oMid / VdivValues[bestIdx];
-                }
-                if (oPos < oMinPos) oPos = oMinPos;
-                if (oPos > oMaxPos) oPos = oMaxPos;
+                int bestIdx = ChooseVdivIndexKeepingPosition(oMin, oMax, _position[otherCh].Value);
                 _vdiv[otherCh].Value = bestIdx;
-                _position[otherCh].Value = oPos;
                 extraAdjusted++;
             }
 
@@ -19189,7 +19195,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateVerticalReadouts();
             UpdateTimebaseReadout();
             UpdateXReadouts();
-            OnAcquisitionConfigChanged(this, null);
+            ConfigureVerticalGraticule();
             if (!_running)
             {
                 RedrawFrozenRecord();
@@ -19210,9 +19216,25 @@ namespace Enf.OcsFFT.App.Views
             DrawMath();
             UpdateTriggerLevelMarker();
             UpdateTriggerSignalStats();
-            ConfigChanged();
             UpdateViewBadge();
             UpdateStatus();
+        }
+
+        private int ChooseVdivIndexKeepingPosition(double minV, double maxV, double posDiv)
+        {
+            double halfTarget = GraticuleHalfDivisions - 0.45;
+            for (int i = 0; i < VdivValues.Length; i++)
+            {
+                double vdiv = VdivValues[i];
+                if (vdiv <= 0) continue;
+                double topDiv = maxV / vdiv - posDiv;
+                double botDiv = minV / vdiv - posDiv;
+                if (topDiv <= halfTarget && botDiv >= -halfTarget)
+                {
+                    return i;
+                }
+            }
+            return VdivValues.Length - 1;
         }
 
         private void OnAutoSet(object sender, RoutedEventArgs e)
@@ -19227,26 +19249,19 @@ namespace Enf.OcsFFT.App.Views
             bool scaleFallback = false;
             int rescued = 0;
             int rescaled = 0;
-            int thinAfter = 0;          // R664: traces still under the 0.5 div readable bar
-            string thinNote = null;     // R664: and WHY the scale could not go finer
+            int thinAfter = 0;
+            string thinNote = null;
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
 
-                // Freshest RAW data (pre-transform domain = the V/div + Position
-                // domain): the last window if one exists, else the rolling tail.
-                // R126 (AS-01): the levels are ROBUST now — TopBase's
-                // two levels (finite-only since R125), not the raw
-                // extremes. The old min/max let one spike own the
-                // rescue arithmetic and blow the scale up; a true DC
-                // still reads top == base (span 0, the R282y branch).
                 double min = double.NaN, max = double.NaN;
                 double[] scan = null;
                 int scan0 = 0, scan1 = -1;
                 double dummyRate;
                 double baseFs = _activeSampleRate > 0 ? _activeSampleRate
                     : (_sources[ch] != null ? _sources[ch].SampleRateHz : 1.0);
-                ReadAutoSetScan(ch, false, baseFs, out scan, out scan0, out scan1, out dummyRate);
+                ReadAutoSetScan(ch, _running && !_triggerMode, baseFs, out scan, out scan0, out scan1, out dummyRate);
                 if (scan != null && scan1 >= scan0)
                 {
                     int finiteScan = 0;
@@ -19262,165 +19277,55 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (double.IsNaN(min) || double.IsNaN(max)) continue;
 
-                // R282y (his FINAL Auto-set order: «نمیخوام اسکیل بندی و
-                // پوزیشن ایکس و وای رو [تغییر بده] ... چنل دو من دی سی بود
-                // و روی محور مینیمم صفر باید قرار بگیره ولی اتو سد عملا
-                // اوردش وسط»): a VISIBLE trace is NEVER touched — not its
-                // V/div, not its position (his DC stays at its true place
-                // on the graticule). Auto-set only RESCUES the invisible:
-                // a trace fully off the graticule comes back with the
-                // POSITION alone when its span fits, and only a span that
-                // cannot fit at any position forces a V/div change (the
-                // R56 accessibility fallback). Every change lands on the
-                // panel's own sliders — nothing hidden, nothing out of
-                // sync (his «همه چیز واقعی و ریال تایم باشه»).
                 int cur = (int)_vdiv[ch].Value;
                 if (cur < 0 || cur >= VdivValues.Length) cur = VdivValues.Length - 1;
+                double posDiv = _position[ch].Value;
                 double minDiv = min / VdivValues[cur];
                 double maxDiv = max / VdivValues[cur];
-                double posDiv = _position[ch].Value;
                 double onLow = minDiv - posDiv;
                 double onHigh = maxDiv - posDiv;
                 double spanDiv = maxDiv - minDiv;
-                // R664 (row "AUTOSET"): THE GRATICULE IS +/-4, NOT +/-4.5.
-                // The old test asked whether the trace's band intersects
-                // +/-4.5 divisions while the Y axis is pinned to
-                // +/-GraticuleHalfDivisions — so everything parked in the
-                // half-division just beyond either edge was declared
-                // "already on screen and readable" and left there. Measured:
-                // a 2.100 V DC at the shipped 500 mV/div draws at 4.20 div,
-                // which is OFF the glass, and Auto-set answered "every trace
-                // is already on screen — nothing touched". A tolerance on a
-                // RESCUE must make it keener, not blinder, so the test now
-                // uses the real half-height and the tolerance works inward.
                 bool visible = onHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
                     && onLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv;
-                bool clipped = onHigh > GraticuleHalfDivisions + 0.25
-                    || onLow < -GraticuleHalfDivisions - 0.25;
-                // A USEFUL trace is never touched — inside the graticule (not clipped),
-                // visible AND a readable span (>= 0.5 div), or an honest DC parked inside
-                // +/-4 div (span 0). Clipped/overflowing traces (e.g. +/-50 div) are NOT
-                // skipped: they are rescued via position or rescaled into +/-4 div.
-                if (!clipped && visible && (spanDiv >= 0.5 || spanDiv <= 0.0))
+                bool clipped = onHigh > GraticuleHalfDivisions + 0.15
+                    || onLow < -GraticuleHalfDivisions - 0.15;
+
+                // Keep user's vertical Position untouched; adjust V/div only when clipped,
+                // off-graticule, or too small to read comfortably.
+                if (!clipped && visible && (spanDiv >= 0.8 || spanDiv <= 0.0))
                 {
                     sawData = true;
-                    continue;   // useful (or an honest DC) — HIS trace, HIS settings
-                }
-                if (!clipped && visible)
-                {
-                    // thin but on screen: rescale for readability — the
-                    // want fits BOTH the span and the offset (the R282z
-                    // law), so the clamp below lands visible by
-                    // construction
-                    double want = Math.Max(Math.Max((max - min) / 6.0,
-                        Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0), 1e-9);
-                    int best = VdivValues.Length - 1;
-                    for (int i = 0; i < VdivValues.Length; i++)
-                    {
-                        if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
-                    }
-                    double wantPos = Math.Max(-5.0, Math.Min(5.0,
-                        0.5 * (min + max) / VdivValues[best]));
-                    // R664 (row "AUTOSET"): REPORT WHAT WAS ACHIEVED, AND
-                    // COUNT ONLY WHAT MOVED. Two separate lies lived here.
-                    // (1) `rescaled++` and `any = true` fired even when the
-                    // chosen rung and position were the ones already set, so
-                    // Auto-set announced "1 trace(s) adjusted — 1 rescaled
-                    // into readability" having written nothing at all.
-                    // (2) `want` is floored by |midline|/4 so the position
-                    // stays inside the +/-5 div slider, which means the
-                    // achieved span is at most 4 x ripple/|offset|: a 10 mV
-                    // ripple on a +1.500 V rail lands 0.0200 div tall — and
-                    // the branch called that readability. Below the 0.5 div
-                    // bar the DC offset is what won, and it is named.
-                    double achievedDiv = (max - min) / VdivValues[best];
-                    bool moved = best != cur || wantPos != _position[ch].Value;
-                    _vdiv[ch].Value = best;
-                    _position[ch].Value = wantPos;
-                    sawData = true;
-                    if (moved)
-                    {
-                        any = true;
-                        rescaled++;
-                    }
-                    if (achievedDiv < 0.5)
-                    {
-                        thinAfter++;
-                        if (thinNote == null)
-                        {
-                            thinNote = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
-                                + " still spans " + achievedDiv.ToString("0.####", CultureInfo.InvariantCulture)
-                                + " div: its "
-                                + KnobFormat.Engineering(0.5 * (min + max), "V")
-                                + " offset holds the scale at "
-                                + KnobFormat.Engineering(VdivValues[best], "V")
-                                + "/div so the position stays reachable — AC-couple the channel "
-                                + "(or raise its external offset) to see the "
-                                + KnobFormat.Engineering(max - min, "V") + " on top of it";
-                        }
-                    }
                     continue;
                 }
-                // the POSITION rescue first — but it must be VERIFIED:
-                // a midline beyond the ±5 div slider (his DC parked far off
-                // the graticule) clamps and can still leave the trace
-                // outside; only a rescue that LANDS VISIBLE wins, anything
-                // else falls through to the scale
-                bool rescuedByPosition = false;
-                if (maxDiv - minDiv <= 8.0)
-                {
-                    double newPos = Math.Max(-5.0, Math.Min(5.0,
-                        0.5 * (minDiv + maxDiv)));
-                    double newLow = minDiv - newPos;
-                    double newHigh = maxDiv - newPos;
-                    // R664 (row "AUTOSET"): THE LANDING TEST IS THE GATE'S
-                    // TEST. While the gate asked +/-4.5 this one agreed with
-                    // it; now that the gate reads the real +/-4 graticule
-                    // with an inward tolerance, a rescue verified at +/-4.5
-                    // could report success with the trace still half a
-                    // division off the glass -- and the next press, judging
-                    // by the keener gate, would "rescue" it again, forever.
-                    // One law in both places: a rescue lands where the gate
-                    // can see it, or it falls through to the scale.
-                    if (newHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
-                        && newLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv
-                        && newHigh <= GraticuleHalfDivisions + 0.25
-                        && newLow >= -GraticuleHalfDivisions - 0.25)
-                    {
-                        _position[ch].Value = newPos;
-                        rescuedByPosition = true;
-                    }
-                }
-                if (!rescuedByPosition)
-                {
-                    // the position alone cannot bring it back (the span, or
-                    // the clamped midline) — the R56 scale fallback. The
-                    // needed V/div fits BOTH the span AND the OFFSET: a DC
-                    // parked far off the graticle (his far case) has a tiny
-                    // span and a huge midline — span/6 alone can never
-                    // reach it (the python sim caught this before shipping)
-                    double want = Math.Max(Math.Max((max - min) / 6.0,
-                        Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0), 1e-9);
-                    int best = VdivValues.Length - 1;
-                    for (int i = 0; i < VdivValues.Length; i++)
-                    {
-                        if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
-                    }
-                    _vdiv[ch].Value = best;
-                    cur = best;
-                    _position[ch].Value = Math.Max(-5.0, Math.Min(5.0,
-                        0.5 * (min + max) / VdivValues[cur]));
-                    scaleFallback = true;
-                }
+
+                int best = ChooseVdivIndexKeepingPosition(min, max, posDiv);
+                double achievedDiv = (max - min) / VdivValues[best];
+                bool moved = best != cur;
+                _vdiv[ch].Value = best;
                 sawData = true;
-                any = true;
-                rescued++;
+                if (moved)
+                {
+                    any = true;
+                    if (clipped || !visible) { rescued++; scaleFallback = true; }
+                    else rescaled++;
+                }
+                if (achievedDiv > 0.0 && achievedDiv < 0.5)
+                {
+                    thinAfter++;
+                    if (thinNote == null)
+                    {
+                        thinNote = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + " spans " + achievedDiv.ToString("0.####", CultureInfo.InvariantCulture)
+                            + " div at current offset — adjust Position or AC-couple the channel to zoom in";
+                    }
+                }
             }
 
-            // Ensure Y graticule is not stuck in a manual mouse-zoomed Y range after Auto-set.
             if (sawData)
             {
+                _viewLocked = false;
                 ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+                ConfigureVerticalGraticule();
                 UpdateVerticalReadouts();
                 UpdateTriggerLevelMarker();
                 UpdateTriggerSignalStats();
@@ -19439,7 +19344,7 @@ namespace Enf.OcsFFT.App.Views
                     RenderRollingLiveView(true);
                 }
                 DrawMath();
-                ConfigChanged();
+                UpdateViewBadge();
                 UpdateStatus();
             }
 
@@ -20245,6 +20150,38 @@ namespace Enf.OcsFFT.App.Views
             // actually wired to); the orphan handler is gone. The null
             // guard is the InitializeComponent convention (the parse-time
             // SelectedIndex=0 fires before the Max row exists).
+            if (ReferenceEquals(sender, TrigCouplingCombo) && TrigCouplingCombo != null && TrigCouplingCombo.SelectedIndex == 1)
+            {
+                // AC trigger coupling blocks DC (fc = 10 Hz), so the coupled signal swings around 0 V.
+                // If the previous trigger level was outside the AC swing (e.g. a DC bias level),
+                // recenter it to 0 V so AC edge triggering fires immediately.
+                double parsedLvl;
+                int tCh = TrigChannelCombo == null ? 0 : Math.Max(0, Math.Min(_deepWindow.Length - 1, TrigChannelCombo.SelectedIndex));
+                double[] tWin = (tCh >= 0 && tCh < _deepWindow.Length) ? _deepWindow[tCh] : null;
+                if (TrigLevelBox != null && double.TryParse((TrigLevelBox.Text ?? "").Trim(),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out parsedLvl))
+                {
+                    bool recenter = false;
+                    if (tWin != null && tWin.Length >= 8)
+                    {
+                        double wMax, wMin;
+                        MeasurementMath.TopBase(tWin, 0, tWin.Length - 1, out wMax, out wMin);
+                        double halfSwing = 0.5 * (wMax - wMin);
+                        if (halfSwing > 1e-6 && Math.Abs(parsedLvl) > halfSwing * 0.9)
+                            recenter = true;
+                    }
+                    else if (Math.Abs(parsedLvl) > 0.05)
+                    {
+                        recenter = true;
+                    }
+                    if (recenter)
+                    {
+                        _suppressAutoSeed = true;
+                        try { TrigLevelBox.Text = "0"; }
+                        finally { _suppressAutoSeed = false; }
+                    }
+                }
+            }
             if (ReferenceEquals(sender, PulseCondCombo) && PulseMaxLabel != null)
             {
                 UpdateTriggerControls();
@@ -20331,6 +20268,14 @@ namespace Enf.OcsFFT.App.Views
             if (!_segmented)
             {
                 System.Threading.Interlocked.Increment(ref _triggerArmRevision);
+            }
+            if (_running && _triggerMode && DisplayMode == 0 && !IsChartRenderMuted)
+            {
+                _viewLocked = false;
+                ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+                if (_lastWindowSpanSeconds > 0 && !double.IsNaN(_lastWindowT0) && !double.IsInfinity(_lastWindowT0))
+                    ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
+                UpdateViewBadge();
             }
             string typeName = "?";
             if (TrigTypeCombo != null && TrigTypeCombo.SelectedItem is ComboBoxItem)
@@ -20452,6 +20397,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_triggerMode)
                 {
+                    _viewLocked = false;
+                    UpdateViewBadge();
                     ApplyTriggerOptionsLive();
                 }
                 return;
