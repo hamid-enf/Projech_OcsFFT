@@ -117,6 +117,8 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush RegionLabelBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 164, 164)));
         private static readonly Brush MarkerFill = Freeze(new SolidColorBrush(Color.FromRgb(0, 214, 230)));
         private static readonly Pen MarkerLinePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(120, 0, 214, 230))), 1.0) { DashStyle = DashStyles.Dash });
+        private static readonly Brush MarkerFillCh1 = Freeze(new SolidColorBrush(Color.FromRgb(255, 160, 48)));
+        private static readonly Pen MarkerLinePenCh1 = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(130, 255, 160, 48))), 1.0) { DashStyle = DashStyles.Dash });
         private static readonly Brush MarkerTextBg = Freeze(new SolidColorBrush(Color.FromArgb(205, 16, 21, 29)));
         private static readonly Brush MarkerTextBrush = Freeze(new SolidColorBrush(Color.FromRgb(225, 246, 255)));
         private static readonly Pen CursorAPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(255, 214, 102))), 1.35) { DashStyle = DashStyles.Dash });
@@ -181,6 +183,7 @@ namespace Enf.OcsFFT.App.Controls
         private string[] _regionLabels;
         private double[] _markerXs;
         private string[] _markerLabels;
+        private int[] _markerLines;
 
         // Cursors
         private bool _showVertCursors;
@@ -517,6 +520,7 @@ namespace Enf.OcsFFT.App.Controls
             _regionLabels = null;
             _markerXs = null;
             _markerLabels = null;
+            _markerLines = null;
             InvalidatePlot();
             if (_overviewVisible) _overviewDirty = true;
         }
@@ -540,16 +544,23 @@ namespace Enf.OcsFFT.App.Controls
 
         public void SetPointMarkers(double[] xs, string[] labels)
         {
+            SetPointMarkers(xs, labels, null);
+        }
+
+        public void SetPointMarkers(double[] xs, string[] labels, int[] lineIndices)
+        {
             _markerXs = xs;
             _markerLabels = labels;
+            _markerLines = lineIndices;
             InvalidatePlot();
         }
 
         public void ClearPointMarkers()
         {
-            if (_markerXs == null && _markerLabels == null) return;
+            if (_markerXs == null && _markerLabels == null && _markerLines == null) return;
             _markerXs = null;
             _markerLabels = null;
+            _markerLines = null;
             InvalidatePlot();
         }
 
@@ -1094,16 +1105,21 @@ namespace Enf.OcsFFT.App.Controls
             {
                 double x = _markerXs[i];
                 if (x < _xMin || x > _xMax) continue;
+                int lineIdx = (_markerLines != null && i < _markerLines.Length && _markerLines[i] >= 0)
+                    ? _markerLines[i] : 0;
+                bool useCh1Accent = _markerLines != null && lineIdx == 0;
+                Pen guidePen = useCh1Accent ? MarkerLinePenCh1 : MarkerLinePen;
+                Brush triFill = useCh1Accent ? MarkerFillCh1 : MarkerFill;
                 double sx = XToScreen(x, plot);
                 double yVal;
-                double sy = TryGetDrawnValueAt(0, x, out yVal)
+                double sy = TryGetDrawnValueAt(lineIdx, x, out yVal)
                     ? YToScreen(yVal, plot)
                     : plot.Top + 14.0;
                 if (sy < plot.Top + 10.0) sy = plot.Top + 10.0;
                 if (sy > plot.Bottom - 6.0) sy = plot.Bottom - 6.0;
 
                 // Vertical dashed marker guide across the spectrum plot
-                dc.DrawLine(MarkerLinePen, new Point(sx, plot.Top), new Point(sx, plot.Bottom));
+                dc.DrawLine(guidePen, new Point(sx, plot.Top), new Point(sx, plot.Bottom));
 
                 // Crisp downward diamond/triangle pointer
                 var tri = new StreamGeometry();
@@ -1114,7 +1130,7 @@ namespace Enf.OcsFFT.App.Controls
                     ctx.LineTo(new Point(sx + 4.5, sy - 9.0), true, false);
                 }
                 tri.Freeze();
-                dc.DrawGeometry(MarkerFill, null, tri);
+                dc.DrawGeometry(triFill, null, tri);
 
                 if (_markerLabels != null && i < _markerLabels.Length && !string.IsNullOrEmpty(_markerLabels[i]))
                 {

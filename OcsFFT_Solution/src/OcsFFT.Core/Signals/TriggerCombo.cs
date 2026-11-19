@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - Core / Signals / TriggerCombo.cs
 // ---------------------------------------------------------------------------
 // R153 (Epoch 4.7): the SCOPE ADOPTION of the R152 waveform-rules engine.
@@ -1058,6 +1058,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly IStreamTrigger _fireTrigger;
         private readonly int _eventCount;
         private readonly long _holdoffSamples;
+        private readonly bool _rearmResetsCount;
         private bool _armed;
         private int _count;
         private long _holdoffUntil;
@@ -1066,6 +1067,17 @@ namespace Enf.OcsFFT.Core.Signals
         /// = 0 disables holdoff.</summary>
         public EventCountTrigger(IStreamTrigger armTrigger, IStreamTrigger fireTrigger,
             int eventCount, double sampleRateHz, double holdoffSeconds)
+            : this(armTrigger, fireTrigger, eventCount, sampleRateHz, holdoffSeconds, true)
+        {
+        }
+
+        /// <summary>Build the combo with explicit re-arm discipline. When
+        /// <paramref name="rearmResetsCount"/> is false, an A edge arms the
+        /// sequence once and subsequent A edges do not reset the B counter
+        /// until N events have completed (required on single-channel periodic
+        /// waveforms where A occurs on every cycle).</summary>
+        public EventCountTrigger(IStreamTrigger armTrigger, IStreamTrigger fireTrigger,
+            int eventCount, double sampleRateHz, double holdoffSeconds, bool rearmResetsCount)
         {
             if (armTrigger == null)
             {
@@ -1094,6 +1106,7 @@ namespace Enf.OcsFFT.Core.Signals
             _fireTrigger = fireTrigger;
             _eventCount = eventCount;
             _holdoffSamples = SamplesFrom(holdoffSeconds, sampleRateHz);
+            _rearmResetsCount = rearmResetsCount;
             Reset();
         }
 
@@ -1117,10 +1130,10 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 return -1;   // the sequencer is busy: fires ignored
             }
-            if (a >= 0)
+            if (a >= 0 && (!_armed || _rearmResetsCount))
             {
                 _armed = true;
-                _count = 0;   // the LATEST A re-arms and RESETS the count
+                _count = 0;   // arms (and resets count when configured for independent reset/clock)
             }
             if (_armed && b >= 0)
             {

@@ -372,11 +372,11 @@ namespace Enf.OcsFFT.App.Views
             "Kaiser (\u03b2) — the parametric window; \u03b2 tunable in the box above (default 8.6)",
             "Gaussian (\u03c3) — FFTA's \u03c3\u00b7centre form; \u03c3 tunable in the box above (default 0.5)"
         };
-        private static readonly int[] BlockSizes = { 4096, 16384, 65536, 262144 };
+        private static readonly int[] BlockSizes = { 512, 1024, 2048, 4096, 16384, 65536, 262144 };
         private Border[] _windowChips;
         private Border[] _blockChips;
         private int _windowIndex = 1;      // Hann — the previous combo default
-        private int _blockIndex = 0;       // 4096 — default block size
+        private int _blockIndex = 3;       // 4096 — default block size
         private bool _spectrumCursorSet;   // R78: the A/B cursor pair on the spectrum
         private double _spectrumCursorA;
         private double _spectrumCursorB;
@@ -1035,9 +1035,9 @@ namespace Enf.OcsFFT.App.Views
             if (sampleRateHz > 0.0)
             {
                 double windowMs = (blockSamples / sampleRateHz) * 1000.0;
-                if (windowMs > 1000.0)
+                if (windowMs > 800.0)
                 {
-                    int scaled = (int)Math.Min(650.0, Math.Max(300.0, windowMs * 0.10));
+                    int scaled = (int)Math.Min(1000.0, Math.Max(300.0, windowMs * 0.15));
                     if (scaled > ms) ms = scaled;
                 }
             }
@@ -1300,7 +1300,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int wanted = SelectedBlock();
-            if (ScopeTapHub.Current.Mode == "triggered")
+            bool isTriggeredMode = header.Mode == "triggered";
+            if (isTriggeredMode)
             {
                 int windowSamples = ScopeTapHub.Channels[pCh].LastChunkLength;
                 if (windowSamples >= 16 && windowSamples < wanted)
@@ -1325,6 +1326,18 @@ namespace Enf.OcsFFT.App.Views
             {
                 int maskN = 2 * (_liveMaskGain.Length - 1);
                 if (maskN > 0 && FftEngine.IsPowerOfTwo(maskN)) wanted = maskN;
+            }
+            if (!isTriggeredMode && _liveBlock != null && _liveBlock.Length == wanted
+                && header.SampleRateHz > 0 && header.SampleRateHz < 10000.0)
+            {
+                long deltaPrimary = wPrimary - _liveLastWritten[0];
+                long minDelta = Math.Max(32L, Math.Min(wanted / 8L, (long)Math.Round(header.SampleRateHz * 0.15)));
+                bool primaryReady = deltaPrimary >= minDelta || wPrimary < _liveLastWritten[0];
+                bool secReady = IsDualLive && ((wSec - _liveLastWritten[1]) >= minDelta || wSec < _liveLastWritten[1]);
+                if (!primaryReady && !secReady)
+                {
+                    return;
+                }
             }
             if (_liveRead == null || _liveRead.Length != wanted)
             {
@@ -1351,7 +1364,19 @@ namespace Enf.OcsFFT.App.Views
                         + "); stitching it would fake the spectrum.";
                 }
             }
-            if (got < 16) return;
+            int minWarmup = isTriggeredMode ? 16 : Math.Min(wanted, 4096);
+            if (got < minWarmup)
+            {
+                if (!isTriggeredMode && got > 0)
+                {
+                    HintText.Text = "Warming up " + minWarmup.ToString("N0", CultureInfo.InvariantCulture)
+                        + "-point block: " + got.ToString("N0", CultureInfo.InvariantCulture)
+                        + " / " + minWarmup.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples @ " + FormatRate(header.SampleRateHz)
+                        + "S/s (pick 512/1024/2048 for faster start)…";
+                }
+                return;
+            }
             _liveFrameCount++;
             _liveLastWritten[0] = wPrimary;
             if (got == _liveRead.Length)
@@ -2680,21 +2705,9 @@ namespace Enf.OcsFFT.App.Views
 
         private void CommitMeasurementsOnly(SpectrumResult m)
         {
-            if (_lastMeasureCh2 != null)
-            {
-                if (MeasureText != null) MeasureText.Visibility = Visibility.Collapsed;
-                if (DualMeasureGrid != null) DualMeasureGrid.Visibility = Visibility.Visible;
-                PopulateDualMeasurementsTable(m, _lastMeasureCh2);
-            }
-            else
-            {
-                if (DualMeasureGrid != null) DualMeasureGrid.Visibility = Visibility.Collapsed;
-                if (MeasureText != null)
-                {
-                    MeasureText.Visibility = Visibility.Visible;
-                    MeasureText.Text = FormatMeasurements(m);
-                }
-            }
+            if (MeasureText != null) MeasureText.Visibility = Visibility.Collapsed;
+            if (DualMeasureGrid != null) DualMeasureGrid.Visibility = Visibility.Visible;
+            PopulateMeasurementsTable(m, _lastMeasureCh2);
             RenderHarmonicLimits(m);   // R123 (E3.1 UI): the limit bars + verdict
             UpdateEditorPanels();
 
@@ -3619,11 +3632,47 @@ namespace Enf.OcsFFT.App.Views
             return "(" + message + ")";
         }
 
-        private void PopulateDualMeasurementsTable(SpectrumResult r1, SpectrumResult r2)
+        private static readonly Brush DualColCh1Brush = CreateFrozenBrush(0xFF, 0x7A, 0x00);
+        private static readonly Brush DualColCh2Brush = CreateFrozenBrush(0x00, 0xC8, 0xD8);
+
+        private static Brush CreateFrozenBrush(byte r, byte g, byte b)
+        {
+            var br = new SolidColorBrush(Color.FromRgb(r, g, b));
+            br.Freeze();
+            return br;
+        }
+
+        private void PopulateMeasurementsTable(SpectrumResult r1, SpectrumResult r2)
         {
             if (DualMeasureLabelsText == null || DualMeasureCh1Text == null || DualMeasureCh2Text == null)
                 return;
-            if (r1 == null || r2 == null) return;
+            if (r1 == null) return;
+
+            bool isDual = r2 != null;
+            if (DualMeasureCh2Col != null)
+                DualMeasureCh2Col.Width = isDual ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            if (DualMeasureCh1Header != null)
+            {
+                if (isDual)
+                {
+                    DualMeasureCh1Header.Text = "CH1";
+                    DualMeasureCh1Header.Foreground = DualColCh1Brush;
+                }
+                else if (_loadedCapture != null)
+                {
+                    DualMeasureCh1Header.Text = "FILE";
+                    DualMeasureCh1Header.Foreground = DualColCh1Brush;
+                }
+                else
+                {
+                    int pch = PrimaryLiveChannel;
+                    DualMeasureCh1Header.Text = "CH" + (pch + 1).ToString(CultureInfo.InvariantCulture);
+                    DualMeasureCh1Header.Foreground = pch == 1 ? DualColCh2Brush : DualColCh1Brush;
+                }
+            }
+            if (DualMeasureCh2Header != null)
+                DualMeasureCh2Header.Visibility = isDual ? Visibility.Visible : Visibility.Collapsed;
+            DualMeasureCh2Text.Visibility = isDual ? Visibility.Visible : Visibility.Collapsed;
 
             CultureInfo nl = CultureInfo.InvariantCulture;
             var lbl = new StringBuilder();
@@ -3634,33 +3683,33 @@ namespace Enf.OcsFFT.App.Views
             {
                 lbl.AppendLine(name);
                 c1.AppendLine(v1);
-                c2.AppendLine(v2);
+                if (isDual) c2.AppendLine(v2);
             };
 
             addRow("Reference", "dB re 1 V", "dB re 1 V");
 
             double f01 = r1.InterpolatedFundamentalHz > 0 ? r1.InterpolatedFundamentalHz : r1.FundamentalHz;
-            double f02 = r2.InterpolatedFundamentalHz > 0 ? r2.InterpolatedFundamentalHz : r2.FundamentalHz;
-            addRow("f0", FormatFreqHz(f01), FormatFreqHz(f02));
+            double f02 = isDual ? (r2.InterpolatedFundamentalHz > 0 ? r2.InterpolatedFundamentalHz : r2.FundamentalHz) : 0.0;
+            addRow("f0", FormatFreqHz(f01), isDual ? FormatFreqHz(f02) : "");
             addRow("A1",
                 r1.FundamentalAmplitude.ToString("F4", nl) + " V (" + ToDb(r1.FundamentalAmplitude) + " dB)",
-                r2.FundamentalAmplitude.ToString("F4", nl) + " V (" + ToDb(r2.FundamentalAmplitude) + " dB)");
-            addRow("RMS", r1.TotalRms.ToString("F4", nl) + " V", r2.TotalRms.ToString("F4", nl) + " V");
-            addRow("DC", r1.DcOffset.ToString("+0.0000;-0.0000", nl) + " V", r2.DcOffset.ToString("+0.0000;-0.0000", nl) + " V");
-            addRow("Vpp (raw)", _rawVpp.ToString("F4", nl) + " V", _rawVppCh2.ToString("F4", nl) + " V");
+                isDual ? (r2.FundamentalAmplitude.ToString("F4", nl) + " V (" + ToDb(r2.FundamentalAmplitude) + " dB)") : "");
+            addRow("RMS", r1.TotalRms.ToString("F4", nl) + " V", isDual ? (r2.TotalRms.ToString("F4", nl) + " V") : "");
+            addRow("DC", r1.DcOffset.ToString("+0.0000;-0.0000", nl) + " V", isDual ? (r2.DcOffset.ToString("+0.0000;-0.0000", nl) + " V") : "");
+            addRow("Vpp (raw)", _rawVpp.ToString("F4", nl) + " V", isDual ? (_rawVppCh2.ToString("F4", nl) + " V") : "");
             addRow("Block / Δf",
                 r1.Length.ToString("N0", nl) + " / " + r1.BinWidthHz.ToString("F2", nl) + " Hz",
-                r2.Length.ToString("N0", nl) + " / " + r2.BinWidthHz.ToString("F2", nl) + " Hz");
+                isDual ? (r2.Length.ToString("N0", nl) + " / " + r2.BinWidthHz.ToString("F2", nl) + " Hz") : "");
             addRow("Window",
                 r1.Window + " (ENBW " + r1.EnbwBins.ToString("F2", nl) + ")",
-                r2.Window + " (ENBW " + r2.EnbwBins.ToString("F2", nl) + ")");
-            addRow("Floor", r1.NoiseFloorDb.ToString("F1", nl) + " dB", r2.NoiseFloorDb.ToString("F1", nl) + " dB");
-            addRow("Floor (ENBW)", r1.NoiseFloorEnbwDb.ToString("F1", nl) + " dB", r2.NoiseFloorEnbwDb.ToString("F1", nl) + " dB");
+                isDual ? (r2.Window + " (ENBW " + r2.EnbwBins.ToString("F2", nl) + ")") : "");
+            addRow("Floor", r1.NoiseFloorDb.ToString("F1", nl) + " dB", isDual ? (r2.NoiseFloorDb.ToString("F1", nl) + " dB") : "");
+            addRow("Floor (ENBW)", r1.NoiseFloorEnbwDb.ToString("F1", nl) + " dB", isDual ? (r2.NoiseFloorEnbwDb.ToString("F1", nl) + " dB") : "");
 
             bool barred = _lastEligibility != null && !_lastEligibility.MetrologyAllowed;
             addRow("THD",
                 barred ? "BARRED" : r1.ThdPercent.ToString("F3", nl) + " %",
-                barred ? "BARRED" : r2.ThdPercent.ToString("F3", nl) + " %");
+                isDual ? (barred ? "BARRED" : r2.ThdPercent.ToString("F3", nl) + " %") : "");
 
             int adcBits = _lastSourceKind == "live" ? ScopeTapHub.Current.ResolutionBits : 0;
             if (adcBits > 0)
@@ -3672,14 +3721,15 @@ namespace Enf.OcsFFT.App.Views
             if (barred)
             {
                 addRow("Quality", "BARRED (" + _lastEligibility.RepresentationName + ")",
-                    "BARRED (" + _lastEligibility.RepresentationName + ")");
+                    isDual ? ("BARRED (" + _lastEligibility.RepresentationName + ")") : "");
             }
             else
             {
                 string snr1, enob1, thdn1, sinad1, enobst1, sfdr1;
-                string snr2, enob2, thdn2, sinad2, enobst2, sfdr2;
+                string snr2 = "", enob2 = "", thdn2 = "", sinad2 = "", enobst2 = "", sfdr2 = "";
                 ComputeDualQualityStrings(r1, nl, out snr1, out enob1, out thdn1, out sinad1, out enobst1, out sfdr1);
-                ComputeDualQualityStrings(r2, nl, out snr2, out enob2, out thdn2, out sinad2, out enobst2, out sfdr2);
+                if (isDual)
+                    ComputeDualQualityStrings(r2, nl, out snr2, out enob2, out thdn2, out sinad2, out enobst2, out sfdr2);
                 addRow("SNR", snr1, snr2);
                 addRow("ENOB (noise)", enob1, enob2);
                 addRow("THD+N", thdn1, thdn2);
@@ -3690,21 +3740,21 @@ namespace Enf.OcsFFT.App.Views
 
             int hCount = Math.Max(
                 r1.HarmonicAmplitudes != null ? r1.HarmonicAmplitudes.Length : 0,
-                r2.HarmonicAmplitudes != null ? r2.HarmonicAmplitudes.Length : 0);
+                (isDual && r2.HarmonicAmplitudes != null) ? r2.HarmonicAmplitudes.Length : 0);
             int maxShow = Math.Min(6, hCount);
             for (int h = 0; h < maxShow; h++)
             {
                 double a1 = (r1.HarmonicAmplitudes != null && h < r1.HarmonicAmplitudes.Length) ? r1.HarmonicAmplitudes[h] : 0.0;
-                double a2 = (r2.HarmonicAmplitudes != null && h < r2.HarmonicAmplitudes.Length) ? r2.HarmonicAmplitudes[h] : 0.0;
+                double a2 = (isDual && r2.HarmonicAmplitudes != null && h < r2.HarmonicAmplitudes.Length) ? r2.HarmonicAmplitudes[h] : 0.0;
                 if (a1 == 0.0 && a2 == 0.0) continue;
                 string s1 = a1 > 0 ? (FormatFreqHz(f01 * (h + 2)) + " / " + ToDb(a1) + " dB") : "—";
-                string s2 = a2 > 0 ? (FormatFreqHz(f02 * (h + 2)) + " / " + ToDb(a2) + " dB") : "—";
+                string s2 = (isDual && a2 > 0) ? (FormatFreqHz(f02 * (h + 2)) + " / " + ToDb(a2) + " dB") : "—";
                 addRow("H" + (h + 2).ToString(nl), s1, s2);
             }
 
             DualMeasureLabelsText.Text = lbl.ToString().TrimEnd('\r', '\n');
             DualMeasureCh1Text.Text = c1.ToString().TrimEnd('\r', '\n');
-            DualMeasureCh2Text.Text = c2.ToString().TrimEnd('\r', '\n');
+            DualMeasureCh2Text.Text = isDual ? c2.ToString().TrimEnd('\r', '\n') : "";
         }
 
         private void ComputeDualQualityStrings(SpectrumResult r, CultureInfo nl,
@@ -4283,95 +4333,53 @@ namespace Enf.OcsFFT.App.Views
             // maxima with a MINIMUM SEPARATION of a 25th of the VISIBLE
             // span — close peaks' label chips used to stack on the same
             // x, unreadable. Core's DominantPeaks owns the rule (tested).
-            double binHz = _analysisFs / m.Length;
-            // R70 (A38, the R271 inventory's confirmed view-dependence):
-            // the separation rides the ANALYSIS band, never the view — the
-            // old spanRight-joined sep was a 41-bin gate in Full and a
-            // 2-bin gate in Fit on the SAME spectrum (two views, two
-            // answers), and in Fit it drifted with the loudest tone's
-            // position. The peak set is now invariant under the span modes
-            // and the user's own zoom; the DISPLAY geometry (the axis, the
-            // bars' band) keeps its own view-side law (R259a).
+            var peakXList = new List<double>();
+            var peakLabelList = new List<string>();
+            var peakLineList = new List<int>();
+            bool dualPeaks = _lastMeasureCh2 != null && _lastMeasureCh2.Db != null && _lastMeasureCh2.Db.Length > 0;
+            CollectPeakMarkers(m, 0, dualPeaks ? "CH1 " : "", peakXList, peakLabelList, peakLineList);
+            if (dualPeaks)
+            {
+                int ch2Line = (_displayMode == 1 || _displayMode == 2) ? 5 : 2;
+                CollectPeakMarkers(_lastMeasureCh2, ch2Line, "CH2 ", peakXList, peakLabelList, peakLineList);
+            }
+            SpectrumChart.SetPointMarkers(peakXList.ToArray(), peakLabelList.ToArray(),
+                dualPeaks ? peakLineList.ToArray() : null);
+            MarkerReadout.Text = "";
+        }
+
+        private void CollectPeakMarkers(SpectrumResult sr, int lineIndex, string prefix,
+            List<double> peakXList, List<string> peakLabelList, List<int> peakLineList)
+        {
+            if (sr == null || sr.Db == null || sr.Db.Length == 0) return;
+            double binHz = _analysisFs / sr.Length;
             int minSepBins = Math.Max(2, (int)Math.Ceiling(_analysisFs / 2 / 25.0 / binHz));
-            // R653 (A08): the DC pocket is not a candidate. The guard is
-            // MEASURED, not a constant -- ceil(ENBW) of the window in use,
-            // so Rect guards one bin and a Blackman-Harris scan guards
-            // more, because the pocket is exactly as wide as the window
-            // makes it. With 2.5 V of un-removed DC the unguarded scan
-            // spent a chip on BIN 1 and never reached the fifth tone.
-            int dcGuardBins = m.EnbwBins > 0
-                ? (int)Math.Ceiling(m.EnbwBins)
-                : 1;
-            int[] peaks = SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins, dcGuardBins);
-            // R272 (his «48.8 روی چارت، 50 در Measurement — این اختلاف رو
-            // باید حل کنه»): the fundamental's chip rides the SAME numbers
-            // the panel prints — the interpolated f0 and the lobe-fit
-            // amplitude (the peak-bin magnitude is scalloped off-bin: his
-            // 1.5 dB chip under Blackman at bin 20.48; the fit reads the
-            // true tone level).
-            int fundBin = m.BinWidthHz > 0 && m.FundamentalHz > 0
-                ? (int)Math.Round(m.FundamentalHz / m.BinWidthHz) : -1;
-            // R272 (his Remove-DC riddle: «تیک میزنم، توی 2.4 هرتز یک
-            // هارمونیک نشون میده، برمی‌دارم دیگه نشونش نمی‌ده»): 2.4 Hz is
-            // BIN 1 — real low-frequency content of his source, INVISIBLE
-            // with DC present (Blackman's main lobe covers bins 1..3) and
-            // resolved with Remove DC on (the removal moves ONLY bin 0).
-            // Both states are honest; the auto-chip flipping between them
-            // was the confusion. The auto-peak list now skips the DC pocket
-            // entirely (the user's own M-markers still read anywhere).
-            int dcPocket = (int)Math.Ceiling(m.EnbwBins);
-            // R282i: the skipped pockets used to leave PHANTOM entries in
-            // the arrays (x=0, label null — a dashed line parked on 0 Hz
-            // and an empty chip). The list COMPACTS: only qualifying tones
-            // become chips, and the five-height ladder counts real ones.
-            var peakXList = new List<double>(peaks.Length);
-            var peakLabelList = new List<string>(peaks.Length);
+            int dcGuardBins = sr.EnbwBins > 0 ? (int)Math.Ceiling(sr.EnbwBins) : 1;
+            int[] peaks = SpectrumAnalyzer.DominantPeaks(sr.Db, 5, minSepBins, dcGuardBins);
+            int fundBin = sr.BinWidthHz > 0 && sr.FundamentalHz > 0
+                ? (int)Math.Round(sr.FundamentalHz / sr.BinWidthHz) : -1;
+            int dcPocket = (int)Math.Ceiling(sr.EnbwBins);
             for (int i = 0; i < peaks.Length; i++)
             {
                 int k = peaks[i];
-                if (k == 0) continue;   // R271: DC is not a tone — his «توی چارت FFT روی فرکانس صفر هم هارمونیک نشون میده، این طبیعی نیست»: DominantPeaks counts bin 0 as a local maximum (it qualifies by beating its single neighbour), so an un-removed DC offset put a peak chip AT 0 Hz and read like a harmonic parked on zero. The chip list speaks tones only; DC is reported by the panel's offset line, never as a peak.
-                if (k <= dcPocket) continue;   // R272: the DC pocket — bins inside ~ENBW of DC are leakage territory, never auto-chipped
+                if (k == 0) continue;
+                if (k <= dcPocket) continue;
                 double hz = (double)k * binHz;
-                double db = m.Db[k];
+                double db = sr.Db[k];
                 bool chipRefined = false;
-                if (k == fundBin && m.InterpolatedFundamentalHz > 0)
+                if (k == fundBin && sr.InterpolatedFundamentalHz > 0)
                 {
-                    hz = m.InterpolatedFundamentalHz;   // the panel's number — ONE frequency on one screen
-                    if (m.LobeFitAmplitude > 0)
+                    hz = sr.InterpolatedFundamentalHz;
+                    if (sr.LobeFitAmplitude > 0)
                     {
-                        db = 20.0 * Math.Log10(m.LobeFitAmplitude);   // the lobe-fit amplitude — scalloping-free
+                        db = 20.0 * Math.Log10(sr.LobeFitAmplitude);
                         if (db < -300.0) db = -300.0;
                     }
                 }
                 else
                 {
-                    // R652 (A01 + A02, the R271 inventory’s two confirmed
-                    // P0s on this very loop): R272 routed the FUNDAMENTAL’s
-                    // chip through the panel’s own numbers and left every
-                    // OTHER chip sitting on the bin centre — one screen,
-                    // two laws, which is the exact complaint R272 was
-                    // opened for («48.8 on the chart, 50 in Measurement»).
-                    // MEASURED, on a Hann-windowed tone parked at bin
-                    // 426.667: the chip read bin 427 — 0.333 bin = 3.90 Hz
-                    // out (A01) — and printed 0.63 dB of scalloping loss as
-                    // if it were the tone’s level (A02).
-                    //
-                    // THE CURE IS NOT NEW ARITHMETIC. SpectrumMarkers.
-                    // ReadRefined already IS the shared estimator — the
-                    // user markers ride it and the panel’s f0 rides the
-                    // same selection. The chips simply never called it. One
-                    // estimator for the whole screen is D04’s law, and the
-                    // WindowMatched default is what makes A02 curable at
-                    // all: the lobe fit’s scale is the tone’s amplitude,
-                    // scalloping-free.
-                    //
-                    // F-09’S CONTRACT COMES WITH IT: presence IS the
-                    // contract, never a silent substitution. A refined chip
-                    // is marked ·ref; when the estimator declines (None, or
-                    // no local max under the bin) the raw bin stands and
-                    // the missing mark says so.
                     SpectrumMarkerReadout chip = SpectrumMarkers.ReadRefined(
-                        m, new SpectrumMarker { Number = 0, FrequencyHz = hz },
+                        sr, new SpectrumMarker { Number = 0, FrequencyHz = hz },
                         SelectedInterpolation(), true);
                     if (chip.Refined)
                     {
@@ -4381,12 +4389,11 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
                 peakXList.Add(hz);
-                peakLabelList.Add(FormatFreqHz(hz) + " "
+                peakLabelList.Add(prefix + FormatFreqHz(hz) + " "
                     + db.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
                     + (chipRefined ? " ·ref" : ""));
+                peakLineList.Add(lineIndex);
             }
-            SpectrumChart.SetPointMarkers(peakXList.ToArray(), peakLabelList.ToArray());
-            MarkerReadout.Text = "";
         }
 
         /// <summary>R90 (S15-05, his V2 report): the REAL step between
@@ -5302,8 +5309,11 @@ namespace Enf.OcsFFT.App.Views
             // R71 (C34): every selection publishes — the hub never holds a
             // stale rung; the scope's bin sentence reads the CURRENT block.
             ScopeTapHub.LiveFftBlockSamples = BlockSizes[_blockIndex];
+            _liveLastWritten[0] = 0;
+            _liveLastWritten[1] = 0;
             HighlightSelectorChips();
             if (!_syncingFromScopeHub) PushAnalyzerConfigToScopeHub(null);
+            if (_liveRunning) PullLiveSnapshot();
             if (!_analyzing) RunAnalysis();
         }
 

@@ -218,8 +218,8 @@ namespace Enf.OcsFFT.App.Views
                 double windowMs = (blockSize / sampleRateHz) * 1000.0;
                 if (windowMs > 800.0)
                 {
-                    // At low Fs (e.g. 1 kS/s with N=4096 => 4.1 s window), avoid redundant 4 Hz re-FFTs.
-                    int lowFsMs = (int)Math.Min(650.0, Math.Max(300.0, windowMs * 0.10));
+                    // At low Fs (e.g. 1 kS/s with N=4096 => 4.1 s window), avoid redundant FFT churn.
+                    int lowFsMs = (int)Math.Min(1000.0, Math.Max(300.0, windowMs * 0.15));
                     if (lowFsMs > ms) ms = lowFsMs;
                 }
             }
@@ -401,6 +401,13 @@ namespace Enf.OcsFFT.App.Views
                         }
                         if (wanted < 16) wanted = 16;
 
+                        if (!triggered && _scopeFftLastWritten[ch] > 0 && h.SampleRateHz > 0 && h.SampleRateHz < 10000.0)
+                        {
+                            long delta = chWritten - _scopeFftLastWritten[ch];
+                            long minDelta = Math.Max(32L, Math.Min(wanted / 8L, (long)Math.Round(h.SampleRateHz * 0.15)));
+                            if (delta > 0 && delta < minDelta) continue;
+                        }
+
                         double[] buf = _scopeFftReadBuf[ch];
                         if (buf == null || buf.Length != wanted)
                         {
@@ -408,7 +415,8 @@ namespace Enf.OcsFFT.App.Views
                             _scopeFftReadBuf[ch] = buf;
                         }
                         int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
-                        if (got < 16) continue;
+                        int minWarmup = triggered ? 16 : Math.Min(wanted, 4096);
+                        if (got < minWarmup) continue;
                         _scopeFftLastWritten[ch] = chWritten;
 
                         int analyzeN = LargestPowerOfTwoLE(got);

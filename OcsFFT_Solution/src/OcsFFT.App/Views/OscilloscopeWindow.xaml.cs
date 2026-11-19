@@ -3229,6 +3229,10 @@ namespace Enf.OcsFFT.App.Views
             UpdateVerticalReadouts();
             if (_tapProducer != null) ScopeTapHub.TrySetChannelUnits(_tapProducer, ActiveChannelUnits());
             else ScopeTapHub.SetChannelUnits(ActiveChannelUnits());
+            if (_running && _triggerMode && !_segmented && ch == _trigChannel)
+            {
+                System.Threading.Interlocked.Increment(ref _triggerArmRevision);
+            }
             if (DisplayHint != null)
             {
                 DisplayHint.Text = "CH" + (ch + 1) + ": coupling " + coupling
@@ -5835,22 +5839,48 @@ namespace Enf.OcsFFT.App.Views
                     // R654 (F6): the same watchdog, speaking for a
                     // continuous triggered run.
                     if (!_triggerMode || _autoMode) return;
+                    double[] diagChunk = _lastAutoSweepChunk;
+                    if ((diagChunk == null || diagChunk.Length == 0)
+                        && _deepWindow != null && _trigChannel >= 0 && _trigChannel < _deepWindow.Length)
+                    {
+                        diagChunk = _deepWindow[_trigChannel];
+                    }
+                    double diagLevel = (_chanCfg != null && _trigChannel >= 0 && _trigChannel < _chanCfg.Length
+                        && _chanCfg[_trigChannel].Coupling == ChannelCoupling.AC)
+                        ? _trigLevel : RawTrigLevel();
                     string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
-                        _lastAutoSweepChunk, _activeSampleRate, _trigType, RawTrigLevel(),
-                        OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _trigHyst,
+                        diagChunk, _activeSampleRate, _trigType, diagLevel,
+                        _trigLower, _trigUpper, _trigHyst,
                         _pulseMin, _pulseMax, _trigChannel, _setupHoldDataChannel,
                         null, _shDataLevel);
+                    string familyNote = "";
+                    if (_trigType == 3)
+                    {
+                        familyNote = "Waiting for a Runt pulse (crossing Low="
+                            + _trigLower.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " V without reaching High="
+                            + _trigUpper.ToString("0.###", CultureInfo.InvariantCulture) + " V). ";
+                    }
+                    else if (_trigType == 4)
+                    {
+                        familyNote = "Waiting for a Glitch pulse (width \u2264 "
+                            + KnobFormat.Engineering(_glitchMax, "s") + "). ";
+                    }
+                    else if (_trigType == 10)
+                    {
+                        familyNote = "Waiting for A followed by "
+                            + _cmbEvents.ToString(CultureInfo.InvariantCulture) + "\u00d7 B events. ";
+                    }
                     ConfigHint.Text = "Triggered \u2014 still WAITING after 5 s: no capture yet ("
                         + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
-                        + " @ " + RawTrigLevel().ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
-                        + " raw, " + (_trigEdge == TriggerEdge.Falling ? "falling" : "rising")
+                        + " @ " + _trigLevel.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " V"
                         + (_trigHyst > 0
                             ? ", hysteresis " + _trigHyst.ToString("0.###", CultureInfo.InvariantCulture) + " V"
                             : "")
                         + "). "
+                        + familyNote
                         + (!string.IsNullOrEmpty(diag) ? diag + " " : "")
-                        + "Check the level / edge / channel, widen the hysteresis if the signal is chattering, "
-                        + "or switch Mode to Triggered (auto) to see the trace anyway.";
+                        + "Switch Mode to Triggered (auto) to view the live signal while adjusting thresholds.";
                     UpdateStatus();
                     return;
                 }
@@ -13452,7 +13482,7 @@ namespace Enf.OcsFFT.App.Views
                         if (parseError != null) return null;
                         IStreamTrigger arm10 = new WaveformRuleStream(HystDisplay(EdgeRule(levelA, risingA), hyst), fs, 0);
                         IStreamTrigger fire10 = new WaveformRuleStream(HystDisplay(EdgeRule(levelB, risingB), hyst), fs, 0);
-                        return new EventCountTrigger(arm10, fire10, events, fs, holdoff);
+                        return new EventCountTrigger(arm10, fire10, events, fs, holdoff, false);
                     }
                     default:
                         if (parseError != null) return null;
@@ -21258,7 +21288,7 @@ namespace Enf.OcsFFT.App.Views
                         Hyst(EdgeRule(lvlA, _cmbRisingA)), sampleRateHz, 0);
                     IStreamTrigger fire = new WaveformRuleStream(
                         Hyst(EdgeRule(lvlB, _cmbRisingB)), sampleRateHz, 0);
-                    return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds);
+                    return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds, false);
                 }
                 case 11:
                 {
