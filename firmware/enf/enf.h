@@ -688,9 +688,11 @@ typedef struct {
  * R719: pat_buf (64 KiB) moved from 120 MHz 16-bit SDRAM into 240 MHz AXI
  * SRAM (RAM_D1 .dma_buffer_d1) so 3-wire 4 MHz pattern DMA2 streams (e.g.
  * 1 MS/s SPI SCLK+MOSI+CS) never starve CS on FMC row-miss contention.
- * Remaining SDRAM tenants: adc_stage (393,216 B) + awg_dma_buf (16,384 B)
- * = 409,600 B (400 KiB). */
-#define ENF_SDRAM_TENANTS_BYTES  (393216u + 16384u)
+ * AWG high-rate fix: awg_dma_buf (16 KiB) also moved from SDRAM into
+ * RAM_D1 (.dma_buffer_d1) so >=1 MS/s DAC DMA1_Stream2/3 never hit FMC
+ * SDRAM row-miss underrun (DAC_SR_DMAUDR1/2).
+ * Remaining SDRAM tenant: adc_stage (393,216 B = 384 KiB). */
+#define ENF_SDRAM_TENANTS_BYTES  393216u
 #define ENF_SDRAM_FREE_BYTES     (ENF_SDRAM_BYTES - ENF_SDRAM_TENANTS_BYTES)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
 

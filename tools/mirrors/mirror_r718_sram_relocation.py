@@ -113,8 +113,8 @@ def main():
     check("enf_fft_engine.c auto-enables ENF_FFT_ARENA_DTCM when LOG2 <= 12",
           re.search(r"#\s*define\s+ENF_FFT_ARENA_DTCM\s+1", eng) is not None
           and "ENF_FFT_MAX_LOG2 > 12" in eng)
-    check("enf.h sets ENF_SDRAM_TENANTS_BYTES to adc_stage + awg_dma_buf (400 KiB)",
-          re.search(r"#define\s+ENF_SDRAM_TENANTS_BYTES\s+\(393216u\s*\+\s*16384u\)", enf_h) is not None)
+    check("enf.h sets ENF_SDRAM_TENANTS_BYTES to adc_stage (384 KiB)",
+          re.search(r"#define\s+ENF_SDRAM_TENANTS_BYTES\s+393216u", enf_h) is not None)
     check("enf.h defines ENF_SECTION_RAM_D3 and ENF_SECTION_RAM_D2_LA + boundary macros",
           "#  define ENF_SECTION_RAM_D3" in enf_h
           and "#  define ENF_SECTION_RAM_D2_LA" in enf_h

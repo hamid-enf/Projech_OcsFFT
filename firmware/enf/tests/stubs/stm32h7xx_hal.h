@@ -448,6 +448,8 @@ extern DAC_TypeDef stub_dac1;
 #define DAC_CR_TSEL1_2      0x10u
 #define DAC_CR_TSEL1_3      0x20u      /* R122: the full 4-bit TSEL field (the silicon's TIM15 bit) */
 #define DAC_CR_DMAEN1       0x1000u   /* bit 12 */
+#define DAC_SR_DMAUDR1      (1UL << 13) /* bit 13: DMA underrun ch1 (rc_w1) */
+#define DAC_SR_DMAUDR2      (1UL << 29) /* bit 29: DMA underrun ch2 (rc_w1) */
 
 /* GPIO init (the analog pins + the PWM's AF pin) */
 typedef struct { uint16_t Pin; uint32_t Mode, Pull, Speed, Alternate; } GPIO_InitTypeDef;

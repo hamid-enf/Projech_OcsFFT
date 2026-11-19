@@ -106,8 +106,8 @@ def main():
           "sizeof(la_pool) == LA_POOL_BYTES" in port, True)
     check("the pattern pool's size is asserted against the ledger",
           "sizeof(pat_buf) == ENF_PAT_POOL_BYTES" in port, True)
-    check("the AWG pool carries the section (R167)",
-          re.search(r"awg_dma_buf\[2\]\[ENF_DAC_MAX_POINTS\]\s+ENF_SECTION_SDRAM", port) is not None, True)
+    check("the AWG pool carries internal RAM_D1 .dma_buffer_d1 (zero-wait-state DAC DMA)",
+          re.search(r"awg_dma_buf\[2\]\[ENF_DAC_MAX_POINTS\]\s+ENF_SECTION_RAM_D1", port) is not None, True)
     check("the AWG pool's size is asserted against the ledger",
           "sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES" in port, True)
     check("the pattern pool's ledger number is named once",
@@ -134,7 +134,7 @@ def main():
     check("the missing-section verdict names the fragment to paste",
           "no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)" in port, True)
     check("the wrong-placement verdict exists too",
-          "the .ld has .sdram but the buffers landed outside it" in port, True)
+          "the .ld has .sdram but adc_stage landed outside it" in port, True)
     check("the probe refuses to guess: it compares real addresses",
           "ENF_IN_SDRAM(adc_stage)" in port and "ENF_IN_RAM_D1(pat_buf)" in port, True)
     check("the probe writes/reads an SDRAM scratch tenant (a dead FMC cannot pass silently)",

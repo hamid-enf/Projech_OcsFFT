@@ -3790,10 +3790,10 @@ static int16_t r662_counting_sample_fn(uint8_t ch, uint32_t n,
 static void r662_b12_pool_tests(void)
 {
     /* ---- 1. the pool total, and what it means --------------------- */
-    check("R719 / R718 / R662 B12: the remaining .sdram pools (adc_stage + "
-          "awg_dma_buf) total 400 KiB of a 32 MiB bank after LA + pat_buf moved to SRAM",
-          ENF_SDRAM_TENANTS_BYTES == 409600u
-          && ENF_SDRAM_FREE_BYTES == 33144832u
+    check("R719 / R718 / R662 B12: the remaining .sdram pool (adc_stage) "
+          "totals 384 KiB of a 32 MiB bank after LA + pat_buf + awg_dma_buf moved to SRAM",
+          ENF_SDRAM_TENANTS_BYTES == 393216u
+          && ENF_SDRAM_FREE_BYTES == 33161216u
           && ENF_SDRAM_TENANTS_BYTES * 80u < ENF_SDRAM_BYTES);
     check("R718: FFT ceiling is N=4096 (LOG2=12) so arena+scratch+state fit 128K DTCMRAM",
           ENF_FFT_MAX_LOG2 == 12u && ENF_FFT_MAX_N == 4096u);

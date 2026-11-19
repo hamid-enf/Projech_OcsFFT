@@ -190,10 +190,15 @@ static uint32_t la_actual_rate;
  * "not now". dac_diag_line() reports the tally the moment the stream
  * stops -- which is also when the answers become worth reading. */
 static uint32_t diag_suppressed;
+static void dac_poll_recover(void);
 
 static int diag_stream_live(void)
 {
-    return (la_running != 0u && la_circular_mode != 0u) ? 1 : 0;
+    /* Suppress blocking UART diagnostics during BOTH circular logic streaming
+     * AND live analog ADC streaming: at 1 MSPS (16.384 ms DMA ring) a 500-byte
+     * printf burst on USART1 stalls ENF_Poll long enough to wrap the ring. */
+    return ((la_running != 0u && la_circular_mode != 0u) ||
+            ENF_DeviceInstance.streaming != 0u) ? 1 : 0;
 }
 
 static int diag_may_block(void)
@@ -223,6 +228,8 @@ static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
     uint16_t wr, ndtr, n = 0;
     uint64_t now;
     (void)ctx;
+    /* Clear and recover any DAC DMA underrun latched at high sample rates */
+    dac_poll_recover();
     /* the once-per-second DAC diag (P1d, R247c — see dac_diag_line) */
     now = port_now_us(NULL);
     if (now - dac_diag_last_us >= 1000000u) {
@@ -606,6 +613,7 @@ typedef struct {
      * supply the lap count. */
     uint32_t rate_hz;                      /* the solved pace, 0 = unknown */
     uint64_t last_us;                      /* when prev_pos was sampled */
+    uint64_t stage_valid_from;             /* earliest contiguous sample in adc_stage */
 } enf_engine_t;
 
 static enf_engine_t enf_eng[3];
@@ -943,6 +951,7 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
 
     e->w = 0;
     e->prev_pos = 0;
+    e->stage_valid_from = 0u;
     hal = HAL_ADC_Start_DMA(&e->hadc, (uint32_t *)(uintptr_t)enf_hw[i].ring,
                             ENF_ADC_RING);
     if (hal != HAL_OK) {
@@ -1175,16 +1184,31 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                 poll_max_laps = laps;
             }
             if (delta != 0u || laps != 0u) {
-                adc_invalidate_span(enf_hw[i].ring, e->prev_pos,
-                                    pos);   /* before ANY read (R243h) */
-                if (adc_stage_on != 0u) {
-                    /* Both rings have power-of-two sizes dividing 2^32.
-                     * Only the span the cursor can still show is copied:
-                     * a lapped sample is already overwritten, and the
-                     * loss accounting below is what reports it. */
-                    adc_stage_copy_span(i, (uint32_t)e->w, delta);
+                uint64_t new_w = e->w + (uint64_t)delta
+                               + laps * (uint64_t)ENF_ADC_RING;
+                if (laps != 0u) {
+                    /* At least one whole DMA ring elapsed: invalidate the full
+                     * DMA ring before copying the newest surviving span so no
+                     * stale D-cache lines survive across the wrap. */
+                    adc_invalidate_aligned((uintptr_t)enf_hw[i].ring,
+                                           2u * (uint32_t)ENF_ADC_RING);
+                } else {
+                    adc_invalidate_span(enf_hw[i].ring, e->prev_pos,
+                                        pos);   /* before ANY read (R243h) */
                 }
-                e->w += (uint64_t)delta + laps * (uint64_t)ENF_ADC_RING;
+                if (adc_stage_on != 0u) {
+                    if (laps != 0u) {
+                        uint64_t valid_from = (new_w > (uint64_t)ENF_ADC_RING)
+                                                ? (new_w - (uint64_t)ENF_ADC_RING)
+                                                : 0ull;
+                        uint32_t copy_n = (uint32_t)(new_w - valid_from);
+                        adc_stage_copy_span(i, (uint32_t)valid_from, copy_n);
+                        e->stage_valid_from = valid_from;
+                    } else {
+                        adc_stage_copy_span(i, (uint32_t)e->w, delta);
+                    }
+                }
+                e->w = new_w;
                 e->prev_pos = pos;
             }
             any_running = 1;
@@ -1197,6 +1221,9 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
             uint32_t ring_cap = (adc_stage_on != 0u) ? ENF_ADC_STAGE_RING
                                                      : ENF_ADC_RING;
             oldest = (w > ring_cap) ? (w - ring_cap) : 0u;
+            if (adc_stage_on != 0u && e->stage_valid_from > oldest) {
+                oldest = e->stage_valid_from;
+            }
         }
         if (oldest > oldest_max) {
             oldest_max = oldest;            /* the fastest engine laps */
@@ -2092,14 +2119,32 @@ static uint8_t            tones_tim[2];
  * 32-byte aligned (one full cache line); the apply COPIES the completed
  * table in, CLEANS the D-cache over exactly the used span (rounded up to
  * a line), and hands NDTR = N to the stream — the numbers are all here. */
-/* R167: the AWG table leaves RAM_D1 too (his second "خلوت‌تر"). The
- * cache law is the file's existing one: the CPU fills the table and
- * CLEANS the used span before the DMA starts (line ~1890). */
-static uint16_t awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_SDRAM;
+/* Move awg_dma_buf from slow FMC SDRAM to zero-wait-state 240 MHz AXI SRAM
+ * (.dma_buffer_d1, RAM_D1): at >= 1 MS/s DAC rates, SDRAM row-miss latency
+ * plus DMA_PRIORITY_LOW caused DAC_SR_DMAUDR1/2 latches that halt all further
+ * DAC DMA requests until cleared. */
+#ifndef DAC_SR_DMAUDR1
+#define DAC_SR_DMAUDR1 (1UL << 13)
+#endif
+#ifndef DAC_SR_DMAUDR2
+#define DAC_SR_DMAUDR2 (1UL << 29)
+#endif
+
+static inline void dac_clear_sr_flags(uint32_t flags)
+{
+#ifdef STUB_STM32H7XX_HAL_H
+    DAC1->SR &= ~flags;
+#else
+    DAC1->SR = flags;   /* hardware rc_w1: writing 1 clears the flag */
+#endif
+}
+
+static uint16_t awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_RAM_D1;
 ENF_STATIC_ASSERT(sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES,
                   awg_pool_is_the_ledgers_16k);
 static uint8_t  awg_on[2];
 static uint16_t awg_points[2];  /* R118: each running channel's N (the SYNC restart re-arms NDTR with it) */
+static uint32_t dac_underruns[2];
 static TIM_HandleTypeDef htim2;
 /* P1e: WHY a start is not running (0 = running/never refused) — the periodic
  * diag reports it so "NOT STARTED" never hides a silent refusal again. */
@@ -2170,6 +2215,7 @@ static void tones_repace(uint8_t ch, uint8_t to_tim)
         __HAL_RCC_TIM2_CLK_ENABLE();
     }
     (void)HAL_DMA_Abort(tone_hdma[ch]);
+    dac_clear_sr_flags((ch == 0u) ? DAC_SR_DMAUDR1 : DAC_SR_DMAUDR2);
     DAC1->CR = (DAC1->CR & ~tone_field_mask(ch)) | tone_cr_bits(ch, to_tim);
     (void)HAL_DMA_Start(tone_hdma[ch], (uint32_t)(uintptr_t)tone_table[ch],
                         (uint32_t)(uintptr_t)dhr, tone_points[ch]);
@@ -2293,8 +2339,11 @@ int ENF_DAC_TestTones(void)
     hdma_dac1c1.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     hdma_dac1c1.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     hdma_dac1c1.Init.Mode = DMA_CIRCULAR;
-    hdma_dac1c1.Init.Priority = DMA_PRIORITY_LOW;
-    hdma_dac1c1.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    hdma_dac1c1.Init.Priority = DMA_PRIORITY_VERY_HIGH;
+    hdma_dac1c1.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    hdma_dac1c1.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
+    hdma_dac1c1.Init.MemBurst = DMA_MBURST_SINGLE;
+    hdma_dac1c1.Init.PeriphBurst = DMA_PBURST_SINGLE;
     if (HAL_DMA_Init(&hdma_dac1c1) != HAL_OK) {
         return -1;
     }
@@ -2308,8 +2357,11 @@ int ENF_DAC_TestTones(void)
     hdma_dac1c2.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     hdma_dac1c2.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     hdma_dac1c2.Init.Mode = DMA_CIRCULAR;
-    hdma_dac1c2.Init.Priority = DMA_PRIORITY_LOW;
-    hdma_dac1c2.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    hdma_dac1c2.Init.Priority = DMA_PRIORITY_VERY_HIGH;
+    hdma_dac1c2.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    hdma_dac1c2.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
+    hdma_dac1c2.Init.MemBurst = DMA_MBURST_SINGLE;
+    hdma_dac1c2.Init.PeriphBurst = DMA_PBURST_SINGLE;
     if (HAL_DMA_Init(&hdma_dac1c2) != HAL_OK) {
         return -1;
     }
@@ -2320,6 +2372,7 @@ int ENF_DAC_TestTones(void)
     if (DAC1->MCR != 0u) {
         DAC1->MCR = 0;                        /* R118 write-once law */
     }
+    dac_clear_sr_flags(DAC_SR_DMAUDR1 | DAC_SR_DMAUDR2);
     cr = ENF_DAC_CR_CH | (ENF_DAC_CR_CH << 16);   /* channel 2 = ch1 << 16 */
     DAC1->CR = cr;
 
@@ -2528,11 +2581,15 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     h->Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     h->Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     h->Init.Mode = DMA_CIRCULAR;
-    h->Init.Priority = DMA_PRIORITY_LOW;
-    h->Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    h->Init.Priority = DMA_PRIORITY_VERY_HIGH;
+    h->Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    h->Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
+    h->Init.MemBurst = DMA_MBURST_SINGLE;
+    h->Init.PeriphBurst = DMA_PBURST_SINGLE;
     if (HAL_DMA_Init(h) != HAL_OK) {
         return -1;
     }
+    dac_clear_sr_flags((channel == 0u) ? DAC_SR_DMAUDR1 : DAC_SR_DMAUDR2);
     if (HAL_DMA_Start(h, (uint32_t)(uintptr_t)awg_dma_buf[channel],
                       (uint32_t)(uintptr_t)awg_dhr[channel], points) != HAL_OK) {
         return -1;                          /* NDTR = points (16..4096) */
@@ -2655,6 +2712,7 @@ int port_dac_sync_all(void *ctx)
     for (ch = 0; ch < 2; ch++) {
         if ((mask & (1 << ch)) != 0) {
             DMA_HandleTypeDef *h = (ch == 0) ? &hdma_dac1c1 : &hdma_dac1c2;
+            dac_clear_sr_flags((ch == 0) ? DAC_SR_DMAUDR1 : DAC_SR_DMAUDR2);
             if (HAL_DMA_Start(h, (uint32_t)(uintptr_t)awg_dma_buf[ch],
                               (uint32_t)(uintptr_t)awg_dhr[ch],
                               awg_points[ch]) != HAL_OK) {
@@ -2673,6 +2731,68 @@ int port_dac_sync_all(void *ctx)
     }
     ENF_DIAG("DBG awg: SYNC mask=%d (restarted from sample 0 at one instant)\n", mask);
     return mask;
+}
+
+/* On STM32H743, a latched DAC_SR_DMAUDRx halts all subsequent DMA requests on
+ * that channel until cleared by writing 1 and re-arming the DMA/trigger. */
+static void dac_poll_recover(void)
+{
+    uint32_t sr;
+    uint8_t ch;
+    if (!awg_on[0] && !awg_on[1] && !tones_on[0] && !tones_on[1]) {
+        return;
+    }
+    sr = DAC1->SR;
+    if ((sr & (DAC_SR_DMAUDR1 | DAC_SR_DMAUDR2)) == 0u) {
+        return;
+    }
+    for (ch = 0u; ch < 2u; ch++) {
+        uint32_t mask = (ch == 0u) ? DAC_SR_DMAUDR1 : DAC_SR_DMAUDR2;
+        if ((sr & mask) == 0u) {
+            continue;
+        }
+        dac_underruns[ch]++;
+        if (awg_on[ch] && awg_htim[ch] != NULL && awg_points[ch] > 0u) {
+            DMA_HandleTypeDef *h = (ch == 0u) ? &hdma_dac1c1 : &hdma_dac1c2;
+            (void)HAL_TIM_Base_Stop(awg_htim[ch]);
+            (void)HAL_DMA_Abort(h);
+            dac_clear_sr_flags(mask);
+            if (HAL_DMA_Start(h, (uint32_t)(uintptr_t)awg_dma_buf[ch],
+                              (uint32_t)(uintptr_t)awg_dhr[ch],
+                              awg_points[ch]) == HAL_OK) {
+                awg_tim[ch]->EGR = TIM_EGR_UG;
+                (void)HAL_TIM_Base_Start(awg_htim[ch]);
+            } else {
+                awg_on[ch] = 0u;
+                awg_points[ch] = 0u;
+            }
+        } else if (tones_on[ch]) {
+            uint8_t tim = tones_tim[ch];
+            uint8_t other = (uint8_t)(1u - ch);
+            int shared = (tones_on[other] && tones_tim[other] == tim) ||
+                         (awg_on[tim] != 0u);
+            if (!shared) {
+                (void)HAL_TIM_Base_Stop(tone_htim[tim]);
+            }
+            (void)HAL_DMA_Abort(tone_hdma[ch]);
+            dac_clear_sr_flags(mask);
+            (void)HAL_DMA_Start(tone_hdma[ch],
+                                (uint32_t)(uintptr_t)tone_table[ch],
+                                (uint32_t)(uintptr_t)awg_dhr[ch],
+                                tone_points[ch]);
+            if (!shared) {
+                tone_timreg[tim]->EGR = TIM_EGR_UG;
+                (void)HAL_TIM_Base_Start(tone_htim[tim]);
+            }
+        } else {
+            dac_clear_sr_flags(mask);
+        }
+    }
+}
+
+uint32_t ENF_STM32_DacUnderruns(uint8_t ch)
+{
+    return (ch < 2u) ? dac_underruns[ch] : 0u;
 }
 
 /* ---- P1d (R247c): the once-per-second DAC diag ---------------------------
@@ -2738,12 +2858,13 @@ static void dac_diag_line(void)
          * were off — printing "never called" while the AWG was audibly
          * running (the diag lied on exactly the benches that read it).
          * The AWG state is the truth here. */
-        ENF_DIAG("DBG dac: fw=%s AWG on=%u%u N=%u/%u CR=%08lx DOR1=%lu DOR2=%lu"
-               " NDTR=%lu/%lu CNT7=%lu CNT2=%lu\n",
+        ENF_DIAG("DBG dac: fw=%s AWG on=%u%u N=%u/%u CR=%08lx SR=%08lx udr=%lu/%lu"
+               " DOR1=%lu DOR2=%lu NDTR=%lu/%lu CNT7=%lu CNT2=%lu\n",
                ENF_DeviceInstance.fw_version,
                (unsigned)awg_on[0], (unsigned)awg_on[1],
                (unsigned)awg_points[0], (unsigned)awg_points[1],
-               (unsigned long)DAC1->CR,
+               (unsigned long)DAC1->CR, (unsigned long)DAC1->SR,
+               (unsigned long)dac_underruns[0], (unsigned long)dac_underruns[1],
                (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2,
                (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c1),
                (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c2),
@@ -2964,7 +3085,8 @@ static void la_pool_probe(void)
     int adc_here = ENF_IN_SDRAM(adc_stage) ? 1 : 0;
     int pat_d1   = ENF_IN_RAM_D1(pat_buf) ? 1 : 0;
     int pat_sd   = ENF_IN_SDRAM(pat_buf) ? 1 : 0;
-    int awg_here = ENF_IN_SDRAM(awg_dma_buf) ? 1 : 0;
+    int awg_d1   = ENF_IN_RAM_D1(awg_dma_buf) ? 1 : 0;
+    int awg_sd   = ENF_IN_SDRAM(awg_dma_buf) ? 1 : 0;
     int pool_d2  = ENF_IN_RAM_D2_LA(la_pool) ? 1 : 0;
     int pool_bad = (ENF_IN_SDRAM(la_pool) || ENF_IN_RAM_D2_RESERVED(la_pool)) ? 1 : 0;
     int rle_sram = (!ENF_IN_SDRAM(la_rle_word) && !ENF_IN_SDRAM(la_rle_run)) ? 1 : 0;
@@ -2976,20 +3098,22 @@ static void la_pool_probe(void)
     linked_d2 = ((const void *)&_sram_d2_la != (const void *)0) ? 1 : 0;
 #endif
 
-    printf("DBG mem: LA pool @%08lX (%s%s), RLE @%08lX/%08lX (%s), pat @%08lX (%s)\r\n",
+    printf("DBG mem: LA pool @%08lX (%s%s), RLE @%08lX/%08lX (%s), pat @%08lX (%s), awg @%08lX (%s)\r\n",
            (unsigned long)pool_at,
            pool_bad ? "COLLISION!" : (pool_d2 ? "RAM_D2_LA" : "RAM_D1"),
            (!pool_d2 && !linked_d2) ? " - paste enf_ram_d2_la.ld for +96 KB D1" : "",
            (unsigned long)rlew_at, (unsigned long)rler_at,
            rle_sram ? "RAM_D1" : "SDRAM!",
            (unsigned long)pat_at,
-           pat_d1 ? "RAM_D1" : (pat_sd ? "SDRAM!" : "OTHER"));
+           pat_d1 ? "RAM_D1" : (pat_sd ? "SDRAM!" : "OTHER"),
+           (unsigned long)awg_at,
+           awg_d1 ? "RAM_D1" : (awg_sd ? "SDRAM!" : "OTHER"));
 
     /* the probe runs at ENF_STM32_Init, i.e. AFTER the Cube's own MX_FMC /
      * MX_SDRAM init (main.c) — writing into an uninitialised bank would be a
      * bus fault, which is loud, never silent. adc_stage is scratch until START;
-     * pat_buf is never written here. */
-    if (adc_here && awg_here) {
+     * pat_buf and awg_dma_buf live in RAM_D1 and are never written here. */
+    if (adc_here) {
         uint32_t offs[3];
         uint16_t want[3] = { 0xA55Au, 0x5AA5u, 0xC33Cu };
         int ok = 1;
@@ -3013,20 +3137,18 @@ static void la_pool_probe(void)
             adc_stage[0][offs[k]] = 0u;
         }
         SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&adc_stage[0][0], 32);
-        printf("DBG mem: adc_stage @%08lX + awg @%08lX = SDRAM "
-               "(%lu KB)  write/read %s\r\n",
-               (unsigned long)adc_at, (unsigned long)awg_at,
+        printf("DBG mem: adc_stage @%08lX = SDRAM (%lu KB)  write/read %s\r\n",
+               (unsigned long)adc_at,
                (unsigned long)(ENF_SDRAM_TENANTS_BYTES / 1024u),
                ok ? "OK" : "MISMATCH - the FMC bus or its init is the suspect");
         return;
     }
 
     /* the honest fallback: name what happened and what to paste */
-    printf("DBG mem: %s - adc_stage @%08lX (%s), awg @%08lX (%s)\r\n",
-           linked ? "the .ld has .sdram but the buffers landed outside it"
+    printf("DBG mem: %s - adc_stage @%08lX (%s)\r\n",
+           linked ? "the .ld has .sdram but adc_stage landed outside it"
                   : "no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
-           (unsigned long)adc_at, adc_here ? "SDRAM" : "RAM_D1",
-           (unsigned long)awg_at, awg_here ? "SDRAM" : "RAM_D1");
+           (unsigned long)adc_at, adc_here ? "SDRAM" : "RAM_D1");
     printf("DBG mem: %lu KB still counted against RAM_D1 - the budget on the "
            "PC side is unaffected (the depth is the same), only where the "
            "bytes live\r\n",
@@ -3156,11 +3278,11 @@ static uint64_t la_stream_last_us;
  * reporting cycles per sample that are not cycles per sample. */
 #define LA_PUMP_CHUNK_WORDS 512u
 /* ---- R719 / R718 / B12 (R662): the bank's whole tenancy, bound to the real
- * objects. Every .sdram resident in this file appears below (pat_buf moved
- * to internal RAM_D1 .dma_buffer_d1 in R719). If a pool is added, grown or
- * removed without updating ENF_SDRAM_TENANTS_BYTES in enf.h, this stops
- * compiling - which is the point. */
-ENF_STATIC_ASSERT(sizeof(adc_stage) + sizeof(awg_dma_buf)
+ * objects. Every .sdram resident in this file appears below (pat_buf and
+ * awg_dma_buf moved to internal RAM_D1 .dma_buffer_d1). If a pool is added,
+ * grown or removed without updating ENF_SDRAM_TENANTS_BYTES in enf.h, this
+ * stops compiling - which is the point. */
+ENF_STATIC_ASSERT(sizeof(adc_stage)
                   == ENF_SDRAM_TENANTS_BYTES, sdram_tenancy_matches_objects);
 ENF_STATIC_ASSERT(ENF_SDRAM_TENANTS_BYTES < ENF_SDRAM_BYTES,
                   sdram_tenancy_fits_the_bank);

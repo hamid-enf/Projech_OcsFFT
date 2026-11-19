@@ -74,6 +74,7 @@ const ENF_Port *ENF_STM32_Port(void);
  * HAL_ADC_ConvCpltCallback for ch 0/1/2) + observed lap counter. */
 void     ENF_STM32_OnAdcDmaTc(int ch);
 uint32_t ENF_STM32_AdcLapsSeen(void);
+uint32_t ENF_STM32_DacUnderruns(uint8_t ch);
 
 /* The one ENF_Device instance (ENF_Init fills it). */
 extern ENF_Device ENF_DeviceInstance;

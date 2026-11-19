@@ -31783,8 +31783,8 @@ def check_r167_member_exists():
     port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
     for token, why in (("#define ENF_AWG_POOL_BYTES", "the AWG pool's named size"),
                        ("sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES", "its ledger assert"),
-                       ("awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_SDRAM",
-                        "the AWG pool in the SDRAM section")):
+                       ("awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_RAM_D1",
+                        "the AWG pool in zero-wait-state RAM_D1")):
         if token not in enf and token not in port:
             problems.append("R167: the RAM_D1 diet must keep " + why)
 
@@ -54867,8 +54867,8 @@ def check_r718_sram_relocation():
         problems.append("R718: enf.h must keep ENF_FFT_MAX_LOG2 12u (4096-pt DTCM fit)")
     if not re.search(r"#\s*define\s+ENF_FFT_ARENA_DTCM\s+1", eng):
         problems.append("R718: enf_fft_engine.c must default ENF_FFT_ARENA_DTCM when LOG2 <= 12")
-    if "#define ENF_SDRAM_TENANTS_BYTES  (393216u + 16384u)" not in enf_h:
-        problems.append("R718/R719: enf.h ENF_SDRAM_TENANTS_BYTES must reflect 400 KiB remaining SDRAM tenants (adc_stage + awg_dma_buf)")
+    if "#define ENF_SDRAM_TENANTS_BYTES  393216u" not in enf_h:
+        problems.append("R718/R719: enf.h ENF_SDRAM_TENANTS_BYTES must reflect 384 KiB remaining SDRAM tenant (adc_stage)")
     if "pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1" not in port:
         problems.append("R719: pat_buf must reside in internal zero-wait-state RAM_D1 (.dma_buffer_d1), not SDRAM")
     for sym in ("words_scan", "stream_scan", "decode_scan"):

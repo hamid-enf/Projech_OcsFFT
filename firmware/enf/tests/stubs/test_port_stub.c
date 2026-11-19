@@ -3111,6 +3111,82 @@ int main(void)
         port->logic_stop(NULL);
     }
 
+    /* ---- High-rate DAC + 1 MSPS analog stream stall regressions -------- */
+    {
+        uint16_t awg_pts[64];
+        uint8_t uart_tmp[16];
+        uint32_t i, sup0, sup1, udr0, dma_starts_before;
+        int rc;
+        extern void ENF_STM32_SetAdcStageForce(uint8_t force);
+
+        for (i = 0u; i < 64u; i++) {
+            awg_pts[i] = (uint16_t)(2048u + (i & 15u) * 64u);
+        }
+
+        /* 1) DAC DMA: VERY_HIGH + FIFO enabled + buffer NOT in SDRAM + clears DMAUDR */
+        DAC1->SR = DAC_SR_DMAUDR1;
+        rc = port->dac_apply(NULL, 0u, awg_pts, 64u, 0u, 119u); /* 2 MSPS */
+        check("dac high-rate: 2 MSPS apply succeeds, clears latched DMAUDR1, leaves SDRAM",
+              rc == 0 && (DAC1->SR & DAC_SR_DMAUDR1) == 0u
+              && !ENF_IN_SDRAM((const void *)(uintptr_t)stub_dma_src[2]));
+        check("dac high-rate: DMA1_Stream2 uses VERY_HIGH priority + HALFFULL FIFO",
+              stub_last_dma != NULL
+              && stub_last_dma->Init.Priority == DMA_PRIORITY_VERY_HIGH
+              && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
+              && stub_last_dma->Init.FIFOThreshold == DMA_FIFO_THRESHOLD_HALFFULL
+              && stub_last_dma->Init.MemBurst == DMA_MBURST_SINGLE
+              && stub_last_dma->Init.PeriphBurst == DMA_PBURST_SINGLE);
+
+        /* 2) Runtime DMAUDR recovery via poll path */
+        udr0 = ENF_STM32_DacUnderruns(0u);
+        dma_starts_before = (uint32_t)stub_dma_started[2];
+        DAC1->SR = DAC_SR_DMAUDR1;
+        (void)port->uart_rx(NULL, uart_tmp, sizeof(uart_tmp));
+        check("dac high-rate: poll path detects DMAUDR1, clears SR, increments counter, re-arms DMA",
+              (DAC1->SR & DAC_SR_DMAUDR1) == 0u
+              && ENF_STM32_DacUnderruns(0u) == udr0 + 1u
+              && (uint32_t)stub_dma_started[2] > dma_starts_before);
+        (void)port->dac_stop(NULL, 0u);
+
+        /* 3) Analog streaming suppresses blocking 1-second UART diagnostics */
+        ENF_DeviceInstance.streaming = 1u;
+        sup0 = ENF_PortDiagSuppressed();
+        stub_dwt.CYCCNT += 480u * 1005000u;
+        (void)port->uart_rx(NULL, uart_tmp, sizeof(uart_tmp));
+        sup1 = ENF_PortDiagSuppressed();
+        ENF_DeviceInstance.streaming = 0u;
+        check("1msps stall: live analog streaming suppresses blocking 1s UART diagnostics",
+              sup1 > sup0);
+
+        /* 4) Staged ADC capture with laps > 0 copies the surviving ring cleanly */
+        ENF_STM32_SetAdcStageForce(1u);
+        check("1msps staged lap: 1 MSPS engine arms with staging forced",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0);
+        {
+            uint64_t lost = 0u, w64;
+            const uint32_t total = 2u * ENF_ADC_RING + 500u;
+            const uint32_t pos = total % ENF_ADC_RING;
+            uint32_t k;
+            (void)port->engine_status64(NULL, 0u, &lost);
+            for (k = 0u; k < ENF_ADC_RING; k++) {
+                stub_adc_ring[0][k] = (uint16_t)(0x4000u + (k & 0x0FFFu));
+            }
+            stub_dma1_stream1.NDTR = ENF_ADC_RING - pos;
+            stub_dma1_stream4.NDTR = ENF_ADC_RING - pos;
+            stub_dma1_stream5.NDTR = ENF_ADC_RING - pos;
+            stub_dwt.CYCCNT += (uint32_t)(((uint64_t)total * 1000000ull) / 1000000u) * 480u;
+            w64 = port->engine_status64(NULL, 0u, &lost);
+            check("1msps staged lap: lost reflects overwritten samples before final ring",
+                  w64 == (uint64_t)total
+                  && lost == (uint64_t)total - (uint64_t)ENF_ADC_RING);
+            check("1msps staged lap: final sample in adc_stage matches surviving DMA ring slot",
+                  port->engine_sample(0u, w64 - 1u, 16u)
+                  == (int16_t)(stub_adc_ring[0][(w64 - 1u) & (ENF_ADC_RING - 1u)] ^ 0x8000u));
+        }
+        port->engine_stop(NULL);
+        ENF_STM32_SetAdcStageForce(0u);
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }
