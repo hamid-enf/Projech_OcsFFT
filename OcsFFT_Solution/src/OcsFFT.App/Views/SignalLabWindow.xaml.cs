@@ -4399,10 +4399,13 @@ namespace Enf.OcsFFT.App.Views
                 string verdict;
                 try
                 {
-                    board.SetDacBuffer(0, mode);
-                    board.SetDacBuffer(1, mode);
-                    verdict = "DAC output " + BoardDacBufferLabel()
-                        + " on PA4 and PA5 (running channels switched path; table, pace and phase kept).";
+                    bool a = board.TrySetDacBuffer(0, mode);
+                    bool b = board.TrySetDacBuffer(1, mode);
+                    verdict = (a && b)
+                        ? "DAC output " + BoardDacBufferLabel()
+                            + " on PA4 and PA5 (running channels switched path; table, pace and phase kept)."
+                        : "DAC output " + BoardDacBufferLabel()
+                            + " is set for the next upload (this flash does not take the live switch).";
                 }
                 catch (Exception ex)
                 {
@@ -4506,17 +4509,17 @@ namespace Enf.OcsFFT.App.Views
                     var parts = new List<string>();
                     if (plan1 != null)
                     {
-                        board.SetDacBuffer(0, BoardDacBufferMode());   // R700: the switch first
                         Enf.OcsFFT.Transport.EnfDacEcho e1 = board.SetDacWaveform(
-                            0, plan1.Codes, plan1.ClockPlan.Psc, plan1.ClockPlan.Arr, plan1.TargetLoopHz);
+                            0, plan1.Codes, plan1.ClockPlan.Psc, plan1.ClockPlan.Arr, plan1.TargetLoopHz,
+                            BoardDacBufferMode());   // R700b: the switch rides the config frame
                         ok1 = e1.Received == e1.Points;
                         parts.Add("PA4 RUNNING (" + plan1.Summary + ")");
                     }
                     if (plan2 != null)
                     {
-                        board.SetDacBuffer(1, BoardDacBufferMode());   // R700: the switch first
                         Enf.OcsFFT.Transport.EnfDacEcho e2 = board.SetDacWaveform(
-                            1, plan2.Codes, plan2.ClockPlan.Psc, plan2.ClockPlan.Arr, plan2.TargetLoopHz);
+                            1, plan2.Codes, plan2.ClockPlan.Psc, plan2.ClockPlan.Arr, plan2.TargetLoopHz,
+                            BoardDacBufferMode());   // R700b: the switch rides the config frame
                         ok2 = e2.Received == e2.Points;
                         parts.Add("PA5 RUNNING (" + plan2.Summary + ")");
                     }

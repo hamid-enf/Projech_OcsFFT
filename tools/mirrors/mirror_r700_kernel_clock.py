@@ -206,6 +206,8 @@ def law_e():
                      "ArbWaveEditorWindow.xaml.cs")
     lab_xaml = read("OcsFFT_Solution", "src", "OcsFFT.App", "Views",
                     "SignalLabWindow.xaml")
+    lab_cs = read("OcsFFT_Solution", "src", "OcsFFT.App", "Views",
+                  "SignalLabWindow.xaml.cs")
     check("E7: the Waveform Editor carries the switch, default ON",
           "BoardDacBufferCheck" in editor_xaml
           and re.search(r'x:Name="BoardDacBufferCheck"[^>]*IsChecked="True"',
@@ -217,6 +219,25 @@ def law_e():
     check("E9: both editors send the state (one host law, no per-window copy)",
           "DacBufferMode()" in editor_cs
           and "SetDacBuffer" in editor_cs)
+    # R700b (his bench: "the DAC stopped reacting"): the switch must ride the
+    # CONFIG frame. A separate SET_DAC first is refused by an older flash
+    # (ST_PARAM: no N/PSC/ARR) and the upload then never runs at all.
+    proto = read("OcsFFT_Solution", "src", "OcsFFT.Transport", "EnfProtocol.cs")
+    check("E10: the buffer state rides the config frame (TagDacBuffer inside "
+          "BuildConfigPayload), so one frame carries the whole program",
+          "public int BufferMode = -1;" in proto
+          and proto.index("EnfProtocol.TagDacBuffer, (byte)BufferMode")
+              > proto.index("public byte[] BuildConfigPayload()"))
+    check("E11: neither editor issues a bare switch BEFORE the upload — the "
+          "upload is never gated on a frame an old flash may refuse",
+          "SetDacBuffer(0, BoardDacBufferMode());" not in lab_cs
+          and "board.SetDacBuffer(channelB ? 1 : 0, DacBufferMode());" not in editor_cs
+          and "DacBufferMode())" in editor_cs and "BoardDacBufferMode())" in lab_cs)
+    device = read("OcsFFT_Solution", "src", "OcsFFT.Transport", "EnfDevice.cs")
+    check("E12: the live switch can report a refusal but can never throw into "
+          "a caller's upload",
+          "public bool TrySetDacBuffer(int channel, byte mode)" in device
+          and "public EnfDacEcho SetDacWaveform(int channel, ushort[] codes, int psc, int arr,\n            double targetHz, int bufferMode)" in device)
 
 
 # ---------------------------------------------------------------------------

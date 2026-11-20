@@ -1527,6 +1527,18 @@ namespace Enf.OcsFFT.Transport
         public EnfDacEcho SetDacWaveform(int channel, ushort[] codes, int psc, int arr,
             double targetHz)
         {
+            return SetDacWaveform(channel, codes, psc, arr, targetHz, -1);
+        }
+
+        /// <summary>R700b: the same upload, with the OUTPUT BUFFER state
+        /// riding the config frame itself (0 = OFF/MODE=010, 1 = ON/
+        /// MODE=000, 2 = Auto, -1 = say nothing). One frame, one program:
+        /// a flash that predates the tag ignores it instead of refusing a
+        /// separate call and stranding the upload — which is exactly how
+        /// the pin got stuck on its 50/100 Hz bring-up tones on his bench.</summary>
+        public EnfDacEcho SetDacWaveform(int channel, ushort[] codes, int psc, int arr,
+            double targetHz, int bufferMode)
+        {
             if (channel < 0 || channel > 1)
             {
                 throw new ArgumentOutOfRangeException("channel",
@@ -1558,7 +1570,8 @@ namespace Enf.OcsFFT.Transport
                 Points = codes.Length,
                 Psc = psc,
                 Arr = arr,
-                TargetHz = targetHz
+                TargetHz = targetHz,
+                BufferMode = bufferMode < 0 ? -1 : (bufferMode > 2 ? 2 : bufferMode)
             };
 
             using (BeginCommandBatch())
@@ -1622,6 +1635,24 @@ namespace Enf.OcsFFT.Transport
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetDac,
                 EnfDacWave.BuildBufferPayload(channel, mode), _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_DAC (buffer)");
+        }
+
+        /// <summary>R700b: the LIVE switch (a running channel changes path
+        /// without a reload). Returns false — never throws — when the flash
+        /// predates the tag or the wire is busy: a mode toggle must not be
+        /// able to abort a caller's upload. The next SetDacWaveform carries
+        /// the same state inside its config frame anyway.</summary>
+        public bool TrySetDacBuffer(int channel, byte mode)
+        {
+            try
+            {
+                SetDacBuffer(channel, mode);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         /// <summary>Stop a DAC channel (the pin parks; the table stays).</summary>

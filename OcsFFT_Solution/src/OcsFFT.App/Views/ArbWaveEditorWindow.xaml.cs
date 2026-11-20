@@ -1453,10 +1453,13 @@ namespace Enf.OcsFFT.App.Views
                 string verdict;
                 try
                 {
-                    board.SetDacBuffer(0, mode);
-                    board.SetDacBuffer(1, mode);
-                    verdict = "Board: DAC output " + DacBufferLabel(mode)
-                        + " on BOTH channels (the running pin switched path; table, pace and phase kept).";
+                    bool a = board.TrySetDacBuffer(0, mode);
+                    bool b = board.TrySetDacBuffer(1, mode);
+                    verdict = (a && b)
+                        ? "Board: DAC output " + DacBufferLabel(mode)
+                            + " on BOTH channels (the running pin switched path; table, pace and phase kept)."
+                        : "Board: DAC output " + DacBufferLabel(mode)
+                            + " is set for the next Send (this flash does not take the live switch).";
                 }
                 catch (Exception ex)
                 {
@@ -1735,12 +1738,13 @@ namespace Enf.OcsFFT.App.Views
                 string verdict;
                 try
                 {
-                    // R700: the switch rides ahead of the table — the port
-                    // applies MODE from the channel's own buffer_mode, so
-                    // telling it first is what makes the SEND honour the box.
-                    board.SetDacBuffer(channelB ? 1 : 0, DacBufferMode());
+                    // R700b: the buffer state rides the CONFIG frame of this
+                    // very upload. A separate call first was fatal on an older
+                    // flash: SET_DAC with no N/PSC/ARR is refused there, and the
+                    // upload never happened (his "the DAC stopped reacting").
                     Enf.OcsFFT.Transport.EnfDacEcho echo = board.SetDacWaveform(
-                        channelB ? 1 : 0, codes, plan.Psc, plan.Arr, target);
+                        channelB ? 1 : 0, codes, plan.Psc, plan.Arr, target,
+                        DacBufferMode());
                     verdict = "Board: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
                         + " RUNNING — the board's own echo: N=" + echo.Points
                         + " PSC=" + echo.Psc + " ARR=" + echo.Arr

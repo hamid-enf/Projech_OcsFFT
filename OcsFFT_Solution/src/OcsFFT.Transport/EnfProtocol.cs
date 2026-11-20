@@ -1690,6 +1690,15 @@ namespace Enf.OcsFFT.Transport
         public int Arr;
         public double TargetHz;
 
+        /// <summary>R700b (his bench: "the DAC stopped reacting"): the
+        /// buffer state rides the CONFIG frame — one frame carries the
+        /// whole program. It used to be a SEPARATE SET_DAC call placed
+        /// before the upload, so a flash without the tag answered
+        /// ST_PARAM and the upload never happened at all (the pin kept
+        /// playing its 50/100 Hz bring-up tones). -1 = don't say
+        /// anything (the legacy wall); 0 = OFF, 1 = ON, 2 = Auto.</summary>
+        public int BufferMode = -1;
+
         public byte[] BuildConfigPayload()
         {
             // R61 (S1-07 -- the wire-edge boundary law): these five casts
@@ -1731,6 +1740,26 @@ namespace Enf.OcsFFT.Transport
             }
 
 
+            if (BufferMode >= 0)
+            {
+                if (BufferMode > 2)
+                {
+                    throw new ArgumentOutOfRangeException("BufferMode",
+                        "The DAC buffer mode is 0 = OFF, 1 = ON, 2 = Auto.");
+                }
+                // Old firmware IGNORES an unknown tag (the documented
+                // forward-compatible law) — which is why this must ride
+                // the config frame instead of a frame of its own: an old
+                // flash keeps uploading exactly as before.
+                return Concat(
+                    EnfProtocol.TlvU8(EnfProtocol.TagDacChannel, (byte)Channel),
+                    EnfProtocol.TlvU16(EnfProtocol.TagDacPoints, (ushort)Points),
+                    EnfProtocol.TlvU16(EnfProtocol.TagDacPsc, (ushort)Psc),
+                    EnfProtocol.TlvU16(EnfProtocol.TagDacArr, (ushort)Arr),
+                    EnfProtocol.TlvU32(EnfProtocol.TagDacTargetMhz,
+                        (uint)targetUnits),
+                    EnfProtocol.TlvU8(EnfProtocol.TagDacBuffer, (byte)BufferMode));
+            }
             return Concat(
                 EnfProtocol.TlvU8(EnfProtocol.TagDacChannel, (byte)Channel),
                 EnfProtocol.TlvU16(EnfProtocol.TagDacPoints, (ushort)Points),
