@@ -8348,11 +8348,39 @@ int main(void)
             dev.streaming = 1u;
             dev.dac.ch[0].running = 1u;
             dev.pwm.pat[0].running = 1u;
-            /* 20 MS/s is refused before Max-Performance is enabled */
+            /* All four presets are NORMAL. These are protocol admission checks,
+             * not evidence of sustained board DMA or lossless network delivery. */
             hi[k++] = ENF_TAG_LOGIC_RATE; hi[k++] = 4u;
-            hi[k++] = 0x00u; hi[k++] = 0x2Du; hi[k++] = 0x31u; hi[k++] = 0x01u; /* 20,000,000 */
+            hi[k++] = 0x00u; hi[k++] = 0x2Du; hi[k++] = 0x31u; hi[k++] = 0x01u; /* 20M */
             feed_cmd(ENF_CMD_SET_LOGIC, 190, hi, k);
-            check("logic: 20 MS/s is refused when Max-Performance is off",
+            check("logic: 20 MS/s accepted without Max-Perf or DAC quiesce",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.rate_hz == 20000000u && dev.logic.maxperf == 0u
+                  && dev.streaming == 1u && dev.dac.ch[0].running == 1u);
+            hi[2] = 0x00u; hi[3] = 0x36u; hi[4] = 0x6Eu; hi[5] = 0x01u; /* 24M */
+            feed_cmd(ENF_CMD_SET_LOGIC, 194, hi, k);
+            check("logic: 24 MS/s accepted without Max-Perf",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.rate_hz == 24000000u && dev.logic.maxperf == 0u);
+            hi[2] = 0x80u; hi[3] = 0xC3u; hi[4] = 0xC9u; hi[5] = 0x01u; /* 30M */
+            feed_cmd(ENF_CMD_SET_LOGIC, 195, hi, k);
+            check("logic: 30 MS/s accepted without Max-Perf",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.rate_hz == 30000000u && dev.logic.maxperf == 0u);
+            hi[2] = 0x00u; hi[3] = 0x5Au; hi[4] = 0x62u; hi[5] = 0x02u; /* 40M */
+            feed_cmd(ENF_CMD_SET_LOGIC, 198, hi, k);
+            check("logic: 40 MS/s accepted without Max-Perf",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.rate_hz == 40000000u && dev.logic.maxperf == 0u);
+            hi[2] = 0x00u; hi[3] = 0x6Cu; hi[4] = 0xDCu; hi[5] = 0x02u; /* 48M */
+            feed_cmd(ENF_CMD_SET_LOGIC, 192, hi, k);
+            check("logic: 48 MS/s refused without Max-Perf",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.logic.rate_hz == 40000000u && dev.logic.maxperf == 0u);
+            /* Retired /7 remains refused in either mode. */
+            hi[2] = 0x92u; hi[3] = 0x28u; hi[4] = 0x0Bu; hi[5] = 0x02u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 197, hi, k);
+            check("logic: retired TIM4 / 7 refused in normal mode",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 191, &mp_on, 1u);
             check("logic: LOGIC_MAXPERF(1) stops ADC stream, DAC, and PWM Pattern on hardware",
@@ -8363,39 +8391,13 @@ int main(void)
                   && dev.streaming == 0u
                   && dev.dac.ch[0].running == 0u
                   && dev.pwm.pat[0].running == 0u);
-            feed_cmd(ENF_CMD_SET_LOGIC, 192, hi, k);
-            check("logic: 20 MS/s refused; only 48 MS/s may run above normal ceiling",
-                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
-                  && dev.logic.rate_hz == 1000000u);
-            /* Experimental 24 MS/s: protocol gate/echo only, not a board bandwidth test. */
-            hi[2] = 0x00u; hi[3] = 0x36u; hi[4] = 0x6Eu; hi[5] = 0x01u;
-            feed_cmd(ENF_CMD_SET_LOGIC, 194, hi, k);
-            check("logic: 24 MS/s refused; only 48 MS/s may run above normal ceiling",
-                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
-                  && dev.logic.rate_hz == 1000000u);
-            /* 30,000,000 = 0x01C9C380, exact TIM4 / 8. Protocol only. */
-            hi[2] = 0x80u; hi[3] = 0xC3u; hi[4] = 0xC9u; hi[5] = 0x01u;
-            feed_cmd(ENF_CMD_SET_LOGIC, 195, hi, k);
-            check("logic: 30 MS/s refused; only 48 MS/s may run above normal ceiling",
-                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
-                  && dev.logic.rate_hz == 1000000u);
-            /* TIM4 / 7 = 34,285,714.285... Hz; integer wire echo is 34,285,714.
-             * This tests protocol acceptance, NOT sustainable DMA/link rate. */
-            hi[2] = 0x92u; hi[3] = 0x28u; hi[4] = 0x0Bu; hi[5] = 0x02u;
             feed_cmd(ENF_CMD_SET_LOGIC, 197, hi, k);
             check("logic: retired TIM4 / 7 refused even in Max-Perf mode",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
-            /* A nearby custom request quantizing to /7 is refused too. */
-            hi[2] = 0x80u; hi[3] = 0x35u; hi[4] = 0x0Eu; hi[5] = 0x02u; /* 34,485,632 */
+            hi[2] = 0x80u; hi[3] = 0x35u; hi[4] = 0x0Eu; hi[5] = 0x02u; /* nearby /7 */
             feed_cmd(ENF_CMD_SET_LOGIC, 201, hi, k);
             check("logic: nearby request mapping to retired /7 refused",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
-            /* TIM4 / 6 is exact 40,000,000 Hz = 0x02625A00. Protocol only. */
-            hi[2] = 0x00u; hi[3] = 0x5Au; hi[4] = 0x62u; hi[5] = 0x02u;
-            feed_cmd(ENF_CMD_SET_LOGIC, 198, hi, k);
-            check("logic: 40 MS/s refused; only 48 MS/s may run above normal ceiling",
-                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
-                  && dev.logic.rate_hz == 1000000u);
             /* TIM4 / 5 = 48 MS/s = 0x02DC6C00, unverified on board. */
             hi[2] = 0x00u; hi[3] = 0x6Cu; hi[4] = 0xDCu; hi[5] = 0x02u;
             feed_cmd(ENF_CMD_SET_LOGIC, 200, hi, k);

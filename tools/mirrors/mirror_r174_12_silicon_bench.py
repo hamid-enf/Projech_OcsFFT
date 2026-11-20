@@ -21,8 +21,8 @@ and OcsFFT_Solution/src/OcsFFT.{Core,Transport,Charting,App}:
   6. TIM4 240 MHz clock-truth solver: PSC=0 for all >= 3,663 Hz, 0.000 % error
      on all 12 standard presets (1 kS/s .. 20 MS/s), and exact integer-divisor
      quantization on arbitrary frequencies (e.g. 3.3 MS/s -> 3,287,671 Hz).
-  7. Standard board floor (10 kS/s) & mode-aware ceiling (10 MS/s normal,
-     20 MS/s with Max Performance ON).
+  7. Standard board floor (10 kS/s) & mode-aware ceiling (40 MS/s normal,
+     48 MS/s with Max Performance ON).
   8. Oscilloscope-style dual-slider (decade 10^4..10^7 + mantissa 1.0..9.9)
      syncs bidirectionally with RateCombo & RateBox without reentrancy.
   9. Dragging sliders above the active ceiling shows an explicit over-ceiling
@@ -44,8 +44,8 @@ import sys
 TIM_CLK_HZ = 240_000_000
 MIN_RATE_HZ = 1_000
 STANDARD_MIN_RATE_HZ = 10_000
-MAX_RATE_HZ = 10_000_000
-MAXPERF_RATE_HZ = 20_000_000
+MAX_RATE_HZ = 40_000_000
+MAXPERF_RATE_HZ = 48_000_000
 
 GROUP_H = 0x01
 GROUP_D = 0x02
@@ -141,7 +141,10 @@ def ceiling_for_mode(max_perf):
 
 
 def accept_board_run(rate_hz, max_perf):
-    return STANDARD_MIN_RATE_HZ <= rate_hz <= ceiling_for_mode(max_perf)
+    psc, arr, _ = solve_timer_rate(rate_hz)
+    return (STANDARD_MIN_RATE_HZ <= rate_hz <= ceiling_for_mode(max_perf)
+            and not (psc == 0 and arr == 6)
+            and (rate_hz <= MAX_RATE_HZ or rate_hz == MAXPERF_RATE_HZ))
 
 
 def main():
@@ -248,15 +251,17 @@ def main():
         "3.3M->(%d,%d,%d)" % (psc_3m3, arr_3m3, act_3m3),
     )
 
-    # 7. Standard board floor (10 kS/s) & mode-aware ceiling (10 MS/s vs 20 MS/s)
+    # 7. Standard board floor and current normal/Max-Perf rate gates
     check(
-        "Board run window is [10 kS/s .. 10 MS/s] normal and [10 kS/s .. 20 MS/s] with Max Performance",
+        "Board run window is [10 kS/s .. 40 MS/s] normal and exact 48 MS/s with Max Performance",
         not accept_board_run(5_000, False)
         and accept_board_run(10_000, False)
         and accept_board_run(10_000_000, False)
-        and not accept_board_run(12_000_000, False)
-        and accept_board_run(20_000_000, True)
-        and not accept_board_run(20_000_001, True),
+        and all(accept_board_run(r, False) for r in (20_000_000, 24_000_000, 30_000_000, 40_000_000))
+        and not accept_board_run(34_285_714, False)
+        and not accept_board_run(48_000_000, False)
+        and accept_board_run(48_000_000, True)
+        and not accept_board_run(48_000_001, True),
     )
 
     # 8 & 9. Dual-slider log-dial (decade 4..7 + mantissa 1.0..9.9) & over-ceiling gate
@@ -270,16 +275,16 @@ def main():
         return round(mant * (10.0 ** dec))
 
     d_2m, m_2m = dial_from_hz(2_000_000)
-    req_15m = hz_from_dial(7, 1.5)  # 15 MS/s on slider while MaxPerf OFF
-    over_normal = req_15m > ceiling_for_mode(False)
-    over_maxperf = req_15m > ceiling_for_mode(True)
+    req_45m = hz_from_dial(7, 4.5)  # invalid custom 45M even in Max-Perf
+    over_normal = req_45m > ceiling_for_mode(False)
+    over_maxperf = req_45m > ceiling_for_mode(True)
     check(
         "Dual-slider log-dial maps 2 MS/s <-> (decade=6, mantissa=2.0)",
         (d_2m, m_2m) == (6, 2.0) and hz_from_dial(d_2m, m_2m) == 2_000_000,
     )
     check(
-        "Dual-slider at 15 MS/s flags over-ceiling in normal mode and unlocks in Max Performance",
-        over_normal and not over_maxperf,
+        "Dual-slider at 45 MS/s exceeds normal ceiling but cannot arm even with Max-Perf",
+        over_normal and not over_maxperf and not accept_board_run(req_45m, True),
     )
 
     # 10. Left-rail Port H (7) vs Port D (6) badges

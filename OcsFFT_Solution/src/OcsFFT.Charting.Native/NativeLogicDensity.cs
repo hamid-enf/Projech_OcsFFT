@@ -127,6 +127,10 @@ namespace Enf.OcsFFT.Charting.Native
                 throw new ArgumentOutOfRangeException("segmentLength");
             if (binCount < 1 || binCount > MaxBins || binCount > count)
                 throw new ArgumentOutOfRangeException("binCount");
+            var activeLanes = new int[laneCount];
+            int activeCount = 0;
+            for (int lane = 0; lane < laneCount; lane++)
+                if ((laneMask & (1u << lane)) != 0) activeLanes[activeCount++] = lane;
             var seams = new HashSet<int>();
             if (segmentStarts != null)
                 foreach (int s in segmentStarts) if (s > first && s < first + count) seams.Add(s);
@@ -144,8 +148,13 @@ namespace Enf.OcsFFT.Charting.Native
                         : segmentLength > 1 && ((long)i + segmentOffset) % segmentLength == 0;
                     if (seam) { breaks++; continue; }
                     uint changes = (words[i - 1] ^ words[i]) & laneMask;
-                    for (int lane = 0; lane < laneCount; lane++)
+                    // Only enabled lanes can change. An MSO with one visible
+                    // lane must not pay sixteen checks per deep-record sample.
+                    for (int j = 0; j < activeCount; j++)
+                    {
+                        int lane = activeLanes[j];
                         if ((changes & (1u << lane)) != 0) edges[lane]++;
+                    }
                 }
                 bins[b] = new NativeLogicDensityBin(lo, hi, words[lo] & laneMask,
                     words[hi - 1] & laneMask, breaks, edges);

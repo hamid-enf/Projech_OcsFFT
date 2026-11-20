@@ -920,7 +920,7 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
                                           * a streaming job, not one block */
 #define ENF_LOGIC_MIN_RATE      1000u     /* 1 kS/s (wire floor) */
 #define ENF_LOGIC_STD_MIN_RATE  10000u    /* 10 kS/s: standard STM32H7 bench dial floor */
-#define ENF_LOGIC_MAX_RATE      10000000u /* 10 MS/s: normal concurrent ceiling (TIM4 / 24) */
+#define ENF_LOGIC_MAX_RATE      40000000u /* 40 MS/s normal (TIM4 / 6); /7 remains retired */
 #define ENF_LOGIC_MAXPERF_RATE  48000000u /* TIM4 / 5 request ceiling; sustained DMA/link throughput unverified */
 #define ENF_LOGIC_TIM_CLK_HZ    240000000u /* 240 MHz APB1 TIM4 kernel clock on STM32H743 */
 #define ENF_LOGIC_BLOCK_HEADER  17u       /* seq(2) flags(1) first(4) samples(4)

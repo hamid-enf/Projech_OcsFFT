@@ -45,15 +45,15 @@
 
                 <TextBlock Text="Rate" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextDim}" FontSize="11" />
                 <ComboBox x:Name="QuickRateCombo" Width="134" SelectedIndex="0" VerticalAlignment="Center"
-                          ToolTip="Quick sample-rate preset (synchronized with the Capture deck). Selecting 20, 24, 30, 40 or 48 MS/s automatically activates Max-Performance hardware quiesce.">
+                          ToolTip="Quick sample-rate preset (synchronized with the Capture deck). 20/24/30/40 MS/s run normally; only 48 MS/s activates Max-Performance hardware quiesce.">
                     <ComboBoxItem Content="1 MS/s" />
                     <ComboBoxItem Content="2 MS/s" />
                     <ComboBoxItem Content="5 MS/s" />
                     <ComboBoxItem Content="10 MS/s" />
-                    <ComboBoxItem Content="20 MS/s (not enabled)" IsEnabled="False" ToolTip="Not enabled for board capture: only 48 MS/s is executable above 10 MS/s in Max-Perf." />
-                    <ComboBoxItem Content="24 MS/s (not enabled)" IsEnabled="False" ToolTip="Not enabled for board capture: only 48 MS/s is executable above 10 MS/s in Max-Perf." />
-                    <ComboBoxItem Content="30 MS/s (not enabled)" IsEnabled="False" ToolTip="Not enabled for board capture: only 48 MS/s is executable above 10 MS/s in Max-Perf." />
-                    <ComboBoxItem Content="40 MS/s (not enabled)" IsEnabled="False" ToolTip="Not enabled for board capture: only 48 MS/s is executable above 10 MS/s in Max-Perf." />
+                    <ComboBoxItem Content="20 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                    <ComboBoxItem Content="24 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                    <ComboBoxItem Content="30 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                    <ComboBoxItem Content="40 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
                     <ComboBoxItem Content="48 MS/s (Experimental Max Perf)" />
                     <ComboBoxItem Content="500 kS/s" />
                     <ComboBoxItem Content="200 kS/s" />
@@ -314,7 +314,7 @@
                      (RateDecadeSlider 10^4..10^7 + RateMantissaSlider x1.0..x9.9), backed by the
                      exact 240 MHz TIM4 integer-divisor clock law. Sliders move freely without
                      snapping back, while board capture/Live strictly refuses execution above the
-                     experimental STM32H743 Max-Perf ceiling (10 MS/s normal, 48 MS/s in Max-Performance). -->
+                     experimental STM32H743 Max-Perf ceiling (40 MS/s normal, 48 MS/s in Max-Performance). -->
                 <Grid Grid.Row="3" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -328,15 +328,15 @@
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <!-- R174.11: SelectionChanged wired in constructor AFTER InitializeComponent -->
                         <ComboBox x:Name="RateCombo" MinWidth="112" SelectedIndex="0"
-                                  ToolTip="TIM4 integer dividers of the 240 MHz clock (10 kS/s .. 10 MS/s normal, experimental TIM4 / 5 in Max-Performance). TIM4 / 7 and / 4 are retired after an inconsistent board result; 48 MS/s board throughput is unverified.">
+                                  ToolTip="TIM4 integer dividers of the 240 MHz clock (10 kS/s .. 40 MS/s normal, experimental TIM4 / 5 in Max-Performance). TIM4 / 7 and / 4 are retired after an inconsistent board result; 48 MS/s board throughput is unverified.">
                             <ComboBoxItem Content="1 MS/s" />
                             <ComboBoxItem Content="2 MS/s" />
                             <ComboBoxItem Content="5 MS/s" />
                             <ComboBoxItem Content="10 MS/s" />
-                            <ComboBoxItem Content="20 MS/s (not enabled)" IsEnabled="False" ToolTip="Not enabled for board capture: only 48 MS/s is executable above 10 MS/s in Max-Perf." />
-                            <ComboBoxItem Content="24 MS/s (not enabled)" IsEnabled="False" ToolTip="Not enabled for board capture: only 48 MS/s is executable above 10 MS/s in Max-Perf." />
-                            <ComboBoxItem Content="30 MS/s (not enabled)" IsEnabled="False" ToolTip="Not enabled for board capture: only 48 MS/s is executable above 10 MS/s in Max-Perf." />
-                            <ComboBoxItem Content="40 MS/s (not enabled)" IsEnabled="False" ToolTip="Not enabled for board capture: only 48 MS/s is executable above 10 MS/s in Max-Perf." />
+                            <ComboBoxItem Content="20 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                            <ComboBoxItem Content="24 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                            <ComboBoxItem Content="30 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                            <ComboBoxItem Content="40 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
                             <ComboBoxItem Content="48 MS/s (Experimental Max Perf)" />
                             <ComboBoxItem Content="500 kS/s" />
                             <ComboBoxItem Content="200 kS/s" />
@@ -362,7 +362,7 @@
                             Minimum="1.0" Maximum="9.9" Value="1.0"
                             TickFrequency="0.1" IsSnapToTickEnabled="True" SmallChange="0.1" LargeChange="1.0"
                             VerticalAlignment="Center"
-                            ToolTip="Fine multiplier (x1.0 .. x9.9 in 0.1 steps). Moves freely across the decade; if dialed above the STM32H7 Max-Perf experimental ceiling (10 MS/s normal / 48 MS/s Max-Perf), board capture is blocked until lowered." />
+                            ToolTip="Fine multiplier (x1.0 .. x9.9 in 0.1 steps). Moves freely across the decade; if dialed above the STM32H7 Max-Perf experimental ceiling (40 MS/s normal / 48 MS/s Max-Perf), board capture is blocked until lowered." />
                     <TextBlock Grid.Column="4" x:Name="RateDialVerdict" Margin="10,0,0,0" VerticalAlignment="Center"
                                FontFamily="Consolas" FontSize="10"
                                Foreground="{DynamicResource Brush.TextDim}" Text="TIM4 exact: 1.000 MHz (÷240)" />

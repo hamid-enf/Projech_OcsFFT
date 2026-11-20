@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.App.Views
         // R174.4 (his order: the analyzer's left panel must be a real
         // instrument, not a demo): the RATE is the user's choice now — the
         // one number that turns a depth into a duration. The default stays
-        // 1 MS/s; LogicLaws' own window (1 kHz .. 10 MS/s) bounds it.
+        // 1 MS/s; LogicLaws' own window (1 kHz .. 40 MS/s) bounds it.
         private double _captureRate = 1000000.0;
         private double Fs { get { return _captureRate; } }
         // R174.10: the custom-rate box and the preset combo are ONE control.
@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _maxPerfGuard = false;
         // R174.12: Oscilloscope-style dual rate sliders (Decade + Mantissa) +
         // STM32H743 ceiling gate (sliders move freely; board runs are blocked
-        // whenever the dial sits above 10 MS/s normal / 48 MS/s experimental Max-Perf).
+        // whenever the dial sits above 40 MS/s normal / 48 MS/s experimental Max-Perf).
         private bool _rateDialGuard = false;
         private bool _rateOverCeiling = false;
         private double _dialRequestedRate = 1000000.0;
@@ -578,7 +578,7 @@ namespace Enf.OcsFFT.App.Views
             if (RateRangeText != null)
             {
                 RateRangeText.Text = FormatRate(LogicLaws.MinRateHz) + " .. "
-                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..48 MS/s experimental Max-Perf)";
+                    + FormatRate(LogicLaws.MaxRateHz) + " normal (48 MS/s experimental Max-Perf only)";
             }
             if (RateBox != null)
             {
@@ -2477,6 +2477,19 @@ namespace Enf.OcsFFT.App.Views
             return MaxPerfCheck != null && MaxPerfCheck.IsChecked == true;
         }
 
+        // Returning to the normal 20..40M band must release the hardware
+        // quiesce, not merely change the timer while DAC/ADC/PWM stay held.
+        // OnMaxPerfUnchecked owns the fail-closed OFF handshake and will
+        // restore the checked state if the board cannot confirm release.
+        private bool TryLeaveMaxPerfForNormalRate(double wanted)
+        {
+            if (!IsMaxPerfActive() || wanted < 20000000 || wanted > LogicLaws.MaxRateHz)
+                return true;
+            MaxPerfCheck.IsChecked = false;
+            SyncQuickBarControls();
+            return !IsMaxPerfActive();
+        }
+
         private void SyncRateDialFromHz(double hz)
         {
             if (RateDecadeSlider == null || RateMantissaSlider == null || hz <= 0) return;
@@ -2513,7 +2526,7 @@ namespace Enf.OcsFFT.App.Views
                 RateDialVerdict.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
                 RateDialVerdict.Text = "\u26a0 " + FormatRate(requestedHz)
                     + (requestedHz > ceiling ? " > H7 limit (" + FormatRate(ceiling) + ")"
-                        : " not enabled (only exact 48M above 10M)") + " \u2014 run blocked";
+                        : " not enabled (only exact 48M above 40M)") + " \u2014 run blocked";
                 return;
             }
             int psc, arr;
@@ -2556,6 +2569,14 @@ namespace Enf.OcsFFT.App.Views
             }
             double dialHz = Math.Round(Math.Pow(10.0, Math.Round(RateDecadeSlider.Value))
                 * Math.Round(RateMantissaSlider.Value, 1));
+            bool wasMaxPerf = IsMaxPerfActive();
+            if (!TryLeaveMaxPerfForNormalRate(dialHz))
+            {
+                SyncRateDialFromHz(_captureRate);
+                return; // hardware OFF was not confirmed; retain the prior capture rate
+            }
+            if (wasMaxPerf && !IsMaxPerfActive())
+                SyncRateDialFromHz(dialHz); // OFF handler resets dial to 1M; restore requested value
             _dialRequestedRate = dialHz;
             int ceiling = LogicLaws.CeilingForMode(IsMaxPerfActive());
             if (dialHz > ceiling)
@@ -2579,7 +2600,7 @@ namespace Enf.OcsFFT.App.Views
                 UpdateRateDialVerdict(dialHz, false);
                 HintText.Text = LogicLaws.IsRetiredTimerStep((int)dialHz)
                     ? "TIM4 / 7 (~34.286 MS/s) is retired; Capture and Live are blocked."
-                    : "Above 10 MS/s only exactly 48 MS/s with Max-Perf is enabled; Capture and Live are blocked at this dial value.";
+                    : "Above 40 MS/s only exactly 48 MS/s with Max-Perf is enabled; Capture and Live are blocked at this dial value.";
                 return;
             }
             _rateOverCeiling = false;
@@ -2618,11 +2639,21 @@ namespace Enf.OcsFFT.App.Views
                 SetRateComboIndexSilently(IndexOfRate(_captureRate));
                 return;
             }
+            // 20/24/30/40 are NORMAL presets. If 48M Max-Perf was left on,
+            // request a safe hardware release before applying the new rate.
+            // A failed/uncertain OFF must not silently run a normal preset
+            // with competing instruments still held.
+            if (!TryLeaveMaxPerfForNormalRate(wanted))
+            {
+                SetRateComboIndexSilently(IndexOfRate(_captureRate));
+                return;
+            }
+            SetRateComboIndexSilently(LogicLaws.NearestPresetIndex(wanted));
             bool maxPerf = IsMaxPerfActive();
             if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
                 // Only the exact 48 MS/s preset may automatically quiesce the board.
-                // All other rates above 10 MS/s are refused in both modes.
+                // All other rates above 40 MS/s are refused in both modes.
                 if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true) && MaxPerfCheck != null)
                 {
                     MaxPerfCheck.IsChecked = true;
@@ -2637,7 +2668,7 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
                 HintText.Text = "\u26a0 " + FormatRate(wanted)
-                    + " is not enabled: normal rates through 10 MS/s, or exactly 48 MS/s with Max-Perf. Kept "
+                    + " is not enabled: normal rates through 40 MS/s (except retired /7), or exactly 48 MS/s with Max-Perf. Kept "
                     + FormatRate(_captureRate) + ".";
                 SetRateComboIndexSilently(IndexOfRate(_captureRate));
                 return;
@@ -2684,12 +2715,24 @@ namespace Enf.OcsFFT.App.Views
                 if (wanted >= 1000.0)
                 {
                     HintText.Text = LogicLaws.IsRetiredTimerStep((int)Math.Round(wanted))
-                        ? "TIM4 / 7 retired after the board test; Capture and Live blocked. Only 48 MS/s is enabled above 10 MS/s (Max-Perf)."
+                        ? "TIM4 / 7 retired after the board test; Capture and Live blocked. Only 48 MS/s is enabled above 40 MS/s (Max-Perf)."
                         : "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
                         + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(ceiling)
-                        + "; above 10 MS/s only exact 48 MS/s is enabled in Max-Perf) \u2014 Capture and Live are blocked until the entry is valid.";
+                        + "; above 40 MS/s only exact 48 MS/s is enabled in Max-Perf) \u2014 Capture and Live are blocked until the entry is valid.";
                 }
                 return;
+            }
+            bool wasMaxPerf = IsMaxPerfActive();
+            if (!TryLeaveMaxPerfForNormalRate(wanted))
+            {
+                _rateOverCeiling = true; // never capture the old rate while typed normal rate is pending
+                return;
+            }
+            if (wasMaxPerf && !IsMaxPerfActive())
+            {
+                _rateBoxGuard = true;
+                RateBox.Text = text; // OFF handler temporarily reset it to 1M
+                _rateBoxGuard = false;
             }
             _rateOverCeiling = false;
             int exactHz = LogicLaws.QuantizeTimerRate((int)Math.Round(wanted));

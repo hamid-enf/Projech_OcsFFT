@@ -159,6 +159,14 @@ internal static partial class Program
             && masked.BinAt(1).EdgesForLane(0) == 0
             && masked.BinAt(1).SeamCount == 1 && masked.BinAt(1).Ambiguous,
             "LA density respects lane authorization, shifted indices and same-level seam ambiguity");
+        uint[] sparseMaskWords = { 0u, 0x81u, 0x83u, 0x82u, 0x83u };
+        var sparseMaskDensity = NativeLogicDensityProjection.Build(sparseMaskWords, 0, 5,
+            8, 0x81u, 0, 0, new[] { 3 }, 1);
+        Check(sparseMaskDensity.BinAt(0).EdgesForLane(0) == 2
+            && sparseMaskDensity.BinAt(0).EdgesForLane(7) == 1
+            && sparseMaskDensity.BinAt(0).EdgesForLane(1) == 0
+            && sparseMaskDensity.BinAt(0).SeamCount == 1,
+            "MSO dense projection scans only selected lanes and still counts distant bits and seams exactly");
         Check(Throws(delegate { NativeLogicSlice.FromVisibleWordsEdgePreserving(dense, 1000,
             1, 1, 0, 0, null, 0, 9.999, 0); })
             && Throws(delegate { NativeLogicSlice.FromVisibleWordsEdgePreserving(new uint[10000], 1000,

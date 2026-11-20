@@ -44,18 +44,20 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 while (nextEnd < ends.Count && ends[nextEnd].StartSeconds <= candidate.EndSeconds)
                     nextEnd++;
-                for (int i = nextEnd; i < ends.Count; i++)
+                if (nextEnd < ends.Count)
                 {
-                    ProtocolMatch finish = ends[i];
+                    // Endpoints are time-sorted: if the FIRST eligible end
+                    // crosses a seam, every later end crosses it too.
+                    ProtocolMatch finish = ends[nextEnd];
                     if (database.HasDiscontinuity(candidate.StartSeconds, finish.EndSeconds, true))
-                    {
                         result.Interrupted = true;
-                        break; // no endpoint after this seam belongs to this start
+                    else
+                    {
+                        result.Start = candidate;
+                        result.End = finish;
+                        result.Interrupted = false; // a later valid range can follow an earlier seam
+                        return result;
                     }
-                    result.Start = candidate;
-                    result.End = finish;
-                    result.Interrupted = false; // this later complete range did not cross the earlier seam
-                    return result;
                 }
                 if (result.Start == null) result.Start = candidate;
             }

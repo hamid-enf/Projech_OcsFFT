@@ -30955,7 +30955,7 @@ def check_r160_logic_engine():
     else:
         laws_text = read_text(laws).decode("utf-8-sig")
         for token, why in (("public const int MinRateHz = 1000", "the rate floor"),
-                           ("public const int MaxRateHz = 10000000", "the rate ceiling"),
+                           ("public const int MaxRateHz = 40000000", "the normal rate ceiling"),
                            ("public const int MaxDepth = 262144", "the depth ceiling"),
                            ("public static string Explain(", "the named refusal")):
             if token not in laws_text:
@@ -34260,10 +34260,10 @@ def check_r174_12_silicon_bench():
     for token in ('x:Name="RateDecadeSlider"',
                   'x:Name="RateMantissaSlider"',
                   'x:Name="RateDialVerdict"',
-                  'Content="20 MS/s (Max Perf)"',
-                  'Content="24 MS/s (Experimental Max Perf)"',
-                  'Content="30 MS/s (Experimental Max Perf)"',
-                  'Content="40 MS/s (Experimental Max Perf)"',
+                  'Content="20 MS/s"',
+                  'Content="24 MS/s"',
+                  'Content="30 MS/s"',
+                  'Content="40 MS/s"',
                   'Content="48 MS/s (Experimental Max Perf)"',
                   'Content="50,000,000 (host Live/trigger)"'):
         if token not in xaml:

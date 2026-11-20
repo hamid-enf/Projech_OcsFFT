@@ -1800,17 +1800,11 @@ namespace Enf.OcsFFT.Transport
                     SelfTest.Check(wrapWordsA.Length == 64 && wrapWordsB.Length == 64 && pushDropped == 0,
                         "logic push: u16 sequence wrap 65535 to 0 remains contiguous");
 
-                    // R187: SetLogicMaxPerf synchronizes host ADC streaming state, unlocks 20 MS/s Port H,
-                    //       and restores active DAC/AWG channels cleanly when exiting Max-Perf.
+                    // Normal 20/24/30/40 must work with DAC running, without entering
+                    // Max-Perf; only the experimental 48M request quiesces it.
                     ushort[] dacWave = new ushort[16];
                     for (int k = 0; k < dacWave.Length; k++) dacWave[k] = 2048;
                     devCal.SetDacWaveform(0, dacWave, 0, 239, 1000.0);
-                    bool refusedBeforeMaxPerf = false;
-                    try { devCal.SetLogic(20000000, 65504, 0, 0, 0, LogicLaws.GroupH); }
-                    catch (ArgumentException) { refusedBeforeMaxPerf = true; }
-                    bool mpEnabled = devCal.SetLogicMaxPerf(true);
-                    bool hostStopped = (devCal.State == DeviceState.Idle);
-                    bool dacQuiesced = !fakeCal.DacIsRunning(0);
                     EnfDevice.EnfLogicEcho echo20M = devCal.SetLogic(20000000, 65504, 0, 0, 0, LogicLaws.GroupH);
                     EnfDevice.EnfLogicEcho echo24M = devCal.SetLogic(24000000, 65504, 0, 0, 0, LogicLaws.GroupH);
                     EnfDevice.EnfLogicEcho echo30M = devCal.SetLogic(30000000, 65504, 0, 0, 0, LogicLaws.GroupH);
@@ -1818,6 +1812,13 @@ namespace Enf.OcsFFT.Transport
                     try { devCal.SetLogic(34285714, 65504, 0, 0, 0, LogicLaws.GroupH); }
                     catch (ArgumentException) { retired34Refused = true; }
                     EnfDevice.EnfLogicEcho echo40M = devCal.SetLogic(40000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    bool normalKeptDac = !devCal.IsLogicMaxPerfActive && fakeCal.DacIsRunning(0);
+                    bool refused48Normal = false;
+                    try { devCal.SetLogic(48000000, 65504, 0, 0, 0, LogicLaws.GroupH); }
+                    catch (ArgumentException) { refused48Normal = true; }
+                    bool mpEnabled = devCal.SetLogicMaxPerf(true);
+                    bool hostStopped = (devCal.State == DeviceState.Idle);
+                    bool dacQuiesced = !fakeCal.DacIsRunning(0);
                     EnfDevice.EnfLogicEcho echo48M = devCal.SetLogic(48000000, 65504, 0, 0, 0, LogicLaws.GroupH);
                     bool retired60Refused = false;
                     try { devCal.SetLogic(60000000, 65504, 0, 0, 0, LogicLaws.GroupH); }
@@ -1827,7 +1828,7 @@ namespace Enf.OcsFFT.Transport
                     catch (ArgumentException) { above60Refused = true; }
                     bool mpDisabled = devCal.SetLogicMaxPerf(false);
                     bool dacRestored = fakeCal.DacIsRunning(0);
-                    SelfTest.Check(refusedBeforeMaxPerf && mpEnabled
+                    SelfTest.Check(normalKeptDac && refused48Normal && mpEnabled
                         && hostStopped && dacQuiesced
                         && echo20M.RateHz == 20000000 && echo20M.Depth == 65504 && echo20M.Groups == LogicLaws.GroupH
                         && echo24M.RateHz == 24000000 && echo24M.Depth == 65504 && echo24M.Groups == LogicLaws.GroupH
@@ -1837,7 +1838,7 @@ namespace Enf.OcsFFT.Transport
                         && echo48M.RateHz == 48000000 && echo48M.Depth == 65504 && echo48M.Groups == LogicLaws.GroupH
                         && retired60Refused
                         && above60Refused && mpDisabled && !devCal.IsLogicMaxPerfActive && dacRestored,
-                        "R187: Max-Perf retains 20/24/30 MS/s, requests TIM4 / 5 Port H; /4 retired, refuses above ceiling and restores DAC on exit");
+                        "LA: 20/24/30/40 normal with DAC untouched; only 48 Max-Perf quiesces, /7 and /4 retired, DAC restored on exit");
                 }
             }
         }
@@ -2608,6 +2609,9 @@ namespace Enf.OcsFFT.Transport
                         EnfProtocol.TlvU32(0x50, lRate),
                         EnfProtocol.TlvU32(0x51, lDepth),
                         EnfProtocol.TlvU8(0x56, lGroups),
+                        // QueryLogicDepthMax probes the board, not a host
+                        // constant. Return the real Port H fake ring budget.
+                        EnfProtocol.TlvU32(0x57, (uint)LogicLaws.PortHByteSamples),
                         EnfProtocol.TlvU8(0x58, (byte)(_fakeLogicMaxPerf ? 1 : 0)));
                     ushort lCk = EnfProtocol.Crc16(lEchoTags, 0, lEchoTags.Length);
                     Respond(cmd, seq, EnfProtocol.StOk,

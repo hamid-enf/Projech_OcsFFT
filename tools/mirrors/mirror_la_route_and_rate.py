@@ -30,19 +30,23 @@ clk = define(fw, 'ENF_LOGIC_TIM_CLK_HZ')
 cap = define(fw, 'ENF_LOGIC_MAXPERF_RATE')
 assert clk == field(core, 'TimerClockHz') == 240_000_000
 assert cap == field(core, 'MaxPerfRateHz') == 48_000_000
+assert define(fw, 'ENF_LOGIC_MAX_RATE') == field(core, 'MaxRateHz') == 40_000_000
 assert clk // 5 == cap and clk % 5 == 0  # exact 240 MHz / 5
 assert '20000000,\n            24000000,\n            30000000,\n            40000000,\n            48000000,' in core
 for rate in (20, 24, 30, 40):
-    assert xaml.read_text().count(f'Content="{rate} MS/s (not enabled)" IsEnabled="False"') == 2
+    assert xaml.read_text().count(f'Content="{rate} MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput."') == 2
 assert xaml.read_text().count('Content="34.286 MS/s (Experimental Max Perf)"') == 0
 assert xaml.read_text().count('Content="48 MS/s (Experimental Max Perf)"') == 2
 assert 'rateHz == MaxPerfRateHz' in core and 'rate_hz != ENF_LOGIC_MAXPERF_RATE' in logic
 assert xaml.read_text().count('Content="60 MS/s (Experimental Max Perf)"') == 0
 assert '_captureRate = hwMaxPerf ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;' in ui
-assert 'SetRateComboIndexSilently(LogicLaws.ExactPresetIndex(wanted));' in ui
+assert 'if (!TryLeaveMaxPerfForNormalRate(wanted))' in ui
+assert 'if (!TryLeaveMaxPerfForNormalRate(dialHz))' in ui
+assert 'if (IsMaxPerfActive())' in ui and 'MaxPerfCheck.IsChecked = false;' in ui
+assert 'SetRateComboIndexSilently(LogicLaws.NearestPresetIndex(wanted));' in ui
 assert 'OnRateChanged(sender, e);' in ui
 for rate in (20, 24, 30, 40):
-    assert f'{rate} MS/s refused; only 48 MS/s' in (root / 'firmware/enf/tests/test_host.c').read_text()
+    assert f'{rate} MS/s accepted without Max-Perf' in (root / 'firmware/enf/tests/test_host.c').read_text()
 assert 'retired TIM4 / 7 refused' in (root / 'firmware/enf/tests/test_host.c').read_text()
 assert '48000000u' in (root / 'firmware/enf/tests/test_host.c').read_text()
 assert '60000000u' in (root / 'firmware/enf/tests/test_host.c').read_text()
@@ -124,10 +128,10 @@ assert len(preset_rates) == 16 and preset_rates[7:9] == [40_000_000, cap]
 for name in ('QuickRateCombo', 'RateCombo'):
     selector = next(e for e in r.iter() if e.get(x) == name)
     items = [e.get('Content') for e in selector if e.tag.endswith('ComboBoxItem')]
-    assert len(items) == len(preset_rates) and items[7] == '40 MS/s (not enabled)'
+    assert len(items) == len(preset_rates) and items[7] == '40 MS/s'
     assert items[8] == '48 MS/s (Experimental Max Perf)'
-    assert items[6] == '30 MS/s (not enabled)' and items[-1] == '1 kS/s'
-    assert all(selector[i].get('IsEnabled') == 'False' for i in range(4, 8))
+    assert items[6] == '30 MS/s' and items[-1] == '1 kS/s'
+    assert all(selector[i].get('IsEnabled') != 'False' for i in range(4, 8))
 depth = next(e for e in r.iter() if e.get(x) == 'DepthCombo')
 depth_items = [e.get('Content') for e in depth if e.tag.endswith('ComboBoxItem')]
 assert depth_items[-3:] == ['10,000,000 (host Live/trigger)',

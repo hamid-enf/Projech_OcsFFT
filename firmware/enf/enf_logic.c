@@ -46,19 +46,18 @@ uint8_t ENF_LogicCheckRate(uint32_t rate_hz)
     return ENF_ST_OK;
 }
 
-/* Mode-aware rate gate: normal requests up to 10 MS/s, plus ONLY the exact
- * TIM4 / 5 (48 MS/s) request when competing DMA/SDRAM engines (ADC,
- * DAC/TestTones, PWM Pattern) have been hardware-quiesced via Max-Perf.
- * 20/24/30/40 MS/s are not executable in Max-Perf until separately reviewed.
+/* Mode-aware rate gate: normal requests up to 40 MS/s, including
+ * 20/24/30/40 without Max-Perf. Only exact TIM4 / 5 (48 MS/s) requires
+ * quiescing competing DMA/SDRAM engines (ADC, DAC, PWM Pattern).
  * The divider is exactly 5 (reported integer rate 48,000,000 Hz); sustained
- * board capture is not verified here. */
+ * board capture is not verified here. Retired TIM4 / 7 stays blocked. */
 uint8_t ENF_LogicCheckRateMode(uint32_t rate_hz, uint8_t maxperf)
 {
     if (rate_hz < ENF_LOGIC_MIN_RATE
         || (rate_hz > ENF_LOGIC_MAX_RATE
             && (maxperf == 0u || rate_hz != ENF_LOGIC_MAXPERF_RATE))
         || ENF_LogicSolveTimerRate(ENF_LOGIC_TIM_CLK_HZ, rate_hz, NULL, NULL) == 34285714u) {
-        /* Above the normal ceiling only the exact TIM4 / 5 request may arm
+        /* Above 40 MS/s only the exact TIM4 / 5 request may arm
          * in Max-Perf. Never quantize a nearby custom request to /5 or
          * expose the retired /7 step. */
         return ENF_ST_PARAM;

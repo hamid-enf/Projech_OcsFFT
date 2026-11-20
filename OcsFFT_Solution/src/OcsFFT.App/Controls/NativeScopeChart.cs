@@ -155,6 +155,11 @@ namespace Enf.OcsFFT.App.Controls
         private readonly Pen[] _customLinePens = new Pen[LineCount];
         private readonly object[] _mirrorGates = new object[LineCount];
         private readonly double[][] _mirrorY = new double[LineCount][];
+        private readonly bool[] _sharedStaticMirror = new bool[LineCount];
+        /// <summary>Opt-in for immutable, UI-owned finite captures. Readout and
+        /// rendering share the source array; stream/clear detaches before any
+        /// ring write. The caller must not mutate a published array.</summary>
+        public bool ShareStaticSamplesWithoutCopy { get; set; }
         private readonly long[] _mirrorHead = new long[LineCount];
         private readonly long[] _mirrorStart = new long[LineCount];
         private readonly long[] _gridTotal = new long[LineCount];
@@ -643,11 +648,20 @@ namespace Enf.OcsFFT.App.Controls
             lock (_mirrorGates[line])
             {
                 int n = samples.Length;
-                if (_mirrorY[line] == null || _mirrorY[line].Length < n)
+                if (ShareStaticSamplesWithoutCopy)
                 {
-                    _mirrorY[line] = new double[Math.Max(n, 1024)];
+                    _mirrorY[line] = samples;
+                    _sharedStaticMirror[line] = true;
                 }
-                if (n > 0) Array.Copy(samples, 0, _mirrorY[line], 0, n);
+                else
+                {
+                    // Never copy into an array previously borrowed from a
+                    // capture, even if its size happens to be sufficient.
+                    if (_sharedStaticMirror[line] || _mirrorY[line] == null || _mirrorY[line].Length < n)
+                        _mirrorY[line] = new double[Math.Max(n, 1024)];
+                    if (n > 0) Array.Copy(samples, 0, _mirrorY[line], 0, n);
+                    _sharedStaticMirror[line] = false;
+                }
                 _mirrorHead[line] = 0;
                 _mirrorStart[line] = 0;
                 _gridTotal[line] = n;
@@ -823,6 +837,18 @@ namespace Enf.OcsFFT.App.Controls
             lock (_mirrorGates[line])
             {
                 int cap = Math.Max(256, Math.Min(MirrorMaxCapacity, _fifoCapacity));
+                // A finite capture may be borrowed read-only. Starting a
+                // stream must allocate its own writable ring, not overwrite
+                // the waveform which the measurement engine still owns.
+                if (_sharedStaticMirror[line])
+                {
+                    _sharedStaticMirror[line] = false;
+                    _mirrorY[line] = null;
+                    _gridUniform[line] = false;
+                    _gridTotal[line] = 0;
+                    _mirrorStart[line] = _mirrorHead[line] = 0;
+                    _mirrorEpochs[line].Clear();
+                }
                 double[] ring = _mirrorY[line];
                 if (ring == null || ring.Length < cap)
                 {
@@ -2824,6 +2850,11 @@ namespace Enf.OcsFFT.App.Controls
         {
             lock (_mirrorGates[line])
             {
+                if (_sharedStaticMirror[line])
+                {
+                    _mirrorY[line] = null;
+                    _sharedStaticMirror[line] = false;
+                }
                 _gridUniform[line] = false;
                 _gridLinear[line] = false;
                 _gridTotal[line] = 0;

@@ -114,6 +114,8 @@ namespace Enf.OcsFFT.Transport
             using (var device = new EnfDevice(fake, fake.Source, null))
             {
                 device.Open();
+                SelfTest.Check(device.QueryLogicDepthMax(LogicLaws.GroupH) == LogicLaws.PortHByteSamples,
+                    "custom raw transport: the fake board reports its real Port H ring in SET_LOGIC echo");
                 var start = LogicEventSequence.Parse("D0=010", 7);
                 var end = LogicEventSequence.Parse("D0=101", 7);
                 Slice(fake, 0, 0, 1, 0);

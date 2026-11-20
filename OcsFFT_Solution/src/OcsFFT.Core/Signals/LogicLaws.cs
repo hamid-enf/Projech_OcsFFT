@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public const int MinRateHz = 1000;
         public const int StandardMinRateHz = 10000;
-        public const int MaxRateHz = 10000000;
+        public const int MaxRateHz = 40000000; // normal mode: 20/24/30/40 remain selectable without hardware quiesce
         public const int MaxPerfRateHz = 48000000; // TIM4 240 MHz / 5 request ceiling, not validated throughput
         public const int ExperimentalRateFloorHz = 24000000; // 24/30 are unverified; 40/48 have partial board reports
         public const int TimerClockHz = 240000000;
@@ -50,9 +50,9 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>R174.11 / R174.12: canonical preset ladder for the Logic
         /// Analyzer rate combo (index 0 = 1 MS/s default, index 3 = 10 MS/s
-        /// normal ceiling, indices 4..7 = retained disabled 20/24/30/40
-        /// labels to preserve UI index mapping, index 8 = experimental
-        /// 48 MS/s Max-Perf request). TIM4 / 7 and / 4 are retired;
+        /// normal ceiling, indices 4..7 = selectable normal 20/24/30/40,
+        /// index 8 = experimental 48 MS/s Max-Perf request).
+        /// TIM4 / 7 and / 4 are retired;
         /// 48 MS/s throughput is not independently verified.</summary>
         public static readonly int[] PresetRatesHz = new int[]
         {
@@ -663,8 +663,8 @@ namespace Enf.OcsFFT.Core.Signals
             return rateHz >= MinRateHz && rateHz <= MaxRateHz;
         }
 
-        /// <summary>R174.12: mode-aware rate ceiling (10 MS/s normal, TIM4 / 5 when
-        /// competing DMA/SDRAM engines are hardware-quiesced via Max Performance).</summary>
+        /// <summary>Mode-aware rate ceiling (40 MS/s normal, TIM4 / 5 at 48 MS/s
+        /// when competing DMA/SDRAM engines are quiesced via Max Performance).</summary>
         public static int CeilingForMode(bool maxPerf)
         {
             return maxPerf ? MaxPerfRateHz : MaxRateHz;
@@ -681,17 +681,16 @@ namespace Enf.OcsFFT.Core.Signals
 
         public static bool AcceptRateMode(int rateHz, bool maxPerf)
         {
-            // The only request above the normal ceiling currently enabled in
-            // Max-Perf is the explicit /5 step. Do not let custom dial values
-            // quantize into /5 (or /7), or silently run 20/24/30/40 in the
-            // hardware-quiesced state without their own acceptance evidence.
+            // 20/24/30/40 run in normal mode. Only the explicit /5 step
+            // requires Max-Perf. Do not let custom dial values quantize
+            // into /5 (or the retired /7) without an exact request.
             return rateHz >= MinRateHz
                 && (rateHz <= MaxRateHz || (maxPerf && rateHz == MaxPerfRateHz))
                 && !IsRetiredTimerStep(rateHz);
         }
 
-        /// <summary>H7 bench dial: normal rates through 10 MS/s, plus exactly
-        /// 48 MS/s when Max Performance is enabled (experimental).</summary>
+        /// <summary>H7 bench dial: normal rates through 40 MS/s (except retired /7),
+        /// plus exactly 48 MS/s when Max Performance is enabled (experimental).</summary>
         public static bool AcceptStandardBoardRate(int rateHz, bool maxPerf)
         {
             return rateHz >= StandardMinRateHz && AcceptRateMode(rateHz, maxPerf);
@@ -876,7 +875,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (!AcceptRateMode(rateHz, maxPerf))
             {
                 return "the sample rate must be " + MinRateHz + ".." + MaxRateHz
-                    + " Hz, or exactly " + MaxPerfRateHz + " Hz with Max-Perf"
+                    + " Hz (except retired TIM4 / 7), or exactly " + MaxPerfRateHz + " Hz with Max-Perf"
                     + (maxPerf ? "" : " enabled") + " (asked " + rateHz + ")";
             }
             if (!AcceptDepth(depth))

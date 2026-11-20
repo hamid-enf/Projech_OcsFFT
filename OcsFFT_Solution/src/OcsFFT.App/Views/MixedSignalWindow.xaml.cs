@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // Enf.OcsFFT — App / Views / MixedSignalWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R167 / R177 / R179 / R180: UNIFIED MIXED-SIGNAL OSCILLOSCOPE (MSO) —
@@ -181,11 +181,11 @@ namespace Enf.OcsFFT.App.Views
         private int _lastDepthModeIndex;
         private bool _rightDockCollapsed;
 
-        private readonly DockChannelRowUi[] _channelRows = new DockChannelRowUi[MsoUnifiedChart.AnalogCount + MsoUnifiedChart.DigitalCount];
+        private readonly DockChannelRowUi[] _channelRows = new DockChannelRowUi[NativeMsoUnifiedChart.AnalogCount + NativeMsoUnifiedChart.DigitalCount];
         private readonly List<MathCardState> _mathCards = new List<MathCardState>();
         private bool _hasPreDemoLayout;
-        private readonly bool[] _preDemoVisible = new bool[MsoUnifiedChart.AnalogCount + MsoUnifiedChart.DigitalCount];
-        private readonly string[] _preDemoYPos = new string[MsoUnifiedChart.AnalogCount + MsoUnifiedChart.DigitalCount];
+        private readonly bool[] _preDemoVisible = new bool[NativeMsoUnifiedChart.AnalogCount + NativeMsoUnifiedChart.DigitalCount];
+        private readonly string[] _preDemoYPos = new string[NativeMsoUnifiedChart.AnalogCount + NativeMsoUnifiedChart.DigitalCount];
 
         public MixedSignalWindow()
         {
@@ -232,7 +232,7 @@ namespace Enf.OcsFFT.App.Views
             AnalogChannelRowsPanel.Children.Clear();
             DigitalChannelRowsPanel.Children.Clear();
 
-            for (int ch = 0; ch < MsoUnifiedChart.AnalogCount; ch++)
+            for (int ch = 0; ch < NativeMsoUnifiedChart.AnalogCount; ch++)
             {
                 DockChannelRowUi row = CreateChannelDockRow(ch, false,
                     "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture));
@@ -241,9 +241,9 @@ namespace Enf.OcsFFT.App.Views
 
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int initHwLanes = LogicLaws.DetectedBoardLanes(caps);
-            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+            for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
             {
-                int slot = MsoUnifiedChart.FirstDigitalSlot + d;
+                int slot = NativeMsoUnifiedChart.FirstDigitalSlot + d;
                 string pinLabel = d < initHwLanes
                     ? ("D" + d.ToString(CultureInfo.InvariantCulture) + " " + LogicLaws.BoardPinName(caps, d))
                     : LogicLaws.BoardLaneName(caps, d);
@@ -287,9 +287,9 @@ namespace Enf.OcsFFT.App.Views
         {
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int limit = ActiveDigitalLaneLimit();
-            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+            for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
             {
-                int slot = MsoUnifiedChart.FirstDigitalSlot + d;
+                int slot = NativeMsoUnifiedChart.FirstDigitalSlot + d;
                 DockChannelRowUi row = _channelRows[slot];
                 if (row == null) continue;
                 bool available = d < limit;
@@ -747,7 +747,7 @@ namespace Enf.OcsFFT.App.Views
         private void PushRowToChart(DockChannelRowUi row)
         {
             bool vis = row.VisibleCheck.IsChecked == true
-                && (!row.IsDigital || row.Slot - MsoUnifiedChart.FirstDigitalSlot < ActiveDigitalLaneLimit());
+                && (!row.IsDigital || row.Slot - NativeMsoUnifiedChart.FirstDigitalSlot < ActiveDigitalLaneLimit());
             double vpd = ResolveRowVoltsPerDiv(row);
             double yDiv;
             double parsedV;
@@ -766,7 +766,7 @@ namespace Enf.OcsFFT.App.Views
                 xUs = 0.0;
             }
             string shortLabel = row.IsDigital
-                ? ("D" + (row.Slot - MsoUnifiedChart.FirstDigitalSlot).ToString(CultureInfo.InvariantCulture))
+                ? ("D" + (row.Slot - NativeMsoUnifiedChart.FirstDigitalSlot).ToString(CultureInfo.InvariantCulture))
                 : ("CH" + (row.Slot + 1).ToString(CultureInfo.InvariantCulture));
             MsoChart.ConfigureSlot(row.Slot, vis, vpd, yDiv, xUs * 1e-6, shortLabel);
             if (row.MidlineCheck != null)
@@ -845,7 +845,7 @@ namespace Enf.OcsFFT.App.Views
                     if (!mc.Active) continue;
                     mc.ShowMidline = mc.Visible;
                     if (mc.MidlineCheck != null) mc.MidlineCheck.IsChecked = mc.ShowMidline;
-                    MsoChart.SetSlotMidlineVisible(MsoUnifiedChart.FirstMathSlot + mc.MathIndex, mc.ShowMidline);
+                    MsoChart.SetSlotMidlineVisible(NativeMsoUnifiedChart.FirstMathSlot + mc.MathIndex, mc.ShowMidline);
                 }
             }
             finally
@@ -871,7 +871,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _mathCards[i].ShowMidline = false;
                     if (_mathCards[i].MidlineCheck != null) _mathCards[i].MidlineCheck.IsChecked = false;
-                    MsoChart.SetSlotMidlineVisible(MsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex, false);
+                    MsoChart.SetSlotMidlineVisible(NativeMsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex, false);
                 }
             }
             finally
@@ -897,7 +897,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_mathCards[i].Active && _mathCards[i].Visible && _mathCards[i].ShowMidline)
                 {
-                    targets.Add(MsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex);
+                    targets.Add(NativeMsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex);
                 }
             }
 
@@ -914,7 +914,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (_mathCards[i].Active && _mathCards[i].Visible)
                     {
-                        targets.Add(MsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex);
+                        targets.Add(NativeMsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex);
                     }
                 }
             }
@@ -946,7 +946,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     else
                     {
-                        int mIdx = slot - MsoUnifiedChart.FirstMathSlot;
+                        int mIdx = slot - NativeMsoUnifiedChart.FirstMathSlot;
                         for (int m = 0; m < _mathCards.Count; m++)
                         {
                             if (_mathCards[m].Active && _mathCards[m].MathIndex == mIdx)
@@ -975,15 +975,15 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 double[] anaY = new double[] { 2.2, 0.5, -0.5, -1.5 };
-                for (int ch = 0; ch < MsoUnifiedChart.AnalogCount; ch++)
+                for (int ch = 0; ch < NativeMsoUnifiedChart.AnalogCount; ch++)
                 {
                     _channelRows[ch].VisibleCheck.IsChecked = ch < 2;
                     _channelRows[ch].YPosBox.Text = anaY[ch].ToString("0.##", CultureInfo.InvariantCulture);
                     _channelRows[ch].XSkewUsBox.Text = "0";
                 }
-                for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+                for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
                 {
-                    int slot = MsoUnifiedChart.FirstDigitalSlot + d;
+                    int slot = NativeMsoUnifiedChart.FirstDigitalSlot + d;
                     bool on = d < 3;
                     _channelRows[slot].VisibleCheck.IsChecked = on;
                     _channelRows[slot].HasEverBeenShown = on;
@@ -1019,9 +1019,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 int count = Math.Max(1, lastLane - firstLane + 1);
                 double step = Math.Min(0.85, 4.8 / count);
-                for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+                for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
                 {
-                    int slot = MsoUnifiedChart.FirstDigitalSlot + d;
+                    int slot = NativeMsoUnifiedChart.FirstDigitalSlot + d;
                     bool on = d >= firstLane && d <= lastLane && d < ActiveDigitalLaneLimit();
                     _channelRows[slot].VisibleCheck.IsChecked = on;
                     _channelRows[slot].HasEverBeenShown = on;
@@ -1036,9 +1036,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 _updatingDockUi = false;
             }
-            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+            for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
             {
-                PushRowToChart(_channelRows[MsoUnifiedChart.FirstDigitalSlot + d]);
+                PushRowToChart(_channelRows[NativeMsoUnifiedChart.FirstDigitalSlot + d]);
             }
             UpdateDepthSummary();
         }
@@ -1054,7 +1054,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_mathCards[i].Active && _mathCards[i].Visible)
                 {
-                    activeSlots.Add(MsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex);
+                    activeSlots.Add(NativeMsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex);
                 }
             }
             if (activeSlots.Count == 0) return;
@@ -1076,7 +1076,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     else
                     {
-                        int mIdx = slot - MsoUnifiedChart.FirstMathSlot;
+                        int mIdx = slot - NativeMsoUnifiedChart.FirstMathSlot;
                         for (int m = 0; m < _mathCards.Count; m++)
                         {
                             if (_mathCards[m].MathIndex == mIdx)
@@ -1126,7 +1126,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_mathCards[i].Active) used.Add(_mathCards[i].MathIndex);
             }
-            for (int m = 0; m < MsoUnifiedChart.MathCount; m++)
+            for (int m = 0; m < NativeMsoUnifiedChart.MathCount; m++)
             {
                 if (!used.Contains(m)) { freeIdx = m; break; }
             }
@@ -1138,7 +1138,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            int chartSlot = MsoUnifiedChart.FirstMathSlot + freeIdx;
+            int chartSlot = NativeMsoUnifiedChart.FirstMathSlot + freeIdx;
             double cleanY = MsoChart.SuggestCleanYPosDiv(chartSlot);
             var state = new MathCardState
             {
@@ -1146,7 +1146,7 @@ namespace Enf.OcsFFT.App.Views
                 Active = true,
                 Visible = true,
                 SourceASlot = 0, // CH1
-                SourceBSlot = MsoUnifiedChart.FirstDigitalSlot, // D0
+                SourceBSlot = NativeMsoUnifiedChart.FirstDigitalSlot, // D0
                 Op = (freeIdx == 0) ? MsoMathOp.GateHigh : MsoMathOp.Add,
                 VoltsPerDiv = 1.0,
                 YPosDiv = cleanY,
@@ -1242,7 +1242,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnClearAllMathStages(object sender, RoutedEventArgs e)
         {
-            for (int m = 0; m < MsoUnifiedChart.MathCount; m++)
+            for (int m = 0; m < NativeMsoUnifiedChart.MathCount; m++)
             {
                 MsoChart.ResetMathSlot(m);
             }
@@ -1268,7 +1268,7 @@ namespace Enf.OcsFFT.App.Views
                     if (_mathCards[i].MathIndex > prevMathIdx) prevMathIdx = _mathCards[i].MathIndex;
                 }
             }
-            for (int m = 0; m < MsoUnifiedChart.MathCount; m++)
+            for (int m = 0; m < NativeMsoUnifiedChart.MathCount; m++)
             {
                 if (!used.Contains(m)) { freeIdx = m; break; }
             }
@@ -1283,10 +1283,10 @@ namespace Enf.OcsFFT.App.Views
             // Ensure any pending upstream stages are freshly evaluated before auto-detecting the next stage's spectrum
             if (_mathCards.Count > 0) ReevaluateAllMathCards();
 
-            int chartSlot = MsoUnifiedChart.FirstMathSlot + freeIdx;
+            int chartSlot = NativeMsoUnifiedChart.FirstMathSlot + freeIdx;
             double cleanY = MsoChart.SuggestCleanYPosDiv(chartSlot);
             int defaultSrcSlot = (prevMathIdx >= 0 && prevMathIdx < freeIdx)
-                ? (MsoUnifiedChart.FirstMathSlot + prevMathIdx)
+                ? (NativeMsoUnifiedChart.FirstMathSlot + prevMathIdx)
                 : 0; // Automatically chain CH1 -> M1 -> M2 -> M3!
 
             MsoPeelerMode defMode = freeIdx == 0 ? MsoPeelerMode.PeelAmLayer
@@ -1373,7 +1373,7 @@ namespace Enf.OcsFFT.App.Views
 
             // Clear old math cards and create the 3-stage peeling + Costas recovery chain:
             SavePreDemoChannelLayoutIfNeeded();
-            for (int m = 0; m < MsoUnifiedChart.MathCount; m++)
+            for (int m = 0; m < NativeMsoUnifiedChart.MathCount; m++)
             {
                 MsoChart.ResetMathSlot(m);
             }
@@ -1386,10 +1386,10 @@ namespace Enf.OcsFFT.App.Views
                 for (int r = 0; r < _channelRows.Length; r++)
                 {
                     DockChannelRowUi row = _channelRows[r];
-                    bool vis = (row.Slot == 0) || (row.Slot == MsoUnifiedChart.FirstDigitalSlot);
+                    bool vis = (row.Slot == 0) || (row.Slot == NativeMsoUnifiedChart.FirstDigitalSlot);
                     if (row.VisibleCheck != null) row.VisibleCheck.IsChecked = vis;
                     if (row.Slot == 0 && row.YPosBox != null) row.YPosBox.Text = "3.2";
-                    if (row.Slot == MsoUnifiedChart.FirstDigitalSlot && row.YPosBox != null) row.YPosBox.Text = "-3.5";
+                    if (row.Slot == NativeMsoUnifiedChart.FirstDigitalSlot && row.YPosBox != null) row.YPosBox.Text = "-3.5";
                 }
             }
             finally
@@ -1409,7 +1409,7 @@ namespace Enf.OcsFFT.App.Views
             _mathCards.Add(new MathCardState
             {
                 MathIndex = 1, Active = true, Visible = true, IsPeelerStage = true,
-                SourceASlot = MsoUnifiedChart.FirstMathSlot + 0, SourceBSlot = 1,
+                SourceASlot = NativeMsoUnifiedChart.FirstMathSlot + 0, SourceBSlot = 1,
                 PeelerMode = MsoPeelerMode.PeelFmLayer,
                 PeelerFreqHz = 52000.0, PeelerBwHz = 4500.0, PeelerTolPct = 8.0, PeelerHarmonics = 1,
                 VoltsPerDiv = 1.0, YPosDiv = 0.0
@@ -1417,7 +1417,7 @@ namespace Enf.OcsFFT.App.Views
             _mathCards.Add(new MathCardState
             {
                 MathIndex = 2, Active = true, Visible = true, IsPeelerStage = true,
-                SourceASlot = MsoUnifiedChart.FirstMathSlot + 1, SourceBSlot = 1,
+                SourceASlot = NativeMsoUnifiedChart.FirstMathSlot + 1, SourceBSlot = 1,
                 PeelerMode = MsoPeelerMode.DemodBpskCostas,
                 PeelerFreqHz = 12000.0, PeelerBwHz = 1000.0, PeelerTolPct = 8.0, PeelerHarmonics = 1,
                 VoltsPerDiv = 1.0, YPosDiv = -1.7
@@ -1426,21 +1426,21 @@ namespace Enf.OcsFFT.App.Views
             RebuildMathCardsUi();
             PopulateCursorRefCombo();
             ApplyNewCapture(true);
-            MsoChart.SetViewportRange(0.0, 0.016, MsoUnifiedChart.DefaultYMinDiv, MsoUnifiedChart.DefaultYMaxDiv); // frame 16 bits cleanly on open!
+            MsoChart.SetViewportRange(0.0, 0.016, NativeMsoUnifiedChart.DefaultYMinDiv, NativeMsoUnifiedChart.DefaultYMaxDiv); // frame 16 bits cleanly on open!
             StatusText.Text = "Loaded 3-Layer Composite Peeler Demo: CH1=Raw (AM+FM+BPSK) \u2192 M1 peels AM (locks 28.35 kHz, +41\u00b0) \u2192 M2 peels FM (locks 52 kHz) \u2192 M3 Costas-locks 12.12 kHz BPSK & recovers bits matching D0!";
         }
 
         private List<KeyValuePair<int, string>> BuildOperandOptions(int maxMathIndexExclusive)
         {
             var list = new List<KeyValuePair<int, string>>();
-            for (int ch = 0; ch < MsoUnifiedChart.AnalogCount; ch++)
+            for (int ch = 0; ch < NativeMsoUnifiedChart.AnalogCount; ch++)
             {
                 list.Add(new KeyValuePair<int, string>(ch, "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)));
             }
-            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+            for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
             {
                 list.Add(new KeyValuePair<int, string>(
-                    MsoUnifiedChart.FirstDigitalSlot + d,
+                    NativeMsoUnifiedChart.FirstDigitalSlot + d,
                     LogicLaws.BoardLaneName(CurrentBoardCapabilities(), d,
                         _capture != null ? _capture.LaneCount : 0)));
             }
@@ -1450,7 +1450,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     int m = _mathCards[i].MathIndex;
                     list.Add(new KeyValuePair<int, string>(
-                        MsoUnifiedChart.FirstMathSlot + m,
+                        NativeMsoUnifiedChart.FirstMathSlot + m,
                         "M" + (m + 1).ToString(CultureInfo.InvariantCulture)));
                 }
             }
@@ -1465,7 +1465,7 @@ namespace Enf.OcsFFT.App.Views
                 MathCardState cardState = _mathCards[i];
                 if (!cardState.Active) continue;
 
-                int slot = MsoUnifiedChart.FirstMathSlot + cardState.MathIndex;
+                int slot = NativeMsoUnifiedChart.FirstMathSlot + cardState.MathIndex;
                 Color color = MsoChart.GetSlotColor(slot);
                 string mName = "M" + (cardState.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
 
@@ -1851,12 +1851,12 @@ namespace Enf.OcsFFT.App.Views
                 midChk.Checked += delegate
                 {
                     cardState.ShowMidline = true;
-                    MsoChart.SetSlotMidlineVisible(MsoUnifiedChart.FirstMathSlot + cardState.MathIndex, true);
+                    MsoChart.SetSlotMidlineVisible(NativeMsoUnifiedChart.FirstMathSlot + cardState.MathIndex, true);
                 };
                 midChk.Unchecked += delegate
                 {
                     cardState.ShowMidline = false;
-                    MsoChart.SetSlotMidlineVisible(MsoUnifiedChart.FirstMathSlot + cardState.MathIndex, false);
+                    MsoChart.SetSlotMidlineVisible(NativeMsoUnifiedChart.FirstMathSlot + cardState.MathIndex, false);
                 };
                 vdivCombo.SelectionChanged += delegate
                 {
@@ -2004,7 +2004,7 @@ namespace Enf.OcsFFT.App.Views
                 };
                 rmBtn.Click += delegate
                 {
-                    int removedSlot = MsoUnifiedChart.FirstMathSlot + cardState.MathIndex;
+                    int removedSlot = NativeMsoUnifiedChart.FirstMathSlot + cardState.MathIndex;
                     int upstreamFallbackSlot = cardState.SourceASlot;
                     if (upstreamFallbackSlot == removedSlot) upstreamFallbackSlot = 0;
 
@@ -2114,22 +2114,22 @@ namespace Enf.OcsFFT.App.Views
 
         private bool IsUnavailableDigitalSlot(int slot)
         {
-            return slot >= MsoUnifiedChart.FirstDigitalSlot && slot < MsoUnifiedChart.FirstMathSlot
-                && slot - MsoUnifiedChart.FirstDigitalSlot >= ActiveDigitalLaneLimit();
+            return slot >= NativeMsoUnifiedChart.FirstDigitalSlot && slot < NativeMsoUnifiedChart.FirstMathSlot
+                && slot - NativeMsoUnifiedChart.FirstDigitalSlot >= ActiveDigitalLaneLimit();
         }
 
         private bool IsUnavailableMathInput(int slot)
         {
-            if (_capture == null || slot < 0 || slot >= MsoUnifiedChart.TotalSlotCount) return true;
-            if (slot < MsoUnifiedChart.AnalogCount)
+            if (_capture == null || slot < 0 || slot >= NativeMsoUnifiedChart.TotalSlotCount) return true;
+            if (slot < NativeMsoUnifiedChart.AnalogCount)
                 return _capture.AnalogMonitorIsDerived || slot >= _capture.AnalogChannelCount
                     || _capture.Analog[slot] == null || _capture.Analog[slot].Length != _capture.SampleCount;
-            if (slot >= MsoUnifiedChart.FirstDigitalSlot && slot < MsoUnifiedChart.FirstMathSlot
+            if (slot >= NativeMsoUnifiedChart.FirstDigitalSlot && slot < NativeMsoUnifiedChart.FirstMathSlot
                 && _capture.DigitalComparatorIsDerived) return true;
             if (IsUnavailableDigitalSlot(slot)) return true;
-            if (slot >= MsoUnifiedChart.FirstMathSlot)
+            if (slot >= NativeMsoUnifiedChart.FirstMathSlot)
             {
-                int index = slot - MsoUnifiedChart.FirstMathSlot;
+                int index = slot - NativeMsoUnifiedChart.FirstMathSlot;
                 foreach (MathCardState item in _mathCards)
                     if (item.Active && item.MathIndex == index)
                         return item.EvaluatedSamples == null || item.EvaluatedSamples.Length != _capture.SampleCount;
@@ -2143,15 +2143,15 @@ namespace Enf.OcsFFT.App.Views
         /// grid. -1 when the slot has nothing to say.</summary>
         private int SlotNativeLength(int slot)
         {
-            if (_capture == null || slot < 0 || slot >= MsoUnifiedChart.TotalSlotCount) return -1;
-            if (slot < MsoUnifiedChart.AnalogCount)
+            if (_capture == null || slot < 0 || slot >= NativeMsoUnifiedChart.TotalSlotCount) return -1;
+            if (slot < NativeMsoUnifiedChart.AnalogCount)
                 return slot < _capture.AnalogChannelCount && _capture.Analog[slot] != null
                     ? _capture.Analog[slot].Length : -1;
-            if (slot >= MsoUnifiedChart.FirstDigitalSlot && slot < MsoUnifiedChart.FirstMathSlot)
+            if (slot >= NativeMsoUnifiedChart.FirstDigitalSlot && slot < NativeMsoUnifiedChart.FirstMathSlot)
                 return _capture.Words != null ? _capture.Words.Length : -1;
-            if (slot >= MsoUnifiedChart.FirstMathSlot)
+            if (slot >= NativeMsoUnifiedChart.FirstMathSlot)
             {
-                int index = slot - MsoUnifiedChart.FirstMathSlot;
+                int index = slot - NativeMsoUnifiedChart.FirstMathSlot;
                 for (int i = 0; i < _mathCards.Count; i++)
                     if (_mathCards[i].Active && _mathCards[i].MathIndex == index
                         && _mathCards[i].EvaluatedSamples != null)
@@ -2187,19 +2187,19 @@ namespace Enf.OcsFFT.App.Views
         private double[] ExtractSlotVoltageVector(int slot, int targetLength)
         {
             if (targetLength <= 0 || IsUnavailableMathInput(slot)) return null;
-            if (slot >= 0 && slot < MsoUnifiedChart.AnalogCount)
+            if (slot >= 0 && slot < NativeMsoUnifiedChart.AnalogCount)
             {
                 double[] src = slot < _capture.AnalogChannelCount ? _capture.Analog[slot] : null;
                 return MsoMathEngine.AlignAnalogLength(src, targetLength);
             }
-            if (slot >= MsoUnifiedChart.FirstDigitalSlot && slot < MsoUnifiedChart.FirstMathSlot)
+            if (slot >= NativeMsoUnifiedChart.FirstDigitalSlot && slot < NativeMsoUnifiedChart.FirstMathSlot)
             {
-                int lane = slot - MsoUnifiedChart.FirstDigitalSlot;
+                int lane = slot - NativeMsoUnifiedChart.FirstDigitalSlot;
                 return MsoMathEngine.DigitalLaneToVolts(_capture.Words, lane, targetLength, MsoMathEngine.DefaultLogicHighVolts);
             }
-            if (slot >= MsoUnifiedChart.FirstMathSlot && slot < MsoUnifiedChart.TotalSlotCount)
+            if (slot >= NativeMsoUnifiedChart.FirstMathSlot && slot < NativeMsoUnifiedChart.TotalSlotCount)
             {
-                int mIdx = slot - MsoUnifiedChart.FirstMathSlot;
+                int mIdx = slot - NativeMsoUnifiedChart.FirstMathSlot;
                 for (int i = 0; i < _mathCards.Count; i++)
                 {
                     if (_mathCards[i].Active && _mathCards[i].MathIndex == mIdx && _mathCards[i].EvaluatedSamples != null)
@@ -2230,7 +2230,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 MathCardState card = _mathCards[i];
                 if (card == null || !card.Active) continue;
-                int slot = MsoUnifiedChart.FirstMathSlot + card.MathIndex;
+                int slot = NativeMsoUnifiedChart.FirstMathSlot + card.MathIndex;
                 string badge = "M" + (card.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
                 MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv,
                     card.XSkewUs * 1e-6, badge);
@@ -2285,7 +2285,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 MathCardState card = ordered[i];
                 if (!card.Active) continue;
-                int slot = MsoUnifiedChart.FirstMathSlot + card.MathIndex;
+                int slot = NativeMsoUnifiedChart.FirstMathSlot + card.MathIndex;
                 string badge = "M" + (card.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
 
                 // The display properties belong to the chart whatever the
@@ -2312,16 +2312,16 @@ namespace Enf.OcsFFT.App.Views
                 // Enforce that same DAG contract at evaluation too, so a
                 // stale or programmatically supplied self/forward reference
                 // cannot form a cycle or consume a previous-pass result.
-                bool invalidA = card.SourceASlot >= slot && card.SourceASlot < MsoUnifiedChart.TotalSlotCount;
-                bool invalidB = needsB && card.SourceBSlot >= slot && card.SourceBSlot < MsoUnifiedChart.TotalSlotCount;
+                bool invalidA = card.SourceASlot >= slot && card.SourceASlot < NativeMsoUnifiedChart.TotalSlotCount;
+                bool invalidB = needsB && card.SourceBSlot >= slot && card.SourceBSlot < NativeMsoUnifiedChart.TotalSlotCount;
                 // R666 (MS-01): a MATH input cannot be judged here -- the
                 // stage that produces it has not run yet in this pass. Only
                 // the non-math inputs are resolved on the UI thread; the
                 // worker refuses an upstream stage that produced nothing.
-                bool aIsMath = card.SourceASlot >= MsoUnifiedChart.FirstMathSlot
-                    && card.SourceASlot < MsoUnifiedChart.TotalSlotCount;
-                bool bIsMath = card.SourceBSlot >= MsoUnifiedChart.FirstMathSlot
-                    && card.SourceBSlot < MsoUnifiedChart.TotalSlotCount;
+                bool aIsMath = card.SourceASlot >= NativeMsoUnifiedChart.FirstMathSlot
+                    && card.SourceASlot < NativeMsoUnifiedChart.TotalSlotCount;
+                bool bIsMath = card.SourceBSlot >= NativeMsoUnifiedChart.FirstMathSlot
+                    && card.SourceBSlot < NativeMsoUnifiedChart.TotalSlotCount;
                 if (invalidA || invalidB
                     || (!aIsMath && IsUnavailableMathInput(card.SourceASlot))
                     || (needsB && !bIsMath && IsUnavailableMathInput(card.SourceBSlot)))
@@ -2352,8 +2352,8 @@ namespace Enf.OcsFFT.App.Views
                     // without a known pattern is a self-graded exam.
                     ReferenceBits = card.PeelerMode == MsoPeelerMode.DemodBpskCostas
                         ? _bpskReferenceBits : null,
-                    AMathIndex = aIsMath ? card.SourceASlot - MsoUnifiedChart.FirstMathSlot : -1,
-                    BMathIndex = (needsB && bIsMath) ? card.SourceBSlot - MsoUnifiedChart.FirstMathSlot : -1
+                    AMathIndex = aIsMath ? card.SourceASlot - NativeMsoUnifiedChart.FirstMathSlot : -1,
+                    BMathIndex = (needsB && bIsMath) ? card.SourceBSlot - NativeMsoUnifiedChart.FirstMathSlot : -1
                 };
                 job.VecA = aIsMath ? null : ExtractSlotVoltageVector(card.SourceASlot, n);
                 job.VecB = (needsB && !bIsMath) ? ExtractSlotVoltageVector(card.SourceBSlot, n) : null;
@@ -2585,7 +2585,7 @@ namespace Enf.OcsFFT.App.Views
             if (CursorRefCombo == null) return;
             int prev = CursorRefCombo.SelectedIndex >= 0 ? CursorRefCombo.SelectedIndex : 0;
             CursorRefCombo.Items.Clear();
-            for (int ch = 0; ch < MsoUnifiedChart.AnalogCount; ch++)
+            for (int ch = 0; ch < NativeMsoUnifiedChart.AnalogCount; ch++)
             {
                 CursorRefCombo.Items.Add("CH" + (ch + 1).ToString(CultureInfo.InvariantCulture));
             }
@@ -2609,16 +2609,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 int chNum;
                 if (int.TryParse(sel.Substring(2), NumberStyles.Integer, CultureInfo.InvariantCulture, out chNum))
-                    slot = Math.Max(0, Math.Min(MsoUnifiedChart.AnalogCount - 1, chNum - 1));
+                    slot = Math.Max(0, Math.Min(NativeMsoUnifiedChart.AnalogCount - 1, chNum - 1));
             }
             else if (sel.StartsWith("M", StringComparison.Ordinal))
             {
                 int mNum;
                 if (int.TryParse(sel.Substring(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out mNum))
-                    slot = MsoUnifiedChart.FirstMathSlot + Math.Max(0, Math.Min(MsoUnifiedChart.MathCount - 1, mNum - 1));
+                    slot = NativeMsoUnifiedChart.FirstMathSlot + Math.Max(0, Math.Min(NativeMsoUnifiedChart.MathCount - 1, mNum - 1));
             }
             MsoChart.SetCursorReferenceScale(sel, MsoChart.GetSlotVoltsPerDiv(slot), MsoChart.GetSlotYPosDiv(slot),
-                slot < MsoUnifiedChart.AnalogCount);
+                slot < NativeMsoUnifiedChart.AnalogCount);
             UpdateCursorDockReadout();
         }
 
@@ -3867,8 +3867,8 @@ namespace Enf.OcsFFT.App.Views
             int total = _capture.SampleCount;
             double spanSec = total / _capture.SampleRateHz;
 
-            var analogCh = new double[MsoUnifiedChart.AnalogCount][];
-            for (int c = 0; c < MsoUnifiedChart.AnalogCount; c++)
+            var analogCh = new double[NativeMsoUnifiedChart.AnalogCount][];
+            for (int c = 0; c < NativeMsoUnifiedChart.AnalogCount; c++)
             {
                 analogCh[c] = !_capture.AnalogMonitorIsDerived && c < _capture.AnalogChannelCount ? _capture.Analog[c] : null;
             }

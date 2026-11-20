@@ -151,7 +151,7 @@
             <!-- Unified Single-Screen MSO Surface + Quick Re-open Dock Edge Tab -->
             <Grid Grid.Column="0">
                 <Border BorderBrush="#FF323642" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
-                    <charting:MsoUnifiedChart x:Name="MsoChart" />
+                    <charting:NativeMsoUnifiedChart x:Name="MsoChart" />
                 </Border>
                 <Button x:Name="FloatingExpandDockButton" Content="&#9666; Signal Dock"
                         Visibility="Collapsed"

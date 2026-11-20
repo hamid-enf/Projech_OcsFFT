@@ -1338,18 +1338,18 @@ int main(void)
         reset_stubs();
         stub_gpioh.MODER = (0xFFFFFFFFu & ~(0x3u << 20)) | (0x2u << 20);
         stub_gpiod.MODER = 0xAAAAAAAAu;
-        check("STM32 LA: 20 MS/s needs Max-Performance",
-              port->logic_start(NULL, 20000000u, 64u, 0u, 0u, 0u,
-                                ENF_LOGIC_GROUP_H) == ENF_LOGIC_ERR_CONFIG);
-        check("STM32 LA: Max-Performance stops boot tones and allows H-only 20 MS/s",
+        check("STM32 LA: normal 20 MS/s starts without Max-Performance or silencing DAC",
               ENF_DAC_TestTones() == 0 && stub_dac1.CR != 0u
-              && (port->logic_maxperf(NULL, 1u), stub_dac1.CR == 0u)
               && port->logic_start(NULL, 20000000u, 64u, 0u, 0u, 0u,
                                    ENF_LOGIC_GROUP_H) == 0
               && stub_tim4.ARR == 11u && stub_tim4.PSC == 0u
+              && stub_dac1.CR != 0u
               && ((stub_gpioh.MODER >> 20) & 0x3u) == 0x2u
               && (stub_gpioh.MODER & 0xFFCF0000u) == 0u
               && stub_gpiod.MODER == 0xAAAAAAAAu);
+        port->logic_stop(NULL);
+        check("STM32 LA: explicit Max-Performance still quiesces boot tones for 48M",
+              (port->logic_maxperf(NULL, 1u), stub_dac1.CR == 0u));
         port->logic_stop(NULL);
         port->logic_maxperf(NULL, 0u);
 
@@ -2178,11 +2178,7 @@ int main(void)
         /* The new ceiling must arm both finite and circular-DMA Live paths.
          * This checks configuration, NOT 30 MS/s physical DMA throughput. */
         reset_stubs();
-        check("experimental 30 MS/s Live is gated when Max-Perf is off",
-              port->logic_stream_start(NULL, 30000000u, 128u, ENF_LOGIC_GROUP_H)
-                  == ENF_LOGIC_ERR_CONFIG);
-        (void)port->logic_maxperf(NULL, 1u);
-        check("experimental 30 MS/s Live arms TIM4 / 8 and FIFO in Max-Perf",
+        check("normal 30 MS/s Live arms TIM4 / 8 and FIFO without Max-Perf",
               port->logic_stream_start(NULL, 30000000u, 128u, ENF_LOGIC_GROUP_H) == 0
               && stub_tim4.ARR == 7u && stub_tim4.PSC == 0u
               && stub_last_dma != NULL && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
@@ -2205,11 +2201,7 @@ int main(void)
         /* 40 MS/s uses the same gated circular DMA path; this only proves
          * simulated register configuration, not sustained silicon throughput. */
         reset_stubs();
-        check("experimental TIM4 / 6 Live requires Max-Perf",
-              port->logic_stream_start(NULL, 40000000u, 128u, ENF_LOGIC_GROUP_H)
-                  == ENF_LOGIC_ERR_CONFIG);
-        (void)port->logic_maxperf(NULL, 1u);
-        check("experimental TIM4 / 6 Live arms ARR=5 and FIFO",
+        check("normal TIM4 / 6 Live arms ARR=5 and FIFO without Max-Perf",
               port->logic_stream_start(NULL, 40000000u, 128u, ENF_LOGIC_GROUP_H) == 0
               && stub_tim4.ARR == 5u && stub_tim4.PSC == 0u
               && stub_last_dma != NULL && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
@@ -2646,44 +2638,41 @@ int main(void)
               ENF_LogicSolveTimerRate(ENF_TIM_CLK, 60000000u, &psc, &arr)
                   == 60000000u && psc == 0u && arr == 3u);
         {
-            int normal, maxp24, maxp30, retired34, maxp40, maxp48, maxp60, over60, timer_exact;
+            int normal20, normal24, normal30, normal40, normal48;
+            int retired34, maxp48, maxp60, over60, timer_exact;
             port->logic_stop(NULL);
             (void)port->logic_maxperf(NULL, 0u);
-            normal = port->logic_start(NULL, 30000000u, 1024u, 0u, 0u, 0u,
-                                       ENF_LOGIC_GROUP_H);
-            (void)port->logic_maxperf(NULL, 1u);
-            maxp24 = port->logic_start(NULL, 24000000u, 1024u, 0u, 0u, 0u,
-                                       ENF_LOGIC_GROUP_H);
+            normal20 = port->logic_start(NULL, 20000000u, 1024u, 0u, 0u, 0u, ENF_LOGIC_GROUP_H);
             port->logic_stop(NULL);
-            maxp30 = port->logic_start(NULL, 30000000u, 65504u, 0u, 0u, 0u,
-                                       ENF_LOGIC_GROUP_H);
+            normal24 = port->logic_start(NULL, 24000000u, 1024u, 0u, 0u, 0u, ENF_LOGIC_GROUP_H);
             port->logic_stop(NULL);
-            retired34 = port->logic_start(NULL, 34285714u, 65504u, 0u, 0u, 0u,
-                                          ENF_LOGIC_GROUP_H);
-            timer_exact = retired34 == ENF_LOGIC_ERR_CONFIG;
+            normal30 = port->logic_start(NULL, 30000000u, 65504u, 0u, 0u, 0u, ENF_LOGIC_GROUP_H);
+            timer_exact = stub_tim4.ARR == 7u && stub_tim4.PSC == 0u;
             port->logic_stop(NULL);
-            maxp40 = port->logic_start(NULL, 40000000u, 65504u, 0u, 0u, 0u,
-                                       ENF_LOGIC_GROUP_H);
+            retired34 = port->logic_start(NULL, 34285714u, 65504u, 0u, 0u, 0u, ENF_LOGIC_GROUP_H);
+            timer_exact = timer_exact && retired34 == ENF_LOGIC_ERR_CONFIG;
+            port->logic_stop(NULL);
+            normal40 = port->logic_start(NULL, 40000000u, 65504u, 0u, 0u, 0u, ENF_LOGIC_GROUP_H);
             timer_exact = timer_exact && stub_tim4.ARR == 5u && stub_tim4.PSC == 0u;
             port->logic_stop(NULL);
-            maxp48 = port->logic_start(NULL, 48000000u, 65504u, 0u, 0u, 0u,
-                                       ENF_LOGIC_GROUP_H);
+            normal48 = port->logic_start(NULL, 48000000u, 65504u, 0u, 0u, 0u, ENF_LOGIC_GROUP_H);
+            (void)port->logic_maxperf(NULL, 1u);
+            maxp48 = port->logic_start(NULL, 48000000u, 65504u, 0u, 0u, 0u, ENF_LOGIC_GROUP_H);
             timer_exact = timer_exact && stub_tim4.ARR == 4u && stub_tim4.PSC == 0u;
             port->logic_stop(NULL);
-            maxp60 = port->logic_start(NULL, 60000000u, 65504u, 0u, 0u, 0u,
-                                       ENF_LOGIC_GROUP_H);
+            maxp60 = port->logic_start(NULL, 60000000u, 65504u, 0u, 0u, 0u, ENF_LOGIC_GROUP_H);
             port->logic_stop(NULL);
             check("48,000,001 request refuses instead of quantizing down to /5",
                   port->logic_start(NULL, 48000001u, 1024u, 0u, 0u, 0u,
                                     ENF_LOGIC_GROUP_H) == ENF_LOGIC_ERR_CONFIG);
-            over60 = port->logic_start(NULL, 60000001u, 1024u, 0u, 0u, 0u,
-                                       ENF_LOGIC_GROUP_H);
+            over60 = port->logic_start(NULL, 60000001u, 1024u, 0u, 0u, 0u, ENF_LOGIC_GROUP_H);
             port->logic_stop(NULL);
             (void)port->logic_maxperf(NULL, 0u);
-            check("/4 and /7 retired; 24/30/40/48 retained; above ceiling refused",
-                  normal == ENF_LOGIC_ERR_CONFIG && maxp24 == 0 && maxp30 == 0
-                  && retired34 == ENF_LOGIC_ERR_CONFIG && maxp40 == 0 && maxp48 == 0
-                  && maxp60 == ENF_LOGIC_ERR_CONFIG && timer_exact && over60 == ENF_LOGIC_ERR_CONFIG);
+            check("/4 and /7 retired; 20/24/30/40 normal, only 48 needs Max-Perf",
+                  normal20 == 0 && normal24 == 0 && normal30 == 0 && normal40 == 0
+                  && normal48 == ENF_LOGIC_ERR_CONFIG && retired34 == ENF_LOGIC_ERR_CONFIG
+                  && maxp48 == 0 && maxp60 == ENF_LOGIC_ERR_CONFIG
+                  && timer_exact && over60 == ENF_LOGIC_ERR_CONFIG);
         }
         {
             int normal, maxp;
@@ -2697,9 +2686,8 @@ int main(void)
                                      ENF_LOGIC_GROUP_H);
             port->logic_stop(NULL);
             (void)port->logic_maxperf(NULL, 0u);
-            check("r671 r-02: 20 MS/s is refused outside Max-Perf and armed "
-                  "inside it, at the full 65504-deep record",
-                  normal == ENF_LOGIC_ERR_CONFIG && maxp == 0);
+            check("r671 r-02: 20 MS/s works with or without Max-Perf at full board depth",
+                  normal == 0 && maxp == 0);
         }
         /* the advertised capacity must not contradict the arm ceiling */
         check("r671 r-02: the capacity hook answers the record the port will "

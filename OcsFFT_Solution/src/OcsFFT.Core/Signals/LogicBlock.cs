@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / LogicBlock.cs
 // ---------------------------------------------------------------------------
 // R160 (the last big gap: the Logic Analyzer's real source). The firmware's
@@ -440,8 +440,8 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>R187: Max-Performance-aware SET_LOGIC builder — validates
-        /// against LogicLaws.ExplainMode (10 MS/s normal, 20 MS/s when maxPerf
-        /// is active) and appends TLV 0x58 (TagLogicMaxPerf = 1) when maxPerf is true.</summary>
+        /// against LogicLaws.ExplainMode (through 40 MS/s normal; exact 48 MS/s
+        /// requires Max-Perf) and appends TLV 0x58 when maxPerf is true.</summary>
         public static byte[] BuildConfig(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int groups, bool maxPerf)
         {

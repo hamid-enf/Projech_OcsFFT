@@ -44024,12 +44024,12 @@ steps:
                     "R174.10: releasing a held instrument clears the state and the reason");
                 // the window is the board's own, and a rate outside it is
                 // refused — never clamped silently
-                SelfTest.Check(LogicLaws.MinRateHz == 1000 && LogicLaws.MaxRateHz == 10000000
+                SelfTest.Check(LogicLaws.MinRateHz == 1000 && LogicLaws.MaxRateHz == 40000000
                     && LogicLaws.AcceptRate(LogicLaws.MinRateHz)
                     && LogicLaws.AcceptRate(LogicLaws.MaxRateHz)
                     && !LogicLaws.AcceptRate(LogicLaws.MinRateHz - 1)
                     && !LogicLaws.AcceptRate(LogicLaws.MaxRateHz + 1),
-                    "R174.10: the rate window is the board's own (1 kS/s .. 10 MS/s) and a rate outside it is refused",
+                    "R174.10: the normal rate window is 1 kS/s .. 40 MS/s and an out-of-window rate is refused",
                     "min=" + LogicLaws.MinRateHz.ToString(CultureInfo.InvariantCulture)
                     + " max=" + LogicLaws.MaxRateHz.ToString(CultureInfo.InvariantCulture));
 
@@ -44124,9 +44124,9 @@ steps:
                 // record was always the same tail; the duration is
                 // depth / rate, and the rate now belongs to the panel.
                 SelfTest.Check(LogicLaws.AcceptRate(1000000) && LogicLaws.AcceptRate(1000)
-                    && LogicLaws.AcceptRate(10000000) && !LogicLaws.AcceptRate(999)
-                    && !LogicLaws.AcceptRate(10000001),
-                    "R174.4: every offered rate sits inside the board's own window (1 kHz .. 10 MS/s)");
+                    && LogicLaws.AcceptRate(40000000) && !LogicLaws.AcceptRate(999)
+                    && !LogicLaws.AcceptRate(40000001),
+                    "R174.4: normal rate window is 1 kHz .. 40 MS/s (retired /7 checked by mode gate)");
                 SelfTest.Check(Math.Abs(LogicLaws.SecondsFor(10000, 1000000) - 0.010) < 1e-12
                     && Math.Abs(LogicLaws.SecondsFor(10000, 100000) - 0.100) < 1e-12,
                     "R174.4: 10 000 samples are 10 ms at 1 MS/s and 100 ms at 100 kS/s (the rate turns a depth into a time)");
@@ -44144,21 +44144,21 @@ steps:
                     && LogicLaws.QuantizeTimerRate(3300000) == 3287671
                     && !LogicLaws.AcceptStandardBoardRate(5000, false)
                     && LogicLaws.AcceptStandardBoardRate(10000, false)
-                    && !LogicLaws.AcceptRateMode(20000000, false)
-                    && !LogicLaws.AcceptRateMode(20000000, true)
+                    && LogicLaws.AcceptRateMode(20000000, false)
+                    && LogicLaws.AcceptRateMode(20000000, true)
                     && LogicLaws.QuantizeTimerRate(24000000) == 24000000
-                    && !LogicLaws.AcceptRateMode(24000000, true)
-                    && !LogicLaws.AcceptRateMode(24000000, false)
+                    && LogicLaws.AcceptRateMode(24000000, true)
+                    && LogicLaws.AcceptRateMode(24000000, false)
                     && LogicLaws.QuantizeTimerRate(30000000) == 30000000
-                    && !LogicLaws.AcceptRateMode(30000000, true)
-                    && !LogicLaws.AcceptRateMode(30000000, false)
+                    && LogicLaws.AcceptRateMode(30000000, true)
+                    && LogicLaws.AcceptRateMode(30000000, false)
                     && LogicLaws.QuantizeTimerRate(34285714) == 34285714
                     && !LogicLaws.AcceptRateMode(34285714, true)
                     && !LogicLaws.AcceptRateMode(34485632, true)
                     && !LogicLaws.AcceptRateMode(34285714, false)
                     && LogicLaws.QuantizeTimerRate(40000000) == 40000000
-                    && !LogicLaws.AcceptRateMode(40000000, true)
-                    && !LogicLaws.AcceptRateMode(40000000, false)
+                    && LogicLaws.AcceptRateMode(40000000, true)
+                    && LogicLaws.AcceptRateMode(40000000, false)
                     && LogicLaws.QuantizeTimerRate(48000000) == 48000000
                     && LogicLaws.AcceptRateMode(48000000, true)
                     && !LogicLaws.AcceptRateMode(47999999, true)

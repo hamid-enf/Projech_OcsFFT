@@ -212,6 +212,10 @@ namespace Enf.OcsFFT.App.Views
             WaveChart.SetAxisStyle("Time (s)", "Voltage (V)",
                 AxisTickStyle.Si, AxisTickStyle.Si);
             WaveChart.AutoStickyZoom = true;
+            // The analysis owns immutable arrays until the next capture.
+            // Share them with native trace/readout instead of duplicating the
+            // entire deep waveform on every Live refresh.
+            WaveChart.ShareStaticSamplesWithoutCopy = true;
             WaveChart.EnableMouseDragPan = true;
             WaveChart.IsOverviewVisible = false;
             WaveChart.SetLineStroke(1, 0xFF, 0xC0, 0x68, 1.6, new double[] { 5.0, 3.0 });

@@ -75,7 +75,7 @@ def main():
     st_cs = read_utf8("OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs")
     assert "EnfProtocol.StreamHeader(0, 1, 99)" not in st_cs, "flags=1 without timestamp still present"
     assert "EnfProtocol.StreamHeader(0, 0, 100)" in st_cs, "fixed StreamHeader(0, 0, 100) missing"
-    assert "R187: Max-Perf retains 20/24/30 MS/s, requests TIM4 / 5 Port H; /4 retired, refuses above ceiling and restores DAC on exit" in st_cs
+    assert "LA: 20/24/30/40 normal with DAC untouched; only 48 Max-Perf quiesces, /7 and /4 retired, DAC restored on exit" in st_cs
     assert "echo30M.RateHz == 30000000" in st_cs
     assert "retired34Refused" in st_cs
     assert "echo48M.RateHz == 48000000" in st_cs
