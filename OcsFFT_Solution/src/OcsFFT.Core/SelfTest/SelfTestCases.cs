@@ -1475,11 +1475,20 @@ namespace Enf.OcsFFT.Core
                 "AWG planner: a 20 kHz square is forced below its 128 floor — the 1 Msps wall caps N at 50, and the LARGEST survivor wins (N=50, PSC 14, ARR 15, fs = 1 MHz at the wall, still exact)");
             DacClock.PointSelection awgS997 = DacClock.SelectPoints(240000000.0, 997.0,
                 DacClock.WaveShapeKind.Sine, 16, 4096);
-            SelfTest.Check(awgS997.Ok && !awgS997.BelowFloor && awgS997.Points == 74
-                && awgS997.Plan.Path == "approx"
-                && Math.Abs(awgS997.Plan.Fout - 997.000689592) <= 1e-6
-                && Math.Abs(awgS997.Plan.ErrorHz - 0.000689592) <= 1e-9,
-                "AWG planner: 997 Hz (997 is prime to 240 MHz) has NO exact divider — the best plan is honest: N 74, PSC 0, ARR 3252, +0.69 mHz (+0.69 ppm), never bent samples");
+            // K>1 can improve on the former N=74, K=1 (+0.69 ppm)
+            // candidate. Keep that measured bound, not a frozen plan tuple.
+            SelfTest.Check(awgS997.Ok && awgS997.Plan != null && !awgS997.BelowFloor
+                && awgS997.Plan.Path == "approx" && awgS997.Plan.ErrorHz != 0.0
+                && Math.Abs(awgS997.Plan.ErrorHz) <= 0.000689593
+                && awgS997.Points / (double)awgS997.Cycles >= 64.0
+                && awgS997.Plan.Fs <= DacClock.SpecMaxFs
+                && Math.Abs(awgS997.Plan.Fout - awgS997.Cycles * awgS997.Plan.Fs / awgS997.Points) < 1e-9
+                && Math.Abs(awgS997.Plan.ErrorHz - (awgS997.Plan.Fout - 997.0)) < 1e-10,
+                "AWG planner: 997 Hz is NOT integer-exact; multi-cycle search never worsens the old +0.69 ppm result and reports K/N/fs and nonzero residual honestly",
+                awgS997.Plan == null ? (awgS997.Refusal ?? "no plan")
+                    : "N=" + awgS997.Points + ", K=" + awgS997.Cycles
+                        + ", PSC=" + awgS997.Plan.Psc + ", ARR=" + awgS997.Plan.Arr
+                        + ", errorHz=" + awgS997.Plan.ErrorHz.ToString("G17", CultureInfo.InvariantCulture));
             DacClock.PointSelection awgS100k = DacClock.SelectPoints(240000000.0, 100000.0,
                 DacClock.WaveShapeKind.Sine, 16, 4096);
             SelfTest.Check(awgS100k.Ok && !awgS100k.BelowFloor && awgS100k.Points == 75

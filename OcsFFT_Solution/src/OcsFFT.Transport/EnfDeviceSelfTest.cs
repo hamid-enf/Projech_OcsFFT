@@ -653,10 +653,11 @@ namespace Enf.OcsFFT.Transport
                 device.Stop();
             }
 
-            // ---- R64 (S2-05): the sample-time ceiling is Configure's own
-            //      law now (the UI check was the only guard — a direct
-            //      Configure could ask 1 MS/s at 810.5 cycles; the silicon
-            //      ceiling is 36e6 / 819 = 43,956 Hz). ----------------------
+            // ---- R64 (S2-05): Configure enforces the conversion ceiling.
+            //      An unreported revision is conservatively 18 MHz, so
+            //      at 810.5+8.5 cycles the ceiling is 18e6/819=21,978 Hz.
+            //      Rev Y is 36 MHz / 819 = 43,956 Hz, but a fake board must
+            //      not assume that faster revision before it is reported.
             var fakeCeiling = new FakeEnfBoard();
             using (EnfDevice deviceCeiling = new EnfDevice(fakeCeiling, fakeCeiling.Source, null))
             {
@@ -672,17 +673,16 @@ namespace Enf.OcsFFT.Transport
                 {
                     ceilingWhy = ex.Message;
                 }
-                SelfTest.Check(ceilingWhy != null && ceilingWhy.Contains("43956"),
-                    "R64 the sample-time ceiling: 1 MS/s at 810.5 cycles is refused by CONFIGURE "
-                    + "itself (the silicon ceiling 43,956 Hz, by name — the pacing timer must never "
-                    + "demand a conversion while the previous one still runs)",
+                SelfTest.Check(ceilingWhy != null && ceilingWhy.Contains("21978"),
+                    "R64 unknown-revision sample-time ceiling: 1 MS/s at 810.5 cycles is refused by CONFIGURE "
+                    + "(18 MHz / 819 = 21,978 Hz; no optimistic Rev Y assumption)",
                     ceilingWhy ?? "no refusal");
-                var requestCeilOk = new AcquisitionRequest { SampleRateHz = 40000, SampleTimeCyclesX10 = 8105 };
+                var requestCeilOk = new AcquisitionRequest { SampleRateHz = 20000, SampleTimeCyclesX10 = 8105 };
                 requestCeilOk.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 deviceCeiling.Configure(requestCeilOk);
                 SelfTest.Check(deviceCeiling.State == DeviceState.Armed,
-                    "R64 the sample-time ceiling: 40 kS/s at 810.5 cycles still arms (below the "
-                    + "43,956 Hz rung ceiling — the legal range is untouched)");
+                    "R64 unknown-revision sample-time ceiling: 20 kS/s at 810.5 cycles still arms "
+                    + "(below the conservative 21,978 Hz rung ceiling)");
                 deviceCeiling.Close();
             }
 
