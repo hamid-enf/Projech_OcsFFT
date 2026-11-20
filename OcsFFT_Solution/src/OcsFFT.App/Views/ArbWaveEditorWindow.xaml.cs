@@ -701,6 +701,77 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // R224: the library load, the table math, the smooth
         // ==================================================================
+        private double[] _xyArtTableA, _xyArtTableB;
+        private int _xyArtTurns, _xyArtShape;
+        private double _xyPairTargetHz, _xyPairTimclkHz;
+
+        private bool HasIntactXyArtPair()
+        {
+            return _xyArtTurns > 0 && ReferenceEquals(_chA.Table, _xyArtTableA)
+                && ReferenceEquals(_chB.Table, _xyArtTableB)
+                && _chA.Table != null && _chA.Table.Length == _chB.Table.Length
+                && _chA.Fs > 0 && _chA.Fs == _chB.Fs;
+        }
+
+        private double[] ResolveXyAwareLoop(double[] table, int cap,
+            out LoopSeam.FirstReturnReport fr, out string note)
+        {
+            if (HasIntactXyArtPair() && table.Length == _chA.Table.Length)
+            {
+                // A Fourier/polar shape is one TWO-AXIS closed orbit. The
+                // generic per-channel first-return detector can cut X at a
+                // different harmonic than Y and destroy the geometry.
+                fr = new LoopSeam.FirstReturnReport
+                    { Path = "xy-closed", CutLength = table.Length, Cycles = _xyArtTurns };
+                note = " · XY pair: no independent cut/resample";
+                return table;
+            }
+            return ResolveHardwareLoop(table, cap, out fr, out note);
+        }
+
+        private void UpdateXyArtClockReadout()
+        {
+            if (XyArtClockText == null || XyArtTargetBox == null || HwTimclkBox == null) return;
+            if (!HasIntactXyArtPair())
+            {
+                XyArtClockText.Text = "Build a matched pair to see its loop/turn frequencies.";
+                return;
+            }
+            double target, timclk;
+            if (!double.TryParse(XyArtTargetBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out target)
+                || !double.TryParse(HwTimclkBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out timclk)
+                || !(target > 0) || !(timclk > 0) || double.IsInfinity(target) || double.IsInfinity(timclk))
+            {
+                XyArtClockText.Text = "XY hardware f*: enter a positive target and TIMxCLK.";
+                return;
+            }
+            var plan = DacClock.Solve(timclk, target, _chA.Table.Length, _xyArtTurns);
+            if (plan.Path == "refused")
+            {
+                XyArtClockText.Text = "XY hardware plan refused: " + plan.Refusal;
+                return;
+            }
+            double fLoop = plan.Fs / _chA.Table.Length;
+            int detailHarmonic = _xyArtShape == 3 ? 16 : _xyArtShape == 2 ? 10
+                : _xyArtShape == 1 ? 6 : _xyArtShape == 0 ? 4 : 3;
+            double fDetail = detailHarmonic * plan.Fout; // display guidance, not a bandwidth proof
+            XyArtClockText.Text = "XY board: full table " + fLoop.ToString("0.######", CultureInfo.InvariantCulture)
+                + " loops/s · figure " + plan.Fout.ToString("0.######", CultureInfo.InvariantCulture)
+                + " turns/s · fs " + EngineeringFormat.Format(plan.Fs, "Hz")
+                + " (PSC=" + plan.Psc + ", ARR=" + plan.Arr + ", " + plan.Path + ")"
+                + " · scope XY: start near " + EngineeringFormat.Format(0.2 / plan.Fout, "s")
+                + "/div, ADC ≥ " + EngineeringFormat.Format(20 * fDetail, "S/s")
+                + " for fine detail (if available; no physical phase guarantee)."
+                + (plan.Fs > 250000.0
+                    ? " [!] Above reported 250 kS/s DAC dropout threshold; lower Figure turns/s until firmware health is verified."
+                    : "");
+        }
+
+        private void OnXyArtClockChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (XyArtClockText != null) UpdateXyArtClockReadout();
+        }
+
         // XY Art: build a coherent PAIR in one transaction. Do not call
         // BuiltTable twice: Track would overwrite B with A and separate
         // render passes would briefly show an unpaired figure. The outputs'
@@ -708,6 +779,11 @@ namespace Enf.OcsFFT.App.Views
         // belong to their own channels.
         private void OnBuildXyArt(object sender, RoutedEventArgs e)
         {
+            if (_xyPairStage != 0 || _dacUploadBusy)
+            {
+                HintText.Text = "XY Art: wait for the current board upload before rebuilding.";
+                return;
+            }
             try
             {
                 double fs;
@@ -733,6 +809,8 @@ namespace Enf.OcsFFT.App.Views
                 PushUndoOn(_chA, _undoA, "XY Art A");
                 PushUndoOn(_chB, _undoB, "XY Art B");
                 _chA.Table = x; _chB.Table = y;
+                _xyArtTableA = x; _xyArtTableB = y;
+                _xyArtTurns = turns; _xyArtShape = XyArtShape.SelectedIndex;
                 _chA.Fs = _chB.Fs = fs;
                 _chA.LengthText = _chB.LengthText = n.ToString(CultureInfo.InvariantCulture);
                 string label = ((ComboBoxItem)XyArtShape.SelectedItem).Content.ToString();
@@ -743,15 +821,25 @@ namespace Enf.OcsFFT.App.Views
                 if (TrackToggle.IsChecked == true) TrackToggle.IsChecked = false;
                 SetEditingChannel(false);
                 SetView(ViewMode.Xy);
-                HintText.Text = "XY Art: " + label + " · A = X, B = Y · " + n
-                    + " points at " + fs.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " S/s, same clock. Preview is XY. Output scale/offset remain independent."
-                    + " Send PAIR to Signal Lab; for the board upload A and B individually.";
+                UpdateXyArtClockReadout();
+                HintText.Text = "XY Art: " + label + " · A=X, B=Y · preview fs="
+                    + EngineeringFormat.Format(fs, "Hz") + " · figure "
+                    + (turns * fs / n).ToString("0.######", CultureInfo.InvariantCulture)
+                    + " turns/s (" + turns + " turns / " + n + " points). Board uses Figure turns/s above, not preview fs.";
             }
             catch (Exception ex) { HintText.Text = "XY Art: " + ex.Message; }
         }
 
         private int _xyPairStage; // 0 idle, 1 A upload, 2 B upload, then sync
+        private double[] _xyUploadA, _xyUploadB;
+        private string _xyUploadLawA, _xyUploadLawB;
+        private bool XyUploadStillMatches()
+        {
+            return HasIntactXyArtPair() && ReferenceEquals(_chA.Table, _xyUploadA)
+                && ReferenceEquals(_chB.Table, _xyUploadB)
+                && OutputLawNote(_chA) == _xyUploadLawA
+                && OutputLawNote(_chB) == _xyUploadLawB;
+        }
         private void OnUploadXyPair(object sender, RoutedEventArgs e)
         {
             if (_xyPairStage != 0 || _dacUploadBusy)
@@ -759,13 +847,21 @@ namespace Enf.OcsFFT.App.Views
                 BoardOutText.Text = "XY pair: an upload is already in progress.";
                 return;
             }
-            if (_chA.Table == null || _chB.Table == null
-                || _chA.Table.Length != _chB.Table.Length
-                || _chA.Fs <= 0 || _chA.Fs != _chB.Fs)
+            if (!HasIntactXyArtPair())
             {
-                BoardOutText.Text = "XY pair: build matching A/B tables on one sample clock first.";
+                BoardOutText.Text = "XY pair: geometry was edited independently or the sample clocks changed; rebuild A+B first.";
                 return;
             }
+            if (!double.TryParse(XyArtTargetBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out _xyPairTargetHz)
+                || !double.TryParse(HwTimclkBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out _xyPairTimclkHz)
+                || !(_xyPairTargetHz > 0) || !(_xyPairTimclkHz > 0)
+                || double.IsInfinity(_xyPairTargetHz) || double.IsInfinity(_xyPairTimclkHz))
+            {
+                BoardOutText.Text = "XY pair: enter a finite positive figure-turn frequency f* and timer clock.";
+                return;
+            }
+            _xyUploadA = _chA.Table; _xyUploadB = _chB.Table;
+            _xyUploadLawA = OutputLawNote(_chA); _xyUploadLawB = OutputLawNote(_chB);
             _xyPairStage = 1;
             SendToBoard(false);
             if (!_dacUploadBusy) _xyPairStage = 0; // early guard refusal
@@ -1266,8 +1362,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             double target, timclk, vref;
-            if (!double.TryParse(HwTargetBox.Text, System.Globalization.NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out target) || target <= 0
+            string targetText = HasIntactXyArtPair() ? XyArtTargetBox.Text : HwTargetBox.Text;
+            if (!double.TryParse(targetText, System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out target) || !(target > 0) || double.IsInfinity(target)
                 || !double.TryParse(HwTimclkBox.Text, System.Globalization.NumberStyles.Float,
                     CultureInfo.InvariantCulture, out timclk) || timclk <= 0
                 || !double.TryParse(HwVrefBox.Text, System.Globalization.NumberStyles.Float,
@@ -1281,7 +1378,7 @@ namespace Enf.OcsFFT.App.Views
             // 1) the seamless loop: the first-return cut (reported, not materialized)
             LoopSeam.FirstReturnReport fr;
             string lutNote;
-            double[] loop = ResolveHardwareLoop(table, DacClock.NdtrMax, out fr, out lutNote);
+            double[] loop = ResolveXyAwareLoop(table, DacClock.NdtrMax, out fr, out lutNote);
             if (loop == null)
             {
                 string msg = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
@@ -1327,10 +1424,11 @@ namespace Enf.OcsFFT.App.Views
                     + " (the period is not a whole number of samples — crossfade first if you need it cleaner)."
                 : "";
             HintText.Text = "H7 PROGRAM for channel " + (_editingB ? "B" : "A") + " — plan preview, not a pin measurement:"
-                + " Loop: the first return at " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                + " points (" + fr.Cycles + " whole cycles)"
-                + (fr.Path == "noop"
-                    ? " (the table's own length IS the loop)"
+                + (fr.Path == "xy-closed" ? " XY complete paired table: " : " Loop: the first return at ")
+                + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                + " points (" + fr.Cycles + (fr.Path == "xy-closed" ? " figure turns)" : " whole cycles)")
+                + (fr.Path == "noop" || fr.Path == "xy-closed"
+                    ? " (no per-axis cut)"
                     : ", " + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture) + " dropped")
                 + " — the authored table is untouched; the plan uses the effective table and current DAC calibration. "
                 + BuildAuthoredRangeNote(Active.Table) + seamNote
@@ -1345,12 +1443,15 @@ namespace Enf.OcsFFT.App.Views
                         + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture) + " Hz = "
                         + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture)
                         + " ppm; a different TIMxCLK or a different table length can close it — never bent data).")
-                + " Loop law: K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
-                + " whole cycle(s) per loop — f* is the LOOP's own repetition rate"
-                + (fr.Cycles > 1
-                    ? "; a component at the m-th multiple of the loop's base plays at m" + "\u00b7" + "f*"
-                        + " (span composites so the FIRST term is the base, or read its multiple here)"
-                    : " (the loop is one cycle of its content — a single tone plays at exactly f*)") + "."
+                + (fr.Path == "xy-closed"
+                    ? " XY law: table repetition " + (plan.Fs / fr.CutLength).ToString("0.######", CultureInfo.InvariantCulture)
+                        + " Hz; f*=" + plan.Fout.ToString("0.######", CultureInfo.InvariantCulture)
+                        + " figure turns/s (the X/Y harmonics are shape-dependent)."
+                    : " Loop law: K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
+                        + " whole cycle(s) per loop — f* is the LOOP's own repetition rate"
+                        + (fr.Cycles > 1
+                            ? "; an m-th harmonic plays at m times the loop base"
+                            : " (one cycle of a single tone plays at f*)") + ".")
                 + " DMA: circular, half-word, NDTR = " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
                 + " → " + plan.DmaBytes.ToString("N0", CultureInfo.InvariantCulture)
                 + " bytes — the loop replays forever, zero CPU."
@@ -1680,15 +1781,23 @@ namespace Enf.OcsFFT.App.Views
             }
             string label = channelB ? "B" : "A";
             ChannelState ch = channelB ? _chB : _chA;
-            double target, timclk, vref;
-            if (!double.TryParse(HwTargetBox.Text, System.Globalization.NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out target) || target <= 0
-                || !double.TryParse(HwTimclkBox.Text, System.Globalization.NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out timclk) || timclk <= 0
-                || !double.TryParse(HwVrefBox.Text, System.Globalization.NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out vref) || vref <= 0)
+            if (_xyPairStage != 0 && !XyUploadStillMatches())
             {
-                BoardOutText.Text = "Board: f*, TIMxCLK and Vref must be positive numbers.";
+                BoardOutText.Text = "XY pair changed while uploading; B/sync refused. A may still run: STOP A explicitly, then rebuild the pair.";
+                return;
+            }
+            double target, timclk, vref;
+            target = _xyPairStage != 0 ? _xyPairTargetHz : 0;
+            timclk = _xyPairStage != 0 ? _xyPairTimclkHz : 0;
+            string targetText = HasIntactXyArtPair() ? XyArtTargetBox.Text : HwTargetBox.Text;
+            if ((_xyPairStage == 0 && (!double.TryParse(targetText, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out target) || !(target > 0) || double.IsInfinity(target)
+                || !double.TryParse(HwTimclkBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out timclk) || !(timclk > 0) || double.IsInfinity(timclk)))
+                || !double.TryParse(HwVrefBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out vref) || !(vref > 0) || double.IsInfinity(vref))
+            {
+                BoardOutText.Text = "Board: f*, TIMxCLK and Vref must be finite positive numbers.";
                 return;
             }
             double[] table = Effective(ch);
@@ -1700,7 +1809,7 @@ namespace Enf.OcsFFT.App.Views
             // the seamless loop, capped at the BOARD'S table law (4096)
             LoopSeam.FirstReturnReport fr;
             string lutNote;
-            double[] loop = ResolveHardwareLoop(table, 4096, out fr, out lutNote);
+            double[] loop = ResolveXyAwareLoop(table, 4096, out fr, out lutNote);
             if (loop == null)
             {
                 BoardOutText.Text = "Board: channel " + label + " REFUSED — the first return is not identifiable ("
@@ -1885,14 +1994,23 @@ namespace Enf.OcsFFT.App.Views
                             _xyPairStage = 0; // never sync a half-programmed pair
                         else if (_xyPairStage == 1 && !channelB)
                         {
-                            _xyPairStage = 2;
-                            SendToBoard(true);
-                            if (!_dacUploadBusy) _xyPairStage = 0;
+                            if (!XyUploadStillMatches())
+                            {
+                                _xyPairStage = 0;
+                                BoardOutText.Text = "XY geometry/output changed during A upload; B/sync cancelled. A may run: STOP A explicitly and rebuild.";
+                            }
+                            else
+                            {
+                                _xyPairStage = 2;
+                                SendToBoard(true);
+                                if (!_dacUploadBusy) _xyPairStage = 0;
+                            }
                         }
                         else if (_xyPairStage == 2 && channelB)
                         {
                             _xyPairStage = 0;
-                            OnSyncDac(this, new RoutedEventArgs());
+                            if (XyUploadStillMatches()) OnSyncDac(this, new RoutedEventArgs());
+                            else BoardOutText.Text = "XY pair changed during B upload; no sync. STOP A/B explicitly and rebuild.";
                         }
                     }
                 }));
@@ -2498,10 +2616,13 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.SetLineVisible(0, true);
             ScopeChart.SetLineVisible(1, false);
             ChartReadoutText.Text = "XY: " + xs.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " points (the shortest table: " + a.Length + " vs " + b.Length + ")"
-                + (a.Length != b.Length
-                    ? " · lengths differ — real trace drifts; resample to stabilize"
-                    : "");
+                + " points (A=" + a.Length + ", B=" + b.Length + ")"
+                + (HasIntactXyArtPair()
+                    ? " · PREVIEW figure " + EngineeringFormat.Format(_xyArtTurns * _chA.Fs / a.Length, "Hz")
+                        + " (" + _xyArtTurns + " turns/table; board frequency is f* in XY Studio)"
+                    : a.Length != b.Length
+                        ? " · lengths differ — real trace drifts; resample to stabilize"
+                        : " · no paired-shape frequency metadata");
             ViewNoteText.Text = "";
         }
 
@@ -2655,6 +2776,12 @@ namespace Enf.OcsFFT.App.Views
                     LengthText = _chB.LengthText, SourceNote = _chB.SourceNote
                 };
                 UnifiedCapture capture = ArbEditorSession.ToCapture(a, b);
+                if (HasIntactXyArtPair())
+                {
+                    capture.SourceParams["xy_art_shape"] = _xyArtShape;
+                    capture.SourceParams["xy_art_turns"] = _xyArtTurns;
+                    capture.SourceParams["xy_art_target_hz"] = XyArtTargetBox.Text;
+                }
                 var dialog = new Microsoft.Win32.SaveFileDialog
                 {
                     Title = "Save the editor session",
@@ -2687,11 +2814,35 @@ namespace Enf.OcsFFT.App.Views
                 ArbEditorSession.FromCapture(capture, out a, out b);
                 LoadChannelData(_chA, a);
                 LoadChannelData(_chB, b);
+                _xyArtTableA = _xyArtTableB = null;
+                _xyArtTurns = 0;
+                var p = capture.SourceParams;
+                if (p != null && _chA.SourceNote.StartsWith("XY Art ", StringComparison.Ordinal)
+                    && _chA.SourceNote.EndsWith(" · X", StringComparison.Ordinal)
+                    && _chB.SourceNote.StartsWith("XY Art ", StringComparison.Ordinal)
+                    && _chB.SourceNote.EndsWith(" · Y", StringComparison.Ordinal))
+                {
+                    int shape = Dicts.AsInt(p, "xy_art_shape", -1);
+                    int turns = Dicts.AsInt(p, "xy_art_turns", 0);
+                    if (shape >= 0 && shape <= 4 && turns >= 1 && turns <= 16
+                        && _chA.Table.Length == _chB.Table.Length
+                        && _chA.Table.Length >= 64 * turns && _chA.Fs == _chB.Fs)
+                    {
+                        _xyArtShape = shape;
+                        _xyArtTurns = turns;
+                        _xyArtTableA = _chA.Table; _xyArtTableB = _chB.Table;
+                        XyArtShape.SelectedIndex = shape;
+                        XyArtTurns.Text = turns.ToString(CultureInfo.InvariantCulture);
+                        XyArtPoints.Text = _chA.Table.Length.ToString(CultureInfo.InvariantCulture);
+                        XyArtTargetBox.Text = Dicts.AsString(p, "xy_art_target_hz", "200");
+                    }
+                }
                 _undoA.Clear();
                 _undoB.Clear();
                 SetEditingChannel(false);
                 UpdateOpButtons();
                 RenderAll();
+                UpdateXyArtClockReadout();
                 HintText.Text = "Session recalled: A (" + _chA.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " smp) + B (" + _chB.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " smp) — the settings and the authored sources came back too.";

@@ -93,9 +93,12 @@ namespace Enf.OcsFFT.App.Views
             0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5,
             10, 20, 50, 100, 200, 500, 1000, 2000, 5000
         };
-        // R69: the s/div slider walks this 1-2-5 ladder (index 0..18 = 1 uS..1 s).
+        // 100/200/500 ns are meaningful only when the ADC provides enough
+        // real samples for the 10-division window; the UI reports when it
+        // cannot. Prior indices are migrated by value on session restore.
         private static readonly double[] SdivLadderValues =
         {
+            1e-7, 2e-7, 5e-7,
             1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4,
             1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1.0
             // R282at-B18 (HIS OWN REVERSAL of R282aj's long rungs): the
@@ -133,7 +136,7 @@ namespace Enf.OcsFFT.App.Views
         {
             // R62 (S4-05): the silent 200 us fallback hid index bugs. The
             // slider is clamped to the ladder in XAML (Minimum 0, Maximum
-            // 18 = 19 rungs) and the session restore assigns through the
+            // 21 = 22 rungs) and the session restore assigns through the
             // slider, so a live input is ALWAYS in range — an out-of-range
             // index here is a bug, and bugs surface (the R61 boundary law:
             // refuse loudly, never silently substitute).
@@ -765,6 +768,7 @@ namespace Enf.OcsFFT.App.Views
         private long _xyCensusWindow;                  // R282at-B54: census xyw= — the window the last RenderXy used
         private int _xyCensusGuard;                    // R282at-B54: census xyg= — the chart's guard bits at that call
         private int _xyCensusN;                        // R282at-B54: census xyn= — the points that call landed
+        private long _xyLastPaintTick;                 // XY display budget; acquisition remains unthrottled
         private int _displayWindowSamples = 2000;
 
         // Stage 4.6: DeepMeasure inputs. Rolling keeps a bounded raw buffer
@@ -1249,10 +1253,9 @@ namespace Enf.OcsFFT.App.Views
         // slider cannot be read from another thread). It rides the ladder
         // INDEX, not the seconds: CS0677 forbids volatile double/long/decimal
         // fields in C# (only bool/byte/sbyte/short/ushort/int/uint/char/float
-        // and reference types may be volatile — this sandbox has no compiler,
-        // and his build caught the law the hard way). Index 7 = 2e-4, the
-        // ladder rung TimebaseSeconds falls back to and the config default.
-        private volatile int _sdivIndex = 7;
+        // and reference types may be volatile). Index 10 = 200 µs on the
+        // extended ladder; old saved indices migrate on restore.
+        private volatile int _sdivIndex = 10;
         // R69: rolling per-tick work (ms, EMA); -1 = no sample yet.
         private double _tickMs = -1;
         // R75 (stage 7.1): quick-measure chips + drag-dock + keyboard map.
@@ -1968,12 +1971,17 @@ namespace Enf.OcsFFT.App.Views
             // knob asks for fewer than the engine's 2-sample minimum, the
             // window stays 2 samples and the AXIS shows their own span;
             // the readout names the limit instead of lying about the div.
-            if (_activeSampleRate > 0
-                && 10.0 * TimebaseSeconds * _activeSampleRate < (double)MinWindowSamples)
+            double requestedSamples = 10.0 * TimebaseSeconds * _activeSampleRate;
+            if (_activeSampleRate > 0 && requestedSamples < MinWindowSamples)
             {
                 text += "  (sample-limited: " + MinWindowSamples.ToString(
                     CultureInfo.InvariantCulture) + " pts at "
                     + KnobFormat.Engineering(1.0 / _activeSampleRate, "s") + ")";
+            }
+            else if (_activeSampleRate > 0 && requestedSamples < 20.0)
+            {
+                text += "  (only " + Math.Max(2, (int)Math.Round(requestedSamples))
+                    + " real samples/window; fine shape unresolved)";
             }
             SdivReadout.Text = text;
         }
@@ -2714,7 +2722,7 @@ namespace Enf.OcsFFT.App.Views
         // controls it has to hold. Each axis remembers its own size now,
         // with its own default and its own clamp.
         private int _optionsTab = 2;    // R664: the open tab, remembered with the dock
-        private double _optionsPanelWidth = 330;
+        private double _optionsPanelWidth = 380;
         private double _optionsPanelHeight = 190;
         private const double OptionsPanelMinPx = 120;   // below this the panel cannot show its controls
         private const double OptionsPanelMaxPx = 1200;  // above this a restored session could hide the chart
@@ -2764,7 +2772,7 @@ namespace Enf.OcsFFT.App.Views
         /// restore a layout with no chart left in it.</summary>
         private static double ClampOptionsPanelPx(double px)
         {
-            if (double.IsNaN(px) || double.IsInfinity(px)) return 330;
+            if (double.IsNaN(px) || double.IsInfinity(px)) return 380;
             if (px < OptionsPanelMinPx) return OptionsPanelMinPx;
             if (px > OptionsPanelMaxPx) return OptionsPanelMaxPx;
             return px;
@@ -8031,7 +8039,8 @@ namespace Enf.OcsFFT.App.Views
             var config = document.Config;
             SaveChannelConfig(config, 1, Ch1Enable, Ch1Vdiv, Ch1Position);   // R253-c: the real-data law — the generator fields are gone
             SaveChannelConfig(config, 2, Ch2Enable, Ch2Vdiv, Ch2Position);
-            config["sdiv"] = (int)Math.Round(SdivSlider.Value);
+            config["sdiv"] = (int)Math.Round(SdivSlider.Value); // legacy readers
+            config["sdivSeconds"] = TimebaseSeconds; // stable across ladder extensions
             config["mode"] = ModeCombo.SelectedIndex;
             // R248-3: save the VALUE, not the index — the ladder grew three
             // low rungs and indices are now a migration concern, values are
@@ -8216,7 +8225,25 @@ namespace Enf.OcsFFT.App.Views
         {
             RestoreChannelConfig(config, 1, Ch1Enable, Ch1Vdiv, Ch1Position);   // R253-c: old configs' generator keys are simply ignored
             RestoreChannelConfig(config, 2, Ch2Enable, Ch2Vdiv, Ch2Position);
-            if (config.ContainsKey("sdiv")) SdivSlider.Value = CfgDouble(config, "sdiv", 7);
+            if (config.ContainsKey("sdivSeconds"))
+            {
+                double savedSeconds = CfgDouble(config, "sdivSeconds", 2e-4);
+                if (savedSeconds > 0 && !double.IsNaN(savedSeconds) && !double.IsInfinity(savedSeconds))
+                {
+                    int best = 0;
+                    for (int i = 1; i < SdivLadderValues.Length; i++)
+                        if (Math.Abs(Math.Log(SdivLadderValues[i] / savedSeconds))
+                            < Math.Abs(Math.Log(SdivLadderValues[best] / savedSeconds))) best = i;
+                    SdivSlider.Value = best;
+                }
+            }
+            else if (config.ContainsKey("sdiv"))
+            {
+                // Pre-extension files wrote indices 0..18: 1 µs..1 s.
+                // Three new sub-µs rungs precede them, so preserve seconds.
+                int oldIndex = (int)Math.Round(CfgDouble(config, "sdiv", 7));
+                if (oldIndex >= 0 && oldIndex <= 18) SdivSlider.Value = oldIndex + 3;
+            }
             if (config.ContainsKey("mode")) ModeCombo.SelectedIndex = (int)CfgDouble(config, "mode", 0);
             if (config.ContainsKey("rate"))
             {
@@ -8249,7 +8276,7 @@ namespace Enf.OcsFFT.App.Views
             // flag and the tab, each clamped so an old or corrupt session
             // cannot restore a workbench with no chart in it.
             if (config.ContainsKey("panel.width"))
-                _optionsPanelWidth = ClampOptionsPanelPx(CfgDouble(config, "panel.width", 330));
+                _optionsPanelWidth = ClampOptionsPanelPx(CfgDouble(config, "panel.width", 380));
             if (config.ContainsKey("panel.height"))
                 _optionsPanelHeight = ClampOptionsPanelPx(CfgDouble(config, "panel.height", 190));
             if (config.ContainsKey("panel.open"))
@@ -16568,6 +16595,7 @@ namespace Enf.OcsFFT.App.Views
             if (ScopeChart == null || ScopeHeatmap == null || DisplayCombo == null) return; // during InitializeComponent
 
             int mode = DisplayMode;
+            _xyLastPaintTick = 0; // first frame after switch/selector change is immediate
             // R282at-B52 (the evidence hole, closed): the display switch is
             // ON THE RECORD now — in both hang sessions the switch to
             // persistence was the one unlogged variable (the census is
@@ -16777,6 +16805,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderXy()
         {
+            // Rendering is presentation, never a capture clock. At 6 MS/s
+            // and 1 ms/div the 60k-sample window need not be allocated and
+            // re-painted 60 times/s. Leave mirrors/acquisition untouched;
+            // bound just the displayed pair to 30 fps and 4096 points.
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long minTicks = System.Diagnostics.Stopwatch.Frequency / 30;
+            if (_xyLastPaintTick != 0 && now - _xyLastPaintTick < minTicks) return;
+            _xyLastPaintTick = now;
             // R282at-B50 (his «منحنی هیسترزیس ... ساعتشون تحت تأثیر»
             // verdict): the X-Y frame reads the STREAM MIRRORS — the pair
             // is built on the wire's own ABSOLUTE GRID INDEX (X[i] with
@@ -16789,7 +16825,7 @@ namespace Enf.OcsFFT.App.Views
             // parametric handoff (SetParametricData) is unchanged.
             int xch = SelectedXyXChannel();
             int ych = SelectedXyYChannel();
-            int budget = _profile.ScopeMaxPointsPerRender;
+            int budget = Math.Min(4096, _profile.ScopeMaxPointsPerRender);
             if (ChartSinkBudgetCap > 0 && budget > ChartSinkBudgetCap)
             {
                 budget = ChartSinkBudgetCap;   // R282at-B49: the safe-mode cap covers the X-Y handoff too

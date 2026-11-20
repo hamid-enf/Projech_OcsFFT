@@ -191,14 +191,26 @@ static uint32_t la_actual_rate;
  * stops -- which is also when the answers become worth reading. */
 static uint32_t diag_suppressed;
 static void dac_poll_recover(void);
+/* Published by the DAC command/recovery path; also used to gate UART
+ * diagnostics before writing hundreds of bytes into a live fast AWG. */
+static uint8_t awg_on[2];
+static uint32_t awg_fs_hz[2];
+static uint32_t dac_rearm_failures[2];
 
 static int diag_stream_live(void)
 {
     /* Suppress blocking UART diagnostics during BOTH circular logic streaming
      * AND live analog ADC streaming: at 1 MSPS (16.384 ms DMA ring) a 500-byte
      * printf burst on USART1 stalls ENF_Poll long enough to wrap the ring. */
+    /* A DAC-only run has no ADC/LA stream to trip the old guard. Its
+     * once-per-second UART printf could block the control loop for many
+     * milliseconds; above the observed 250 kS/s boundary keep that UART
+     * quiet too. Counters remain live and print after STOP. This removes
+     * a plausible 1-second perturbation, not proof that underruns vanish. */
     return ((la_running != 0u && la_circular_mode != 0u) ||
-            ENF_DeviceInstance.streaming != 0u) ? 1 : 0;
+            ENF_DeviceInstance.streaming != 0u ||
+            (awg_on[0] != 0u && awg_fs_hz[0] > 250000u) ||
+            (awg_on[1] != 0u && awg_fs_hz[1] > 250000u)) ? 1 : 0;
 }
 
 static int diag_may_block(void)
@@ -2364,7 +2376,6 @@ static inline void dac_clear_sr_flags(uint32_t flags)
 static uint16_t awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_RAM_D1;
 ENF_STATIC_ASSERT(sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES,
                   awg_pool_is_the_ledgers_16k);
-static uint8_t  awg_on[2];
 static uint8_t  awg_buf_mode[2] = { 2u, 2u }; /* 0=OFF, 1=ON, 2=Auto */
 static uint16_t awg_points[2];  /* R118: each running channel's N (the SYNC restart re-arms NDTR with it) */
 static uint32_t dac_underruns[2];
@@ -2900,6 +2911,7 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     }
 
     awg_on[channel] = 1;
+    awg_fs_hz[channel] = fs_hz;
     awg_points[channel] = points;   /* R118: the SYNC restart re-arms with this N */
     /* the self-report (his حساب‌ها — every number the engine runs on) */
     ENF_DIAG("DBG awg: ch%u START N=%u PSC=%u ARR=%u fs=%lu Hz Fout=%lu Hz"
@@ -2943,6 +2955,7 @@ int port_dac_stop(void *ctx, uint8_t channel)
         DAC1->CR &= ~(awg_cr_bits[1] | (DAC_CR_EN1 << 16));
     }
     awg_on[channel] = 0;
+    awg_fs_hz[channel] = 0;
     awg_points[channel] = 0;
     ENF_DIAG("DBG awg: ch%u STOP (CR=%08lx)\n",
            (unsigned)channel, (unsigned long)DAC1->CR);
@@ -2989,7 +3002,9 @@ int port_dac_sync_all(void *ctx)
                               (uint32_t)(uintptr_t)awg_dhr[ch],
                               awg_points[ch]) != HAL_OK) {
                 awg_on[ch] = 0;
+                awg_fs_hz[ch] = 0;
                 awg_points[ch] = 0;
+                dac_rearm_failures[ch]++;
                 ENF_DIAG("DBG awg: SYNC ch%d re-arm REFUSED (channel stopped)\n", ch);
                 return -1;
             }
@@ -3033,10 +3048,18 @@ static void dac_poll_recover(void)
                               (uint32_t)(uintptr_t)awg_dhr[ch],
                               awg_points[ch]) == HAL_OK) {
                 awg_tim[ch]->EGR = TIM_EGR_UG;
-                (void)HAL_TIM_Base_Start(awg_htim[ch]);
+                if (HAL_TIM_Base_Start(awg_htim[ch]) != HAL_OK) {
+                    (void)HAL_DMA_Abort(h);
+                    awg_on[ch] = 0u;
+                    awg_fs_hz[ch] = 0u;
+                    awg_points[ch] = 0u;
+                    dac_rearm_failures[ch]++;
+                }
             } else {
                 awg_on[ch] = 0u;
+                awg_fs_hz[ch] = 0u;
                 awg_points[ch] = 0u;
+                dac_rearm_failures[ch]++;
             }
         } else if (tones_on[ch]) {
             uint8_t tim = tones_tim[ch];
@@ -3142,10 +3165,23 @@ static void dac_diag_line(void)
                (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c2),
                (unsigned long)TIM7->CNT, (unsigned long)TIM2->CNT);
     } else {
-        ENF_DIAG("DBG dac: fw=%s NOT STARTED - ENF_DAC_TestTones() was never"
-               " called (main.c USER CODE 2, right after ENF_Init)\n",
+        ENF_DIAG("DBG dac: fw=%s no active AWG/tone (check STOP/refusal/re-arm counters below)\n",
                ENF_DeviceInstance.fw_version);
     }
+    /* Always emit the post-run forensic snapshot, including when a failed
+     * DMA re-arm cleared awg_on, or a surviving boot tone hid the AWG line.
+     * During high-rate AWG/ADC/LA this is counted but UART-suppressed. */
+    ENF_DIAG("DBG awg: health on=%u%u fs=%lu/%lu N=%u/%u udr=%lu/%lu rearmFail=%lu/%lu"
+             " CR=%08lx MCR=%08lx SR=%08lx S2=%lu S3=%lu T7=%08lx T2=%08lx DOR=%lu/%lu\n",
+             (unsigned)awg_on[0], (unsigned)awg_on[1],
+             (unsigned long)awg_fs_hz[0], (unsigned long)awg_fs_hz[1],
+             (unsigned)awg_points[0], (unsigned)awg_points[1],
+             (unsigned long)dac_underruns[0], (unsigned long)dac_underruns[1],
+             (unsigned long)dac_rearm_failures[0], (unsigned long)dac_rearm_failures[1],
+             (unsigned long)DAC1->CR, (unsigned long)DAC1->MCR, (unsigned long)DAC1->SR,
+             (unsigned long)DMA1_Stream2->NDTR, (unsigned long)DMA1_Stream3->NDTR,
+             (unsigned long)TIM7->CR1, (unsigned long)TIM2->CR1,
+             (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2);
     /* P1f (R250): the PWM state rides the same once-per-second line — the
      * bench reads PH10's frequency/duty straight off the registers (the
      * capture tool echoes these DBG lines into its report). */

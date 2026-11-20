@@ -1982,6 +1982,40 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(xArt.Length == yArt.Length && xArt.Length == 512
                 && Math.Abs(xArt[0] - xArt[511]) < 0.02,
                 "XY Art heart has two coherent 512-point closed-loop DAC tables");
+            for (int shape = 0; shape < 5; shape++)
+            {
+                double[] xPair, yPair;
+                ParametricXyArt.Build(shape, 1024, 2, 0, 0.8, 0.8, 0, 0, 17,
+                    out xPair, out yPair);
+                bool closed = xPair.Length == yPair.Length && xPair.Length == 1024;
+                for (int k = 0; k < 512 && closed; k++)
+                    closed = Math.Abs(xPair[k] - xPair[k + 512]) < 1e-9
+                        && Math.Abs(yPair[k] - yPair[k + 512]) < 1e-9
+                        && Math.Abs(xPair[k]) <= 1 && Math.Abs(yPair[k]) <= 1;
+                SelfTest.Check(closed,
+                    "XY Art shape " + shape + " is bounded and repeats its two-axis orbit on both turns");
+            }
+            double[] starX, starY, heartX, heartY, butterflyX, butterflyY;
+            ParametricXyArt.Build(2, 1024, 1, 0, 0.8, 0.8, 0, 0, 0,
+                out starX, out starY);
+            ParametricXyArt.Build(0, 1024, 1, 0, 0.8, 0.8, 0, 0, 0,
+                out heartX, out heartY);
+            ParametricXyArt.Build(3, 1024, 1, 0, 0.8, 0.8, 0, 0, 0,
+                out butterflyX, out butterflyY);
+            double starTip = Math.Sqrt(starX[0] * starX[0] + starY[0] * starY[0]);
+            double starValley = Math.Sqrt(starX[51] * starX[51] + starY[51] * starY[51]);
+            SelfTest.Check(starTip > 2 * starValley && heartY[0] > heartY[512]
+                && Math.Abs(butterflyX[0] - butterflyX[1023]) < 0.06
+                && Math.Abs(butterflyY[0] - butterflyY[1023]) < 0.06,
+                "XY star has true sharp vertices, heart a cusp/notch, butterfly a small wrap seam");
+            var xyClock = DacClock.Solve(240000000, 200, 512, 1);
+            SelfTest.Check(xyClock.Path != "refused" && Math.Abs(xyClock.Fs - 102400) < 20
+                && Math.Abs(xyClock.Fout - 200) < 0.05,
+                "XY figure target 200 turns/s at 512 points plans 102.4 kS/s on both channels");
+            bool xyAliasedRefused = false;
+            try { ParametricXyArt.Build(2, 32, 2, 0, 0.8, 0.8, 0, 0, 0, out xArt, out yArt); }
+            catch (ArgumentException) { xyAliasedRefused = true; }
+            SelfTest.Check(xyAliasedRefused, "XY Art star refuses fewer than 64 samples per turn");
         }
     }
 }

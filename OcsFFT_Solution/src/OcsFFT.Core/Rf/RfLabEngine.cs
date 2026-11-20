@@ -156,6 +156,9 @@ namespace Enf.OcsFFT.Core.Rf
     public sealed class RfIqChainResult
     {
         public string ModLabel = "";
+        public string SourceKind = "simulated"; // never infer symbol timing from ADC samples
+        public double SampleRateHz; // baseband waveform clock, not symbol rate
+        public bool SymbolMetricsValid; // known reference/timing only
         public double[] RxI = new double[0];
         public double[] RxQ = new double[0];
         public double[] IdealI = new double[0];
@@ -1032,6 +1035,9 @@ namespace Enf.OcsFFT.Core.Rf
             return new RfIqChainResult
             {
                 ModLabel = modLabel,
+                SourceKind = "simulated-symbols",
+                SampleRateHz = fsBb,
+                SymbolMetricsValid = true,
                 RxI = rxI,
                 RxQ = rxQ,
                 IdealI = idealI,

@@ -1130,6 +1130,18 @@ int main(void)
               stub_dma1_stream2.NDTR == 100u &&
               (stub_tim7.CR1 & TIM_CR1_CEN) != 0u &&
               stub_dac1.MCR == ((1u << 14) | 0x2u));
+        {
+            uint8_t rx[8];
+            uint32_t before = ENF_PortDiagSuppressed();
+            /* DAC-only: no ADC/LA streaming to suppress the periodic UART.
+             * The fast AWG itself must hold diagnostics during its run. */
+            ENF_DeviceInstance.streaming = 0u;
+            stub_dwt.CYCCNT += 480u * 1005000u;
+            (void)ENF_DeviceInstance.port->uart_rx(NULL, rx, sizeof(rx));
+            check("awg: >250 kS/s DAC-only run suppresses blocking 1s UART diagnostics",
+                  ENF_PortDiagSuppressed() > before
+                  && (stub_tim7.CR1 & TIM_CR1_CEN) != 0u);
+        }
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
         apply_rc = ENF_DeviceInstance.port->dac_apply(
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 239u);

@@ -720,6 +720,8 @@
                                             <Button Content="Scope I/Q (CH1+CH2)" Click="OnPullScopeIq" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Export IQ WAV" Click="OnExportIqWav" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Send I -> DAC1" Click="OnSendRfDac" Padding="8,5" Margin="0,0,5,4" />
+                                            <Button Content="Stop RF DAC1" Click="OnStopRfDac" Padding="8,5" Margin="0,0,5,4"
+                                                    ToolTip="Explicitly send STOP to PA4 after any RF Lab upload. A shared board session is not silently stopped when this window closes." />
                                             <Button Content="Line Codes · FM · IQ IRR (Y2)" Click="OnRunRfTab5Y2Std" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="Viterbi/LDPC/Polar · Leeson (Z2)" Click="OnRunRfTab5Z2Research" Padding="8,5" Margin="0,0,5,4" />
                                             <Button Content="GNSS C/A + RBW SpecAn (AA2)" Click="OnRunRfTab5Aa2Frontier" Padding="8,5" Margin="0,0,5,4" />

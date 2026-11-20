@@ -14,11 +14,12 @@ namespace Enf.OcsFFT.Core.Signals
             if (shape < 0 || shape > 4 || count < 32 || count > 4096
                 || !Finite(turns) || turns < 1 || turns > 16
                 || Math.Abs(turns - Math.Round(turns)) > 1e-9
+                || count < 64 * turns // otherwise petals/corners alias before the DAC
                 || !Finite(rotationDegrees) || !Finite(phaseDegrees)
                 || !Finite(width) || !Finite(height) || !Finite(centerX) || !Finite(centerY)
                 || width <= 0 || height <= 0 || width > 1 || height > 1
                 || Math.Abs(centerX) + width > 1 || Math.Abs(centerY) + height > 1)
-                throw new ArgumentException("XY: 32..4096 points, 1..16 turns, width/height > 0; both axes must stay within −1..1.");
+                throw new ArgumentException("XY: 32..4096 points, 1..16 turns (at least 64 points/turn for shape detail), width/height > 0; both axes must stay within −1..1.");
             x = new double[count];
             y = new double[count];
             double rot = rotationDegrees * Math.PI / 180.0;
@@ -42,15 +43,25 @@ namespace Enf.OcsFFT.Core.Signals
                         double r = Math.Cos(5*t);
                         u = r * Math.Cos(t); v = r * Math.Sin(t);
                         break;
-                    case 2: // five pointed star with rounded corners
-                        double star = 0.68 + 0.32 * Math.Cos(5*t);
-                        u = star * Math.Cos(t); v = star * Math.Sin(t);
+                    case 2: // actual 10-vertex star, not a nearly circular 5-lobed rose
+                        double sector = t * 5.0 / Math.PI;
+                        int vertex = (int)Math.Floor(sector);
+                        double blend = sector - vertex;
+                        double a0 = vertex * Math.PI / 5.0 - Math.PI / 2.0;
+                        double a1 = a0 + Math.PI / 5.0;
+                        double r0 = (vertex & 1) == 0 ? 1.0 : 0.43;
+                        double r1 = (vertex & 1) == 0 ? 0.43 : 1.0;
+                        u = (1.0 - blend) * r0 * Math.Cos(a0) + blend * r1 * Math.Cos(a1);
+                        v = (1.0 - blend) * r0 * Math.Sin(a0) + blend * r1 * Math.Sin(a1);
                         break;
-                    case 3: // butterfly, scale bound to keep channels within rails
+                    case 3: // periodic butterfly: the traditional sin(t/12)^5
+                            // is NOT 2π-periodic, so a circular DAC table
+                            // jumps at the seam (and each extra turn changes
+                            // its wings). Keep the wing harmonics periodic.
                         double b = Math.Exp(Math.Cos(t)) - 2 * Math.Cos(4*t)
-                            - Math.Pow(Math.Sin(t / 12), 5);
-                        u = Math.Sin(t) * b / 4.3;
-                        v = Math.Cos(t) * b / 4.3;
+                            - Math.Pow(Math.Sin(3*t), 5);
+                        u = Math.Sin(t) * b / 5.0;
+                        v = Math.Cos(t) * b / 5.0;
                         break;
                     default: // Lissajous: phase slides Y relative to X
                         u = Math.Sin(3*t);

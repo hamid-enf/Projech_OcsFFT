@@ -961,6 +961,15 @@ namespace Enf.OcsFFT.App.Views
             int dacCh = HilDacPinCombo != null ? HilDacPinCombo.SelectedIndex : 0;
             int vinCh = HilVinChCombo != null ? HilVinChCombo.SelectedIndex : 0;
             int voutCh = HilScopeChCombo != null ? HilScopeChCombo.SelectedIndex : 1;
+            ScopeTapRunHeader initialHdr = ScopeTapHub.Current;
+            if (initialHdr == null || !initialHdr.Running || initialHdr.Channels < 2
+                || vinCh < 0 || voutCh < 0 || vinCh == voutCh
+                || vinCh >= ScopeTapHub.Channels.Length || voutCh >= ScopeTapHub.Channels.Length
+                || !SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, dacCh))
+            {
+                HilStatusText.Text = "Swept-Sine refused: running two-channel Scope, distinct Vin/Vout, and supported DAC required.";
+                return;
+            }
 
             _sweptSineBusy = true;
             _sweptSineCancelRequested = false;
@@ -971,7 +980,8 @@ namespace Enf.OcsFFT.App.Views
             ThreadPool.QueueUserWorkItem(delegate
             {
                 var pts = new List<SweptSinePoint>();
-                string statusMsg = "Swept-Sine complete.";
+                int rejected = 0;
+                string statusMsg = "Swept-Sine stopped before measurement.";
                 try
                 {
                     double fCenter = Math.Max(50.0, spec.CutoffOrResonanceHz);
@@ -998,10 +1008,14 @@ namespace Enf.OcsFFT.App.Views
                         SignalLabDacPlan plan = SignalLabDacPlanner.PlanWithMath(
                             recipe, SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 512, vref, false, true,
                             SignalLabDacPlanner.DefaultTimclkHz, cal.FindDac(dacCh));
-                        if (!plan.Ok) continue;
+                        if (!plan.Ok)
+                        {
+                            statusMsg = "Swept-Sine partial: point " + (k + 1) + " plan refused — " + plan.Refusal;
+                            break;
+                        }
 
                         ScopeTapRunHeader startHdr = ScopeTapHub.Current;
-                        if (startHdr == null || startHdr.RunId <= 0 || startHdr.SampleRateHz <= 0.0)
+                        if (startHdr == null || !startHdr.Running || startHdr.RunId <= 0 || startHdr.SampleRateHz <= 0.0)
                         {
                             statusMsg = "Swept-Sine aborted: Oscilloscope stream stopped.";
                             break;
@@ -1009,13 +1023,22 @@ namespace Enf.OcsFFT.App.Views
                         long endBeforeIn = ScopeTapHub.Channels[vinCh].Written;
                         long endBeforeOut = ScopeTapHub.Channels[voutCh].Written;
 
-                        board.SetDacWaveform(dacCh, plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
-                        double actualStimHz = plan.TargetLoopHz > 0.0 ? plan.TargetLoopHz : f;
+                        EnfDacEcho echo = board.SetDacWaveform(dacCh, plan.Codes,
+                            plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
+                        if (!echo.Running || echo.Received != plan.Codes.Length
+                            || echo.Points != plan.Codes.Length || echo.Psc != plan.ClockPlan.Psc
+                            || echo.Arr != plan.ClockPlan.Arr)
+                        {
+                            statusMsg = "Swept-Sine partial: point " + (k + 1) + " DAC ACK mismatch; output state unknown.";
+                            break;
+                        }
+                        double actualStimHz = plan.ClockPlan.Fout;
                         int settleMs = Math.Max(180, Math.Min(450, (int)Math.Ceiling(1000.0 * 6.0 / Math.Max(20.0, actualStimHz))));
                         Thread.Sleep(settleMs);
 
                         ScopeTapRunHeader hdr = ScopeTapHub.Current;
-                        if (hdr != null && hdr.RunId == startHdr.RunId && hdr.SampleRateHz > 0.0)
+                        if (hdr != null && ReferenceEquals(hdr, startHdr) && hdr.Running
+                            && hdr.SampleRateHz > 0.0)
                         {
                             var bufIn = new double[4096];
                             var bufOut = new double[4096];
@@ -1026,7 +1049,12 @@ namespace Enf.OcsFFT.App.Views
                             int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatestForMeasurement(
                                 bufOut, hdr, out endOut, out winOut, out verOut, out epOut);
                             int n = Math.Min(gotIn, gotOut);
-                            if (n >= 128 && epIn == epOut && endIn > endBeforeIn && endOut > endBeforeOut)
+                            if (n >= 128 && epIn == epOut && endIn == endOut
+                                && Equals(winIn, winOut) && endIn > endBeforeIn
+                                && endOut > endBeforeOut
+                                && ScopeTapHub.Channels[vinCh].IsMsoSnapshotCurrent(verIn)
+                                && ScopeTapHub.Channels[voutCh].IsMsoSnapshotCurrent(verOut)
+                                && ReferenceEquals(hdr, ScopeTapHub.Current))
                             {
                                 var sIn = new double[n];
                                 var sOut = new double[n];
@@ -1034,10 +1062,15 @@ namespace Enf.OcsFFT.App.Views
                                 Array.Copy(bufOut, gotOut - n, sOut, 0, n);
                                 pts.Add(AnalogActiveLabEngine.AnalyzeSweptSineLockIn(sIn, sOut, hdr.SampleRateHz, actualStimHz));
                             }
+                            else rejected++;
                         }
+                        else rejected++;
                     }
-                    if (!_sweptSineCancelRequested)
-                        statusMsg = "HW Swept-Sine Lock-In complete (" + pts.Count + " synchronized points).";
+                    if (!_sweptSineCancelRequested && rejected > 0)
+                        statusMsg = "HW Swept-Sine partial: " + pts.Count + "/12 software-paired points; "
+                            + rejected + " rejected (stale/unequal Scope windows). Physical phase alignment unverified.";
+                    else if (!_sweptSineCancelRequested && pts.Count == 12)
+                        statusMsg = "HW Swept-Sine: 12/12 software-paired points (physical phase alignment unverified).";
                 }
                 catch (Exception ex)
                 {

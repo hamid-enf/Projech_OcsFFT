@@ -46,6 +46,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _paramsExpanded = true;
         private bool _refExpanded = true;
         private volatile bool _dacBusy;
+        private bool _rfDacStarted;
         private ScopeTapHub.Tap _scopeIqTap;
 
         private TransmissionLineResult _txRes;
@@ -895,6 +896,13 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_modRes == null) return;
             RfModSpecChart.ClearAll();
+            if (_modRes.SourceKind == "live-raw-adc")
+            {
+                RfModBotTitle.Text = "RAW SCOPE I/Q · PSD/CCDF not computed (no symbol timing)";
+                RfModSpecChart.SetAxisStyle("Baseband Offset (Hz)", "Not available",
+                    AxisTickStyle.Si, AxisTickStyle.Plain);
+                return;
+            }
             bool ccdf = RfModBotCombo != null && RfModBotCombo.SelectedIndex == 1;
             if (!ccdf)
             {
@@ -961,24 +969,36 @@ namespace Enf.OcsFFT.App.Views
             }
             var rxI = new double[n];
             var rxQ = new double[n];
-            double rms = 0.0;
+            double rms = 0.0, meanI = 0.0, meanQ = 0.0;
             int offI = nI - n, offQ = nQ - n;
+            for (int i = 0; i < n; i++) { meanI += bI[offI + i]; meanQ += bQ[offQ + i]; }
+            meanI /= n; meanQ /= n;
             for (int i = 0; i < n; i++)
-                rms += bI[offI + i] * bI[offI + i] + bQ[offQ + i] * bQ[offQ + i];
-            rms = Math.Sqrt(rms / n + 1e-18);
-            for (int i = 0; i < n; i++) { rxI[i] = bI[offI + i] / rms; rxQ[i] = bQ[offQ + i] / rms; }
+            {
+                rxI[i] = bI[offI + i] - meanI;
+                rxQ[i] = bQ[offQ + i] - meanQ;
+                rms += rxI[i] * rxI[i] + rxQ[i] * rxQ[i];
+            }
+            rms = Math.Sqrt(rms / n);
+            if (!(rms > 1e-9)) { RfHintText.Text = "Scope I/Q has no AC content after DC removal."; return; }
+            for (int i = 0; i < n; i++) { rxI[i] /= rms; rxQ[i] /= rms; }
 
-            ModulationResult mr = ModulationMath.Analyze(rxI, rxQ, 4, null);
+            // ADC samples are NOT symbol decisions. No timing recovery,
+            // reference bits or symbol rate: QPSK EVM/BER here is undefined.
             _modRes = new RfIqChainResult
             {
-                ModLabel = "Scope CH1/CH2 (QPSK fit)",
+                ModLabel = "Scope CH1/CH2 (raw normalized I/Q)",
+                SourceKind = "live-raw-adc",
+                SampleRateHz = hdr.SampleRateHz,
+                SymbolMetricsValid = false,
                 RxI = rxI, RxQ = rxQ,
-                IdealI = ModulationMath.IdealI(4), IdealQ = ModulationMath.IdealQ(4),
                 BasebandWaveI = rxI, BasebandWaveQ = rxQ,
-                EvmPercent = mr.EvmPercent, EvmDb = mr.EvmDb, MerDb = mr.MerDb, Ber = mr.Ber,
+                EvmPercent = double.NaN, EvmDb = double.NaN,
+                MerDb = double.NaN, Ber = double.NaN,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Scope I/Q software-paired only (physical synchrony unverified; {0} pts @ {1:F0} Hz) | fitted EVM = {2:F2}% ({3:F2} dB) | MER = {4:F2} dB",
-                    n, hdr.SampleRateHz, mr.EvmPercent, mr.EvmDb, mr.MerDb)
+                    "Raw Scope I/Q ({0} pts @ {1:F0} S/s); DC removed ({2:F3}/{3:F3} V), unit-RMS display only."
+                    + " No symbol timing/reference: EVM/MER/BER N/A. Software alignment only; physical simultaneity unverified.",
+                    n, hdr.SampleRateHz, meanI, meanQ)
             };
             RenderModPlotsAndMetrics();
             AnnounceRf("Pulled Scope CH1/CH2 into RF IQ Constellation");
@@ -986,28 +1006,59 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnExportIqWav(object sender, RoutedEventArgs e)
         {
-            if (_modRes == null || _modRes.BasebandWaveI.Length == 0) RunRfModSim();
-            if (_modRes == null) return;
+            if (_modRes == null || _modRes.BasebandWaveI.Length == 0)
+            {
+                RfHintText.Text = "Simulate RF link or pull live I/Q before exporting; no demo substitution.";
+                return;
+            }
+            double fs = _modRes.SampleRateHz;
+            if (!(fs > 0) || double.IsInfinity(fs) || fs > int.MaxValue / 8.0
+                || Math.Abs(fs - Math.Round(fs)) > 1e-6)
+            {
+                RfHintText.Text = "IQ WAV refused: unknown/unsupported source sample rate.";
+                return;
+            }
             var dlg = new SaveFileDialog { Filter = "Stereo IQ WAV (*.wav)|*.wav", FileName = "rflab_iq_baseband.wav" };
             if (dlg.ShowDialog(this) != true) return;
-            WavFile.Write(dlg.FileName, new[] { _modRes.BasebandWaveI, _modRes.BasebandWaveQ }, 48000.0, WavDepth.Float32);
-            AnnounceRf("Exported Stereo IQ WAV -> " + IOPath.GetFileName(dlg.FileName));
+            try
+            {
+                WavFile.Write(dlg.FileName, new[] { _modRes.BasebandWaveI, _modRes.BasebandWaveQ }, fs, WavDepth.Float32);
+                AnnounceRf("Exported " + _modRes.SourceKind + " I/Q @ "
+                    + fs.ToString("0.###", CultureInfo.InvariantCulture) + " S/s -> " + IOPath.GetFileName(dlg.FileName));
+            }
+            catch (Exception ex) { RfHintText.Text = "IQ WAV export refused: " + ex.Message; }
         }
 
         private void OnSendRfDac(object sender, RoutedEventArgs e)
         {
-            if (_dacBusy) return;
-            if (_modRes == null || _modRes.BasebandWaveI.Length < 16) RunRfModSim();
-            if (_modRes == null || _modRes.BasebandWaveI.Length < 16) return;
-
+            if (_dacBusy) { RfHintText.Text = "RF DAC command in flight; wait for its ACK."; return; }
+            if (_modRes == null || _modRes.BasebandWaveI.Length < 16)
+            {
+                RfHintText.Text = "Simulate RF link or pull live I/Q first; no implicit demo waveform.";
+                return;
+            }
+            double fsTarget = _modRes.SampleRateHz;
+            if (!(fsTarget > 0) || double.IsInfinity(fsTarget) || fsTarget > 1000000.0)
+            {
+                RfHintText.Text = "RF DAC with buffer ON refused: source sample clock "
+                    + fsTarget.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " S/s exceeds the specified 1 MS/s buffered settling path. Resample explicitly or use the Waveform Editor; no silent 1 kHz retime.";
+                return;
+            }
             int pts = Math.Min(4096, _modRes.BasebandWaveI.Length);
             double vref = 3.3;
             var volts = new double[pts];
             for (int i = 0; i < pts; i++) volts[i] = 1.65 + 0.55 * _modRes.BasebandWaveI[i];
             int clipped;
             ushort[] codes = DacClock.EncodeCodes(volts, vref, out clipped);
-            DacClock.DacClockPlan clk = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, 1000.0, pts, 1);
+            double loopHz = fsTarget / pts;
+            DacClock.DacClockPlan clk = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, loopHz, pts, 1);
             if (!string.IsNullOrEmpty(clk.Refusal)) { RfHintText.Text = "DAC refused: " + clk.Refusal; return; }
+            if (clk.Fs > 1000000.0)
+            {
+                RfHintText.Text = "DAC refused: rounded timer clock exceeds 1 MS/s buffered settling limit.";
+                return;
+            }
 
             var app = Application.Current as App;
             EnfBoardSettings link = app != null && app.Config != null ? app.Config.EnfBoard : new EnfBoardSettings();
@@ -1016,20 +1067,55 @@ namespace Enf.OcsFFT.App.Views
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string msg;
+                bool started = false;
                 try
                 {
                     EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
                     if (!SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, 0))
                         throw new InvalidOperationException("Connected board has no PA4 hardware DAC.");
-                    EnfDacEcho echo = board.SetDacWaveform(0, codes, clk.Psc, clk.Arr, 1000.0, 1);
+                    EnfDacEcho echo = board.SetDacWaveform(0, codes, clk.Psc, clk.Arr, loopHz, 1);
+                    started = echo.Running && echo.Received == echo.Points && echo.Points == pts
+                        && echo.Psc == clk.Psc && echo.Arr == clk.Arr;
+                    if (!started) throw new InvalidOperationException("DAC echo incomplete or mismatched; output state unknown (STOP if necessary).");
                     msg = "RF I -> PA4: firmware RUNNING ACK (pin NOT measured; "
                         + echo.Received + " pts, clipped=" + clipped + ", PSC=" + echo.Psc
                         + ", ARR=" + echo.Arr + ", f=" + clk.Fout.ToString("G9", CultureInfo.InvariantCulture)
-                        + " Hz, " + clk.Path + ", buffer ON). The IQ table is looped; discontinuities can create spurs.";
+                        + " Hz loop; fs=" + clk.Fs.ToString("G9", CultureInfo.InvariantCulture)
+                        + " S/s, " + clk.Path + ", buffer ON). IQ table repeats; boundary spurs possible."
+                        + (clk.Fs > 250000.0 ? " [!] Above the reported 250 kS/s dropout threshold; monitor underruns." : "");
                 }
                 catch (Exception ex) { msg = "RF DAC upload skipped: " + ex.Message; }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    _dacBusy = false;
+                    if (started) _rfDacStarted = true;
+                    AnnounceRf(msg);
+                }));
+            });
+        }
+
+        private void OnStopRfDac(object sender, RoutedEventArgs e)
+        {
+            if (_dacBusy) { RfHintText.Text = "Wait for RF DAC upload ACK before STOP."; return; }
+            EnfDevice board = BoardSession.Device;
+            if (board == null) { RfHintText.Text = "RF DAC STOP: no board session."; return; }
+            bool wasRfOutput = _rfDacStarted;
+            _dacBusy = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string msg;
+                bool stopped = false;
+                try
+                {
+                    board.SetDacStop(0);
+                    stopped = true;
+                    msg = "RF DAC1 STOP ACK (" + (wasRfOutput ? "RF table" : "no RF upload tracked")
+                        + "; PA4 voltage not measured; older firmware may keep boot tone).";
+                }
+                catch (Exception ex) { msg = "RF DAC1 STOP refused: " + ex.Message; }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (stopped) _rfDacStarted = false;
                     _dacBusy = false;
                     AnnounceRf(msg);
                 }));

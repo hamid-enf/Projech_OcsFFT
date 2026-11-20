@@ -78,7 +78,7 @@
                           Margin="0,8,0,0" Foreground="{DynamicResource Brush.TextDim}"
                           ToolTip="Generate one closed parametric curve into BOTH DAC channels on the same clock. Open XY view to see it.">
                     <StackPanel Margin="8,6,8,8">
-                        <TextBlock Text="A → X   ·   B → Y   ·   shared clock   ·   normalized −1…+1" Margin="0,0,0,6" />
+                        <TextBlock Text="A → X · B → Y · one shared clock · normalized −1…+1 · board speed is Figure turns/s below (preview Fs is separate)" Margin="0,0,0,6" TextWrapping="Wrap" />
                         <WrapPanel>
                             <TextBlock Text="Shape" VerticalAlignment="Center" />
                             <ComboBox x:Name="XyArtShape" Width="126" SelectedIndex="0" Margin="6,0,14,0">
@@ -86,8 +86,12 @@
                                 <ComboBoxItem Content="★ Star" /><ComboBoxItem Content="Butterfly" />
                                 <ComboBoxItem Content="Lissajous 3:2" />
                             </ComboBox>
+                            <TextBlock Text="Figure turns/s" VerticalAlignment="Center" />
+                            <TextBox x:Name="XyArtTargetBox" Width="62" Text="200" Margin="6,0,14,0"
+                                     TextChanged="OnXyArtClockChanged"
+                                     ToolTip="Hardware XY figure traversals per second, independent of the preview's Sample Rate. fs on PA4 AND PA5 = f* × Points / Turns; default 200 Hz requests ~102.4 kS/s at 512 points/turn (timer integers set the actual plan). This is not the frequency of every X/Y harmonic." />
                             <TextBlock Text="Points" VerticalAlignment="Center" />
-                            <TextBox x:Name="XyArtPoints" Width="48" Text="512" Margin="6,0,14,0" ToolTip="32..4096 samples per closed loop; both DACs get the same length." />
+                            <TextBox x:Name="XyArtPoints" Width="48" Text="512" Margin="6,0,14,0" ToolTip="64..4096 samples per turn, 4096 total max; both DACs get the SAME uncut table." />
                             <TextBlock Text="Turns" VerticalAlignment="Center" />
                             <TextBox x:Name="XyArtTurns" Width="34" Text="1" Margin="6,0,14,0" ToolTip="Integer 1..16: one or more closed passes per table." />
                             <TextBlock Text="Rotation °" VerticalAlignment="Center" />
@@ -107,8 +111,11 @@
                             <Button Content="Build A + B → XY preview" Click="OnBuildXyArt" Margin="8,0,0,0"
                                     ToolTip="Replace both tables atomically; per-channel output scale/offset remains under your control. Send PAIR to Signal Lab when ready." />
                             <Button Content="Upload XY pair → DAC A+B → Sync" Click="OnUploadXyPair"
-                                    Margin="8,0,0,0" ToolTip="Upload A then B through the existing verified DAC path; restart both from sample zero with SET_DAC_SYNC. Requires new firmware and both channels available." />
+                                    Margin="8,0,0,0" ToolTip="Figure turns/s means the full shape traversals per second, NOT independent A/B frequencies. Upload both WHOLE tables with one N/PSC/ARR (never cut individual harmonics), then sync their origins. Requires two hardware DAC channels; ACK is not a measured pin." />
                         </WrapPanel>
+                        <TextBlock x:Name="XyArtClockText" Margin="0,7,0,0" FontFamily="Consolas" FontSize="11"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="Build a matched pair to see its loop/turn frequencies." />
                     </StackPanel>
                 </Expander>
                 <WrapPanel Margin="0,8,0,0">
@@ -329,10 +336,10 @@
                             <TextBlock Text="f* (Hz):" VerticalAlignment="Center" Margin="0,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="HwTargetBox" MinWidth="72" Text="1000"
-                                     ToolTip="The target output frequency. The solver finds the timer PSC/ARR that hits it EXACTLY with the seamless loop (f = K·TIMxCLK/(S·(PSC+1)(ARR+1)) — all integers); when no integer divider exists the best one is reported with its honest ppm error." />
+                                     ToolTip="The target output frequency for ordinary channel waveforms. XY Art uses its own Figure turns/s control above. The solver finds the timer PSC/ARR that hits it EXACTLY with the seamless loop (f = K·TIMxCLK/(S·(PSC+1)(ARR+1)) — all integers); when no integer divider exists the best one is reported with its honest ppm error." />
                             <TextBlock Text="TIMxCLK:" VerticalAlignment="Center" Margin="8,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
-                            <TextBox x:Name="HwTimclkBox" MinWidth="88" Text="240000000"
+                            <TextBox x:Name="HwTimclkBox" MinWidth="88" Text="240000000" TextChanged="OnXyArtClockChanged"
                                      ToolTip="The timer kernel clock (H743 @ 480 MHz core: APB1 120 MHz × 2 = 240 MHz; a 400 MHz core gives 200 MHz — the exactness depends on it)." />
                             <TextBlock Text="Vref:" VerticalAlignment="Center" Margin="8,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />

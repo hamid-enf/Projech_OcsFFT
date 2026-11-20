@@ -77,18 +77,18 @@
                 <!-- Left column: s/div + Display + Recorder -->
                 <Border DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Top"
                         Background="#AA232329" BorderBrush="#FF3A3A42" BorderThickness="1"
-                        CornerRadius="6" Padding="8,5,8,6">
-                    <StackPanel Width="174">
-                        <Grid>
-                            <TextBlock Text="s/div" FontSize="11"
+                        CornerRadius="6" Padding="12,6,12,8">
+                    <StackPanel Width="220">
+                        <StackPanel>
+                            <TextBlock Text="TIME / DIV · 10 divisions" FontSize="11" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBlock x:Name="SdivReadout" Text="200 µs/div" FontSize="11"
-                                       FontFamily="Consolas" HorizontalAlignment="Right"
+                                       FontFamily="Consolas" TextWrapping="Wrap" Margin="0,3,0,0"
                                        Foreground="{DynamicResource Brush.Text}" />
-                        </Grid>
-                        <Slider x:Name="SdivSlider" Minimum="0" Maximum="18" Value="7"
+                        </StackPanel>
+                        <Slider x:Name="SdivSlider" Minimum="0" Maximum="21" Value="10"
                                 IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
-                                Margin="0,4,0,0" />
+                                Margin="0,5,0,0" ToolTip="1-2-5 ladder: 100 ns/div to 1 s/div. Below the sample resolution the readout reports the real 2-sample floor; no synthetic ADC bandwidth is implied." />
                         <TextBlock Text="DISPLAY &amp; RENDER" FontSize="10.5" Margin="0,6,0,2"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <UniformGrid Columns="2">
@@ -372,7 +372,7 @@
                 <ColumnDefinition x:Name="DockLeftSplitCol" Width="0" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="DockRightSplitCol" Width="Auto" />
-                <ColumnDefinition x:Name="DockRightCol" Width="330" />
+                <ColumnDefinition x:Name="DockRightCol" Width="380" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition x:Name="DockTopRow" Height="0" />
