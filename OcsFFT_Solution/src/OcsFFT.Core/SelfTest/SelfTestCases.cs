@@ -43612,6 +43612,17 @@ steps:
                     && mp20Config.Length == 28 && mp20Config[22] == 0x56 && mp20Config[24] == LogicLaws.GroupH
                     && mp20Config[25] == 0x58 && mp20Config[26] == 1 && mp20Config[27] == 1,
                     "R187: LogicBlock.BuildConfig refuses 20 MS/s when maxPerf=false and frames TLV 0x58=1 at 20 MS/s Port H when maxPerf=true");
+                bool mp24RefusedOff = false, above24Refused = false;
+                try { LogicBlock.BuildConfig(24000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { mp24RefusedOff = true; }
+                try { LogicBlock.BuildConfig(24000001, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { above24Refused = true; }
+                byte[] mp24Config = LogicBlock.BuildConfig(24000000, 65504, 0, 0, 0, LogicLaws.GroupH, true);
+                SelfTest.Check(mp24RefusedOff && above24Refused && mp24Config.Length == 28
+                    && mp24Config[0] == 0x50 && mp24Config[2] == 0x00 && mp24Config[3] == 0x36
+                    && mp24Config[4] == 0x6E && mp24Config[5] == 0x01
+                    && mp24Config[25] == 0x58 && mp24Config[27] == 1,
+                    "Experimental 24 MS/s encodes little-endian rate and Max-Perf tag; normal mode and >24 MS/s refused");
 
                 // ---- R170: the live ring + the settle law -----------------
                 // His bench report: depth 10,000 at 1 MS/s failed with
@@ -44027,7 +44038,10 @@ steps:
                     && LogicLaws.AcceptStandardBoardRate(10000, false)
                     && !LogicLaws.AcceptRateMode(20000000, false)
                     && LogicLaws.AcceptRateMode(20000000, true)
-                    && !LogicLaws.AcceptRateMode(20000001, true)
+                    && LogicLaws.QuantizeTimerRate(24000000) == 24000000
+                    && LogicLaws.AcceptRateMode(24000000, true)
+                    && !LogicLaws.AcceptRateMode(24000000, false)
+                    && !LogicLaws.AcceptRateMode(24000001, true)
                     && LogicLaws.PortGroupName(0) == "Port H" && LogicLaws.PortGroupBadge(6) == "H"
                     && LogicLaws.PortGroupName(7) == "Port D" && LogicLaws.PortGroupBadge(12) == "D",
                     "R174.12: TIM4 quantization/rate window and legacy 7+6 protocol badges hold");
@@ -44221,14 +44235,16 @@ steps:
                     "R155: a dry-run plan is labelled as such (never mistaken for a real send)", plan);
 
                 // ---- R174.11: pure preset lookup + custom-rate survival + close release
-                SelfTest.Check(LogicLaws.PresetRatesHz.Length == 12
+                SelfTest.Check(LogicLaws.PresetRatesHz.Length == 13
                     && Math.Abs(LogicLaws.PresetRateAt(0) - 1000000.0) < 0.5
                     && Math.Abs(LogicLaws.PresetRateAt(3) - 10000000.0) < 0.5
                     && Math.Abs(LogicLaws.PresetRateAt(4) - 20000000.0) < 0.5
-                    && Math.Abs(LogicLaws.PresetRateAt(10) - 10000.0) < 0.5
-                    && Math.Abs(LogicLaws.PresetRateAt(11) - 1000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(5) - 24000000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(11) - 10000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(12) - 1000.0) < 0.5
                     && LogicLaws.ExactPresetIndex(2000000.0) == 1
                     && LogicLaws.ExactPresetIndex(20000000.0) == 4
+                    && LogicLaws.ExactPresetIndex(24000000.0) == 5
                     && LogicLaws.ExactPresetIndex(1500000.0) == -1
                     && LogicLaws.NearestPresetIndex(10000000.0) == 3
                     && LogicLaws.NearestPresetIndex(1400000.0) == 0

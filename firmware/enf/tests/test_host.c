@@ -3620,7 +3620,9 @@ static int r662_match(const ENF_DecodeFrame *got, int n,
  * Analyzer's Max-Performance ceiling). A "capacity" measured past the
  * hardware's own ceiling is a number about arithmetic, not about this
  * instrument, so the search stops here and SAYS it stopped. */
-#define R662_RATE_CEILING  ENF_LOGIC_MAXPERF_RATE
+/* Historical R662 bandwidth measurements used 20 MS/s; do not re-label
+ * those measurements as validating the experimental 24 MS/s timer rate. */
+#define R662_RATE_CEILING  20000000u
 
 static uint32_t r662_sustainable_hz(uint8_t nch, uint8_t tm, uint16_t k)
 {
@@ -3885,7 +3887,7 @@ static void r662_b12_pool_tests(void)
      * compressible the capture is, and for incompressible data at the
      * Max-Performance rate it is not close. */
     {
-        uint64_t slice_pairs = ((uint64_t)ENF_LOGIC_MAXPERF_RATE
+        uint64_t slice_pairs = ((uint64_t)R662_RATE_CEILING
                                 * (uint64_t)ENF_LOGIC_POLL_SLICE_US)
                                / 1000000ull;         /* worst case: 1 pair
                                                       * per sample */
@@ -8365,11 +8367,25 @@ int main(void)
             check("logic: 20 MS/s is accepted once Max-Performance has quiesced contenders",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.rate_hz == 20000000u);
+            /* Experimental 24 MS/s: protocol gate/echo only, not a board bandwidth test. */
+            hi[2] = 0x00u; hi[3] = 0x36u; hi[4] = 0x6Eu; hi[5] = 0x01u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 194, hi, k);
+            check("logic: experimental 24 MS/s accepted in Max-Perf mode",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.rate_hz == 24000000u);
+            hi[2] = 0x01u; /* 24,000,001 exceeds the experimental ceiling */
+            feed_cmd(ENF_CMD_SET_LOGIC, 195, hi, k);
+            check("logic: above experimental 24 MS/s rejected",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 193, &mp_off, 1u);
             check("logic: LOGIC_MAXPERF(0) drops rate back to safe 1 MS/s window",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.maxperf == 0u
                   && dev.logic.rate_hz == 1000000u);
+            hi[2] = 0x00u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 196, hi, k);
+            check("logic: experimental 24 MS/s requires Max-Perf",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
         }
 
         {   /* R184: ENF_CalcVrefUv + GET_INFO TagVrefMeasUv (0x48) */

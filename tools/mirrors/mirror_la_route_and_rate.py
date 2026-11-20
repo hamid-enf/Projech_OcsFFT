@@ -29,7 +29,14 @@ def field(text, name):
 clk = define(fw, 'ENF_LOGIC_TIM_CLK_HZ')
 cap = define(fw, 'ENF_LOGIC_MAXPERF_RATE')
 assert clk == field(core, 'TimerClockHz') == 240_000_000
-assert cap == field(core, 'MaxPerfRateHz') == 20_000_000
+assert cap == field(core, 'MaxPerfRateHz') == 24_000_000
+assert '20000000,\n            24000000,' in core
+assert 'Content="20 MS/s (Max Perf)"' in xaml.read_text()
+assert xaml.read_text().count('Content="24 MS/s (Experimental Max Perf)"') == 2
+assert 'SetRateComboIndexSilently(LogicLaws.ExactPresetIndex(wanted));' in ui
+assert 'OnRateChanged(sender, e);' in ui
+assert '24000000u' in (root / 'firmware/enf/tests/test_host.c').read_text()
+assert 'arr == 9u' in (root / 'firmware/enf/tests/stubs/test_port_stub.c').read_text()
 # Feasible TIM4 periods are NOT proof that the DMA/host/link can keep up.
 for ticks, expected_one, expected_three in ((12, 2.5, 7.5),
                                              (10, 3.0, 9.0),
@@ -95,4 +102,4 @@ assert any(e.get(x) == 'DecodeSourceCombo' for e in dock[0].iter())
 assert any(e.get(x) == 'DecodeExecutionText' for e in dock[0].iter())
 assert not any(e.get(x) == 'DecodeExecutionText' for e in dock[1].iter())
 print('LA route/rate: clock/caps, payload arithmetic, push/poll, host execution and sticky source card PASS')
-print('No statement about >20 MS/s hardware feasibility follows from these assertions.')
+print('24 MS/s is an experimental timer request, not a board DMA/link throughput result.')

@@ -25,7 +25,7 @@ namespace Enf.OcsFFT.App.Views
     public sealed class RoutedEventArgs : EventArgs { }
     public sealed class CheckBox { public bool? IsChecked; }
     public sealed class TextControl { public string Text = ""; }
-    public static class LogicLaws { public const double MaxPerfRateHz=20000000.0, MaxRateHz=10000000.0; }
+    public static class LogicLaws { public const double MaxPerfRateHz=24000000.0, MaxRateHz=10000000.0; }
     public static class WorkbenchInstruments
     { public const string Oscilloscope="scope", DigitalScope="digital", ArbEditor="arb", SignalLab="lab"; }
     public partial class LogicAnalyzerWindow
@@ -70,7 +70,7 @@ namespace Enf.OcsFFT.App.Views
         static LogicAnalyzerWindow Window(int mode)
         { Enf.OcsFFT.App.Services.BoardSession.UsableDevice = mode<0 ? null : new Enf.OcsFFT.Transport.EnfDevice { Mode=mode }; return new LogicAnalyzerWindow(); }
         static bool OfflineOn() { var w=Window(-1); w.Toggle(true); return w.Checked && w.Held==4 && w.Hint.Contains("not yet confirmed") && !w.Hint.Contains("quiesced in hardware"); }
-        static bool SuccessOn() { var w=Window(0); w.Toggle(true); return w.Checked && w.Held==4 && w.Rate==20000000.0 && w.Hint.Contains("acknowledged") && w.Hint.Contains("not measured"); }
+        static bool SuccessOn() { var w=Window(0); w.Toggle(true); return w.Checked && w.Held==4 && w.Rate==24000000.0 && w.Hint.Contains("experimental") && w.Hint.Contains("acknowledged") && w.Hint.Contains("not measured"); }
         static bool Unsupported() { var w=Window(1); w.Toggle(true); return w.Unchecked && w.Held==0 && w.Rate==1000000.0 && w.Hint.Contains("unsupported") && !w.Hint.Contains(" LA ON"); }
         static bool UnknownOn() { var w=Window(2); w.Toggle(true); return w.Checked && w.Held==4 && w.Rate==1000000.0 && w.Hint.Contains("not confirmed") && w.Hint.Contains("Untick"); }
         static bool UnknownOff() { var w=Window(0); w.Toggle(true); Enf.OcsFFT.App.Services.BoardSession.UsableDevice.Mode=2; w.Toggle(false); return w.Checked && w.Held==4 && w.Hint.Contains("not confirmed") && !w.Hint.Contains("are released"); }

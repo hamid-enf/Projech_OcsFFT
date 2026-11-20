@@ -126,7 +126,10 @@ internal static class MaxPerfTest
             d.Open(); var wave=new ushort[16]; for(int i=0;i<wave.Length;i++) wave[i]=2048;
             d.SetDacWaveform(0,wave,0,239,1000.0);
             bool on=d.SetLogicMaxPerf(true); bool active=d.IsLogicMaxPerfActive && !Unknown(d);
-            var onEcho=d.SetLogic(20000000,64,0,0,0); bool encodedOn=onEcho.MaxPerf && onEcho.RateHz==20000000;
+            var onEcho=d.SetLogic(20000000,64,0,0,0);
+            var experimentalEcho=d.SetLogic(24000000,64,0,0,0);
+            bool encodedOn=onEcho.MaxPerf && onEcho.RateHz==20000000
+                && experimentalEcho.MaxPerf && experimentalEcho.RateHz==24000000;
             d.Configure(Request()); int before=b.StartCommands; bool refused=Fails(() => d.Start());
             bool noStart=b.StartCommands==before;
             if (d.State==DeviceState.Streaming) { d.Stop(); d.Configure(Request()); }

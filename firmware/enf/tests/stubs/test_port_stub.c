@@ -2562,6 +2562,27 @@ int main(void)
         check("r671 r-02: 20 MS/s is exact (240/12)",
               ENF_LogicSolveTimerRate(ENF_TIM_CLK, 20000000u, &psc, &arr)
                   == 20000000u && arr == 11u);
+        check("experimental 24 MS/s is an exact TIM4 divisor (240/10)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 24000000u, &psc, &arr)
+                  == 24000000u && psc == 0u && arr == 9u);
+        {
+            int normal, maxp24, over24;
+            port->logic_stop(NULL);
+            (void)port->logic_maxperf(NULL, 0u);
+            normal = port->logic_start(NULL, 24000000u, 1024u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            (void)port->logic_maxperf(NULL, 1u);
+            maxp24 = port->logic_start(NULL, 24000000u, 1024u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            port->logic_stop(NULL);
+            over24 = port->logic_start(NULL, 24000001u, 1024u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            port->logic_stop(NULL);
+            (void)port->logic_maxperf(NULL, 0u);
+            check("experimental 24 MS/s requires Max-Perf; 24,000,001 is rejected",
+                  normal == ENF_LOGIC_ERR_CONFIG && maxp24 == 0
+                  && over24 == ENF_LOGIC_ERR_CONFIG);
+        }
         {
             int normal, maxp;
             port->logic_stop(NULL);

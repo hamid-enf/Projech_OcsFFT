@@ -104,7 +104,7 @@ def main(argv):
     print("CONDITIONAL REVIEW ONLY: submitted measurements meet numeric gates. "
           "Instrument logs, DMA/DMAMUX counters, firmware revision, simultaneous "
           "resource behaviour and Windows build must still be verified; "
-          "do NOT raise the 20 MS/s product ceiling from this script alone.")
+          "do NOT certify experimental 24 MS/s board capture from this script alone.")
     return 0
 
 

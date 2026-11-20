@@ -1812,13 +1812,18 @@ namespace Enf.OcsFFT.Transport
                     bool hostStopped = (devCal.State == DeviceState.Idle);
                     bool dacQuiesced = !fakeCal.DacIsRunning(0);
                     EnfDevice.EnfLogicEcho echo20M = devCal.SetLogic(20000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    EnfDevice.EnfLogicEcho echo24M = devCal.SetLogic(24000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    bool above24Refused = false;
+                    try { devCal.SetLogic(24000001, 65504, 0, 0, 0, LogicLaws.GroupH); }
+                    catch (ArgumentException) { above24Refused = true; }
                     bool mpDisabled = devCal.SetLogicMaxPerf(false);
                     bool dacRestored = fakeCal.DacIsRunning(0);
                     SelfTest.Check(refusedBeforeMaxPerf && mpEnabled
                         && hostStopped && dacQuiesced
                         && echo20M.RateHz == 20000000 && echo20M.Depth == 65504 && echo20M.Groups == LogicLaws.GroupH
-                        && mpDisabled && !devCal.IsLogicMaxPerfActive && dacRestored,
-                        "R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit");
+                        && echo24M.RateHz == 24000000 && echo24M.Depth == 65504 && echo24M.Groups == LogicLaws.GroupH
+                        && above24Refused && mpDisabled && !devCal.IsLogicMaxPerfActive && dacRestored,
+                        "R187: Max-Perf syncs host Stop(), retains 20 MS/s, requests experimental 24 MS/s Port H, refuses above 24 and restores DAC on exit");
                 }
             }
         }

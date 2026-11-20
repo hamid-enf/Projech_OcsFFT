@@ -19,7 +19,8 @@ namespace Enf.OcsFFT.Charting.Views
         // At wider views a label per sample is misleading (density is not a
         // sequence of known individual levels) and expensive to repaint.
         private const int MaxLevelLabelSamples = 256;
-        private const int MaxHoverRunWalk = 4096;
+        private const int MaxHoverRunWalk = 65536;
+        private const int MaxAverageCycles = 64;
         private static readonly Brush Back = BrushOf(17, 22, 30);
         private static readonly Brush Rail = BrushOf(28, 30, 38);
         private static readonly Brush RailAlternate = BrushOf(33, 39, 50);
@@ -82,7 +83,7 @@ namespace Enf.OcsFFT.Charting.Views
         private double _hoverX;
         private sealed class LevelRun
         {
-            public int Start, End, NextEnd, Level;
+            public int Start, End, NextEnd, SegmentStart, SegmentEnd, Level;
             public bool StartIsEdge, EndIsEdge, NextEndIsEdge;
         }
         /// <summary>Marker drags snap only to observed edges on this selected lane.</summary>
@@ -332,6 +333,7 @@ namespace Enf.OcsFFT.Charting.Views
                 nextEdge = nextEnd < segEnd && (_words[nextEnd] & mask) != next;
             }
             run = new LevelRun { Start = start, End = end, NextEnd = nextEnd,
+                SegmentStart = segStart, SegmentEnd = segEnd,
                 Level = level == 0 ? 0 : 1, StartIsEdge = startEdge,
                 EndIsEdge = endEdge, NextEndIsEdge = nextEdge };
             return true;
@@ -414,6 +416,50 @@ namespace Enf.OcsFFT.Charting.Views
         { double span = _to - _from; double scale = span < 1e-6 ? 1e9 : span < 1e-3 ? 1e6 : span < 1 ? 1e3 : 1;
           return (seconds * scale).ToString("0.###", CultureInfo.InvariantCulture)
               + (scale == 1e9 ? " ns" : scale == 1e6 ? " µs" : scale == 1e3 ? " ms" : " s"); }
+        private static string Duration(double seconds)
+        {
+            double scale = seconds < 1e-6 ? 1e9 : seconds < 1e-3 ? 1e6 : seconds < 1 ? 1e3 : 1;
+            return (seconds * scale).ToString("0.###", CultureInfo.InvariantCulture)
+                + (scale == 1e9 ? " ns" : scale == 1e6 ? " µs" : scale == 1e3 ? " ms" : " s");
+        }
+        private static string Frequency(double hz)
+        {
+            double scale = hz >= 1e6 ? 1e6 : hz >= 1e3 ? 1e3 : 1;
+            return (hz / scale).ToString("0.###", CultureInfo.InvariantCulture)
+                + (scale == 1e6 ? " MHz" : scale == 1e3 ? " kHz" : " Hz");
+        }
+
+        // Same source segment and a bounded 64-cycle/65k-sample search. No
+        // interpolation, no crossing an unknown gap, no average of a partial
+        // cycle. This readout is available even when the viewport is wide.
+        private bool TryAverageCycles(int lane, LevelRun run, out int cycles,
+            out long highSamples, out long lowSamples)
+        {
+            cycles = 0; highSamples = lowSamples = 0;
+            int rise = run.Level == 1 ? run.Start : run.End;
+            if (run.Level == 1 && !run.StartIsEdge || run.Level == 0 && !run.EndIsEdge)
+                return false;
+            int limit = (int)Math.Min((long)run.SegmentEnd, (long)rise + MaxHoverRunWalk);
+            uint mask = 1u << lane;
+            int cursor = rise;
+            while (cycles < MaxAverageCycles && cursor < limit)
+            {
+                if (cursor <= run.SegmentStart || (_words[cursor] & mask) == 0
+                    || (_words[cursor - 1] & mask) != 0) break;
+                int highEnd = cursor + 1;
+                while (highEnd < limit && (_words[highEnd] & mask) != 0) highEnd++;
+                if (highEnd >= limit || highEnd >= run.SegmentEnd) break;
+                int lowEnd = highEnd;
+                while (lowEnd < limit && (_words[lowEnd] & mask) == 0) lowEnd++;
+                if (lowEnd >= limit || lowEnd >= run.SegmentEnd) break;
+                highSamples += highEnd - cursor;
+                lowSamples += lowEnd - highEnd;
+                cycles++;
+                cursor = lowEnd;
+            }
+            return cycles > 0;
+        }
+
         // Labels are source levels, not decoder guesses. Only show them when
         // individual samples have enough pixels; density bins can contain
         // both levels and must NEVER receive a fabricated 0/1 label.
@@ -448,14 +494,12 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
-        // Cursor arrows are a LOCAL view of the two observed adjacent runs;
-        // the hint below explicitly refuses to call this an analog duty
-        // measurement. We never walk through a segment seam or scan a whole
-        // retained capture during a mouse move.
+        // Cursor arrows show observed edge-to-edge spans in source time.
+        // The tooltip remains measurable when the arrows are too small to fit.
+        // We never cross a segment seam or scan the whole retained capture.
         private void DrawHoverRun(DrawingContext dc, int[] rows, double h, Rect plot)
         {
-            if (_hoverLane < 0 || _dragKind != 0 || _exact == null || _words == null
-                || _after - _first > MaxLevelLabelSamples || h < 24
+            if (_hoverLane < 0 || _dragKind != 0 || _words == null || h < 24
                 || _hoverX < plot.Left || _hoverX > plot.Right) return;
             int row = Array.IndexOf(rows, _hoverLane);
             if (row < 0 || !_visible[_hoverLane]) return;
@@ -464,31 +508,33 @@ namespace Enf.OcsFFT.Charting.Views
             int sample = (int)Math.Floor(sourceAt);
             LevelRun run;
             if (!TryLevelRun(_hoverLane, sample, out run)) return;
-            DrawHoverSpan(dc, run.Start, run.End, run.EndIsEdge,
-                run.StartIsEdge && run.EndIsEdge, run.Level, _hoverLane,
-                plot.Top + row * h, h, plot);
-            if (run.NextEnd > run.End)
-                DrawHoverSpan(dc, run.End, run.NextEnd, run.NextEndIsEdge,
-                    run.EndIsEdge && run.NextEndIsEdge, 1 - run.Level,
+            if (run.StartIsEdge && run.EndIsEdge)
+                DrawHoverSpan(dc, run.Start, run.End, run.Level, _hoverLane,
+                    plot.Top + row * h, h, plot);
+            if (run.EndIsEdge && run.NextEndIsEdge && run.NextEnd > run.End)
+                DrawHoverSpan(dc, run.End, run.NextEnd, 1 - run.Level,
                     _hoverLane, plot.Top + row * h, h, plot);
         }
 
-        private void DrawHoverSpan(DrawingContext dc, int start, int end, bool hasEdge,
-            bool complete, int level, int lane, double y, double h, Rect plot)
+        private void DrawHoverSpan(DrawingContext dc, int start, int end,
+            int level, int lane, double y, double h, Rect plot)
         {
-            int right = hasEdge ? end : end - 1;
+            int right = end;
             double a = Math.Max(plot.Left, X(_t0 + start / _rate));
             double b = Math.Min(plot.Right, X(_t0 + right / _rate));
-            if (b - a < 30) return;
+            if (b - a < 3) return; // sub-pixel spans cannot carry two truthful edge caps
+            double inset = Math.Min(3, (b - a) / 4);
             double cy = y + h * (level == 1 ? .41 : .66);
-            dc.DrawLine(LanePens[lane], new Point(a + 3, cy), new Point(b - 3, cy));
-            dc.DrawLine(LanePens[lane], new Point(a + 3, cy - 3), new Point(a + 3, cy + 3));
-            dc.DrawLine(LanePens[lane], new Point(b - 3, cy - 3), new Point(b - 3, cy + 3));
-            string span = (complete ? "" : "≥ ") + (right - start).ToString(
-                CultureInfo.InvariantCulture) + " smp";
-            FormattedText text = F((level == 1 ? "1: " : "0: ") + span, 10, LaneBrushes[lane]);
-            if (b - a >= text.Width + 8 && h >= 32)
-                dc.DrawText(text, new Point((a + b - text.Width) * .5, cy + 2));
+            dc.DrawLine(LanePens[lane], new Point(a + inset, cy), new Point(b - inset, cy));
+            dc.DrawLine(LanePens[lane], new Point(a + inset, cy - 3), new Point(a + inset, cy + 3));
+            dc.DrawLine(LanePens[lane], new Point(b - inset, cy - 3), new Point(b - inset, cy + 3));
+            if (b - a >= 32 && h >= 32)
+            {
+                string span = Duration((right - start) / _rate);
+                FormattedText text = F((level == 1 ? "1: " : "0: ") + span, 10, LaneBrushes[lane]);
+                if (b - a >= text.Width + 8)
+                    dc.DrawText(text, new Point((a + b - text.Width) * .5, cy + 2));
+            }
         }
 
         protected override void OnRender(DrawingContext dc)
@@ -763,24 +809,41 @@ namespace Enf.OcsFFT.Charting.Views
                     int index = (int)Math.Floor(sourceAt);
                     string detail = "D" + lane + " · source sample " + index.ToString("N0", CultureInfo.InvariantCulture)
                         + " · " + ((_words[index] >> lane) & 1u) + " · " + Tick(_t0 + index / _rate)
-                        + (_density != null ? " · density can mix levels at one pixel; zoom for exact 0/1" : "")
+                        + (_density != null ? " · density can mix levels at one pixel; readout uses retained source sample" : "")
                         + (IsSeam(index) ? " · seam; continuity unknown" : "")
                         + (string.IsNullOrEmpty(_portTips[lane]) ? "" : " · " + _portTips[lane]);
                     LevelRun run;
-                    if (_exact != null && _after - _first <= MaxLevelLabelSamples
-                        && TryLevelRun(lane, index, out run))
+                    if (TryLevelRun(lane, index, out run))
                     {
-                        bool complete = run.StartIsEdge && run.EndIsEdge && run.NextEndIsEdge;
-                        if (complete && run.NextEnd > run.End)
+                        if (run.StartIsEdge && run.EndIsEdge)
+                            detail += "\nObserved T" + run.Level + " "
+                                + Duration((run.End - run.Start) / _rate);
+                        else
+                            detail += "\nT" + run.Level + " incomplete (capture edge, seam, or search limit).";
+                        bool complete = run.StartIsEdge && run.EndIsEdge && run.NextEndIsEdge
+                            && run.NextEnd > run.End;
+                        if (complete)
                         {
                             int high = run.Level == 1 ? run.End - run.Start : run.NextEnd - run.End;
                             int low = run.Level == 0 ? run.End - run.Start : run.NextEnd - run.End;
-                            detail += "\nObserved T1 " + high + " samples · T0 " + low
-                                + " samples · sampled duty " + (100.0 * high / (high + low)).ToString(
+                            double period = (high + low) / _rate;
+                            detail += "\nT1 " + Duration(high / _rate) + " · T0 " + Duration(low / _rate)
+                                + " · period " + Duration(period) + " · f " + Frequency(1 / period)
+                                + " · sampled duty " + (100.0 * high / (high + low)).ToString(
                                     "0.#", CultureInfo.InvariantCulture) + "%";
                         }
-                        else detail += "\nRun is cut by a seam, capture edge, or bounded search; no complete cycle measured.";
-                        detail += " · discrete sample widths, NOT physical pulse duty or proof of every clock edge.";
+                        int cycles; long highSum, lowSum;
+                        if (TryAverageCycles(lane, run, out cycles, out highSum, out lowSum))
+                        {
+                            double mean = (highSum + lowSum) / (cycles * _rate);
+                            detail += "\n" + cycles + " complete cycles: mean period " + Duration(mean)
+                                + " · mean f " + Frequency(1 / mean) + " · mean T1 "
+                                + Duration(highSum / (cycles * _rate)) + " · mean T0 "
+                                + Duration(lowSum / (cycles * _rate)) + " · mean sampled duty "
+                                + (100.0 * highSum / (highSum + lowSum)).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+                        }
+                        if (!complete) detail += "\nNo complete adjacent T1/T0 pair at cursor; partial spans are not a period.";
+                        detail += "\nDigital sample widths, not analog pulse duty or proof of every clock edge.";
                     }
                     detail += "\nWheel / right-drag ↑↓←→ zoom · left-drag pan · double-click fit";
                     if (!Equals(ToolTip, detail)) ToolTip = detail;

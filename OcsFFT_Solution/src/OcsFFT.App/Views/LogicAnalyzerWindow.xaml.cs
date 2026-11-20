@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _maxPerfGuard = false;
         // R174.12: Oscilloscope-style dual rate sliders (Decade + Mantissa) +
         // STM32H743 ceiling gate (sliders move freely; board runs are blocked
-        // whenever the dial sits above 10 MS/s normal / 20 MS/s Max-Perf).
+        // whenever the dial sits above 10 MS/s normal / 24 MS/s experimental Max-Perf).
         private bool _rateDialGuard = false;
         private bool _rateOverCeiling = false;
         private double _dialRequestedRate = 1000000.0;
@@ -577,7 +577,7 @@ namespace Enf.OcsFFT.App.Views
             if (RateRangeText != null)
             {
                 RateRangeText.Text = FormatRate(LogicLaws.MinRateHz) + " .. "
-                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..20 MS/s Max-Perf)";
+                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..24 MS/s experimental Max-Perf)";
             }
             if (RateBox != null)
             {
@@ -746,7 +746,7 @@ namespace Enf.OcsFFT.App.Views
                         // Coalesce rapid mouse moves into the 33 ms Live tick.
                         // Calling OnLiveTick synchronously on EVERY drag event
                         // copied/scanned the whole tail repeatedly and made
-                        // a low-rate interactive zoom feel slower than 20M.
+                        // a low-rate interactive zoom feel slower than high-speed capture.
                         _liveDirty = true;
                     }
                 }
@@ -2557,10 +2557,10 @@ namespace Enf.OcsFFT.App.Views
                 _rateOverCeiling = true;
                 UpdateRateDialVerdict(dialHz, true);
                 HintText.Text = "\u26a0 Dial rate " + FormatRate(dialHz)
-                    + " exceeds the optimal STM32H743 ceiling (" + FormatRate(ceiling)
+                    + " exceeds the configured STM32H743 rate limit (" + FormatRate(ceiling)
                     + ") \u2014 board Capture and \u25cf Live are blocked until lowered"
                     + (!IsMaxPerfActive() && dialHz <= LogicLaws.MaxPerfRateHz
-                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 20 MS/s)."
+                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 24 MS/s experimental)."
                         : ".");
                 return;
             }
@@ -2579,6 +2579,8 @@ namespace Enf.OcsFFT.App.Views
             OnRateChangedLaneWidths();
             ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
+                + (_captureRate >= LogicLaws.MaxPerfRateHz
+                    ? " (experimental: board sampling and link throughput unverified)" : "")
                 + (Math.Abs(exactHz - dialHz) >= 1.0
                     ? " (quantized from dial " + FormatRate(dialHz) + " to exact 240 MHz TIM4 divisor)"
                     : " (exact 240 MHz TIM4 divisor)")
@@ -2601,13 +2603,20 @@ namespace Enf.OcsFFT.App.Views
             bool maxPerf = IsMaxPerfActive();
             if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
-                // R180: selecting 20 MS/s in RateCombo or QuickRateCombo automatically
-                // engages Max-Performance LA hardware+software quiesce in one click
-                // instead of silently rejecting the selection!
+                // Selecting either 20 or 24 MS/s first quiesces the board.
+                // The toggle defaults to the experimental maximum: restore the
+                // selected preset after the quiesce ACK so 20 stays 20.
                 if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true) && MaxPerfCheck != null)
                 {
                     MaxPerfCheck.IsChecked = true;
                     SyncQuickBarControls();
+                    Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+                    if (IsMaxPerfActive() && (board == null
+                        || (board.IsLogicMaxPerfActive && !board.IsLogicMaxPerfStateUnknown)))
+                    {
+                        SetRateComboIndexSilently(LogicLaws.ExactPresetIndex(wanted));
+                        OnRateChanged(sender, e);
+                    }
                     return;
                 }
                 HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
@@ -2633,6 +2642,8 @@ namespace Enf.OcsFFT.App.Views
             OnRateChangedLaneWidths();
             ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
+                + (_captureRate >= LogicLaws.MaxPerfRateHz
+                    ? " (experimental: board sampling and link throughput unverified)" : "")
                 + " \u2014 the depth combo's duration and every decoder option follow it.";
             HintText.Text += _liveRateChangeNote;   // R619 defect #10
         }
@@ -2734,9 +2745,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             string hwNote;
-            bool hw20M = TryApplyHardwareMaxPerf(true, out hwNote);
+            bool hwMaxPerf = TryApplyHardwareMaxPerf(true, out hwNote);
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
-            if (!hw20M && board != null)
+            if (!hwMaxPerf && board != null)
             {
                 bool uncertain = board.IsLogicMaxPerfStateUnknown || board.IsLogicMaxPerfActive;
                 _maxPerfGuard = true;
@@ -2754,7 +2765,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _rateOverCeiling = false;
-            _captureRate = hw20M ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;
+            _captureRate = hwMaxPerf ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;
             _dialRequestedRate = _captureRate;
             SetRateComboIndexSilently(IndexOfRate(_captureRate));
             SyncQuickBarControls();
@@ -2776,7 +2787,7 @@ namespace Enf.OcsFFT.App.Views
             // CAN Analyzer decodes files and PatternOut is retired — never held.
             HoldMaxPerfInstruments();
             HintText.Text = "Max-performance LA selected (" + FormatRate(_captureRate)
-                + "): competing instruments are held in software; "
+                + ", experimental: board sampling and link throughput unverified): competing instruments are held in software; "
                 + (board != null ? "the board acknowledged the quiesce request, physical state is not measured."
                     : "hardware state is not yet confirmed (no board).")
                 + hwNote + " Untick to request release.";
@@ -3149,7 +3160,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (20 MS/s)."
+                        ? " or tick Max-performance LA (24 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return null;
             }
@@ -3343,7 +3354,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (20 MS/s)."
+                        ? " or tick Max-performance LA (24 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return;
             }
@@ -4114,8 +4125,8 @@ namespace Enf.OcsFFT.App.Views
                 string mpReadyNote = "";
                 if (IsMaxPerfActive() && !Enf.OcsFFT.App.Services.BoardSession.UsableDevice.IsLogicMaxPerfActive)
                 {
-                    bool hw20M = TryApplyHardwareMaxPerf(true, out mpReadyNote);
-                    if (!hw20M)
+                    bool hwMaxPerf = TryApplyHardwareMaxPerf(true, out mpReadyNote);
+                    if (!hwMaxPerf)
                     {
                         _liveStartPending = false;
                         _captureAfterOpen = false;
@@ -4165,8 +4176,8 @@ namespace Enf.OcsFFT.App.Views
                         if (IsMaxPerfActive())
                         {
                             string mpNote;
-                            bool hw20M = TryApplyHardwareMaxPerf(true, out mpNote);
-                            if (!hw20M)
+                            bool hwMaxPerf = TryApplyHardwareMaxPerf(true, out mpNote);
+                            if (!hwMaxPerf)
                             {
                                 _liveStartPending = false;
                                 _captureAfterOpen = false;
@@ -7393,8 +7404,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R604: the honest bandwidth line (his «۲۰ مگاسمپل …
-        /// الکیه»). The Max-Perf sheet still advertises 20 MS/s; sixteen raw
-        /// lane-words at that rate are 40 MB/s against a link that carries
+        /// الکیه»). The Max-Perf sheet advertises experimental 24 MS/s; sixteen raw
+        /// lane-words at that rate are 48 MB/s against a link that carries
         /// about 10. This does the arithmetic for the lanes he actually
         /// enabled, names the encoding that wins, and says whether it fits —
         /// in the same sentence as the number, never in a manual.</summary>

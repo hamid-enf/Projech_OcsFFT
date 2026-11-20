@@ -34222,14 +34222,14 @@ def check_r174_12_silicon_bench():
       * Dead Port D fix (la_captured_d latch across la_disarm + DMAMUX1
         TIM4_UP/TIM4_CH1 separation + 0x0000FFF0 2-bit GPIO mask + D-Cache/FIFO);
       * 240 MHz TIM4 exact integer-divisor quantization + Oscilloscope-style
-        dual-selector & dual-slider rate control (10 kS/s .. 10/20 MS/s);
+        dual-selector & dual-slider rate control (10 kS/s .. 10/24 MS/s experimental);
       * Left-rail Port H (7) vs Port D (6) badges;
       * ENF_CMD_LOGIC_MAXPERF (0x20) hardware + software quiesce."""
     problems = []
 
     head = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8-sig")
     for token in ("#define ENF_LOGIC_GROUP_LANES   13u",
-                  "#define ENF_LOGIC_MAXPERF_RATE  20000000u",
+                  "#define ENF_LOGIC_MAXPERF_RATE  24000000u",
                   "#define ENF_CMD_LOGIC_MAXPERF 0x20",
                   "ENF_TAG_LOGIC_MAXPERF  0x58",
                   "uint32_t ENF_LogicSolveTimerRate("):
@@ -34250,7 +34250,7 @@ def check_r174_12_silicon_bench():
     laws = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicLaws.cs")).decode("utf-8-sig")
     for token in ("public const int GroupLanes = 13;",
                   "public const int StandardMinRateHz = 10000;",
-                  "public const int MaxPerfRateHz = 20000000;",
+                  "public const int MaxPerfRateHz = 24000000;",
                   "public static int SolveTimerRate(",
                   "public static string PortGroupBadge(int lane)"):
         if token not in laws:
@@ -34260,7 +34260,8 @@ def check_r174_12_silicon_bench():
     for token in ('x:Name="RateDecadeSlider"',
                   'x:Name="RateMantissaSlider"',
                   'x:Name="RateDialVerdict"',
-                  'Content="20 MS/s (Max Perf)"'):
+                  'Content="20 MS/s (Max Perf)"',
+                  'Content="24 MS/s (Experimental Max Perf)"'):
         if token not in xaml:
             problems.append("R174.12: LogicAnalyzerWindow.xaml missing %r" % token)
 
@@ -34370,7 +34371,7 @@ def check_r176_r177_real_streams():
         and opens .enfcap v1/v2 files via MixedCapture.AlignStreams / FromUnified;
       * MeasurementSuiteWindow captures real ScopeTapHub CH1/CH2 and .enfcap
         files at their true sample rate (_sampleRateHz);
-      * SelfTestCases.cs R174.11 PresetRatesHz.Length == 12 matches LogicLaws."""
+      * SelfTestCases.cs R174.11 PresetRatesHz.Length == 13 matches LogicLaws."""
     problems = []
 
     planner_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "SignalLabDacPlanner.cs")
@@ -34422,7 +34423,7 @@ def check_r176_r177_real_streams():
             problems.append("R177: MeasurementSuiteWindow.xaml.cs missing %r" % token)
 
     cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
-    for token in ("LogicLaws.PresetRatesHz.Length == 12",
+    for token in ("LogicLaws.PresetRatesHz.Length == 13",
                   "R176: SignalLabDacPlanner synthesizes zero-seam PA4/PA5 tables",
                   "R177: MixedCapture aligns multi-rate analog + generic 13-lane digital streams"):
         if token not in cards:
