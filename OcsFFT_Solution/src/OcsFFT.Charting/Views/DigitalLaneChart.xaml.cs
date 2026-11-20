@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Charting / Views / DigitalLaneChart.xaml.cs
 // ---------------------------------------------------------------------------
 // Logic-lane chart façade for the digital instrument (D0..D9). Consumers
@@ -317,26 +317,27 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly List<DecoderGuideOptions> _decoderInstanceOptions = new List<DecoderGuideOptions>();
         private const int BandBoxBudget = 240;
 
-        // R714 (v2 audit C/M1): WHAT THE LAST RENDER ACTUALLY DREW.
-        //
-        // The viewport render reduces bands twice. First honestly, by LOD:
-        // `minBandSeconds` doubles until the survivors fit, and a band that
-        // disappears that way is one the display cannot resolve -- it is
-        // narrower than eight pixels, so drawing it would be a lie about
-        // what the eye can separate. Then, if twelve doublings still have
-        // not fitted, DecoderBandPolicy.Limit SUBSAMPLES uniformly: it keeps
-        // every (n/240)th band and throws the rest away regardless of what
-        // they are.
-        //
-        // That second step is the one nothing said. A reader who sees 240
-        // boxes has no way to know whether the decoder found 240 things or
-        // 240,000, and the subsample is not a summary -- an error band is
-        // exactly as likely to be dropped as an ordinary one. These three
-        // numbers let the owner say so.
+        // Last viewport render accounting. LOD merges details narrower
+        // than the display. When its output still exceeds the box budget,
+        // switch to a bounded lane/time histogram of all visible accepted
+        // band STARTS rather than uniformly sampling 240 boxes. Errors
+        // remain counted/red; the original rows/index are untouched. A
+        // histogram cell is neither a word interval nor a sample edge.
         private int _bandsOffered;      // what SetDecoderBands was handed
         private int _bandsDrawn;        // what the last viewport render drew
-        private bool _bandsSubsampled;  // Limit() threw some away, as opposed
-                                        // to LOD resolving them away
+        private bool _bandsSubsampled;  // legacy flag; dense LA view uses counted cells instead
+        private bool _bandDensityActive;
+        private int _bandDensityStarts, _bandDensityErrors, _bandDensityGapRefusals;
+        public bool BandDensityActive { get { return _bandDensityActive; } }
+        public int BandDensityStarts { get { return _bandDensityStarts; } }
+        public int BandDensityErrors { get { return _bandDensityErrors; } }
+        public int BandDensityGapRefusals { get { return _bandDensityGapRefusals; } }
+        public event EventHandler BandViewRendered;
+        private void NotifyBandViewRendered()
+        {
+            EventHandler rendered = BandViewRendered;
+            if (rendered != null) rendered(this, EventArgs.Empty);
+        }
 
         /// <summary>R714: the box budget, so the owner's sentence can quote
         /// the same number the renderer enforces rather than repeating it.</summary>
@@ -348,10 +349,8 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>R714: bands the last viewport render actually drew.</summary>
         public int BandsDrawn { get { return _bandsDrawn; } }
 
-        /// <summary>R714: true when the uniform subsample discarded bands the
-        /// LOD pass had already decided were resolvable. LOD thinning is not
-        /// subsampling: a band too narrow to see is honestly absent, but a
-        /// band dropped to fit a fixed budget is a hole in the picture.</summary>
+        /// <summary>Legacy uniform-limit state. Dense rendering now handles
+        /// the over-budget case without dropping the visible starts.</summary>
         public bool BandsSubsampled { get { return _bandsSubsampled; } }
         private static readonly Color BandErrorColor = Color.FromRgb(0xE0, 0x5A, 0x5A);
 
@@ -2490,6 +2489,7 @@ namespace Enf.OcsFFT.Charting.Views
                     ApplyLaneRange(-LaneViewPadding, span + LaneViewPadding);
                 }
             }
+            else if (changed) RenderBandsForViewport();
         }
 
         /// <summary>R219 (ENF: "consider the chart's units — what are X
@@ -2537,6 +2537,8 @@ namespace Enf.OcsFFT.Charting.Views
             _bandsOffered = 0;              // R714 (C/M1)
             _bandsDrawn = 0;
             _bandsSubsampled = false;
+            _bandDensityActive = false;
+            _bandDensityStarts = _bandDensityErrors = _bandDensityGapRefusals = 0;
             ClearBandAnnotations();
             _decoderBands = null;
             _decoderBandIndex.Clear();
@@ -2544,6 +2546,7 @@ namespace Enf.OcsFFT.Charting.Views
             for (int lane = 0; lane < LaneCount; lane++)
                 _decoderTrackSlots[lane] = new Dictionary<int, int>();
             if (_decoderGuideCanvas != null) _decoderGuideCanvas.Children.Clear();
+            NotifyBandViewRendered();
         }
 
         private void ClearBandAnnotations()
@@ -2604,8 +2607,12 @@ namespace Enf.OcsFFT.Charting.Views
             // of them would be a worse lie than saying nothing at all.
             _bandsDrawn = 0;
             _bandsSubsampled = false;
-            if (_decoderBands == null || _decoderBands.Count == 0) return;
-            if (_axisXMax <= _axisXMin) return;   // no view yet — the first range change renders
+            _bandDensityActive = false;
+            _bandDensityStarts = _bandDensityErrors = _bandDensityGapRefusals = 0;
+            if (_decoderBands == null || _decoderBands.Count == 0)
+            { NotifyBandViewRendered(); return; }
+            if (_axisXMax <= _axisXMin)
+            { NotifyBandViewRendered(); return; } // first range change renders
             double widthPx = Math.Max(100.0, Chart.ActualWidth);
             double viewSeconds = _axisXMax - _axisXMin;
             double minBandSeconds = 8.0 * viewSeconds / widthPx;
@@ -2619,13 +2626,20 @@ namespace Enf.OcsFFT.Charting.Views
                 guard++;
             }
             // Never fill gaps merely to fit the display budget. Zoom/hover
-            // still sees the full indexed result.
-            // R714 (C/M1): count before and after, so the owner can be told
-            // the difference between "LOD resolved them away" (honest: they
-            // are narrower than the eye can separate) and "the budget threw
-            // them away" (a uniform subsample, which keeps no particular
-            // band and drops errors as readily as anything else).
+            // still sees the full indexed result. Count the LOD candidates
+            // before the budget gate; over-budget views use density instead
+            // of an arbitrary uniform selection.
             int beforeLimit = lod.Count;
+            if (beforeLimit > BandBoxBudget)
+            {
+                // A uniform subsample can silently erase every error.
+                // Instead draw a per-lane histogram of ALL accepted band
+                // starts. It is explicitly NOT a row of contiguous words,
+                // a reconstructed signal, or an exact bit-time guide.
+                RenderBandDensity(gaps);
+                NotifyBandViewRendered();
+                return;
+            }
             lod = DecoderBandPolicy.Limit(lod, BandBoxBudget);
             _bandsSubsampled = lod.Count < beforeLimit;
             _bandsDrawn = lod.Count;
@@ -2641,6 +2655,73 @@ namespace Enf.OcsFFT.Charting.Views
                     !band.IsBitCell || ShowBandValue(band));
             }
             DrawDecoderBoundaries(lod);
+            NotifyBandViewRendered();
+        }
+
+        private void RenderBandDensity(double[] gaps)
+        {
+            _bandDensityActive = true;
+            var yAxis = Chart.YAxis as NumericAxis;
+            double yMin = yAxis != null && yAxis.VisibleRange != null
+                ? Convert.ToDouble(yAxis.VisibleRange.Min) : 0.0;
+            double yMax = yAxis != null && yAxis.VisibleRange != null
+                ? Convert.ToDouble(yAxis.VisibleRange.Max) : LaneFieldSpan();
+            var inViewport = new bool[LaneCount];
+            int visible = 0;
+            for (int lane = 0; lane < LaneCount; lane++)
+            {
+                double pitch = EffectiveLanePitch(lane);
+                double baseY = LaneBaseY(lane);
+                inViewport[lane] = _laneVisible[lane] && pitch > 0.0
+                    && baseY < yMax && baseY + pitch > yMin;
+                if (inViewport[lane]) visible++;
+            }
+            int binCount = Math.Max(1, Math.Min(BandBoxBudget / Math.Max(1, visible),
+                (int)Math.Max(1.0, Chart.ActualWidth - PlotLeftInset())));
+            DecoderBandDensity density = DecoderBandDensityProjection.Build(
+                _decoderBands, _decoderInstanceOptions, _decoderShowBitGrid,
+                _decoderShowBitValues, _decoderShowWordSpans, LaneCount, inViewport,
+                _axisXMin, _axisXMax, binCount, gaps);
+            _bandDensityStarts = density.TotalStarts;
+            _bandDensityErrors = density.ErrorStarts;
+            _bandDensityGapRefusals = density.ExcludedCrossingGaps;
+            _bandsDrawn = density.OccupiedCells; // occupied histogram cells, NOT boxes
+            if (_decoderGuideCanvas == null || Chart.ActualHeight < 30.0
+                || yAxis == null || yAxis.VisibleRange == null || !(yMax > yMin)) return;
+            for (int lane = 0; lane < LaneCount; lane++)
+            {
+                double pitch = EffectiveLanePitch(lane);
+                if (!inViewport[lane]) continue;
+                double baseY = LaneBaseY(lane);
+                double top = YToPixel(baseY + pitch * 0.97, yMin, yMax);
+                double bottom = YToPixel(baseY + pitch * 0.55, yMin, yMax);
+                double height = Math.Max(1.0, bottom - top);
+                for (int b = 0; b < binCount; b++)
+                {
+                    int n = density.Starts(lane, b);
+                    if (n == 0) continue;
+                    double t0 = _axisXMin + (_axisXMax - _axisXMin) * b / binCount;
+                    double t1 = _axisXMin + (_axisXMax - _axisXMin) * (b + 1) / binCount;
+                    double x0 = XToPixel(t0, _axisXMin, _axisXMax);
+                    double x1 = XToPixel(t1, _axisXMin, _axisXMax);
+                    int error = density.Errors(lane, b);
+                    // Intensity encodes density, red always wins over a
+                    // mixed/ordinary cell. No line joins separate cells.
+                    byte alpha = (byte)Math.Min(245, 85 + (int)(45.0 * Math.Log(n + 1, 2.0)));
+                    Color color = error != 0 ? BandErrorColor
+                        : density.BitCells(lane, b) == n
+                            ? Color.FromRgb(0x9B, 0x7B, 0xED)
+                            : Color.FromRgb(0x52, 0xC8, 0xDA);
+                    var cell = new Rectangle {
+                        Width = Math.Max(1.0, x1 - x0 - 1.0), Height = height,
+                        Fill = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B)),
+                        IsHitTestVisible = false
+                    };
+                    Canvas.SetLeft(cell, x0);
+                    Canvas.SetTop(cell, top);
+                    _decoderGuideCanvas.Children.Add(cell);
+                }
+            }
         }
 
         private double[] DecoderGapTimes()
@@ -2654,9 +2735,11 @@ namespace Enf.OcsFFT.Charting.Views
 
         private List<LaneBand> BuildLodBands(double minBandSeconds, double[] gaps)
         {
-            return DecoderBandPolicy.BuildLod(_decoderBands, _decoderInstanceOptions,
+            List<LaneBand> bands = DecoderBandPolicy.BuildLod(_decoderBands, _decoderInstanceOptions,
                 _decoderShowBitGrid, _decoderShowBitValues, _decoderShowWordSpans,
                 LaneCount, _axisXMin, _axisXMax, minBandSeconds, BandErrorColor, gaps);
+            bands.RemoveAll(delegate(LaneBand band) { return !_laneVisible[band.Lane]; });
+            return bands;
         }
 
         private void AddBandAnnotation(LaneBand band, double secondsPerPx, int trackSlot,

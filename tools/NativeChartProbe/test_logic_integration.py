@@ -69,6 +69,19 @@ class LogicIntegration(unittest.TestCase):
         self.assertEqual('360', col.get('Width'))
         self.assertIn('private double _decodeDockWidth = 360.0;', code)
 
+    def test_dense_decode_overlay_counts_errors_instead_of_uniformly_sampling(self):
+        xaml = ET.parse(XAML).getroot(); x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
+        self.assertTrue(any(e.get(x + 'Name') == 'DecodeChartDensityText' for e in xaml.iter()))
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        chart = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('LaneChart.BandViewRendered += delegate { UpdateChartDensityStatus(); };', code)
+        board = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('max 48 frames/scan; excess lost and reported later', board)
+        self.assertIn('if (beforeLimit > BandBoxBudget)', chart)
+        self.assertLess(chart.index('RenderBandDensity(gaps);'), chart.index('DecoderBandPolicy.Limit(lod, BandBoxBudget)'))
+        self.assertIn('density.ErrorStarts', chart)
+        self.assertIn('error starts (red)', code)
+
     def test_miso_only_board_spi_is_primary_data_not_fabricated_mosi(self):
         plan = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/BoardSpiDecodePlan.cs').read_text()
         entry = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.BoardDecode.cs').read_text()

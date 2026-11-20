@@ -698,6 +698,7 @@ namespace Enf.OcsFFT.App.Views
             // R80: clicking an inline band selects its decode row (and the
             // row-selection handler zooms the chart to that frame).
             LaneChart.DecoderBandClicked += OnBandClicked;
+            LaneChart.BandViewRendered += delegate { UpdateChartDensityStatus(); };
             DecoderWordSpansCheck.Checked += OnDecoderGuideOptionsChanged;
             DecoderWordSpansCheck.Unchecked += OnDecoderGuideOptionsChanged;
             DecoderBitGridCheck.Checked += OnDecoderGuideOptionsChanged;
@@ -8444,7 +8445,6 @@ namespace Enf.OcsFFT.App.Views
                     ? " · Live " + decodeCapture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
                       + " samples at " + FormatRate((int)decodeCapture.SampleRateHz)
                     : "")
-                + DescribeBandBudgetR714()
                 + (pass.Plan != null && pass.Plan.TotalWindows > 1
                     ? " · sweep " + pass.Plan.Count.ToString(CultureInfo.InvariantCulture)
                       + "/" + pass.Plan.TotalWindows.ToString(CultureInfo.InvariantCulture)
@@ -8485,26 +8485,41 @@ namespace Enf.OcsFFT.App.Views
             _liveDecodePending = false;
         }
 
-        /// <summary>R714 (v2 audit C/M1): say how many bands the chart drew
-        /// out of how many it was given.
-        ///
-        /// <para>The chart reduces bands twice. LOD thinning is honest and
-        /// silent on purpose: a band narrower than eight pixels cannot be
-        /// told apart from its neighbour, so drawing it would claim a
-        /// resolution the display does not have. The second reduction is
-        /// not: past the 240-box budget the chart keeps every (n/240)th
-        /// band and discards the rest, which is a uniform SUBSAMPLE. It
-        /// keeps no particular band, and an error band is exactly as likely
-        /// to be dropped as an ordinary one.</para>
-        ///
-        /// <para>So the sentence appears only when that second step actually
-        /// cut something, and it names the row table as the place the full
-        /// result still lives — because it does: the chart's index, hover
-        /// and the row list all see every band.</para></summary>
+        private void UpdateChartDensityStatus()
+        {
+            if (DecodeChartDensityText == null || LaneChart == null) return;
+            bool dense = LaneChart.BandDensityActive;
+            DecodeChartDensityText.Visibility = dense ? Visibility.Visible : Visibility.Collapsed;
+            if (!dense) return;
+            DecodeChartDensityText.Text = "Decoder density · "
+                + LaneChart.BandDensityStarts.ToString("N0", CultureInfo.InvariantCulture)
+                + " visible starts / " + LaneChart.BandsDrawn.ToString("N0", CultureInfo.InvariantCulture)
+                + " cells · " + LaneChart.BandDensityErrors.ToString("N0", CultureInfo.InvariantCulture)
+                + " error starts (red)"
+                + (LaneChart.BandDensityGapRefusals > 0
+                    ? " · " + LaneChart.BandDensityGapRefusals.ToString("N0", CultureInfo.InvariantCulture)
+                      + " seam-crossing band(s) excluded" : "")
+                + ". Zoom for exact bands; full rows remain in the table.";
+            DecodeChartDensityText.ToolTip = DescribeBandBudgetR714();
+        }
+
+        /// <summary>Describe exactly what the viewport renderer emitted.
+        /// Dense mode counts every valid visible band START in bounded
+        /// per-lane cells, including errors; it does not turn those cells
+        /// into a fake word-span timeline. Exact bands/metadata remain in
+        /// the chart index and table and return when the view is resolvable.</summary>
         private string DescribeBandBudgetR714()
         {
             int drawn = LaneChart.BandsDrawn;
             int offered = LaneChart.BandsOffered;
+            if (LaneChart.BandDensityActive)
+                return "  \u00b7  density: "
+                    + LaneChart.BandDensityStarts.ToString("N0", CultureInfo.InvariantCulture)
+                    + " visible band starts in " + drawn.ToString("N0", CultureInfo.InvariantCulture)
+                    + " cells (" + LaneChart.BandDensityErrors.ToString("N0", CultureInfo.InvariantCulture)
+                    + " error starts; red wins); not continuous word boxes or exact bit times. "
+                    + "Zoom or inspect the full row table."
+                    + (LaneChart.BandDensityGapRefusals > 0 ? " Gap-crossing bands excluded." : "");
             if (!LaneChart.BandsSubsampled || drawn <= 0 || offered <= drawn)
             {
                 return string.Empty;

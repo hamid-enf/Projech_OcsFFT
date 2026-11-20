@@ -75,7 +75,10 @@ poll_case = ctl.split('case ENF_CMD_LOGIC_STREAM_READ:')[1].split('case ENF_CMD_
 assert 'if (dev->decode_armed != 0u) return ENF_ST_ORDER;' in poll_case
 assert poll_case.index('if (dev->decode_armed != 0u)') < poll_case.index('logic_stream_read(dev->port->ctx')
 assert 'gaps = dev->decode_gap_samples;' in ctl
-assert 'dev->decode_dropped = (uint32_t)(have - placed);' in ctl
+assert 'uint32_t prior_debt = dev->decode_dropped;' in ctl
+assert 'if (omitted_in_scan != 0xFFFFFFFFu) omitted_in_scan++;' in ctl
+assert 'dev->decode_dropped = omitted_in_scan > 0xFFFFFFFFu - (uint32_t)(have - placed)' in ctl
+assert 'prior_debt,' in ctl
 assert define(fw, 'ENF_DEC_READ_FRAMES') == field(transport, 'DecodeReadMaxFrames') == 48
 assert 'all.Dropped += one.Dropped;' in transport
 assert 'job.Result = DecodePlanned(' in ui

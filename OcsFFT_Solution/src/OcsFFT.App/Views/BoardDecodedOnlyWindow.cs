@@ -118,7 +118,8 @@ namespace Enf.OcsFFT.App.Views
                     int sampleRate = appliedRate;
                     Dispatcher.BeginInvoke(new Action(delegate {
                         _status.Text = "BOARD active · applied " + sampleRate.ToString("N0", CultureInfo.InvariantCulture)
-                            + " samples/s · raw retention: NONE · source gaps: monitored, not assumed zero";
+                            + " samples/s · raw retention: NONE · max 48 frames/scan; excess lost and reported later"
+                            + " · source gaps: monitored, not assumed zero";
                     }));
                     enteredLoop = true;
                     while (!_cancel)

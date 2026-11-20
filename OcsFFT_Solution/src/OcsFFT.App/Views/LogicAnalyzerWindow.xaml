@@ -428,6 +428,10 @@
             <TextBlock x:Name="HintNotesText" FontSize="11" TextWrapping="Wrap"
                        Foreground="{DynamicResource Brush.TextDim}" />
         </ScrollViewer>
+        <TextBlock x:Name="DecodeChartDensityText" DockPanel.Dock="Top" Visibility="Collapsed"
+                   Margin="1,2,1,0" FontSize="10.5" TextWrapping="Wrap"
+                   Foreground="#FFFBBF77"
+                   ToolTip="Decoder density counts observed band starts per lane and time cell. Red means at least one error start in that cell. This is not a waveform or a continuous word span; zoom to see exact bands." />
 
         <!-- D-3 (his order: «دیکودر رو بیاریم سمت راست صفحه» — the scope's right-dock pattern):
              the toolbar keeps only the row that READS the chart (the A/B

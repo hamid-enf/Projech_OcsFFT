@@ -8645,6 +8645,44 @@ int main(void)
                   dg_store[dg_count - 1][17] == ENF_ST_ORDER);
             feed_cmd(ENF_CMD_LOGIC_STOP, 221, NULL, 0u);
 
+            /* Command-level reply budget + debt: 64 SPI bytes in one
+             * scan exceed the 48-frame staging array. They are counted,
+             * not silently lost, and the next empty reply carries the
+             * 16-frame debt. The 48-frame reply also fits ENF_RESP_BUF
+             * even if an encoder chose FULL for every frame. */
+            dev_reset();
+            dev.port = &d_port;
+            d_lcfg[2] = 0x40u; d_lcfg[3] = 0x42u;
+            d_lcfg[4] = 0x0Fu; d_lcfg[5] = 0x00u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 230, d_lcfg, sizeof(d_lcfg));
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 231, d_cfg, ENF_DEC_CFG_RECORD);
+            for (i3 = 0u; i3 < 1024u; i3++) {
+                /* 512 observed rising edges = 64 complete 8-bit words. */
+                mock_logic_words[i3] = (uint16_t)((i3 & 1u)
+                    | (((i3 / 16u) & 1u) << 1));
+            }
+            mock_logic_count = 1024u;
+            mock_stream_rpos = 0u;
+            mock_stream_dropped_next = 0u;
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 232, NULL, 0u);
+            feed_cmd(ENF_CMD_DECODE_READ, 233, NULL, 0u);
+            check("LA board decode: 64 words exceed 48 staging slots but the reply stays within 1024 bytes",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len <= ENF_RESP_BUF
+                  && dev.resp_body[4] == 48u && dev.resp_body[5] == 0u
+                  && mock_stream_rpos == 1024u && dev.decode_dropped == 16u);
+            feed_cmd(ENF_CMD_DECODE_STATS, 234, NULL, 0u);
+            check("LA board decode: stats report 16 pending omitted frames without consuming the cursor",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body[12] == 16u && mock_stream_rpos == 1024u);
+            feed_cmd(ENF_CMD_DECODE_READ, 235, NULL, 0u);
+            check("LA board decode: next empty reply carries the 16-frame debt exactly once",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == ENF_DEC_REPLY_HEADER
+                  && dev.resp_body[0] == 16u && dev.resp_body[4] == 0u
+                  && dev.decode_dropped == 0u && mock_stream_rpos == 1024u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 236, NULL, 0u);
+
             /* ======================================================
              * R670 (R-09): AN ADMISSION IS ONLY VALID AT A RATE.
              *

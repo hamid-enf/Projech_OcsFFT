@@ -1430,6 +1430,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         static uint16_t decode_scan[ENF_LOGIC_BLOCK_SCAN_MAX] ENF_SECTION_RAM_D3;
         static ENF_DecodeFrame decode_frames[ENF_DEC_READ_FRAMES];
         uint16_t have = 0u;
+        uint32_t prior_debt = dev->decode_dropped;
+        uint32_t omitted_in_scan = 0u;
         uint16_t w;
         uint16_t placed;
         uint16_t used = 0u;
@@ -1533,10 +1535,11 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                 if (have < want) {
                     decode_frames[have++] = spill[k];
                 } else {
-                    /* Counted, never silently discarded. The host sees
-                     * this in the envelope's `dropped` field and can
-                     * ask for more frames per read. */
-                    dev->decode_dropped++;
+                    /* Counted, but the frame itself is lost: the scan is
+                     * already consumed and `want` is at most 48. Send this
+                     * debt in the NEXT envelope; do not imply a retry can
+                     * recover a frame that was never staged. */
+                    if (omitted_in_scan != 0xFFFFFFFFu) omitted_in_scan++;
                 }
             }
             w = end;
@@ -1547,7 +1550,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
          * so the omitted frames must be accounted for in the NEXT reply.
          * Otherwise a busy multi-slot stream loses frames invisibly. */
         placed = ENF_DecodeBuildReply(&dev->decode, decode_frames, have,
-                                      dev->decode_dropped,
+                                      prior_debt,
                                       b + o, (uint16_t)(ENF_RESP_BUF - o), &used);
         if (used == 0u) {
             return ENF_ST_OVERRUN;
@@ -1559,7 +1562,12 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         /* The previous debt was included in THIS reply. The frames that
          * did not fit are the debt for the next one. This is a count of
          * frames, not a fabricated number of lost raw samples. */
-        dev->decode_dropped = (uint32_t)(have - placed);
+        /* Do not overwrite the spill beyond `want` with only the reply-
+         * byte-budget spill. At a fast bus the former may be nonzero
+         * even when all 48 staged frames fit; that used to erase the
+         * missing-frame count from STATS and from the next reply. */
+        dev->decode_dropped = omitted_in_scan > 0xFFFFFFFFu - (uint32_t)(have - placed)
+            ? 0xFFFFFFFFu : omitted_in_scan + (uint32_t)(have - placed);
         o = (uint16_t)(o + used);
         break;
     }

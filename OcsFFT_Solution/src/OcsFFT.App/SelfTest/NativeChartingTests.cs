@@ -33,6 +33,7 @@
 using System;
 using System.Globalization;
 using Enf.OcsFFT.Charting.Native;
+using Enf.OcsFFT.Charting.Views;
 using CoreSelfTest = Enf.OcsFFT.Core.SelfTest;
 
 namespace Enf.OcsFFT.App
@@ -88,9 +89,38 @@ namespace Enf.OcsFFT.App
             Navigation();
             Ticks();
             DigitalLanes();
+            DecoderBandDensityTests();
             XyPlot();
             SpectrumPath();
             EdgeCursor();
+        }
+
+        private static void DecoderBandDensityTests()
+        {
+            var blue = System.Windows.Media.Color.FromRgb(30, 130, 220);
+            var bands = new System.Collections.Generic.List<LaneBand>();
+            for (int i = 0; i < 6252; i++)
+                bands.Add(new LaneBand(1, i / 6252.0, i / 6252.0 + 0.00001,
+                    "word", blue, i == 3101, i % 2, "SPI", false, i % 3));
+            bands.Add(new LaneBand(2, 0.6, 0.61, "wrong-gap", blue, true, 0, "SPI"));
+            var counts = DecoderBandDensityProjection.Build(bands, null, true, true,
+                true, 3, new bool[] { true, true, true }, 0, 1, 80,
+                new double[] { 0.605 });
+            int sum = 0, red = 0;
+            for (int b = 0; b < counts.BinCount; b++)
+            { sum += counts.Starts(1, b); red += counts.Errors(1, b); }
+            CoreSelfTest.Check(sum == 6252 && red == 1 && counts.TotalStarts == 6252
+                && counts.ErrorStarts == 1 && counts.ExcludedCrossingGaps == 1
+                && counts.OccupiedCells <= 80,
+                "LA dense bands: all 6,252 starts and the one error survive the 240-box budget; a gap-crossing false word is refused");
+            var off = DecoderBandDensityProjection.Build(bands, null, true, true,
+                true, 3, new bool[] { true, false, true }, 0, 1, 80, null);
+            CoreSelfTest.Check(off.TotalStarts == 1 && off.ErrorStarts == 1,
+                "LA dense bands: hidden lanes cannot contribute phantom density cells");
+            var clipped = DecoderBandDensityProjection.Build(bands, null, true, true,
+                true, 3, null, 0.5, 0.75, 80, null);
+            CoreSelfTest.Check(clipped.TotalStarts > 0 && clipped.TotalStarts < 6252,
+                "LA density viewport counts only starts in the view, never moves an earlier word to its left edge");
         }
 
         // ---- L1 -------------------------------------------------------
