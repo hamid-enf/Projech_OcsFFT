@@ -73,6 +73,10 @@ namespace Enf.OcsFFT.Charting.Views
         private NativeDigitalSnapshot _exact;
         private NativeLogicDensity _density;
         private bool _projectionDirty = true, _statusQueued, _projecting;
+        // Live presenter must not replace the source while a long projection
+        // is in flight: that would invalidate every 33 ms frame before it
+        // can publish, leaving the chart blank indefinitely.
+        public bool IsLongProjectionInFlight { get { return _projecting; } }
         private int _generation;
         private int _first, _after;
         private double _projectWidth;

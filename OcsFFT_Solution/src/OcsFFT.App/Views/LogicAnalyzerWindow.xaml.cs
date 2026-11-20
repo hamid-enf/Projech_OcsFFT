@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _maxPerfGuard = false;
         // R174.12: Oscilloscope-style dual rate sliders (Decade + Mantissa) +
         // STM32H743 ceiling gate (sliders move freely; board runs are blocked
-        // whenever the dial sits above 10 MS/s normal / 48 MS/s experimental Max-Perf).
+        // whenever the dial sits above 10 MS/s normal / 60 MS/s experimental Max-Perf).
         private bool _rateDialGuard = false;
         private bool _rateOverCeiling = false;
         private double _dialRequestedRate = 1000000.0;
@@ -577,7 +577,7 @@ namespace Enf.OcsFFT.App.Views
             if (RateRangeText != null)
             {
                 RateRangeText.Text = FormatRate(LogicLaws.MinRateHz) + " .. "
-                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..48 MS/s experimental Max-Perf)";
+                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..60 MS/s experimental Max-Perf)";
             }
             if (RateBox != null)
             {
@@ -2566,7 +2566,7 @@ namespace Enf.OcsFFT.App.Views
                     + " exceeds the configured STM32H743 rate limit (" + FormatRate(ceiling)
                     + ") \u2014 board Capture and \u25cf Live are blocked until lowered"
                     + (!IsMaxPerfActive() && dialHz <= LogicLaws.MaxPerfRateHz
-                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 48 MS/s experimental)."
+                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 60 MS/s experimental)."
                         : ".");
                 return;
             }
@@ -2617,7 +2617,7 @@ namespace Enf.OcsFFT.App.Views
             bool maxPerf = IsMaxPerfActive();
             if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
-                // Selecting 20, 24, 30, 40 or 48 MS/s first quiesces the board.
+                // Selecting 20, 24, 30, 40, 48 or 60 MS/s first quiesces the board.
                 // The toggle defaults to the experimental maximum: restore the
                 // selected preset after the quiesce ACK so 20 stays 20.
                 if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true) && MaxPerfCheck != null)
@@ -3178,7 +3178,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (48 MS/s experimental)."
+                        ? " or tick Max-performance LA (60 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return null;
             }
@@ -3372,7 +3372,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (48 MS/s experimental)."
+                        ? " or tick Max-performance LA (60 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return;
             }
@@ -4902,6 +4902,12 @@ namespace Enf.OcsFFT.App.Views
             // drawn, so the capture stops on the FIRST rotated sample rather
             // than one repaint later.
             if (_stopLiveOnOverflow && EnforceNoDataLossPolicy()) return;
+            // The native renderer scans >8192 visible samples off-thread.
+            // Replacing its source on every 33 ms tick continually discards
+            // its generation before completion, so it never paints at high
+            // rates/zoom-out. Keep the newest pending frame coalesced while
+            // the worker finishes; decode scheduling above stays independent.
+            if (LaneChart.IsLongProjectionInFlight) return;
             _liveDirty = false;
             long count;
             long absoluteBase;
@@ -5273,6 +5279,8 @@ namespace Enf.OcsFFT.App.Views
             string state = _liveRunning
                 ? (_liveStreamGapless ? "live [DMA stream]" : "live")
                 : "frozen";
+            if (_liveRunning && !_liveFollow)
+                state += " [view paused; End resumes]";
             long ovr = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
             long held, totalReceived, ringDropped;
             int timerRate;
@@ -5538,7 +5546,7 @@ namespace Enf.OcsFFT.App.Views
                     ? "  \u00b7  CHART CAP: drawing the newest "
                         + LiveChartMaxTailSamples.ToString("N0", CultureInfo.InvariantCulture)
                         + " of the " + _liveChartTailAsked.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples this zoom covers (decode is NOT capped \u2014 it windows the whole span)"
+                        + " samples this zoom covers (decode span is separate; at 40+ MS/s Live uses newest 5 ms)"
                     : string.Empty)
                 // R666 (A-PC-04): the pool reports itself. A pool whose
                 // saving is asserted rather than counted has not been tested.
@@ -7431,8 +7439,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R604: the honest bandwidth line (his «۲۰ مگاسمپل …
-        /// الکیه»). The Max-Perf sheet advertises experimental 48 MS/s; sixteen raw
-        /// lane-words at that rate are ~96 MB/s against a link that carries
+        /// الکیه»). The Max-Perf sheet advertises experimental 60 MS/s; sixteen raw
+        /// lane-words at that rate are ~120 MB/s against a link that carries
         /// about 10. This does the arithmetic for the lanes he actually
         /// enabled, names the encoding that wins, and says whether it fits —
         /// in the same sentence as the number, never in a manual.</summary>

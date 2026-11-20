@@ -27,8 +27,8 @@ class RateGateContract(unittest.TestCase):
     def test_synthetic_shape_only(self):
         self.assertEqual(validate(synthetic_report()), [])
 
-    def test_40_and_48_are_reviewable_but_retired_divider_is_not(self):
-        for divisor in (6, 5):
+    def test_40_48_60_are_reviewable_but_retired_divider_is_not(self):
+        for divisor in (6, 5, 4):
             report = synthetic_report()
             report["timer_divisor"] = divisor
             rate = TIMER_HZ / divisor
@@ -40,7 +40,7 @@ class RateGateContract(unittest.TestCase):
             self.assertEqual(validate(report), [])  # synthetic shape, NOT board approval
             report["timer_divisor"] = 7
             self.assertTrue(validate(report))
-            report["timer_divisor"] = 4
+            report["timer_divisor"] = 3
             self.assertTrue(validate(report))
 
     def test_missing_workload_and_separate_width(self):

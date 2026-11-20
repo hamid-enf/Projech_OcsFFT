@@ -67,6 +67,19 @@ class LogicIntegration(unittest.TestCase):
         self.assertEqual('360', col.get('Width'))
         self.assertIn('private double _decodeDockWidth = 360.0;', code)
 
+    def test_live_projection_cannot_be_invalidated_every_tick(self):
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
+        tick = code.split('private void OnLiveTick(', 1)[1].split('private void RefreshLiveQualitySnapshot(', 1)[0]
+        self.assertIn('if (LaneChart.IsLongProjectionInFlight) return;', tick)
+        self.assertLess(tick.index('ScheduleLiveAutoDecode();'), tick.index('if (LaneChart.IsLongProjectionInFlight) return;'))
+        self.assertLess(tick.index('if (LaneChart.IsLongProjectionInFlight) return;'), tick.index('_liveDirty = false;\n            long count;'))
+        self.assertIn('public bool IsLongProjectionInFlight { get { return _projecting; } }', native)
+        self.assertIn('if (generation != _generation)', native)  # never publish a stale frame
+        self.assertIn('if (_liveRunning && !_liveFollow)', code)
+        self.assertIn('state += " [view paused; End resumes]";', code)
+        self.assertNotIn('decode is NOT capped', code)
+
     def test_primary_la_chart_uses_native_projection_not_scichart(self):
         code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
         native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
