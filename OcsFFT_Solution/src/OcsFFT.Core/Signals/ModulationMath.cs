@@ -196,6 +196,11 @@ namespace Enf.OcsFFT.Core.Signals
             IdealPoints(order, out ptsI, out ptsQ, out labels, out levels);
             int levelCount = levels.Length;
             int k = BitCount(order);
+            // Gray labels are bit words, not indices into the constellation
+            // geometry. In 16/64-QAM those differ; using the label as an
+            // index corrupts reference-aided EVM even for ideal symbols.
+            var pointForLabel = new int[order];
+            for (int p = 0; p < order; p++) pointForLabel[labels[p]] = p;
 
             var result = new ModulationResult
             {
@@ -212,7 +217,7 @@ namespace Enf.OcsFFT.Core.Signals
                 int gy = NearestLevel(levels, q[s]);
                 int idx = gx * levelCount + gy;
                 result.DecidedIndices[s] = idx;
-                int refIdx = referenceLabels != null ? referenceLabels[s] : idx;
+                int refIdx = referenceLabels != null ? pointForLabel[referenceLabels[s]] : idx;
                 double ex = i[s] - ptsI[refIdx];
                 double eq = q[s] - ptsQ[refIdx];
                 sumE2 += ex * ex + eq * eq;

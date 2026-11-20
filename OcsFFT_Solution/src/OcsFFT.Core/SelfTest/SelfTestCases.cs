@@ -1501,13 +1501,16 @@ namespace Enf.OcsFFT.Core
             // coarse and the report called a 0.3 % tone its best integer
             // clock. A multi-cycle LUT multiplies the reachable dividers.
             // 350 kHz: 240e6/(350e3 x 64) = 10.71 for one cycle (>= 1 % step);
-            // N=200 with K=7 lands d = 24 exactly — 0 ppm.
+            // N=480 with K=7 lands d = 10 exactly at 24 MS/s while
+            // retaining >64 samples per sine cycle — 0 ppm.
             {
                 DacClock.PointSelection awgHigh = DacClock.SelectPoints(240000000.0, 350000.0,
                     DacClock.WaveShapeKind.Sine, 16, 4096);
                 SelfTest.Check(awgHigh.Ok && awgHigh.Plan.Path == "exact"
                     && Math.Abs(awgHigh.Plan.ErrorPpm) <= 1e-9
-                    && awgHigh.Cycles >= 1 && awgHigh.Points <= 4096
+                    && awgHigh.Cycles > 1 && awgHigh.Points <= 4096
+                    && awgHigh.Points / (double)awgHigh.Cycles >= 64.0
+                    && awgHigh.Plan.Fs <= DacClock.MaxHardwareFs
                     && Math.Abs(awgHigh.Plan.Fout - 350000.0) <= 1e-6,
                     "AWG planner R700: 350 kHz resolves to an EXACT divider (multi-cycle loop when one cycle cannot) — never a 0.3 % 'best integer clock'");
                 SelfTest.Check(Math.Abs(awgHigh.Cycles * awgHigh.Plan.Fs / awgHigh.Points
@@ -37468,6 +37471,17 @@ steps:
                 "MER = 10·log10(mean|ref|²/mean|e|²) on the same toy, "
                 + "and it is exactly -20log10(EVM) — one ratio, two readings");
 
+            int[] lab16 = ModulationMath.IdealLabels(16);
+            double[] ideal16I = ModulationMath.IdealI(16);
+            double[] ideal16Q = ModulationMath.IdealQ(16);
+            // Index 2 has a different Gray bit label: exercise the inverse
+            // mapping, not just the identity-labelled QPSK corners.
+            ModulationResult perfect16 = ModulationMath.Analyze(
+                new[] { ideal16I[2] }, new[] { ideal16Q[2] }, 16,
+                new[] { lab16[2] });
+            SelfTest.Check(perfect16.EvmPercent == 0.0 && perfect16.BitErrors == 0,
+                "16-QAM reference Gray label maps back to point index for EVM, not geometry[label]");
+
             ModulationResult ber = ModulationMath.Analyze(
                 new[] { -r5, r5 + 1e-3 }, new[] { -r5, r5 + 1e-3 }, 4,
                 new[] { 2, 3 });
@@ -40545,7 +40559,16 @@ steps:
             SelfTest.Check(convThrow,
                 "the conversion law refuses a non-native resolution (6 bit)");
 
-            // (c) the silicon rate ceiling: kernel/(smp + conv)
+            // (c) numeric fixtures below describe Rev Y's 36 MHz kernel;
+            // unknown revision is deliberately conservative at 18 MHz.
+            uint priorRevision = AdcSampleTimeTable.SiliconRevisionId;
+            AdcSampleTimeTable.ResetSiliconRevision();
+            SelfTest.Check(AdcSampleTimeTable.RevisionHalvesKernel(0x2003u)
+                && AdcSampleTimeTable.EffectiveKernelHz == 18.0e6,
+                "unknown/Rev V ADC kernel defaults to a conservative 18 MHz");
+            try
+            {
+            AdcSampleTimeTable.SetSiliconRevision(AdcSampleTimeTable.RevisionIdY);
             SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxRateHz(85, 16) - 36000000.0 / 17.0) < 0.01,
                 "the ceiling at the P1 default: 8.5 c + 16 bit = 2 117 647 S/s (36 MHz / 17 cycles — the number the 2.0 M cap always sat under)");
             SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxRateHz(8105, 16) - 360000000.0 / 8190.0) < 0.01,
@@ -40611,6 +40634,12 @@ steps:
                 && AdcSampleTimeTable.Label(8105) == "810.5 c"
                 && AdcSampleTimeTable.Label(3875) == "387.5 c",
                 "the label law: 8.5 c / 387.5 c / 810.5 c — the one spelling every readout prints");
+            }
+            finally
+            {
+                if (priorRevision == 0) AdcSampleTimeTable.ResetSiliconRevision();
+                else AdcSampleTimeTable.SetSiliconRevision(priorRevision);
+            }
         }
     }
 

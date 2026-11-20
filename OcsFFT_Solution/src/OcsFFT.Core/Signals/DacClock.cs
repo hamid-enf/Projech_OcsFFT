@@ -246,16 +246,10 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double bestFs = timclkHz / bestD;
             double bestF = bestFs * ratio;
-            // R700 (DAC maths audit): "exact" is a CLAIM the log and the
-            // report repeat to the bench, so it cannot be a raw float
-            // equality — two doubles that differ in the last bit are the
-            // same frequency in silicon (the timer divides integers; the
-            // float product only NAMES the result). Anything inside half
-            // an LSB of the timer's own frequency step is exact; the
-            // residual is reported in ppm either way.
-            double exactStepHz = bestFs / bestD;   // one ARR count of Fout
-            plan.Path = Math.Abs(bestF - targetHz) <= Math.Max(exactStepHz * 0.5, 1e-9)
-                ? "exact" : "approx";
+            // "Exact" is reserved for a zero numerical frequency error.
+            // Half a divider step is NOT an exact divider (997 Hz is a
+            // counterexample); do not advertise a nonzero residual as 0 ppm.
+            plan.Path = bestF == targetHz ? "exact" : "approx";
             plan.Psc = bestA - 1;
             plan.Arr = bestB - 1;
             plan.Fs = bestFs;
@@ -636,6 +630,9 @@ namespace Enf.OcsFFT.Core.Signals
             for (int regime = 0; regime < 2; regime++)
             {
                 double rateLimitHz = regime == 0 ? SpecMaxFs : MaxHardwareFs;
+                // Below the buffered envelope an overspec actual clock is
+                // not a substitute for an unreachable in-spec request.
+                if (regime == 1 && targetHz <= SpecMaxFs / 16.0) break;
                 if (regime == 1 && minimum * targetHz > rateLimitHz) break;
                 for (int pass = 0; pass < 2; pass++)
                 {
@@ -652,7 +649,7 @@ namespace Enf.OcsFFT.Core.Signals
                     // SolveCore per (N,K)); a hard budget keeps the UI sweep
                     // interactive while still finding the exact loop at the
                     // coarse-divider frequencies the fix exists for.
-                    int multiBudget = 512;
+                    int multiBudget = 4096; // includes N=480,K=7 for 350 kHz exact loop
                     for (int n = from; pass == 0 ? n <= to : n >= to; n += step)
                     {
                         // R700 (his 0.1..0.5 % high-frequency bench error):
@@ -662,9 +659,9 @@ namespace Enf.OcsFFT.Core.Signals
                         // best of the five neighbours still lands ~0.3 % off.
                         // A multi-cycle LUT (K whole cycles in N points, the
                         // DMA loop restarted every K periods) multiplies the
-                        // reachable dividers by K: at 350 kHz, N=200 / K=7
-                        // gives d = 24 exactly — 0 ppm, same table length
-                        // class, one more integer in the plan. The K sweep is
+                        // reachable dividers by K: at 350 kHz, N=480 / K=7
+                        // gives d = 10 and 68.6 points/cycle — 0 ppm while
+                        // respecting the 64-point sine quality floor. The K sweep is
                         // entered ONLY where K=1 is coarse (a wide divider is
                         // already exact to the last ppm, and the sweep is the
                         // expensive part), and it is capped so a UI sweep
@@ -675,20 +672,24 @@ namespace Enf.OcsFFT.Core.Signals
                         // multi-cycle loop is exact — the reason a 350 kHz
                         // ask settled for 0.3 % instead of 0 ppm.
                         bool bestIsFine = best != null && Math.Abs(best.ErrorPpm) <= 50.0;
-                        if (best != null && bestIsFine
+                        if (best != null && bestIsFine && KMaxFor(n, sel.QualityFloor) == 1
                             && BestIntegerError(timclkHz, targetHz, n) >= Math.Abs(best.ErrorHz)) continue;
                         DacClockPlan candidate = SolveCore(timclkHz, targetHz, n, 1, factorCache);
-                        if (candidate.Path == "refused" || candidate.Fs > rateLimitHz) continue;
-                        bool betterK = best == null;
-                        if (!betterK && candidate.Path == "exact" && best.Path != "exact") betterK = true;
-                        else if (!betterK && candidate.Path == best.Path
-                            && Math.Abs(candidate.ErrorHz) < Math.Abs(best.ErrorHz)) betterK = true;
-                        if (betterK) { best = candidate; bestN = n; }
-                        if (best != null && best.Path == "exact") break;
-                        // the coarse-divider regime: this N's single cycle is
-                        // more than 50 ppm off, so its multi-cycle loops are
-                        // where the exact clock hides
-                        if (Math.Abs(candidate.ErrorPpm) <= 50.0) continue;
+                        bool usableSingle = candidate.Path != "refused" && candidate.Fs <= rateLimitHz;
+                        if (usableSingle)
+                        {
+                            bool betterK = best == null;
+                            if (!betterK && candidate.Path == "exact" && best.Path != "exact") betterK = true;
+                            else if (!betterK && candidate.Path == best.Path
+                                && Math.Abs(candidate.ErrorHz) < Math.Abs(best.ErrorHz)) betterK = true;
+                            if (betterK) { best = candidate; bestN = n; }
+                            if (best.Path == "exact") break;
+                        }
+                        // A too-fast ONE-cycle table may still run within
+                        // budget with K>1: 350 kHz needs N=480, K=7,
+                        // d=10 and fs=24 MS/s. Do not discard N=480 here.
+                        if (usableSingle && Math.Abs(candidate.ErrorPpm) <= 50.0
+                            && targetHz <= SpecMaxFs / 16.0) continue;
                         int kMax = KMaxFor(n, sel.QualityFloor);
                         for (int k = 2; k <= kMax && multiBudget > 0; k++)
                         {
@@ -698,9 +699,9 @@ namespace Enf.OcsFFT.Core.Signals
                             if (n * targetHz > rateLimitHz * k) continue;
                             DacClockPlan multi = SolveCore(timclkHz, targetHz, n, k, factorCache);
                             if (multi.Path == "refused" || multi.Fs > rateLimitHz) continue;
-                            bool betterMulti = false;
-                            if (multi.Path == "exact" && best.Path != "exact") betterMulti = true;
-                            else if (multi.Path == best.Path
+                            bool betterMulti = best == null;
+                            if (!betterMulti && multi.Path == "exact" && best.Path != "exact") betterMulti = true;
+                            else if (!betterMulti && multi.Path == best.Path
                                 && Math.Abs(multi.ErrorHz) < Math.Abs(best.ErrorHz)) betterMulti = true;
                             if (betterMulti) { best = multi; bestN = n; }
                             if (best.Path == "exact") break;

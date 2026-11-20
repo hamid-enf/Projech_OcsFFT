@@ -117,7 +117,9 @@ namespace Enf.OcsFFT.Transport
                 dev.Open();
                 byte[] pl1, pl2;
                 byte seq1, seq2;
-                var req1 = new AcquisitionRequest { SampleRateHz = 6000000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
+                // A fake board with no reported MCU revision must obey the
+                // conservative 18 MHz / (1.5 + 4.5) = 3 MS/s SAR ceiling.
+                var req1 = new AcquisitionRequest { SampleRateHz = 3000000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
                 req1.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 dev.Configure(req1);
                 bool mask1Ok = fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out pl1, out seq1)
@@ -130,21 +132,21 @@ namespace Enf.OcsFFT.Transport
                 try { dev.Configure(req2Fail); }
                 catch (ArgumentException) { dual6mRefused = true; }
 
-                var req2Ok = new AcquisitionRequest { SampleRateHz = 4500000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
+                var req2Ok = new AcquisitionRequest { SampleRateHz = 3000000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
                 req2Ok.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 req2Ok.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
                 dev.Configure(req2Ok);
                 bool mask2Ok = fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out pl2, out seq2)
                     && pl2 != null && pl2.Length >= 3 && pl2[0] == 0x10 && pl2[2] == 0x03;
 
-                var req3Minmax = new AcquisitionRequest { SampleRateHz = 2000000, ResolutionBits = 16, SampleTimeCyclesX10 = 15 };
+                var req3Minmax = new AcquisitionRequest { SampleRateHz = 1500000, ResolutionBits = 16, SampleTimeCyclesX10 = 15 };
                 req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
                 req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
                 dev.Configure(req3Minmax, EnfProtocol.TmMinmax, 4);
 
                 SelfTest.Check(mask1Ok && dual6mRefused && mask2Ok,
-                    "Resolution- & link-aware start limit: 1 ch @ 6 MS/s 8b & 2 ch @ 4.5 MS/s 8b pass; 2 ch @ 6 MS/s 8b refused");
+                    "Unknown-revision ADC ceiling: 1 or 2 ch @ 3 MS/s 8b pass; 2 ch @ 6 MS/s 8b refused before arming");
             }
 
             // Future 480 Mbps USB / external ADC board: GET_INFO TagLinkBudgetBps (0x49)

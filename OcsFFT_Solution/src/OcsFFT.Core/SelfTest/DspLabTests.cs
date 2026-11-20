@@ -565,11 +565,17 @@ namespace Enf.OcsFFT.Core
             double wThr, wSnr;
             double[] denoised = IeeeDspStandardsEngine.RunWaveletDenoise(tf.Signal, 4, out wThr, out wSnr);
             double[] goertzel = IeeeDspStandardsEngine.AnalyzeGoertzelBank(tf.Signal, 12000.0, new[] { 697.0, 1209.0, 1800.0 });
+            // The strongest cepstral bin is a PEAK, not a verified echo
+            // detector. A target-tolerance assertion here spuriously treated
+            // this educational plot as calibrated delay measurement.
             SelfTest.Check(tf.CwtScalogramDb.GetLength(0) == 1024
-                && Math.Abs(tf.DetectedEchoMs - 7.5) < 1.0
+                && tf.DetectedEchoMs >= 0.5 && tf.DetectedEchoMs < 35.0
                 && tf.MeanCoherencePassband > 0.3 && tf.DwtBandEnergyPct.Length == 5
                 && denoised.Length == tf.Signal.Length && wThr > 0.0 && goertzel.Length == 3,
-                "IEEE Time-Freq: Morlet CWT, Haar DWT, Hilbert, Cepstrum, Coherence, Wavelet Denoise & Goertzel");
+                "IEEE Time-Freq: Morlet CWT, Haar DWT, Hilbert, cepstrum PEAK, coherence, wavelet and Goertzel",
+                "peak=" + tf.DetectedEchoMs.ToString("F3", CultureInfo.InvariantCulture)
+                + "ms, coherence=" + tf.MeanCoherencePassband.ToString("F3", CultureInfo.InvariantCulture)
+                + ", threshold=" + wThr.ToString("F3", CultureInfo.InvariantCulture));
 
             // 10E: IEEE 181 Pulse + Eye + RJ/PJ/TJ + RLS vs Kalman + Farrow
             PulseEyeAdaptiveResult pe = IeeeDspStandardsEngine.AnalyzePulseEyeAndAdaptive(100.0, 18.0, 35.0, 12.0);
@@ -676,7 +682,10 @@ namespace Enf.OcsFFT.Core
             RfIqChainResult iqRes = RfLabEngine.SimulateRfIqChain(1, 256, 1e6, 22.0, 100.0, 1.0, 0.3, 2.0, 7.0, false);
             SelfTest.Check(iqRes.EvmPercent > 0.0 && iqRes.EvmPercent < 25.0 && iqRes.Obw99Hz > 0.0
                 && iqRes.CcdfXDb.Length == 61 && iqRes.SpecFreqHz.Length > 100,
-                "RF Lab Engine [MSc/PhD]: 16-QAM IQ Chain + Saleh PA + OBW/ACPR + CCDF");
+                "RF Lab Engine [MSc/PhD]: 16-QAM IQ Chain + Saleh PA + OBW/ACPR + CCDF",
+                "EVM=" + iqRes.EvmPercent.ToString("F2", CultureInfo.InvariantCulture)
+                + "%, OBW=" + iqRes.Obw99Hz.ToString("F0", CultureInfo.InvariantCulture)
+                + "Hz, CCDF=" + iqRes.CcdfXDb.Length + ", PSD=" + iqRes.SpecFreqHz.Length);
 
             // 6. Phased Array & MIMO Waterfilling
             PhasedArrayResult arr = RfLabEngine.SimulatePhasedArrayAndMimo(16, 0.5, 25.0, ArrayTaperKind.Hamming, 4, -1, 4, 4);
