@@ -55,7 +55,8 @@ main = (root / 'OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text(en
 assert 'LaneChart = new NativeLogicAnalyzerChart();' in window
 assert 'LaneChart = new DigitalLaneChart();' not in window
 assert 'NativeLogicSlice.FromVisibleWords(_words' in main
-assert 'NativeLogicDensityProjection.Build(_words' in main
+assert 'NativeLogicDensityProjection.Build(words' in main
+assert 'Task.Run(() =>' in main and 'if (generation != _generation)' in main
 assert 'if (trace.BreakBefore(j))' in main
 assert 'DecoderBandDensityProjection.Build(_bands' in main
 assert 'public event Action<int, double> DecoderBandClicked;' in main

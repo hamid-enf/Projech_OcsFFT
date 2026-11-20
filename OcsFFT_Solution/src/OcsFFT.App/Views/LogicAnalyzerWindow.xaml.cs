@@ -5,7 +5,7 @@
 // the synthetic pattern sources (Counter / Walking-one / seeded Random /
 // per-line PWM — the same generators the digital scope streams from, but
 // captured once into a LogicCapture snapshot), rendered through the
-// DigitalLaneChart façade with edge-snapped A/B timing markers, per-lane
+// native NativeLogicAnalyzerChart with edge-snapped A/B timing markers, per-lane
 // statistics and the decoder extension point. Stage 6.2 adds the UART
 // decoder: baud/data/stop/parity options, rx = the selected lane (tx =
 // next lane, optional), tabular rows AND inline bands on the lanes —
@@ -6232,6 +6232,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnLaneChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (LaneChart != null && LaneCombo != null && LaneCombo.SelectedIndex >= 0)
+                LaneChart.SelectedSnapLane = LaneCombo.SelectedIndex;
             if (_restoringSession || _syncingLaneAnchor)
                 _pinMapDefaultAnchorLane = Math.Max(0, LaneCombo.SelectedIndex);
             else
@@ -6380,9 +6382,9 @@ namespace Enf.OcsFFT.App.Views
             //
             // This readout is exactly where a user would take block extrema
             // for a transition, and it is exactly where that cannot happen:
-            // SnapToEdge runs over LaneEdges, which DigitalLaneChart rebuilds
-            // from the real words on every pass and keeps exact whether the
-            // drawing pooled or not. So the numbers above are already right.
+            // The native LA chart snaps marker moves against retained source
+            // words, not against the density cells; the interval calculation
+            // above also uses the capture and its seam metadata.
             //
             // What the user could not tell is that the LINE is an envelope
             // while these numbers are not. Saying so is the whole of m2's

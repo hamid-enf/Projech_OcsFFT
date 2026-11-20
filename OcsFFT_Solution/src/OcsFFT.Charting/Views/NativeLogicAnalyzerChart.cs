@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -53,12 +54,17 @@ namespace Enf.OcsFFT.Charting.Views
         private IList<LaneBand> _bands;
         private NativeDigitalSnapshot _exact;
         private NativeLogicDensity _density;
-        private bool _projectionDirty = true, _statusQueued;
+        private bool _projectionDirty = true, _statusQueued, _projecting;
+        private int _generation;
         private int _first, _after;
         private double _projectWidth;
+        private string _projectionError;
         private int _dragKind, _dragIndex = -1; // 1 marker, 2 region move, 3/4 region edge, 5 pan, 6 zoom
         private double _pressX, _pressTime, _originalStart, _originalEnd, _originalFrom, _originalTo;
-        private int _laneScroll;
+        private int _laneScroll, _snapLane;
+        /// <summary>Marker drags snap only to observed edges on this selected lane.</summary>
+        public int SelectedSnapLane
+        { get { return _snapLane; } set { if (value >= 0 && value < LaneCount) _snapLane = value; } }
         private string _triggerLabel;
         private double? _trigger;
         private sealed class MeasureSpan { public double A, B; }
@@ -81,7 +87,8 @@ namespace Enf.OcsFFT.Charting.Views
         private double X(double t) { Rect r = Plot; return r.Left + (t - _from) / (_to - _from) * r.Width; }
         private double T(double x) { Rect r = Plot; return _from + (x - r.Left) / r.Width * (_to - _from); }
         private double Last { get { return _t0 + (_words == null || _rate <= 0 ? 0 : (_words.Length - 1) / _rate); } }
-        private void InvalidateProjection() { _projectionDirty = true; InvalidateVisual(); }
+        private void InvalidateProjection()
+        { _generation++; _projectionDirty = true; _exact = null; _density = null; InvalidateVisual(); }
         private int[] Rows()
         {
             var result = new List<int>();
@@ -218,7 +225,9 @@ namespace Enf.OcsFFT.Charting.Views
         {
             Rect plot = Plot;
             if (!_projectionDirty && _projectWidth == plot.Width) return;
+            if (_projecting) return; // one worker at a time; superseded views are not published
             _projectionDirty = false; _projectWidth = plot.Width;
+            _projectionError = null;
             _exact = null; _density = null; _first = _after = 0;
             if (_words == null || !_hasView || plot.Width < 2 || _rate <= 0) return;
             _laneMask = Mask();
@@ -226,24 +235,57 @@ namespace Enf.OcsFFT.Charting.Views
             _first = Math.Max(0, Math.Min(_words.Length - 1, (int)Math.Ceiling((_from - _t0) * _rate - 1e-8)));
             _after = Math.Max(_first + 1, Math.Min(_words.Length, (int)Math.Floor((_to - _t0) * _rate + 1e-8) + 1));
             if (_after - _first < 2) return;
-            // Exact native trace retains every observed edge and both sides of
-            // each seam. Long QUIET views also stay exact via the native
-            // edge-retaining projection. When even those anchors exceed the
-            // bounded trace, count ALL transitions in dense native bins.
-            try
+            if (_after - _first <= NativeTrace.MaxSamples)
             {
-                _exact = _after - _first <= NativeTrace.MaxSamples
-                    ? NativeLogicSlice.FromVisibleWords(_words, _rate, LaneCount,
-                        _laneMask, _segmentLength, _segmentOffset, _seams, _from, _to, _t0)
-                    : NativeLogicSlice.FromVisibleWordsEdgePreserving(_words, _rate, LaneCount,
-                        _laneMask, _segmentLength, _segmentOffset, _seams, _from, _to, _t0);
+                // At high zoom this is small enough to project synchronously
+                // without flashing a stale view or moving any source edge.
+                try { _exact = NativeLogicSlice.FromVisibleWords(_words, _rate, LaneCount,
+                    _laneMask, _segmentLength, _segmentOffset, _seams, _from, _to, _t0); }
+                catch (ArgumentException) { _exact = null; }
+                if (_exact == null) _projectionError = "Zoom to at least two visible source samples.";
+                return;
             }
-            catch (ArgumentException) { _exact = null; }
-            if (_exact == null)
-                _density = NativeLogicDensityProjection.Build(_words, _first, _after - _first,
-                    LaneCount, _laneMask, _segmentLength, _segmentOffset, _seams,
-                    Math.Min(_after - _first, Math.Min(NativeLogicDensityProjection.MaxBins,
-                        Math.Max(1, (int)plot.Width))));
+            // Long quiet views keep exact edge/seam anchors; when those
+            // exceed 8192, the native density counts every edge/seam. Scan
+            // off the dispatcher, and publish only the matching generation.
+            StartLongProjection(plot.Width);
+        }
+        private void StartLongProjection(double width)
+        {
+            _projecting = true;
+            int generation = _generation, first = _first, after = _after;
+            uint[] words = _words; uint mask = _laneMask;
+            int length = _segmentLength, offset = _segmentOffset;
+            int[] seams = _seams;
+            double from = _from, to = _to, rate = _rate, t0 = _t0;
+            int bins = Math.Min(after - first, Math.Min(NativeLogicDensityProjection.MaxBins,
+                Math.Max(1, (int)width)));
+            Task.Run(() =>
+            {
+                NativeDigitalSnapshot exact = null;
+                try { exact = NativeLogicSlice.FromVisibleWordsEdgePreserving(words, rate, LaneCount,
+                    mask, length, offset, seams, from, to, t0); }
+                catch (ArgumentException) { /* too many essential anchors: use counted density */ }
+                NativeLogicDensity density = exact == null
+                    ? NativeLogicDensityProjection.Build(words, first, after-first, LaneCount,
+                        mask, length, offset, seams, bins) : null;
+                return Tuple.Create(exact, density);
+            }).ContinueWith(task =>
+            {
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _projecting = false;
+                    if (generation != _generation)
+                    { InvalidateVisual(); return; } // old time/lane/capture cannot paint the new view
+                    if (task.IsFaulted)
+                        _projectionError = "Native projection refused this viewport: "
+                            + (task.Exception != null ? task.Exception.GetBaseException().Message : "unknown error");
+                    else if (!task.IsCanceled)
+                    { _exact = task.Result.Item1; _density = task.Result.Item2; }
+                    InvalidateVisual();
+                }));
+            });
         }
         private int[] VisibleRows()
         { int[] rows = Rows(); if (rows.Length <= 3 || _laneScroll == 0) return rows;
@@ -332,11 +374,13 @@ namespace Enf.OcsFFT.Charting.Views
             dc.Pop();
             for (int i = 0; i <= 8; i++) dc.DrawText(F(Tick(_from + (_to - _from) * i / 8), 10, Dim),
                 new Point(plot.Left + plot.Width * i / 8.0 - 8, plot.Bottom + 4));
-            dc.DrawText(F(_words == null ? "NO CAPTURE" : _density != null
+            dc.DrawText(F(_words == null ? "NO CAPTURE" : _projecting
+                ? "PROJECTING SOURCE EDGES · previous view deliberately hidden"
+                : _projectionError != null ? _projectionError : _density != null
                 ? "COUNTED EDGE DENSITY · mixed cells are NOT levels or bit times · zoom for exact edges"
                 : _exact != null ? "EXACT SOURCE EDGES · seam lines break continuity"
                 : "Fewer than two visible samples · zoom out for source evidence",
-                10, _density != null ? MarkerA : Dim),
+                10, _density != null || _projectionError != null ? MarkerA : Dim),
                 new Point(plot.Left, 5));
         }
         private void DrawBands(DrawingContext dc, int[] rows, Rect plot)
@@ -393,12 +437,16 @@ namespace Enf.OcsFFT.Charting.Views
                     double x0 = Math.Max(plot.Left, X(band.StartSeconds));
                     double x1 = Math.Min(plot.Right, X(band.EndSeconds));
                     if (x1 <= x0) x1 = x0 + 1;
-                    dc.DrawRectangle(band.IsError ? Error : band.IsBitCell ? MarkerB : High,
+                    var bandBrush = new SolidColorBrush(Color.FromArgb(185, band.Color.R,
+                        band.Color.G, band.Color.B)); bandBrush.Freeze();
+                    dc.DrawRectangle(band.IsError ? Error : bandBrush,
                         band.IsError ? ErrorPen : null,
                         new Rect(x0, y, Math.Max(1,x1-x0), bandHeight));
-                    if (x1-x0 > 40 && bandHeight >= 10 && !string.IsNullOrEmpty(band.Label))
+                    if (x1-x0 > 40 && bandHeight >= 10 && !string.IsNullOrEmpty(band.Label)
+                        && (!band.IsBitCell || DecoderBandPolicy.ShowBitValue(band, _options, _valuesOn)))
                         dc.DrawText(F(band.Label, 9, Text), new Point(x0+3,y));
-                    if (band.IsBitCell && _gridOn && x0 >= plot.Left && x0 <= plot.Right)
+                    if (band.IsBitCell && DecoderBandPolicy.ShowBitGrid(band, _options, _gridOn)
+                        && x0 >= plot.Left && x0 <= plot.Right)
                         dc.DrawLine(GridPen, new Point(x0, y), new Point(x0, y+h*.34));
                     BandsDrawn++;
                     }
@@ -436,7 +484,7 @@ namespace Enf.OcsFFT.Charting.Views
             int center = Math.Max(1, Math.Min(_words.Length - 1, (int)Math.Round((time-_t0)*_rate)));
             int radius = Math.Min(30000, Math.Max(1, (int)(8 * (_to-_from)/Plot.Width * _rate)));
             int best = -1, distance = radius+1;
-            uint mask = Mask();
+            uint mask = _visible[_snapLane] ? 1u << _snapLane : 0u;
             for (int i = Math.Max(1,center-radius); i <= Math.Min(_words.Length-1,center+radius); i++)
             { if (IsSeam(i) || ((_words[i-1]^_words[i]) & mask) == 0) continue;
               int d = Math.Abs(i-center); if (d < distance) { distance = d; best = i; } }
@@ -450,6 +498,7 @@ namespace Enf.OcsFFT.Charting.Views
         {
             base.OnMouseLeftButtonDown(e); Rect plot = Plot; Point p = e.GetPosition(this);
             if (!_hasView || !plot.Contains(p)) return;
+            if (e.ClickCount == 2) { ZoomExtents(); e.Handled = true; return; }
             Focus(); _pressX = p.X; _pressTime = T(p.X); _originalFrom = _from; _originalTo = _to;
             _dragKind = 5; _dragIndex = -1;
             for (int i = 0; i < 2; i++) if (_markers[i].HasValue && Math.Abs(X(_markers[i].Value)-p.X) < 7)
@@ -503,9 +552,14 @@ namespace Enf.OcsFFT.Charting.Views
             { Action handler=MeasureRegionChanged; if (handler!=null) handler(); }
             else if (_dragKind==5 && Math.Abs(x-_pressX)<3 && _bands!=null && !BandDensityActive)
             { double t=T(x); int[] rows=VisibleRows(); int row=(int)((e.GetPosition(this).Y-Plot.Top)/(Plot.Height/Math.Max(1,rows.Length)));
-              if (row>=0 && row<rows.Length) foreach (LaneBand band in _bands)
-                if (Accept(band,rows) && band.Lane==rows[row] && band.StartSeconds<=t && t<=band.EndSeconds)
-                { Action<int,double> handler=DecoderBandClicked; if (handler!=null) handler(band.Lane,band.StartSeconds); break; } }
+              if (row>=0 && row<rows.Length)
+              {
+                double[] gaps = GapTimes();
+                foreach (LaneBand band in _bands)
+                    if (Accept(band,rows) && band.Lane==rows[row] && band.StartSeconds<=t && t<=band.EndSeconds
+                        && !DecoderBandPolicy.CrossesGap(band.StartSeconds,band.EndSeconds,gaps))
+                    { Action<int,double> handler=DecoderBandClicked; if (handler!=null) handler(band.Lane,band.StartSeconds); break; }
+              } }
             _dragKind=0; _dragIndex=-1; ReleaseMouseCapture(); e.Handled=true;
         }
         protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
@@ -516,7 +570,5 @@ namespace Enf.OcsFFT.Charting.Views
           double x=e.GetPosition(this).X;
           if (Math.Abs(x-_pressX)>10) { double a=T(Math.Min(x,_pressX)), b=T(Math.Max(x,_pressX)); SetViewWindow(a,b,false); RaiseView(false); }
           _dragKind=0; ReleaseMouseCapture(); e.Handled=true; }
-        protected override void OnMouseDown(MouseButtonEventArgs e)
-        { base.OnMouseDown(e); if (e.ClickCount==2 && _words!=null) { ZoomExtents(); e.Handled=true; } }
     }
 }
