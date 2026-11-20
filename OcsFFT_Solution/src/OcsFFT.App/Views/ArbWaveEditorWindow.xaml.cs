@@ -470,16 +470,11 @@ namespace Enf.OcsFFT.App.Views
             if (!TryGetSettings(out fs, out length)) return;
 
             string expression = ExpressionBox.Text;
-            double result;
-            string error;
-            if (!ExpressionEvaluator.TryEvaluate(expression, 0, 0, fs, out result, out error))
-            {
-                HintText.Text = "Expression: " + error;
-                return;
-            }
-
             try
             {
+                // Sample parses once and checks every sample. A separate
+                // TryEvaluate(0) parsed the same expression a second time
+                // without catching singularities elsewhere in the table.
                 double[] table = ExpressionEvaluator.Sample(expression, fs, length);
                 BuiltTable(table, fs, "expression");
             }
@@ -755,13 +750,30 @@ namespace Enf.OcsFFT.App.Views
             int detailHarmonic = _xyArtShape == 3 ? 16 : _xyArtShape == 2 ? 10
                 : _xyArtShape == 1 ? 6 : _xyArtShape == 0 ? 4 : 3;
             double fDetail = detailHarmonic * plan.Fout; // display guidance, not a bandwidth proof
+            double maxXyStep = 0;
+            if (_xyArtShape == 8)
+            {
+                for (int i = 0; i < _chA.Table.Length; i++)
+                {
+                    int next = (i + 1) % _chA.Table.Length;
+                    double dx = _chA.Table[next] - _chA.Table[i];
+                    double dy = _chB.Table[next] - _chB.Table[i];
+                    maxXyStep = Math.Max(maxXyStep, Math.Sqrt(dx * dx + dy * dy));
+                }
+            }
             XyArtClockText.Text = "XY board: full table " + fLoop.ToString("0.######", CultureInfo.InvariantCulture)
                 + " loops/s · figure " + plan.Fout.ToString("0.######", CultureInfo.InvariantCulture)
                 + " turns/s · fs " + EngineeringFormat.Format(plan.Fs, "Hz")
                 + " (PSC=" + plan.Psc + ", ARR=" + plan.Arr + ", " + plan.Path + ")"
                 + " · scope XY: start near " + EngineeringFormat.Format(0.2 / plan.Fout, "s")
-                + "/div, ADC ≥ " + EngineeringFormat.Format(20 * fDetail, "S/s")
-                + " for fine detail (if available; no physical phase guarantee)."
+                + (_xyArtShape == 8
+                    ? "/div; custom formula detail bandwidth unknown — use ≥20 real samples across the smallest feature, inspect spectrum and pin output."
+                    : "/div, ADC ≥ " + EngineeringFormat.Format(20 * fDetail, "S/s")
+                        + " for fine detail (if available; no physical phase guarantee).")
+                + (_xyArtShape == 8 && maxXyStep > 0.25
+                    ? " [!] Max XY step " + maxXyStep.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " / sample: increase Points or simplify detail; discrete samples can alias (this check cannot detect every alias)."
+                    : "")
                 + (plan.Fs > 250000.0
                     ? " [!] Above reported 250 kS/s DAC dropout threshold; lower Figure turns/s until firmware health is verified."
                     : "");
@@ -770,6 +782,54 @@ namespace Enf.OcsFFT.App.Views
         private void OnXyArtClockChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
         {
             if (XyArtClockText != null) UpdateXyArtClockReadout();
+        }
+
+        private void OnXyShapeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (XyArtClockText == null || _xyArtTurns == 0
+                || XyArtShape.SelectedIndex == _xyArtShape) return;
+            _xyArtTurns = 0;
+            UpdateXyArtClockReadout();
+            if (HintText != null) HintText.Text = "XY shape changed; Build A+B before uploading a new pair.";
+        }
+
+        private void OnXyGeometryChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (XyArtClockText == null || _xyArtTurns == 0) return;
+            _xyArtTurns = 0;
+            UpdateXyArtClockReadout();
+            if (HintText != null) HintText.Text = "XY geometry changed; Build A+B before uploading the new shape.";
+        }
+
+        private void OnXyFormulaChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (XyArtClockText == null || _xyArtShape != 8 || _xyArtTurns == 0) return;
+            // A formula edit changes authoring intent, not the already-built
+            // DAC tables. Require an explicit rebuild before another pair send.
+            _xyArtTurns = 0;
+            UpdateXyArtClockReadout();
+        }
+
+        private void OnXyInsertExample(object sender, RoutedEventArgs e)
+        {
+            if (XyFormulaExample == null) return;
+            switch (XyFormulaExample.SelectedIndex)
+            {
+                case 1:
+                    XyFormulaX.Text = "(sin(a)+0.25*sin(5*a))/1.25";
+                    XyFormulaY.Text = "(sin(2*a)+0.2*cos(7*a))/1.2";
+                    break;
+                case 2:
+                    XyFormulaX.Text = "cos(a)";
+                    XyFormulaY.Text = "sin(a)";
+                    break;
+                default:
+                    XyFormulaX.Text = "(cos(a)+0.4*cos(7*a))/1.4";
+                    XyFormulaY.Text = "(sin(a)-0.4*sin(7*a))/1.4";
+                    break;
+            }
+            XyArtShape.SelectedIndex = 8;
+            HintText.Text = "Editable XY formulas inserted; Build A+B to validate closure, sample both axes and preview.";
         }
 
         // XY Art: build a coherent PAIR in one transaction. Do not call
@@ -803,9 +863,14 @@ namespace Enf.OcsFFT.App.Views
                             CultureInfo.InvariantCulture, out values[i]))
                         throw new ArgumentException("XY: rotation, width, height, centers and phase must be numbers (decimal point).");
                 double[] x, y;
-                ParametricXyArt.Build(XyArtShape.SelectedIndex, n, turns,
-                    values[0], values[1], values[2], values[3], values[4], values[5],
-                    out x, out y);
+                if (XyArtShape.SelectedIndex == 8)
+                    ParametricXyArt.BuildCustom(XyFormulaX.Text, XyFormulaY.Text,
+                        n, turns, fs, values[0], values[1], values[2], values[3], values[4],
+                        out x, out y);
+                else
+                    ParametricXyArt.Build(XyArtShape.SelectedIndex, n, turns,
+                        values[0], values[1], values[2], values[3], values[4], values[5],
+                        out x, out y);
                 PushUndoOn(_chA, _undoA, "XY Art A");
                 PushUndoOn(_chB, _undoB, "XY Art B");
                 _chA.Table = x; _chB.Table = y;
@@ -2781,6 +2846,11 @@ namespace Enf.OcsFFT.App.Views
                     capture.SourceParams["xy_art_shape"] = _xyArtShape;
                     capture.SourceParams["xy_art_turns"] = _xyArtTurns;
                     capture.SourceParams["xy_art_target_hz"] = XyArtTargetBox.Text;
+                    if (_xyArtShape == 8)
+                    {
+                        capture.SourceParams["xy_art_formula_x"] = XyFormulaX.Text;
+                        capture.SourceParams["xy_art_formula_y"] = XyFormulaY.Text;
+                    }
                 }
                 var dialog = new Microsoft.Win32.SaveFileDialog
                 {
@@ -2824,17 +2894,25 @@ namespace Enf.OcsFFT.App.Views
                 {
                     int shape = Dicts.AsInt(p, "xy_art_shape", -1);
                     int turns = Dicts.AsInt(p, "xy_art_turns", 0);
-                    if (shape >= 0 && shape <= 4 && turns >= 1 && turns <= 16
+                    if (shape >= 0 && shape <= 8 && turns >= 1 && turns <= 16
                         && _chA.Table.Length == _chB.Table.Length
-                        && _chA.Table.Length >= 64 * turns && _chA.Fs == _chB.Fs)
+                        && _chA.Table.Length >= 64 * turns && _chA.Fs == _chB.Fs
+                        && (shape != 8 || (p.ContainsKey("xy_art_formula_x")
+                            && p.ContainsKey("xy_art_formula_y")
+                            && _chA.Table.Length % turns == 0)))
                     {
+                        if (shape == 8)
+                        {
+                            XyFormulaX.Text = Dicts.AsString(p, "xy_art_formula_x", "");
+                            XyFormulaY.Text = Dicts.AsString(p, "xy_art_formula_y", "");
+                        }
                         _xyArtShape = shape;
-                        _xyArtTurns = turns;
-                        _xyArtTableA = _chA.Table; _xyArtTableB = _chB.Table;
                         XyArtShape.SelectedIndex = shape;
                         XyArtTurns.Text = turns.ToString(CultureInfo.InvariantCulture);
                         XyArtPoints.Text = _chA.Table.Length.ToString(CultureInfo.InvariantCulture);
                         XyArtTargetBox.Text = Dicts.AsString(p, "xy_art_target_hz", "200");
+                        _xyArtTableA = _chA.Table; _xyArtTableB = _chB.Table;
+                        _xyArtTurns = turns;
                     }
                 }
                 _undoA.Clear();

@@ -1982,7 +1982,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(xArt.Length == yArt.Length && xArt.Length == 512
                 && Math.Abs(xArt[0] - xArt[511]) < 0.02,
                 "XY Art heart has two coherent 512-point closed-loop DAC tables");
-            for (int shape = 0; shape < 5; shape++)
+            for (int shape = 0; shape < 8; shape++)
             {
                 double[] xPair, yPair;
                 ParametricXyArt.Build(shape, 1024, 2, 0, 0.8, 0.8, 0, 0, 17,
@@ -2003,11 +2003,17 @@ namespace Enf.OcsFFT.Core
             ParametricXyArt.Build(3, 1024, 1, 0, 0.8, 0.8, 0, 0, 0,
                 out butterflyX, out butterflyY);
             double starTip = Math.Sqrt(starX[0] * starX[0] + starY[0] * starY[0]);
-            double starValley = Math.Sqrt(starX[51] * starX[51] + starY[51] * starY[51]);
-            SelfTest.Check(starTip > 2 * starValley && heartY[0] > heartY[512]
-                && Math.Abs(butterflyX[0] - butterflyX[1023]) < 0.06
+            // The inner vertex is at 36° (index ~102), NOT halfway along
+            // the outer-to-inner edge (index 51). The old index measured
+            // radius ~0.55, so tip/edge ~1.46 falsely failed a good star.
+            double starValley = Math.Sqrt(starX[102] * starX[102] + starY[102] * starY[102]);
+            SelfTest.Check(starTip > 2 * starValley,
+                "XY star outer/inner vertex radius ratio exceeds two");
+            SelfTest.Check(heartY[0] > heartY[512],
+                "XY heart notch is above its bottom cusp");
+            SelfTest.Check(Math.Abs(butterflyX[0] - butterflyX[1023]) < 0.06
                 && Math.Abs(butterflyY[0] - butterflyY[1023]) < 0.06,
-                "XY star has true sharp vertices, heart a cusp/notch, butterfly a small wrap seam");
+                "XY butterfly has a small loop seam");
             var xyClock = DacClock.Solve(240000000, 200, 512, 1);
             SelfTest.Check(xyClock.Path != "refused" && Math.Abs(xyClock.Fs - 102400) < 20
                 && Math.Abs(xyClock.Fout - 200) < 0.05,
@@ -2016,6 +2022,40 @@ namespace Enf.OcsFFT.Core
             try { ParametricXyArt.Build(2, 32, 2, 0, 0.8, 0.8, 0, 0, 0, out xArt, out yArt); }
             catch (ArgumentException) { xyAliasedRefused = true; }
             SelfTest.Check(xyAliasedRefused, "XY Art star refuses fewer than 64 samples per turn");
+            var compiledXy = ExpressionEvaluator.Compile("sin(a)+p", "p", "a");
+            var inputsXy = new[] { 0.25, Math.PI / 2.0 };
+            SelfTest.Check(Math.Abs(compiledXy.Evaluate(0, 0, 48000, inputsXy) - 1.25) < 1e-12,
+                "XY formula compiler binds phase variables and evaluates without reparsing");
+            double[] customX, customY;
+            ParametricXyArt.BuildCustom("cos(a)", "sin(a)", 512, 2, 48000,
+                0, 0.8, 0.8, 0, 0, out customX, out customY);
+            bool customRepeated = customX.Length == 512 && customY.Length == 512;
+            for (int i = 0; i < 256 && customRepeated; i++)
+                customRepeated = Math.Abs(customX[i] - customX[i + 256]) < 1e-12
+                    && Math.Abs(customY[i] - customY[i + 256]) < 1e-12;
+            SelfTest.Check(customRepeated && Math.Abs(customX[0] - 0.8) < 1e-12,
+                "XY user formulas build a repeated, synchronized two-channel orbit");
+            bool openRejected = false, nonfiniteRejected = false, outsideRejected = false;
+            try { ParametricXyArt.BuildCustom("p", "sin(a)", 512, 1, 48000,
+                0, 0.8, 0.8, 0, 0, out customX, out customY); }
+            catch (ArgumentException) { openRejected = true; }
+            try { ParametricXyArt.BuildCustom("1/(sin(a)-1)", "sin(a)", 512, 1, 48000,
+                0, 0.8, 0.8, 0, 0, out customX, out customY); }
+            catch (ArgumentException) { nonfiniteRejected = true; }
+            try { ParametricXyArt.BuildCustom("2*cos(a)", "sin(a)", 512, 1, 48000,
+                0, 0.8, 0.8, 0, 0, out customX, out customY); }
+            catch (ArgumentException) { outsideRejected = true; }
+            SelfTest.Check(openRejected && nonfiniteRejected && outsideRejected,
+                "XY custom formula refuses open seams, non-finite samples and out-of-range DAC codes");
+            bool invalidFormulaRejected = false, fractionalOrbitRejected = false;
+            try { ParametricXyArt.BuildCustom("sin(", "sin(a)", 512, 1, 48000,
+                0, 0.8, 0.8, 0, 0, out customX, out customY); }
+            catch (FormatException) { invalidFormulaRejected = true; }
+            try { ParametricXyArt.BuildCustom("cos(a)", "sin(a)", 511, 2, 48000,
+                0, 0.8, 0.8, 0, 0, out customX, out customY); }
+            catch (ArgumentException) { fractionalOrbitRejected = true; }
+            SelfTest.Check(invalidFormulaRejected && fractionalOrbitRejected,
+                "XY custom formula rejects malformed syntax and non-integral samples per turn");
         }
     }
 }

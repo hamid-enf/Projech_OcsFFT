@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / ExpressionEvaluator.cs
 // ---------------------------------------------------------------------------
 // Stage 3.7: the math-expression composer for arbitrary waveforms — a SAFE
@@ -52,6 +52,39 @@ namespace Enf.OcsFFT.Core.Signals
         // ------------------------------------------------------------------
         // Public API
         // ------------------------------------------------------------------
+        /// <summary>Parsed once, evaluated without tokenization or per-sample
+        /// allocations. The AST's function buffers are reused: an instance
+        /// must only be evaluated by one thread at a time.</summary>
+        public sealed class CompiledExpression
+        {
+            private readonly Node _root;
+            private readonly int _variableCount;
+            internal CompiledExpression(Node root, int variableCount)
+            {
+                _root = root; _variableCount = variableCount;
+            }
+            public double Evaluate(double t, double n, double fs, double[] variables)
+            {
+                if (_variableCount != (variables == null ? 0 : variables.Length))
+                    throw new ArgumentException("Formula variable values do not match the compiled variable names.");
+                return _root.Evaluate(t, n, fs, variables);
+            }
+        }
+
+        /// <summary>Compile a bounded authored formula once. Optional variable
+        /// names (such as p and a for a closed XY orbit) are bound at parse
+        /// time; evaluate the resulting object only on one thread at a time.</summary>
+        public static CompiledExpression Compile(string expression, params string[] variableNames)
+        {
+            if (expression == null) throw new FormatException("Expression is null.");
+            if (expression.Length > 512) throw new FormatException("Formula exceeds 512 characters.");
+            if (variableNames == null) throw new ArgumentNullException("variableNames");
+            List<Token> tokens = Tokenize(expression);
+            if (tokens.Count > 256) throw new FormatException("Formula exceeds 255 tokens.");
+            Node root = new Parser(tokens, (string[])variableNames.Clone()).ParseRoot();
+            return new CompiledExpression(root, variableNames.Length);
+        }
+
         /// <summary>Evaluate one expression at one sample point.</summary>
         /// <exception cref="FormatException">Any syntax or name error; the message carries the 1-based position.</exception>
         public static double Evaluate(string expression, double t, double n, double fs)
@@ -287,7 +320,7 @@ namespace Enf.OcsFFT.Core.Signals
         // ------------------------------------------------------------------
         // AST
         // ------------------------------------------------------------------
-        private abstract class Node
+        internal abstract class Node
         {
             public abstract double Evaluate(double t, double n, double fs, double[] channels);
         }

@@ -81,38 +81,64 @@
                         <TextBlock Text="A → X · B → Y · one shared clock · normalized −1…+1 · board speed is Figure turns/s below (preview Fs is separate)" Margin="0,0,0,6" TextWrapping="Wrap" />
                         <WrapPanel>
                             <TextBlock Text="Shape" VerticalAlignment="Center" />
-                            <ComboBox x:Name="XyArtShape" Width="126" SelectedIndex="0" Margin="6,0,14,0">
+                            <ComboBox x:Name="XyArtShape" Width="176" SelectedIndex="0" Margin="6,0,14,0"
+                                      SelectionChanged="OnXyShapeChanged">
                                 <ComboBoxItem Content="♥ Heart" /><ComboBoxItem Content="✿ Flower" />
                                 <ComboBoxItem Content="★ Star" /><ComboBoxItem Content="Butterfly" />
                                 <ComboBoxItem Content="Lissajous 3:2" />
+                                <ComboBoxItem Content="Circle" /><ComboBoxItem Content="Infinity" />
+                                <ComboBoxItem Content="Trefoil" /><ComboBoxItem Content="Custom X/Y formulas" />
                             </ComboBox>
                             <TextBlock Text="Figure turns/s" VerticalAlignment="Center" />
                             <TextBox x:Name="XyArtTargetBox" Width="62" Text="200" Margin="6,0,14,0"
                                      TextChanged="OnXyArtClockChanged"
                                      ToolTip="Hardware XY figure traversals per second, independent of the preview's Sample Rate. fs on PA4 AND PA5 = f* × Points / Turns; default 200 Hz requests ~102.4 kS/s at 512 points/turn (timer integers set the actual plan). This is not the frequency of every X/Y harmonic." />
                             <TextBlock Text="Points" VerticalAlignment="Center" />
-                            <TextBox x:Name="XyArtPoints" Width="48" Text="512" Margin="6,0,14,0" ToolTip="64..4096 samples per turn, 4096 total max; both DACs get the SAME uncut table." />
+                            <TextBox x:Name="XyArtPoints" Width="48" Text="512" Margin="6,0,14,0" TextChanged="OnXyGeometryChanged" ToolTip="64..4096 samples per turn, 4096 total max; both DACs get the SAME uncut table." />
                             <TextBlock Text="Turns" VerticalAlignment="Center" />
-                            <TextBox x:Name="XyArtTurns" Width="34" Text="1" Margin="6,0,14,0" ToolTip="Integer 1..16: one or more closed passes per table." />
+                            <TextBox x:Name="XyArtTurns" Width="34" Text="1" Margin="6,0,14,0" TextChanged="OnXyGeometryChanged" ToolTip="Integer 1..16: one or more closed passes per table." />
                             <TextBlock Text="Rotation °" VerticalAlignment="Center" />
-                            <TextBox x:Name="XyArtRotation" Width="48" Text="0" Margin="6,0,14,0" />
+                            <TextBox x:Name="XyArtRotation" Width="48" Text="0" Margin="6,0,14,0" TextChanged="OnXyGeometryChanged" />
                             <TextBlock Text="Phase °" VerticalAlignment="Center" />
-                            <TextBox x:Name="XyArtPhase" Width="48" Text="0" Margin="6,0,0,0" ToolTip="Phase of the Y channel for the Lissajous figure." />
+                            <TextBox x:Name="XyArtPhase" Width="48" Text="0" Margin="6,0,0,0" TextChanged="OnXyGeometryChanged" ToolTip="Phase of the Y channel for the Lissajous figure." />
                         </WrapPanel>
                         <WrapPanel Margin="0,7,0,0">
                             <TextBlock Text="X width" VerticalAlignment="Center" />
-                            <TextBox x:Name="XyArtWidth" Width="48" Text="0.8" Margin="6,0,14,0" ToolTip="Normalized channel A extent, 0..1." />
+                            <TextBox x:Name="XyArtWidth" Width="48" Text="0.8" Margin="6,0,14,0" TextChanged="OnXyGeometryChanged" ToolTip="Normalized channel A extent, 0..1." />
                             <TextBlock Text="Y height" VerticalAlignment="Center" />
-                            <TextBox x:Name="XyArtHeight" Width="48" Text="0.8" Margin="6,0,14,0" ToolTip="Normalized channel B extent, 0..1." />
+                            <TextBox x:Name="XyArtHeight" Width="48" Text="0.8" Margin="6,0,14,0" TextChanged="OnXyGeometryChanged" ToolTip="Normalized channel B extent, 0..1." />
                             <TextBlock Text="Center X" VerticalAlignment="Center" />
-                            <TextBox x:Name="XyArtCenterX" Width="48" Text="0" Margin="6,0,14,0" />
+                            <TextBox x:Name="XyArtCenterX" Width="48" Text="0" Margin="6,0,14,0" TextChanged="OnXyGeometryChanged" />
                             <TextBlock Text="Center Y" VerticalAlignment="Center" />
-                            <TextBox x:Name="XyArtCenterY" Width="48" Text="0" Margin="6,0,14,0" />
+                            <TextBox x:Name="XyArtCenterY" Width="48" Text="0" Margin="6,0,14,0" TextChanged="OnXyGeometryChanged" />
                             <Button Content="Build A + B → XY preview" Click="OnBuildXyArt" Margin="8,0,0,0"
                                     ToolTip="Replace both tables atomically; per-channel output scale/offset remains under your control. Send PAIR to Signal Lab when ready." />
                             <Button Content="Upload XY pair → DAC A+B → Sync" Click="OnUploadXyPair"
                                     Margin="8,0,0,0" ToolTip="Figure turns/s means the full shape traversals per second, NOT independent A/B frequencies. Upload both WHOLE tables with one N/PSC/ARR (never cut individual harmonics), then sync their origins. Requires two hardware DAC channels; ACK is not a measured pin." />
                         </WrapPanel>
+                        <Border Margin="0,8,0,0" Padding="8" Background="#AA1C2229" CornerRadius="4">
+                            <StackPanel>
+                                <TextBlock Text="CUSTOM XY FORMULAS · select Custom X/Y formulas, then Build A+B" FontWeight="SemiBold" />
+                                <TextBlock Margin="0,3,0,6" TextWrapping="Wrap"
+                                           Text="X(p,a), Y(p,a): p=0..1 each turn; a=2πp (radians); t=n/fs is preview time. sin, cos, pow, abs, min, max, clamp and other expression functions work. Both formulas must meet at p=0 and p=1. No script execution or independent axis cut." />
+                                <WrapPanel>
+                                    <TextBlock Text="X =" VerticalAlignment="Center" />
+                                    <TextBox x:Name="XyFormulaX" MinWidth="265" Margin="6,0,10,3" Text="(cos(a)+0.4*cos(7*a))/1.4"
+                                             TextChanged="OnXyFormulaChanged" ToolTip="Normalized X coordinate. Use p (fraction per turn), a (radians), t (preview seconds), n, fs. Build pair after editing." />
+                                    <TextBlock Text="Y =" VerticalAlignment="Center" />
+                                    <TextBox x:Name="XyFormulaY" MinWidth="265" Margin="6,0,10,3" Text="(sin(a)-0.4*sin(7*a))/1.4"
+                                             TextChanged="OnXyFormulaChanged" ToolTip="Normalized Y coordinate; closed at the turn boundary. Sampled on the SAME index as X." />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,4,0,0">
+                                    <ComboBox x:Name="XyFormulaExample" Width="146" SelectedIndex="0" ToolTip="These insert editable formulas, not fixed output tables.">
+                                        <ComboBoxItem Content="Spirograph" /><ComboBoxItem Content="Smooth ribbon" />
+                                        <ComboBoxItem Content="XY calibration circle" />
+                                    </ComboBox>
+                                    <Button Content="Insert example formulas" Click="OnXyInsertExample" Margin="8,0,0,0" Padding="7,2" />
+                                    <TextBlock Margin="12,2,0,0" TextWrapping="Wrap" Text="64..4096 total points; points divisible by turns. Preview fs ≠ board DAC fs. Sharp details need more points and analog bandwidth." />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
                         <TextBlock x:Name="XyArtClockText" Margin="0,7,0,0" FontFamily="Consolas" FontSize="11"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
                                    Text="Build a matched pair to see its loop/turn frequencies." />
