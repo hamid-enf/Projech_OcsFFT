@@ -2229,17 +2229,15 @@ int main(void)
         port->logic_stop(NULL);
         (void)port->logic_maxperf(NULL, 0u);
 
-        /* 60 MS/s is an exact timer request, not a proven DMA rate. */
+        /* Retired /4: timer arithmetic is exact, but the arm must refuse it. */
         reset_stubs();
-        check("experimental TIM4 / 4 Live requires Max-Perf",
+        check("retired TIM4 / 4 Live refused without Max-Perf",
               port->logic_stream_start(NULL, 60000000u, 128u, ENF_LOGIC_GROUP_H)
                   == ENF_LOGIC_ERR_CONFIG);
         (void)port->logic_maxperf(NULL, 1u);
-        check("experimental TIM4 / 4 Live arms ARR=3 and FIFO",
-              port->logic_stream_start(NULL, 60000000u, 128u, ENF_LOGIC_GROUP_H) == 0
-              && stub_tim4.ARR == 3u && stub_tim4.PSC == 0u
-              && stub_last_dma != NULL && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
-              && stub_last_dma->Init.MemBurst == DMA_MBURST_INC4);
+        check("retired TIM4 / 4 Live refused even in Max-Perf mode",
+              port->logic_stream_start(NULL, 60000000u, 128u, ENF_LOGIC_GROUP_H)
+                  == ENF_LOGIC_ERR_CONFIG);
         port->logic_stop(NULL);
         (void)port->logic_maxperf(NULL, 0u);
 
@@ -2674,16 +2672,18 @@ int main(void)
             port->logic_stop(NULL);
             maxp60 = port->logic_start(NULL, 60000000u, 65504u, 0u, 0u, 0u,
                                        ENF_LOGIC_GROUP_H);
-            timer_exact = timer_exact && stub_tim4.ARR == 3u && stub_tim4.PSC == 0u;
             port->logic_stop(NULL);
+            check("48,000,001 request refuses instead of quantizing down to /5",
+                  port->logic_start(NULL, 48000001u, 1024u, 0u, 0u, 0u,
+                                    ENF_LOGIC_GROUP_H) == ENF_LOGIC_ERR_CONFIG);
             over60 = port->logic_start(NULL, 60000001u, 1024u, 0u, 0u, 0u,
                                        ENF_LOGIC_GROUP_H);
             port->logic_stop(NULL);
             (void)port->logic_maxperf(NULL, 0u);
-            check("experimental TIM4 / 4 gated; /7 retired; 24/30/40/48 retained; above ceiling refused",
+            check("/4 and /7 retired; 24/30/40/48 retained; above ceiling refused",
                   normal == ENF_LOGIC_ERR_CONFIG && maxp24 == 0 && maxp30 == 0
                   && retired34 == ENF_LOGIC_ERR_CONFIG && maxp40 == 0 && maxp48 == 0
-                  && maxp60 == 0 && timer_exact && over60 == ENF_LOGIC_ERR_CONFIG);
+                  && maxp60 == ENF_LOGIC_ERR_CONFIG && timer_exact && over60 == ENF_LOGIC_ERR_CONFIG);
         }
         {
             int normal, maxp;

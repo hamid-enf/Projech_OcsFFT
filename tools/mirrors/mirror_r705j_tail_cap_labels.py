@@ -93,8 +93,9 @@ check(m is not None and int(m.group(1)) == 20,
       "deliberately NOT removed)")
 check(raw.count("const long FitMax = 5000000;") == 1,
       "FitMax is still 5 000 000")
-check(raw.count("const long FreezeMax = 5000000;") == 1,
-      "FreezeMax is still 5 000 000")
+check("long FreezeMax = _liveFreezeLimitSamples;" in raw
+      and "_liveFreezeLimitSamples = LogicLaws.HostFreezeLimitForDepth(SelectedDepth());" in raw,
+      "Freeze is at least 5 M and only rises with an opt-in host depth")
 
 fit = method_body(raw, "private void OnFitRecord(")
 check("_liveRecord.Tail((int)FitMax" in fit,
@@ -112,9 +113,8 @@ check("CHART CAP: drawing the newest" in raw,
       "the status line names the cap")
 check("_liveChartTailAsked" in raw,
       "...with the number the zoom asked for, not only the number drawn")
-check("decode is NOT capped" in raw,
-      "...and says decode windows the whole span, so the user does not "
-      "assume the cap is worse than it is")
+check("decode span is separate; at 40+ MS/s Live uses newest 5 ms" in raw,
+      "...and says high-rate Live decode is independently capped to 5 ms")
 
 # the status text must carry BOTH numbers, or it is not a comparison
 cap_at = raw.find("CHART CAP: drawing the newest")
@@ -188,9 +188,7 @@ check(fit_label(5000000)[2] == 0,
 print("\n--- F. what was deliberately not done ---")
 
 check("LiveChartMaxTailSamples = 1L << 20" in raw,
-      "no cap was raised: M1 and M4 both ask for honesty, not headroom, "
-      "and raising either trades a described limit for an undescribed "
-      "memory cost")
+      "the Live chart cap is unchanged; deep Stop is separately opt-in and costly")
 check("block-envelope" not in fit,
       "no envelope projection was invented for the older interval -- M1 "
       "offers it as an option, but it is a feature, and inventing one "

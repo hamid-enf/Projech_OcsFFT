@@ -17,7 +17,7 @@
 
         <!-- ======================= Capture + Global Quick Command Strip (R180) ======================= -->
         <!-- R69 / R180: CapturePanel opens COLLAPSED so the digital chart owns maximum vertical space,
-             while Capture, ● Live / ■ Stop, ⏭ End, ⤢ Fit, Sample Rate, Port SRAM optimizer, and ⚡ 60M Max-Perf
+             while Capture, ● Live / ■ Stop, ⏭ End, ⤢ Fit, Sample Rate, Port SRAM optimizer, and ⚡ 48M Max-Perf
              remain permanently one click away in this compact top strip. -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
             <Grid.ColumnDefinitions>
@@ -45,7 +45,7 @@
 
                 <TextBlock Text="Rate" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextDim}" FontSize="11" />
                 <ComboBox x:Name="QuickRateCombo" Width="134" SelectedIndex="0" VerticalAlignment="Center"
-                          ToolTip="Quick sample-rate preset (synchronized with the Capture deck). Selecting 20, 24, 30, 40, 48 or 60 MS/s automatically activates Max-Performance hardware quiesce.">
+                          ToolTip="Quick sample-rate preset (synchronized with the Capture deck). Selecting 20, 24, 30, 40 or 48 MS/s automatically activates Max-Performance hardware quiesce.">
                     <ComboBoxItem Content="1 MS/s" />
                     <ComboBoxItem Content="2 MS/s" />
                     <ComboBoxItem Content="5 MS/s" />
@@ -55,7 +55,6 @@
                     <ComboBoxItem Content="30 MS/s (Experimental Max Perf)" />
                     <ComboBoxItem Content="40 MS/s (Experimental Max Perf)" />
                     <ComboBoxItem Content="48 MS/s (Experimental Max Perf)" />
-                    <ComboBoxItem Content="60 MS/s (Experimental Max Perf)" />
                     <ComboBoxItem Content="500 kS/s" />
                     <ComboBoxItem Content="200 kS/s" />
                     <ComboBoxItem Content="100 kS/s" />
@@ -65,10 +64,10 @@
                     <ComboBoxItem Content="1 kS/s" />
                 </ComboBox>
 
-                <CheckBox x:Name="QuickMaxPerfCheck" Content="&#9889; 60M Max-Perf (experimental)" VerticalAlignment="Center" Margin="8,0,0,0"
+                <CheckBox x:Name="QuickMaxPerfCheck" Content="&#9889; 48M Max-Perf (experimental)" VerticalAlignment="Center" Margin="8,0,0,0"
                           FontWeight="SemiBold"
                           Checked="OnQuickMaxPerfChanged" Unchecked="OnQuickMaxPerfChanged"
-                          ToolTip="Hardware + software Max-Performance LA mode: quiesces competing ADC/DAC/PWM DMA engines on STM32H743 to unlock experimental 60 MS/s capture (TIM4 / 4; board throughput unverified)." />
+                          ToolTip="Hardware + software Max-Performance LA mode: quiesces competing ADC/DAC/PWM DMA engines on STM32H743 to unlock experimental 48 MS/s capture (TIM4 / 5; board throughput unverified)." />
 
                 <TextBlock x:Name="QuickLiveStatusText" VerticalAlignment="Center" Margin="10,0,6,0"
                            FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
@@ -176,18 +175,21 @@
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="16,0,6,0" />
                     <ComboBox x:Name="DepthCombo" MinWidth="96" SelectedIndex="2"
                               SelectionChanged="OnDepthChanged"
-                              ToolTip="Samples per RECORD. The current STM32 Port H single-shot capacity is at most 65,504 samples; larger requests are clamped to the board-reported capacity. Host live memory is separate and its discontinuities are marked.">
+                              ToolTip="Requested samples: ordinary finite untriggered Capture is limited by the STM32 Port H 65,504-sample board buffer and says when clamped. Selecting 1/5/10/20/50 M instead uses HOST stream-backed Capture/trigger or Live: unsupported streaming, gaps or stalls refuse the deep Capture rather than silently clamping. At 48 MS/s 10/20/50 M cover 0.208/0.417/1.042 s if the stream is lossless. Large Stop snapshots need substantial PC RAM.">
                         <ComboBoxItem Content="1,000" />
                         <ComboBoxItem Content="10,000" />
                         <ComboBoxItem Content="100,000" />
                         <ComboBoxItem Content="1,000,000" />
                         <ComboBoxItem Content="5,000,000" />
+                        <ComboBoxItem Content="10,000,000 (host Live/trigger)" />
+                        <ComboBoxItem Content="20,000,000 (host Live/trigger)" />
+                        <ComboBoxItem Content="50,000,000 (host Live/trigger)" />
                     </ComboBox>
 
                     <!-- R157: the honest arithmetic BEFORE the capture —
                          samples, memory and the record's duration at 1 MS/s -->
                     <TextBlock x:Name="DepthReadout" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" Text="10,000 samples · 0 MB · 10 ms at 1 MS/s" />
+                               Foreground="{DynamicResource Brush.TextDim}" Text="100,000 samples · 0.4 MiB · 100 ms at 1 MS/s" />
                     <TextBlock x:Name="CaptureFacts" Margin="10,0,0,0" VerticalAlignment="Center"
                                FontFamily="Consolas" FontSize="10.5"
                                Foreground="{DynamicResource Brush.TextDim}"
@@ -205,7 +207,7 @@
                                Foreground="{DynamicResource Brush.TextDim}"
                                ToolTip="The host-side record budget for a live capture (4 bytes per sample). When it fills, the OLDEST samples rotate out — counted, never silent." />
                     <ComboBox x:Name="BudgetCombo" MinWidth="96" SelectedIndex="0"
-                              ToolTip="Live record budget: 100 MB, 1 GB, 10 GB or 100 GB of PC memory (4 bytes per sample).">
+                              ToolTip="Minimum Live record budget: 100 MiB, 1 GiB, 10 GiB or 100 GiB of PC memory (4 bytes per sample). If the selected host depth needs more, the actual ring budget rises automatically (50 M needs 200 MB). No capacity can recover missing board/link samples.">
                         <ComboBoxItem Content="100 MB" />
                         <ComboBoxItem Content="1 GB" />
                         <ComboBoxItem Content="10 GB" />
@@ -217,7 +219,7 @@
                      (his first order: «اینم یک بخش مستقل برای خودش»). -->
                 <WrapPanel Grid.Row="1" Margin="0,8,0,0">
                     <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="96" Click="OnCapture"
-                            FontWeight="SemiBold" ToolTip="One finite record — shortcut: Space" />
+                            FontWeight="SemiBold" ToolTip="Ordinary finite untriggered board capture: STM32 Port H maximum 65,504 samples. For selected 1/5/10/20/50 M depth, use host-assembled continuous streaming; unsupported firmware, gap or stall fails closed. Captured data still requires independent physical-rate and loss checks." />
                     <Button x:Name="LiveButton" Content="&#9679; Live" MinWidth="84" Margin="8,0,0,0"
                             Click="OnToggleLive"
                             ToolTip="Continuous capture: keeps pulling records from the board into the host-side ring at the chosen memory budget. Press again to stop and freeze the record for decoding, markers and the navigator." />
@@ -239,9 +241,9 @@
                          the DAC, CAN-out) — the rail shows them held, and their captures
                          are refused by name while it is ticked. A section that does not
                          touch the board is never touched. -->
-                    <CheckBox x:Name="MaxPerfCheck" Content="Max-performance LA (60 MS/s experimental · HW+SW quiesce)" VerticalAlignment="Center"
+                    <CheckBox x:Name="MaxPerfCheck" Content="Max-performance LA (48 MS/s experimental · HW+SW quiesce)" VerticalAlignment="Center"
                               Margin="12,0,0,0" Checked="OnMaxPerfChecked" Unchecked="OnMaxPerfUnchecked"
-                              ToolTip="Dedicated high-speed Logic Analyzer mode: holds down Oscilloscope (ADC), Digital Output (PWM/Pattern), and Arbitrary Waveform Generator (DAC) in software AND sends CmdLogicMaxPerf (0x20) to quiesce ADC streaming, DAC/AWG, boot 20 kHz TestTones (DMA1), and PWM Pattern DMA2 transfers in silicon — unlocking the experimental 60 MS/s STM32H743 request ceiling (board throughput unverified) (TIM4 240 MHz / 4)." />
+                              ToolTip="Dedicated high-speed Logic Analyzer mode: holds down Oscilloscope (ADC), Digital Output (PWM/Pattern), and Arbitrary Waveform Generator (DAC) in software AND sends CmdLogicMaxPerf (0x20) to quiesce ADC streaming, DAC/AWG, boot 20 kHz TestTones (DMA1), and PWM Pattern DMA2 transfers in silicon — unlocking the experimental 48 MS/s STM32H743 request ceiling (board throughput unverified) (TIM4 240 MHz / 5)." />
 
                 </WrapPanel>
 
@@ -297,7 +299,7 @@
                      (RateDecadeSlider 10^4..10^7 + RateMantissaSlider x1.0..x9.9), backed by the
                      exact 240 MHz TIM4 integer-divisor clock law. Sliders move freely without
                      snapping back, while board capture/Live strictly refuses execution above the
-                     experimental STM32H743 Max-Perf ceiling (10 MS/s normal, 60 MS/s in Max-Performance). -->
+                     experimental STM32H743 Max-Perf ceiling (10 MS/s normal, 48 MS/s in Max-Performance). -->
                 <Grid Grid.Row="3" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -311,7 +313,7 @@
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <!-- R174.11: SelectionChanged wired in constructor AFTER InitializeComponent -->
                         <ComboBox x:Name="RateCombo" MinWidth="112" SelectedIndex="0"
-                                  ToolTip="TIM4 integer dividers of the 240 MHz clock (10 kS/s .. 10 MS/s normal, experimental TIM4 / 4 in Max-Performance). TIM4 / 7 is retired after an inconsistent board result; 60 MS/s board throughput is unverified.">
+                                  ToolTip="TIM4 integer dividers of the 240 MHz clock (10 kS/s .. 10 MS/s normal, experimental TIM4 / 5 in Max-Performance). TIM4 / 7 and / 4 are retired after an inconsistent board result; 48 MS/s board throughput is unverified.">
                             <ComboBoxItem Content="1 MS/s" />
                             <ComboBoxItem Content="2 MS/s" />
                             <ComboBoxItem Content="5 MS/s" />
@@ -321,7 +323,6 @@
                             <ComboBoxItem Content="30 MS/s (Experimental Max Perf)" />
                             <ComboBoxItem Content="40 MS/s (Experimental Max Perf)" />
                             <ComboBoxItem Content="48 MS/s (Experimental Max Perf)" />
-                            <ComboBoxItem Content="60 MS/s (Experimental Max Perf)" />
                             <ComboBoxItem Content="500 kS/s" />
                             <ComboBoxItem Content="200 kS/s" />
                             <ComboBoxItem Content="100 kS/s" />
@@ -346,7 +347,7 @@
                             Minimum="1.0" Maximum="9.9" Value="1.0"
                             TickFrequency="0.1" IsSnapToTickEnabled="True" SmallChange="0.1" LargeChange="1.0"
                             VerticalAlignment="Center"
-                            ToolTip="Fine multiplier (x1.0 .. x9.9 in 0.1 steps). Moves freely across the decade; if dialed above the STM32H7 Max-Perf experimental ceiling (10 MS/s normal / 60 MS/s Max-Perf), board capture is blocked until lowered." />
+                            ToolTip="Fine multiplier (x1.0 .. x9.9 in 0.1 steps). Moves freely across the decade; if dialed above the STM32H7 Max-Perf experimental ceiling (10 MS/s normal / 48 MS/s Max-Perf), board capture is blocked until lowered." />
                     <TextBlock Grid.Column="4" x:Name="RateDialVerdict" Margin="10,0,0,0" VerticalAlignment="Center"
                                FontFamily="Consolas" FontSize="10"
                                Foreground="{DynamicResource Brush.TextDim}" Text="TIM4 exact: 1.000 MHz (÷240)" />
@@ -985,7 +986,7 @@
                                                ToolTip="How many of the NEWEST live samples one decode pass reads. A frozen capture is never restricted here - its depth is already the depth you asked for." />
                                     <ComboBox x:Name="DecodeSpanCombo" MinWidth="128" SelectedIndex="2"
                                               VerticalAlignment="Center" SelectionChanged="OnDecodeSpanChanged"
-                                              ToolTip="Live decode span. Every pass re-reads this many samples, so this is the single biggest lever on live smoothness: 250 k is cheap, 8 M is the default, 'whole record' is limited to the newest 5 ms while Live runs at 40+ MS/s; Stop decodes the frozen capture (up to 5 M newest samples).">
+                                              ToolTip="Live decode span. Every pass re-reads this many samples; at 40+ MS/s even whole record is limited to the newest 5 ms. Stop may freeze up to the selected host depth (maximum 50 M, high RAM cost); decode of a large frozen record can be slow. Gaps are never joined.">
                                         <ComboBoxItem Content="newest 250 k" />
                                         <ComboBoxItem Content="newest 1 M" />
                                         <ComboBoxItem Content="newest 8 M" />

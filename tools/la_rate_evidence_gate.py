@@ -28,8 +28,8 @@ def validate(report):
         if not isinstance(report.get(key), str) or not report[key].strip():
             failures.append("missing instrument traceability: " + key)
     divisor = report.get("timer_divisor")
-    if type(divisor) is not int or divisor not in (10, 9, 8, 6, 5, 4):
-        failures.append("timer_divisor must be 10, 9, 8, 6, 5 or 4 (24, 26.667, 30, 40, 48, 60 MS/s; /7 retired)")
+    if type(divisor) is not int or divisor not in (10, 9, 8, 6, 5):
+        failures.append("timer_divisor must be 10, 9, 8, 6 or 5 (24, 26.667, 30, 40, 48 MS/s; /7 and /4 retired)")
         return failures
     target = TIMER_HZ / divisor
     scenarios = report.get("scenarios")
@@ -104,7 +104,7 @@ def main(argv):
     print("CONDITIONAL REVIEW ONLY: submitted measurements meet numeric gates. "
           "Instrument logs, DMA/DMAMUX counters, firmware revision, simultaneous "
           "resource behaviour and Windows build must still be verified; "
-          "do NOT certify experimental 24/30/40/48/60 board capture from this script alone.")
+          "do NOT certify 24/30/40/48 board capture from this script alone.")
     return 0
 
 

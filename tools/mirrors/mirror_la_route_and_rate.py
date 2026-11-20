@@ -29,16 +29,16 @@ def field(text, name):
 clk = define(fw, 'ENF_LOGIC_TIM_CLK_HZ')
 cap = define(fw, 'ENF_LOGIC_MAXPERF_RATE')
 assert clk == field(core, 'TimerClockHz') == 240_000_000
-assert cap == field(core, 'MaxPerfRateHz') == 60_000_000
-assert clk // 4 == cap and clk % 4 == 0  # exact 240 MHz / 4
-assert '20000000,\n            24000000,\n            30000000,\n            40000000,\n            48000000,\n            60000000,' in core
+assert cap == field(core, 'MaxPerfRateHz') == 48_000_000
+assert clk // 5 == cap and clk % 5 == 0  # exact 240 MHz / 5
+assert '20000000,\n            24000000,\n            30000000,\n            40000000,\n            48000000,' in core
 assert 'Content="20 MS/s (Max Perf)"' in xaml.read_text()
 assert xaml.read_text().count('Content="24 MS/s (Experimental Max Perf)"') == 2
 assert xaml.read_text().count('Content="30 MS/s (Experimental Max Perf)"') == 2
 assert xaml.read_text().count('Content="34.286 MS/s (Experimental Max Perf)"') == 0
 assert xaml.read_text().count('Content="40 MS/s (Experimental Max Perf)"') == 2
 assert xaml.read_text().count('Content="48 MS/s (Experimental Max Perf)"') == 2
-assert xaml.read_text().count('Content="60 MS/s (Experimental Max Perf)"') == 2
+assert xaml.read_text().count('Content="60 MS/s (Experimental Max Perf)"') == 0
 assert '_captureRate = hwMaxPerf ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;' in ui
 assert 'SetRateComboIndexSilently(LogicLaws.ExactPresetIndex(wanted));' in ui
 assert 'OnRateChanged(sender, e);' in ui
@@ -119,17 +119,23 @@ assert 'try { board.SetLogic(_liveRate' not in ui
 r = ET.parse(xaml).getroot()
 x = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
 # The two rate selectors index directly into PresetRatesHz. Their order must
-# match the Core array, not merely contain a matching-looking TIM4 / 4 label.
+# match the Core array, not merely contain a matching-looking TIM4 / 5 label.
 preset_body = core.split('PresetRatesHz = new int[]', 1)[1].split('{', 1)[1].split('}', 1)[0]
 preset_rates = [int(v) for v in re.findall(r'\b\d+\b', preset_body)]
-assert len(preset_rates) == 17 and preset_rates[7:10] == [40_000_000, 48_000_000, cap]
+assert len(preset_rates) == 16 and preset_rates[7:9] == [40_000_000, cap]
 for name in ('QuickRateCombo', 'RateCombo'):
     selector = next(e for e in r.iter() if e.get(x) == name)
     items = [e.get('Content') for e in selector if e.tag.endswith('ComboBoxItem')]
     assert len(items) == len(preset_rates) and items[7] == '40 MS/s (Experimental Max Perf)'
     assert items[8] == '48 MS/s (Experimental Max Perf)'
-    assert items[9] == '60 MS/s (Experimental Max Perf)'
     assert items[6] == '30 MS/s (Experimental Max Perf)' and items[-1] == '1 kS/s'
+depth = next(e for e in r.iter() if e.get(x) == 'DepthCombo')
+depth_items = [e.get('Content') for e in depth if e.tag.endswith('ComboBoxItem')]
+assert depth_items[-3:] == ['10,000,000 (host Live/trigger)',
+                            '20,000,000 (host Live/trigger)',
+                            '50,000,000 (host Live/trigger)']
+assert 'SelectedLiveBudgetBytes()' in ui and 'HostFreezeLimitForDepth(SelectedDepth())' in ui
+assert 'HostBudgetForDepth' in core and 'PortHByteSamples = 65504' in core
 card = next(e for e in r.iter() if e.get(x) == 'DecodePanel')
 dock = next(e for e in card if e.tag.endswith('DockPanel'))
 assert any(e.get(x) == 'DecodeSourceCombo' for e in dock[0].iter())
@@ -138,4 +144,4 @@ assert not any(e.get(x) == 'DecodeExecutionText' for e in dock[1].iter())
 print('LA route/rate: clock/caps, payload arithmetic, push/poll, host execution and sticky source card PASS')
 assert 'IsRetiredTimerStep(rateHz)' in core and '== 34285714u' in logic
 assert 'LiveDecodeSpanForRate(RequestedLiveDecodeSpanSamples(), _liveRate)' in ui
-print('TIM4 / 4 (60 MS/s) is experimental; /7 retired; 40+ MHz Live gets a 5 ms decode window.')
+print('TIM4 / 5 (48 MS/s) is the request ceiling; /4 and /7 retired; 40+ MHz Live gets a 5 ms decode window.')

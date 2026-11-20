@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _maxPerfGuard = false;
         // R174.12: Oscilloscope-style dual rate sliders (Decade + Mantissa) +
         // STM32H743 ceiling gate (sliders move freely; board runs are blocked
-        // whenever the dial sits above 10 MS/s normal / 60 MS/s experimental Max-Perf).
+        // whenever the dial sits above 10 MS/s normal / 48 MS/s experimental Max-Perf).
         private bool _rateDialGuard = false;
         private bool _rateOverCeiling = false;
         private double _dialRequestedRate = 1000000.0;
@@ -256,6 +256,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly System.Diagnostics.Stopwatch _boardCaptureStopwatch = new System.Diagnostics.Stopwatch();
         private DispatcherTimer _boardCaptureProgressTimer;
         private int _liveRequestedDepth = 100000; // R179: matches DepthCombo SelectedIndex=2 (board capacity is queried)
+        private int _liveFreezeLimitSamples = LogicLaws.HostFreezeDefaultSamples;
         /// <summary>Where the board source sits in SourceCombo (the item is
         /// LAST on purpose: the index is the switch key in OnCapture).</summary>
         private const int BoardSourceIndex = 19;
@@ -577,7 +578,7 @@ namespace Enf.OcsFFT.App.Views
             if (RateRangeText != null)
             {
                 RateRangeText.Text = FormatRate(LogicLaws.MinRateHz) + " .. "
-                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..60 MS/s experimental Max-Perf)";
+                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..48 MS/s experimental Max-Perf)";
             }
             if (RateBox != null)
             {
@@ -2360,6 +2361,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnDepthChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdateDepthReadout();
+            if (_liveRunning) HintText.Text = "Depth change applies to the NEXT Live run; the running ring keeps its own capacity.";
         }
 
         private void SetRateComboIndexSilently(int index)
@@ -2566,7 +2568,7 @@ namespace Enf.OcsFFT.App.Views
                     + " exceeds the configured STM32H743 rate limit (" + FormatRate(ceiling)
                     + ") \u2014 board Capture and \u25cf Live are blocked until lowered"
                     + (!IsMaxPerfActive() && dialHz <= LogicLaws.MaxPerfRateHz
-                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 60 MS/s experimental)."
+                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 48 MS/s experimental)."
                         : ".");
                 return;
             }
@@ -2617,7 +2619,7 @@ namespace Enf.OcsFFT.App.Views
             bool maxPerf = IsMaxPerfActive();
             if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
-                // Selecting 20, 24, 30, 40, 48 or 60 MS/s first quiesces the board.
+                // Selecting 20, 24, 30, 40 or 48 MS/s first quiesces the board.
                 // The toggle defaults to the experimental maximum: restore the
                 // selected preset after the quiesce ACK so 20 stays 20.
                 if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true) && MaxPerfCheck != null)
@@ -2953,9 +2955,12 @@ namespace Enf.OcsFFT.App.Views
             if (DepthReadout == null) return;
             int depth = SelectedDepth();
             double spent = depth / Fs;
+            int boardMax = LogicLaws.PortHByteSamples;
             DepthReadout.Text = depth.ToString("N0", CultureInfo.InvariantCulture) + " samples · "
-                + (depth * 4 / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MB · "
-                + FormatSeconds(spent) + " at " + FormatRate(Fs);
+                + (depth * 4L / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MiB · "
+                + FormatSeconds(spent) + " at " + FormatRate(Fs)
+                + (depth > boardMax ? " · single-shot ≤ " + boardMax.ToString("N0", CultureInfo.InvariantCulture)
+                    + "; 1/5/10/20/50 M Capture needs host streaming (lossless not guaranteed)" : string.Empty);
         }
 
         /// <summary>Fit the whole record (F2 / the Fit button).</summary>
@@ -3178,7 +3183,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (60 MS/s experimental)."
+                        ? " or tick Max-performance LA (48 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return null;
             }
@@ -3235,8 +3240,11 @@ namespace Enf.OcsFFT.App.Views
                     (triggerPattern != null && !triggerPattern.IsEmpty)
                         ? board.CaptureTriggeredRecord(rate, depth, triggerPattern, preTriggerSamples,
                             groups, laneMask, timeoutMs, autoMode)
-                        : board.CaptureRecord(rate, depth, 0, 0, 0,
-                            LogicLaws.SettleMsFor(depth, rate), groups, laneMask);
+                        : depth >= LogicLaws.StreamedCaptureFloorSamples
+                            && depth > LogicLaws.BoardDepthCeiling(groups, board.Capabilities)
+                            ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask)
+                            : board.CaptureRecord(rate, depth, 0, 0, 0,
+                                LogicLaws.SettleMsFor(depth, rate), groups, laneMask);
                 ushort[] span = captured.Words;
                 if (triggerPattern != null && !triggerPattern.IsEmpty
                     && !captured.Triggered && !captured.AutoRolled)
@@ -3304,9 +3312,14 @@ namespace Enf.OcsFFT.App.Views
                     CaptureFacts.Text = span.Length.ToString("N0", CultureInfo.InvariantCulture)
                         + " samples of " + depth.ToString("N0", CultureInfo.InvariantCulture)
                         + " requested"
-                        + (captured.Clamped
-                            ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
-                            : "")
+                        + (captured.HostAssembled
+                            ? " (HOST stream; board ring "
+                                + (captured.DepthMax > 0
+                                    ? captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture)
+                                    : "unreported") + ")"
+                            : captured.Clamped
+                                ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
+                                : "")
                         + " \u00b7 " + FormatRate(actualRate)
                         + " \u00b7 " + FormatSeconds(span.Length / (double)actualRate);
                 }
@@ -3315,7 +3328,8 @@ namespace Enf.OcsFFT.App.Views
                     + lanes.ToString(CultureInfo.InvariantCulture) + " lanes"
                     + (LogicLaws.IsStm32BoardProfile(board.Capabilities) ? " (Port H)" : " (advertised profile)")
                     + (captured.Triggered ? (", triggered on " + DescribeTriggerPattern(triggerPattern))
-                        : (captured.AutoRolled ? ", auto free-run" : ", untriggered"));
+                        : (captured.AutoRolled ? ", auto free-run" : ", untriggered"))
+                    + (captured.HostAssembled ? ", HOST-assembled stream (not board SRAM)" : "");
                 if (!string.IsNullOrEmpty(captured.Note))
                 {
                     depthNote = depthNote + " (" + captured.Note + ")";
@@ -3372,7 +3386,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (60 MS/s experimental)."
+                        ? " or tick Max-performance LA (48 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return;
             }
@@ -3428,9 +3442,12 @@ namespace Enf.OcsFFT.App.Views
             _boardCaptureBusy = true;
             _boardCaptureCancel = false;
             _boardCaptureRateHz = rate;
+            bool deepStreamCapture = !useArmedTrigger && depth >= LogicLaws.StreamedCaptureFloorSamples
+                && depth > effDepthHint;
             _boardCaptureExpectedSec = useArmedTrigger
                 ? (timeoutMs / 1000.0)
-                : Math.Max(0.05, effDepthHint / (double)Math.Max(1, rate));
+                : Math.Max(0.05, (deepStreamCapture ? depth : effDepthHint)
+                    / (double)Math.Max(1, rate));
             _boardCaptureStopwatch.Restart();
 
             CaptureButton.Content = "\u2715 Cancel";
@@ -3465,6 +3482,7 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured = default(Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture);
+                uint[] expandedWords = null;
                 Exception workerEx = null;
                 try
                 {
@@ -3473,10 +3491,21 @@ namespace Enf.OcsFFT.App.Views
                             rate, depth, triggerPattern, preTriggerSamples,
                             groups, laneMask, timeoutMs, autoMode,
                             delegate { return _boardCaptureCancel; })
-                        : board.CaptureRecord(
-                            rate, depth, 0, 0, 0,
-                            settleMs, groups, laneMask,
-                            delegate { return _boardCaptureCancel; });
+                        : deepStreamCapture
+                            ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask,
+                                delegate { return _boardCaptureCancel; })
+                            : board.CaptureRecord(
+                                rate, depth, 0, 0, 0,
+                                settleMs, groups, laneMask,
+                                delegate { return _boardCaptureCancel; });
+                    // Deep captures are converted off the dispatcher: a 50 M
+                    // ushort -> uint expansion otherwise blocks every UI event.
+                    if (!_boardCaptureCancel && captured != null && captured.Words != null && captured.Words.Length > 0)
+                    {
+                        ushort[] raw = captured.Words;
+                        expandedWords = new uint[raw.Length];
+                        for (int i = 0; i < raw.Length; i++) expandedWords[i] = raw[i];
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -3557,8 +3586,12 @@ namespace Enf.OcsFFT.App.Views
                             + ". The previous capture is untouched; the board is fine, its record was empty.";
                         return;
                     }
-                    var words = new uint[span.Length];
-                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
+                    uint[] words = expandedWords;
+                    if (words == null || words.Length != span.Length)
+                    {
+                        HintText.Text = "Board capture conversion incomplete; previous capture preserved.";
+                        return;
+                    }
 
                     int actualRate = captured.ActualRateHz > 0 ? captured.ActualRateHz : rate;
                     _captureRate = actualRate;
@@ -3567,9 +3600,14 @@ namespace Enf.OcsFFT.App.Views
                         CaptureFacts.Text = span.Length.ToString("N0", CultureInfo.InvariantCulture)
                             + " samples of " + depth.ToString("N0", CultureInfo.InvariantCulture)
                             + " requested"
-                            + (captured.Clamped
-                                ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
-                                : "")
+                            + (captured.HostAssembled
+                                ? " (HOST stream; board ring "
+                                    + (captured.DepthMax > 0
+                                        ? captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture)
+                                        : "unreported") + ")"
+                                : captured.Clamped
+                                    ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
+                                    : "")
                             + " \u00b7 " + FormatRate(actualRate)
                             + " \u00b7 " + FormatSeconds(span.Length / (double)actualRate);
                     }
@@ -3578,7 +3616,8 @@ namespace Enf.OcsFFT.App.Views
                         + lanes.ToString(CultureInfo.InvariantCulture) + " lanes"
                         + (LogicLaws.IsStm32BoardProfile(board.Capabilities) ? " (Port H)" : " (advertised profile)")
                         + (captured.Triggered ? (", triggered on " + triggerDesc)
-                            : (captured.AutoRolled ? ", auto free-run" : ", untriggered"));
+                            : (captured.AutoRolled ? ", auto free-run" : ", untriggered"))
+                        + (captured.HostAssembled ? ", HOST-assembled stream (not board SRAM)" : "");
                     if (!string.IsNullOrEmpty(captured.Note))
                     {
                         depthNote = depthNote + " (" + captured.Note + ")";
@@ -4278,9 +4317,18 @@ namespace Enf.OcsFFT.App.Views
             return LiveRecord.BudgetBytes[i];
         }
 
+        // The depth menu can request a bigger host window than the independently
+        // chosen memory budget. Reserve enough for that many uint samples, never
+        // silently advertise 50 M while rotating after the first 26 M.
+        private long SelectedLiveBudgetBytes()
+        {
+            return LogicLaws.HostBudgetForDepth(SelectedBudgetBytes(), SelectedDepth());
+        }
+
         private string BudgetText()
         {
-            long bytes = SelectedBudgetBytes();
+            long bytes = _liveRecord != null && (_liveRunning || _liveRecord.Count > 0)
+                ? _liveRecord.CapacitySamples * sizeof(uint) : SelectedLiveBudgetBytes();
             const double GB = 1024.0 * 1024.0 * 1024.0;
             return bytes >= (long)GB
                 ? (bytes / GB).ToString("0", CultureInfo.InvariantCulture) + " GB"
@@ -4373,7 +4421,8 @@ namespace Enf.OcsFFT.App.Views
             _liveWorker = null;
             _liveGroups = requestedGroups;
             _liveLaneExtent = requestedExtent;
-            _liveRecord = new LiveRecord(SelectedBudgetBytes());
+            _liveFreezeLimitSamples = LogicLaws.HostFreezeLimitForDepth(SelectedDepth());
+            _liveRecord = new LiveRecord(SelectedLiveBudgetBytes());
             // R588: the in-flight hand-off is sized independently of the
             // retention budget above. 512 MB of backlog is ~6.7 s of slack at
             // the board's fastest logic rate — far more than any repaint.
@@ -5634,7 +5683,10 @@ namespace Enf.OcsFFT.App.Views
                 if (publish) HintText.Text = "Live stopped \u2014 it had not received a sample yet.";
                 return;
             }
-            const long FreezeMax = 5000000;
+            // A deep snapshot is explicitly opt-in through the depth menu.
+            // Keep the old 5 M default cap for existing workflows; never try to
+            // allocate a single array beyond 50 M even when the ring is larger.
+            long FreezeMax = _liveFreezeLimitSamples;
             uint[] words;
             int[] burstStarts;
             long held;
@@ -7124,7 +7176,7 @@ namespace Enf.OcsFFT.App.Views
                 long askedSpan = LiveDecodeSpanSamples();
                 if (selectedSpan > askedSpan)
                     text += " · high-rate Live: newest 5 ms (" + askedSpan.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples) per pass; Stop decodes the frozen capture (up to 5 M newest samples)";
+                        + " samples) per pass; Stop decodes the frozen capture (up to the selected depth, max 50 M; high RAM cost)";
                 if (askedSpan > int.MaxValue) askedSpan = int.MaxValue;
                 long window = LiveRecord.WindowCap((int)askedSpan, newestRun);
                 if (window > held) window = held;
@@ -7439,8 +7491,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R604: the honest bandwidth line (his «۲۰ مگاسمپل …
-        /// الکیه»). The Max-Perf sheet advertises experimental 60 MS/s; sixteen raw
-        /// lane-words at that rate are ~120 MB/s against a link that carries
+        /// الکیه»). The Max-Perf sheet advertises experimental 48 MS/s; sixteen raw
+        /// lane-words at that rate are ~96 MB/s against a link that carries
         /// about 10. This does the arithmetic for the lanes he actually
         /// enabled, names the encoding that wins, and says whether it fits —
         /// in the same sentence as the number, never in a manual.</summary>
@@ -8514,7 +8566,7 @@ namespace Enf.OcsFFT.App.Views
                 + (failCount > 0 ? " · " + summary.ToString() : " · ")
                 + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows"
                 + (_decodeRows.Count == 0 && failCount == 0 && offLaneSkips == 0
-                    ? " · no observed frames: check clock/data pin map, seams and samples per bit; 1 MS/s cannot resolve a fast bus"
+                    ? " · no observed frames: check clock/data pin map, seams, actual RX rate and samples per bit"
                     : "")
                 + (liveSnapshot
                     ? " · Live " + decodeCapture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
@@ -11723,14 +11775,9 @@ namespace Enf.OcsFFT.App.Views
 
         private int SelectedDepth()
         {
-            switch (DepthCombo.SelectedIndex)
-            {
-                case 0: return 1000;
-                case 2: return 100000;
-                case 3: return 1000000;
-                case 4: return 5000000;
-                default: return 10000;
-            }
+            int index = DepthCombo == null ? 1 : DepthCombo.SelectedIndex;
+            return index >= 0 && index < LogicLaws.RecordDepthPresets.Length
+                ? LogicLaws.RecordDepthPresets[index] : 10000;
         }
 
         private static string FormatSeconds(double seconds)

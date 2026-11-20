@@ -1819,7 +1819,9 @@ namespace Enf.OcsFFT.Transport
                     catch (ArgumentException) { retired34Refused = true; }
                     EnfDevice.EnfLogicEcho echo40M = devCal.SetLogic(40000000, 65504, 0, 0, 0, LogicLaws.GroupH);
                     EnfDevice.EnfLogicEcho echo48M = devCal.SetLogic(48000000, 65504, 0, 0, 0, LogicLaws.GroupH);
-                    EnfDevice.EnfLogicEcho echo60M = devCal.SetLogic(60000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    bool retired60Refused = false;
+                    try { devCal.SetLogic(60000000, 65504, 0, 0, 0, LogicLaws.GroupH); }
+                    catch (ArgumentException) { retired60Refused = true; }
                     bool above60Refused = false;
                     try { devCal.SetLogic(60000001, 65504, 0, 0, 0, LogicLaws.GroupH); }
                     catch (ArgumentException) { above60Refused = true; }
@@ -1833,9 +1835,9 @@ namespace Enf.OcsFFT.Transport
                         && retired34Refused
                         && echo40M.RateHz == 40000000 && echo40M.Depth == 65504 && echo40M.Groups == LogicLaws.GroupH
                         && echo48M.RateHz == 48000000 && echo48M.Depth == 65504 && echo48M.Groups == LogicLaws.GroupH
-                        && echo60M.RateHz == 60000000 && echo60M.Depth == 65504 && echo60M.Groups == LogicLaws.GroupH
+                        && retired60Refused
                         && above60Refused && mpDisabled && !devCal.IsLogicMaxPerfActive && dacRestored,
-                        "R187: Max-Perf retains 20/24/30 MS/s, requests experimental TIM4 / 4 Port H, refuses above ceiling and restores DAC on exit");
+                        "R187: Max-Perf retains 20/24/30 MS/s, requests TIM4 / 5 Port H; /4 retired, refuses above ceiling and restores DAC on exit");
                 }
             }
         }

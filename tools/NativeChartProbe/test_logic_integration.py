@@ -80,6 +80,47 @@ class LogicIntegration(unittest.TestCase):
         self.assertIn('state += " [view paused; End resumes]";', code)
         self.assertNotIn('decode is NOT capped', code)
 
+    def test_48_rate_ceiling_and_deep_host_depths_are_distinct_from_board_dma(self):
+        root = ET.parse(XAML).getroot()
+        x = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
+        laws = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs').read_text()
+        app = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        fw = (ROOT / 'firmware/enf/enf.h').read_text()
+        self.assertIn('MaxPerfRateHz = 48000000;', laws)
+        self.assertIn('ENF_LOGIC_MAXPERF_RATE  48000000u', fw)
+        self.assertIn('PortHByteSamples = 65504;', laws)
+        self.assertIn('HostFreezeMaximumSamples = 50000000;', laws)
+        self.assertIn('return Math.Max(chosenBytes, (long)selectedDepth * sizeof(uint));', laws)
+        self.assertIn('_liveRecord = new LiveRecord(SelectedLiveBudgetBytes());', app)
+        self.assertIn('long FreezeMax = _liveFreezeLimitSamples;', app)
+        self.assertIn('Math.Min(depth, LogicLaws.BoardDepthCeiling(groups, caps))', app)
+        self.assertIn('CaptureTriggeredRecord(', app)
+        self.assertIn('CaptureDeepStreamRecord(rate, depth, groups, laneMask', app)
+        transport = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs').read_text()
+        stream = transport.split('public EnfLogicCapture CaptureDeepStreamRecord(', 1)[1].split('public EnfLogicCapture CaptureTriggeredRecord(', 1)[0]
+        for token in ('TryArmLogicStream(out refusal, out pushActive)',
+                      'new ushort[depth]', 'if (dropped != 0)',
+                      'stream rate changed mid-record', 'StopLogic();',
+                      'Incomplete record discarded.', 'DepthMax = boardDepth',
+                      'HostAssembled = true'):
+            self.assertIn(token, stream)
+        self.assertIn('!HostAssembled && DepthMax > 0 && RequestedDepth > DepthMax', transport)
+        self.assertIn('captured.HostAssembled', app)
+        self.assertIn('expandedWords = new uint[raw.Length]', app)
+        self.assertIn('LiveDecodeSpanForRate(RequestedLiveDecodeSpanSamples(), _liveRate)', app)
+        depth = next(e for e in root.iter() if e.get(x) == 'DepthCombo')
+        values = [e.get('Content') for e in depth if e.tag.endswith('ComboBoxItem')]
+        self.assertEqual(len(values), 8)
+        self.assertEqual(values[-3:], ['10,000,000 (host Live/trigger)',
+                                       '20,000,000 (host Live/trigger)',
+                                       '50,000,000 (host Live/trigger)'])
+        self.assertIn('ordinary finite untriggered Capture is limited', depth.get('ToolTip', ''))
+        for name in ('QuickRateCombo', 'RateCombo'):
+            combo = next(e for e in root.iter() if e.get(x) == name)
+            self.assertNotIn('60 MS/s (Experimental Max Perf)',
+                             [e.get('Content') for e in combo])
+        self.assertNotIn('1 MS/s cannot resolve a fast bus', app)
+
     def test_primary_la_chart_uses_native_projection_not_scichart(self):
         code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
         native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()

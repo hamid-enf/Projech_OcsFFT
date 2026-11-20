@@ -43612,7 +43612,7 @@ steps:
                     && mp20Config.Length == 28 && mp20Config[22] == 0x56 && mp20Config[24] == LogicLaws.GroupH
                     && mp20Config[25] == 0x58 && mp20Config[26] == 1 && mp20Config[27] == 1,
                     "R187: LogicBlock.BuildConfig refuses 20 MS/s when maxPerf=false and frames TLV 0x58=1 at 20 MS/s Port H when maxPerf=true");
-                bool mp24RefusedOff = false, mp30RefusedOff = false, retired34Refused = false, mp40RefusedOff = false, mp48RefusedOff = false, mp60RefusedOff = false, above60Refused = false;
+                bool mp24RefusedOff = false, mp30RefusedOff = false, retired34Refused = false, mp40RefusedOff = false, mp48RefusedOff = false, mp60RefusedOff = false, mp60RefusedOn = false, above60Refused = false;
                 try { LogicBlock.BuildConfig(24000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
                 catch (ArgumentException) { mp24RefusedOff = true; }
                 try { LogicBlock.BuildConfig(30000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
@@ -43634,9 +43634,10 @@ steps:
                 catch (ArgumentException) { retired34RefusedOn = true; }
                 byte[] mp40Config = LogicBlock.BuildConfig(40000000, 65504, 0, 0, 0, LogicLaws.GroupH, true);
                 byte[] mp48Config = LogicBlock.BuildConfig(48000000, 65504, 0, 0, 0, LogicLaws.GroupH, true);
-                byte[] mp60Config = LogicBlock.BuildConfig(60000000, 65504, 0, 0, 0, LogicLaws.GroupH, true);
+                try { LogicBlock.BuildConfig(60000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { mp60RefusedOn = true; }
                 SelfTest.Check(mp24RefusedOff && mp30RefusedOff && retired34Refused && retired34RefusedOn
-                    && mp40RefusedOff && mp48RefusedOff && mp60RefusedOff && above60Refused
+                    && mp40RefusedOff && mp48RefusedOff && mp60RefusedOff && mp60RefusedOn && above60Refused
                     && mp24Config.Length == 28 && mp24Config[2] == 0x00 && mp24Config[3] == 0x36
                     && mp24Config[4] == 0x6E && mp24Config[5] == 0x01
                     && mp30Config.Length == 28 && mp30Config[0] == 0x50
@@ -43648,11 +43649,8 @@ steps:
                     && mp40Config[25] == 0x58 && mp40Config[27] == 1
                     && mp48Config.Length == 28 && mp48Config[2] == 0x00
                     && mp48Config[3] == 0x6C && mp48Config[4] == 0xDC && mp48Config[5] == 0x02
-                    && mp48Config[25] == 0x58 && mp48Config[27] == 1
-                    && mp60Config.Length == 28 && mp60Config[2] == 0x00
-                    && mp60Config[3] == 0x87 && mp60Config[4] == 0x93 && mp60Config[5] == 0x03
-                    && mp60Config[25] == 0x58 && mp60Config[27] == 1,
-                    "Experimental 24/30/40/48/60 TLVs valid; /7 retired; off and above ceiling refused");
+                    && mp48Config[25] == 0x58 && mp48Config[27] == 1,
+                    "24/30/40/48 TLVs valid; /4 and /7 retired; off and above ceiling refused");
 
                 // ---- R170: the live ring + the settle law -----------------
                 // His bench report: depth 10,000 at 1 MS/s failed with
@@ -44086,17 +44084,36 @@ steps:
                     && LogicLaws.AcceptRateMode(48000000, true)
                     && !LogicLaws.AcceptRateMode(48000000, false)
                     && LogicLaws.QuantizeTimerRate(60000000) == 60000000
-                    && LogicLaws.AcceptRateMode(60000000, true)
+                    && !LogicLaws.AcceptRateMode(60000000, true)
                     && !LogicLaws.AcceptRateMode(60000000, false)
                     && !LogicLaws.AcceptRateMode(60000001, true)
                     && LogicLaws.LiveDecodeSpanForRate(long.MaxValue, 40000000) == 200000
                     && LogicLaws.LiveDecodeSpanForRate(long.MaxValue, 48000000) == 240000
-                    && LogicLaws.LiveDecodeSpanForRate(long.MaxValue, 60000000) == 300000
                     && LogicLaws.LiveDecodeSpanForRate(100000, 48000000) == 100000
                     && LogicLaws.LiveDecodeSpanForRate(long.MaxValue, 30000000) == long.MaxValue
                     && LogicLaws.PortGroupName(0) == "Port H" && LogicLaws.PortGroupBadge(6) == "H"
                     && LogicLaws.PortGroupName(7) == "Port D" && LogicLaws.PortGroupBadge(12) == "D",
                     "R174.12: TIM4 quantization/rate window and legacy 7+6 protocol badges hold");
+
+                // 48 MS/s is the request ceiling. Deep host records must not
+                // impersonate the 65,504-sample STM32 finite DMA buffer.
+                SelfTest.Check(LogicLaws.MaxPerfRateHz == 48000000
+                    && LogicLaws.RecordDepthPresets.Length == 8
+                    && LogicLaws.RecordDepthPresets[5] == 10000000
+                    && LogicLaws.RecordDepthPresets[6] == 20000000
+                    && LogicLaws.RecordDepthPresets[7] == 50000000
+                    && LogicLaws.BoardDepthCeiling(LogicLaws.GroupH) == 65504
+                    && LogicLaws.HostBudgetForDepth(100L * 1024 * 1024, 10000000) == 100L * 1024 * 1024
+                    && LogicLaws.HostBudgetForDepth(100L * 1024 * 1024, 50000000) == 200000000L
+                    && LogicLaws.HostFreezeLimitForDepth(100000) == 5000000
+                    && LogicLaws.HostFreezeLimitForDepth(10000000) == 10000000
+                    && LogicLaws.HostFreezeLimitForDepth(20000000) == 20000000
+                    && LogicLaws.HostFreezeLimitForDepth(50000000) == 50000000
+                    && LogicLaws.StreamedCaptureFloorSamples == 1000000
+                    && LogicLaws.AcceptPre(47500000, 50000000)
+                    && !LogicLaws.AcceptPre(50000000, 50000000)
+                    && Math.Abs(LogicLaws.SecondsFor(50000000, 48000000) - 50.0 / 48.0) < 1e-9,
+                    "48 MS/s ceiling: 10/20/50 M are host depths; finite board DMA remains 65,504; deep Stop opt-in");
 
                 // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
                 SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 9
@@ -44287,7 +44304,7 @@ steps:
                     "R155: a dry-run plan is labelled as such (never mistaken for a real send)", plan);
 
                 // ---- R174.11: pure preset lookup + custom-rate survival + close release
-                SelfTest.Check(LogicLaws.PresetRatesHz.Length == 17
+                SelfTest.Check(LogicLaws.PresetRatesHz.Length == 16
                     && Math.Abs(LogicLaws.PresetRateAt(0) - 1000000.0) < 0.5
                     && Math.Abs(LogicLaws.PresetRateAt(3) - 10000000.0) < 0.5
                     && Math.Abs(LogicLaws.PresetRateAt(4) - 20000000.0) < 0.5
@@ -44295,9 +44312,8 @@ steps:
                     && Math.Abs(LogicLaws.PresetRateAt(6) - 30000000.0) < 0.5
                     && Math.Abs(LogicLaws.PresetRateAt(7) - 40000000.0) < 0.5
                     && Math.Abs(LogicLaws.PresetRateAt(8) - 48000000.0) < 0.5
-                    && Math.Abs(LogicLaws.PresetRateAt(9) - 60000000.0) < 0.5
-                    && Math.Abs(LogicLaws.PresetRateAt(15) - 10000.0) < 0.5
-                    && Math.Abs(LogicLaws.PresetRateAt(16) - 1000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(14) - 10000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(15) - 1000.0) < 0.5
                     && LogicLaws.ExactPresetIndex(2000000.0) == 1
                     && LogicLaws.ExactPresetIndex(20000000.0) == 4
                     && LogicLaws.ExactPresetIndex(24000000.0) == 5
@@ -44305,7 +44321,7 @@ steps:
                     && LogicLaws.ExactPresetIndex(34285714.0) == -1
                     && LogicLaws.ExactPresetIndex(40000000.0) == 7
                     && LogicLaws.ExactPresetIndex(48000000.0) == 8
-                    && LogicLaws.ExactPresetIndex(60000000.0) == 9
+                    && LogicLaws.ExactPresetIndex(60000000.0) == -1
                     && LogicLaws.ExactPresetIndex(1500000.0) == -1
                     && LogicLaws.NearestPresetIndex(10000000.0) == 3
                     && LogicLaws.NearestPresetIndex(1400000.0) == 0

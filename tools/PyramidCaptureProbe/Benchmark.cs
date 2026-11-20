@@ -19,7 +19,7 @@ internal static class Benchmark
         var process = Process.GetCurrentProcess();
         process.Refresh(); long beforeWorking = process.WorkingSet64;
         var timer = Stopwatch.StartNew();
-        var index = CapturePyramidView.BuildOwned(capture, 60000000);
+        var index = CapturePyramidView.BuildOwned(capture, 48000000);
         timer.Stop();
         long afterManaged = GC.GetTotalMemory(false);
         process.Refresh(); long afterWorking = process.WorkingSet64;

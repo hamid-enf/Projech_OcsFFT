@@ -61,11 +61,13 @@ namespace Enf.OcsFFT.Transport
             public bool AutoRolled;
             /// <summary>One finite snapshot was searched because stream arm is unsupported.</summary>
             public bool FiniteFallback;
+            /// <summary>Long window assembled on the PC from a stream, not a larger board DMA allocation.</summary>
+            public bool HostAssembled;
             public int TriggerSampleIndex = -1;
             /// <summary>R170: what the pull had to work around (empty first
             /// read, a retry), or empty when the first attempt was clean.</summary>
             public string Note = string.Empty;
-            public bool Clamped { get { return DepthMax > 0 && RequestedDepth > DepthMax; } }
+            public bool Clamped { get { return !HostAssembled && DepthMax > 0 && RequestedDepth > DepthMax; } }
         }
 
         // Last acknowledged control state plus an explicit uncertainty bit.
@@ -152,7 +154,7 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>R174.12 / R187: toggle hardware Max-Performance mode on the STM32H7
         /// (quiesces ADC streaming, DAC/AWG, boot 20 kHz TestTones, and PWM
-        /// Pattern DMA2 transfers, unlocking experimental TIM4 / 4 (60 MS/s). Synchronizes host _state
+        /// Pattern DMA2 transfers, unlocking TIM4 / 5 (48 MS/s) request ceiling. Synchronizes host _state
         /// via Stop() before enabling, and re-applies any active host DAC/AWG
         /// waveforms via ReapplyActiveDacCalibration() upon disabling.</summary>
         public bool SetLogicMaxPerf(bool enable)
@@ -977,6 +979,85 @@ namespace Enf.OcsFFT.Transport
             return result;
         }
 
+        /// <summary>Opt-in deep untriggered capture in HOST memory. It is not
+        /// a larger board DMA buffer: collect one contiguous stream window
+        /// and refuse missing samples, unsupported firmware, or stalled RX.
+        /// Legacy short CaptureRecord keeps its single-shot/clamp behaviour.
+        /// A complete stream is still no independent proof of physical rate.</summary>
+        public EnfLogicCapture CaptureDeepStreamRecord(int rateHz, int depth,
+            int groups, ushort laneMask, Func<bool> abort = null)
+        {
+            if (depth < LogicLaws.StreamedCaptureFloorSamples || depth > LogicLaws.HostFreezeMaximumSamples)
+                throw new ArgumentOutOfRangeException("depth", "Deep stream Capture requires 1..50 M samples.");
+            int boardDepth = QueryLogicDepthMax(groups);
+            int ringCap = boardDepth > 0 ? Math.Min(65504, boardDepth) : 65504;
+            if (ringCap < 16)
+                throw new InvalidOperationException("Logic deep stream: board has no usable Port H ring.");
+            EnfLogicEcho applied = SetLogic(rateHz, ringCap, 0, 0, 0, groups, laneMask);
+            string refusal;
+            bool pushActive;
+            if (!TryArmLogicStream(out refusal, out pushActive))
+            {
+                // Even a lost ARM ACK may have started the hardware. Disarm
+                // before reporting failure; never fall back to a short shot.
+                try { StopLogic(); } catch { }
+                throw new InvalidOperationException("Deep Capture requires continuous logic streaming; "
+                    + (string.IsNullOrEmpty(refusal) ? "this firmware does not support STREAM_ARM."
+                        : refusal));
+            }
+
+            ushort[] words;
+            int received = 0;
+            var clock = Stopwatch.StartNew();
+            long lastDataMs = 0;
+            int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
+            try
+            {
+                words = new ushort[depth]; // allocation failure still disarms the stream
+                while (received < depth)
+                {
+                    if (abort != null && abort()) return null;
+                    uint dropped, chunkRate;
+                    ushort[] chunk = pushActive
+                        ? WaitDequeueLogicStreamPush(20, out dropped, out chunkRate)
+                        : ReadLogicStreamSlice(236, out dropped, out chunkRate);
+                    if (chunkRate > 0 && chunkRate != (uint)actualRate)
+                        throw new InvalidOperationException("Deep Capture stream rate changed mid-record; the time axis is ambiguous.");
+                    if (dropped != 0)
+                        throw new InvalidOperationException("Deep Capture refused " + dropped
+                            + " reported missing samples; no data is stitched across a gap.");
+                    if (chunk != null && chunk.Length > 0)
+                    {
+                        int take = Math.Min(chunk.Length, depth - received);
+                        Array.Copy(chunk, 0, words, received, take);
+                        received += take;
+                        lastDataMs = clock.ElapsedMilliseconds;
+                    }
+                    else if (clock.ElapsedMilliseconds - lastDataMs >= 5000)
+                        throw new TimeoutException("Deep Capture stalled for 5 seconds before completing; "
+                            + received + " of " + depth + " samples received. Incomplete record discarded.");
+                    if ((chunk == null || chunk.Length == 0) && !pushActive) Thread.Sleep(4);
+                }
+            }
+            finally
+            {
+                // A failed STOP must not produce a successful deep record or
+                // let a second capture silently reuse an active DMA owner.
+                StopLogic();
+            }
+            return new EnfLogicCapture
+            {
+                RequestedDepth = depth,
+                Depth = received,
+                DepthMax = boardDepth, // physical board ring; never claim 50 M of board DMA
+                HostAssembled = true,
+                Groups = groups,
+                ActualRateHz = actualRate,
+                Words = words,
+                Note = "host-assembled continuous stream; physical sample rate and missing edges require independent verification"
+            };
+        }
+
         /// <summary>R189: armed stream-backed pattern capture with a circular
         /// pre-trigger buffer. Poll-mode gaps reset trigger history; any
         /// push-mode loss is refused because older firmware can hide a seam
@@ -1123,7 +1204,8 @@ namespace Enf.OcsFFT.Transport
                 {
                     RequestedDepth = wanted,
                     Depth = words.Length,
-                    DepthMax = Math.Max(depthMax, depth),
+                    DepthMax = depthMax, // board ring; the long trigger window is HOST-assembled
+                    HostAssembled = true,
                     Groups = groups,
                     ActualRateHz = actualRate,
                     Words = words,
@@ -1140,7 +1222,8 @@ namespace Enf.OcsFFT.Transport
                 {
                     RequestedDepth = wanted,
                     Depth = freeRun.Length,
-                    DepthMax = Math.Max(depthMax, depth),
+                    DepthMax = depthMax, // board ring; the long trigger window is HOST-assembled
+                    HostAssembled = true,
                     Groups = groups,
                     ActualRateHz = actualRate,
                     Words = freeRun,

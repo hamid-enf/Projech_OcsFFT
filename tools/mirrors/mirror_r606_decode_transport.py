@@ -570,7 +570,8 @@ check("L49 the live decode gate is a ratio, not another fixed period",
       "private const int LiveDecodeDutyDivisor" in LA)
 
 check("L50 the pass is measured, never estimated from sample count",
-      "_liveClock.ElapsedMilliseconds - decodeStartMs" in LA,
+      "_liveClock.ElapsedMilliseconds - pass.StartedMs" in LA
+      and "StartedMs = _liveClock.IsRunning ? _liveClock.ElapsedMilliseconds : 0L" in LA,
       "an estimate is wrong on every machine but the one guessed for")
 
 # R696: this pinned the exact line "if (now < _liveDecodeNextAllowedMs)

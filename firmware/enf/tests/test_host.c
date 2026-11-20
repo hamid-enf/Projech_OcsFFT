@@ -8401,14 +8401,19 @@ int main(void)
             feed_cmd(ENF_CMD_SET_LOGIC, 200, hi, k);
             check("logic: experimental 48 MS/s accepted in Max-Perf mode",
                   dg_store[dg_count - 1][17] == ENF_ST_OK && dev.logic.rate_hz == 48000000u);
-            /* TIM4 / 4 = 60 MS/s = 0x03938700. Protocol acceptance only. */
+            /* Retired TIM4 / 4 = 60 MS/s = 0x03938700: reject even in Max-Perf. */
             hi[2] = 0x00u; hi[3] = 0x87u; hi[4] = 0x93u; hi[5] = 0x03u;
             feed_cmd(ENF_CMD_SET_LOGIC, 202, hi, k);
-            check("logic: experimental 60 MS/s accepted in Max-Perf mode",
-                  dg_store[dg_count - 1][17] == ENF_ST_OK && dev.logic.rate_hz == 60000000u);
-            hi[2] = 0x01u; /* 60,000,001 exceeds the request ceiling */
+            check("logic: retired 60 MS/s refused in Max-Perf mode",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM && dev.logic.rate_hz == 48000000u);
+            hi[2] = 0x01u; /* 60,000,001 remains refused */
             feed_cmd(ENF_CMD_SET_LOGIC, 199, hi, k);
-            check("logic: above experimental 60 MS/s request refused",
+            check("logic: above 48 MS/s request ceiling refused",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            /* A nearby rate MUST not quantize down to 48 and arm silently. */
+            hi[2] = 0x01u; hi[3] = 0x6Cu; hi[4] = 0xDCu; hi[5] = 0x02u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 203, hi, k);
+            check("logic: 48,000,001 request refuses instead of clamping to /5",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 193, &mp_off, 1u);
             check("logic: LOGIC_MAXPERF(0) drops rate back to safe 1 MS/s window",
@@ -8417,7 +8422,7 @@ int main(void)
                   && dev.logic.rate_hz == 1000000u);
             hi[2] = 0x00u;
             feed_cmd(ENF_CMD_SET_LOGIC, 196, hi, k);
-            check("logic: experimental 60 MS/s requires Max-Perf",
+            check("logic: retired 60 MS/s refused without Max-Perf",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
         }
 
