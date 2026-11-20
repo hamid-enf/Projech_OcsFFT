@@ -135,6 +135,15 @@ class LogicIntegration(unittest.TestCase):
         self.assertIn('private void DrawSampleLevelLabels(', native)
         self.assertIn('DrawSampleLevelLabels(dc, lane, y, h, plot);', native)
         self.assertIn('DrawHoverRun(dc, rows, h, plot);', native)
+        self.assertIn('DrawHoverReadout(dc);', native)
+        self.assertIn('private void DrawHoverReadout(DrawingContext dc)', native)
+        self.assertIn('if (_hoverReadout != detail || _hoverPairComplete != pairComplete)', native)
+        self.assertIn('UpdateHoverReadout(_hoverLane, (int)Math.Floor(sourceAt));', native)
+        self.assertIn('UpdateHoverReadout(lane, index);', native)
+        self.assertIn('if (ToolTip != null) ToolTip = null;', native)
+        self.assertIn('Pair arrows below: schematic, not time-scaled.', native)
+        self.assertIn('double arrowHeight = _hoverPairComplete && width >= 210 ? 26 : 0;', native)
+        self.assertIn('if (run.EndIsEdge && run.NextEndIsEdge && run.NextEnd > run.End)', native)
         self.assertIn('FormattedText zero = F("0", 10, LaneBrushes[lane]);', native)
         self.assertIn('FormattedText one = F("1", 10, LaneBrushes[lane]);', native)
         self.assertIn('FormattedText text = level == 0 ? zero : one;', native)
@@ -156,6 +165,15 @@ class LogicIntegration(unittest.TestCase):
         self.assertIn('sampled duty', native)
         self.assertIn('not analog pulse duty or proof of every clock edge', native)
         self.assertIn('No retained source sample at this time', native)
+        # The reported 41/83/167 ns at 24 MS/s and 50/100 ns at 20 MS/s
+        # match 1/2/4 source-sample intervals. These numbers cannot by
+        # themselves distinguish a skipped edge from a physical clock stall.
+        for rate_hz, samples, width_ns in ((24_000_000, 1, 41.667),
+                                           (24_000_000, 2, 83.333),
+                                           (24_000_000, 4, 166.667),
+                                           (20_000_000, 1, 50.0),
+                                           (20_000_000, 2, 100.0)):
+            self.assertAlmostEqual(samples * 1e9 / rate_hz, width_ns, delta=.001)
         # A 20 MS/s sampler need not observe every half-cycle of an 11.5 MHz
         # square clock even with ideal 50% duty and no network losses.
         rate, cycles = 20_000_000, 19

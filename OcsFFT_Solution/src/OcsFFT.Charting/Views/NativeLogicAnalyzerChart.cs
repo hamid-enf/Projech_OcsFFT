@@ -47,6 +47,7 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Brush MarkerA = BrushOf(249, 184, 62);
         private static readonly Brush MarkerB = BrushOf(89, 207, 232);
         private static readonly Brush Glass = new SolidColorBrush(Color.FromArgb(36, 116, 194, 243));
+        private static readonly Brush HoverPanel = BrushOf(26, 34, 46);
         private static readonly Pen GridPen = PenOf(Grid, 1);
         private static readonly Pen SeamPen = PenOf(MarkerA, 1);
         private static readonly Pen ErrorPen = PenOf(Error, 1);
@@ -80,7 +81,9 @@ namespace Enf.OcsFFT.Charting.Views
         private double _pressX, _pressY, _pressTime, _originalStart, _originalEnd, _originalFrom, _originalTo;
         private int _laneScroll, _snapLane;
         private int _hoverLane = -1;
-        private double _hoverX;
+        private double _hoverX, _hoverY;
+        private string _hoverReadout;
+        private bool _hoverPairComplete;
         private sealed class LevelRun
         {
             public int Start, End, NextEnd, SegmentStart, SegmentEnd, Level;
@@ -185,11 +188,18 @@ namespace Enf.OcsFFT.Charting.Views
             else if (replace || !_hasView) SetViewWindow(t0, Last, false);
             else SetViewWindow(_from, _to, false);
             InvalidateProjection();
+            if (_hoverLane >= 0)
+            {
+                double sourceAt = (T(_hoverX) - _t0) * _rate;
+                if (Finite(sourceAt) && sourceAt >= 0 && sourceAt <= _words.Length - 1)
+                    UpdateHoverReadout(_hoverLane, (int)Math.Floor(sourceAt));
+                else ClearHover();
+            }
         }
         public void ClearAll()
         {
             _words = null; _rate = 0; _hasView = false; _livePending = false; _liveAvailableSpan = 0;
-            _hoverLane = -1;
+            _hoverLane = -1; _hoverReadout = null; _hoverPairComplete = false;
             _seams = null; _segmentLength = 0; _segmentOffset = 0;
             _exact = null; _density = null; _trigger = null;
             RemoveTimeMarkers(); ClearMeasureRegions(); ClearDecoderBands(); ClearLaneBadges();
@@ -643,7 +653,61 @@ namespace Enf.OcsFFT.Charting.Views
                 : "Fewer than two visible samples · zoom out for source evidence",
                 10, _density != null || _projectionError != null ? MarkerA : Dim),
                 new Point(plot.Left, 5));
+            DrawHoverReadout(dc);
         }
+
+        // The old LA showed a cursor-following readout immediately. A WPF
+        // ToolTip alone waits for a dwell and obscures the chart, making the
+        // measurements appear absent unless the user zooms into a long pulse.
+        // This overlay is based on source indices, not on rendered pixels.
+        private void DrawHoverReadout(DrawingContext dc)
+        {
+            if (_hoverLane < 0 || _hoverReadout == null || _dragKind != 0
+                || ActualWidth < 30 || ActualHeight < 30) return;
+            // Prefer the half of the chart opposite the pointer so the
+            // readout does not cover the pulse being measured.
+            double width = Math.Min(ActualWidth - 8, Math.Max(210, ActualWidth * .48));
+            FormattedText text = F(_hoverReadout, 10, Text);
+            text.MaxTextWidth = Math.Max(1, width - 16);
+            double arrowHeight = _hoverPairComplete && width >= 210 ? 26 : 0;
+            double height = Math.Min(ActualHeight - 8, text.Height + arrowHeight + 16);
+            double x = _hoverX + 16;
+            if (x + width > ActualWidth - 4) x = _hoverX - width - 16;
+            x = Math.Max(4, Math.Min(x, ActualWidth - width - 4));
+            double y = _hoverY + 16;
+            if (y + height > ActualHeight - 4) y = _hoverY - height - 16;
+            y = Math.Max(4, Math.Min(y, ActualHeight - height - 4));
+            Rect box = new Rect(x, y, width, height);
+            dc.DrawRoundedRectangle(HoverPanel, GridPen, box, 4, 4);
+            dc.PushClip(new RectangleGeometry(new Rect(x + 7, y + 6,
+                Math.Max(1, width - 14), Math.Max(1, height - arrowHeight - 10))));
+            dc.DrawText(text, new Point(x + 8, y + 7));
+            dc.Pop();
+            // Tiny on-screen pulses cannot carry honest edge-to-edge glyphs.
+            // These two constant-width arrows depict the MEASURED pair only;
+            // their captions explicitly say they are not time-scaled.
+            if (arrowHeight > 0)
+            {
+                double ay = box.Bottom - 17;
+                DrawSchematicArrow(dc, x + 12, ay, "T1", MarkerB, width);
+                DrawSchematicArrow(dc, x + width / 2 + 4, ay, "T0", MarkerA, width);
+            }
+        }
+
+        private void DrawSchematicArrow(DrawingContext dc, double x, double y,
+            string label, Brush brush, double panelWidth)
+        {
+            double length = Math.Min(70, panelWidth / 2 - 45);
+            double end = x + length;
+            Pen pen = PenOf(brush, 1.3);
+            dc.DrawLine(pen, new Point(x, y), new Point(end, y));
+            dc.DrawLine(pen, new Point(x, y), new Point(x + 4, y - 3));
+            dc.DrawLine(pen, new Point(x, y), new Point(x + 4, y + 3));
+            dc.DrawLine(pen, new Point(end, y), new Point(end - 4, y - 3));
+            dc.DrawLine(pen, new Point(end, y), new Point(end - 4, y + 3));
+            dc.DrawText(F(label, 9, brush), new Point(end + 4, y - 7));
+        }
+
         private void DrawBands(DrawingContext dc, int[] rows, Rect plot)
         {
             int offered = 0;
@@ -775,7 +839,73 @@ namespace Enf.OcsFFT.Charting.Views
             CaptureMouse(); e.Handled = true;
         }
         private void ClearHover()
-        { if (_hoverLane >= 0) { _hoverLane = -1; InvalidateVisual(); } }
+        {
+            if (_hoverLane < 0 && _hoverReadout == null) return;
+            _hoverLane = -1; _hoverReadout = null; _hoverPairComplete = false;
+            InvalidateVisual();
+        }
+        // Recompute on both pointer moves and Live source replacement so the
+        // floating measurement never silently describes an older capture.
+        private void UpdateHoverReadout(int lane, int index)
+        {
+            if (_words == null || index < 0 || index >= _words.Length || _rate <= 0)
+            { ClearHover(); return; }
+            string detail = "D" + lane + " · level " + ((_words[index] >> lane) & 1u)
+                + " · t " + Tick(_t0 + index / _rate)
+                + " · sample " + index.ToString("N0", CultureInfo.InvariantCulture)
+                + (_density != null ? "\nCounted density: readout uses source, not a pixel level." : "")
+                + (IsSeam(index) ? "\nSeam: continuity unknown." : "");
+            bool pairComplete = false;
+            LevelRun run;
+            if (TryLevelRun(lane, index, out run))
+            {
+                bool complete = run.StartIsEdge && run.EndIsEdge && run.NextEndIsEdge
+                    && run.NextEnd > run.End;
+                pairComplete = complete;
+                if (!complete)
+                {
+                    detail += run.StartIsEdge && run.EndIsEdge
+                        ? "\nObserved T" + run.Level + " " + Duration((run.End - run.Start) / _rate)
+                        : "\nT" + run.Level + " incomplete (capture edge, seam, or search limit).";
+                    if (run.EndIsEdge && run.NextEndIsEdge && run.NextEnd > run.End)
+                        detail += "\nObserved T" + (1 - run.Level) + " "
+                            + Duration((run.NextEnd - run.End) / _rate);
+                }
+                if (complete)
+                {
+                    int high = run.Level == 1 ? run.End - run.Start : run.NextEnd - run.End;
+                    int low = run.Level == 0 ? run.End - run.Start : run.NextEnd - run.End;
+                    double period = (high + low) / _rate;
+                    detail += "\nT1 " + Duration(high / _rate) + " · T0 " + Duration(low / _rate)
+                        + " · period " + Duration(period) + " · f " + Frequency(1 / period)
+                        + " · sampled duty " + (100.0 * high / (high + low)).ToString(
+                            "0.#", CultureInfo.InvariantCulture) + "%";
+                }
+                int cycles; long highSum, lowSum;
+                if (TryAverageCycles(lane, run, out cycles, out highSum, out lowSum))
+                {
+                    double mean = (highSum + lowSum) / (cycles * _rate);
+                    detail += "\n" + cycles + " complete cycles: mean period " + Duration(mean)
+                        + " · mean f " + Frequency(1 / mean) + " · mean T1 "
+                        + Duration(highSum / (cycles * _rate)) + " · mean T0 "
+                        + Duration(lowSum / (cycles * _rate)) + " · mean sampled duty "
+                        + (100.0 * highSum / (highSum + lowSum)).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+                }
+                if (!complete) detail += cycles > 0
+                    ? "\nCursor pair incomplete; mean values above use later complete cycles."
+                    : "\nNo complete pair: period/f/duty unavailable at cursor.";
+                detail += "\nDigital widths, not analog pulse duty or proof of every clock edge.";
+                if (complete) detail += "\nPair arrows below: schematic, not time-scaled.";
+            }
+            // Immediate in-chart readout, like the former LA chart;
+            // WPF ToolTip's dwell delay hid these values in practice.
+            if (_hoverReadout != detail || _hoverPairComplete != pairComplete)
+            {
+                _hoverReadout = detail; _hoverPairComplete = pairComplete;
+                InvalidateVisual();
+            }
+            if (ToolTip != null) ToolTip = null;
+        }
         protected override void OnMouseLeave(MouseEventArgs e)
         { base.OnMouseLeave(e); ClearHover(); }
         protected override void OnMouseMove(MouseEventArgs e)
@@ -797,8 +927,9 @@ namespace Enf.OcsFFT.Charting.Views
                         return;
                     }
                     if (at.X > plot.Right) { ClearHover(); return; }
-                    if (_hoverLane != lane || Math.Abs(_hoverX - at.X) > 1)
-                    { _hoverLane = lane; _hoverX = at.X; InvalidateVisual(); }
+                    if (_hoverLane != lane || Math.Abs(_hoverX - at.X) > 1
+                        || Math.Abs(_hoverY - at.Y) > 1)
+                    { _hoverLane = lane; _hoverX = at.X; _hoverY = at.Y; InvalidateVisual(); }
                     double sourceAt = (T(at.X) - _t0) * _rate;
                     if (!Finite(sourceAt) || sourceAt < 0 || sourceAt > _words.Length - 1)
                     {
@@ -807,46 +938,7 @@ namespace Enf.OcsFFT.Charting.Views
                         return;
                     }
                     int index = (int)Math.Floor(sourceAt);
-                    string detail = "D" + lane + " · source sample " + index.ToString("N0", CultureInfo.InvariantCulture)
-                        + " · " + ((_words[index] >> lane) & 1u) + " · " + Tick(_t0 + index / _rate)
-                        + (_density != null ? " · density can mix levels at one pixel; readout uses retained source sample" : "")
-                        + (IsSeam(index) ? " · seam; continuity unknown" : "")
-                        + (string.IsNullOrEmpty(_portTips[lane]) ? "" : " · " + _portTips[lane]);
-                    LevelRun run;
-                    if (TryLevelRun(lane, index, out run))
-                    {
-                        if (run.StartIsEdge && run.EndIsEdge)
-                            detail += "\nObserved T" + run.Level + " "
-                                + Duration((run.End - run.Start) / _rate);
-                        else
-                            detail += "\nT" + run.Level + " incomplete (capture edge, seam, or search limit).";
-                        bool complete = run.StartIsEdge && run.EndIsEdge && run.NextEndIsEdge
-                            && run.NextEnd > run.End;
-                        if (complete)
-                        {
-                            int high = run.Level == 1 ? run.End - run.Start : run.NextEnd - run.End;
-                            int low = run.Level == 0 ? run.End - run.Start : run.NextEnd - run.End;
-                            double period = (high + low) / _rate;
-                            detail += "\nT1 " + Duration(high / _rate) + " · T0 " + Duration(low / _rate)
-                                + " · period " + Duration(period) + " · f " + Frequency(1 / period)
-                                + " · sampled duty " + (100.0 * high / (high + low)).ToString(
-                                    "0.#", CultureInfo.InvariantCulture) + "%";
-                        }
-                        int cycles; long highSum, lowSum;
-                        if (TryAverageCycles(lane, run, out cycles, out highSum, out lowSum))
-                        {
-                            double mean = (highSum + lowSum) / (cycles * _rate);
-                            detail += "\n" + cycles + " complete cycles: mean period " + Duration(mean)
-                                + " · mean f " + Frequency(1 / mean) + " · mean T1 "
-                                + Duration(highSum / (cycles * _rate)) + " · mean T0 "
-                                + Duration(lowSum / (cycles * _rate)) + " · mean sampled duty "
-                                + (100.0 * highSum / (highSum + lowSum)).ToString("0.#", CultureInfo.InvariantCulture) + "%";
-                        }
-                        if (!complete) detail += "\nNo complete adjacent T1/T0 pair at cursor; partial spans are not a period.";
-                        detail += "\nDigital sample widths, not analog pulse duty or proof of every clock edge.";
-                    }
-                    detail += "\nWheel / right-drag ↑↓←→ zoom · left-drag pan · double-click fit";
-                    if (!Equals(ToolTip, detail)) ToolTip = detail;
+                    UpdateHoverReadout(lane, index);
                 }
                 else ClearHover();
                 return;
