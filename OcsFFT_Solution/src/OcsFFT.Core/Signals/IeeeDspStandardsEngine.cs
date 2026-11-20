@@ -1614,7 +1614,7 @@ namespace Enf.OcsFFT.Core.Signals
                     q2 = q1;
                     q1 = q0;
                 }
-                double endpoint = targetFreqsHz[t] == 0.0
+                bool endpoint = targetFreqsHz[t] == 0.0
                     || Math.Abs(targetFreqsHz[t] - sampleRateHz * 0.5) < sampleRateHz / (2.0 * n);
                 double pwr = Math.Max(1e-18, (q1 * q1 + q2 * q2 - q1 * q2 * coeff)
                     / (((double)n) * n * (endpoint ? 1.0 : 0.25)));

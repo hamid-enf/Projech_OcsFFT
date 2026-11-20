@@ -1924,6 +1924,17 @@ namespace Enf.OcsFFT.Core
                 new[] { 12000.0 })[0];
             SelfTest.Check(Math.Abs(goertzel) < 0.05,
                 "v11/25 48k-sample Goertzel has no Int32 overflow");
+            var dcTone = new double[128];
+            var nyquistTone = new double[128];
+            for (int i = 0; i < 128; i++)
+            {
+                dcTone[i] = 1.0;
+                nyquistTone[i] = (i & 1) == 0 ? 1.0 : -1.0;
+            }
+            double dcDb = IeeeDspStandardsEngine.AnalyzeGoertzelBank(dcTone, 48000, new[] { 0.0 })[0];
+            double nyquistDb = IeeeDspStandardsEngine.AnalyzeGoertzelBank(nyquistTone, 48000, new[] { 24000.0 })[0];
+            SelfTest.Check(Math.Abs(dcDb) < 0.05 && Math.Abs(nyquistDb) < 0.05,
+                "v11/25 Goertzel DC/Nyquist endpoint amplitudes are 0 dB, not +6 dB");
             bool fakeCsvRejected = false;
             try { DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1("not,a,dataset"); }
             catch (ArgumentException) { fakeCsvRejected = true; }
