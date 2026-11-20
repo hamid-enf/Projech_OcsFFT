@@ -43776,10 +43776,10 @@ steps:
                         "quiet=" + LogicLaws.MaxPollRateForBaud(64.0, 1000000L).ToString("F0", CultureInfo.InvariantCulture));
 
                     // Which presets survive a fully-toggling signal at the
-                    // board's own 1 Mbaud? Counted, not assumed: the dense
-                    // ceiling is 23 718 S/s, so the three slowest presets fit
-                    // and the other nine -- everything from 50 kS/s up,
-                    // including the 1 MS/s default -- do not.
+                    // board's own 1 Mbaud? Counted from the current preset
+                    // ladder, not a fixed count from before 24/30 MS/s were
+                    // added: the dense ceiling is ~23 719 S/s, so only
+                    // 1/10/20 kS/s fit; 50 kS/s and above are catch-up.
                     int denseFits = 0, denseMisses = 0;
                     for (int pr = 0; pr < LogicLaws.PresetRatesHz.Length; pr++)
                     {
@@ -43788,7 +43788,8 @@ steps:
                         else
                             denseMisses++;
                     }
-                    SelfTest.Check(denseFits == 3 && denseMisses == 9
+                    SelfTest.Check(denseFits == 3
+                        && denseMisses == LogicLaws.PresetRatesHz.Length - denseFits
                         && LogicLaws.PollKeepsUp(20000, 1.0, 1000000L)
                         && !LogicLaws.PollKeepsUp(50000, 1.0, 1000000L),
                         "R705h M-2: for a fully-toggling signal at 1 Mbaud only "

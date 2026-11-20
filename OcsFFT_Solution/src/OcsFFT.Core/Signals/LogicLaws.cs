@@ -574,10 +574,10 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>Can the poll leg keep up, or is it a catch-up leg for
-        /// this configuration? For every rate the UI offers at any baud it
-        /// offers, the answer is no -- which is a fact about the transport,
-        /// not a defect, and is why `dropped` is reported rather than
-        /// prevented.</summary>
+        /// this configuration? This depends on baud, edge density and rate:
+        /// at 1 Mbaud a fully-toggling signal fits only the 1/10/20 kS/s
+        /// presets. Faster dense captures may report `dropped`; a quieter
+        /// signal can fit at a higher sample rate.</summary>
         public static bool PollKeepsUp(double rateHz, double samplesPerEdge,
             long baud)
         {
