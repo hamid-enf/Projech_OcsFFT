@@ -1982,6 +1982,13 @@ namespace Enf.OcsFFT.Transport
         // Scripted logic replies used by LogicTriggerTransportTests. They
         // exercise the real command/response parser, not physical hardware.
         public byte LogicStreamArmStatus = EnfProtocol.StBadCmd;
+        public bool DecodeSupported;
+        public bool DecodeStatsSupported;
+        public bool DecodeArmed;
+        public ulong DecodeIndex;
+        public uint DecodeRawGapSamples;
+        public uint DecodePendingFrameDrops;
+        public readonly Queue<HwDecodeFrame> DecodeFrameQueue = new Queue<HwDecodeFrame>();
         // R681: the 0x27 encoder-caps answer. EncoderCapsSupported = false
         // makes this board a pre-R681 flash, which must stay a LEGAL answer.
         public bool EncoderCapsSupported = true;
@@ -1992,6 +1999,9 @@ namespace Enf.OcsFFT.Transport
             | EnfProtocol.EncoderFeatureFiniteRepeat;
         public int EncoderCapsQueries;
         public bool LogicStreamPushMode;
+        // Fake a current flash choosing one-bit packed for a busy block.
+        // The same fixture exercises poll and autonomous push expansion.
+        public bool LogicStreamPackedMode;
         public ushort LogicStreamPushFirstSeq;
         public readonly Queue<KeyValuePair<uint, ushort[]>> LogicStreamSlices =
             new Queue<KeyValuePair<uint, ushort[]>>();
@@ -2409,9 +2419,49 @@ namespace Enf.OcsFFT.Transport
                     Respond(cmd, seq, EnfProtocol.StOk, BuildDacEcho(ch));
                     break;
                 }
+                case EnfProtocol.CmdDecodeCaps:
+                    Respond(cmd, seq, DecodeSupported ? EnfProtocol.StOk : EnfProtocol.StBadCmd,
+                        DecodeSupported ? new byte[] { 0xFE, 0x07, 4, EnfProtocol.DecodeWireVersion } : new byte[0]);
+                    break;
+                case EnfProtocol.CmdDecodeConfig:
+                    DecodeArmed = DecodeSupported && payload.Length > 0;
+                    Respond(cmd, seq, DecodeSupported ? EnfProtocol.StOk : EnfProtocol.StBadCmd, new byte[0]);
+                    break;
+                case EnfProtocol.CmdDecodeStats:
+                {
+                    if (!DecodeStatsSupported || !DecodeArmed)
+                    {
+                        Respond(cmd, seq, DecodeStatsSupported ? EnfProtocol.StOrder : EnfProtocol.StBadCmd, new byte[0]);
+                        break;
+                    }
+                    var data = new byte[16];
+                    for (int i = 0; i < 8; i++) data[i] = (byte)(DecodeIndex >> (8 * i));
+                    byte[] gaps = EnfTestBytes.U32(DecodeRawGapSamples);
+                    byte[] pending = EnfTestBytes.U32(DecodePendingFrameDrops);
+                    Buffer.BlockCopy(gaps, 0, data, 8, 4);
+                    Buffer.BlockCopy(pending, 0, data, 12, 4);
+                    Respond(cmd, seq, EnfProtocol.StOk, data);
+                    break;
+                }
+                case EnfProtocol.CmdDecodeRead:
+                {
+                    if (!DecodeSupported || !DecodeArmed)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]);
+                        break;
+                    }
+                    var frames = new List<HwDecodeFrame>();
+                    int cap = payload.Length >= 2 ? payload[0] | (payload[1] << 8) : 48;
+                    while (frames.Count < cap && DecodeFrameQueue.Count > 0)
+                        frames.Add(DecodeFrameQueue.Dequeue());
+                    Respond(cmd, seq, EnfProtocol.StOk, HwFrameCodec.EncodeReply(frames, DecodePendingFrameDrops));
+                    DecodePendingFrameDrops = 0;
+                    break;
+                }
                 case EnfProtocol.CmdLogicStreamArm:
                 {
-                    bool push = LogicStreamPushMode && LogicStreamArmStatus == EnfProtocol.StOk;
+                    bool push = payload.Length > 0 && payload[0] != 0
+                        && LogicStreamPushMode && LogicStreamArmStatus == EnfProtocol.StOk;
                     Respond(cmd, seq, LogicStreamArmStatus,
                         push ? EnfProtocol.TlvU8(EnfProtocol.TagLogicPush, 1) : new byte[0]);
                     if (push)
@@ -2424,7 +2474,9 @@ namespace Enf.OcsFFT.Transport
                             first += slice.Key;
                             byte[] ev = EnfTestBytes.Concat(
                                 new byte[] { EnfProtocol.EvLogicStream, (byte)pushSeq, (byte)(pushSeq >> 8) },
-                                EnfTestBytes.U32(slice.Key), FakeLogicBlock(slice.Value, first, false));
+                                EnfTestBytes.U32(slice.Key), LogicStreamPackedMode
+                                    ? FakePackedLogicBlock(slice.Value, first)
+                                    : FakeLogicBlock(slice.Value, first, false));
                             Source.Raise(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
                                 EnfProtocol.Chunk(EnfProtocol.ChEvent, ev)));
                             first += (uint)(slice.Value == null ? 0 : slice.Value.Length);
@@ -2435,11 +2487,15 @@ namespace Enf.OcsFFT.Transport
                 }
                 case EnfProtocol.CmdLogicStreamRead:
                 {
+                    if (DecodeArmed)
+                    { Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]); break; }
                     KeyValuePair<uint, ushort[]> slice = LogicStreamSlices.Count > 0
                         ? LogicStreamSlices.Dequeue()
                         : new KeyValuePair<uint, ushort[]>(0, new ushort[0]);
                     Respond(cmd, seq, EnfProtocol.StOk, EnfTestBytes.Concat(
-                        EnfTestBytes.U32(slice.Key), FakeLogicBlock(slice.Value, 0, false)));
+                        EnfTestBytes.U32(slice.Key), LogicStreamPackedMode
+                            ? FakePackedLogicBlock(slice.Value, 0)
+                            : FakeLogicBlock(slice.Value, 0, false)));
                     break;
                 }
                 case EnfProtocol.CmdLogicArm:
@@ -2547,6 +2603,21 @@ namespace Enf.OcsFFT.Transport
         // Tiny test fixtures use one valid RLE pair per sample. Poll-mode
         // empty replies carry only the dropped-count prefix; finite reads
         // instead need a valid zero-pair block to mark the end of a record.
+        private static byte[] FakePackedLogicBlock(ushort[] words, uint first)
+        {
+            if (words == null || words.Length == 0) return new byte[0];
+            byte[] bytes = new byte[LogicBlock.PackedHeaderBytes + (words.Length + 7) / 8];
+            bytes[2] = LogicBlock.FlagPacked;
+            Buffer.BlockCopy(EnfTestBytes.U32(first), 0, bytes, 3, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32((uint)words.Length), 0, bytes, 7, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(1000000), 0, bytes, 11, 4);
+            bytes[17] = 0x01; // D0 only, one bit/sample
+            bytes[19] = 0x01;
+            for (int i = 0; i < words.Length; i++)
+                if ((words[i] & 1u) != 0) bytes[20 + i / 8] |= (byte)(1 << (i % 8));
+            return bytes;
+        }
+
         private static byte[] FakeLogicBlock(ushort[] words, uint first, bool emptyHeader)
         {
             if (words == null) words = new ushort[0];

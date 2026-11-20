@@ -529,6 +529,33 @@ namespace Enf.OcsFFT.Transport
             return TryArmLogicStream(out refusalDetail, out pushActive);
         }
 
+        /// <summary>Exclusive decode reader: request non-push STREAM_ARM
+        /// explicitly. Never call the raw-path helper (which asks for push
+        /// first), and never adopt an already-running raw owner. The caller
+        /// must configure decode at the applied sample rate before this
+        /// command, then StopLogic/disarm its slots when the session ends.
+        /// No legacy retry silently changes the ownership contract.</summary>
+        public bool TryArmLogicDecodeOnly(out string refusalDetail)
+        {
+            refusalDetail = null;
+            if (_logicPushActive)
+            {
+                refusalDetail = "raw push owns this device; stop it before a decoded-only capture";
+                return false;
+            }
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStreamArm,
+                new byte[] { 0 }, _options.CommandTimeoutMs, 2);
+            if (response == null || response.Status != EnfProtocol.StOk)
+            {
+                refusalDetail = response == null ? "non-push STREAM_ARM timed out"
+                    : DescribeArmRefusal(response);
+                return false;
+            }
+            _logicPushActive = false;
+            ResetLogicPushQueue();
+            return true;
+        }
+
         public bool TryArmLogicStream(out string refusalDetail, out bool pushActive)
         {
             refusalDetail = null;
@@ -597,7 +624,7 @@ namespace Enf.OcsFFT.Transport
             return false;
         }
 
-        /// <summary>R186: dequeue one autonomous UDP EvLogicStream (0x06) RLE frame,
+        /// <summary>R186: dequeue one autonomous UDP EvLogicStream (0x06) RLE/packed frame,
         /// blocking up to <paramref name="waitMs"/> when the queue is temporarily empty.
         /// Compares the reported modulo sample index when consecutive push
         /// events are available; a missing event is refused because its content
@@ -790,11 +817,13 @@ namespace Enf.OcsFFT.Transport
             _logicPushLastSequence = ev.PushSeq;
             _logicPushHasSample = true;
             _logicPushExpectedSample = unchecked(blk.Header.First + blk.Header.Samples);
-            if (blk.Header.Samples == 0 || blk.Pairs.Count == 0)
+            // Packed push blocks carry zero RLE pairs by wire contract.
+            // The common expansion door chooses packed or RLE by header.
+            if (blk.Header.Samples == 0 || (!blk.Header.IsPacked && blk.Pairs.Count == 0))
             {
                 return new ushort[0];
             }
-            return blk.Expand();
+            return blk.ExpandAny();
         }
 
         /// <summary>R705b (LA acquisition audit m-6): the firmware's STREAM_READ
@@ -817,8 +846,19 @@ namespace Enf.OcsFFT.Transport
         /// words were available.</summary>
         public ushort[] ReadLogicStreamSlice(int maxPairs, out uint droppedSamples, out uint actualRateHz)
         {
+            bool packed;
+            return ReadLogicStreamSlice(maxPairs, out droppedSamples, out actualRateHz, out packed);
+        }
+
+        /// <summary>The same poll, with the actual per-block encoding. This
+        /// is an observation of a parsed reply, not a capability guess.
+        /// An empty reply reports packed=false.</summary>
+        public ushort[] ReadLogicStreamSlice(int maxPairs, out uint droppedSamples,
+            out uint actualRateHz, out bool packed)
+        {
             droppedSamples = 0;
             actualRateHz = 0;
+            packed = false;
             if (maxPairs < 1) maxPairs = 1;
             // R705b (LA acquisition audit m-6): ask for what the firmware can
             // actually give. This clamped to 238 while the firmware's own
@@ -851,6 +891,7 @@ namespace Enf.OcsFFT.Transport
             Buffer.BlockCopy(body, 4, blkBytes, 0, blkLen);
             LogicBlock blk = LogicBlock.Parse(blkBytes);
             actualRateHz = blk.Header.RateHz;
+            packed = blk.Header.IsPacked;
             // R620 (audit defect #6): the one continuity signal this leg has.
             // Unsigned 16-bit serial arithmetic, so the 65535 -> 0 wrap is an
             // ordinary delta of 1 and never a false alarm. delta == 0 would be
@@ -866,11 +907,13 @@ namespace Enf.OcsFFT.Transport
                 }
             }
             _logicPollLastBlockSeq = blk.Header.Seq;
-            if (blk.Header.Samples == 0 || blk.Pairs.Count == 0)
+            // A packed block deliberately carries zero RLE pairs. Parse
+            // validates its body; ExpandAny chooses the correct codec.
+            if (blk.Header.Samples == 0 || (!blk.Header.IsPacked && blk.Pairs.Count == 0))
             {
                 return new ushort[0];
             }
-            return blk.Expand();
+            return blk.ExpandAny();
         }
 
         /// <summary>Arm, let the engine fill the record, stop, and pull every

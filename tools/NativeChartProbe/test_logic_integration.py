@@ -68,9 +68,15 @@ class LogicIntegration(unittest.TestCase):
                 data = data.replace(b'void OnOpenNativeLogicPreview(', b'void MissingNativeHandler(', 1)
             return data
         for guard in (checks.check_handlers, checks.check_xaml_handlers_resolve):
-            self.assertEqual([], guard(), guard.__name__)
+            # This probe is scoped to LA. The repository-wide lexical guard
+            # also reports unrelated partial-file handlers in DspLab, etc.;
+            # treating those pre-existing diagnostics as LA failures hid the
+            # one regression this test is meant to catch.
+            def la_issues():
+                return [item for item in guard() if 'LogicAnalyzerWindow.xaml' in item]
+            self.assertEqual([], la_issues(), guard.__name__)
             with patch.object(checks, 'read_text', side_effect=broken):
-                self.assertTrue(any('OnOpenNativeLogicPreview' in x for x in guard()))
+                self.assertTrue(any('OnOpenNativeLogicPreview' in x for x in la_issues()))
 
 
 if __name__ == '__main__':

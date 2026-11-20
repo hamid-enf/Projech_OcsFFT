@@ -80,7 +80,9 @@ extern "C" {
 #define ENF_CMD_LOGIC_MAXPERF 0x20
 /* R185: continuous circular-DMA Logic Analyzer Live streaming:
  *   LOGIC_STREAM_ARM  (0x21) start TIM4 + DMA2 in DMA_CIRCULAR mode -> echo
- *   LOGIC_STREAM_READ (0x22) [pairs u16] -> [dropped u32] (+ LogicBlock when samples > 0)
+ *   LOGIC_STREAM_READ (0x22) [max RLE pairs u16] -> [dropped u32]
+ *       (+ LogicBlock when samples > 0; current firmware chooses masked
+ *        RLE or packed per block, older firmware may send RLE only)
  * Never stops TIM4 between frames; eliminates the 65,504-sample single-shot gap. */
 #define ENF_CMD_LOGIC_STREAM_ARM  0x21
 #define ENF_CMD_LOGIC_STREAM_READ 0x22
@@ -95,6 +97,7 @@ extern "C" {
 #define ENF_CMD_DECODE_CAPS   0x24   /* -> [protoMask u16][slots u8][ver u8] */
 #define ENF_CMD_DECODE_CONFIG 0x25   /* <- N x 22-byte slot records */
 #define ENF_CMD_DECODE_READ   0x26   /* -> the R606 decode reply envelope */
+#define ENF_CMD_DECODE_STATS  0x29   /* -> [index u64][raw gap samples u32][pending frame drops u32] */
 
 /* The decode wire version this flash speaks. The host reads it from
  * CAPS and may refuse a mismatch; bump it only when a record layout or

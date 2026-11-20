@@ -8415,6 +8415,11 @@ int main(void)
             uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
                                ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x10u, 0x00u, 0x00u,
                                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t lcfg_one[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                                   ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x10u, 0x00u, 0x00u,
+                                   ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                                   ENF_TAG_LOGIC_LANE_MASK, 2u, 0x01u, 0x00u };
+            uint16_t unpacked[200];
             uint16_t def_echo_len, ind_echo_len;
             uint32_t i2;
 
@@ -8466,6 +8471,37 @@ int main(void)
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.resp_body_len == 4u);
             feed_cmd(ENF_CMD_LOGIC_STOP, 205, NULL, 0u);
+
+            /* Poll on one busy enabled lane: arbitrary toggling on inactive
+             * pins must not enter the reply. The block must expand back to
+             * exactly the selected bit at the same sample indices. */
+            for (i2 = 0u; i2 < 200u; i2++)
+                mock_logic_words[i2] = (uint16_t)((i2 & 1u) | ((i2 % 3u) == 0u ? 0x20u : 0u));
+            mock_logic_count = 200u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 206, lcfg_one, sizeof(lcfg_one));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 207, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_READ, 208, NULL, 0u);
+            check("LA poll: busy one-lane reply chooses packed and consumes all 200 samples",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == 4u + 20u + 25u
+                  && dev.resp_body[6] == ENF_LOGIC_FLAG_PACKED
+                  && dev.resp_body[21] == 1u && dev.resp_body[23] == 1u
+                  && mock_stream_rpos == 200u && dev.logic_written == 200u);
+            check("LA poll: packed bytes expand with masked lanes and exact sample order",
+                  ENF_LogicUnpackSamples(dev.resp_body + 24u, 25u,
+                                         200u, 1u, unpacked, 200u) == 200u
+                  && unpacked[0] == 0u && unpacked[1] == 1u
+                  && unpacked[198] == 0u && unpacked[199] == 1u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 209, NULL, 0u);
+            for (i2 = 0u; i2 < 200u; i2++) mock_logic_words[i2] = 1u;
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 210, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_READ, 211, NULL, 0u);
+            check("LA poll: quiet one-lane reply stays smaller RLE, not forced packed",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == 4u + ENF_LOGIC_BLOCK_HEADER + 4u
+                  && dev.resp_body[6] == ENF_LOGIC_FLAG_RLE
+                  && mock_stream_rpos == 200u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 212, NULL, 0u);
             dev_reset();
         }
 
@@ -8479,6 +8515,7 @@ int main(void)
                                   ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
             uint8_t  d_cfg[ENF_DEC_CFG_RECORD * (ENF_DEC_SLOTS + 1u)];
             uint8_t  d_two[2];
+            uint8_t  d_push[] = { 1u };
             uint16_t d_caps;
             uint32_t i3;
 
@@ -8486,6 +8523,8 @@ int main(void)
             d_port.logic_stream_start = mock_logic_stream_start;
             d_port.logic_stream_read = mock_logic_stream_read;
             d_port.logic_stream_consume = mock_logic_stream_consume;
+            d_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+            d_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
             dev.port = &d_port;
             feed_cmd(ENF_CMD_DECODE_CAPS, 210, NULL, 0u);
             d_caps = (uint16_t)((uint16_t)dev.resp_body[0]
@@ -8545,15 +8584,52 @@ int main(void)
             mock_stream_rpos = 0u;
             mock_stream_dropped_next = 0u;
             feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 217, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_READ, 229, NULL, 0u);
+            check("LA decoded-only owner refuses raw poll without advancing its DMA cursor",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER && mock_stream_rpos == 0u
+                  && dev.decode.index == 0u);
             feed_cmd(ENF_CMD_DECODE_READ, 218, NULL, 0u);
             check("r628: DECODE_READ drains the capture and answers an envelope",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.resp_body_len >= 8u
                   && mock_stream_rpos == 500u);
+            /* Both spans are 250 samples. Assert the COMMAND, not only
+             * the helper, used a run of length 250 and advanced all 500
+             * source indices. The old per-sample path left step_run == 1;
+             * this does not count the number of calls or benchmark CPU. */
+            check("LA offload: DECODE_READ records the final 250-word run and all 500 indices",
+                  dev.decode.index == 500u && dev.decode.step_run == 250u
+                  && dev.logic_written == 500u);
             check("r628: the envelope's payload length agrees with what was sent",
                   (uint16_t)((uint16_t)dev.resp_body[6]
                            | ((uint16_t)dev.resp_body[7] << 8))
                   <= (uint16_t)dev.resp_body_len);
+            feed_cmd(ENF_CMD_DECODE_STATS, 225, NULL, 0u);
+            check("LA decode stats: non-consuming 16-byte index/gap/frame counters",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == 16u
+                  && dev.resp_body[0] == (uint8_t)(dev.decode.index & 0xFFu)
+                  && dev.resp_body[1] == (uint8_t)((dev.decode.index >> 8) & 0xFFu)
+                  && dev.resp_body[8] == 0u && dev.resp_body[12] == 0u
+                  && mock_stream_rpos == 500u);
+            feed_cmd(ENF_CMD_DECODE_STATS, 226, d_two, 2u);
+            check("LA decode stats: malformed query is refused",
+                  dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+
+            /* Two consumers may not both claim the active capture. A
+             * decoded-only host must choose non-push ARM explicitly. */
+            feed_cmd(ENF_CMD_LOGIC_STOP, 222, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 223, d_push, sizeof(d_push));
+            check("LA board decode: push ARM is actually active before exclusive-reader refusal",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic_push_mode == 1u && mock_stream_rpos == 0u);
+            feed_cmd(ENF_CMD_DECODE_READ, 224, NULL, 0u);
+            check("LA board decode: DECODE_READ refuses concurrent raw push without consuming samples",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER
+                  && dev.decode.index == 500u && mock_stream_rpos == 0u);
+            feed_cmd(ENF_CMD_DECODE_STATS, 227, NULL, 0u);
+            check("LA board decode: raw push also refuses decoded-only stats",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER && mock_stream_rpos == 0u);
 
             /* An empty body is the documented way to disarm, and a read
              * after it must refuse rather than return stale frames. */
@@ -8563,6 +8639,9 @@ int main(void)
                   && dev.decode_armed == 0u);
             feed_cmd(ENF_CMD_DECODE_READ, 220, NULL, 0u);
             check("r628: reading with nothing armed is an order error, not an empty success",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER);
+            feed_cmd(ENF_CMD_DECODE_STATS, 228, NULL, 0u);
+            check("LA decoded-only stats also refuse after an empty-config disarm",
                   dg_store[dg_count - 1][17] == ENF_ST_ORDER);
             feed_cmd(ENF_CMD_LOGIC_STOP, 221, NULL, 0u);
 
@@ -9567,6 +9646,14 @@ int main(void)
               && reply_dropped == 0u
               && dev.decode.dropped == 125u
               && dev.decode.index == 251u);
+        feed_cmd(ENF_CMD_DECODE_STATS, 215, NULL, 0u);
+        check("FW-11: decoded-only stats report the known raw gap independently of frame drops",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.resp_body_len == 16u
+              && dev.resp_body[0] == 251u
+              && dev.resp_body[8] == 125u
+              && dev.resp_body[9] == 0u
+              && dev.resp_body[12] == 0u);
 
         /* FW-09: 3ch x 2 MS/s x 12-bit packed fits under 10 MB/s while 16-bit RAW exceeds it */
         packed_bps = ENF_StreamPackedAggregateBps(3u, 12u, 2000000u);

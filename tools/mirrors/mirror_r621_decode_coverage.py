@@ -97,8 +97,12 @@ def main():
         re.search(r'gapResumesWithoutCs\+\+;\s*wordsUnframed = true;', spi) is not None,
         "an unknown number of bits is missing, so restarting the bit count "
         "produces BIT-ROTATED bytes -- wrong values that merely look hedged")
+    # R713 counts only words owned by this decode window. The old one-line
+    # guard is now a braced branch, but emission remains in the ELSE branch.
     law("r621b: no word is emitted from a phase the gap destroyed",
-        re.search(r'if \(wordsUnframed\) unframedWordsSuppressed\+\+;\s*else', spi) is not None)
+        re.search(r'if \(wordsUnframed\)\s*\{\s*'
+                  r'if \(result\.CountsSample\(start\)\) '
+                  r'unframedWordsSuppressed\+\+;\s*\}\s*else if ', spi) is not None)
     law("r621b: but the bit guides keep being drawn",
         "bitCells.Add" in spi and not re.search(r'if \(wordsUnframed\) continue;', spi),
         "a bit cell is observed fact and does not depend on word framing; "

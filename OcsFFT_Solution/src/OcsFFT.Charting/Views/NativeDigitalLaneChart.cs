@@ -1,4 +1,4 @@
-﻿// R677: THE DIGITAL OUTPUT CHART, ON OUR OWN ENGINE.
+// R677: THE DIGITAL OUTPUT CHART, ON OUR OWN ENGINE.
 //
 // The owner's instruction opening the new phase: take the chart the
 // rack, servo, DC and stepper previews use -- one class, DigitalLaneChart,
@@ -93,6 +93,11 @@ namespace Enf.OcsFFT.Charting.Views
             new NativeAnnotationSet(new NativeAnnotation[0]);
 
         private uint[] _words;
+        // The LA's burst boundaries belong to the CAPTURE, never to a
+        // decoder or a view. They must reach NativeLogicSlice unchanged.
+        private int _segmentLength;
+        private int _segmentOffset;
+        private int[] _segmentStarts;
         private double _sampleRateHz;
         private double _t0Seconds;
         private uint _railWord;
@@ -151,6 +156,23 @@ namespace Enf.OcsFFT.Charting.Views
 
         // ---------------- capture ----------------
 
+        /// <summary>Declare discontinuities before ShowCapture; explicit
+        /// starts (including empty) override uniform burst geometry. This
+        /// is a display contract only; it cannot repair missing samples.</summary>
+        public void SetCaptureSegments(int segmentLength, int segmentOffset)
+        {
+            SetCaptureSegments(segmentLength, segmentOffset, null);
+        }
+
+        public void SetCaptureSegments(int segmentLength, int segmentOffset, int[] segmentStarts)
+        {
+            _segmentLength = segmentLength > 1 ? segmentLength : 0;
+            _segmentOffset = _segmentLength > 1
+                ? (((segmentOffset % _segmentLength) + _segmentLength) % _segmentLength) : 0;
+            _segmentStarts = segmentStarts == null ? null : (int[])segmentStarts.Clone();
+            if (_words != null) RebuildRows();
+        }
+
         /// <summary>Show a logic capture: one uint per sample, bit k is
         /// lane k.</summary>
         public void ShowCapture(uint[] words, double sampleRateHz)
@@ -186,6 +208,9 @@ namespace Enf.OcsFFT.Charting.Views
         public void ClearAll()
         {
             _words = null;
+            _segmentLength = 0;
+            _segmentOffset = 0;
+            _segmentStarts = null;
             _sampleRateHz = 0.0;
             _t0Seconds = 0.0;
             _timeMarkers.Clear();
@@ -757,11 +782,11 @@ namespace Enf.OcsFFT.Charting.Views
         /// window being asked for, and hand the engine the document that
         /// comes back.
         ///
-        /// <para>NativeLogicSlice is the engine's own edge-preserving
-        /// projector: only level TRANSITIONS plus one anchor per chunk
-        /// end become points, which is the same guarantee the vendor
-        /// path documented, obtained from the engine instead of from a
-        /// conversion written beside it.</para></summary>
+        /// <para>The opt-in native slice retains both sides of every visible
+        /// lane transition and capture seam, plus viewport endpoints. It
+        /// only removes redundant interior constant-level samples; when
+        /// the essential point count exceeds the trace cap it refuses
+        /// instead of silently thinning pulses or seams.</para></summary>
         private NativeChartDocument BuildDocument(double minSec, double maxSec)
         {
             // R678: CompactHiddenLanes decides whether a hidden lane GIVES
@@ -782,8 +807,9 @@ namespace Enf.OcsFFT.Charting.Views
             Array.Copy(map, trimmed, rows);
             _rowToLane = trimmed;
 
-            NativeDigitalSnapshot snapshot = NativeLogicSlice.FromVisibleWords(_words,
-                _sampleRateHz, LaneCount, mask, 0, 0, null, minSec, maxSec);
+            NativeDigitalSnapshot snapshot = NativeLogicSlice.FromVisibleWordsEdgePreserving(_words,
+                _sampleRateHz, LaneCount, mask, _segmentLength, _segmentOffset,
+                _segmentStarts, minSec, maxSec, _t0Seconds);
             return snapshot.Document;
         }
 

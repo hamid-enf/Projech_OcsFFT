@@ -485,6 +485,37 @@ check("W4 the mislabel correction is SAID, not merely applied",
       "the wire-budget line already printed the true plan directly "
       "above a table claiming the opposite; now it names both labels")
 
+check("W4b a supported board primitive is not labelled board unless the window executes it",
+      "ExecutedOnHost(_decodeDecision, rawSeconds)" in _la
+      and "DecodePlanned(job.Decoder" in _la
+      and "ConfigureDecode(" not in _la and "ReadDecodeFrames(" not in _la
+      and "d.RawLanesOnWire = true;" in ARB
+      and "d.ClockIsDrawn = false;" in ARB,
+      "transport availability and scheduler admission are not executed decode")
+
+check("W4c the wire estimate names the actual raw-lane path, not the requested board mode",
+      "DigitalWireBudget.Describe(rate, mask);" in _la
+      and "theoretical packed payload" in _la
+      and "packed poll not observed" in _la
+      and "if (packedPoll && span != null && span.Length > 0)" in _la
+      and "hypothetical board support for " in _la
+      and '" \\u00b7 " + _decodeSourceActual' in
+          _la.split("private void RebuildDecodeTable()")[1].split("private void ")[0],
+      "the chart and decoded rows are host-produced even if board was requested")
+
+check("W4d the executed route stays visible outside the scrolling decoder settings",
+      LAX.count('x:Name="DecodeSourceCombo"') == 1
+      and 'x:Name="DecodeExecutionText"' in LAX
+      and 'x:Name="DecodeRouteNote"' in LAX
+      and 'x:Name="DecodeExecutionText"' in
+          LAX.split('x:Name="DecodePanel"')[1].split('<ScrollViewer')[0]
+      and 'DockPanel.Dock="Top"' in
+          LAX.split('x:Name="DecodePanel"')[1].split('<ScrollViewer')[0]
+      and 'x:Name="DecoderSettingsExpander"' in LAX
+      and 'UpdateDecodeRouteCard();' in _la
+      and '_liveWirePath = pushActive ? 1 : 2;' in _la,
+      "request, execution and push/poll path must not be a single wish label")
+
 check("W5 the third view is a VIEW, with its own selector",
       "DecodeViewCombo" in LAX and "DecodeViewText" in LAX
       and "OnDecodeViewChanged" in _la,

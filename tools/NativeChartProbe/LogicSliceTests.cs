@@ -1,4 +1,4 @@
-﻿// Pure display adapter tests: no Windows, chart rendering, device or timing proof.
+// Pure display adapter tests: no Windows, chart rendering, device or timing proof.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -40,6 +40,22 @@ internal static partial class Program
         Check(emptyOk, "explicit empty seams override uniform metadata rather than inventing breaks");
         Check(uniform.RecordBreaks == 2 && empty.RecordBreaks == 0,
             "LA seam count respects uniform metadata and explicit empty override");
+        // The native output adapter also serves rolling displays, where
+        // supplied sample zero is NOT time zero. The original overload must
+        // remain zero-origin; the offset overload must search, plot and
+        // break at the same shifted coordinates without moving seam indices.
+        var shiftedTime = NativeLogicSlice.FromVisibleWords(words, 1000, 7, 1,
+            0, 0, new[] { 5 }, 2.502, 2.507, 2.5);
+        NativeTrace shiftedTrace = shiftedTime.Document.SeriesAt(0).Trace;
+        double shiftedEdge;
+        Check(shiftedTime.FirstSampleIndex == 2 && shiftedTime.SampleCount == 6
+            && shiftedTrace.XAt(0) == 2.502 && shiftedTrace.XAt(5) == 2.507
+            && shiftedTime.RecordBreaks == 1 && shiftedTrace.BreakBefore(3)
+            && !NativeDigitalEdges.TryNearest(shiftedTrace, 2.505, 1e-12, out shiftedEdge),
+            "LA rolling native trace uses t0 for selection and X but never invents an edge across a seam");
+        Check(Throws(delegate { NativeLogicSlice.FromVisibleWords(words, 1000, 7,
+            1, 0, 0, null, 2.5, 2.509, double.NaN); }),
+            "LA rolling native trace refuses an invalid time origin");
         uint[] edgeWords = { 0, 0, 1, 1, 1, 0, 0, 1, 1 };
         var seam = NativeLogicSlice.FromVisibleWords(edgeWords, 1000, 1, 1, 0, 0, new[] { 2, 5 }, 0, .008);
         double edge;
@@ -56,6 +72,145 @@ internal static partial class Program
         Check(NativeLogicSlice.FromVisibleWords(maxWords, 1, 1, 1, 0, 0, null, 0, 8191).SampleCount == 8192
             && Throws(delegate { NativeLogicSlice.FromVisibleWords(maxWords, 1, 1, 1, 0, 0, null, 0, 8192); }),
             "LA 8192 visible sample limit refuses rather than crops the next sample");
+        // Edge-only LOD: source indices, rather than pixel bins, own every
+        // transition and every seam. Even an unchanged level at a seam
+        // must have two anchors to prevent a false horizontal bridge.
+        uint[] longWords = new uint[30000];
+        longWords[8000] = 1; // changed level exactly ON a seam: not an edge
+        for (int i = 12000; i < 12002; i++) longWords[i] = 1;
+        for (int i = 25000; i < 30000; i++) longWords[i] = 2;
+        int[] longSeams = { 26000, 8000, 8000, 27000, 1, 99999 };
+        var lod = NativeLogicSlice.FromVisibleWordsEdgePreserving(longWords, 1000, 2, 3,
+            0, 0, longSeams, 5.0, 34.999, 5.0);
+        var lodTrace = lod.Document.SeriesAt(0).Trace;
+        var expectedPoints = new[] { 0, 1, 7999, 8000, 8001, 11999, 12000, 12001, 12002,
+            24999, 25000, 25999, 26000, 26999, 27000, 29999 };
+        bool lodExact = lod.SampleCount == 30000 && lod.RecordBreaks == 4
+            && lodTrace.Count == expectedPoints.Length;
+        if (lodTrace.Count == expectedPoints.Length)
+            for (int j = 0; j < expectedPoints.Length; j++)
+            {
+                int index = expectedPoints[j];
+                lodExact &= lodTrace.XAt(j) == 5.0 + index / 1000.0
+                    && lodTrace.YAt(j) == (longWords[index] & 1u)
+                    && lod.Document.SeriesAt(1).Trace.YAt(j) == ((longWords[index] >> 1) & 1u)
+                    && lodTrace.BreakBefore(j) == (index == 1 || index == 8000 || index == 26000 || index == 27000);
+            }
+        // The seam at 1 is also mandatory even if the view starts at 0.
+        // It is explicitly present in the oracle, not an optional marker.
+        Check(lodExact, "LA LOD retains exact source timestamps, both sides of every edge and seam, and counts raw visible samples");
+        double lodEdge;
+        Check(!NativeDigitalEdges.TryNearest(lodTrace, 13, 1e-10, out lodEdge)
+            && !NativeDigitalEdges.TryNearestCovered(lodTrace, 12.9995, 0.01, 5, 34.999, out lodEdge)
+            && NativeDigitalEdges.TryNearest(lodTrace, 17, 1e-10, out lodEdge) && lodEdge == 17,
+            "LA LOD refuses seam edge and covered-cursor snap, and retains two-sample pulse at its actual time");
+        bool lodNoBridge = true;
+        double seamMid = (12.9995 - lod.Document.Fit.XMin) / lod.Document.Fit.XSpan;
+        foreach (var segment in NativeProjection.Build(lodTrace, lod.Document.Fit))
+            if (segment.X0 < seamMid && segment.X1 > seamMid) lodNoBridge = false;
+        Check(lodNoBridge, "LA LOD projection does not connect the two sides of a real capture seam");
+        uint[] dense = new uint[10000];
+        for (int i = 0; i < dense.Length; i++) dense[i] = (uint)(i & 1);
+        // Summary mode represents dense edges as AMBIGUITY, never as a
+        // fake waveform: each counted transition has a source index/bin.
+        var density = NativeLogicDensityProjection.Build(dense, 0, dense.Length,
+            1, 1, 0, 0, new[] { 5000, 5000 }, 10);
+        int counted = 0, breaks = 0;
+        bool binsExact = density.BinCount == 10 && density.After == dense.Length;
+        for (int b = 0; b < density.BinCount; b++)
+        {
+            var bin = density.BinAt(b);
+            counted += bin.EdgesForLane(0);
+            breaks += bin.SeamCount;
+            binsExact &= bin.First == b * 1000 && bin.After == (b + 1) * 1000 && bin.Ambiguous;
+        }
+        Check(binsExact && counted == dense.Length - 2 && breaks == 1
+            && density.BinAt(5).SeamCount == 1,
+            "LA dense overview counts every transition and boundary seam but exposes ambiguity, not invented step times");
+        var pixels = NativeLogicDensityProjection.CollapseForDisplay(density, 3);
+        int pixelEdges = 0, pixelSeams = 0;
+        for (int c = 0; c < pixels.BinCount; c++)
+        { pixelEdges += pixels.BinAt(c).EdgesForLane(0); pixelSeams += pixels.BinAt(c).SeamCount; }
+        Check(pixels.BinCount == 3 && pixelEdges == counted && pixelSeams == breaks
+            && pixels.BinAt(1).SeamCount == 1 && pixels.BinAt(1).Ambiguous,
+            "LA subpixel aggregation preserves ALL transition and seam evidence instead of painting it over");
+        var visibleDensity = NativeLogicDensityProjection.BuildVisible(dense, 1000, 1, 1,
+            0, 0, new[] { 5000 }, 2.0, 7.999, 2048);
+        int visibleEdges = 0, visibleSeams = 0;
+        for (int b = 0; b < visibleDensity.BinCount; b++)
+        {
+            visibleEdges += visibleDensity.BinAt(b).EdgesForLane(0);
+            visibleSeams += visibleDensity.BinAt(b).SeamCount;
+        }
+        Check(visibleDensity.First == 2000 && visibleDensity.After == 8000
+            && visibleEdges == 5998 && visibleSeams == 1,
+            "LA dense viewport keeps every source transition count and internal break across 6000 samples");
+        var clean = NativeLogicDensityProjection.Build(new uint[10000], 0, 10000,
+            1, 1, 4, 0, new int[0], 10);
+        Check(!clean.BinAt(5).Ambiguous && clean.BinAt(5).SeamCount == 0
+            && Throws(delegate { NativeLogicDensityProjection.Build(dense, 0, 10000,
+                1, 1, 0, 0, null, 2049); }),
+            "LA overview explicit empty seams override uniform breaks; bins are bounded");
+        uint[] maskedWords = { 0, 2, 0, 2, 0, 2 };
+        var masked = NativeLogicDensityProjection.Build(maskedWords, 1, 4,
+            2, 1, 0, 0, new[] { 3 }, 2);
+        Check(masked.BinAt(0).First == 1 && masked.BinAt(1).After == 5
+            && masked.BinAt(0).EdgesForLane(0) == 0
+            && masked.BinAt(1).EdgesForLane(0) == 0
+            && masked.BinAt(1).SeamCount == 1 && masked.BinAt(1).Ambiguous,
+            "LA density respects lane authorization, shifted indices and same-level seam ambiguity");
+        Check(Throws(delegate { NativeLogicSlice.FromVisibleWordsEdgePreserving(dense, 1000,
+            1, 1, 0, 0, null, 0, 9.999, 0); })
+            && Throws(delegate { NativeLogicSlice.FromVisibleWordsEdgePreserving(new uint[10000], 1000,
+                1, 1, 2, 0, null, 0, 9.999, 0); }),
+            "LA LOD refuses oversized edge or seam counts rather than silently dropping them");
+        bool lodOracle = true;
+        var lodRandom = new Random(22144);
+        for (int trial = 0; trial < 40; trial++)
+        {
+            var input = new uint[9000 + trial * 73];
+            uint level = 0;
+            for (int i = 0; i < input.Length; i++)
+            {
+                if (i > 0 && lodRandom.Next(0, 170) == 0)
+                    level ^= (uint)(1 << lodRandom.Next(0, 3));
+                input[i] = level;
+            }
+            int[] boundaries = trial % 2 == 0 ? new[] { 19, input.Length / 2,
+                input.Length / 2, input.Length - 1 } : null;
+            int segment = trial % 2 == 0 ? 7 : 611;
+            var projected = NativeLogicSlice.FromVisibleWordsEdgePreserving(input, 1000, 3, 5,
+                segment, 3, boundaries, 4, 4 + (input.Length - 1) / 1000.0, 4);
+            var trace = projected.Document.SeriesAt(0).Trace;
+            var anchors = new List<int> { 0 };
+            int seamCount = 0;
+            for (int i = 1; i < input.Length; i++)
+            {
+                bool isSeam = boundaries == null ? (i + 3) % segment == 0
+                    : Array.IndexOf(boundaries, i) >= 0;
+                if (isSeam) seamCount++;
+                if (isSeam || ((input[i] ^ input[i - 1]) & 5u) != 0)
+                {
+                    if (anchors[anchors.Count - 1] != i - 1) anchors.Add(i - 1);
+                    anchors.Add(i);
+                }
+            }
+            if (anchors[anchors.Count - 1] != input.Length - 1) anchors.Add(input.Length - 1);
+            lodOracle &= projected.SampleCount == input.Length && projected.RecordBreaks == seamCount
+                && trace.Count == anchors.Count;
+            if (trace.Count == anchors.Count)
+                for (int j = 0; j < anchors.Count; j++)
+                {
+                    int source = anchors[j];
+                    bool isSeam = j > 0 && (boundaries == null ? (source + 3) % segment == 0
+                        : Array.IndexOf(boundaries, source) >= 0);
+                    lodOracle &= trace.XAt(j) == 4 + source / 1000.0
+                        && trace.YAt(j) == (input[source] & 1u)
+                        && projected.Document.SeriesAt(1).Trace.YAt(j) == ((input[source] >> 2) & 1u)
+                        && trace.BreakBefore(j) == isSeam;
+                }
+        }
+        Check(lodOracle, "40 long LA LOD windows preserve all authorized transitions and capture breaks at original indices");
         Check(Throws(delegate { NativeLogicSlice.FromVisibleWords(words, 1, 7, 0, 0, 0, null, 0, 8); })
             && Throws(delegate { NativeLogicSlice.FromVisibleWords(words, 1, 7, 0x80, 0, 0, null, 0, 8); })
             && Throws(delegate { NativeLogicSlice.FromVisibleWords(words, 1, 17, 1, 0, 0, null, 0, 8); })

@@ -10730,6 +10730,54 @@ namespace Enf.OcsFFT.Core
         {
             SelfTest.Section("Logic analyzer core (6.1)");
 
+            // A firmware capability is not proof that the LA window called
+            // DECODE_CONFIG/DECODE_READ. Its only executed path is host decode.
+            foreach (DecodeSource requested in new[] { DecodeSource.Board,
+                DecodeSource.BoardRebuiltClock })
+            {
+                DecodeSourceDecision planned = DecodeSourceArbiter.Decide(requested,
+                    "SPI", HwProtocols.CurrentCaps, false, HwProtocols.CapsVersion, 0.5);
+                SelfTest.Check(planned.Actual == requested,
+                    "LA provenance: board-capable SPI can be planned as " + requested);
+                DecodeSourceDecision actual = DecodeSourceArbiter.ExecutedOnHost(planned, 0.5);
+                SelfTest.Check(actual.Requested == requested
+                    && actual.Actual == DecodeSource.Host && actual.Label == "host"
+                    && actual.FellBack && actual.Reason.Contains("not wired")
+                    && actual.RawLanesOnWire && !actual.ClockIsDrawn
+                    && actual.RawWindowNote.Contains("received"),
+                    "LA provenance: a requested but unexecuted " + requested
+                    + " mode cannot label host rows as board or reconstructed");
+            }
+            DecodeSourceDecision refused = DecodeSourceArbiter.Decide(DecodeSource.Board,
+                "SPI", 0, false, HwProtocols.CapsVersion, 0.5);
+            string refusal = refused.Reason;
+            refused = DecodeSourceArbiter.ExecutedOnHost(refused, 0.5);
+            SelfTest.Check(refused.Label == "host" && refused.Reason == refusal,
+                "LA provenance: a missing firmware primitive retains its specific refusal");
+
+            var spiBoardEditor = new DecoderConfig();
+            spiBoardEditor.MapPin(SpiDecoder.SclkPin, 0);
+            spiBoardEditor.MapPin(SpiDecoder.MosiPin, 1);
+            spiBoardEditor.MapPin(SpiDecoder.CsPin, 2);
+            spiBoardEditor.SetOption(SpiDecoder.CpolOption, "1");
+            spiBoardEditor.SetOption(SpiDecoder.CphaOption, "1");
+            string spiBoardRefusal;
+            HwDecodeConfig spiBoardSlot = BoardSpiDecodePlan.TryCreate(spiBoardEditor,
+                7, 0x0007, out spiBoardRefusal);
+            SelfTest.Check(spiBoardSlot != null && spiBoardRefusal.Length == 0
+                && spiBoardSlot.ClockIdleHigh && spiBoardSlot.SampleOnSecondEdge
+                && spiBoardSlot.ClockLane == 0 && spiBoardSlot.DataLane == 1
+                && spiBoardSlot.CsLane == 2,
+                "LA board SPI plan preserves mapped pins and CPOL/CPHA without guessing");
+            spiBoardEditor.SetOption(SpiDecoder.BitsOption, "24");
+            SelfTest.Check(BoardSpiDecodePlan.TryCreate(spiBoardEditor, 7,
+                0x0007, out spiBoardRefusal) == null && spiBoardRefusal.Contains("1..16"),
+                "LA board SPI refuses host-only 24-bit word without truncation");
+            spiBoardEditor.SetOption(SpiDecoder.BitsOption, "8");
+            SelfTest.Check(BoardSpiDecodePlan.TryCreate(spiBoardEditor, 7,
+                0x0003, out spiBoardRefusal) == null && spiBoardRefusal.Contains("not enabled"),
+                "LA board SPI refuses a CS lane absent from the acquired mask");
+
             var longRun = new ushort[131100];
             for (int i = 131073; i < longRun.Length; i++) longRun[i] = 1;
             int prefixCount;
@@ -43601,6 +43649,17 @@ steps:
                     "R695 M-1: one poll pass can drain a whole ring, and never "
                     + "fewer than the four reads it always did",
                     "65504=" + LogicLaws.PollDrainReadsFor(65504, 20000000).ToString(CultureInfo.InvariantCulture));
+
+                // A dense 236-pair reply can stop after just 236 samples.
+                // The old 'shorter than half a scan => drained' condition
+                // silently abandoned this backlog. It must keep polling
+                // until the response cannot have hit its pair ceiling.
+                SelfTest.Check(!LogicLaws.PollReplyMayHaveBacklog(0)
+                    && !LogicLaws.PollReplyMayHaveBacklog(235)
+                    && LogicLaws.PollReplyMayHaveBacklog(236)
+                    && LogicLaws.PollReplyMayHaveBacklog(8192),
+                    "LA poll: short dense replies are not an empty ring",
+                    "dense=" + LogicLaws.PollReplyMayHaveBacklog(236).ToString());
 
                 // Degenerate inputs must not produce a spin or a stall: an
                 // unknown rate or depth falls back to the old flat 8 ms.

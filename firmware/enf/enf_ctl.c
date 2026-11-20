@@ -1130,6 +1130,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         uint32_t compacted = 1u;
         uint32_t first_idx;
         uint16_t blk;
+        /* Raw poll and DECODE_READ share a DMA cursor. The decoder owns
+         * it while armed: refuse before the port read so raw poll cannot
+         * create an unreported hole in the decoded frame stream. */
+        if (dev->decode_armed != 0u) return ENF_ST_ORDER;
         if (len != 0u && len != 2u) {
             return ENF_ST_BAD_LEN;
         }
@@ -1166,11 +1170,28 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             stream_scan, words_read, dev->logic.lane_mask,
             idx, wrd, pairs_wanted, &samples, &compacted);
         first_idx = dev->logic_written;
-        blk = ENF_LogicBlock(dev->logic_block_seq++,
-                             (uint8_t)(compacted ? ENF_LOGIC_FLAG_RLE : 0u),
-                             first_idx, samples, dev->logic.rate_hz,
-                             idx, wrd, pairs,
-                             b + o, (uint16_t)(ENF_RESP_BUF - o));
+        /* The poll fallback has the same lossless RLE-to-packed encoder
+         * as push. For a busy single lane, pairs eat the command reply
+         * budget while one bit/sample is cheap. On quiet spans keep RLE.
+         * The chosen block MUST fit the reply before advancing the DMA
+         * reader; failure to pack falls back to the proven RLE form. */
+        blk = 0u;
+        if (ENF_LogicChooseEncoding(samples, pairs, dev->logic.lane_mask,
+                                    NULL, NULL) == ENF_LOGIC_FLAG_PACKED) {
+            blk = ENF_LogicPackedBlockFromRle(dev->logic_block_seq,
+                                               first_idx, samples,
+                                               dev->logic.rate_hz,
+                                               dev->logic.lane_mask,
+                                               idx, wrd, pairs,
+                                               b + o, (uint16_t)(ENF_RESP_BUF - o));
+        }
+        if (blk == 0u) {
+            blk = ENF_LogicBlock(dev->logic_block_seq,
+                                 (uint8_t)(compacted ? ENF_LOGIC_FLAG_RLE : 0u),
+                                 first_idx, samples, dev->logic.rate_hz,
+                                 idx, wrd, pairs,
+                                 b + o, (uint16_t)(ENF_RESP_BUF - o));
+        }
         if (blk == 0u) {
             return ENF_ST_OVERRUN;
         }
@@ -1178,6 +1199,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             dev->port->logic_stream_consume(dev->port->ctx, (uint16_t)samples);
         }
         dev->logic_written += samples;
+        dev->logic_block_seq++;
         o = (uint16_t)(o + blk);
         break;
     }
@@ -1472,6 +1494,14 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (!dev->logic_armed) {
             return ENF_ST_ORDER;
         }
+        /* Raw push and decoded-only are distinct owners of this capture.
+         * Never let an incidental DECODE_READ report authoritative frames
+         * while the board is autonomously emitting raw blocks. The host
+         * must explicitly arm poll/decoded-only (push_mode=0); it cannot
+         * assume that two consumers share a lossless cursor or budget. */
+        if (dev->logic_push_mode != 0u) {
+            return ENF_ST_ORDER;
+        }
         words_read = dev->port->logic_stream_read(dev->port->ctx, decode_scan,
                                                   (uint16_t)ENF_LOGIC_BLOCK_SCAN_MAX,
                                                   &dropped_samples);
@@ -1485,11 +1515,20 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             dev->decode_gap_samples += dropped_samples;
             ENF_DecodeNotifyGap(&dev->decode, dropped_samples);
         }
-        for (w = 0u; w < words_read; w++) {
+        /* The raw DMA reader hands us words, not runs. Group consecutive
+         * identical words here so the existing run fast path can skip the
+         * per-sample dispatch on quiet buses. The scan is still linear,
+         * but a 8192-sample idle span now steps the decoder once instead
+         * of 8192 times. ENF_DecodeFeedRun is already tested against Feed
+         * for frames, timestamps and idle timeout; a gap above remains a
+         * separate NotifyGap and is NEVER folded into a run. */
+        for (w = 0u; w < words_read; ) {
+            uint16_t end = (uint16_t)(w + 1u);
             ENF_DecodeFrame spill[ENF_DEC_SLOTS];
-            uint8_t n = ENF_DecodeFeed(&dev->decode, decode_scan[w],
-                                       spill, (uint8_t)ENF_DEC_SLOTS);
-            uint8_t k;
+            uint8_t n, k;
+            while (end < words_read && decode_scan[end] == decode_scan[w]) end++;
+            n = ENF_DecodeFeedRun(&dev->decode, decode_scan[w],
+                                  (uint32_t)(end - w), spill, (uint8_t)ENF_DEC_SLOTS);
             for (k = 0u; k < n; k++) {
                 if (have < want) {
                     decode_frames[have++] = spill[k];
@@ -1500,22 +1539,48 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                     dev->decode_dropped++;
                 }
             }
+            w = end;
         }
-        if (dev->port->logic_stream_consume != NULL && words_read > 0u) {
-            dev->port->logic_stream_consume(dev->port->ctx, words_read);
-        }
-        dev->logic_written += words_read;
+        /* BuildReply is permitted to fit fewer frames than `have`: the
+         * requested count is NOT a guarantee that every FULL frame fits
+         * the byte budget. All scanned samples will be consumed below,
+         * so the omitted frames must be accounted for in the NEXT reply.
+         * Otherwise a busy multi-slot stream loses frames invisibly. */
         placed = ENF_DecodeBuildReply(&dev->decode, decode_frames, have,
                                       dev->decode_dropped,
                                       b + o, (uint16_t)(ENF_RESP_BUF - o), &used);
         if (used == 0u) {
             return ENF_ST_OVERRUN;
         }
-        /* Only the frames that actually went out stop being owed. */
-        if (placed >= have) {
-            dev->decode_dropped = 0u;
+        if (dev->port->logic_stream_consume != NULL && words_read > 0u) {
+            dev->port->logic_stream_consume(dev->port->ctx, words_read);
         }
+        dev->logic_written += words_read;
+        /* The previous debt was included in THIS reply. The frames that
+         * did not fit are the debt for the next one. This is a count of
+         * frames, not a fabricated number of lost raw samples. */
+        dev->decode_dropped = (uint32_t)(have - placed);
         o = (uint16_t)(o + used);
+        break;
+    }
+
+    case ENF_CMD_DECODE_STATS: {
+        uint64_t index;
+        uint32_t gaps, pending;
+        uint8_t j;
+        if (len != 0u) return ENF_ST_BAD_LEN;
+        if (!dev->decode_armed || dev->logic_push_mode != 0u)
+            return ENF_ST_ORDER;
+        /* Cumulative raw sample gaps are separate from dropped frames.
+         * Reading this status has NO ring-cursor side effect and cannot
+         * consume a pending decode frame. A version without this opcode
+         * must not claim lossless decoded-only transport. */
+        index = dev->decode.index;
+        gaps = dev->decode_gap_samples;
+        pending = dev->decode_dropped;
+        for (j = 0u; j < 8u; j++) b[o++] = (uint8_t)(index >> (8u * j));
+        for (j = 0u; j < 4u; j++) b[o++] = (uint8_t)(gaps >> (8u * j));
+        for (j = 0u; j < 4u; j++) b[o++] = (uint8_t)(pending >> (8u * j));
         break;
     }
 

@@ -786,12 +786,11 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>How many back-to-back reads one pass of the poll loop
         /// should be willing to make.
         ///
-        /// A fixed four reads is 32 768 samples: a whole ring at 1 MS/s and
-        /// barely half a lap at 20 MS/s. Sizing it to the ring means a single
-        /// pass can always drain one lap, which is the only budget that keeps
-        /// up with a writer that laps. Clamped to [4, 64] -- never fewer than
-        /// the four it used to do, and never so many that one pass monopolises
-        /// the worker.</summary>
+        /// The ring/slice ratio is only a QUIET-signal budget: a dense
+        /// signal hits the 236-pair limit after as few as 236 samples per
+        /// read. Neither this budget nor a short sleep can overcome the
+        /// serial-link throughput ceiling (see MaxPollRateForBaud). Clamped
+        /// to [4, 64] to avoid monopolising the worker.</summary>
         public static int PollDrainReadsFor(int depth, int rateHz)
         {
             if (depth <= 0) return 4;
@@ -800,6 +799,16 @@ namespace Enf.OcsFFT.Core.Signals
             if (reads < 4L) reads = 4L;
             if (reads > 64L) reads = 64L;
             return (int)reads;
+        }
+
+        /// <summary>A full 236-pair reply can represent just 236 samples
+        /// on a toggling signal. A reply shorter than half a scan is NOT
+        /// proof that the poll ring is empty. Below 236 samples the reply
+        /// cannot have exhausted its pair budget; a later pass may still
+        /// find more as the DMA advances. No claim of real-time throughput.</summary>
+        public static bool PollReplyMayHaveBacklog(int expandedSamples)
+        {
+            return expandedSamples >= StreamReadMaxPairs;
         }
 
         /// <summary>Why a configuration would be refused, or empty when it is

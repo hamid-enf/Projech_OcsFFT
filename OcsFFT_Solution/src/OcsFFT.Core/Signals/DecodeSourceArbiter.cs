@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / DecodeSourceArbiter.cs
 // ---------------------------------------------------------------------------
 // R655 — B-5 and B15, which are the same sentence written twice:
@@ -187,6 +187,30 @@ namespace Enf.OcsFFT.Core.Signals
                 d.Reason = "no board has answered — this is what a current "
                     + "flash would do, not what yours will";
             }
+            d.RawWindowNote = RawWindowNote(d, rawSecondsHeld);
+            return d;
+        }
+
+        /// <summary>Apply the execution path to a capability decision. A board
+        /// may support a primitive without the caller ever configuring or
+        /// reading its decode engine. In that case raw lanes still travel to
+        /// the host and the rows must never be labelled as board-produced.
+        /// Keep the original request and explain the fallback.</summary>
+        public static DecodeSourceDecision ExecutedOnHost(DecodeSourceDecision d,
+            double rawSecondsHeld)
+        {
+            if (d == null) throw new ArgumentNullException("d");
+            if (d.Requested == DecodeSource.Host) return d;
+            if (d.Actual != DecodeSource.Host)
+            {
+                d.Reason = "this capture streams raw lanes and runs DecodePlanned on the host; "
+                    + "board decode is not wired into this window";
+            }
+            d.Actual = DecodeSource.Host;
+            d.FellBack = true;
+            d.Label = LabelOf(d.Actual);
+            d.RawLanesOnWire = true;
+            d.ClockIsDrawn = false;
             d.RawWindowNote = RawWindowNote(d, rawSecondsHeld);
             return d;
         }

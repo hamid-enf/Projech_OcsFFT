@@ -240,6 +240,7 @@ namespace Enf.OcsFFT.Transport
         /// instead of being half-parsed.</summary>
         public const int DecodeConfigRecordBytes = 22;
         public const byte CmdDecodeRead = 0x26;   // -> the R606 decode reply envelope
+        public const byte CmdDecodeStats = 0x29;  // -> index u64, cumulative raw gaps u32, pending frame drops u32
 
         // ---- R681 (B-4 / B14): the ENCODER (pattern) wire, versioned ----
         //

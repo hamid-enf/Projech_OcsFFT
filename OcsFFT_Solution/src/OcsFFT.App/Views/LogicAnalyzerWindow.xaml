@@ -34,11 +34,6 @@
                 <Button x:Name="QuickLiveButton" Content="&#9679; Live" MinWidth="76" MinHeight="28" Padding="8,2" Margin="4,0,0,0"
                         Click="OnToggleLive"
                         ToolTip="Start / Stop continuous host-ring live logic capture." />
-                <Button x:Name="NativeLogicPreviewButton" Content="Native snapshot" MinHeight="28" Padding="8,2" Margin="4,0,0,0"
-                        Click="OnOpenNativeLogicPreview"
-                        ToolTip="Optional read-only copy of the visible filtered capture (up to 8192 samples). Stop Live first; burst seams remain breaks. SciChart and the capture are unchanged." />
-                <Button Content="Offline UART/SI (Z3)" MinHeight="28" Padding="8,2" Margin="4,0,0,0" Click="OnRunOfflineSiProtocolZ3" />
-                <Button Content="I2C PullUp · FSM 101 (AC3)" MinHeight="28" Padding="8,2" Margin="4,0,0,0" Click="OnRunLogicAc3I2cFsm" />
                 <Button x:Name="QuickEndButton" Content="&#9197; End" MinWidth="60" MinHeight="28" Padding="6,2" Margin="4,0,0,0"
                         Click="OnJumpToRecordEnd"
                         ToolTip="Jump viewport immediately to the latest tail of the record (and resume live follow if running)." />
@@ -63,14 +58,6 @@
                     <ComboBoxItem Content="20 kS/s" />
                     <ComboBoxItem Content="10 kS/s" />
                     <ComboBoxItem Content="1 kS/s" />
-                </ComboBox>
-
-                <ComboBox x:Name="QuickPortModeCombo" Width="168" SelectedIndex="0" IsEnabled="False" Margin="6,0,0,0" VerticalAlignment="Center"
-                          ToolTip="Hardware Digital Capture Mode: STM32H743 exposes 7 Port H inputs (PH8,PH9,PH11..PH15) via 1-byte atomic GPIOH-&gt;IDR[15:8] DMA (65,504 samples/burst, 0 ns skew). Port D is retired/disabled on STM32H743; other boards use all advertised groups because lane-to-group mapping is not supplied.">
-                    <ComboBoxItem Content="Port H Only (7p · PH8,9,11..15)" />
-                    <ComboBoxItem Content="Port H 1-Byte (65.5k)" />
-                    <ComboBoxItem Content="Multi-Port H+D (Disabled)" IsEnabled="False" Visibility="Collapsed" />
-                    <ComboBoxItem Content="Port D Only (Disabled)" IsEnabled="False" Visibility="Collapsed" />
                 </ComboBox>
 
                 <CheckBox x:Name="QuickMaxPerfCheck" Content="&#9889; 20M Max-Perf" VerticalAlignment="Center" Margin="8,0,0,0"
@@ -137,6 +124,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <!-- ROW 1 — SOURCE: what is sampled, how deep, how much memory. -->
@@ -169,6 +157,15 @@
                              No board / no engine = a named refusal, never a fake
                              capture. -->
                         <ComboBoxItem Content="Board capture — live, the logic engine" />
+                    </ComboBox>
+                    <!-- Hardware-group information is a read-only capture
+                         detail, not a live command. Keep it with Source. -->
+                    <ComboBox x:Name="QuickPortModeCombo" Width="168" SelectedIndex="0" IsEnabled="False" Margin="8,0,0,0" VerticalAlignment="Center"
+                              ToolTip="Hardware Digital Capture Mode: STM32H743 exposes 7 Port H inputs (PH8,PH9,PH11..PH15) via 1-byte atomic GPIOH-&gt;IDR[15:8] DMA (65,504 samples/burst, 0 ns skew). Port D is retired/disabled on STM32H743; other boards use all advertised groups because lane-to-group mapping is not supplied.">
+                        <ComboBoxItem Content="Port H Only (7p · PH8,9,11..15)" />
+                        <ComboBoxItem Content="Port H 1-Byte (65.5k)" />
+                        <ComboBoxItem Content="Multi-Port H+D (Disabled)" IsEnabled="False" Visibility="Collapsed" />
+                        <ComboBoxItem Content="Port D Only (Disabled)" IsEnabled="False" Visibility="Collapsed" />
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="16,0,6,0" />
@@ -373,6 +370,21 @@
                     <Button x:Name="OpenSessionButton" Content="Open session…" MinWidth="104" Margin="6,0,0,0" Click="OnOpenLaSession"
                             ToolTip="Load a checksum-verified .enfla session. V2 restores known gap boundaries; older v1 files have none. A wider stored record is retained without enabling unwired pins." />
                 </WrapPanel>
+                <!-- Comparison and research actions are intentionally not in
+                     the always-visible acquisition strip. No handler or
+                     capability is removed; the lab drawer is closed by default. -->
+                <Expander Grid.Row="5" Header="Advanced · native comparison and research tools"
+                          IsExpanded="False" Margin="0,6,0,2">
+                    <WrapPanel Margin="8,4,8,5">
+                        <Button x:Name="NativeLogicPreviewButton" Content="Native snapshot" MinHeight="28" Padding="8,2" Margin="0,0,5,0"
+                                Click="OnOpenNativeLogicPreview"
+                                ToolTip="Read-only native comparison of the visible filtered record. Exact traces retain every edge and seam up to 8192 points; dense spans show an ambiguous edge/seam overview with clickable exact detail. Stop Live first; the product chart is unchanged." />
+                        <Button Content="BOARD decoded-only SPI…" MinHeight="28" Padding="8,2" Margin="0,0,5,0" Click="OnOpenBoardDecodedOnly"
+                                ToolTip="Exclusive non-push board SPI session. Requires Source=BOARD and current firmware with integrity counters. Results are separate from the HOST raw chart; stop raw Live/capture first." />
+                        <Button Content="Offline UART/SI (Z3)" MinHeight="28" Padding="8,2" Margin="0,0,5,0" Click="OnRunOfflineSiProtocolZ3" />
+                        <Button Content="I2C PullUp · FSM 101 (AC3)" MinHeight="28" Padding="8,2" Click="OnRunLogicAc3I2cFsm" />
+                    </WrapPanel>
+                </Expander>
             </Grid>
         </GroupBox>
         <!-- D-3 (his catch — THE TEXT WALL WAS THE BUILD TAG): the status line
@@ -523,13 +535,33 @@
                           ShowsPreview="False" Background="{DynamicResource Brush.Border}"
                           ToolTip="Drag to size the decoder panel." />
             <GroupBox x:Name="DecodePanel" Grid.Column="2" Header="{DynamicResource Str.MeasurementDecode}">
-                <!-- R124 (his panel verdict): THE PANEL ITSELF SCROLLS. The
-                     star row used to starve the results tabs to a sliver
-                     whenever a settings-rich decoder sat on the page; now
-                     the whole panel is one vertical scroll column (the
-                     page shows its full height, the results keep a fixed
-                     height + their own scrollbars), and every strip WRAPS
-                     — the panel never has to be dragged wide again. -->
+                <DockPanel LastChildFill="True">
+                    <!-- Sticky execution verdict. The settings and results scroll,
+                         but the requested/actual route does not disappear. -->
+                    <Border DockPanel.Dock="Top" Margin="0,3,0,5" Padding="9,7" CornerRadius="6"
+                            Background="#FF16272D" BorderBrush="#FF347B8A" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="ACQUISITION  /  DECODE ROUTE" FontSize="10" FontWeight="Bold"
+                                       Foreground="#FF7DD3FC" Margin="0,0,0,5" />
+                            <WrapPanel>
+                                <TextBlock Text="Request" Width="68" VerticalAlignment="Center" FontSize="11" />
+                                <ComboBox x:Name="DecodeSourceCombo" MinWidth="205" SelectedIndex="0"
+                                          SelectionChanged="OnDecodeSourceChanged"
+                                          ToolTip="Actual execution is shown immediately below. This window currently streams raw lanes and decodes on the host; board decode and rebuilt clock are not connected to its acquisition path.">
+                                    <ComboBoxItem Content="Host · raw lanes" />
+                                    <ComboBoxItem Content="Board · unavailable" />
+                                    <ComboBoxItem Content="Rebuilt clock · unavailable" />
+                                </ComboBox>
+                            </WrapPanel>
+                            <TextBlock x:Name="DecodeExecutionText" Margin="0,6,0,0" FontSize="12"
+                                       FontWeight="SemiBold" Foreground="#FF34D399" TextWrapping="Wrap"
+                                       Text="ACTUAL: HOST · stored/raw capture · PC decode" />
+                            <TextBlock x:Name="DecodeRouteNote" Margin="0,3,0,0" FontSize="10.5"
+                                       Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap"
+                                       Text="No board decoder is configured or read by this LA window." />
+                        </StackPanel>
+                    </Border>
+                <!-- Settings and results share one scroll area beneath the sticky card. -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -540,10 +572,8 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-
-                    <!-- R182: 3-Mode Right Studio Switcher so Protocol Decode, Glitch & Pin Filter,
-                         and Timing & Stats each get clean, uncluttered full-dock focus without crowding. -->
-                    <Border x:Name="DockWorkspaceBar" Grid.Row="0" Margin="0,4,0,4" Padding="3"
+                    <!-- Three focused workspaces; the source card stays outside them. -->
+                    <Border x:Name="DockWorkspaceBar" Grid.Row="0" Margin="0,0,0,4" Padding="3"
                             Background="#FF171922" BorderBrush="#FF32374A" BorderThickness="1" CornerRadius="5">
                         <UniformGrid Columns="3">
                             <Button x:Name="DockModeDecodeBtn" Content="Protocol Decode" Height="25" Margin="0,0,2,0"
@@ -600,7 +630,11 @@
                          options + this decoder's own summary at the foot.
                          Changes are LIVE (written to the instance at once);
                          there is no Done and nothing is ever asked twice. -->
-                    <GroupBox x:Name="DecoderEditor" Grid.Row="3" Header="decoder" Margin="0,6,0,0">
+                    <Expander x:Name="DecoderSettingsExpander" Grid.Row="3" Margin="0,6,0,0"
+                              Header="Decoder settings · pin map and protocol options"
+                              IsExpanded="False"
+                              ToolTip="Expand to edit the selected decoder. The decoder keeps running while settings are collapsed.">
+                    <GroupBox x:Name="DecoderEditor" Header="decoder" Margin="0,4,0,0">
                         <!-- R117 -> R124: the editor NEVER EATS THE RESULTS
                              became THE PANEL SCROLLS (his newer order) —
                              the page shows its FULL height and the panel's
@@ -861,6 +895,7 @@
                 </Border>
                         </StackPanel>
                     </GroupBox>
+                    </Expander>
                 <!-- R80 (stage 7.4): search/filter + export + table<->chart sync.
                      Typing filters the rows live (kind or text, case-insensitive);
                      clicking a row zooms the chart to that frame; clicking an
@@ -962,20 +997,6 @@
                                     </ComboBox>
                                 </StackPanel>
 
-                                <!-- R604 - WHERE the decoding happens. -->
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,4">
-                                    <TextBlock Text="run on" VerticalAlignment="Center" FontSize="11" Width="48"
-                                               Foreground="{DynamicResource Brush.TextDim}"
-                                               ToolTip="Which end of the wire runs the decoders." />
-                                    <ComboBox x:Name="DecodeSourceCombo" MinWidth="188" SelectedIndex="0"
-                                              VerticalAlignment="Center" SelectionChanged="OnDecodeSourceChanged"
-                                              ToolTip="Host: the board streams lanes and this PC decodes them - every sample is real, and the link is the limit. Board: the board decodes and streams only the results, which is far cheaper but shows you only what the board found. Board + rebuilt clock: only the data line is carried and the clock waveform is DRAWN from the configured frequency - fastest, and the drawn lanes are labelled 'reconstructed' everywhere they appear.">
-                                        <ComboBoxItem Content="host (lanes on the wire)" />
-                                        <ComboBoxItem Content="board (results on the wire)" />
-                                        <ComboBoxItem Content="board + rebuilt clock" />
-                                    </ComboBox>
-                                </StackPanel>
-
                                 <!-- R655 (R-04/B-6) - WHICH VIEW. Three views over one
                                      capture, not three windows: switching never restarts
                                      the acquisition, and each view carries the same
@@ -1003,7 +1024,7 @@
                         <TextBlock x:Name="WireBudgetText" VerticalAlignment="Center" Margin="0,0,16,0"
                                    FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Brush.TextDim}" Text="wire: idle"
-                                   ToolTip="What the enabled lanes cost on the link at the selected rate, and whether the link can carry it." />
+                                   ToolTip="Theoretical packed payload for requested lanes. Current push and supporting poll firmware choose RLE or packed per block; an older poll may use RLE only. A packed poll reply is labelled observed only when actually parsed. This is not measured link throughput." />
                         <TextBlock x:Name="DecodeCoverageText" VerticalAlignment="Center"
                                    FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Brush.TextDim}" Text="no decode yet"
@@ -1030,7 +1051,7 @@
                                                 DisplayMemberBinding="{Binding Dur}" />
                                 <GridViewColumn Header="kind" Width="64"
                                                 DisplayMemberBinding="{Binding Kind}" />
-                                <GridViewColumn Header="src" Width="72"
+                                <GridViewColumn Header="decoder · executed on" Width="154"
                                                 DisplayMemberBinding="{Binding Source}" />
                                 <GridViewColumn Header="text" Width="360"
                                                 DisplayMemberBinding="{Binding Text}" />
@@ -1194,6 +1215,7 @@
                     </TabControl>
                 </Grid>
                 </ScrollViewer>
+                </DockPanel>
             </GroupBox>
         </Grid>
 
