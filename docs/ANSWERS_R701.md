@@ -31,10 +31,14 @@ and the current is limited only by the impedance of whatever is driving it — a
 milliamps. The pin dies.
 
 So: **any** outside connection to a DAC pin has to come back through a series
-resistor and a clamp, sized for the worst voltage that can appear. On the R701
-external sheet that is 49.9 Ω + BAT54S + SMAJ15CA + PTC; on a 50 V-class line
-the series resistor goes up to ≥ 47 kΩ and the TVS becomes mandatory, because
-47 kΩ at 50 V is 1 mA, which the clamp can actually eat.
+resistor and a clamp, sized for the worst voltage that can appear. The R701 external sheet's 49.9 Ω + BAT54S + SMAJ15CA + PTC
+**does not protect against a continuous 50 V back-feed**: it initially permits
+about 1 A. Do not wire that drawing as a 50 V-rated output. A 50 V-class
+*high-impedance sensing* input may use ≥47 kΩ and a clamp rated for its actual
+fault duration (about 1 mA at 50 V); that series value cannot drive a 10 kΩ
+output load. A continuously back-feed-tolerant *output* requires a separately
+engineered, current-limited output stage and verified safe-operating-area,
+clamp energy, rail-injection and thermal calculations.
 
 ## 3. Do `R_DAC ≈ 13 kΩ` and the buffer impedance count in the RC — and must they be subtracted?
 

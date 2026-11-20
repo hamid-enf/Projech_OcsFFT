@@ -99,7 +99,7 @@
 <text x='476.0' y='325.0' font-size='10.0' fill='#5b6b7c' text-anchor='middle' font-weight='normal' font-family='DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif'>10.0 k</text>
 <path d='M 524.0 302.0 L 544.0 302.0' fill='none' stroke='#0e7a4d' stroke-width='2.0' stroke-linecap='round' stroke-linejoin='round'/>
 <rect x='544.0' y='316.8' width='82.3' height='15.5' rx='3' fill='#c0392b' opacity='0.13'/>
-<text x='544.0' y='328.0' font-size='10.2' fill='#c0392b' text-anchor='middle' font-weight='bold' font-family='DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif'>1.650 V REF</text>
+<text x='585.1' y='328.0' font-size='10.2' fill='#c0392b' text-anchor='middle' font-weight='bold' font-family='DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif'>1.650 V REF</text>
 <path d='M 428.0 210.0 L 442.0 210.0' fill='none' stroke='#0e7a4d' stroke-width='2.0' stroke-linecap='round' stroke-linejoin='round'/>
 <path d='M 442.0 210.0 L 442.0 226.0 L 458.0 226.0' fill='none' stroke='#0e7a4d' stroke-width='2.0' stroke-linecap='round' stroke-linejoin='round'/>
 <path d='M 436.0 210.0 L 436.0 194.0 L 458.0 194.0' fill='none' stroke='#0e7a4d' stroke-width='2.0' stroke-linecap='round' stroke-linejoin='round'/>
@@ -395,5 +395,6 @@
 <text x='229.5' y='977.0' font-size='10.0' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>after R6</text>
 <text x='457.5' y='977.0' font-size='10.0' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>U2B pin 2</text>
 <text x='752.0' y='977.0' font-size='10.0' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>closes the loop past the ballast</text>
+<text x='48' y='1036' font-size='12' fill='#b91c1c' font-weight='bold' font-family='DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif'>ENGINEERING REVIEW — NOT A WIRE-READY/FABRICATION RELEASE; verify supply headroom, polarity and protection</text>
 <text x='1648' y='1036' font-size='10' fill='#5b6b7c' text-anchor='end' font-family='DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif'>review copy — check each pin against the datasheet and the board silkscreen before power-on</text>
 </svg>

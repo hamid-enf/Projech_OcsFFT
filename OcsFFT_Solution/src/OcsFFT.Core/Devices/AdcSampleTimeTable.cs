@@ -63,16 +63,19 @@ namespace Enf.OcsFFT.Core.Devices
         /// PLL2P stays 36 MHz, but the converter sees 18 MHz — which is
         /// why 16-bit at 2 MS/s used to drop every second trigger and
         /// read every DAC tone at double its frequency. Learned from the
-        /// board's own START diagnostic; until then the nominal tree
-        /// value is assumed.</summary>
+        /// board's own START diagnostic; until then assume the slower
+        /// revision. An optimistic 36 MHz guess made the first START at
+        /// 2 MS/s fail; the second attempt worked only after learning
+        /// the revision from that failure. Safe-first is the only honest
+        /// default when the firmware does not advertise the revision.</summary>
         public const uint RevisionIdY = 0x1003u;
 
-        private static double _effectiveKernelHz = AdcKernelHz;
+        private static double _effectiveKernelHz = AdcKernelHz / 2.0;
         private static uint _siliconRevision;
 
         /// <summary>The kernel clock the CONVERTER actually sees. Equal
-        /// to <see cref="AdcKernelHz"/> until the board names a revision
-        /// above Y, after which it is that value halved. Every rate law
+        /// to the conservative 18 MHz until the board names a revision.
+        /// Rev Y or earlier then raises it to the nominal 36 MHz. Every rate law
         /// below reads THIS, never the constant — the same class of bug
         /// that produced the 2x frequency readout on his bench (a law
         /// built on a clock tree the silicon does not honour).</summary>
@@ -106,7 +109,7 @@ namespace Enf.OcsFFT.Core.Devices
         public static void ResetSiliconRevision()
         {
             _siliconRevision = 0;
-            _effectiveKernelHz = AdcKernelHz;
+            _effectiveKernelHz = AdcKernelHz / 2.0;
         }
 
         /// <summary>The eight legal rungs (AN2834 Table 2, STM32H7

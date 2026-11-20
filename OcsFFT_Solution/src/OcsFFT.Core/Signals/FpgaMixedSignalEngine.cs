@@ -844,6 +844,22 @@ namespace Enf.OcsFFT.Core.Signals
             return q;
         }
 
+        // Implicit trapezoidal step for x' = v, v' = w²(input-x)-sqrt(2)w v.
+        // Unlike explicit Euler, the poles stay inside the unit disk even
+        // when w*dt is large. Both AA and reconstruction use this law.
+        private static void ButterworthStep(ref double x, ref double v,
+            double input, double w, double dt)
+        {
+            double h = dt * 0.5;
+            double rhsX = x + h * v;
+            double rhsV = v + h * (-w*w*x - 1.4142135623730951*w*v)
+                + dt * w*w*input;
+            double d = 1.0 + 1.4142135623730951*h*w + h*h*w*w;
+            double nextX = ((1.0 + 1.4142135623730951*h*w)*rhsX + h*rhsV) / d;
+            double nextV = (rhsV - h*w*w*rhsX) / d;
+            x = nextX; v = nextV;
+        }
+
         public static MixedSignalResult SimulateMixedSignalSampling(MixedSignalConfig cfg)
         {
             if (cfg == null) throw new ArgumentNullException("cfg");
@@ -879,9 +895,7 @@ namespace Enf.OcsFFT.Core.Signals
                 if (cfg.UseAntiAliasing)
                 {
                     // 2nd order unity-gain Butterworth state-variable step
-                    double d2 = wcAa * wcAa * (v - aa1) - 1.41421356 * wcAa * aa2;
-                    aa2 += d2 * dtAna;
-                    aa1 += aa2 * dtAna;
+                    ButterworthStep(ref aa1, ref aa2, v, wcAa, dtAna);
                     xAa[i] = aa1;
                 }
                 else
@@ -917,9 +931,7 @@ namespace Enf.OcsFFT.Core.Signals
                 zoh[i] = zv;
                 if (cfg.UseReconFilter)
                 {
-                    double d2 = wcRec * wcRec * (zv - r1) - 1.41421356 * wcRec * r2;
-                    r2 += d2 * dtAna;
-                    r1 += r2 * dtAna;
+                    ButterworthStep(ref r1, ref r2, zv, wcRec, dtAna);
                     recon[i] = r1;
                 }
                 else

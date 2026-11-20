@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.Core
             TestPhaseAF0AF1AF2AF3();
             TestPhaseAG0AG1AG2AG3();
             TestPhaseAH0AH1AH2AH3();
+            TestReportV11Guards();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -544,7 +545,7 @@ namespace Enf.OcsFFT.Core
         {
             // 10A: IEEE 1241 / 1057 / 1658
             Ieee1241AdcResult adc = IeeeDspStandardsEngine.AnalyzeIeee1241Adc(10, 1000000.0, 113456.0, false, 1.2, 35.0);
-            SelfTest.Check(adc.MaxAbsInlLsb > 0.2 && adc.SineFitEnob > 7.5 && adc.ErbwHz > 5000.0 && adc.DacGlitchAreaPvs > 0.0,
+            SelfTest.Check(adc.MaxAbsInlLsb > 0.2 && adc.SineFitEnob > 7.5 && (double.IsNaN(adc.ErbwHz) || adc.ErbwHz > 5000.0) && adc.DacGlitchAreaPvs > 0.0,
                 "IEEE 1241/1057/1658: Histogram INL/DNL, Non-coherent 4-Param Sine Fit ENOB, ERBW & DAC Glitch");
 
             // 10B: IEEE 754 (FP16/BF16/FP32) vs Q1.15 & Lattice
@@ -1819,7 +1820,10 @@ namespace Enf.OcsFFT.Core
             // AG1 Parametric Layer-1 DSP (Arbitrary H(s), Multi-Node MNA @ Temp, CSV Signal-ML, True 2D-DFT & 4f)
             ArbitraryTransferAg1Result hs = DspPhaseAG1ParametricEngine.SolveArbitraryTransferAndAnalogComputerAg1(new[] { 100.0 }, new[] { 1.0, 6.0, 100.0 }, 1.5);
             GeneralMultiNodeMnaAg1Result mna = DspPhaseAG1ParametricEngine.SolveGeneralMultiNodeNonlinearMnaAg1(null, 55.0);
-            CsvSignalMlAg1Result ml = DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1(null);
+            CsvSignalMlAg1Result ml = DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1(
+                "0.14,0.20,2.9,Healthy\n0.16,0.22,2.95,Healthy\n0.18,0.23,3.0,Healthy\n0.21,0.25,3.1,Healthy\n"
+                + "1.40,2.8,5.4,InnerRace\n1.48,2.95,5.55,InnerRace\n1.55,3.1,5.7,InnerRace\n1.62,3.3,5.9,InnerRace\n"
+                + "2.55,5.0,7.2,OuterRace\n2.62,5.2,7.35,OuterRace\n2.70,5.4,7.5,OuterRace\n2.80,5.6,7.8,OuterRace");
             Image2dFftAnd4fAg1Result im = DspPhaseAG1ParametricEngine.Run2dImageFftAnd4fCorrelatorAg1(null, 0.45);
             SelfTest.Check(hs.IsBibStable && hs.StepResponse.Length == 128 && hs.AnalogOpAmpStep.Length == 128
                 && mna.NewtonIterations >= 1 && mna.NodeVoltagesDc[2] > 0.1
@@ -1878,6 +1882,57 @@ namespace Enf.OcsFFT.Core
                 && zh.FxPx > 700.0 && zh.MeanReprojErrPx < 2.0
                 && ack.MinTurningRadiusM > 2.0 && ack.InflatedCostmap24[10, 11] > 50.0,
                 "Phase AH3 [Zero-Gap Layer-3 Robotics]: N-Link RNE, Zhang SVD Calibration & Ackermann+Nav2 Inflation");
+        }
+        private static void TestReportV11Guards()
+        {
+            SelfTest.Section("Report v11: invalid data cannot become a PASS");
+            CircuitSpec rc = CircuitLabEngine.Describe(CircuitTopology.RcSeries,
+                CircuitOutputNode.Primary, 1000.0, 1e-3, 1e-6);
+            Complex dc = CircuitLabEngine.TransferFunction(rc, Complex.Zero);
+            SelfTest.Check(Math.Abs(dc.Real - 1.0) < 1e-12 && dc.Imaginary == 0,
+                "v11/1 RC DC is the analytic limit, not NaN");
+            TrueNxNMnaAh1Result floating = DspPhaseAH1ZeroGapEngine.SolveTrueNxNSpiceMatrixMnaAh1(
+                "V1 1 2 DC 1\nR1 1 0 1000\nR2 2 0 1000", 25);
+            SelfTest.Check(Math.Abs((floating.NodeVoltagesDc[1] - floating.NodeVoltagesDc[2]) - 1.0) < 0.01,
+                "v11/2-3 named DC syntax and complete floating-source Norton stamp");
+            bool rejected = false;
+            try { VivadoVerificationEngine.VerifyFftWithVivado(new double[8], null, null, null, 48000); }
+            catch (ArgumentException) { rejected = true; }
+            SelfTest.Check(rejected, "v11/8 null DUT output cannot be verified");
+            var silent = VivadoVerificationEngine.VerifyFftWithVivado(
+                new double[8], null, new double[8], null, 48000);
+            SelfTest.Check(silent.Verdict == VerdictStatus.Fail && double.IsNaN(silent.ComplexEvmPct),
+                "v11/8 silent reference has undefined relative EVM, not Pass");
+            var mixed = FpgaMixedSignalEngine.SimulateMixedSignalSampling(new MixedSignalConfig {
+                SampleRateHz=1000, SignalFreqHz=100, SignalFreq2Hz=0,
+                UseAntiAliasing=true, AntiAliasCutoffHz=1e6, DurationMs=10 });
+            bool allFinite = true;
+            foreach (double x in mixed.AntiAliasedV)
+                if (double.IsNaN(x) || double.IsInfinity(x)) allFinite = false;
+            SelfTest.Check(allFinite, "v11/11 anti-alias model stays finite at 1 MHz cutoff");
+            bool shortAudioRejected = false;
+            try { AudioLabEngine.AnalyzeSignalMetrics(new double[32], 48000); }
+            catch (ArgumentException) { shortAudioRejected = true; }
+            SelfTest.Check(shortAudioRejected, "v11/14 short audio rejects before FFT access");
+            var unstable = DspPhaseAG1ParametricEngine.SolveArbitraryTransferAndAnalogComputerAg1(
+                new[] { 1.0 }, new[] { 1.0, 1.0, 1.0, 2.0 }, 1.0);
+            SelfTest.Check(!unstable.IsBibStable,
+                "v11/28 Routh first column 1,1,-1,2 cannot pass BIBO");
+            double[] tone = new double[48000];
+            for (int i = 0; i < tone.Length; i++) tone[i] = Math.Sin(Math.PI * i / 2.0);
+            double goertzel = IeeeDspStandardsEngine.AnalyzeGoertzelBank(tone, 48000,
+                new[] { 12000.0 })[0];
+            SelfTest.Check(Math.Abs(goertzel) < 0.05,
+                "v11/25 48k-sample Goertzel has no Int32 overflow");
+            bool fakeCsvRejected = false;
+            try { DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1("not,a,dataset"); }
+            catch (ArgumentException) { fakeCsvRejected = true; }
+            SelfTest.Check(fakeCsvRejected, "v11/32 invalid CSV never becomes fabricated N=3");
+            double[] xArt, yArt;
+            ParametricXyArt.Build(0, 512, 1, 0, 0.8, 0.8, 0, 0, 0, out xArt, out yArt);
+            SelfTest.Check(xArt.Length == yArt.Length && xArt.Length == 512
+                && Math.Abs(xArt[0] - xArt[511]) < 0.02,
+                "XY Art heart has two coherent 512-point closed-loop DAC tables");
         }
     }
 }

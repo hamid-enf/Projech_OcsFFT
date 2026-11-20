@@ -113,9 +113,11 @@ namespace Enf.OcsFFT.App.Views
             sb.AppendLine("=== IEEE STD 1241-2010 ADC CHARACTERIZATION ===");
             sb.AppendLine("Bits=" + _ieee1241Result.Bits + " | fs=" + _ieee1241Result.SampleRateHz.ToString("F0", CultureInfo.InvariantCulture)
                 + " Hz | fin=" + _ieee1241Result.FinHz.ToString("F2", CultureInfo.InvariantCulture) + " Hz (" + (_ieee1241Result.Coherent ? "Coherent" : "Non-Coherent") + ")");
-            sb.AppendLine("Max |DNL| = " + _ieee1241Result.MaxAbsDnlLsb.ToString("F3", CultureInfo.InvariantCulture) + " LSB  |  Missing Codes = " + _ieee1241Result.MissingCodes);
+            sb.AppendLine("Max |DNL| = " + _ieee1241Result.MaxAbsDnlLsb.ToString("F3", CultureInfo.InvariantCulture) + " LSB  |  Unobserved bins = " + _ieee1241Result.UnobservedInteriorBins
+                + "  |  Missing codes = N/A (histogram insufficient to certify a zero-width code)");
             sb.AppendLine("Max |INL| (Best-Fit) = " + _ieee1241Result.MaxAbsInlLsb.ToString("F3", CultureInfo.InvariantCulture) + " LSB");
-            sb.AppendLine("Effective Resolution BW (ERBW, -0.5b) = " + (_ieee1241Result.ErbwHz / 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " kHz");
+            sb.AppendLine("Predicted ERBW (-0.5b) = " + (double.IsNaN(_ieee1241Result.ErbwHz)
+                ? "not crossed within 0..Nyquist" : (_ieee1241Result.ErbwHz / 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " kHz"));
             sb.AppendLine();
             sb.AppendLine("=== IEEE STD 1057 4-PARAMETER SINE FIT ===");
             sb.AppendLine("Fitted f = " + _ieee1241Result.SineFitFreqHz.ToString("F3", CultureInfo.InvariantCulture) + " Hz  |  Amp = " + _ieee1241Result.SineFitAmplitudeV.ToString("F4", CultureInfo.InvariantCulture) + " V");

@@ -87,40 +87,55 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < lines.Length; i++)
             {
                 string t = lines[i].Trim();
-                if (t.StartsWith("*") || t.StartsWith(".")) continue;
+                if (t.Length == 0 || t.StartsWith("*")) continue;
+                if (t.Equals(".end", StringComparison.OrdinalIgnoreCase)) break;
+                if (t.StartsWith(".model", StringComparison.OrdinalIgnoreCase)) continue;
                 string[] tok = t.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                if (tok.Length < 4) continue;
                 int n1, n2;
-                int.TryParse(tok[1], out n1);
-                int.TryParse(tok[2], out n2);
+                if (tok.Length < 4 || tok[0].Length < 2
+                    || !int.TryParse(tok[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out n1)
+                    || !int.TryParse(tok[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out n2)
+                    || n1 < 0 || n2 < 0 || n1 > 12 || n2 > 12)
+                    throw new ArgumentException("SPICE line " + (i + 1) + ": unsupported component or node; expected numbered nodes 0..12.");
                 maxNode = Math.Max(maxNode, Math.Max(n1, n2));
-
-                if (tok[0].StartsWith("R", StringComparison.OrdinalIgnoreCase))
+                double value;
+                char kind = char.ToUpperInvariant(tok[0][0]);
+                if (kind == 'R')
                 {
-                    double r;
-                    if (double.TryParse(tok[3], NumberStyles.Float, CultureInfo.InvariantCulture, out r) && r > 0.01)
-                        resList.Add(new[] { (double)n1, (double)n2, r });
+                    if (!double.TryParse(tok[3], NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                        || !(value > 0.01) || double.IsInfinity(value))
+                        throw new ArgumentException("SPICE line " + (i + 1) + ": resistor needs a finite value >0.01 ohm.");
+                    resList.Add(new[] { (double)n1, (double)n2, value });
                 }
-                else if (tok[0].StartsWith("V", StringComparison.OrdinalIgnoreCase))
+                else if (kind == 'V')
                 {
-                    double v;
-                    if (double.TryParse(tok[3], NumberStyles.Float, CultureInfo.InvariantCulture, out v))
-                        vSrcList.Add(new[] { (double)n1, (double)n2, v });
+                    int valueIndex = tok[3].Equals("DC", StringComparison.OrdinalIgnoreCase) ? 4 : 3;
+                    if (valueIndex >= tok.Length || !double.TryParse(tok[valueIndex], NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out value) || double.IsInfinity(value))
+                        throw new ArgumentException("SPICE line " + (i + 1) + ": voltage source needs 'DC value' or a numeric value.");
+                    vSrcList.Add(new[] { (double)n1, (double)n2, value });
                 }
-                else if (tok[0].StartsWith("D", StringComparison.OrdinalIgnoreCase))
+                else if (kind == 'C')
                 {
-                    dioList.Add(new[] { n1, n2 });
+                    if (!double.TryParse(tok[3], NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                        || !(value > 0) || double.IsInfinity(value))
+                        throw new ArgumentException("SPICE line " + (i + 1) + ": invalid capacitor (open at DC).");
                 }
-                else if (tok[0].StartsWith("Q", StringComparison.OrdinalIgnoreCase) && tok.Length >= 5)
+                else if (kind == 'D') dioList.Add(new[] { n1, n2 });
+                else if (kind == 'Q' && tok.Length >= 5)
                 {
                     int ne;
-                    int.TryParse(tok[3], out ne);
-                    double beta = 120.0;
-                    double.TryParse(tok[4], NumberStyles.Float, CultureInfo.InvariantCulture, out beta);
+                    double beta;
+                    if (!int.TryParse(tok[3], out ne) || ne < 0 || ne > 12
+                        || !double.TryParse(tok[4], NumberStyles.Float, CultureInfo.InvariantCulture, out beta)
+                        || !(beta > 0) || double.IsInfinity(beta))
+                        throw new ArgumentException("SPICE line " + (i + 1) + ": invalid BJT emitter or beta.");
                     maxNode = Math.Max(maxNode, ne);
                     bjtList.Add(new[] { (double)n1, (double)n2, (double)ne, Math.Max(20.0, beta) });
                 }
+                else throw new ArgumentException("SPICE line " + (i + 1) + ": '" + tok[0] + "' is unsupported by this DC solver.");
             }
+            if (maxNode > 12) throw new ArgumentException("SPICE: more than 12 nodes is unsupported.");
 
             int nNodes = Math.Max(2, Math.Min(12, maxNode));
             var vVec = new double[nNodes + 1];
@@ -154,6 +169,11 @@ namespace Enf.OcsFFT.Core.Signals
                     double gS = 100.0;
                     if (a > 0 && a <= nNodes) { gMat[a - 1, a - 1] += gS; rhs[a - 1] += gS * vVal; }
                     if (b > 0 && b <= nNodes) { gMat[b - 1, b - 1] += gS; rhs[b - 1] -= gS * vVal; }
+                    if (a > 0 && b > 0 && a <= nNodes && b <= nNodes)
+                    {
+                        gMat[a - 1, b - 1] -= gS;
+                        gMat[b - 1, a - 1] -= gS;
+                    }
                 }
 
                 // Linearized Shockley Diode companion model
@@ -419,11 +439,18 @@ namespace Enf.OcsFFT.Core.Signals
 
             res.DetectedQrsCount = qrsCount;
             double durMin = (n / fs) / 60.0;
-            res.HeartRateBpm = durMin > 0 ? Math.Max(40.0, Math.Min(180.0, qrsCount / durMin)) : 72.0;
-            res.SnrImprovementDb = 10.0 * Math.Log10(Math.Max(1e-6, errBefore) / Math.Max(1e-6, errAfter));
-            res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AH1 Pan-Tompkins ECG & Donoho Wavelet] QRS={0} ({1:F1} BPM) | Wavelet SNR Gain=+{2:F1} dB.",
-                qrsCount, res.HeartRateBpm, res.SnrImprovementDb);
+            // A single event has no RR interval; without a clean reference
+            // (user-supplied record), SNR improvement is not measurable.
+            res.HeartRateBpm = qrsCount >= 2 && durMin > 0
+                ? qrsCount / durMin : double.NaN;
+            res.SnrImprovementDb = userSignal != null ? double.NaN
+                : 10.0 * Math.Log10(Math.Max(1e-6, errBefore) / Math.Max(1e-6, errAfter));
+            res.Summary = "[AH1 educational derivative/threshold ECG, not clinical Pan-Tompkins] QRS="
+                + qrsCount.ToString(CultureInfo.InvariantCulture)
+                + " | BPM=" + (double.IsNaN(res.HeartRateBpm) ? "N/A (<2 beats)"
+                    : res.HeartRateBpm.ToString("F1", CultureInfo.InvariantCulture))
+                + " | SNR gain=" + (double.IsNaN(res.SnrImprovementDb) ? "N/A (no clean reference)"
+                    : res.SnrImprovementDb.ToString("F1", CultureInfo.InvariantCulture) + " dB (synthetic reference)");
             return res;
         }
     }

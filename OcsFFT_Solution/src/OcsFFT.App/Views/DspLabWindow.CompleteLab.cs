@@ -2550,7 +2550,7 @@ namespace Enf.OcsFFT.App.Views
                 + "Nyquist Limit fs/2 : " + FormatSiHz(fs * 0.5) + Environment.NewLine
                 + "Primary Alias Freq : " + FormatSiHz(_mixResult.AliasedFreqHz) + (_mixResult.IsAliased ? " (FOLDED BACK!)" : " (No Aliasing)") + Environment.NewLine
                 + "Ideal SQNR (6.02B) : " + _mixResult.TheoreticalSqnrDb.ToString("F2", CultureInfo.InvariantCulture) + " dB" + Environment.NewLine
-                + "Measured SINAD     : " + _mixResult.MeasuredSinadDb.ToString("F2", CultureInfo.InvariantCulture) + " dB (ENOB=" + _mixResult.EffectiveEnob.ToString("F2", CultureInfo.InvariantCulture) + " bits)" + Environment.NewLine
+                + "Model reference/error power ratio (NOT measured SINAD): " + _mixResult.MeasuredSinadDb.ToString("F2", CultureInfo.InvariantCulture) + " dB (single-tone ENOB N/A for two tones)" + Environment.NewLine
                 + "ZOH sinc(f/fs) Drop: " + _mixResult.ZohDroopAtSignalDb.ToString("F2", CultureInfo.InvariantCulture) + " dB";
         }
 

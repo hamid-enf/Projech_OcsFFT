@@ -49,12 +49,31 @@ namespace Enf.OcsFFT.App.Services
 
         public static DspLabStimulusPayload LatestStimulus
         {
-            get { lock (Gate) { return _latest; } }
+            get { lock (Gate) { return _latest == null ? null : Clone(_latest); } }
+        }
+
+        private static DspLabStimulusPayload Clone(DspLabStimulusPayload p)
+        {
+            return new DspLabStimulusPayload {
+                Primary = (double[])p.Primary.Clone(), Secondary = (double[])p.Secondary.Clone(),
+                SampleRateHz = p.SampleRateHz, Label = p.Label, ChannelLayout = p.ChannelLayout,
+                Units = p.Units, CreatedUtc = p.CreatedUtc
+            };
+        }
+
+        private static bool ValidSamples(double[] samples)
+        {
+            if (samples == null || samples.Length == 0) return false;
+            foreach (double v in samples) if (double.IsNaN(v) || double.IsInfinity(v)) return false;
+            return true;
         }
 
         public static void PublishStimulus(double[] primary, double[] secondary, double sampleRateHz, string label)
         {
-            if (primary == null || primary.Length == 0) return;
+            if (!ValidSamples(primary) || !(sampleRateHz > 0)
+                || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)
+                || (secondary != null && secondary.Length > 0
+                    && (secondary.Length != primary.Length || !ValidSamples(secondary)))) return;
             var payload = new DspLabStimulusPayload
             {
                 Primary = (double[])primary.Clone(),
@@ -67,7 +86,9 @@ namespace Enf.OcsFFT.App.Services
             };
             lock (Gate) { _latest = payload; }
             EventHandler<DspLabStimulusPayload> handler = StimulusPublished;
-            if (handler != null) handler(null, payload);
+            if (handler != null)
+                foreach (EventHandler<DspLabStimulusPayload> subscriber in handler.GetInvocationList())
+                    subscriber(null, Clone(payload));
         }
 
         public static void RequestOpenInstrument(string instrumentId)
@@ -78,7 +99,10 @@ namespace Enf.OcsFFT.App.Services
 
         public static bool PublishFftWaveform(double[] primary, double[] secondary, double sampleRateHz, string label, string targetInstrumentId)
         {
-            if (primary == null || primary.Length == 0) return false;
+            if (!ValidSamples(primary) || !(sampleRateHz > 0)
+                || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)
+                || (secondary != null && secondary.Length > 0
+                    && (secondary.Length != primary.Length || !ValidSamples(secondary)))) return false;
             Action<FftWaveHandoffPayload> h = FftHandoffHandler;
             if (h == null) return false;
             var payload = new FftWaveHandoffPayload

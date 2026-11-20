@@ -409,22 +409,30 @@ namespace Enf.OcsFFT.App.Controls
 
         public string ExportBreadboardSpiceNetlist()
         {
+            // Use the SAME rail/column mapping as MeasureProbeVoltage.
+            // A disconnected fictitious n_vcc source used to make the
+            // downstream solver report a plausible but entirely fake DC.
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine("* AF0 Auto-Exported IEEE 315 SPICE Netlist from Breadboard");
-            sb.AppendFormat(CultureInfo.InvariantCulture, "V1 n_vcc 0 DC {0:F2}\r\n", _supplyV);
+            sb.AppendLine("* Breadboard DC export: col1..2 = node 1 (+V), col10+ = node 0 (GND)");
+            sb.AppendFormat(CultureInfo.InvariantCulture, "V1 1 0 DC {0:R}\r\n", _supplyV);
             int idx = 1;
-            for (int i = 0; i < _parts.Count; i++)
+            foreach (BreadboardPart p in _parts)
             {
-                BreadboardPart p = _parts[i];
-                if (p.Kind == "R")
-                    sb.AppendFormat(CultureInfo.InvariantCulture, "R{0} col{1} col{2} {3:F1}\r\n", idx++, p.ColA, p.ColB, Math.Max(1.0, p.ValueOhms));
-                else if (p.Kind == "CAP")
-                    sb.AppendFormat(CultureInfo.InvariantCulture, "C{0} col{1} col{2} 1e-6\r\n", idx++, p.ColA, p.ColB);
+                int a = MapColumnToMnaNode(p.ColA), b = MapColumnToMnaNode(p.ColB);
+                if (p.Kind == "R" || p.Kind == "WIRE")
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "R{0} {1} {2} {3:R}\r\n",
+                        idx++, a, b, p.Kind == "WIRE" ? 0.05 : Math.Max(1.0, p.ValueOhms));
+                else if (p.Kind == "CAP") // DC open; kept for traceability
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "C{0} {1} {2} {3:R}\r\n",
+                        idx++, a, b, Math.Max(0.1, p.ValueOhms) * 1e-6);
                 else if (p.Kind == "D" || p.Kind == "LED")
-                    sb.AppendFormat(CultureInfo.InvariantCulture, "D{0} col{1} col{2} D1N4148\r\n", idx++, p.ColA, p.ColB);
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "D{0} {1} {2} D1N4148\r\n",
+                        idx++, a, b);
+                else
+                    throw new NotSupportedException("Breadboard DC export cannot model " + p.Kind
+                        + " yet; no solver verdict was produced.");
             }
-            sb.AppendLine(".model D1N4148 D(Is=2.52n Rs=0.568 N=1.752)");
-            sb.AppendLine(".tran 1u 10m\r\n.end");
+            sb.AppendLine(".end");
             return sb.ToString();
         }
     }

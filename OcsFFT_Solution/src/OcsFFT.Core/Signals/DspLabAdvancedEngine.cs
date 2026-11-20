@@ -485,7 +485,7 @@ namespace Enf.OcsFFT.Core.Signals
                     double f1 = Math.Min(fs * 0.45, Math.Max(f0 * 2.0, cfg.Freq2Hz));
                     double tot = n * dt;
                     double k = Math.Log(f1 / f0) / Math.Max(tot, 1e-9);
-                    val = cfg.Amplitude * Math.Sin(2.0 * Math.PI * f0 * (Math.Exp(k * tj) - 1.0) / k);
+                    val = cfg.Amplitude * Math.Sin(2.0 * Math.PI * f0 * (Math.Abs(k) < 1e-9 ? tj : (Math.Exp(k * tj) - 1.0) / k));
                 }
                 else if (cfg.SourceKind == 3)
                 {

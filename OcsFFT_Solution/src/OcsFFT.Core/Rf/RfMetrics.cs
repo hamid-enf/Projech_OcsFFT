@@ -106,6 +106,11 @@ namespace Enf.OcsFFT.Core.Rf
             int fCount = s.FreqHz.Length;
             if (fCount < 2) throw new ArgumentException("Need at least 2 frequency points for group delay.");
 
+            for (int i = 0; i < fCount; i++)
+                if (double.IsNaN(s.FreqHz[i]) || double.IsInfinity(s.FreqHz[i])
+                    || (i > 0 && s.FreqHz[i] <= s.FreqHz[i - 1]))
+                    throw new ArgumentException("Group delay needs a finite strictly increasing frequency grid.");
+
             var phase = new double[fCount];
             var nullMask = new bool[fCount];
             for (int f = 0; f < fCount; f++)
@@ -128,7 +133,7 @@ namespace Enf.OcsFFT.Core.Rf
                 double df = Math.Abs(s.FreqHz[f] - s.FreqHz[f - 1]);
                 if (df > maxDf) maxDf = df;
             }
-            double unambiguous = maxDf > 0.0 ? 1.0 / maxDf : 0.0;
+            double unambiguous = maxDf > 0.0 ? 0.5 / maxDf : 0.0;
 
             var gd = new double[fCount];
             double twoPi = 2.0 * Math.PI;
@@ -145,15 +150,20 @@ namespace Enf.OcsFFT.Core.Rf
                     gd[f] = double.NaN;
                     continue;
                 }
-                double dw = twoPi * (s.FreqHz[f + 1] - s.FreqHz[f - 1]);
-                gd[f] = Math.Abs(dw) > 1e-18 ? -(phase[f + 1] - phase[f - 1]) / dw : 0.0;
+                // Three-point derivative at the CENTER even on uneven grids.
+                double left = s.FreqHz[f] - s.FreqHz[f - 1];
+                double right = s.FreqHz[f + 1] - s.FreqHz[f];
+                double slope = -right/(left*(left+right))*phase[f-1]
+                    + (right-left)/(left*right)*phase[f]
+                    + left/(right*(left+right))*phase[f+1];
+                gd[f] = -slope / twoPi;
             }
             return new GroupDelayResult
             {
                 DelaysSeconds = gd,
                 NullMasked = nullMask,
                 UnambiguousDelaySpanSeconds = unambiguous,
-                Note = "Unambiguous delay modulo " + (unambiguous * 1e9).ToString("0.###") + " ns (max df=" + maxDf.ToString("0.###") + " Hz)"
+                Note = "Signed unambiguous |delay| < " + (unambiguous * 1e9).ToString("0.###") + " ns (max df=" + maxDf.ToString("0.###") + " Hz)"
             };
         }
 

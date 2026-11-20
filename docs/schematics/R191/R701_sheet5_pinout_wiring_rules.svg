@@ -176,7 +176,7 @@
 <path d='M 62.0 564.1 L 1012.0 564.1' stroke='#c6d2de'/>
 <text x='68.0' y='576.1' font-size='10.0' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>U1'</text>
 <text x='163.0' y='576.1' font-size='10.0' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>MCP4922-E/P</text>
-<text x='343.5' y='576.1' font-size='10.0' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>same family, 10-bit — same footprint</text>
+<text x='343.5' y='576.1' font-size='10.0' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>12-bit, external reference, different footprint</text>
 <text x='723.5' y='576.1' font-size='10.0' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>ICKala, DIP-14</text>
 <path d='M 62.0 580.6 L 1012.0 580.6' stroke='#c6d2de'/>
 <text x='68.0' y='592.6' font-size='10.0' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>U3</text>
@@ -253,7 +253,7 @@
 <text x='1082.0' y='626.4' font-size='10.5' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>clipping at ±13 V → the +15 V rail is sagging; check the</text>
 <text x='1082.0' y='641.1' font-size='10.5' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>  MC34063 inductor (1 A saturation) and the 220 µF.</text>
 <text x='1082.0' y='655.8' font-size='10.5' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>16-bit input noisy → the ground loop (rule 3), not the ADC.</text>
-<text x='1082.0' y='670.5' font-size='10.5' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>ADC stuck at 0x7FFF → AIN above VDDA: check the clamp.</text>
+<text x='1082.0' y='670.5' font-size='10.5' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>ADC AIN below GND destroys ADS1115, even with bipolar PGA.</text>
 <text x='1082.0' y='685.2' font-size='10.5' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>output dies under load → the boost pair is not in the loop.</text>
 <rect x='1070.0' y='760.0' width='550.0' height='111.5' rx='7' fill='#f7f4fb' stroke='#6f3a9e' stroke-width='1.2'/>
 <rect x='1071.0' y='761.0' width='548.0' height='3.5' rx='1.5' fill='#6f3a9e' opacity='0.55'/>
@@ -263,5 +263,6 @@
 <text x='1082.0' y='826.4' font-size='10.5' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>power the ±15 V rails with nothing connected first, and</text>
 <text x='1082.0' y='841.1' font-size='10.5' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>measure them at the op-amp pins, not at the regulator.</text>
 <text x='1082.0' y='855.8' font-size='10.5' fill='#101820' text-anchor='start' font-weight='normal' font-family='DejaVu Sans Mono, Consolas, monospace'>then connect a 1 kΩ load and watch the rail, not the output.</text>
+<text x='48' y='1036' font-size='12' fill='#b91c1c' font-weight='bold' font-family='DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif'>ENGINEERING REVIEW — NOT A WIRE-READY/FABRICATION RELEASE; verify supply headroom, polarity and protection</text>
 <text x='1648' y='1036' font-size='10' fill='#5b6b7c' text-anchor='end' font-family='DejaVu Sans, Segoe UI, Helvetica, Arial, sans-serif'>review copy — check each pin against the datasheet and the board silkscreen before power-on</text>
 </svg>

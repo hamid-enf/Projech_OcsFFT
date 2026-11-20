@@ -158,8 +158,8 @@ namespace Enf.OcsFFT.Core.Audio
         // ==================================================================
         public static AudioSignalMetrics AnalyzeSignalMetrics(double[] samples, double sampleRateHz, double referenceFullScaleVolts = 1.0)
         {
-            if (samples == null || samples.Length < 16)
-                throw new ArgumentException("Signal needs at least 16 samples.");
+            if (samples == null || samples.Length < 64)
+                throw new ArgumentException("Audio spectrum/THD needs at least 64 samples; no result was computed.");
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
                 throw new ArgumentException("Sample rate must be positive.");
             if (!(referenceFullScaleVolts > 0.0)) referenceFullScaleVolts = 1.0;

@@ -4326,8 +4326,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunTab11bLoadMlCsvAg1(object sender, RoutedEventArgs e)
         {
             var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Bearing Feature CSV (*.csv)|*.csv|All (*.*)|*.*" };
-            string csv = (dlg.ShowDialog() == true) ? File.ReadAllText(dlg.FileName) : null;
-            CsvSignalMlAg1Result res = DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1(csv);
+            if (dlg.ShowDialog() != true) return;
+            string csv = File.ReadAllText(dlg.FileName);
+            CsvSignalMlAg1Result res;
+            try { res = DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1(csv); }
+            catch (ArgumentException ex) { if (ModCtrlReadoutBox != null) ModCtrlReadoutBox.Text = ex.Message; return; }
             if (ModCtrlReadoutBox != null) ModCtrlReadoutBox.Text = res.Summary + " (" + res.ConfusionSummary + ")";
         }
 

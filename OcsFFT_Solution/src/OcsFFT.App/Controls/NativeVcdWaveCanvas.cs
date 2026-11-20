@@ -52,7 +52,26 @@ namespace Enf.OcsFFT.App.Controls
         {
             if (string.IsNullOrWhiteSpace(vcd))
             {
-                SetDigitalTraces("IEEE 1364 VCD (Empty)", new[] { 0.0, 10.0 }, new[] { 0.0, 0.0 }, new[] { 0.0, 0.0 }, new[] { 0.0, 0.0 });
+                SetDigitalTraces("VCD: no recorded events", null, null, null, null);
+                return;
+            }
+            var tm = System.Text.RegularExpressions.Regex.Match(vcd,
+                @"\$timescale\s+(\d+(?:\.\d+)?)\s*(s|ms|us|ns|ps|fs)\s+\$end",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!tm.Success)
+            {
+                SetDigitalTraces("VCD: timescale missing/unsupported — no time axis", null, null, null, null);
+                return;
+            }
+            double unit = tm.Groups[2].Value.ToLowerInvariant() == "s" ? 1e9
+                : tm.Groups[2].Value.ToLowerInvariant() == "ms" ? 1e6
+                : tm.Groups[2].Value.ToLowerInvariant() == "us" ? 1e3
+                : tm.Groups[2].Value.ToLowerInvariant() == "ns" ? 1.0
+                : tm.Groups[2].Value.ToLowerInvariant() == "ps" ? 1e-3 : 1e-6;
+            double tickNs = double.Parse(tm.Groups[1].Value, CultureInfo.InvariantCulture) * unit;
+            if (!(tickNs > 0) || double.IsInfinity(tickNs))
+            {
+                SetDigitalTraces("VCD: invalid timescale", null, null, null, null);
                 return;
             }
             var symSlot = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -84,7 +103,7 @@ namespace Enf.OcsFFT.App.Controls
                     }
                     double parsedT;
                     if (double.TryParse(line.Substring(1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsedT))
-                        curT = parsedT;
+                        curT = parsedT * tickNs;
                     hasStamp = true;
                     continue;
                 }
@@ -97,12 +116,17 @@ namespace Enf.OcsFFT.App.Controls
                     {
                         string bits = line.Substring(1, sp - 1);
                         id = line.Substring(sp + 1).Trim();
-                        bitVal = bits.IndexOf('1') >= 0 ? 1.0 : 0.0;
+                        if (bits.Length != 1)
+                        {
+                            SetDigitalTraces("VCD: multi-bit bus needs a bus decoder; no fake 1-bit trace", null, null, null, null);
+                            return;
+                        }
+                        bitVal = bits == "1" ? 1.0 : bits == "0" ? 0.0 : double.NaN;
                     }
                 }
                 else if (line.Length >= 2)
                 {
-                    bitVal = line[0] == '1' ? 1.0 : 0.0;
+                    bitVal = line[0] == '1' ? 1.0 : line[0] == '0' ? 0.0 : double.NaN;
                     id = line.Substring(1).Trim();
                 }
                 int slot;
@@ -119,7 +143,7 @@ namespace Enf.OcsFFT.App.Controls
             }
             if (tList.Count < 2)
             {
-                SetDigitalTraces("IEEE 1364 VCD", new[] { 0.0, 10.0, 20.0 }, new[] { 0.0, 1.0, 0.0 }, new[] { 1.0, 0.0, 1.0 }, new[] { 0.0, 1.0, 1.0 });
+                SetDigitalTraces("VCD: fewer than two recorded timestamps — no trace", null, null, null, null);
                 return;
             }
             SetDigitalTraces("IEEE 1364 VCD Waveform", tList.ToArray(), s0.ToArray(), s1.ToArray(), s2.ToArray());
@@ -156,18 +180,18 @@ namespace Enf.OcsFFT.App.Controls
             {
                 double gx = left + plotW * g / 6.0;
                 dc.DrawLine(GridPen, new Point(gx, 24), new Point(gx, h - 18));
-                double tVal = _timeNs[Math.Min(n - 1, (int)((n - 1) * g / 6.0))];
+                double tVal = _timeNs[0] + (_timeNs[n - 1] - _timeNs[0]) * g / 6.0;
                 dc.DrawText(new FormattedText(tVal.ToString("F0", CultureInfo.InvariantCulture) + "ns", CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, Mono, 8.5, txt, dpi), new Point(gx - 10, h - 15));
             }
 
             double rowH = (h - 46.0) / 3.0;
-            DrawLogicRow(dc, "IN A", _sigA, left, plotW, 28, rowH, SigPenA, txt, dpi, false);
-            DrawLogicRow(dc, "Y_HAZ", _sigHaz, left, plotW, 28 + rowH, rowH, SigPenHaz, txt, dpi, true);
-            DrawLogicRow(dc, "Y_SAFE", _sigSafe.Length == n ? _sigSafe : _sigA, left, plotW, 28 + 2 * rowH, rowH, SigPenSafe, txt, dpi, false);
+            DrawLogicRow(dc, "IN A", _timeNs, _sigA, left, plotW, 28, rowH, SigPenA, txt, dpi, false);
+            DrawLogicRow(dc, "Y_HAZ", _timeNs, _sigHaz, left, plotW, 28 + rowH, rowH, SigPenHaz, txt, dpi, true);
+            DrawLogicRow(dc, "Y_SAFE", _timeNs, _sigSafe.Length == n ? _sigSafe : _sigA, left, plotW, 28 + 2 * rowH, rowH, SigPenSafe, txt, dpi, false);
         }
 
-        private static void DrawLogicRow(DrawingContext dc, string name, double[] vals, double left, double plotW, double top, double rowH, Pen pen, Brush txt, double dpi, bool highlightLow)
+        private static void DrawLogicRow(DrawingContext dc, string name, double[] timeNs, double[] vals, double left, double plotW, double top, double rowH, Pen pen, Brush txt, double dpi, bool highlightLow)
         {
             int n = vals.Length;
             if (n < 2) return;
@@ -182,8 +206,15 @@ namespace Enf.OcsFFT.App.Controls
                 g.BeginFigure(new Point(left, prevY), false, false);
                 for (int i = 1; i < n; i++)
                 {
-                    double x = left + plotW * i / (n - 1);
+                    double span = timeNs[n-1] - timeNs[0];
+                    double x = left + plotW * (span > 0 ? (timeNs[i] - timeNs[0]) / span : i / (double)(n - 1));
                     double y = vals[i] >= 0.5 ? yHi : yLo;
+                    if (double.IsNaN(vals[i]) || double.IsNaN(vals[i - 1]))
+                    {
+                        g.BeginFigure(new Point(x, y), false, false);
+                        prevY = y;
+                        continue; // unknown X/Z is a visible gap, not a logic zero
+                    }
                     if (Math.Abs(y - prevY) > 0.5) g.LineTo(new Point(x, prevY), true, false);
                     g.LineTo(new Point(x, y), true, false);
                     if (highlightLow && vals[i] < 0.5)

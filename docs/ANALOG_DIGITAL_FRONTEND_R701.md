@@ -4,6 +4,28 @@ Supersedes `ANALOG_DIGITAL_FRONTEND_R190.md` and `ANALOG_DIGITAL_FRONTEND_R191.m
 both deleted on purpose: they were block diagrams and he rejected block diagrams
 («بلوک دیاگرام نمی‌خوام، من شماتیک دقیق می‌خوام»).
 
+## SAFETY HOLD — NOT WIRE-READY
+
+The previous handoff described these sheets too confidently. A second electrical
+review exposed faults which make them **unsafe to wire or fabricate**:
+
+1. ADS1115 powered from 3V3 does **not** accept a negative AIN even with a
+   bipolar PGA setting. Sheets 3/4 produce a bipolar signal; level shifting and
+   a rail-compliant analog chain must be designed before connecting the IC.
+2. The OP07 feedback loops as drawn do not implement the annotated gains or
+   reference subtraction. The sheets' formulas are *targets*, not properties of
+   these drawn connections. They must be redrawn and checked by SPICE/ERC.
+3. A 49.9 Ω output resistor does not survive a continuous +50 V back-feed;
+   PTC and TVS transient ratings do not certify it. A properly rated output
+   needs thermal/energy/rail-injection design and bench fault testing.
+4. The supply, board header and decoupling details are incomplete. Iran stock
+   labels are historical leads, not current purchasing confirmation.
+
+The interactive index now has zoom, direct SVG links and a Persian pin-to-pin
+reading guide **explicitly labelled for review only**. Do not connect a DUT or
+apply high voltage using these drawings. The next hardware release needs a
+separate electrical review, netlist comparison, ERC and a measured prototype.
+
 ## What ships
 
 | file | sheet |
@@ -25,11 +47,11 @@ python3 tools/generate_r701_frontend_schematics.py
 ## Sheet contract (enforced by the generator's layout)
 
 * two columns: circuit lane(s) left (`x 62…1040`), knowledge column right (`x 1070…1620`);
-* parts drawn with a left-to-right chain engine — no hand-placed coordinates, so labels
-  cannot collide;
+* parts drawn with a left-to-right chain engine for layout; graphical
+  non-overlap is not electrical correctness, and hand-placed details remain;
 * a connection that is not between neighbours is a **named net tag**, never a long wire;
-* every sheet carries: the arithmetic, the protection argument, a BOM with Iranian
-  availability, the full pin table of every IC on it, and a net list.
+* every sheet carries a proposed arithmetic, a preliminary protection discussion,
+  a parts list and a partial pin/net table. These do not replace an ERC/netlist.
 
 ## Numbers that appear on the sheets
 

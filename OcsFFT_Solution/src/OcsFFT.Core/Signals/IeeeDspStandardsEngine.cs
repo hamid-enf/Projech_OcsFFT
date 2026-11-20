@@ -36,7 +36,8 @@ namespace Enf.OcsFFT.Core.Signals
         public double[] InlBestFitLsb = new double[0];
         public double MaxAbsDnlLsb;
         public double MaxAbsInlLsb;
-        public int MissingCodes;
+        public int MissingCodes; // -1 = not identifiable from this short histogram
+        public int UnobservedInteriorBins;
 
         // IEEE 1057 4-Parameter Least-Squares Sine Fit
         public double SineFitFreqHz;
@@ -306,11 +307,12 @@ namespace Enf.OcsFFT.Core.Signals
             double qVar = (lsbV * lsbV) / 12.0;
             double sigRms = ampV / Math.Sqrt(2.0);
             double baseEnob = (20.0 * Math.Log10(sigRms / Math.Sqrt(qVar + thermalSigmaV * thermalSigmaV)) - 1.76) / 6.02;
-            double erbw = fsHz * 0.5;
+            double erbw = double.NaN; // no observed -0.5-bit crossing is NOT Nyquist
             bool erbwFound = false;
             for (int i = 0; i < nSw; i++)
             {
-                double f = 1000.0 * Math.Pow((fsHz * 0.5) / 1000.0, (double)i / (nSw - 1));
+                double fLow = Math.Min(1000.0, fsHz * 0.01);
+                double f = fLow * Math.Pow((fsHz * 0.5) / fLow, (double)i / (nSw - 1));
                 swFreq[i] = f;
                 double jitNoiseRms = 2.0 * Math.PI * f * Math.Max(1e-15, tjSec) * sigRms;
                 double totalNoise = Math.Sqrt(qVar + thermalSigmaV * thermalSigmaV + jitNoiseRms * jitNoiseRms);
@@ -363,7 +365,8 @@ namespace Enf.OcsFFT.Core.Signals
                 InlBestFitLsb = inlBest,
                 MaxAbsDnlLsb = maxDnl,
                 MaxAbsInlLsb = maxInl,
-                MissingCodes = missing,
+                MissingCodes = -1, // an unobserved histogram bin is not a proven missing ADC code
+                UnobservedInteriorBins = missing,
                 SineFitFreqHz = sineFit.FittedFrequencyHz,
                 SineFitAmplitudeV = sineFit.AmplitudePeak,
                 SineFitResidualRms = sineFit.ResidualRms,
@@ -380,7 +383,7 @@ namespace Enf.OcsFFT.Core.Signals
                 DacGlitchAreaPvs = glitchArea * 1e12,
                 DacSettlingNs = settleNs,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "IEEE 1241 ({0}-bit, {1}): Max|DNL|={2:F2} LSB, Max|INL|={3:F2} LSB, Missing={4} | IEEE 1057 Fit: f={5:F2} Hz, SINAD={6:F2} dB, ENOB={7:F2}b | ERBW={8:F1} kHz | IEEE 1658 Glitch={9:F2} pV*s",
+                    "IEEE 1241 educational model ({0}-bit, {1}): Max|DNL|={2:F2} LSB, Max|INL|={3:F2} LSB, Unobserved bins={4} (missing codes N/A) | Sine fit: f={5:F2} Hz, SINAD={6:F2} dB, ENOB={7:F2}b | model ERBW={8:F1} kHz (NaN=no crossing) | model glitch={9:F2} pV*s",
                     bits, coherent ? "Coherent" : "Non-Coherent", maxDnl, maxInl, missing,
                     sineFit.FittedFrequencyHz, sineFit.SinadDb, sineFit.Enob, erbw / 1000.0, glitchArea * 1e12)
             };
@@ -628,6 +631,9 @@ namespace Enf.OcsFFT.Core.Signals
             var rng = new Random(1099);
 
             int echoSamples = Math.Max(2, (int)Math.Round(echoDelayMs * 0.001 * fsHz));
+            // Delay outside the quefrency window cannot be observed in this
+            // 1024-sample record. Do not call the strongest noise peak echo.
+            bool echoObservable = echoSamples < n / 2;
             double noiseSigma = Math.Pow(10.0, -snrDb / 20.0) * 0.5;
             double fStart = 120.0;
             double fEnd = Math.Min(fsHz * 0.35, 3200.0);
@@ -707,17 +713,19 @@ namespace Enf.OcsFFT.Core.Signals
             var cepPow = new double[maxQuef];
             double bestCep = double.NegativeInfinity;
             double detectedMs = 0.0;
-            int minSearch = Math.Max(3, (int)Math.Round(0.0015 * fsHz));
+            int minSearch = Math.Max(3, (int)Math.Round(0.0005 * fsHz));
             for (int q = 0; q < maxQuef; q++)
             {
                 quefMs[q] = q * 1000.0 / fsHz;
                 cepPow[q] = Math.Abs(cepRe[q]);
-                if (q >= minSearch && cepPow[q] > bestCep)
+                if (echoObservable && q >= minSearch && cepPow[q] > bestCep)
                 {
                     bestCep = cepPow[q];
                     detectedMs = quefMs[q];
                 }
             }
+
+            if (!echoObservable) detectedMs = double.NaN;
 
             // 5. Magnitude-Squared Coherence gamma^2_xy(f) across 128-pt Welch segments
             const int segN = 128;
@@ -778,7 +786,7 @@ namespace Enf.OcsFFT.Core.Signals
                 MagnitudeSqCoherence = gamma2,
                 MeanCoherencePassband = sumCoh / nCohF,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "CWT ({0} scales) + DWT Haar | Cepstrum Echo={1:F2} ms (target {2:F2} ms) | Mean Coherence gamma^2={3:F3}",
+                    "CWT ({0} scales) + DWT Haar | Cepstrum peak={1:F2} ms (NaN=delay not observable; target {2:F2} ms; peak alone is not detection) | Mean Coherence gamma^2={3:F3}",
                     nScales, detectedMs, echoDelayMs, sumCoh / nCohF)
             };
         }
@@ -1583,7 +1591,10 @@ namespace Enf.OcsFFT.Core.Signals
                     q2 = q1;
                     q1 = q0;
                 }
-                double pwr = Math.Max(1e-18, (q1 * q1 + q2 * q2 - q1 * q2 * coeff) / (n * n * 0.25));
+                double endpoint = targetFreqsHz[t] == 0.0
+                    || Math.Abs(targetFreqsHz[t] - sampleRateHz * 0.5) < sampleRateHz / (2.0 * n);
+                double pwr = Math.Max(1e-18, (q1 * q1 + q2 * q2 - q1 * q2 * coeff)
+                    / (((double)n) * n * (endpoint ? 1.0 : 0.25)));
                 magDb[t] = 10.0 * Math.Log10(pwr);
             }
             return magDb;

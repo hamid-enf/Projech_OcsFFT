@@ -937,9 +937,13 @@ namespace Enf.OcsFFT.Core.Signals
                 freq[k] = k * fs / segLen;
                 double mag = Math.Sqrt(bSumRe[k] * bSumRe[k] + bSumIm[k] * bSumIm[k]) / nSeg;
                 bispDb[k] = 20.0 * Math.Log10(Math.Max(1e-12, mag));
-                double denom = Math.Sqrt(Math.Max(1e-18, p1Sum[k] * p2Sum[k]));
-                double b2 = (bSumRe[k] * bSumRe[k] + bSumIm[k] * bSumIm[k]) / denom;
-                bicoh[k] = Math.Min(1.0, Math.Sqrt(Math.Max(0.0, b2)));
+                // b² = |Σ Xk² conj(X2k)|² / (Σ |Xk|⁴ · Σ |X2k|²).
+                // Both numerator and denominator scale as amplitude^6.
+                double denom = p1Sum[k] * p2Sum[k];
+                double b2 = denom > 1e-24
+                    ? (bSumRe[k] * bSumRe[k] + bSumIm[k] * bSumIm[k]) / denom
+                    : double.NaN;
+                bicoh[k] = double.IsNaN(b2) ? double.NaN : Math.Min(1.0, Math.Max(0.0, b2));
                 if (k >= 2 && bicoh[k] > peakBic) { peakBic = bicoh[k]; peakHz = freq[k]; }
             }
 

@@ -701,6 +701,76 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // R224: the library load, the table math, the smooth
         // ==================================================================
+        // XY Art: build a coherent PAIR in one transaction. Do not call
+        // BuiltTable twice: Track would overwrite B with A and separate
+        // render passes would briefly show an unpaired figure. The outputs'
+        // individual scale/offset, DAC code encoding and buffer switch still
+        // belong to their own channels.
+        private void OnBuildXyArt(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                double fs;
+                int n, turns;
+                if (!double.TryParse(SampleRateBox.Text, NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out fs) || fs <= 0 || double.IsInfinity(fs)
+                    || !int.TryParse(XyArtPoints.Text, NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out n)
+                    || !int.TryParse(XyArtTurns.Text, NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out turns))
+                    throw new ArgumentException("XY: enter positive fs, integer points and integer turns.");
+                double[] values = new double[6];
+                TextBox[] boxes = { XyArtRotation, XyArtWidth, XyArtHeight,
+                    XyArtCenterX, XyArtCenterY, XyArtPhase };
+                for (int i = 0; i < boxes.Length; i++)
+                    if (!double.TryParse(boxes[i].Text, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out values[i]))
+                        throw new ArgumentException("XY: rotation, width, height, centers and phase must be numbers (decimal point).");
+                double[] x, y;
+                ParametricXyArt.Build(XyArtShape.SelectedIndex, n, turns,
+                    values[0], values[1], values[2], values[3], values[4], values[5],
+                    out x, out y);
+                PushUndoOn(_chA, _undoA, "XY Art A");
+                PushUndoOn(_chB, _undoB, "XY Art B");
+                _chA.Table = x; _chB.Table = y;
+                _chA.Fs = _chB.Fs = fs;
+                _chA.LengthText = _chB.LengthText = n.ToString(CultureInfo.InvariantCulture);
+                string label = ((ComboBoxItem)XyArtShape.SelectedItem).Content.ToString();
+                _chA.SourceNote = "XY Art " + label + " · X";
+                _chB.SourceNote = "XY Art " + label + " · Y";
+                // Tracking duplicates A into B on the next ordinary build;
+                // disable it visibly instead of silently losing Y.
+                if (TrackToggle.IsChecked == true) TrackToggle.IsChecked = false;
+                SetEditingChannel(false);
+                SetView(ViewMode.Xy);
+                HintText.Text = "XY Art: " + label + " · A = X, B = Y · " + n
+                    + " points at " + fs.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " S/s, same clock. Preview is XY. Output scale/offset remain independent."
+                    + " Send PAIR to Signal Lab; for the board upload A and B individually.";
+            }
+            catch (Exception ex) { HintText.Text = "XY Art: " + ex.Message; }
+        }
+
+        private int _xyPairStage; // 0 idle, 1 A upload, 2 B upload, then sync
+        private void OnUploadXyPair(object sender, RoutedEventArgs e)
+        {
+            if (_xyPairStage != 0 || _dacUploadBusy)
+            {
+                BoardOutText.Text = "XY pair: an upload is already in progress.";
+                return;
+            }
+            if (_chA.Table == null || _chB.Table == null
+                || _chA.Table.Length != _chB.Table.Length
+                || _chA.Fs <= 0 || _chA.Fs != _chB.Fs)
+            {
+                BoardOutText.Text = "XY pair: build matching A/B tables on one sample clock first.";
+                return;
+            }
+            _xyPairStage = 1;
+            SendToBoard(false);
+            if (!_dacUploadBusy) _xyPairStage = 0; // early guard refusal
+        }
+
         private void OnLoadLibrary(object sender, RoutedEventArgs e)
         {
             double fs;
@@ -1806,6 +1876,22 @@ namespace Enf.OcsFFT.App.Views
                     _dacUploadBusy = false;
                     SetDacButtonsEnabled(true);
                     RenderAll();
+                    if (_xyPairStage != 0)
+                    {
+                        if (verdict.IndexOf("RUNNING", StringComparison.Ordinal) < 0)
+                            _xyPairStage = 0; // never sync a half-programmed pair
+                        else if (_xyPairStage == 1 && !channelB)
+                        {
+                            _xyPairStage = 2;
+                            SendToBoard(true);
+                            if (!_dacUploadBusy) _xyPairStage = 0;
+                        }
+                        else if (_xyPairStage == 2 && channelB)
+                        {
+                            _xyPairStage = 0;
+                            OnSyncDac(this, new RoutedEventArgs());
+                        }
+                    }
                 }));
             });
         }

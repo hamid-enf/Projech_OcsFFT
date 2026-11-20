@@ -340,12 +340,12 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
-            string verdict = passed ? "PASS (Meets Standard)" : "FAIL (Out of Specification)";
+            string verdict = passed ? "PASS (Meets Exercise Target; not a standards certification)" : "FAIL (Outside Exercise Target)";
             string feedback = passed
                 ? string.Format(CultureInfo.InvariantCulture,
                     "Measured {0} = {1:G5} {2} falls within [{3:G5}, {4:G5}] per {5}.",
                     exp.TargetMetricName, measuredValue, exp.TargetMetricUnit,
-                    exp.AcceptanceMin, exp.AcceptanceMax, exp.StandardRef)
+                    exp.AcceptanceMin, exp.AcceptanceMax, "exercise target (" + exp.StandardRef + "; not DUT compliance)")
                 : string.Format(CultureInfo.InvariantCulture,
                     "Measured {0} = {1:G5} {2} is outside [{3:G5}, {4:G5}] ({5}). Hint: {6}",
                     exp.TargetMetricName, measuredValue, exp.TargetMetricUnit,

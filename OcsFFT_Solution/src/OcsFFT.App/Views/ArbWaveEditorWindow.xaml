@@ -72,6 +72,45 @@
                                 ToolTip="Recall a saved editor session — both channels come back exactly." />
                     </WrapPanel>
                 </Expander>
+                <!-- XY Art is a separate two-channel authoring tool, not another
+                     chart: the existing XY view is its live preview. -->
+                <Expander Header="✦ XY Art Studio · heart / flower / star / butterfly / Lissajous"
+                          Margin="0,8,0,0" Foreground="{DynamicResource Brush.TextDim}"
+                          ToolTip="Generate one closed parametric curve into BOTH DAC channels on the same clock. Open XY view to see it.">
+                    <StackPanel Margin="8,6,8,8">
+                        <TextBlock Text="A → X   ·   B → Y   ·   shared clock   ·   normalized −1…+1" Margin="0,0,0,6" />
+                        <WrapPanel>
+                            <TextBlock Text="Shape" VerticalAlignment="Center" />
+                            <ComboBox x:Name="XyArtShape" Width="126" SelectedIndex="0" Margin="6,0,14,0">
+                                <ComboBoxItem Content="♥ Heart" /><ComboBoxItem Content="✿ Flower" />
+                                <ComboBoxItem Content="★ Star" /><ComboBoxItem Content="Butterfly" />
+                                <ComboBoxItem Content="Lissajous 3:2" />
+                            </ComboBox>
+                            <TextBlock Text="Points" VerticalAlignment="Center" />
+                            <TextBox x:Name="XyArtPoints" Width="48" Text="512" Margin="6,0,14,0" ToolTip="32..4096 samples per closed loop; both DACs get the same length." />
+                            <TextBlock Text="Turns" VerticalAlignment="Center" />
+                            <TextBox x:Name="XyArtTurns" Width="34" Text="1" Margin="6,0,14,0" ToolTip="Integer 1..16: one or more closed passes per table." />
+                            <TextBlock Text="Rotation °" VerticalAlignment="Center" />
+                            <TextBox x:Name="XyArtRotation" Width="48" Text="0" Margin="6,0,14,0" />
+                            <TextBlock Text="Phase °" VerticalAlignment="Center" />
+                            <TextBox x:Name="XyArtPhase" Width="48" Text="0" Margin="6,0,0,0" ToolTip="Phase of the Y channel for the Lissajous figure." />
+                        </WrapPanel>
+                        <WrapPanel Margin="0,7,0,0">
+                            <TextBlock Text="X width" VerticalAlignment="Center" />
+                            <TextBox x:Name="XyArtWidth" Width="48" Text="0.8" Margin="6,0,14,0" ToolTip="Normalized channel A extent, 0..1." />
+                            <TextBlock Text="Y height" VerticalAlignment="Center" />
+                            <TextBox x:Name="XyArtHeight" Width="48" Text="0.8" Margin="6,0,14,0" ToolTip="Normalized channel B extent, 0..1." />
+                            <TextBlock Text="Center X" VerticalAlignment="Center" />
+                            <TextBox x:Name="XyArtCenterX" Width="48" Text="0" Margin="6,0,14,0" />
+                            <TextBlock Text="Center Y" VerticalAlignment="Center" />
+                            <TextBox x:Name="XyArtCenterY" Width="48" Text="0" Margin="6,0,14,0" />
+                            <Button Content="Build A + B → XY preview" Click="OnBuildXyArt" Margin="8,0,0,0"
+                                    ToolTip="Replace both tables atomically; per-channel output scale/offset remains under your control. Send PAIR to Signal Lab when ready." />
+                            <Button Content="Upload XY pair → DAC A+B → Sync" Click="OnUploadXyPair"
+                                    Margin="8,0,0,0" ToolTip="Upload A then B through the existing verified DAC path; restart both from sample zero with SET_DAC_SYNC. Requires new firmware and both channels available." />
+                        </WrapPanel>
+                    </StackPanel>
+                </Expander>
                 <WrapPanel Margin="0,8,0,0">
                     <TextBlock Text="fs (Hz):" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBox x:Name="SampleRateBox" MinWidth="72">48000</TextBox>

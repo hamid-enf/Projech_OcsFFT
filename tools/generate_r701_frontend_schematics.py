@@ -89,7 +89,7 @@ class Sheet:
         self.add("<rect x='%.1f' y='%.1f' width='%.1f' height='15.5' rx='3' fill='%s' "
                  "opacity='0.13'/>" % (x0, y - 11.2, w, colour))
         self.add("<text x='%.1f' y='%.1f' font-size='%.1f' fill='%s' text-anchor='middle' "
-                 "font-weight='bold' %s>%s</text>" % (x, y, size, colour, FS, esc(name)))
+                 "font-weight='bold' %s>%s</text>" % (x0 + w / 2, y, size, colour, FS, esc(name)))
 
     def gnd(self, x, y, colour=GNDC, note=None, side=1):
         self.line([(x, y), (x, y + 9)], colour, 2)
@@ -163,6 +163,9 @@ class Sheet:
                  "sheet %d of %d · STM32H743IIT6 · rev R701 · 2026-11-20</text>"
                  % (self.W - 48, DIM, FS, self.number, self.of))
         o.extend(self.p)
+        o.append("<text x='48' y='%d' font-size='12' fill='#b91c1c' font-weight='bold' %s>"
+                 "ENGINEERING REVIEW — NOT A WIRE-READY/FABRICATION RELEASE; verify supply headroom, polarity and protection</text>"
+                 % (self.H - 14, FS))
         o.append("<text x='%d' y='%d' font-size='10' fill='%s' text-anchor='end' %s>"
                  "review copy — check each pin against the datasheet and the board "
                  "silkscreen before power-on</text>" % (self.W - 32, self.H - 14, DIM, FS))
@@ -473,10 +476,10 @@ def sheet1():
         "the MCP4822 alone settles to 1 LSB in 4.5 µs.",
     ], colour=SIG)
     y3 = s.panel(RP[0], y2 + 16, 550, "THE PROTECTION WALL", [
-        "R12 49.9 Ω: a 30 V back-feed becomes 0.6 A, survivable for 100 ms.",
-        "D3 BAT54S: clamps the line to V+/V− in < 1 ns, 200 mA rating.",
+        "R12 49.9 Ω alone is NOT safe against 30 V back-feed (0.6 A).",
+        "D3 BAT54S: clamp; verify rail injection current and pulse rating.",
         "D4 SMAJ15CA: takes 400 W of 10/1000 µs surge the diode cannot.",
-        "F1 PTC 0.2 A: opens in ≈ 0.2 s on a hard short, resets by itself.",
+        "F1 PTC trip time depends on fault current and temperature.",
         "Rule: no capacitive load above 1 nF — OP07 rings and heats.",
     ], colour=PROT, fill="#fdf6f2")
     y4 = s.table(RP[0], y3 + 30, 550, [0.13, 0.30, 0.32, 0.25],
@@ -704,12 +707,12 @@ def sheet3():
     tvs_dn(s, c.x + 30, y, "D2 SMAJ24CA")
     c.wire(30)
     c.res("F1", "PTC 50 mA", w=104, colour=PROT)
-    c.into(678, y - 40)
+    c.into(678, y - 6)
 
     box = PinBox(s, 700, y - 74, 210, 148, "U1", "AD620AN  (DIP-8)",
                  lines=("G = 1 + 49.4k / Rg", "Rg open → G = 1.000"))
-    box.pin("L", 34, 2, "−IN")
-    box.pin("L", 68, 3, "+IN", net="AGND", net_colour=GNDC)
+    box.pin("L", 34, 2, "−IN", net="AGND", net_colour=GNDC)
+    box.pin("L", 68, 3, "+IN")
     box.pin("L", 102, 1, "Rg", net="open", net_colour=DIM)
     box.pin("L", 136, 8, "Rg", net="open", net_colour=DIM)
     box.pin("R", 34, 6, "OUT", net="AIN", net_colour=SIG)
@@ -754,16 +757,16 @@ def sheet3():
 
     y2 = s.panel(RP[0], 116, 550, "THE ARITHMETIC", [
         "lane 1 = terminal + barriers + in-amp · lane 2 = ÷4 · lane 3 = ADC",
-        "input ±10.0 V, 1 MΩ at DC (the divider chain)",
+        "input ±10.0 V (AD620 high-Z; R1+R2 20 k series)",
         "AD620 at G = 1 passes it with a 10 GΩ input",
         "÷4:  R7 = 30 k, R8 = 10 k  →  ±2.500 V",
-        "ADS1115, PGA ±2.560 V: LSB = 5.120 V / 65536 = 78.1 µV",
-        "16 bits at 860 SPS over I²C — this is the SLOW face.",
+        "STOP: ADS1115 on 3V3 CANNOT accept negative AIN voltage.",
+        "Level-shift into 0..3V3 BEFORE wiring to AIN0; PGA != pin rail.",
         "For 100 kS/s at 12 bits swap U3 for an MCP3208 (SPI).",
     ], colour=SIG)
     y3 = s.panel(RP[0], y2 + 16, 550, "TWO BARRIERS, NOT ONE", [
-        "R1 + R2 = 20 kΩ: 60 V drives 3 mA, and the clamp eats it.",
-        "D1 BAT54S at ±15 V; D2 SMAJ24CA to earth; F1 PTC 50 mA.",
+        "R1+R2=20 kΩ: 60 V → 3 mA; verify clamp/rail budget.",
+        "D1 BAT54S at ±15 V; D2 SMAJ24CA; F1 PTC 50 mA.",
         "AD620 inputs are rated to its own ±Vs, so the clamps keep",
         "the pin inside that window even if the probe meets 240 V.",
         "Common-mode range at G = 1: −Vs + 2.3 V … +Vs − 1.9 V.",
@@ -779,8 +782,8 @@ def sheet3():
     y5 = s.table(RP[0], y4 + 40, 550, [0.13, 0.19, 0.38, 0.30],
                  ["PIN", "NAME", "FUNCTION — U1 AD620AN, DIP-8", "WIRED TO"],
                  [["1", "Rg", "gain resistor", "open → G = 1"],
-                  ["2", "−IN", "inverting input", "from F1"],
-                  ["3", "+IN", "non-inverting input", "AGND"],
+                  ["2", "−IN", "inverting input", "AGND"],
+                  ["3", "+IN", "non-inverting input", "from F1"],
                   ["4", "−Vs", "negative supply", "−15 V"],
                   ["5", "REF", "output reference", "AGND"],
                   ["6", "OUT", "output", "R7 → OP07"],
@@ -789,7 +792,7 @@ def sheet3():
     s.table(RP[0], y5 + 40, 550, [0.13, 0.19, 0.38, 0.30],
             ["PIN", "NAME", "FUNCTION — U3 ADS1115, VSSOP-10", "WIRED TO"],
             [["4", "AIN0", "input 0", "VADC"],
-             ["5 / 6 / 7", "AIN1-3", "spare inputs", "AGND"],
+             ["5 / 6 / 7", "AIN1-3", "spare inputs", "leave open; disable in config"],
              ["8", "VDD", "supply 2.0 … 5.5 V", "3V3"],
              ["9", "SDA", "data", "PB7 + 4.7 k"],
              ["10", "SCL", "clock", "PB6 + 4.7 k"],
@@ -798,7 +801,7 @@ def sheet3():
             title="PINOUT — U3 ADS1115")
 
     netlist(s, 62, 872, 950, [
-        ["IN+", "J1 centre", "R1 → R2 → F1 → AD620 pin 2", "±10 V, 1 MΩ at DC"],
+        ["IN+", "J1 centre", "R1 → R2 → F1 → AD620 pin 3", "±10 V, 1 MΩ at DC"],
         ["IN−", "J1 shell", "AGND at the connector", "one point only"],
         ["CLAMP", "D1 pin 3 (centre)", "±15 V rails", "200 mA rating"],
         ["AIN", "AD620 pin 6", "R7 → U2A pin 3", "±10 V"],
@@ -994,7 +997,7 @@ def sheet5():
                  ["REF", "PART", "WHY THIS AND NOT SOMETHING ELSE", "IRAN — 2026-11"],
                  [["U1", "MCP4822-E/P", "the cheap dual 12-bit SPI DAC, DIP-8",
                    "skytech 624 k IRR, 7 pcs"],
-                  ["U1'", "MCP4922-E/P", "same family, 10-bit — same footprint", "ICKala, DIP-14"],
+                  ["U1'", "MCP4922-E/P", "12-bit, external reference, different footprint", "ICKala, DIP-14"],
                   ["U3", "ADS1115 (module ok)", "16-bit, I²C, PGA — the slow face",
                    "pteleket 211 k, 445 pcs"],
                   ["U3'", "MCP3208", "12-bit 100 kSPS SPI when 860 SPS is too slow",
@@ -1037,7 +1040,7 @@ def sheet5():
         "clipping at ±13 V → the +15 V rail is sagging; check the",
         "  MC34063 inductor (1 A saturation) and the 220 µF.",
         "16-bit input noisy → the ground loop (rule 3), not the ADC.",
-        "ADC stuck at 0x7FFF → AIN above VDDA: check the clamp.",
+        "ADC AIN below GND destroys ADS1115, even with bipolar PGA.",
         "output dies under load → the boost pair is not in the loop.",
     ], colour=PROT, fill="#fdf6f2")
     s.panel(RP[0], 760, 550, "READ THIS BEFORE YOU POWER IT", [

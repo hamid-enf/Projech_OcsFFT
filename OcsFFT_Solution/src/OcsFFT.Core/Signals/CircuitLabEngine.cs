@@ -444,35 +444,36 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 case CircuitTopology.RcSeries:
                 {
-                    Complex zc = 1.0 / (s * spec.CFarads);
-                    Complex zr = spec.ROhms;
-                    return (spec.OutputNode == CircuitOutputNode.Resistor) ? (zr / (zr + zc)) : (zc / (zr + zc));
+                    // Polynomial ratio: no 1/(sC) at DC (0/0 or ∞/∞).
+                    Complex z = s * spec.ROhms * spec.CFarads;
+                    return spec.OutputNode == CircuitOutputNode.Resistor
+                        ? z / (Complex.One + z) : Complex.One / (Complex.One + z);
                 }
-
                 case CircuitTopology.RlSeries:
                 {
-                    Complex zl = s * spec.LHenries;
-                    Complex zr = spec.ROhms;
-                    return (spec.OutputNode == CircuitOutputNode.Inductor) ? (zl / (zr + zl)) : (zr / (zr + zl));
+                    Complex z = s * spec.LHenries;
+                    Complex den = spec.ROhms + z;
+                    return spec.OutputNode == CircuitOutputNode.Inductor
+                        ? z / den : spec.ROhms / den;
                 }
-
                 case CircuitTopology.RlcSeries:
                 {
-                    Complex zr = spec.ROhms;
-                    Complex zl = s * spec.LHenries;
-                    Complex zc = 1.0 / (s * spec.CFarads);
-                    Complex zTot = zr + zl + zc;
-                    if (spec.OutputNode == CircuitOutputNode.Resistor) return zr / zTot;
-                    if (spec.OutputNode == CircuitOutputNode.Inductor) return zl / zTot;
-                    return zc / zTot;
+                    Complex z = s * spec.ROhms * spec.CFarads;
+                    Complex lc = s * s * spec.LHenries * spec.CFarads;
+                    Complex den = Complex.One + z + lc;
+                    if (spec.OutputNode == CircuitOutputNode.Resistor) return z / den;
+                    if (spec.OutputNode == CircuitOutputNode.Inductor) return lc / den;
+                    return Complex.One / den;
                 }
-
                 case CircuitTopology.RlcParallel:
                 {
-                    Complex yTank = s * spec.CFarads + 1.0 / (s * spec.LHenries);
-                    Complex zTank = 1.0 / yTank;
-                    Complex hTank = zTank / (spec.ROhms + zTank);
-                    return (spec.OutputNode == CircuitOutputNode.Resistor) ? (Complex.One - hTank) : hTank;
+                    // Ztank = sL/(1+s²LC), so neither DC nor the ideal
+                    // parallel resonance needs a singular admittance.
+                    Complex zl = s * spec.LHenries;
+                    Complex den = spec.ROhms * (Complex.One + s*s*spec.LHenries*spec.CFarads) + zl;
+                    Complex tank = zl / den;
+                    return spec.OutputNode == CircuitOutputNode.Resistor
+                        ? Complex.One - tank : tank;
                 }
             }
             return Complex.One;

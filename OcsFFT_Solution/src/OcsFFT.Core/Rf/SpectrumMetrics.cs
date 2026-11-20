@@ -148,6 +148,8 @@ namespace Enf.OcsFFT.Core.Rf
                 throw new ArgumentException("PSD and frequency arrays must match and have >= 2 points.");
             for (int i = 0; i < freqHz.Length; i++)
             {
+                if (psd[i] < 0.0)
+                    throw new ArgumentException("PSD is power density and cannot be negative.");
                 if (double.IsNaN(freqHz[i]) || double.IsInfinity(freqHz[i])
                     || double.IsNaN(psd[i]) || double.IsInfinity(psd[i]))
                     throw new ArgumentException("PSD and frequency arrays must contain only finite values.");

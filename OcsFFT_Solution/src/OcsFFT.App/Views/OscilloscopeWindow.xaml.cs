@@ -3655,70 +3655,22 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateSampleTimeHint()
         {
-            if (AdcSampleTimeCombo == null || DisplayHint == null) return;   // during InitializeComponent
-            int x10 = AdcSampleTimeX10();
-            int bits = AdcResolutionBits();
-            bool packedRaw = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
-            long linkBudgetBps = ActiveTransportLinkBudgetBps();
-            double boardCeiling = CurrentAdcSiliconCeilingHz();
-            int enabledCount = CountEnabledChannels();
-            double startCeiling = CurrentStartRateCeilingHz(enabledCount);
-            byte xferMode = SelectedTransferMode();
-            ushort xferK = xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw ? (ushort)1 : SelectedTransferK();
-            double fs = SelectedSampleRate();
-            double rMax = AdcSampleTimeTable.MaxSourceImpedanceOhms(x10, bits);
-            System.Text.StringBuilder sb = new System.Text.StringBuilder(360);
-            sb.Append("ADC sampling time ").Append(AdcSampleTimeTable.Label(x10))
-              .Append(" at ").Append(bits.ToString(CultureInfo.InvariantCulture)).Append(" bit");
-            if (enabledCount == 0)
-            {
-                double dualRawMax = Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
-                    2, boardCeiling, xferMode, xferK, bits, packedRaw, linkBudgetBps);
-                sb.Append(" · 0 ch enabled (Run stays idle, no ADC data sent; start limit: ")
-                  .Append(FormatRate(boardCeiling)).Append("S/s for 1 ch, ")
-                  .Append(FormatRate(dualRawMax)).Append("S/s for 2 ch ")
-                  .Append(Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode))
-                  .Append(xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                      ? (packedRaw && (bits == 10 || bits == 12 || bits == 14) ? " packed)" : ")")
-                      : " ÷" + xferK.ToString(CultureInfo.InvariantCulture) + ")");
-            }
-            else
-            {
-                sb.Append(" · ").Append(enabledCount.ToString(CultureInfo.InvariantCulture))
-                  .Append(" ch active (").Append(Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode))
-                  .Append(xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                      ? (packedRaw && (bits == 10 || bits == 12 || bits == 14) ? " packed" : "")
-                      : " ÷" + xferK.ToString(CultureInfo.InvariantCulture))
-                  .Append(") — max start rate ").Append(FormatRate(startCeiling)).Append("S/s");
-                if (startCeiling < boardCeiling - 1.0)
-                {
-                    sb.Append(" (").Append((linkBudgetBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture))
-                      .Append(" MB/s link-limited; ADC silicon max ")
-                      .Append(FormatRate(boardCeiling)).Append("S/s)");
-                }
-                else
-                {
-                    sb.Append(" (ADC conversion ceiling)");
-                }
-            }
-            sb.Append(" · aperture −3 dB ").Append(FormatRate(AdcSampleTimeTable.ApertureMinus3DbHz(x10)))
-              .Append("Hz, first null ").Append(FormatRate(AdcSampleTimeTable.ApertureNullHz(x10)))
-              .Append("Hz · settles ").Append(bits.ToString(CultureInfo.InvariantCulture))
-              .Append(" bit from ≤ ").Append(FormatRate(rMax)).Append("Ω source (typ: R_ADC 2 kΩ + C_ADC 4 pF, no external charge cap)");
-            if (enabledCount > 0 && fs > startCeiling)
-            {
-                sb.Append("  ⚠ THE DIAL (").Append(FormatRate(fs))
-                  .Append("S/s) EXCEEDS THE START LIMIT (").Append(FormatRate(startCeiling))
-                  .Append("S/s for ").Append(enabledCount.ToString(CultureInfo.InvariantCulture))
-                  .Append(" ch) — Run will refuse. Lower the rate, enable fewer channels, lower resolution, or lift via XFER.");
-            }
-            else if (enabledCount == 0 && fs > boardCeiling)
-            {
-                sb.Append("  ⚠ THE DIAL (").Append(FormatRate(fs))
-                  .Append("S/s) EXCEEDS THE 1-CH CEILING (").Append(FormatRate(boardCeiling))
-                  .Append("S/s) — lower the rate or adjust SMP/resolution before enabling channels.");
-            }
-            DisplayHint.Text = sb.ToString();
+            if (AdcSampleTimeCombo == null || DisplayHint == null) return;
+            int enabled = CountEnabledChannels();
+            double ceiling = CurrentStartRateCeilingHz(enabled == 0 ? 1 : enabled);
+            double ask = SelectedSampleRate();
+            byte mode = SelectedTransferMode();
+            string path = Enf.OcsFFT.Transport.EnfDevice.TransferModeText(mode);
+            if (mode != Enf.OcsFFT.Transport.EnfProtocol.TmRaw)
+                path += " ÷" + SelectedTransferK().ToString(CultureInfo.InvariantCulture);
+            DisplayHint.Text = AdcResolutionBits().ToString(CultureInfo.InvariantCulture)
+                + " bit · " + AdcSampleTimeTable.Label(AdcSampleTimeX10())
+                + " · " + enabled.ToString(CultureInfo.InvariantCulture) + " ch · " + path
+                + " · max " + FormatRate(ceiling) + "S/s"
+                + (AdcSampleTimeTable.SiliconRevisionId == 0 ? " (safe 18 MHz until MCU revision known)" : "")
+                + (ask > ceiling && enabled > 0
+                    ? "  ⚠ " + FormatRate(ask) + "S/s cannot start: lower rate, channels, resolution or use XFER."
+                    : "");
         }
 
         // ==================================================================
@@ -8715,7 +8667,9 @@ namespace Enf.OcsFFT.App.Views
                             .ToString("0.###", CultureInfo.InvariantCulture) +
                         " MHz on this MCU (revision 0x" +
                         AdcSampleTimeTable.SiliconRevisionId.ToString("X4") +
-                        " halves the clock tree's 36 MHz): " +
+                        (AdcSampleTimeTable.SiliconRevisionId == 0
+                            ? " not yet reported; assume the safe 18 MHz until the board identifies itself): "
+                            : " halves the clock tree's 36 MHz): ") +
                         FormatRate(fs) + "S/s at " +
                         clampBits.ToString(CultureInfo.InvariantCulture) + "-bit / " +
                         AdcSampleTimeTable.Label(clampSmp) +

@@ -74,6 +74,32 @@ namespace Enf.OcsFFT.Core.Signals
             return list.Count > 0 ? list.ToArray() : fallback;
         }
 
+        // Strict Hurwitz decision for a real denominator; zero first-column
+        // or all-zero rows are marginal/undetermined, NEVER "stable".
+        // This conservative verdict does not attempt pole/zero cancellation.
+        private static bool StrictHurwitz(double[] a)
+        {
+            int degree = a.Length - 1;
+            if (degree < 1 || double.IsNaN(a[0]) || double.IsInfinity(a[0])) return false;
+            int cols = (degree + 2) / 2;
+            var r = new double[degree + 1, cols];
+            for (int j = 0; j < cols; j++)
+            {
+                if (2*j < a.Length) r[0, j] = a[2*j];
+                if (2*j + 1 < a.Length) r[1, j] = a[2*j + 1];
+            }
+            if (r[0, 0] <= 0 || r[1, 0] <= 0) return false;
+            for (int i = 2; i <= degree; i++)
+            {
+                double d = r[i-1, 0];
+                if (!(d > 1e-12)) return false;
+                for (int j = 0; j < cols-1; j++)
+                    r[i, j] = (d*r[i-2, j+1] - r[i-2, 0]*r[i-1, j+1]) / d;
+                if (!(r[i, 0] > 1e-12) || double.IsInfinity(r[i, 0]) || double.IsNaN(r[i, 0])) return false;
+            }
+            return true;
+        }
+
         public static ArbitraryTransferAg1Result SolveArbitraryTransferAndAnalogComputerAg1(
             double[] numDesc, double[] denDesc, double opAmpGbwMhz)
         {
@@ -100,9 +126,7 @@ namespace Enf.OcsFFT.Core.Signals
                 DcGain = b[b.Length - 1] / Math.Max(1e-9, a[a.Length - 1])
             };
 
-            // Routh-style positive coefficient check + bounded simulation check
-            bool posCoeffs = true;
-            for (int i = 0; i < a.Length; i++) if (a[i] <= 0.0) posCoeffs = false;
+            // A bounded 0.64 s trace does NOT prove BIBO stability.
 
             double yAna = 0.0;
             double gbwRad = 2.0 * Math.PI * Math.Max(0.1, opAmpGbwMhz) * 1e6;
@@ -157,7 +181,7 @@ namespace Enf.OcsFFT.Core.Signals
                 res.MagDb[kf] = 20.0 * Math.Log10(Math.Max(1e-5, mag));
             }
 
-            res.IsBibStable = posCoeffs && Math.Abs(res.StepResponse[nT - 1]) < 500.0;
+            res.IsBibStable = StrictHurwitz(a);
             res.Summary = string.Format(CultureInfo.InvariantCulture,
                 "[AG1 Arbitrary H(s) Order-{0}] DC Gain={1:F3} | Stable={2} | OpAmp GBW={3:F1}MHz.",
                 order, res.DcGain, res.IsBibStable, opAmpGbwMhz);
@@ -242,9 +266,9 @@ namespace Enf.OcsFFT.Core.Signals
         public static CsvSignalMlAg1Result RunCsvSignalMlFaultDiagnosisAg1(string csvText)
         {
             // Columns: f1,f2,f3,label (ISO 18436 Vibration Features -> PCA + KNN)
-            string data = string.IsNullOrWhiteSpace(csvText)
-                ? "0.14,0.20,2.9,Healthy\n0.16,0.22,2.95,Healthy\n0.18,0.23,3.0,Healthy\n0.21,0.25,3.1,Healthy\n1.40,2.8,5.4,InnerRace\n1.48,2.95,5.55,InnerRace\n1.55,3.1,5.7,InnerRace\n1.62,3.3,5.9,InnerRace\n2.55,5.0,7.2,OuterRace\n2.62,5.2,7.35,OuterRace\n2.70,5.4,7.5,OuterRace\n2.80,5.6,7.8,OuterRace"
-                : csvText;
+            if (string.IsNullOrWhiteSpace(csvText))
+                throw new ArgumentException("No CSV loaded; no ML result was computed.", "csvText");
+            string data = csvText;
 
             string[] lines = data.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             var feats = new List<double[]>();
@@ -252,35 +276,52 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < lines.Length; i++)
             {
                 string[] tok = lines[i].Split(',');
-                if (tok.Length < 4) continue;
+                if (tok.Length < 4) throw new ArgumentException("CSV line " + (i + 1) + " needs f1,f2,f3,label.");
                 double f1, f2, f3;
                 if (double.TryParse(tok[0], NumberStyles.Float, CultureInfo.InvariantCulture, out f1) &&
                     double.TryParse(tok[1], NumberStyles.Float, CultureInfo.InvariantCulture, out f2) &&
                     double.TryParse(tok[2], NumberStyles.Float, CultureInfo.InvariantCulture, out f3))
                 {
+                    if (double.IsInfinity(f1) || double.IsNaN(f1)
+                        || double.IsInfinity(f2) || double.IsNaN(f2)
+                        || double.IsInfinity(f3) || double.IsNaN(f3)
+                        || string.IsNullOrWhiteSpace(tok[3]))
+                        throw new ArgumentException("CSV line " + (i + 1) + " contains non-finite values or an empty label.");
                     feats.Add(new[] { f1, f2, f3 });
                     labels.Add(tok[3].Trim());
                 }
+                else throw new ArgumentException("CSV line " + (i + 1) + " has invalid features.");
             }
 
-            int n = Math.Max(3, feats.Count);
+            if (feats.Count < 4) throw new ArgumentException("CSV needs at least four real labelled rows; none will be fabricated.");
+            int n = feats.Count;
             var mat = new double[n, 3];
             var lblArr = new string[n];
             for (int i = 0; i < n; i++)
             {
-                double[] row = i < feats.Count ? feats[i] : new[] { 0.2, 0.25, 3.0 };
+                double[] row = feats[i];
                 mat[i, 0] = row[0]; mat[i, 1] = row[1]; mat[i, 2] = row[2];
-                lblArr[i] = i < labels.Count ? labels[i] : "Healthy";
+                lblArr[i] = labels[i];
             }
 
             PcaModel pca = PcaModel.Fit(mat, 2);
-            KnnModel knn = KnnModel.Fit(mat, lblArr, Math.Min(3, n));
-
             int correct = 0;
             double sumT2 = 0.0;
             for (int i = 0; i < n; i++)
             {
                 var v = new[] { mat[i, 0], mat[i, 1], mat[i, 2] };
+                // Leave one out: fitting and grading the same row gives a
+                // false "accuracy". A row is never in its own training set.
+                var train = new double[n - 1, 3];
+                var trainLabels = new string[n - 1];
+                int at = 0;
+                for (int j = 0; j < n; j++)
+                    if (j != i)
+                    {
+                        for (int c = 0; c < 3; c++) train[at, c] = mat[j, c];
+                        trainLabels[at++] = lblArr[j];
+                    }
+                KnnModel knn = KnnModel.Fit(train, trainLabels, Math.Min(3, n - 1));
                 if (knn.PredictLabel(v) == lblArr[i]) correct++;
                 sumT2 += pca.HotellingT2(v);
             }
@@ -291,10 +332,10 @@ namespace Enf.OcsFFT.Core.Signals
                 CorrectCount = correct,
                 AccuracyPct = 100.0 * correct / n,
                 MeanHotellingT2 = sumT2 / n,
-                ConfusionSummary = string.Format(CultureInfo.InvariantCulture, "{0}/{1} Correct", correct, n)
+                ConfusionSummary = string.Format(CultureInfo.InvariantCulture, "{0}/{1} LOOCV correct", correct, n)
             };
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AG1 Offline Signal-ML (ISO 18436 PCA+KNN)] N={0} | Accuracy={1:F1}% | Mean Hotelling T2={2:F2}.",
+                "[AG1 Educational Offline PCA+KNN] N={0} | LOOCV accuracy={1:F1}% | Mean Hotelling T2={2:F2} (not ISO certification).",
                 n, res.AccuracyPct, res.MeanHotellingT2);
             return res;
         }

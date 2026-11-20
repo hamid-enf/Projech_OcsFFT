@@ -306,7 +306,13 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentOutOfRangeException("sampleRateHz");
 
             int n = FftEngine.IsPowerOfTwo(inputRe.Length) ? inputRe.Length : FftEngine.NextPowerOfTwo(inputRe.Length);
-            bool lengthMismatch = vivadoOutRe != null && vivadoOutRe.Length != n;
+            if (vivadoOutRe == null || vivadoOutRe.Length != n)
+                throw new ArgumentException("A measured DUT output with exactly N FFT samples is required; missing/short arrays cannot be verified.", "vivadoOutRe");
+            if (inputIm != null && inputIm.Length != inputRe.Length)
+                throw new ArgumentException("Imaginary input must match the real input length.", "inputIm");
+            if (vivadoOutIm != null && vivadoOutIm.Length != n)
+                throw new ArgumentException("Imaginary DUT output must contain exactly N samples (or be null for explicit magnitude-only mode).", "vivadoOutIm");
+            bool lengthMismatch = false;
             bool hasNonFinite = false;
             for (int i = 0; i < inputRe.Length; i++)
                 if (double.IsNaN(inputRe[i]) || double.IsInfinity(inputRe[i])) { hasNonFinite = true; break; }
@@ -350,6 +356,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             // Detect common XFFT scaling (1, 1/N, N, 1/sqrt(N))
             double bestScale = 1.0;
+            bool unsupportedGain = false;
             if (autoDetectScale && vivadoOutRe != null && vivadoOutRe.Length > 0)
             {
                 double refNorm = 0.0, vivNorm = 0.0;
@@ -368,7 +375,7 @@ namespace Enf.OcsFFT.Core.Signals
                         double d = Math.Abs(Math.Log(Math.Max(rawRatio, 1e-18) / candidates[c]));
                         if (d < bestDist) { bestDist = d; bestScale = candidates[c]; }
                     }
-                    if (bestDist > 0.35) bestScale = rawRatio;
+                    if (bestDist > 0.35) unsupportedGain = true;
                     for (int k = 0; k < n; k++) { vivRe[k] *= bestScale; vivIm[k] *= bestScale; }
                 }
             }
@@ -402,8 +409,9 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
+            bool noReferenceEnergy = sumRefSq <= 1e-30;
             double sqnrDb = sumErrSq > 1e-30 ? 10.0 * Math.Log10(Math.Max(sumRefSq, 1e-30) / sumErrSq) : 160.0;
-            double evmPct = sumRefSq > 1e-30 ? 100.0 * Math.Sqrt(sumErrSq / sumRefSq) : 0.0;
+            double evmPct = noReferenceEnergy ? double.NaN : 100.0 * Math.Sqrt(sumErrSq / sumRefSq);
 
             var freqHz = new double[oneSided];
             var refMagDb = new double[oneSided];
@@ -414,7 +422,7 @@ namespace Enf.OcsFFT.Core.Signals
             double normScale = Math.Max(maxMagRef, 1e-12);
             double sumMagDbErr2 = 0.0;
             double sumPhaseErr2 = 0.0;
-            int phasePts = 0;
+            int phasePts = 0, magPts = 0;
 
             for (int k = 0; k < oneSided; k++)
             {
@@ -434,6 +442,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     double dd = vDb - rDb;
                     sumMagDbErr2 += dd * dd;
+                    magPts++;
                 }
                 if (!magOnly && rm > 1e-3 * normScale)
                 {
@@ -449,7 +458,7 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
-            double magRmseDb = Math.Sqrt(sumMagDbErr2 / Math.Max(1, oneSided));
+            double magRmseDb = magPts > 0 ? Math.Sqrt(sumMagDbErr2 / magPts) : double.NaN;
             double phaseRmseDeg = phasePts > 0 ? Math.Sqrt(sumPhaseErr2 / phasePts) : 0.0;
             double refSfdr = ComputeSfdrDb(refMagDb, refPeakBin);
             double vivSfdr = ComputeSfdrDb(vivMagDb, vivPeakBin);
@@ -469,6 +478,16 @@ namespace Enf.OcsFFT.Core.Signals
             var findings = new List<string>();
             VerdictStatus verdict = VerdictStatus.Pass;
 
+            if (noReferenceEnergy)
+            {
+                verdict = VerdictStatus.Fail;
+                findings.Add("Reference has no energy: relative EVM and spectral SQNR cannot verify a DUT (use an absolute noise-floor test instead).");
+            }
+            if (unsupportedGain)
+            {
+                verdict = VerdictStatus.Fail;
+                findings.Add("DUT gain does not match an allowed FFT scale (1, N, 1/N, sqrt(N), 1/sqrt(N)); arbitrary gain compensation is forbidden.");
+            }
             if (hasNonFinite)
             {
                 verdict = VerdictStatus.Fail;

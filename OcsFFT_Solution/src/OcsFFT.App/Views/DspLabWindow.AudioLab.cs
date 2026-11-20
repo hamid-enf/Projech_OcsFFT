@@ -160,9 +160,10 @@ namespace Enf.OcsFFT.App.Views
             if (AudFsBox != null)
                 double.TryParse(AudFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs);
             if (!(fs >= 8000.0 && fs <= 192000.0)) fs = 48000.0;
+            // Never overwrite an imported waveform with a demo tone and
+            // never relabel its native sample rate without resampling.
+            if (_audBufL != null && _audBufL.Length > 0) return;
             _audBufFs = fs;
-
-            if (_audBufL != null && _audBufL.Length >= 256) return;
 
             int srcIdx = AudSrcCombo != null ? Math.Max(0, AudSrcCombo.SelectedIndex) : 0;
             int rawN = (int)Math.Round(fs * 1.2);
@@ -249,7 +250,13 @@ namespace Enf.OcsFFT.App.Views
         {
             if (AudOctChart == null) return;
             EnsureSyntheticAudioBuffer();
-            if (_audBufL == null || _audBufL.Length < 64) return;
+            if (_audBufL == null || _audBufL.Length < 64)
+            {
+                _audSigMetrics = null;
+                if (AudSrcStatusText != null) AudSrcStatusText.Text =
+                    "Insufficient samples for audio FFT: need ≥64; source preserved (no synthetic fallback).";
+                return;
+            }
 
             int frac = (AudOctResCombo != null && AudOctResCombo.SelectedIndex == 0) ? 1 : 3;
             int wIdx = AudWeightCombo != null ? AudWeightCombo.SelectedIndex : 1;
@@ -402,7 +409,8 @@ namespace Enf.OcsFFT.App.Views
                     if (cap == null || cap.Samples == null || cap.Samples.Length == 0)
                         throw new InvalidOperationException("Capture file contains no samples.");
                     _audBufFs = cap.SampleRateHz > 0 ? cap.SampleRateHz : 48000.0;
-                    _audBufL = NormalizePeakIfVolts(cap.Samples);
+                    _audBufL = (double[])cap.Samples.Clone();
+                    _audBufIsVolts = true;
                     _audBufR = null;
                     if (AudSrcStatusText != null)
                         AudSrcStatusText.Text = "ENFCAP: " + IOPath.GetFileName(dlg.FileName) + " (" + _audBufL.Length + " smp @ " + _audBufFs.ToString("F0", CultureInfo.InvariantCulture) + " Hz)";
@@ -421,7 +429,8 @@ namespace Enf.OcsFFT.App.Views
                             vals.Add(v);
                     }
                     if (vals.Count < 16) throw new InvalidOperationException("CSV needs at least 16 numeric samples.");
-                    _audBufL = NormalizePeakIfVolts(vals.ToArray());
+                    _audBufL = vals.ToArray();
+                    _audBufIsVolts = true;
                     _audBufR = null;
                     double fs;
                     if (!double.TryParse(AudFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs) || fs <= 0) fs = 48000.0;
@@ -444,18 +453,6 @@ namespace Enf.OcsFFT.App.Views
                 AnnounceSim("Audio file loaded: " + IOPath.GetFileName(dlg.FileName));
             }
             catch (Exception ex) { GlobalHintText.Text = "Audio load failed: " + ex.Message; }
-        }
-
-        private static double[] NormalizePeakIfVolts(double[] src)
-        {
-            double maxA = 0.0;
-            for (int i = 0; i < src.Length; i++)
-                if (Math.Abs(src[i]) > maxA) maxA = Math.Abs(src[i]);
-            if (maxA <= 1.0) return (double[])src.Clone();
-            var outArr = new double[src.Length];
-            double scale = 0.95 / maxA;
-            for (int i = 0; i < src.Length; i++) outArr[i] = src[i] * scale;
-            return outArr;
         }
 
         private void OnSaveAudioWav(object sender, RoutedEventArgs e)
