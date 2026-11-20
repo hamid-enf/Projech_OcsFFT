@@ -5984,8 +5984,8 @@ def check_r231_point_on_point():
     # read as the signal ENDING at its start — retired. The trace draws
     # exactly N samples and a dimmed dashed continuation (line 1) tells
     # the loop; the R282n check pins the ghost itself.
-    for token in ("chart.SetLineData(0, effective, ch.Fs",
-                  "chart.SetLineData(1, ghost, ch.Fs,"):
+    for token in ("SetLineData(0, effective, ch.Fs",
+                  "SetLineData(1, ghost, ch.Fs,"):
         if token not in arb_cs:
             problems.append("the render must draw the true N samples + the ghost — '" + token + "'")
 
@@ -9381,7 +9381,7 @@ def check_r282n_editor_board_output():
             ("board.SetDacWaveform(", "the R282m upload"),
             ("board.SetDacStop(", "the park"),
             ("DacClock.EncodeCodes(encodeLoop, vref, bits, out clipped)", "the pin's scaling (R282p: the bits overload, one law for preview and send)"),
-            ("CutToFirstReturn(table, 16, 4096, out fr)", "the board's table law cap"),
+            ("ResolveHardwareLoop(table, 4096, out fr, out lutNote)", "the board's table law cap"),
             ("System.Threading.ThreadPool.QueueUserWorkItem", "the background law"),
             ("the flash predates R282m", "the old-flash verdict"),
             ("_dacUploadBusy", "the re-entrancy gate")):
@@ -9394,17 +9394,17 @@ def check_r282n_editor_board_output():
     if "drawn[effective.Length] = effective[0]" in code or "effective.Length + 1]" in code:
         problems.append("the old closing display point is back (the ghost replaces it)")
     for needle, why in (
-            ("chart.SetLineData(0, effective, ch.Fs", "the true N-sample trace"),
-            ("chart.SetLineData(1, ghost, ch.Fs,", "the ghost series"),
-            ("chart.SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.0, new double[] { 2, 3 })", "the dashed dim ghost"),
-            ("chart.SetLineVisible(1, true)", "the ghost gate")):
+            ("SetLineData(0, effective, ch.Fs", "the true N-sample trace"),
+            ("SetLineData(1, ghost, ch.Fs,", "the ghost series"),
+            ("SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.1, new double[] { 2, 3 })", "the dashed dim ghost"),
+            ("SetLineVisible(1, true)", "the ghost gate")):
         if needle not in code:
             problems.append("the ghost law lost %s (%s)" % (needle, why))
 
     # (3) the honest header
     for needle, why in (
-            ("authoring fs ", "the authoring label"),
-            ("PIN: not planned", "the no-plan honesty"),
+            (" smp · fs ", "the authoring label"),
+            ("PIN: ", "the no-plan honesty"),
             ("ch.PinNote", "the pin's own line"),
             ("public string PinNote;", "the channel field"),
             ("TIM7 paces DAC A/PA4, TIM2 paces DAC B/PA5", "the real engines"),

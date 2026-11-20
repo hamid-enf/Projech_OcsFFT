@@ -48,18 +48,30 @@
                             ToolTip="Send BOTH channels: A becomes the lab's Channel A, B becomes its Channel B (the coherent dual output) — the effective tables, after each channel's arithmetic." />
                     <Button x:Name="UndoButton" Content="⟲ Undo" MinWidth="70" Margin="14,0,0,0" IsEnabled="False"
                             Click="OnUndo" ToolTip="Step back one destructive edit (an op, a math result, a draw stroke). Ctrl+Z." />
-                    <Button Content="IEC ESD Pulse" MinWidth="92" Margin="10,0,0,0" Click="OnLoadIecEsdStd" />
-                    <Button Content="IEEE 181 Pulse" MinWidth="96" Margin="6,0,0,0" Click="OnLoadIeee181Std" />
-                    <Button Content="PRBS-7" MinWidth="68" Margin="6,0,0,0" Click="OnLoadPrbs7Std" />
-                    <Button Content="DAC Sinc Comp" MinWidth="104" Margin="6,0,0,0" Click="OnLoadSincCompStd" />
-                    <Button Content="DWT + Savitzky-Golay (AC2)" MinWidth="162" Margin="6,0,0,0" Click="OnLoadAc2WaveletArb" />
                     <Button x:Name="RedoButton" Content="⟳ Redo" MinWidth="70" Margin="6,0,0,0" IsEnabled="False"
                             Click="OnRedo" ToolTip="Step forward again. Ctrl+Y." />
-                    <Button Content="Save session…" MinWidth="100" Margin="14,0,0,0" Click="OnSaveSession"
-                            ToolTip="Save the WHOLE editor: both tables + both channels' arithmetic + the authored sources (a .enfcap on the proven unified rails)." />
-                    <Button Content="Open session…" MinWidth="100" Margin="6,0,0,0" Click="OnOpenSession"
-                            ToolTip="Recall a saved editor session — both channels come back exactly." />
                 </WrapPanel>
+
+                <!-- R700 (his «بالای صفحه زیاد شلوغه»): the preset library, the
+                     standards and the session files are REFERENCE tools, not the
+                     workflow — one collapsed strip instead of a third of the row.
+                     Every control keeps its name, tooltip and handler. -->
+                <Expander Header="Library · standards · session" Margin="0,8,0,0"
+                          Foreground="{DynamicResource Brush.TextDim}" FontSize="11">
+                    <WrapPanel Margin="0,4,0,0">
+                        <Button Content="IEC ESD Pulse" MinWidth="92" Click="OnLoadIecEsdStd"
+                                ToolTip="IEC 61000-4-2 ESD current pulse (the standard's own rise and decay)." />
+                        <Button Content="IEEE 181 Pulse" MinWidth="96" Margin="6,0,0,0" Click="OnLoadIeee181Std" />
+                        <Button Content="PRBS-7" MinWidth="68" Margin="6,0,0,0" Click="OnLoadPrbs7Std" />
+                        <Button Content="DAC Sinc Comp" MinWidth="104" Margin="6,0,0,0" Click="OnLoadSincCompStd"
+                                ToolTip="Pre-compensate the zero-order hold's sinc droop (the pin's own law)." />
+                        <Button Content="DWT + Savitzky-Golay (AC2)" MinWidth="162" Margin="6,0,0,0" Click="OnLoadAc2WaveletArb" />
+                        <Button Content="Save session…" MinWidth="100" Margin="14,0,0,0" Click="OnSaveSession"
+                                ToolTip="Save the WHOLE editor: both tables + both channels' arithmetic + the authored sources (a .enfcap on the proven unified rails)." />
+                        <Button Content="Open session…" MinWidth="100" Margin="6,0,0,0" Click="OnOpenSession"
+                                ToolTip="Recall a saved editor session — both channels come back exactly." />
+                    </WrapPanel>
+                </Expander>
                 <WrapPanel Margin="0,8,0,0">
                     <TextBlock Text="fs (Hz):" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBox x:Name="SampleRateBox" MinWidth="72">48000</TextBox>
@@ -333,18 +345,44 @@
                                 <ComboBoxItem Content="8" />
                             </ComboBox>
                         </WrapPanel>
-                        <WrapPanel Margin="0,6,0,0">
-                            <Button x:Name="SendDacAButton" Content="→ DAC A (PA4)" MinWidth="108" Click="OnSendDacA"
+                        <!-- R700 (his order: «اون دکمه پایین دک آ و دک بی و استاپ آ و بی و
+                             سینک رو درست کن که به هم ریخته است») — the five buttons used to
+                             live in a WrapPanel inside a 296 px column, so they broke wherever
+                             the fonts felt like it. They are a 2x2 grid now with SYNC spanning
+                             both, and the buffer switch sits on its own full-width row where
+                             the thumb can actually find it. -->
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Button Grid.Row="0" Grid.Column="0" x:Name="SendDacAButton" Content="→ DAC A (PA4)" MinHeight="28" Click="OnSendDacA"
                                     ToolTip="Plan (the seamless loop + the integer clock for f*) then UPLOAD channel A's table to the board's DAC channel 0 (PA4, paced by TIM7) over the R282m wire (SET_DAC + SET_DAC_DATA; every frame's echo verified). Needs the scope's live board run — the one-session law." />
-                            <Button x:Name="SendDacBButton" Content="→ DAC B (PA5)" MinWidth="108" Margin="4,0,0,0" Click="OnSendDacB"
+                            <Button Grid.Row="0" Grid.Column="2" x:Name="SendDacBButton" Content="→ DAC B (PA5)" MinHeight="28" Click="OnSendDacB"
                                     ToolTip="Plan (the seamless loop + the integer clock for f*) then UPLOAD channel B's table to the board's DAC channel 1 (PA5, paced by TIM2) over the R282m wire. Both channels run side by side — independent timers." />
-                            <Button x:Name="StopDacAButton" Content="■ Stop A" MinWidth="66" Margin="10,0,0,0" Click="OnStopDacA"
+                            <Button Grid.Row="2" Grid.Column="0" x:Name="StopDacAButton" Content="■ Stop A" MinHeight="26" Click="OnStopDacA"
                                     ToolTip="Park DAC channel A (PA4): the pin parks, the table stays on the board — Send arms it again." />
-                            <Button x:Name="StopDacBButton" Content="■ Stop B" MinWidth="66" Margin="4,0,0,0" Click="OnStopDacB"
+                            <Button Grid.Row="2" Grid.Column="2" x:Name="StopDacBButton" Content="■ Stop B" MinHeight="26" Click="OnStopDacB"
                                     ToolTip="Park DAC channel B (PA5)." />
-                            <Button x:Name="SyncDacButton" Content="↺ Sync both" MinWidth="84" Margin="10,0,0,0" Click="OnSyncDac"
+                            <Button Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="3" x:Name="SyncDacButton" Content="↺ Sync both" MinHeight="26" Click="OnSyncDac"
                                     ToolTip="Phase-sync: restart BOTH playing channels from sample 0 at one instant (each Send started its own timer, so A and B otherwise sit at an arbitrary phase). A stopped channel is never started by this. Different frequencies share only the start instant — each keeps its own period. (R118: needs firmware with the SYNC verb; an older flash refuses honestly.)" />
-                        </WrapPanel>
+                            <CheckBox Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3"
+                                      x:Name="BoardDacBufferCheck" IsChecked="True"
+                                      VerticalAlignment="Center" Margin="0,2,0,0"
+                                      Checked="OnDacBufferChanged" Unchecked="OnDacBufferChanged"
+                                      Content="DAC output buffer ON (default)"
+                                      ToolTip="R700: the DAC's internal output buffer is a switch, not a side effect of the sample rate. ON (default) = MODE=000, the buffered path the DAC is characterised at (needs RL ≥ 5 kΩ, CL ≤ 50 pF). OFF = MODE=010, the raw R_DAC ≈ 13 kΩ path: full 0..Vref swing and ~1.7 µs full-scale settling — use it only with a high-Z load (or an external buffer) when you need the last bits at high frequency. A running channel switches over immediately, keeping its table and phase." />
+                        </Grid>
                         <TextBlock x:Name="BoardOutText" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
                                    Margin="0,5,0,0" Foreground="{DynamicResource Brush.TextDim}"
                                    Text="Board: no upload yet — Compute previews the program; → DAC A/B sends it (the scope's board run must be live)." />
@@ -446,7 +484,10 @@
                 </WrapPanel>
 
                 <!-- Unified GPU-free NativeScopeChart -->
-                <controls:NativeScopeChart Grid.Row="2" x:Name="ScopeChart" IsOverviewVisible="True" />
+                <!-- R700 (his order): the Capture Overview strip under the chart is GONE —
+                     the chart's own wheel zoom + drag pan already carry the whole
+                     gesture set, and the strip cost vertical room the trace needs. -->
+                <controls:NativeScopeChart Grid.Row="2" x:Name="ScopeChart" IsOverviewVisible="False" />
             </Grid>
         </Grid>
 

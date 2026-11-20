@@ -245,10 +245,13 @@ namespace Enf.OcsFFT.App.Views
             UndoButton.IsEnabled = UndoStack.CanUndo;
             RedoButton.IsEnabled = UndoStack.CanRedo;
             DrawToggleButton.Content = "Draw: " + side + (_drawMode ? " ●" : "");
+            // R700 (his «اون متنای پایین صفحه هم زیاد شلوغن»): one line, the
+            // two facts that change what the next click does — which channel
+            // owns the fields and whether it has a table at all.
             HintText.Text = has
-                ? "Editing channel " + side + " — its table has " + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples. Ops and the output arithmetic apply to " + side + "."
-                : "Editing channel " + side + " — build its table first (points · expression · import).";
+                ? side + " · " + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " pts · ops & output maths apply to " + side
+                : side + " · no table yet — build one (points / f(t) / import)";
         }
 
         /// <summary>R224: record the ACTIVE table BEFORE a destructive
@@ -1060,53 +1063,35 @@ namespace Enf.OcsFFT.App.Views
                     + (fLoop > 0 ? " · loop f=" + fLoop.ToString("0.###", CultureInfo.InvariantCulture) + " Hz" : "")
                     + " · ρ=" + FormatRho(LoopSeam.SeamRatio(cut)) + " (" + fr.Path + ").";
             }
-            // R231: THE POINT-ON-POINT TRUTH — why the end SAMPLE is one step
-            // below the start, and why forcing it onto the start is worse.
+            // R700 (his «اون متنای پایین صفحه هم زیاد شلوغن، فقط چیزایی به
+            // درد بخور بذار»): the seam verdict is now the four numbers a
+            // bench acts on — S, K, the loop frequency with its exactness,
+            // and ρ — plus ONE line of consequence when the cut could not be
+            // exact. The essays moved into the log (Log.Info) where an audit
+            // can still read them.
             double frStep = cut.Length >= 2 ? cut[1] - cut[0] : 0;
-            double fFolded = Active.Fs > 0 ? fr.Cycles * Active.Fs / (fr.CutLength + 1.0) : 0;
-            string pointNote = " POINT ON POINT: the end sample sits one natural step ("
-                + EngineeringFormat.Format(frStep, "V") + ") below the start — BY DESIGN: the wrap itself "
-                + "supplies that step, so the pin's staircase stays perfectly uniform (the loop replays the "
-                + "SAME samples forever — bit-exact). Forcing the end ONTO the start would play the start "
-                + "value TWICE and stretch the loop to "
-                + (fr.CutLength + 1).ToString("N0", CultureInfo.InvariantCulture) + " points"
-                + (fFolded > 0
-                    ? ", folding the frequency to " + fFolded.ToString("0.###", CultureInfo.InvariantCulture) + " Hz"
-                    : "")
-                + ". The chart tells the loop with the GHOST: the dashed continuation"
-                + " one loop to the right IS this table's first samples replaying.";
-            string story = "Cut channel " + (_editingB ? "B" : "A") + " at the FIRST RETURN: "
-                + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " points kept ("
-                + fr.Cycles + " whole cycles), "
-                + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture)
-                + " dropped — the samples are UNTOUCHED (a bit-exact prefix; no interpolation, no resample). EQUILIBRIUM: the wrap's value error "
-                + EngineeringFormat.Format(Math.Abs(eyBefore) < 1e-12 ? 0 : eyBefore, "V") + " → "
-                + EngineeringFormat.Format(fr.SeamValueError, "V") + " and the slope kink "
-                + EngineeringFormat.Format(Math.Abs(exBefore) < 1e-12 ? 0 : exBefore, "V") + " → "
-                + EngineeringFormat.Format(fr.SeamSlopeError, "V") + ".";
-            if (fr.Path == "exact")
-            {
-                story += " The loop frequency is EXACTLY "
-                    + fLoop.ToString("0.########", CultureInfo.InvariantCulture)
-                    + " Hz = " + fr.Cycles + " × " + Active.Fs.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " / " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                    + " (below one DAC LSB — no fold, the data was never bent; any other exact target f* needs the sample clock fs' = f* × "
-                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + fr.Cycles
-                    + " — the timer math). The hardware loops "
-                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                    + " points: that is the DMA count.";
-            }
-            else
-            {
-                story += " No exact return exists (the period "
-                    + fr.Period.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " samples is not a whole number) — the BEST cut keeps this residual. The direct loop frequency is "
-                    + fLoop.ToString("0.########", CultureInfo.InvariantCulture)
-                    + " Hz; for an exact target f* set the sample clock to fs' = f* × "
-                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + fr.Cycles
-                    + " (the timer math — the data stays untouched), or crossfade the residual away.";
-            }
-            HintText.Text = story + pointNote;
+            string seam = "SNAP " + (_editingB ? "B" : "A") + ": S="
+                + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                + " · K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
+                + " · loop " + (fLoop > 0
+                    ? fLoop.ToString("0.####", CultureInfo.InvariantCulture) + " Hz"
+                    : "—")
+                + (fr.Path == "exact"
+                    ? " EXACT (f = K·fs/S)"
+                    : " (period " + fr.Period.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " samples is not whole — crossfade or move fs)")
+                + " · ρ=" + FormatRho(LoopSeam.SeamRatio(cut));
+            Log.Info("ARB snap ch=" + (_editingB ? "B" : "A")
+                + " S=" + fr.CutLength.ToString(CultureInfo.InvariantCulture)
+                + " K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
+                + " dropped=" + fr.DroppedPoints.ToString(CultureInfo.InvariantCulture)
+                + " seam value " + EngineeringFormat.Format(fr.SeamValueError, "V")
+                + " slope " + EngineeringFormat.Format(fr.SeamSlopeError, "V")
+                + " (was " + EngineeringFormat.Format(eyBefore, "V") + " / "
+                + EngineeringFormat.Format(exBefore, "V") + ")"
+                + " end-step " + EngineeringFormat.Format(frStep, "V")
+                + " path=" + fr.Path);
+            HintText.Text = seam;
         }
 
         private void OnSeamCrossfade(object sender, RoutedEventArgs e)
@@ -1433,6 +1418,62 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private bool _dacUploadBusy;
 
+        /// <summary>R700 (his buffer order): the DAC output buffer switch.
+        /// ON (default, checked) = MODE 1 (buffered, the path the DAC is
+        /// characterised at); OFF = MODE 0 (the raw R_DAC ≈ 13 kΩ path —
+        /// full 0..Vref swing, ~1.7 µs settle, high-Z load only). One law
+        /// for every send, the preview and the status line.</summary>
+        private byte DacBufferMode()
+        {
+            return (BoardDacBufferCheck != null && BoardDacBufferCheck.IsChecked == true)
+                ? (byte)1 : (byte)0;
+        }
+
+        private static string DacBufferLabel(byte mode)
+        {
+            return mode == 0 ? "buffer OFF (MODE=010)" : "buffer ON (MODE=000)";
+        }
+
+        /// <summary>Flipping the switch while a channel is playing applies at
+        /// once — the firmware takes a bare channel+buffer frame, so the
+        /// table, the pace and the phase never move for a mode change.</summary>
+        private void OnDacBufferChanged(object sender, RoutedEventArgs e)
+        {
+            if (BoardOutText == null) return;      // during InitializeComponent
+            byte mode = DacBufferMode();
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (board == null)
+            {
+                BoardOutText.Text = "Board: DAC output " + DacBufferLabel(mode)
+                    + " — applies to the next Send (no live board session yet).";
+                return;
+            }
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                string verdict;
+                try
+                {
+                    board.SetDacBuffer(0, mode);
+                    board.SetDacBuffer(1, mode);
+                    verdict = "Board: DAC output " + DacBufferLabel(mode)
+                        + " on BOTH channels (the running pin switched path; table, pace and phase kept).";
+                }
+                catch (Exception ex)
+                {
+                    verdict = "Board: DAC output " + DacBufferLabel(mode)
+                        + " NOT applied — " + ex.Message
+                        + (ex.Message.IndexOf("bad command", StringComparison.OrdinalIgnoreCase) >= 0
+                            ? " → the flash predates R700 (reflash the board); a Send still plans it."
+                            : "");
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    Log.Info("ARB dac-buffer mode=" + mode + " " + verdict);
+                    BoardOutText.Text = verdict;
+                }));
+            });
+        }
+
         private void OnSendDacA(object sender, RoutedEventArgs e) { SendToBoard(false); }
         private void OnSendDacB(object sender, RoutedEventArgs e) { SendToBoard(true); }
         private void OnStopDacA(object sender, RoutedEventArgs e) { StopBoardDac(false); }
@@ -1694,6 +1735,10 @@ namespace Enf.OcsFFT.App.Views
                 string verdict;
                 try
                 {
+                    // R700: the switch rides ahead of the table — the port
+                    // applies MODE from the channel's own buffer_mode, so
+                    // telling it first is what makes the SEND honour the box.
+                    board.SetDacBuffer(channelB ? 1 : 0, DacBufferMode());
                     Enf.OcsFFT.Transport.EnfDacEcho echo = board.SetDacWaveform(
                         channelB ? 1 : 0, codes, plan.Psc, plan.Arr, target);
                     verdict = "Board: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
@@ -1716,9 +1761,14 @@ namespace Enf.OcsFFT.App.Views
                             ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
                                 + " samples CLIPPED (the pin saturates at 0/Vref — lower the scale/offset)"
                             : " — nothing clipped")
+                        + " · " + (DacBufferMode() == 0
+                            ? "buffer OFF (MODE=010, R_DAC ~13k)"
+                            : "buffer ON (MODE=000)")
                         + (plan.RateAboveSpec
                             ? " — [!] fs " + EngineeringFormat.Format(plan.Fs, "Hz")
-                                + " is above the DAC's 1 Msps buffered spec (firmware bypassed output buffer MODE=010 + HFSEL=01 for high-speed >100 kHz output — use a high-Z load)"
+                                + (DacBufferMode() == 0
+                                    ? " above 1 Msps on the unbuffered path: use a high-Z load"
+                                    : " is above the DAC's 1 Msps buffered spec — untick \"DAC output buffer ON\" for the unbuffered path")
                             : "");
                 }
                 catch (Exception ex)

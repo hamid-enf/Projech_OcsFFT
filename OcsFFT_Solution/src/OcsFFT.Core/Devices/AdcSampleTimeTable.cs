@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Devices / AdcSampleTimeTable.cs
 // ---------------------------------------------------------------------------
 // R278 (his sample-time order, queued at R277: the firmware hardcodes
@@ -58,6 +58,57 @@ namespace Enf.OcsFFT.Core.Devices
         /// firmware's own tree, see enf_stm32_port.c).</summary>
         public const double AdcKernelHz = 36.0e6;
 
+        /// <summary>R700: the revision whose silicon HALVES the ADC
+        /// kernel clock internally (STM32H7 above Rev Y). The .ioc's
+        /// PLL2P stays 36 MHz, but the converter sees 18 MHz — which is
+        /// why 16-bit at 2 MS/s used to drop every second trigger and
+        /// read every DAC tone at double its frequency. Learned from the
+        /// board's own START diagnostic; until then the nominal tree
+        /// value is assumed.</summary>
+        public const uint RevisionIdY = 0x1003u;
+
+        private static double _effectiveKernelHz = AdcKernelHz;
+        private static uint _siliconRevision;
+
+        /// <summary>The kernel clock the CONVERTER actually sees. Equal
+        /// to <see cref="AdcKernelHz"/> until the board names a revision
+        /// above Y, after which it is that value halved. Every rate law
+        /// below reads THIS, never the constant — the same class of bug
+        /// that produced the 2x frequency readout on his bench (a law
+        /// built on a clock tree the silicon does not honour).</summary>
+        public static double EffectiveKernelHz { get { return _effectiveKernelHz; } }
+
+        /// <summary>The MCU revision the board reported, 0 = not known.</summary>
+        public static uint SiliconRevisionId { get { return _siliconRevision; } }
+
+        /// <summary>Does this revision halve the ADC kernel clock?</summary>
+        public static bool RevisionHalvesKernel(uint revisionId)
+        {
+            return revisionId != 0 && revisionId > RevisionIdY;
+        }
+
+        /// <summary>Learn the board's silicon revision (from the START
+        /// diagnostic's own field) and re-derive the effective kernel.
+        /// Returns true when this call CHANGED the assumed clock, so the
+        /// caller can tell the user that its ceiling just moved.</summary>
+        public static bool SetSiliconRevision(uint revisionId)
+        {
+            double before = _effectiveKernelHz;
+            _siliconRevision = revisionId;
+            _effectiveKernelHz = RevisionHalvesKernel(revisionId)
+                ? AdcKernelHz / 2.0
+                : AdcKernelHz;
+            return before != _effectiveKernelHz;
+        }
+
+        /// <summary>Forget the learned revision (tests, and a fresh
+        /// board session against a possibly different device).</summary>
+        public static void ResetSiliconRevision()
+        {
+            _siliconRevision = 0;
+            _effectiveKernelHz = AdcKernelHz;
+        }
+
         /// <summary>The eight legal rungs (AN2834 Table 2, STM32H7
         /// column) in tenths of a cycle, ascending. Index 0..7 is ALSO
         /// the UI combo's order and the SMPR field's own encoding.</summary>
@@ -113,7 +164,7 @@ namespace Enf.OcsFFT.Core.Devices
                 throw new ArgumentOutOfRangeException("cyclesX10",
                     "Not a rung of the H7 sampling-time ladder: " + cyclesX10);
             }
-            return AdcKernelHz / (cyclesX10 / 10.0 + ConversionCycles(resolutionBits));
+            return _effectiveKernelHz / (cyclesX10 / 10.0 + ConversionCycles(resolutionBits));
         }
 
         /// <summary>The sampling aperture in seconds (smp cycles at the
@@ -125,7 +176,7 @@ namespace Enf.OcsFFT.Core.Devices
                 throw new ArgumentOutOfRangeException("cyclesX10",
                     "Not a rung of the H7 sampling-time ladder: " + cyclesX10);
             }
-            return cyclesX10 / 10.0 / AdcKernelHz;
+            return cyclesX10 / 10.0 / _effectiveKernelHz;
         }
 
         /// <summary>The aperture filter's -3 dB frequency: the sinc's

@@ -1496,6 +1496,28 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(!awgEmpty.Ok && awgEmpty.Refusal != null
                 && awgEmpty.Refusal.Contains("empty"),
                 "AWG planner: an inverted capability window (min 4096, max 64) is refused, never silently swapped");
+            // R700 (his 0.1..0.5 % high-frequency DAC bench error): the N
+            // sweep used to be K=1 only, so above ~100 kHz the divider got
+            // coarse and the report called a 0.3 % tone its best integer
+            // clock. A multi-cycle LUT multiplies the reachable dividers.
+            // 350 kHz: 240e6/(350e3 x 64) = 10.71 for one cycle (>= 1 % step);
+            // N=200 with K=7 lands d = 24 exactly — 0 ppm.
+            {
+                DacClock.PointSelection awgHigh = DacClock.SelectPoints(240000000.0, 350000.0,
+                    DacClock.WaveShapeKind.Sine, 16, 4096);
+                SelfTest.Check(awgHigh.Ok && awgHigh.Plan.Path == "exact"
+                    && Math.Abs(awgHigh.Plan.ErrorPpm) <= 1e-9
+                    && awgHigh.Cycles >= 1 && awgHigh.Points <= 4096
+                    && Math.Abs(awgHigh.Plan.Fout - 350000.0) <= 1e-6,
+                    "AWG planner R700: 350 kHz resolves to an EXACT divider (multi-cycle loop when one cycle cannot) — never a 0.3 % 'best integer clock'");
+                SelfTest.Check(Math.Abs(awgHigh.Cycles * awgHigh.Plan.Fs / awgHigh.Points
+                        - 350000.0) <= 1e-6,
+                    "AWG planner R700: the reported K/N/fs triple obeys Fout = K x fs / N — the caller never has to guess the loop length");
+                DacClock.PointSelection awgLow = DacClock.SelectPoints(240000000.0, 1000.0,
+                    DacClock.WaveShapeKind.Sine, 16, 4096);
+                SelfTest.Check(awgLow.Ok && awgLow.Cycles == 1,
+                    "AWG planner R700: a frequency a single cycle already nails keeps K=1 (the sweep is not spent where it cannot help)");
+            }
             double[] awgSine = DacClock.GenerateShape(DacClock.WaveShapeKind.Sine, 16, 1.0, 0.0);
             double[] awgSq = DacClock.GenerateShape(DacClock.WaveShapeKind.Square, 16, 1.0, 0.0);
             double[] awgTri = DacClock.GenerateShape(DacClock.WaveShapeKind.Triangle, 16, 1.0, 0.0);

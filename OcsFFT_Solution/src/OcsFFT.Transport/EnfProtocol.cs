@@ -189,6 +189,13 @@ namespace Enf.OcsFFT.Transport
         // sample 0 at one instant; the echo's mask names the channels
         // actually restarted (0 = nothing was playing).
         public const byte TagDacSync = 0x36;         // req u8: 1 = sync all running channels
+        // R700 (his DAC buffer order): the OUTPUT BUFFER switch. u8:
+        // 0 = buffer OFF (MODE=010, unbuffered: R_DAC ~13k, needs a real
+        // load and settles in ~1.7 us), 1 = buffer ON (MODE=000, the
+        // internal output buffer, <=1 Msps characterised), 2 = Auto (the
+        // legacy law: ON up to 1 MS/s, bypassed above). Rides a channel
+        // tag; a frame with ONLY these two is a bare switch (no reload).
+        public const byte TagDacBuffer = 0x61;
         public const byte TagDacEchoSynced = 0x37;   // echo u8: bitmask the last SYNC restarted
         /// <summary>R148 (the Digital Output phase): the PWM command.
         /// LAW (the DAC shape): the HOST plans the integers (Core's
@@ -1770,6 +1777,25 @@ namespace Enf.OcsFFT.Transport
         public static byte[] BuildSyncPayload()
         {
             return EnfProtocol.TlvU8(EnfProtocol.TagDacSync, 1);
+        }
+
+        /// <summary>R700: the bare buffer switch — channel + mode only, so
+        /// a running channel changes its output path without a reload
+        /// (the table, the timer and the phase all stay as they are).</summary>
+        public static byte[] BuildBufferPayload(int channel, byte mode)
+        {
+            if (channel < 0 || channel > 1)
+            {
+                throw new ArgumentOutOfRangeException("channel",
+                    "The board carries two DAC channels (0 = PA4, 1 = PA5).");
+            }
+            if (mode > 2)
+            {
+                throw new ArgumentOutOfRangeException("mode",
+                    "The DAC buffer mode is 0 = OFF, 1 = ON, 2 = Auto.");
+            }
+            return Concat(EnfProtocol.TlvU8(EnfProtocol.TagDacChannel, (byte)channel),
+                          EnfProtocol.TlvU8(EnfProtocol.TagDacBuffer, mode));
         }
 
         private static byte[] Concat(params byte[][] tlvs)

@@ -4364,6 +4364,55 @@ namespace Enf.OcsFFT.App.Views
             StopBoardDacPin(1);
         }
 
+        /// <summary>R700 (his buffer order, default ON): the DAC's internal
+        /// output buffer is a SWITCH. 1 = ON (MODE=000, the characterised
+        /// buffered path), 0 = OFF (MODE=010, raw R_DAC ≈ 13 kΩ, ~1.7 µs
+        /// settle). One reader for every send and for the live toggle.</summary>
+        private byte BoardDacBufferMode()
+        {
+            return (BoardDacBufferCheck != null && BoardDacBufferCheck.IsChecked == true)
+                ? (byte)1 : (byte)0;
+        }
+
+        private string BoardDacBufferLabel()
+        {
+            return BoardDacBufferMode() == 0 ? "buffer OFF (MODE=010, R_DAC ~13k)"
+                                             : "buffer ON (MODE=000)";
+        }
+
+        /// <summary>Flipping the switch while a channel plays applies at once —
+        /// the firmware takes a bare channel+buffer frame, so the table, the
+        /// pace and the phase never move for a mode change.</summary>
+        private void OnBoardDacBufferChanged(object sender, RoutedEventArgs e)
+        {
+            if (BoardDacStatusText == null) return;      // during InitializeComponent
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (board == null)
+            {
+                BoardDacStatusText.Text = "DAC output " + BoardDacBufferLabel()
+                    + " — applies to the next upload.";
+                return;
+            }
+            byte mode = BoardDacBufferMode();
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                string verdict;
+                try
+                {
+                    board.SetDacBuffer(0, mode);
+                    board.SetDacBuffer(1, mode);
+                    verdict = "DAC output " + BoardDacBufferLabel()
+                        + " on PA4 and PA5 (running channels switched path; table, pace and phase kept).";
+                }
+                catch (Exception ex)
+                {
+                    verdict = "DAC output " + BoardDacBufferLabel() + " NOT applied — "
+                        + ex.Message;
+                }
+                Dispatcher.BeginInvoke(new Action(delegate { BoardDacStatusText.Text = verdict; }));
+            });
+        }
+
         private void UploadBoardDac(bool sendAo1, bool sendAo2)
         {
             if (_boardDacBusy) return;
@@ -4457,6 +4506,7 @@ namespace Enf.OcsFFT.App.Views
                     var parts = new List<string>();
                     if (plan1 != null)
                     {
+                        board.SetDacBuffer(0, BoardDacBufferMode());   // R700: the switch first
                         Enf.OcsFFT.Transport.EnfDacEcho e1 = board.SetDacWaveform(
                             0, plan1.Codes, plan1.ClockPlan.Psc, plan1.ClockPlan.Arr, plan1.TargetLoopHz);
                         ok1 = e1.Received == e1.Points;
@@ -4464,6 +4514,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (plan2 != null)
                     {
+                        board.SetDacBuffer(1, BoardDacBufferMode());   // R700: the switch first
                         Enf.OcsFFT.Transport.EnfDacEcho e2 = board.SetDacWaveform(
                             1, plan2.Codes, plan2.ClockPlan.Psc, plan2.ClockPlan.Arr, plan2.TargetLoopHz);
                         ok2 = e2.Received == e2.Points;
@@ -4474,7 +4525,8 @@ namespace Enf.OcsFFT.App.Views
                         int syncMask = board.SetDacSync();
                         parts.Add("SYNC mask=" + syncMask + " (phase-aligned @ sample 0)");
                     }
-                    verdict = "Board DAC: " + string.Join("  |  ", parts.ToArray());
+                    verdict = "Board DAC (" + BoardDacBufferLabel() + "): "
+                        + string.Join("  |  ", parts.ToArray());
                 }
                 catch (Exception ex)
                 {

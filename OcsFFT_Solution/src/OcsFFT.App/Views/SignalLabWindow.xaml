@@ -1301,6 +1301,14 @@
                                     <ComboBoxItem Content="4096 pts" />
                                 </ComboBox>
                             </WrapPanel>
+                            <!-- R700 (his buffer order, default ON): the DAC's output
+                                 buffer is a switch, not a side effect of the sample rate.
+                                 ON = MODE=000 (buffered, the characterised path), OFF =
+                                 MODE=010 (raw R_DAC ~13k, ~1.7 us settle, high-Z load). -->
+                            <CheckBox x:Name="BoardDacBufferCheck" Content="DAC output buffer ON (default, MODE=000)"
+                                      IsChecked="True" Margin="0,6,0,0"
+                                      Checked="OnBoardDacBufferChanged" Unchecked="OnBoardDacBufferChanged"
+                                      ToolTip="R700: the internal DAC output buffer is the switch, not the rate. ON (default) = MODE 000, the buffered path (RL &gt;= 5 k, CL &lt;= 50 pF) the DAC is characterised at. OFF = MODE 010, the raw R_DAC ~13 k path: full 0..Vref swing but ~1.7 us full-scale settling — use it only with a high-Z load or an external buffer. A running channel switches over at once, keeping its table and phase." />
                             <CheckBox x:Name="BoardDacCenterCheck" Content="Center bipolar wave at +Vref/2 (+1.65 V)"
                                       IsChecked="True" Margin="0,6,0,0"
                                       ToolTip="Biases bipolar waveforms by +Vref/2 so negative half-cycles output cleanly inside 0..3.3 V." />

@@ -322,7 +322,8 @@ static ENF_Port mock_port = {
     NULL,                         /* R688: optional staged-sample count */
     NULL,                         /* R694: optional quiesce (M-3) */
     NULL,                         /* channel-selective ADC mask hook */
-    NULL                          /* fast RAW block packer */
+    NULL,                         /* fast RAW block packer */
+    NULL                          /* DAC output buffer hook */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -8026,7 +8027,8 @@ int main(void)
                 NULL, NULL,  /* R688: + logic_stream_queued */
                 NULL,        /* R694: + logic_quiesce */
                 NULL,        /* + engine_set_channels */
-                NULL         /* + engine_sample_raw_block */
+                NULL,        /* + engine_sample_raw_block */
+                NULL         /* + dac_set_buffer */
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8190,7 +8192,8 @@ int main(void)
                 NULL, NULL,  /* R688: + logic_stream_queued */
                 NULL,        /* R694: + logic_quiesce */
                 NULL,        /* + engine_set_channels */
-                NULL         /* + engine_sample_raw_block */
+                NULL,        /* + engine_sample_raw_block */
+                NULL         /* + dac_set_buffer */
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8220,7 +8223,8 @@ int main(void)
                 NULL, NULL,  /* R688: + logic_stream_queued */
                 NULL,        /* R694: + logic_quiesce */
                 NULL,        /* + engine_set_channels */
-                NULL         /* + engine_sample_raw_block */
+                NULL,        /* + engine_sample_raw_block */
+                NULL         /* + dac_set_buffer */
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;

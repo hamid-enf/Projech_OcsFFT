@@ -649,6 +649,38 @@ int main(void)
               port->engine_start(NULL, 44172u, 8u, 8105u) == -1);
         check("engine: the P1 default's ceiling is above the 2.0 M cap (unchanged law)",
               port->engine_start(NULL, 2000000u, 16u, 85u) == 0);
+
+        /* R700 (his 2x bench): the kernel clock is SILICON, not the .ioc's
+         * wish. Above Rev Y the converter's kernel is halved internally
+         * (18 MHz), so 16-bit at 8.5 c can only be paced to 1.06 MS/s —
+         * 2.0 MS/s is refused instead of arming a pace the SAR cannot keep
+         * (which used to drop every second trigger and read every tone at
+         * DOUBLE its frequency). The 8-bit rung keeps its headroom, and
+         * the refusal names its stage. */
+        port->engine_stop(NULL);
+        stub_hal_revision = 0x2003u;
+        check("engine: Rev V's 18 MHz kernel refuses 16-bit @ 2.0 MS/s (the 2x law)",
+              port->engine_start(NULL, 2000000u, 16u, 85u) == -1);
+        check("engine: Rev V still arms 16-bit @ 1.0 MS/s (ceiling 1,058,823)",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0);
+        check("engine: Rev V's 16-bit ceiling edge is 1,058,823 Hz exactly",
+              port->engine_start(NULL, 1058823u, 16u, 85u) == 0 &&
+              port->engine_start(NULL, 1058824u, 16u, 85u) == -1);
+        check("engine: Rev V's 8-bit 1.5 c rung still reaches 3.0 MS/s",
+              port->engine_start(NULL, 3000000u, 8u, 15u) == 0 &&
+              port->engine_start(NULL, 3000001u, 8u, 15u) == -1);
+        {
+            ENF_AdcStartFault vfault;
+            check("engine: the Rev V refusal carries the RATE_WINDOW stage",
+                  port->engine_start(NULL, 2000000u, 16u, 85u) == -1 &&
+                  port->engine_start_fault(NULL, &vfault) == 1 &&
+                  vfault.stage == ENF_ADC_START_RATE_WINDOW &&
+                  vfault.revision == 0x2003u);
+        }
+        stub_hal_revision = REV_ID_Y;
+        check("engine: Rev Y keeps the published 36 MHz ceiling (2,117,647)",
+              port->engine_start(NULL, 2117647u, 16u, 85u) == 0 &&
+              port->engine_start(NULL, 2117648u, 16u, 85u) == -1);
     }
 
     /* The optional START evidence is a record of the actual failed branch,

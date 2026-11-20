@@ -246,7 +246,16 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double bestFs = timclkHz / bestD;
             double bestF = bestFs * ratio;
-            plan.Path = bestF == targetHz ? "exact" : "approx";
+            // R700 (DAC maths audit): "exact" is a CLAIM the log and the
+            // report repeat to the bench, so it cannot be a raw float
+            // equality — two doubles that differ in the last bit are the
+            // same frequency in silicon (the timer divides integers; the
+            // float product only NAMES the result). Anything inside half
+            // an LSB of the timer's own frequency step is exact; the
+            // residual is reported in ppm either way.
+            double exactStepHz = bestFs / bestD;   // one ARR count of Fout
+            plan.Path = Math.Abs(bestF - targetHz) <= Math.Max(exactStepHz * 0.5, 1e-9)
+                ? "exact" : "approx";
             plan.Psc = bestA - 1;
             plan.Arr = bestB - 1;
             plan.Fs = bestFs;
@@ -564,6 +573,27 @@ namespace Enf.OcsFFT.Core.Signals
             public bool BelowFloor;
             public int QualityFloor;
             public string Note;
+            /// <summary>R700 (the DAC maths audit): how many WHOLE cycles
+            /// of the shape the selected table holds. 1 for every
+            /// single-cycle selection (the old law); above 1 when the
+            /// only exact divider at this frequency is a multi-cycle loop
+            /// — Fout = Cycles · fs / Points. A caller that emits the
+            /// table MUST put this many complete periods into it.</summary>
+            public int Cycles = 1;
+        }
+
+        /// <summary>R700: how many whole cycles a table of <paramref name="points"/>
+        /// may carry before the shape degrades below its quality floor —
+        /// Fout = K·fs/N, so the samples per cycle fall as K rises. At
+        /// least one cycle, never more than half the table.</summary>
+        private static int KMaxFor(int points, int qualityFloor)
+        {
+            int floor = Math.Max(4, qualityFloor);
+            int kMax = points / floor;
+            if (kMax < 1) kMax = 1;
+            if (kMax > points / 2) kMax = Math.Max(1, points / 2);
+            if (kMax > 64) kMax = 64;      // the divisor reach is bounded anyway
+            return kMax;
         }
 
         /// <summary>THE SMART N SELECTOR (his §4/§5/§6): choose the points
@@ -618,28 +648,82 @@ namespace Enf.OcsFFT.Core.Signals
                     int to = pass == 0 ? hi : lo;
                     int step = pass == 0 ? 1 : -1;
                     var factorCache = new Dictionary<int, int[]>(16);
+                    // R700: the multi-cycle sweep is the expensive half (a
+                    // SolveCore per (N,K)); a hard budget keeps the UI sweep
+                    // interactive while still finding the exact loop at the
+                    // coarse-divider frequencies the fix exists for.
+                    int multiBudget = 512;
                     for (int n = from; pass == 0 ? n <= to : n >= to; n += step)
                     {
-                        if (n * targetHz > rateLimitHz) continue;
-                        if (best != null && BestIntegerError(timclkHz, targetHz, n) >= Math.Abs(best.ErrorHz)) continue;
-                        DacClockPlan plan = SolveCore(timclkHz, targetHz, n, 1, factorCache);
-                        if (plan.Path == "refused" || plan.Fs > rateLimitHz) continue;
-                        bool better = false;
-                        if (best == null) better = true;
-                        else if (plan.Path == "exact" && best.Path != "exact") better = true;
-                        else if (plan.Path == "approx" && best.Path == "approx"
-                            && Math.Abs(plan.ErrorHz) < Math.Abs(best.ErrorHz)) better = true;
-                        if (better) { best = plan; bestN = n; }
-                        if (plan.Path == "exact") break;
+                        // R700 (his 0.1..0.5 % high-frequency bench error):
+                        // K used to be nailed to 1. The divider one cycle can
+                        // reach is d = TIMCLK/(Fout·N) — at 350 kHz with N=64
+                        // that is 10.7, so ONE ARR count is worth ~9 % and the
+                        // best of the five neighbours still lands ~0.3 % off.
+                        // A multi-cycle LUT (K whole cycles in N points, the
+                        // DMA loop restarted every K periods) multiplies the
+                        // reachable dividers by K: at 350 kHz, N=200 / K=7
+                        // gives d = 24 exactly — 0 ppm, same table length
+                        // class, one more integer in the plan. The K sweep is
+                        // entered ONLY where K=1 is coarse (a wide divider is
+                        // already exact to the last ppm, and the sweep is the
+                        // expensive part), and it is capped so a UI sweep
+                        // stays interactive.
+                        // R700: this bound only prunes N once the plan in
+                        // hand is already good (<= 50 ppm). In the coarse
+                        // regime it used to prune the very N values whose
+                        // multi-cycle loop is exact — the reason a 350 kHz
+                        // ask settled for 0.3 % instead of 0 ppm.
+                        bool bestIsFine = best != null && Math.Abs(best.ErrorPpm) <= 50.0;
+                        if (best != null && bestIsFine
+                            && BestIntegerError(timclkHz, targetHz, n) >= Math.Abs(best.ErrorHz)) continue;
+                        DacClockPlan candidate = SolveCore(timclkHz, targetHz, n, 1, factorCache);
+                        if (candidate.Path == "refused" || candidate.Fs > rateLimitHz) continue;
+                        bool betterK = best == null;
+                        if (!betterK && candidate.Path == "exact" && best.Path != "exact") betterK = true;
+                        else if (!betterK && candidate.Path == best.Path
+                            && Math.Abs(candidate.ErrorHz) < Math.Abs(best.ErrorHz)) betterK = true;
+                        if (betterK) { best = candidate; bestN = n; }
+                        if (best != null && best.Path == "exact") break;
+                        // the coarse-divider regime: this N's single cycle is
+                        // more than 50 ppm off, so its multi-cycle loops are
+                        // where the exact clock hides
+                        if (Math.Abs(candidate.ErrorPpm) <= 50.0) continue;
+                        int kMax = KMaxFor(n, sel.QualityFloor);
+                        for (int k = 2; k <= kMax && multiBudget > 0; k++)
+                        {
+                            multiBudget--;
+                            // fs = Fout·N/K: a bigger K lowers the pace, so a
+                            // table too fast for one cycle may ride several.
+                            if (n * targetHz > rateLimitHz * k) continue;
+                            DacClockPlan multi = SolveCore(timclkHz, targetHz, n, k, factorCache);
+                            if (multi.Path == "refused" || multi.Fs > rateLimitHz) continue;
+                            bool betterMulti = false;
+                            if (multi.Path == "exact" && best.Path != "exact") betterMulti = true;
+                            else if (multi.Path == best.Path
+                                && Math.Abs(multi.ErrorHz) < Math.Abs(best.ErrorHz)) betterMulti = true;
+                            if (betterMulti) { best = multi; bestN = n; }
+                            if (best.Path == "exact") break;
+                        }
+                        if (best != null && best.Path == "exact") break;
                     }
                     if (best != null)
                     {
                         sel.Ok = true;
                         sel.Points = bestN;
+                        sel.Cycles = best.Cycles;
                         sel.Plan = best;
                         sel.BelowFloor = bestN < sel.QualityFloor;
+                        // R700: the output buffer is the USER's switch now
+                        // (the DAC buffer ON/OFF control in both editors).
+                        // Above 1 MS/s the plan names the spec and the
+                        // choice — it never claims a bypass the button did
+                        // not ask for.
                         string hsSuffix = best.RateAboveSpec
-                            ? " (unbuffered high-speed mode: fs > 1 MS/s, firmware bypasses output buffer)"
+                            ? " (fs > 1 MS/s: above the DAC's 1 Msps buffered spec — keep DAC buffer ON for the internal buffer, or OFF for the unbuffered MODE=010 path)"
+                            : "";
+                        string loopSuffix = best.Cycles > 1
+                            ? " Loop: K=" + best.Cycles + " whole cycles in " + bestN + " points."
                             : "";
                         if (sel.BelowFloor)
                         {
@@ -648,7 +732,7 @@ namespace Enf.OcsFFT.Core.Signals
                                 + (best.RateAboveSpec ? "24 MS/s DMA ceiling" : "DAC's 1 Msps buffered spec")
                                 + " caps this frequency at N\u2264"
                                 + (rateLimitHz / targetHz).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
-                                + "; the clock is still " + best.Path + hsSuffix + ".";
+                                + "; the clock is still " + best.Path + loopSuffix + hsSuffix + ".";
                         }
                         else
                         {
@@ -657,7 +741,7 @@ namespace Enf.OcsFFT.Core.Signals
                                     + " Hz (modeled error zero; PSC=" + best.Psc + ", ARR=" + best.Arr + ")"
                                 : "best integer clock: error " + best.ErrorHz.ToString("+0.######;-0.######", System.Globalization.CultureInfo.InvariantCulture)
                                     + " Hz (" + best.ErrorPpm.ToString("+0.0;-0.0", System.Globalization.CultureInfo.InvariantCulture) + " ppm)")
-                                + hsSuffix;
+                                + loopSuffix + hsSuffix;
                         }
                         return sel;
                     }

@@ -1589,6 +1589,41 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>R700 (his buffer order, default ON): the DAC's internal
+        /// output buffer is a SWITCH, not a side effect of the sample rate.
+        /// mode 0 = OFF (MODE=010: the raw R_DAC ≈ 13 kΩ path — full 0..Vref
+        /// swing, ~1.7 µs full-scale settle, needs a real load), 1 = ON
+        /// (MODE=000: the internal buffer, the 1 Msps characterised path),
+        /// 2 = Auto (the legacy rate law). A bare channel+mode frame, so a
+        /// RUNNING channel changes path without losing its table or phase;
+        /// firmware without the tag ignores it forward-compatibly and the
+        /// echo then reports the mode it actually kept (§ENF_TAG_DAC_BUFFER
+        /// rides SET_DAC, appended last in ENF_Port).</summary>
+        public void SetDacBuffer(int channel, byte mode)
+        {
+            if (channel < 0 || channel > 1)
+            {
+                throw new ArgumentOutOfRangeException("channel",
+                    "The board carries two DAC channels (0 = PA4, 1 = PA5).");
+            }
+            if (mode > 2)
+            {
+                throw new ArgumentOutOfRangeException("mode",
+                    "The DAC buffer mode is 0 = OFF, 1 = ON, 2 = Auto.");
+            }
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException(
+                        "SetDacBuffer: open the device first.");
+                }
+            }
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetDac,
+                EnfDacWave.BuildBufferPayload(channel, mode), _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_DAC (buffer)");
+        }
+
         /// <summary>Stop a DAC channel (the pin parks; the table stays).</summary>
         public void SetDacStop(int channel)
         {
@@ -3430,10 +3465,34 @@ namespace Enf.OcsFFT.Transport
                 + ".");
         }
 
+        /// <summary>R700: the MCU revision the board last named in a START
+        /// diagnostic (0 = never reported). Published so the UI can state
+        /// WHY its ADC ceiling is what it is.</summary>
+        public uint SiliconRevisionId
+        {
+            get { return Enf.OcsFFT.Core.Devices.AdcSampleTimeTable.SiliconRevisionId; }
+        }
+
+        /// <summary>R700: read the revision out of a v1 START diagnostic
+        /// ('A','S',1,stage,engine,resolution,HAL,0, u32 revision, ...).
+        /// The converter's kernel clock is silicon, not the clock tree's
+        /// wish: above Rev Y it is halved, and every rate law built on
+        /// the nominal 36 MHz is then exactly twice too generous — the
+        /// arithmetic behind his 200 kHz-&gt;400 kHz bench report.</summary>
+        private static void LearnSiliconRevision(byte[] body)
+        {
+            if (body == null || body.Length != 20 || body[0] != (byte)'A'
+                || body[1] != (byte)'S' || body[2] != 1) return;
+            uint revision = ReadU32(body, 8);
+            if (revision == 0) return;
+            Enf.OcsFFT.Core.Devices.AdcSampleTimeTable.SetSiliconRevision(revision);
+        }
+
         private void RequireStartOk(EnfCtlResponse response)
         {
             if (response != null && response.Status == EnfProtocol.StParam)
             {
+                LearnSiliconRevision(response.Body);
                 string echo, firmware;
                 lock (_gate)
                 {
@@ -3523,6 +3582,23 @@ namespace Enf.OcsFFT.Transport
                 + "; reported resolution=" + body[5].ToString(
                     System.Globalization.CultureInfo.InvariantCulture) + "-bit"
                 + "; MCU revision=0x" + revision.ToString("X4");
+            if (body[3] == 3)
+            {
+                // R700: name the REAL kernel clock and the ceilings it
+                // implies. This is the stage that used to pass while the
+                // converter quietly dropped every second trigger.
+                double kernel = Enf.OcsFFT.Core.Devices.AdcSampleTimeTable.EffectiveKernelHz;
+                int bits = body[5] == 8 || body[5] == 10 || body[5] == 12
+                    || body[5] == 14 || body[5] == 16 ? body[5] : 16;
+                text += " (this silicon's ADC kernel is "
+                    + (kernel / 1e6).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                    + " MHz — above Rev Y the converter halves it, so every ceiling is half the clock tree's);"
+                    + " at " + bits.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + "-bit the 8.5-cycle rung tops out at "
+                    + (Enf.OcsFFT.Core.Devices.AdcSampleTimeTable.MaxRateHz(85, bits) / 1e6)
+                        .ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                    + " MS/s";
+            }
             if (body[6] != 0xff)
                 text += "; HAL status=" + body[6].ToString(
                     System.Globalization.CultureInfo.InvariantCulture);

@@ -553,8 +553,39 @@ static uint64_t port_now_us(void *ctx)
  * own constant. At 36 MHz and 8-bit 1.5c (6 cycles), max silicon rate is
  * 6.0 MS/s; higher kernel clocks or external ADCs scale via this constant
  * and port_rate_ceiling_hz() with no artificial 2 MS/s cap. */
-#define ENF_ADC_KERNEL_HZ 36000000u
+#define ENF_ADC_KERNEL_HZ 36000000u   /* the .ioc's PLL2P (DIVM2=5, DIVN2=72, DIVP2=10) */
 #define ENF_ADC_RATE_MAX (ENF_ADC_KERNEL_HZ / 6u)
+
+/* R700 (his 2x bench: «دو برابر هر چیزی که من می‌دم اونجا ران می‌شه»).
+ * The compile-time 36 MHz above is the CLOCK TREE'S wish, not the
+ * converter's reality: silicon ABOVE Rev Y halves the ADC kernel clock
+ * internally (the same revision split the RES-field translation below
+ * already tracks), so the real `adc_ker_clk` here is 18 MHz.
+ *
+ * What that cost, in numbers: 16-bit at 8.5 cycles = 8.5 + 8.5 = 17
+ * cycles = 944 ns at 18 MHz, against a TIM6 period of 500 ns at the
+ * 2 MS/s the host asked for. The converter finished one conversion per
+ * TWO triggers, the ring filled at exactly HALF the paced rate, and a
+ * host that labelled those samples "2 MS/s" measured every DAC tone at
+ * DOUBLE its real frequency — his 200 kHz read 400 kHz. Nothing in the
+ * DAC path doubled: the ADC's own ceiling was simply 2.117 MS/s on
+ * paper and 1.06 MS/s in silicon, and the arm let the pace through.
+ *
+ * The ceiling must be the SILICON's, so it is computed from this
+ * function — never from the constant — and the START diag prints both
+ * numbers plus the paced rate. ENF_ADC_KERNEL_HZ stays as the
+ * published nominal (the wire's own law), while the guard uses the
+ * effective value. */
+static uint32_t port_adc_kernel_hz(void)
+{
+    uint32_t hz = ENF_ADC_KERNEL_HZ;
+#if defined(ADC_VER_V5_X)
+    if (HAL_GetREVID() > REV_ID_Y) {
+        hz >>= 1;                      /* the Rev V internal /2 (18 MHz) */
+    }
+#endif
+    return hz;
+}
 /* R278 (his order: the smart rate coupling): a paced rate must leave the
  * ADC time to FINISH each conversion — t_conv = t_sample + N/2 + 0.5
  * cycles (AN5354). All in tenths of a cycle so the integer math is exact:
@@ -566,7 +597,7 @@ static uint32_t port_rate_ceiling_hz(uint16_t sample_time_x10,
 {
     uint32_t tenths = (uint32_t)sample_time_x10
                     + 5u * (uint32_t)resolution + 5u;
-    return (ENF_ADC_KERNEL_HZ * 10u) / tenths;
+    return (port_adc_kernel_hz() * 10u) / tenths;
 }
 
 /* per-engine immutable facts — CH1 uses ADC3/PF7 (FAST INP3), CH2 uses
@@ -1109,12 +1140,38 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
     /* R278: and so is the (rate, sampling, resolution) COUPLING — a pace
      * above kernel/(smp + N/2 + 0.5) would request a conversion while
      * the previous one still runs; the ring would still fill, but with
-     * silently duplicated samples. */
+     * silently duplicated samples.
+     *
+     * R700 (his 2x bench): this is the guard that USED to lie, because
+     * the kernel it divided by was the .ioc's nominal 36 MHz while Rev V
+     * silicon delivers 18 MHz. Name every number on the way out: a
+     * refusal the bench can read is worth more than a pace that runs at
+     * half and reports double. */
     ceiling = port_rate_ceiling_hz(sample_time_x10, resolution);
     if (rate > ceiling) {
+        ENF_DIAG("DBG adc: REFUSED rate %lu Hz > ceiling %lu Hz"
+                 " (ker=%lu Hz smp=%u.%u c res=%u bit t_conv=%lu ns"
+                 " rev=%04lX) -- the converter cannot finish in the pace's"
+                 " period; a pace above this drops triggers and runs at a"
+                 " FRACTION of what the host labels the samples\n",
+                 (unsigned long)rate, (unsigned long)ceiling,
+                 (unsigned long)port_adc_kernel_hz(),
+                 (unsigned)(sample_time_x10 / 10u), (unsigned)(sample_time_x10 % 10u),
+                 (unsigned)resolution,
+                 (unsigned long)(((unsigned long)(sample_time_x10 + 5u * resolution + 5u)
+                                  * 100000000ul) / (unsigned long)port_adc_kernel_hz()),
+                 (unsigned long)HAL_GetREVID());
         return adc_start_fail(ENF_ADC_START_RATE_WINDOW, -1, resolution, 0xFFu,
                               UINT32_MAX, UINT32_MAX);
     }
+    ENF_DIAG("DBG adc: START rate %lu Hz ker=%lu Hz smp=%u.%u c res=%u bit"
+             " t_conv=%lu ns ceiling=%lu Hz rev=%04lX\n",
+             (unsigned long)rate, (unsigned long)port_adc_kernel_hz(),
+             (unsigned)(sample_time_x10 / 10u), (unsigned)(sample_time_x10 % 10u),
+             (unsigned)resolution,
+             (unsigned long)(((unsigned long)(sample_time_x10 + 5u * resolution + 5u)
+                              * 100000000ul) / (unsigned long)port_adc_kernel_hz()),
+             (unsigned long)ceiling, (unsigned long)HAL_GetREVID());
 
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
     adc_stage_on = (ENF_IN_SDRAM(adc_stage) || adc_stage_force != 0u) ? 1u : 0u;
@@ -2308,6 +2365,7 @@ static uint16_t awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_RAM_D1;
 ENF_STATIC_ASSERT(sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES,
                   awg_pool_is_the_ledgers_16k);
 static uint8_t  awg_on[2];
+static uint8_t  awg_buf_mode[2] = { 2u, 2u }; /* 0=OFF, 1=ON, 2=Auto */
 static uint16_t awg_points[2];  /* R118: each running channel's N (the SYNC restart re-arms NDTR with it) */
 static uint32_t dac_underruns[2];
 static TIM_HandleTypeDef htim2;
@@ -2631,6 +2689,25 @@ static uint32_t const awg_cr_bits[2] = {
 static TIM_TypeDef *const awg_tim[2] = { TIM7, TIM2 };
 static TIM_HandleTypeDef *awg_htim[2];
 
+static void port_dac_set_buffer(void *ctx, uint8_t channel, uint8_t buffer_mode)
+{
+    uint8_t mode = (buffer_mode <= 2u) ? buffer_mode : 2u;
+    (void)ctx;
+    if (channel >= 2u) {
+        return;
+    }
+    awg_buf_mode[channel] = mode;
+    if (awg_on[channel] && mode != 2u) {
+        uint32_t want_mode = (mode == 0u) ? (0x2u << (16u * channel)) : 0u;
+        uint32_t mode_mask = (0x7u << (16u * channel));
+        uint32_t mcr_mask = mode_mask | DAC_MCR_HFSEL_Msk;
+        uint32_t mcr_want = want_mode | DAC_MCR_HFSEL_0;
+        if ((DAC1->MCR & mcr_mask) != mcr_want) {
+            DAC1->MCR = (DAC1->MCR & ~mcr_mask) | mcr_want;
+        }
+    }
+}
+
 static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
                           uint16_t points, uint16_t psc, uint16_t arr)
 {
@@ -2638,6 +2715,7 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     TIM_HandleTypeDef *ht;
     uint32_t span, fs_hz, div_total;
     uint32_t want_mode, mode_mask, mcr_mask, mcr_want;
+    int bypass_buf;
     uint16_t k;
 
     (void)ctx;
@@ -2771,11 +2849,18 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     }
 
     /* DAC: normal mode + high-frequency interface mode (HFSEL=01 for APB1=120MHz > 80MHz).
-     * For fs <= 1 MS/s keep output buffer ON (MODE=000).
-     * For fs > 1 MS/s (>62.5-100 kHz waveforms) bypass the internal output buffer
-     * (MODE=010) on THIS channel only, avoiding the 1.7 us buffer slew-rate limit
-     * while leaving the sibling channel's MODE bits untouched (R118 write-once law). */
-    want_mode = (fs_hz > 1000000u) ? (0x2u << (16u * channel)) : 0u;
+     * Buffer policy (awg_buf_mode[channel]):
+     *   0 = explicitly OFF -> MODE=010 (bypass internal buffer, R_DAC ~13k)
+     *   1 = explicitly ON  -> MODE=000 (internal output buffer enabled)
+     *   2 = Auto (legacy)  -> ON for fs <= 1 MS/s, bypassed (MODE=010) for fs > 1 MS/s */
+    if (awg_buf_mode[channel] == 0u) {
+        bypass_buf = 1;
+    } else if (awg_buf_mode[channel] == 1u) {
+        bypass_buf = 0;
+    } else {
+        bypass_buf = (fs_hz > 1000000u) ? 1 : 0;
+    }
+    want_mode = bypass_buf ? (0x2u << (16u * channel)) : 0u;
     mode_mask = (0x7u << (16u * channel));
     mcr_mask = mode_mask | DAC_MCR_HFSEL_Msk;
     mcr_want = want_mode | DAC_MCR_HFSEL_0;
@@ -2818,15 +2903,18 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     awg_points[channel] = points;   /* R118: the SYNC restart re-arms with this N */
     /* the self-report (his حساب‌ها — every number the engine runs on) */
     ENF_DIAG("DBG awg: ch%u START N=%u PSC=%u ARR=%u fs=%lu Hz Fout=%lu Hz"
-           " (Fs/N) NDTR=%u DOR=%lu TIMx_CNT=%lu%s\n",
+           " (Fs/N) NDTR=%u DOR=%lu TIMx_CNT=%lu BUF=%s%s\n",
            (unsigned)channel, (unsigned)points, (unsigned)psc, (unsigned)arr,
            (unsigned long)fs_hz,
            (unsigned long)(fs_hz / points),
            (unsigned)__HAL_DMA_GET_COUNTER(h),
            (unsigned long)((channel == 0u) ? DAC1->DOR1 : DAC1->DOR2),
            (unsigned long)awg_tim[channel]->CNT,
+           bypass_buf ? "OFF(010)" : "ON(000)",
            (fs_hz > 1000000u)
-               ? " [!] above the DAC's 1 Msps settle spec (AN4566) - the pacing is EXACT, the slew is the physics; output buffer bypassed (MODE=010, HFSEL=01)"
+               ? (bypass_buf
+                   ? " [!] above the DAC's 1 Msps settle spec (AN4566) - output buffer bypassed (MODE=010, HFSEL=01)"
+                   : " [!] above 1 Msps with output buffer ON (MODE=000) - ~1.7 us buffer slew limits step swing")
                : "");
     return 0;
 }
@@ -5184,7 +5272,8 @@ static const ENF_Port stm32_port = {
     port_logic_stream_queued,     /* R688: honest stop-time loss (audit C-4) */
     port_logic_quiesce,           /* R694: deliver the held-back tail (M-3) */
     port_engine_set_channels,     /* channel-selective ADC arming mask */
-    port_engine_sample_raw_block  /* fast linear RAW 8/16-bit block packer */
+    port_engine_sample_raw_block, /* fast linear RAW 8/16-bit block packer */
+    port_dac_set_buffer           /* explicit DAC output buffer ON/OFF/Auto */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

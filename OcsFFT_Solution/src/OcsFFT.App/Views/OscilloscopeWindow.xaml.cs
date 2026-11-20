@@ -591,6 +591,10 @@ namespace Enf.OcsFFT.App.Views
         /// never the bits).</summary>
         private string _runAcqCensusToken = "";
 
+        /// <summary>R700: the sentence a kernel-clock clamp leaves
+        /// behind (empty when the run kept the dial's rate).</summary>
+        private string _runKernelClampNotice = "";
+
         // Triggered acquisition state (arm-time snapshot). The
         // generation counter invalidates dispatcher callbacks that a
         // STOPPED trigger task may still have queued (BeginInvoke is
@@ -3610,9 +3614,19 @@ namespace Enf.OcsFFT.App.Views
         private double CurrentAdcSiliconCeilingHz()
         {
             Enf.OcsFFT.Transport.EnfDevice dev = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            // R700 (his 2x bench): the (resolution, sample-time) ceiling is
+            // SILICON and it CAPS everything else. This used to RETURN the
+            // board's advertised capability instead — 6.0 MS/s, the 8-bit
+            // number — so a 16-bit ask at 2 MS/s sailed past the law built
+            // for it, the converter could not finish one conversion per
+            // TIM6 period, and every second trigger was dropped: the ring
+            // ran at exactly half the paced rate while the host labelled it
+            // 2 MS/s, which is why a 200 kHz DAC tone read 400 kHz. The
+            // capability can only ever LOWER this ceiling, never raise it.
             double siliconCeiling = AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits());
             if (dev != null && dev.Capabilities != null
-                && dev.Capabilities.MaxSampleRateHz > Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz)
+                && dev.Capabilities.MaxSampleRateHz > 0
+                && dev.Capabilities.MaxSampleRateHz < siliconCeiling)
             {
                 return dev.Capabilities.MaxSampleRateHz;
             }
@@ -8600,6 +8614,7 @@ namespace Enf.OcsFFT.App.Views
         {
             error = null;
             _runAcqCensusToken = "";   // R282am: no run, no law (set below once the gates pass)
+            _runKernelClampNotice = "";  // R700: a fresh run carries no stale clamp
             _startBusyRefusal = false;   // R100: no refusal yet — only the BUSY arm below arms it
             // R100 (his dead second Run — the first bench day the App could
             // run at all): this gate used to test _deviceTeardown IMMEDIATELY
@@ -8674,6 +8689,43 @@ namespace Enf.OcsFFT.App.Views
             // live on the RAW grid and decimation would change their
             // meaning mid-flight.
             _decimFactor = 1;
+            // R700 (his 2x bench: «دو برابر هر چیزی که من می‌دم اونجا ران
+            // می‌شه»): the ADC's kernel clock is SILICON, not the 36 MHz the
+            // clock tree promises. Above Rev Y the converter halves it, and
+            // every rate law built on the nominal value is then exactly
+            // twice too generous — 16-bit at 2 MS/s passed the law, the SAR
+            // needed 944 ns for a conversion the 500 ns pace demanded, every
+            // second trigger was dropped, and the ring ran at half the
+            // labelled rate (a 200 kHz DAC tone read 400 kHz). The board
+            // names its revision in the START diagnostic and
+            // AdcSampleTimeTable re-derives the ceiling from it; here a dial
+            // the NOMINAL law allows but the SILICON does not is clamped
+            // (with a sentence in the status line), never armed at half rate.
+            {
+                int clampBits = AdcResolutionBits();
+                int clampSmp = AdcSampleTimeX10();
+                double nominalLaw = AdcSampleTimeTable.AdcKernelHz
+                    / (clampSmp / 10.0 + AdcSampleTimeTable.ConversionCycles(clampBits));
+                double effectiveLaw = AdcSampleTimeTable.MaxRateHz(clampSmp, clampBits);
+                if (effectiveLaw < nominalLaw - 1.0 && fs > effectiveLaw)
+                {
+                    double clamped = Math.Floor(effectiveLaw * 0.998);
+                    _runKernelClampNotice = "ADC kernel " +
+                        (AdcSampleTimeTable.EffectiveKernelHz / 1e6)
+                            .ToString("0.###", CultureInfo.InvariantCulture) +
+                        " MHz on this MCU (revision 0x" +
+                        AdcSampleTimeTable.SiliconRevisionId.ToString("X4") +
+                        " halves the clock tree's 36 MHz): " +
+                        FormatRate(fs) + "S/s at " +
+                        clampBits.ToString(CultureInfo.InvariantCulture) + "-bit / " +
+                        AdcSampleTimeTable.Label(clampSmp) +
+                        " cannot be converted in time — this run is paced at " +
+                        FormatRate(clamped) + "S/s (half of a 2x-labelled rate is " +
+                        "exactly the readout that lied).";
+                    fs = clamped;
+                    if (StatusText != null) StatusText.Text = _runKernelClampNotice;
+                }
+            }
             if (fs < 3700.0)
             {
                 // R593/C04: TRIGGERED no longer refuses here. R270 kept the
@@ -8819,7 +8871,9 @@ namespace Enf.OcsFFT.App.Views
                     + (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"
                     + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
                     + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                        ? "" : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture));
+                        ? "" : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
+                    + (_runKernelClampNotice.Length == 0 ? ""
+                        : " clamp=" + FormatRate(fs) + "S/s");
                 // R248 (phase 3) / R251: the REAL board on the same official
                 // device border the simulation rides — EnfDevice over the
                 // two planes (serial commands out, UDP everything back),

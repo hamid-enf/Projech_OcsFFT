@@ -466,6 +466,7 @@ typedef struct {
  * device's truth; 0 = nothing was playing, an honest no-op). */
 #define ENF_TAG_DAC_SYNC       0x36  /* req u8: 1 = sync all running channels */
 #define ENF_TAG_DAC_E_SYNCED   0x37  /* echo u8: bitmask of channels the last SYNC restarted */
+#define ENF_TAG_DAC_BUFFER     0x61  /* u8: 0 = Buffer OFF (MODE=010), 1 = Buffer ON (MODE=000), 2 = Auto */
 
 /* ---- R148: the PWM outputs (his «اول بریم روی بخش خروجی ها») ----------
  * SET_PWM is DAC-shaped by law: the HOST solves the integers (the C#
@@ -1970,6 +1971,10 @@ typedef struct ENF_Port {
     void     (*engine_sample_raw_block)(uint8_t ch, uint64_t n_from,
                                         uint32_t count, uint8_t resolution,
                                         uint8_t *dst);
+    /* Optional DAC output buffer control: 0 = OFF/bypass (MODE=010),
+     * 1 = ON/buffered (MODE=000), 2 = Auto (ON <= 1 MS/s, OFF > 1 MS/s).
+     * Appended LAST (the R118 law). */
+    void     (*dac_set_buffer)(void *ctx, uint8_t channel, uint8_t buffer_mode);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 
@@ -2115,6 +2120,7 @@ typedef struct {
 typedef struct {
     uint8_t  configured;   /* a config frame armed the receiver */
     uint8_t  running;      /* the port applied the table */
+    uint8_t  buffer_mode;  /* 0=OFF (MODE=010), 1=ON (MODE=000), 2=Auto */
     uint16_t points;       /* N, the table length */
     uint16_t psc, arr;     /* the host's clock plan */
     uint32_t target_mhz;   /* mHz, informational (the integers rule) */
