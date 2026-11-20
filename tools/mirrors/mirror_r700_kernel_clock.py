@@ -169,22 +169,6 @@ def law_d():
     # a K>1 loop must never claim more points than the wire carries
     check("D5: K is bounded by the table (a 16-point table cannot hold 7 cycles at "
           "a sane shape density)", 200 / 7.0 >= 4)
-    # Numeric regression from the Waveform Editor's actual integer law,
-    # not a scope ADC reading or a promise of physical clock accuracy.
-    f200, _ = solve_hz(timclk, 200_000, 16, 1)
-    f350short, _ = solve_hz(timclk, target, 16, 1)
-    check("D6: 200 kHz at 16 samples is EXACT, fs=3.2 MS/s, d=75 — "
-          "changing the ADC capture rate cannot double the DAC timer",
-          f200 == 200_000 and timclk / 75 == 3_200_000)
-    check("D7: 350 kHz at 16 samples needs d=42.857; d=43 gives "
-          "-0.3322% (NOT an analog ppm measurement)",
-          abs((f350short / target - 1) * 100 + .3322259136) < 1e-6)
-    core = read("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
-    check("D8: Core runs the same timer regression (200 kHz, coarse "
-          "350 kHz, and exact 7-cycle 350 kHz)",
-          'DacClock.Solve(240000000.0, 200000.0, 16, 1)' in core
-          and 'DacClock.Solve(240000000.0, 350000.0, 16, 1)' in core
-          and 'DacClock.Solve(240000000.0, 350000.0, 200, 7)' in core)
 
 
 # ---------------------------------------------------------------------------

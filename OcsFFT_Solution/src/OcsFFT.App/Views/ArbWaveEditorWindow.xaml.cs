@@ -1585,15 +1585,6 @@ namespace Enf.OcsFFT.App.Views
                     : "")
                 // Ideal code-equivalent span is not a measured pin voltage.
                 + " " + BuildPinVoltsNote(codeMin, codeMax, vref) + ".";
-            // The verbose technical audit remains accessible, but must not
-            // resize the entire window and crowd out the actual waveform.
-            ProgramDetailsText.Text = HintText.Text;
-            HintText.Text = "DAC " + (_editingB ? "B" : "A") + " · target "
-                + target.ToString("0.######", CultureInfo.InvariantCulture) + " Hz → timer "
-                + plan.Fout.ToString("0.######", CultureInfo.InvariantCulture) + " Hz ("
-                + plan.ErrorPpm.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
-                + " ppm) · " + (plan.RateAboveSpec ? "[!] above 1 MS/s buffered spec" : "at or below 1 MS/s buffered spec")
-                + ". Expand DAC program details for PSC/ARR, loop, codes and analog caveats; actual pin frequency needs a measurement.";
             // The channel readout also carries the model, labeled ideal.
             Active.PinVoltsNote = BuildPinVoltsNote(codeMin, codeMax, vref);
             Active.PinNote = "PSC=" + plan.Psc + " ARR=" + plan.Arr

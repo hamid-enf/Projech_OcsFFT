@@ -123,15 +123,41 @@ class LogicIntegration(unittest.TestCase):
         self.assertIn('LaneHigh[lane]', native)
         self.assertIn('LaneLow[lane]', native)
         self.assertIn('_originalFrom-delta,_originalTo-delta', native)
-        self.assertIn('Math.Exp(Math.Max(-400, Math.Min(400, dy)) / 180.0)', native)
+        self.assertIn('Math.Exp(Math.Max(-400, Math.Min(400, motion)) / 180.0)', native)
+        self.assertIn('Math.Abs(dx) >= Math.Abs(dy) ? dx : dy', native)
+        self.assertIn('SetViewWindow(from, from+span, false);\n                    RaiseView(false);', native)
         self.assertIn('double margin = extent * .25;', native)
-        editor = ET.parse(ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml').getroot()
-        self.assertTrue(any(e.get(x + 'Name') == 'ProgramDetailsText' for e in editor.iter()))
-        self.assertEqual('False', next(e for e in editor.iter()
-                                       if e.get(x + 'Name') == 'ScopeChart').get('IsOverviewVisible'))
-        editor_code = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs').read_text()
-        self.assertIn('ProgramDetailsText.Text = HintText.Text;', editor_code)
-        self.assertIn('actual pin frequency needs a measurement.', editor_code)
+        self.assertIn('SetLiveAvailableSpan(', native)
+        self.assertIn('private static readonly Brush RailAlternate', native)
+
+    def test_live_zoom_follow_and_decode_pass_atomicity(self):
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        start = code.index('private string RunDecodersCore()')
+        finish = code.index('private void ApplyDecodePass(DecodePass pass)')
+        launcher = code[start:finish]
+        self.assertNotIn('DecodeList.Items.Clear();', launcher)
+        self.assertNotIn('_decodeRows.Clear();', launcher)
+        self.assertIn('if (_decodeInFlight)', launcher)
+        self.assertIn('pass.SessionVersion != _decodeSessionVersion', launcher)
+        self.assertIn('SnapshotDecoderConfig(inst.Config)', launcher)
+        apply = code[finish:code.index('private void UpdateChartDensityStatus()', finish)]
+        self.assertLess(apply.index('_decodeRows.Clear();'), apply.index('foreach (DecodePassJob job'))
+        self.assertIn('ElapsedMilliseconds - pass.StartedMs', apply)
+        self.assertIn('LaneChart.SetLiveAvailableSpan(Math.Min(count, LiveChartMaxTailSamples) / rate);', code)
+        self.assertIn('only ONE worker', code)
+        self.assertIn('Array.BinarySearch(absoluteSeams', code)
+        self.assertIn('long[] decodeSeams = DeepDecodePlanner.Widen(absoluteSeams);', code)
+        self.assertIn('sliceBuffers, pass.AbsoluteSeams)', code)
+        # Seam slicing excludes the first sample (no cross-window edge),
+        # includes every seam inside the window, excludes its far boundary.
+        import bisect
+        seams = [1, 42, 65536, 1048575, 1048576, 1500000, 1999999]
+        for start, end in [(0, 65536), (42, 1048576), (1048576, 2000000)]:
+            first = bisect.bisect_left(seams, start + 1)
+            local = [v - start for v in seams[first:] if v < end]
+            self.assertEqual([v - start for v in seams if start < v < end], local)
+        self.assertIn('RaiseView(false); // zoom must NEVER turn off Live follow',
+                      (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text())
 
     def test_miso_only_board_spi_is_primary_data_not_fabricated_mosi(self):
         plan = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/BoardSpiDecodePlan.cs').read_text()

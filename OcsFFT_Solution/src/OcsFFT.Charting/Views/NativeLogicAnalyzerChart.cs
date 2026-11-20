@@ -18,6 +18,7 @@ namespace Enf.OcsFFT.Charting.Views
         private const int MaxBoxes = 240;
         private static readonly Brush Back = BrushOf(17, 22, 30);
         private static readonly Brush Rail = BrushOf(28, 30, 38);
+        private static readonly Brush RailAlternate = BrushOf(33, 39, 50);
         private static readonly Brush Text = BrushOf(213, 219, 225);
         private static readonly Brush Dim = BrushOf(138, 153, 171);
         // Pin identity is colour, not a generic cyan trace repeated on every row.
@@ -55,7 +56,7 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly List<MeasureSpan> _regions = new List<MeasureSpan>();
         private readonly double?[] _markers = new double?[2];
         private uint[] _words;
-        private double _rate, _t0, _from, _to, _liveFrom, _liveTo;
+        private double _rate, _t0, _from, _to, _liveFrom, _liveTo, _liveAvailableSpan;
         private int _segmentLength, _segmentOffset;
         private int[] _seams;
         private uint _laneMask;
@@ -86,7 +87,7 @@ namespace Enf.OcsFFT.Charting.Views
             Focusable = true; ClipToBounds = true; SnapsToDevicePixels = true;
             MinHeight = 140;
             Cursor = Cursors.Cross;
-            ToolTip = "Wheel: zoom at pointer · right-drag ↑↓: zoom · right-drag ←→: pan · left-drag: pan · double-click: fit";
+            ToolTip = "Wheel: zoom at pointer · right-drag in ANY direction: zoom (up/left in, down/right out) · left-drag: pan · double-click: fit";
             SizeChanged += delegate { InvalidateProjection(); };
         }
         private static Brush BrushOf(byte r, byte g, byte b)
@@ -138,7 +139,15 @@ namespace Enf.OcsFFT.Charting.Views
         public void SetLaneBadge(int lane, string badge) { if (lane >= 0 && lane < LaneCount) { _badges[lane] = badge; InvalidateVisual(); } }
         public void ClearLaneBadges() { Array.Clear(_badges, 0, _badges.Length); InvalidateVisual(); }
         public void SetVisibleLanes(bool[] map)
-        { for (int i = 0; i < LaneCount; i++) _visible[i] = map == null || i >= map.Length || map[i]; _laneScroll = 0; InvalidateProjection(); }
+        {
+            bool changed = false;
+            for (int i = 0; i < LaneCount; i++)
+            {
+                bool on = map == null || i >= map.Length || map[i];
+                if (_visible[i] != on) { _visible[i] = on; changed = true; }
+            }
+            if (changed) { _laneScroll = 0; InvalidateProjection(); }
+        }
         public void SetTimeAxisTitle(string title) { InvalidateVisual(); }
         public void SetCaptureSegments(int length, int offset) { SetCaptureSegments(length, offset, null); }
         public void SetCaptureSegments(int length, int offset, int[] starts)
@@ -146,6 +155,11 @@ namespace Enf.OcsFFT.Charting.Views
           _seams = starts == null ? null : (int[])starts.Clone();
           if (_seams != null) Array.Sort(_seams);
           InvalidateProjection(); }
+        // The shown tail is only a viewport over the retained Live ring.
+        // Do not clamp zoom-out to the 32k words copied for the last frame:
+        // the next Live tick can fetch an appropriately wider tail.
+        public void SetLiveAvailableSpan(double seconds)
+        { _liveAvailableSpan = Finite(seconds) && seconds > 0 ? seconds : 0; }
         public void PrepareLiveViewport(double from, double to)
         { if (Finite(from) && Finite(to) && to > from) { _livePending = true; _liveFrom = from; _liveTo = to; } }
         public void ShowCapture(uint[] words, double rate) { ShowCapture(words, rate, 0); }
@@ -162,7 +176,7 @@ namespace Enf.OcsFFT.Charting.Views
         }
         public void ClearAll()
         {
-            _words = null; _rate = 0; _hasView = false; _livePending = false;
+            _words = null; _rate = 0; _hasView = false; _livePending = false; _liveAvailableSpan = 0;
             _seams = null; _segmentLength = 0; _segmentOffset = 0;
             _exact = null; _density = null; _trigger = null;
             RemoveTimeMarkers(); ClearMeasureRegions(); ClearDecoderBands(); ClearLaneBadges();
@@ -176,12 +190,14 @@ namespace Enf.OcsFFT.Charting.Views
             if (!Finite(from) || !Finite(to) || to <= from) return;
             if (_words != null)
             {
-                double extent = Math.Max(1.0 / _rate, Last - _t0);
-                // A bounded *blank* margin makes Zoom Out meaningful even
-                // immediately after Fit. There are no made-up samples in it.
+                double extent = Math.Max(1.0 / _rate, Math.Max(Last - _t0, _liveAvailableSpan));
+                // The live ring may contain earlier samples than this frame's
+                // short tail. Give zoom-out the retained extent, not only
+                // the last drawn slice; the next tick fetches that slice.
+                double left = Math.Min(_t0, Last - extent);
                 double margin = extent * .25;
                 double span = Math.Min(extent + 2 * margin, Math.Max(1.0 / _rate, to - from));
-                from = Math.Max(_t0 - margin, Math.Min(from, Last + margin - span));
+                from = Math.Max(left - margin, Math.Min(from, Last + margin - span));
                 to = from + span;
             }
             if (_hasView && Math.Abs(_from - from) < 1e-14 && Math.Abs(_to - to) < 1e-14) return;
@@ -395,15 +411,31 @@ namespace Enf.OcsFFT.Charting.Views
             dc.Pop();
             dc.PushClip(new RectangleGeometry(new Rect(0, plot.Top, _railWidth, plot.Height)));
             for (int row = 0; row < rows.Length; row++)
-            { int lane = rows[row]; double y = plot.Top + row * h;
-              dc.DrawRectangle(LaneBrushes[lane], null, new Rect(5, y+h*.19, 5, Math.Max(8,h*.5)));
-              FormattedText name = F(_names[lane], 11, _visible[lane] ? Text : Dim);
-              name.MaxTextWidth = Math.Max(18, _railWidth - 42);
-              name.Trimming = TextTrimming.CharacterEllipsis;
-              dc.DrawText(name, new Point(17, y + Math.Max(1, h * .19)));
-              if (!string.IsNullOrEmpty(_ports[lane])) dc.DrawText(F(_ports[lane], 9,
-                  _portBrushes[lane] ?? Dim), new Point(17, y + Math.Max(15, h * .55)));
-              if (!string.IsNullOrEmpty(_badges[lane])) dc.DrawText(F(_badges[lane], 9, MarkerB), new Point(_railWidth - 29, y + Math.Max(15,h*.55))); }
+            {
+                int lane = rows[row]; double y = plot.Top + row * h;
+                if ((row & 1) != 0) dc.DrawRectangle(RailAlternate, null,
+                    new Rect(0, y, _railWidth, h));
+                dc.DrawLine(GridPen, new Point(0, y+h), new Point(_railWidth, y+h));
+                dc.DrawRectangle(LaneBrushes[lane], null,
+                    new Rect(5, y + Math.Max(3, h*.24), 5, Math.Max(5, Math.Min(16, h*.5))));
+                FormattedText name = F(_names[lane], 11, _visible[lane] ? Text : Dim);
+                name.MaxTextWidth = Math.Max(18, _railWidth - 23);
+                name.Trimming = TextTrimming.CharacterEllipsis;
+                dc.DrawText(name, new Point(17, y + Math.Max(1, h < 36 ? (h-14)*.5 : h*.2)));
+                if (h >= 36)
+                {
+                    if (!string.IsNullOrEmpty(_ports[lane]))
+                        dc.DrawText(F(_ports[lane], 9, _portBrushes[lane] ?? Dim),
+                            new Point(17, y + h*.58));
+                    if (!string.IsNullOrEmpty(_badges[lane]))
+                    {
+                        FormattedText badge = F(_badges[lane], 9, MarkerB);
+                        badge.MaxTextWidth = Math.Max(18, _railWidth - 38);
+                        badge.Trimming = TextTrimming.CharacterEllipsis;
+                        dc.DrawText(badge, new Point(Math.Max(37, _railWidth - badge.Width - 5), y + h*.58));
+                    }
+                }
+            }
             dc.Pop();
             for (int i = 0; i <= 8; i++) dc.DrawText(F(Tick(_from + (_to - _from) * i / 8), 10, Dim),
                 new Point(plot.Left + plot.Width * i / 8.0 - 8, plot.Bottom + 4));
@@ -569,7 +601,7 @@ namespace Enf.OcsFFT.Charting.Views
                         + (_density != null ? " · overview is counted density, not an exact edge at this pixel" : "")
                         + (IsSeam(index) ? " · seam; continuity unknown" : "")
                         + (string.IsNullOrEmpty(_portTips[lane]) ? "" : " · " + _portTips[lane])
-                        + "\nWheel / right-drag ↑↓ zoom · right-drag ←→ pan · double-click fit";
+                        + "\nWheel / right-drag ↑↓←→ zoom · left-drag pan · double-click fit";
                     if (!Equals(ToolTip, detail)) ToolTip = detail;
                 }
                 return;
@@ -598,13 +630,15 @@ namespace Enf.OcsFFT.Charting.Views
                     // The same anchor is used for every move, not the
                     // previous (already zoomed) viewport: no drift/ratchet.
                     double originalSpan = _originalTo-_originalFrom;
-                    double factor = Math.Exp(Math.Max(-400, Math.Min(400, dy)) / 180.0);
+                    // Both axes mean ZOOM. The dominant displacement wins
+                    // so a diagonal up-right does not cancel into a fake pan.
+                    double motion = Math.Abs(dx) >= Math.Abs(dy) ? dx : dy;
+                    double factor = Math.Exp(Math.Max(-400, Math.Min(400, motion)) / 180.0);
                     double span = originalSpan * factor;
                     double anchor = Math.Max(0, Math.Min(1, (_pressX-Plot.Left)/Plot.Width));
-                    double from = _originalFrom + anchor*originalSpan
-                        - anchor*span - dx/Plot.Width*span;
+                    double from = _originalFrom + anchor*(originalSpan-span);
                     SetViewWindow(from, from+span, false);
-                    RaiseView(Math.Abs(dx)>Math.Abs(dy));
+                    RaiseView(false); // zoom must NEVER turn off Live follow
                 }
             }
             e.Handled=true;

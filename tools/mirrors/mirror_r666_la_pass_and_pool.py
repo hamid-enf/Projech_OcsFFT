@@ -90,8 +90,9 @@ check("3a", "System.Threading.Tasks.Task.Run(delegate" in runner,
       "the pass runs the decoders on a worker")
 check("3b", "Dispatcher.BeginInvoke(new Action(delegate" in runner,
       "...and comes back through the dispatcher")
-check("3c", "if (decodeGeneration != _decodeGeneration)" in runner,
-      "a superseded pass is guarded")
+check("3c", "decodeGeneration != _decodeGeneration" in runner
+      and "pass.SessionVersion != _decodeSessionVersion" in runner,
+      "a superseded or stopped Live pass is guarded")
 check("3d", "_decodeDroppedPasses++" in runner,
       "...and COUNTED, not silently discarded (the R665 rule)")
 
@@ -117,8 +118,8 @@ check("3j", "_decodeRows.Add(row);" in applier and "LaneChart.SetDecoderBands(al
       "...and it still does all of that, so the work was moved, not dropped")
 check("3k", "offLaneSkips++" in applier and "skipped (its pins are switched off on the Lanes page)" in applier,
       "R174.2's off-lane skip survived the move")
-check("3l", "_lastDecodeMs = Math.Max(0L, _liveClock.ElapsedMilliseconds - applyStartMs);" in applier,
-      "R609's duty gate now measures the UI-thread half, which is the thing it exists to bound")
+check("3l", "_lastDecodeMs = Math.Max(0L, _liveClock.ElapsedMilliseconds - pass.StartedMs);" in applier,
+      "R609's duty gate measures the whole async pass, not just its UI publication")
 # R707 re-point. This law is "an answer that arrives later PRINTS ITSELF" --
 # ApplyDecodePass owns the hint, rather than returning a string to a caller
 # that has already gone. R707 did not touch that; it changed WHAT is

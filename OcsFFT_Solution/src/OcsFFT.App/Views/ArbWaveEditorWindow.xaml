@@ -185,19 +185,10 @@
             </StackPanel>
         </GroupBox>
 
-        <!-- Keep the long DAC calculation available without allowing it to
-             consume the chart height or turn the bottom hint into a novel. -->
-        <Expander DockPanel.Dock="Bottom" Header="DAC program details · model, not pin measurement"
-                  Margin="0,4,0,0" Foreground="{DynamicResource Brush.TextDim}" FontSize="11">
-            <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
-                <TextBlock x:Name="ProgramDetailsText" TextWrapping="Wrap" Padding="6,4"
-                           FontFamily="Consolas" FontSize="11" Text="Compute a DAC program to inspect the clock, code range, and analog limits." />
-            </ScrollViewer>
-        </Expander>
         <!-- ======================= Hint ======================= -->
-        <TextBlock DockPanel.Dock="Bottom" x:Name="HintText" Margin="0,5,0,0" FontSize="11"
+        <TextBlock DockPanel.Dock="Bottom" x:Name="HintText" Margin="0,8,0,0" FontSize="11"
                    TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
-                   Text="Build A/B, adjust the output, then Compute or Send to DAC. Open DAC program details for the full calculation." />
+                   Text="Pick a channel (A / B), build its table (points · expression · import), set its output arithmetic — then view A·B, the SUM, or XY. Both channels send to the Signal Lab as a PAIR." />
 
         <!-- ======================= Editor column + views ======================= -->
         <Grid>
