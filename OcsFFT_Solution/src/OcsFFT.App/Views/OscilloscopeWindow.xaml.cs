@@ -8687,7 +8687,7 @@ namespace Enf.OcsFFT.App.Views
                 _decimFactor = (int)Math.Ceiling(3700.0 / fs);
                 fs = 3700.0;   // the BOARD's request; the effective rate is set below
             }
-            else if (fs > Enf.OcsFFT.Transport.EnfDevice.RateCeilingHz)
+            else if (fs > Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz)
             {
                 error = "The ENF board's honest sample-rate window is 3.7 kS/s .. 6.0 MS/s — the dial is at "
                     + FormatRate(fs) + "S/s. Turn the DECADE stair down and Run.";
