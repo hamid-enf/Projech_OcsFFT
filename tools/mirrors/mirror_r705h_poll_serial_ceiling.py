@@ -259,24 +259,24 @@ check("MaxRateForLink" in laws and "StreamFitsLink" in laws,
 check(tests.count("R705h M-2") >= 5,
       "the self-test pins this (%d cases), including the 83x and the "
       "missed default" % tests.count("R705h M-2"))
-# The preset split, DERIVED here rather than trusted from the self-test.
-# An earlier draft of that case asserted "not one preset is sustainable"
-# from memory of a five-entry PresetRatesHz; the real array has twelve
-# and the three slowest do fit. Transliterating caught it before it
-# shipped, so the mirror now computes the split itself.
+# The preset split is DERIVED here rather than trusted from the self-test.
+# An earlier draft assumed a five-entry ladder; later 24/30 MS/s presets
+# expanded the ladder again. Only the three slowest fit at this baud and
+# density, regardless of how many faster presets are added.
 preset_block = laws[laws.index("PresetRatesHz"):]
 preset_block = preset_block[preset_block.index("{") + 1:preset_block.index("}")]
 presets = [int(x.strip()) for x in preset_block.split(",") if x.strip().isdigit()]
 fits = [r for r in presets if r <= max_poll_rate(1.0, 1000000)]
 misses = [r for r in presets if r > max_poll_rate(1.0, 1000000)]
 
-check(len(presets) == 12,
-      "PresetRatesHz has %d entries -- not the five a summary would "
-      "remember" % len(presets))
-check(len(fits) == 3 and len(misses) == 9,
+check(len(presets) >= 3 and len(presets) == len(set(presets)),
+      "PresetRatesHz has %d distinct entries; additions must not change "
+      "the measured poll ceiling" % len(presets))
+check(len(fits) == 3 and len(misses) == len(presets) - 3,
       "for a toggling signal at 1 Mbaud, %d presets fit and %d do not"
       % (len(fits), len(misses)))
-check(max(fits) == 20000 and min(misses) == 50000,
+check(len(fits) > 0 and len(misses) > 0
+      and max(fits) == 20000 and min(misses) == 50000,
       "the line falls between 20 kS/s and 50 kS/s, so every rate a logic "
       "analyser is actually bought for is catch-up on this leg")
 check("is catch-up" in tests,

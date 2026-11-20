@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.MainWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Enf.OcsFFT.App"
@@ -56,7 +56,9 @@
                 <MenuItem Header="STFT _Spectrogram — time·frequency…" Click="OnSpectrogram" />
                 <MenuItem Header="E_ye &amp; Jitter — NRZ eye · TIE…" Click="OnEyeJitter" />
                 <MenuItem Header="FRA / _Bode — gain · phase…" Click="OnFraBode" />
-                <MenuItem Header="_Filter Designer — windowed FIR · RBJ biquads…" Click="OnFilterDesigner" />
+                <MenuItem Header="_DSP Lab — RC/RL/RLC HIL · filter design · Vivado verify…" Click="OnDspLab" />
+                <MenuItem Header="_RF Lab — Smith · Matching · S-Params · Link · Array · MUSIC/Radar/DPD…" Click="OnRfLab" />
+                <MenuItem Header="Parts _Vault — electronics inventory · resistor bands · BOM…" Click="OnPartsVault" />
                 <MenuItem Header="_Correlation — cross-corr · coherence · cepstrum…" Click="OnCorrelation" />
                 <MenuItem Header="_Modulation — EVM · MER · BER · CCDF…" Click="OnModulation" />
                 <MenuItem Header="_Impedance — |Z| · phase · LCR…" Click="OnImpedance" />
@@ -78,7 +80,16 @@
                 <MenuItem Header="Motor _Analyzer — RPM · orders · probe…" Click="OnMotor" />
                 <MenuItem Header="CAN _Analyzer — DBC · decode · log…" Click="OnCan" />
                 <MenuItem Header="Lab _Player — course mode · graded labs…" Click="OnLabPlayer" />
-                <MenuItem Header="Au_dio Analyzer — octave bands · A/C/Z…" Click="OnAudioAnalyzer" />
+                <Separator />
+                <MenuItem Header="Current &amp; _Battery Health Lab — shunt · inrush · wiring…" Click="OnOpenCurrentHealthLab" />
+                <MenuItem Header="RF-Lite &amp; Filter Lab — Touchstone · TDR · IIR export…" Click="OnOpenRfFilterLab" />
+                <MenuItem Header="Offline _AI Diagnostics — PCA · k-NN · LogReg CV…" Click="OnOpenOfflineAiLab" />
+                <MenuItem Header="Lab _Guide &amp; Assistant — bilingual EN/FA · wizard…" Click="OnOpenAssistantLab" />
+                <MenuItem Header="R_obotics 2D/3D/AR-VR Lab — 6-DOF · LiDAR · ISO 15066…" Click="OnOpenRoboticsLab" />
+                <MenuItem Header="Visual _Pipeline Studio — drag &amp; drop DSP graph…" Click="OnOpenPipelineLab" />
+                <MenuItem Header="Lab E_xpansion Hub (All-in-One)…" Click="OnLabExpansionHub" />
+                <MenuItem Header="Quick Lab _Launcher…" Click="OnCommandPalette" InputGestureText="Ctrl+K" />
+                <Separator />
                 <MenuItem Header="ENF Chart Lab — experimental synthetic data…" Click="OnNativeChartLab" />
             </MenuItem>
             <MenuItem Header="_Tools">
@@ -156,10 +167,10 @@
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="10,8,8,4">
-                    <TextBlock x:Name="RailHeaderText" Text="INSTRUMENTS · 21 REAL · 1 LAB" FontSize="10.5"
+                    <TextBlock x:Name="RailHeaderText" Text="INSTRUMENTS · 22 REAL · 1 LAB" FontSize="10.5"
                                FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
                     <CheckBox x:Name="ShowSimInstrumentsCheck" Margin="0,4,0,2" FontSize="10.5"
-                              Content="Show SIM demos (6)"
+                              Content="Show SIM demos (4)"
                               Foreground="{DynamicResource Brush.TextDim}"
                               ToolTip="When unchecked, SIM-only demo instruments are hidden from the rail. ENF Chart Lab remains visible as LAB and uses synthetic data only." />
                 </StackPanel>

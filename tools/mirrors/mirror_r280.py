@@ -304,16 +304,16 @@ def main():
     # keeps its own 16384 refusal; only the default number moved.
     pow2s = [1 << i for i in range(17)]
     expressible = [v for v in pow2s if 256 <= v <= 65535]
-    arena_default = 1 << 13
+    arena_default = 1 << 12
     trap = [v for v in expressible if v > arena_default]
     check("B4 the arena ceiling is one law in both languages: the u16 TLV "
           "expresses pow2 256..32768, the arena cuts at the build's "
-          "ENF_FFT_MAX_LOG2 (default 8192 since R281a - his map's law), "
+          "ENF_FFT_MAX_LOG2 (default 4096 DTCM since R718), "
           "everything above it (%s) is refused at the firmware command "
           "(ENF_FFT_MAX_N in enf_fft.c) AND client-side (C# 16384u) - "
           "never committed-silent" % trap,
-          trap == [16384, 32768]
-          and "#define ENF_FFT_MAX_LOG2 13u" in enf_h
+          trap == [8192, 16384, 32768]
+          and "#define ENF_FFT_MAX_LOG2 12u" in enf_h
           and "ENF_FFT_MAX_N" in enf_fft_c
           and "16384u" in device_cs)
 

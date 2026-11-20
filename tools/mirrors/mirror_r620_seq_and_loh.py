@@ -58,8 +58,11 @@ def main():
         if not ok: bad.append(name + ((" -- " + detail) if detail else ""))
 
     # ---------------- defect #6 : the poll leg's continuity check ----------
-    i = tr.find("public ushort[] ReadLogicStreamSlice")
-    law("r620: ReadLogicStreamSlice still exists", i >= 0)
+    # The three-out overload is now a compatibility wrapper; the four-out
+    # overload carries the real poll and its observed packed/RLE flag.
+    i = tr.find("public ushort[] ReadLogicStreamSlice(int maxPairs, out uint droppedSamples,\n"
+                "            out uint actualRateHz, out bool packed)")
+    law("r620: ReadLogicStreamSlice implementation still exists", i >= 0)
     if i >= 0:
         body = block_after(tr, i)
         law("r620: the poll leg reads Header.Seq", "Header.Seq" in body,

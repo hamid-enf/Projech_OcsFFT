@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # mirror_r166_sdram_section.py — R166: SDRAM is a section, not a pointer
 # ---------------------------------------------------------------------------
@@ -98,16 +98,16 @@ def main():
     check("its alignment is 2**5 = 32 bytes", sec and sec[0][-1] == "2**5", True)
 
     # ---- 3. the buffers that moved, and the ledger they moved
-    check("the record pool carries the section",
-          re.search(r"la_pool\[LA_POOL_BYTES / 2u\]\s+ENF_SECTION_SDRAM", port) is not None, True)
-    check("the pattern pool carries the section",
-          re.search(r"pat_buf\[PAT_POOL\]\[ENF_PAT_MAX_POINTS\]\s+ENF_SECTION_SDRAM", port) is not None, True)
+    check("the record pool carries the upper RAM_D2 LA section (R718, off slow SDRAM)",
+          re.search(r"la_pool\[LA_POOL_BYTES / 2u\]\s+ENF_SECTION_RAM_D2_LA", port) is not None, True)
+    check("the pattern pool carries internal RAM_D1 .dma_buffer_d1 (R719, zero-wait-state DMA2)",
+          re.search(r"pat_buf\[PAT_POOL\]\[ENF_PAT_MAX_POINTS\]\s+ENF_SECTION_RAM_D1", port) is not None, True)
     check("the record pool's size is asserted against the ledger",
           "sizeof(la_pool) == LA_POOL_BYTES" in port, True)
     check("the pattern pool's size is asserted against the ledger",
           "sizeof(pat_buf) == ENF_PAT_POOL_BYTES" in port, True)
-    check("the AWG pool carries the section (R167)",
-          re.search(r"awg_dma_buf\[2\]\[ENF_DAC_MAX_POINTS\]\s+ENF_SECTION_SDRAM", port) is not None, True)
+    check("the AWG pool carries internal RAM_D1 .dma_buffer_d1 (zero-wait-state DAC DMA)",
+          re.search(r"awg_dma_buf\[2\]\[ENF_DAC_MAX_POINTS\]\s+ENF_SECTION_RAM_D1", port) is not None, True)
     check("the AWG pool's size is asserted against the ledger",
           "sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES" in port, True)
     check("the pattern pool's ledger number is named once",
@@ -129,15 +129,16 @@ def main():
           round(512.0 - used_after, 2), 209.67)
 
     # ---- 4. the probe is honest when the section is MISSING
-    check("the port weakly binds _ssdram", "extern char _ssdram __attribute__((weak));" in port, True)
+    check("the port weakly binds _ssdram",
+          re.search(r"extern\s+char\s+_ssdram\s+__attribute__\(\(weak\)\);", port) is not None, True)
     check("the missing-section verdict names the fragment to paste",
           "no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)" in port, True)
     check("the wrong-placement verdict exists too",
-          "the .ld has .sdram but the buffers landed outside it" in port, True)
+          "the .ld has .sdram but adc_stage landed outside it" in port, True)
     check("the probe refuses to guess: it compares real addresses",
-          "ENF_IN_SDRAM(la_pool)" in port and "ENF_IN_SDRAM(pat_buf)" in port, True)
-    check("the probe writes/reads the pool (a dead FMC cannot pass silently)",
-          "la_pool[offs[k]] = want[k];" in port and "ok ? \"OK\" : \"MISMATCH" in port, True)
+          "ENF_IN_SDRAM(adc_stage)" in port and "ENF_IN_RAM_D1(pat_buf)" in port, True)
+    check("the probe writes/reads an SDRAM scratch tenant (a dead FMC cannot pass silently)",
+          "adc_stage[0][offs[k]] = want[k];" in port and "ok ? \"OK\" : \"MISMATCH" in port, True)
     body = port[port.index("static void la_pool_probe(void)"):]
     body = body[:body.index("\nstatic int la_timer_busy(void)")]
     check("the probe never writes the live pattern tables",

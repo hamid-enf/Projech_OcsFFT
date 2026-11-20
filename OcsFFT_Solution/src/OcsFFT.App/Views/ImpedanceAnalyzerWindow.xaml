@@ -1,7 +1,8 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ImpedanceAnalyzerWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ImpedanceAnalyzerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         Title="ENF OcsFFT — Impedance / LCR &amp; Thiele-Small Analyzer"
         Width="1080" Height="820" MinWidth="760" MinHeight="600"
         WindowStartupLocation="CenterOwner"
@@ -9,7 +10,7 @@
     <!-- R196 (B2) + R203 + R185: Impedance / LCR + Thiele-Small analyzer —
          supports reference R/L/C/RLC models AND live calibrated STM32H743
          hardware impedance sweeps via a reference resistor R_ref:
-           PA4 (DAC1) + PA3 (CH1 V_in) ──[ R_ref ]──┬── PA6 (CH2 V_dut)
+           PA4 (DAC1) + PF7 (CH1 V_in) ──[ R_ref ]──┬── PA6 (CH2 V_dut)
                                                     └── [ DUT ] ── GND -->
     <DockPanel>
         <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
@@ -47,8 +48,28 @@
                 <Button Content="Save S11 .s1p…" MinWidth="112" Margin="6,0,0,4"
                         Click="OnSaveTouchstone"
                         ToolTip="Compute one-port S11 from the last published impedance sweep. Enter port Z0 explicitly; existing files are not overwritten." />
+                <CheckBox x:Name="ImpTwinSwitch" Content="Offline Physics Twin" IsChecked="True" Margin="10,0,0,4" VerticalAlignment="Center" />
+                <CheckBox x:Name="ImpFaultModeCheck" Content="Course Fault Mode" IsChecked="False" Margin="8,0,0,4" VerticalAlignment="Center" />
+                <Button Content="ESL/ESR SRF &amp; Δ-Y (Y3)" MinWidth="145" Margin="8,0,0,4"
+                        Click="OnRunImpedanceY3" />
+                <Button Content="History Diff" MinWidth="90" Margin="6,0,0,4"
+                        Click="OnRunImpedanceDiffY3" />
+                <Button Content="Free-Form AC Bode (AC1)" MinWidth="148" Margin="6,0,0,4"
+                        Click="OnRunImpAc1Bode" />
             </WrapPanel>
         </Grid>
+        <Border DockPanel.Dock="Right" Width="230" Margin="0,4,10,10" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="IEEE 315 RLC / Z-Bridge Fixture" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,4" />
+                <controls:NativeCircuitCanvas x:Name="ImpDutCanvas" Grid.Row="1" />
+            </Grid>
+        </Border>
 
         <GroupBox DockPanel.Dock="Top" Margin="10,2,10,4"
                   Header="THIELE-SMALL (R203 + R185) — free-air loudspeaker identification (synthetic or measured sweep)">

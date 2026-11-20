@@ -147,6 +147,7 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     uint8_t have_enable = 0, enable = 1;
     uint8_t have_points = 0, have_psc = 0, have_arr = 0;
     uint8_t have_sync = 0;              /* R118 */
+    uint8_t have_buffer = 0, buffer_mode = 2u; /* 0=OFF, 1=ON, 2=Auto */
     uint16_t points = 0, psc = 0, arr = 0;
     uint32_t target_mhz = 0;
     ENF_DacChannel *c;
@@ -201,6 +202,12 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
             have_sync = 1;
             break;
         }
+        case ENF_TAG_DAC_BUFFER: {
+            if (e[i].len != 1u || e[i].val[0] > 2u) return ENF_ST_PARAM;
+            buffer_mode = e[i].val[0];
+            have_buffer = 1;
+            break;
+        }
         default:
             break;                      /* the forward-compatible law */
         }
@@ -245,16 +252,16 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
      * "ownership unknown" back into "ownership known". See
      * ENF_OutputQuiesceRecover below; it runs at the end of this frame. */
     if (have_enable && enable == 0u && !have_points) {
-        if (c->running || dev->output_quiesce_fault != 0u) {
-            /* On an output fault a failed apply may have partially armed the
-             * port even though running is false. STOP is best-effort. */
-            if (dev->port->dac_stop == NULL ||
-                dev->port->dac_stop(dev->port->ctx, channel) != 0) {
-                dev->output_quiesce_fault = 1u;
-                return ENF_ST_PARAM;
-            }
-            c->running = 0;
+        /* Always pass an explicit STOP to the port. The protocol's running
+         * flag only tracks uploaded tables: the boot TestTones can still be
+         * driving PA4/PA5 while c->running == 0. A successful no-op ACK
+         * without calling the port used to leave that physical output on. */
+        if (dev->port->dac_stop == NULL ||
+            dev->port->dac_stop(dev->port->ctx, channel) != 0) {
+            dev->output_quiesce_fault = 1u;
+            return ENF_ST_PARAM;
         }
+        c->running = 0;
         /* R670 (A-FW-07): an explicit STOP that succeeds is the host
          * asking for quiescence and getting it. If every other output
          * is stoppable too, the unknown is over -- so try. A failure
@@ -287,8 +294,17 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
         c->psc = psc;
         c->arr = arr;
         c->target_mhz = target_mhz;
+        c->buffer_mode = have_buffer ? buffer_mode : 2u;
         c->received = 0;
         c->configured = 1;
+        return ENF_ST_OK;
+    }
+
+    if (have_buffer) {
+        c->buffer_mode = buffer_mode;
+        if (dev->port->dac_set_buffer != NULL) {
+            dev->port->dac_set_buffer(dev->port->ctx, channel, c->buffer_mode);
+        }
         return ENF_ST_OK;
     }
 
@@ -343,6 +359,9 @@ uint8_t ENF_DacDataCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len
          * command answers ST_PARAM — never a silent no-start. */
         if (dev->port->dac_apply == NULL) {
             return ENF_ST_PARAM;
+        }
+        if (dev->port->dac_set_buffer != NULL) {
+            dev->port->dac_set_buffer(dev->port->ctx, channel, c->buffer_mode);
         }
         if (dev->port->dac_apply(dev->port->ctx, channel,
                                  c->table, c->points, c->psc, c->arr) != 0) {

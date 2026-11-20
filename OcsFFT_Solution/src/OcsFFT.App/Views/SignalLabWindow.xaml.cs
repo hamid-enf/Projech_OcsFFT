@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / SignalLabWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // The Create-Signal workbench (ENF brief): build a standardized signal
@@ -28,6 +28,7 @@ using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
@@ -147,11 +148,10 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
 
             PreviewChart.SetAxisStyle("Time (s)", "Amplitude (V)",
-                AxisTickStyle.Si, AxisTickStyle.Si);
+                Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             PreviewChart.AutoStickyZoom = true;
             PreviewChart.EnableMouseDragPan = true;
             PreviewChart.IsOverviewVisible = false;
-            PreviewZoomBar.Target = PreviewChart;
             PreviewChart.UserViewChanged += delegate
             {
                 if (_playing && !_timedActive) _playFollowX = false;
@@ -270,6 +270,24 @@ namespace Enf.OcsFFT.App.Views
 
             KindCombo.SelectedIndex = 2;   // Arbitrary
             SampleRateBox.Text = sampleRateHz.ToString("0.###", CultureInfo.InvariantCulture);
+
+            // Auto-detect unipolar DAC-fitted tables (e.g. 0.15..3.15 V from FFT IFFT)
+            // so BoardDacCenterCheck does not add another +Vref/2 and clip at 3.3 V.
+            if (BoardDacCenterCheck != null)
+            {
+                double minV = double.PositiveInfinity;
+                double maxV = double.NegativeInfinity;
+                for (int i = 0; i < table.Length; i++)
+                {
+                    if (table[i] < minV) minV = table[i];
+                    if (table[i] > maxV) maxV = table[i];
+                }
+                bool looksUnipolarDacReady = minV >= -0.02 && maxV > 0.25 && maxV <= 3.6;
+                if (looksUnipolarDacReady && BoardDacCenterCheck.IsChecked == true)
+                {
+                    BoardDacCenterCheck.IsChecked = false;
+                }
+            }
 
             ArbTableBox.Text = FormatTable(table);
             UpdateValidation();
@@ -1977,7 +1995,7 @@ namespace Enf.OcsFFT.App.Views
             _retainedPlayB.Clear();
             PreviewChart.ClearAll();
             PreviewChart.ClearMarkers();
-            XyChart.ClearTrace();
+            XyChart.ClearAll();
             // R220: the digital lanes are the DIGITAL section's — its own
             // Clear button (OnRackClear) clears them.
             ShowChannelLegend(false, false, false);
@@ -2969,14 +2987,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_retainedPlayB.Count == _retainedPlayA.Count)
                 {
-                    XyChart.SetTrace(_retainedPlayA.ToArray(), _retainedPlayB.ToArray(), _profile.ScopeMaxPointsPerRender);
+                    XyChart.SetParametricData(0, _retainedPlayA.ToArray(), _retainedPlayB.ToArray());
                     ShowChannelLegend(true, true, false);
                     PreviewStatus.Text = "XY Lissajous (CH1 on X vs CH2 on Y) — " + _retainedPlayA.Count + " samples";
                     return;
                 }
                 if (_previewShows == "played")
                 {
-                    XyChart.ClearTrace();
+                    XyChart.ClearAll();
                     ShowChannelLegend(false, false, false);
                     PreviewStatus.Text = "No paired B history was retained; XY is unavailable for this play.";
                     UpdateStatus("Stop and start a new dual-channel Play, or press Preview for a new recipe.");
@@ -4295,14 +4313,15 @@ namespace Enf.OcsFFT.App.Views
 
         private int SelectedBoardDacPoints()
         {
-            if (BoardDacPointsCombo == null) return SignalLabDacPlanner.DefaultPoints;
+            if (BoardDacPointsCombo == null) return 0;
             switch (BoardDacPointsCombo.SelectedIndex)
             {
-                case 0: return 250;
-                case 1: return 500;
-                case 2: return 1000;
-                case 3: return 2000;
-                case 4: return 4096;
+                case 0: return 0;   // Auto (H743 optimal solver)
+                case 1: return 250;
+                case 2: return 500;
+                case 3: return 1000;
+                case 4: return 2000;
+                case 5: return 4096;
                 default: return SignalLabDacPlanner.DefaultPoints;
             }
         }
@@ -4345,6 +4364,59 @@ namespace Enf.OcsFFT.App.Views
             StopBoardDacPin(1);
         }
 
+        /// <summary>R700 (his buffer order, default ON): the DAC's internal
+        /// output buffer is a SWITCH. 1 = ON (MODE=000, the characterised
+        /// buffered path), 0 = OFF (MODE=010, raw R_DAC ≈ 13 kΩ, ~1.7 µs
+        /// settle). One reader for every send and for the live toggle.</summary>
+        private byte BoardDacBufferMode()
+        {
+            return (BoardDacBufferCheck != null && BoardDacBufferCheck.IsChecked == true)
+                ? (byte)1 : (byte)0;
+        }
+
+        private string BoardDacBufferLabel()
+        {
+            return BoardDacBufferMode() == 0 ? "buffer OFF (MODE=010, R_DAC ~13k)"
+                                             : "buffer ON (MODE=000)";
+        }
+
+        /// <summary>Flipping the switch while a channel plays applies at once —
+        /// the firmware takes a bare channel+buffer frame, so the table, the
+        /// pace and the phase never move for a mode change.</summary>
+        private void OnBoardDacBufferChanged(object sender, RoutedEventArgs e)
+        {
+            if (BoardDacStatusText == null) return;      // during InitializeComponent
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (board == null)
+            {
+                BoardDacStatusText.Text = "DAC output " + BoardDacBufferLabel()
+                    + " — applies to the next upload.";
+                return;
+            }
+            byte mode = BoardDacBufferMode();
+            string bufferLabel = BoardDacBufferLabel(); // WPF control: UI thread only
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                string verdict;
+                try
+                {
+                    bool a = board.TrySetDacBuffer(0, mode);
+                    bool b = board.TrySetDacBuffer(1, mode);
+                    verdict = (a && b)
+                        ? "DAC output " + bufferLabel
+                            + " on PA4 and PA5 (firmware ACK; pin not measured)."
+                        : "DAC output " + bufferLabel
+                            + " is set for the next upload (this flash does not take the live switch).";
+                }
+                catch (Exception ex)
+                {
+                    verdict = "DAC output " + bufferLabel + " NOT applied — "
+                        + ex.Message;
+                }
+                Dispatcher.BeginInvoke(new Action(delegate { BoardDacStatusText.Text = verdict; }));
+            });
+        }
+
         private void UploadBoardDac(bool sendAo1, bool sendAo2)
         {
             if (_boardDacBusy) return;
@@ -4374,6 +4446,8 @@ namespace Enf.OcsFFT.App.Views
 
             int reqPoints = SelectedBoardDacPoints();
             bool centerHalf = BoardDacCenterCheck != null && BoardDacCenterCheck.IsChecked == true;
+            bool zohPrecomp = BoardDacZohCompCheck != null && BoardDacZohCompCheck.IsChecked == true;
+            bool an4566Span = BoardDacAn4566Check != null && BoardDacAn4566Check.IsChecked == true;
             bool enforceSeamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
             SignalLabMathOp mathOp = SelectedMathOp();
 
@@ -4387,7 +4461,7 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo1)
             {
                 SignalLabDacRoute r1 = SelectedRouteForCombo(Ao1SourceCombo);
-                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0));
+                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0), zohPrecomp, an4566Span);
                 if (!plan1.Ok)
                 {
                     BoardDacStatusText.Text = "AO1 (PA4) refused — " + plan1.Refusal;
@@ -4397,7 +4471,7 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo2)
             {
                 SignalLabDacRoute r2 = SelectedRouteForCombo(Ao2SourceCombo);
-                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1));
+                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1), zohPrecomp, an4566Span);
                 if (!plan2.Ok)
                 {
                     BoardDacStatusText.Text = "AO2 (PA5) refused — " + plan2.Refusal;
@@ -4409,6 +4483,10 @@ namespace Enf.OcsFFT.App.Views
             EnfBoardSettings link = app != null && app.Config != null
                 ? app.Config.EnfBoard : new EnfBoardSettings();
 
+            // Capture WPF state on the dispatcher. Reading the checkbox (or
+            // its label helper) from the worker throws before any upload.
+            byte bufferMode = BoardDacBufferMode();
+            string bufferLabel = BoardDacBufferLabel();
             _boardDacBusy = true;
             SetBoardDacButtonsEnabled(false);
             BoardDacStatusText.Text = "Uploading to STM32H743 DAC (" + link.Port + ")\u2026";
@@ -4437,23 +4515,26 @@ namespace Enf.OcsFFT.App.Views
                     if (plan1 != null)
                     {
                         Enf.OcsFFT.Transport.EnfDacEcho e1 = board.SetDacWaveform(
-                            0, plan1.Codes, plan1.ClockPlan.Psc, plan1.ClockPlan.Arr, plan1.TargetLoopHz);
+                            0, plan1.Codes, plan1.ClockPlan.Psc, plan1.ClockPlan.Arr, plan1.TargetLoopHz,
+                            bufferMode);   // R700b: the switch rides the config frame
                         ok1 = e1.Received == e1.Points;
-                        parts.Add("PA4 RUNNING (" + plan1.Summary + ")");
+                        parts.Add("PA4 RUNNING per firmware (" + plan1.Summary + ")");
                     }
                     if (plan2 != null)
                     {
                         Enf.OcsFFT.Transport.EnfDacEcho e2 = board.SetDacWaveform(
-                            1, plan2.Codes, plan2.ClockPlan.Psc, plan2.ClockPlan.Arr, plan2.TargetLoopHz);
+                            1, plan2.Codes, plan2.ClockPlan.Psc, plan2.ClockPlan.Arr, plan2.TargetLoopHz,
+                            bufferMode);   // R700b: the switch rides the config frame
                         ok2 = e2.Received == e2.Points;
-                        parts.Add("PA5 RUNNING (" + plan2.Summary + ")");
+                        parts.Add("PA5 RUNNING per firmware (" + plan2.Summary + ")");
                     }
                     if (plan1 != null && plan2 != null)
                     {
                         int syncMask = board.SetDacSync();
                         parts.Add("SYNC mask=" + syncMask + " (phase-aligned @ sample 0)");
                     }
-                    verdict = "Board DAC: " + string.Join("  |  ", parts.ToArray());
+                    verdict = "Board DAC ACK (" + bufferLabel + "; PA4/PA5 voltage NOT measured): "
+                        + string.Join("  |  ", parts.ToArray());
                 }
                 catch (Exception ex)
                 {
@@ -4530,10 +4611,28 @@ namespace Enf.OcsFFT.App.Views
             VdivCombo.IsEnabled = !xy;
             if (xy)
             {
-                XyChart.SetAxisTitles("AO1 (V)", "AO2 (V)");
+                XyChart.SetAxisStyle("AO1 (V)", "AO2 (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
                 UpdateStatus("XY view: AO1 on X, AO2 on Y - needs Channel B "
                     + "(wheel/rubber-band zoom sticks; double-click fits).");
             }
+        }
+
+        private void OnPreviewFit(object sender, RoutedEventArgs e)
+        {
+            var active = _xyMode ? XyChart : PreviewChart;
+            if (active != null) active.ZoomExtents();
+        }
+
+        private void OnPreviewZoomIn(object sender, RoutedEventArgs e)
+        {
+            var active = _xyMode ? XyChart : PreviewChart;
+            if (active != null) active.ZoomIn();
+        }
+
+        private void OnPreviewZoomOut(object sender, RoutedEventArgs e)
+        {
+            var active = _xyMode ? XyChart : PreviewChart;
+            if (active != null) active.ZoomOut();
         }
 
         /// <summary>True when the recipe can drive the XY view (both
@@ -4690,6 +4789,241 @@ namespace Enf.OcsFFT.App.Views
             editor.Show();
             editor.Activate();
             UpdateStatus("Opened Signal 1 (" + tableA.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) + Signal 2 (" + tableB.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) in Arb Wave Editor.");
+        }
+
+        private bool TryBuildSimExportText(out string formatted, out string suggestedExt, out string statusSummary)
+        {
+            formatted = null;
+            suggestedExt = ".txt";
+            statusSummary = "";
+
+            string recipeErr;
+            SignalRecipe recipe = BuildRecipe(out recipeErr);
+            if (recipe == null)
+            {
+                statusSummary = "Recipe invalid: " + (recipeErr ?? "unknown error");
+                return false;
+            }
+
+            int count;
+            if (!int.TryParse(SimExportCountBox != null ? SimExportCountBox.Text.Trim() : "1024",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count < 8 || count > 2000000)
+            {
+                statusSummary = "Samples (N) must be an integer between 8 and 2,000,000.";
+                return false;
+            }
+
+            int wordBits = 16, fracBits = 15;
+            if (!int.TryParse(SimExportWordBitsBox != null ? SimExportWordBitsBox.Text.Trim() : "16",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out wordBits) || wordBits < 2 || wordBits > 48)
+            {
+                statusSummary = "Word bits must be between 2 and 48.";
+                return false;
+            }
+            if (!int.TryParse(SimExportFracBitsBox != null ? SimExportFracBitsBox.Text.Trim() : "15",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out fracBits) || fracBits < 0 || fracBits > 46)
+            {
+                statusSummary = "Frac bits must be between 0 and 46.";
+                return false;
+            }
+
+            double[] ch1;
+            double[] ch2 = null;
+            int srcIdx = SimExportSourceCombo != null ? SimExportSourceCombo.SelectedIndex : 0;
+            try
+            {
+                if (srcIdx == 0)
+                {
+                    ch1 = SignalFactory.Create(recipe).Generate(count);
+                }
+                else if (srcIdx == 1 || srcIdx == 2 || srcIdx == 3 || srcIdx == 4)
+                {
+                    if (recipe.ChannelB == null && recipe.Kind != SignalRecipeKind.Iq)
+                    {
+                        if (srcIdx == 1 || srcIdx == 2 || srcIdx == 3)
+                        {
+                            statusSummary = "Enable CH2 (Signal 2) first for CH2 / Dual / Math export.";
+                            return false;
+                        }
+                        ch1 = SignalFactory.Create(recipe).Generate(count);
+                        ch2 = new double[count]; // Q = 0 for real-only XFFT stimulus
+                    }
+                    else
+                    {
+                        DualChannelSource dual = SignalFactory.CreatePair(recipe);
+                        double[][] pair = dual.GeneratePair(count);
+                        ch1 = pair[0];
+                        ch2 = pair[1];
+                        if (srcIdx == 1)
+                        {
+                            ch1 = ch2;
+                            ch2 = null;
+                        }
+                        else if (srcIdx == 3)
+                        {
+                            ch1 = SignalLabDacPlanner.ComputeMath(ch1, ch2, SelectedMathOp());
+                            ch2 = null;
+                        }
+                    }
+                }
+                else
+                {
+                    ch1 = SignalFactory.Create(recipe).Generate(count);
+                }
+            }
+            catch (Exception ex)
+            {
+                statusSummary = "Synthesis failed: " + ex.Message;
+                return false;
+            }
+
+            string delim = ",";
+            switch (SimExportDelimCombo != null ? SimExportDelimCombo.SelectedIndex : 0)
+            {
+                case 1: delim = " "; break;
+                case 2: delim = "\t"; break;
+                case 3: delim = ";"; break;
+                case 4: delim = "|"; break;
+                default: delim = ","; break;
+            }
+
+            SimNumberFormat numFmt = SimNumberFormat.Float;
+            switch (SimExportNumCombo != null ? SimExportNumCombo.SelectedIndex : 0)
+            {
+                case 1: numFmt = SimNumberFormat.DecimalInt; break;
+                case 2: numFmt = SimNumberFormat.QFixed; break;
+                case 3: numFmt = SimNumberFormat.Hex; break;
+                case 4: numFmt = SimNumberFormat.BinaryInt; break;
+                default: numFmt = SimNumberFormat.Float; break;
+            }
+
+            SimExportFileFormat fmt = SimExportFileFormat.PlainColumn;
+            switch (SimExportFormatCombo != null ? SimExportFormatCombo.SelectedIndex : 0)
+            {
+                case 0: fmt = SimExportFileFormat.PlainColumn; suggestedExt = ".txt"; break;
+                case 1: fmt = SimExportFileFormat.CsvTwoColumn; suggestedExt = ".csv"; break;
+                case 2: fmt = SimExportFileFormat.VerilogMemory; numFmt = SimNumberFormat.Hex; suggestedExt = ".mem"; break;
+                case 3: fmt = SimExportFileFormat.VerilogMemory; numFmt = SimNumberFormat.BinaryInt; suggestedExt = ".mem"; break;
+                case 4: fmt = SimExportFileFormat.XilinxCoe; suggestedExt = ".coe"; break;
+                case 5: fmt = SimExportFileFormat.VivadoXfftPackedHex; suggestedExt = ".mem"; break;
+                case 6: fmt = SimExportFileFormat.VhdlArray; suggestedExt = ".vhd"; break;
+                case 7: fmt = SimExportFileFormat.CHeaderArray; suggestedExt = ".h"; break;
+                case 8: fmt = SimExportFileFormat.MatlabLoad; suggestedExt = ".txt"; break;
+            }
+
+            if (srcIdx == 4 && fmt != SimExportFileFormat.CsvMultiColumn && fmt != SimExportFileFormat.VhdlArray && fmt != SimExportFileFormat.CHeaderArray)
+            {
+                fmt = SimExportFileFormat.VivadoXfftPackedHex;
+                suggestedExt = ".mem";
+            }
+
+            var opt = new SignalExportOptions
+            {
+                Format = fmt,
+                Delimiter = delim,
+                NumFmt = numFmt,
+                FpFmt = new FixedPointFormat { WordBits = wordBits, FractionalBits = fracBits, Signed = true },
+                IncludeIndex = true,
+                UseTimeAxis = SimExportTimeCheck != null && SimExportTimeCheck.IsChecked == true,
+                IncludeHeader = SimExportHeaderCheck == null || SimExportHeaderCheck.IsChecked == true,
+                SampleRateHz = recipe.SampleRateHz
+            };
+
+            double[][] cols = (ch2 != null && (srcIdx == 2 || srcIdx == 4)) ? new[] { ch1, ch2 } : new[] { ch1 };
+            if (fmt == SimExportFileFormat.CsvTwoColumn && cols.Length > 1)
+                opt.Format = SimExportFileFormat.CsvMultiColumn;
+
+            formatted = SimDataExporter.ExportMulti(cols, opt);
+            statusSummary = count.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
+                + recipe.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz ("
+                + opt.Format + ", " + opt.NumFmt + ")";
+            return true;
+        }
+
+        private void OnExportSimData(object sender, RoutedEventArgs e)
+        {
+            string text, ext, summary;
+            if (!TryBuildSimExportText(out text, out ext, out summary))
+            {
+                if (SimExportStatusText != null) SimExportStatusText.Text = summary;
+                return;
+            }
+
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export Signal Vector for Vivado / MATLAB / Simulation",
+                DefaultExt = ext,
+                FileName = "signal_stimulus" + ext,
+                Filter = "All supported (*" + ext + ")|*" + ext + "|Text (*.txt)|*.txt|CSV (*.csv)|*.csv|Vivado Memory (*.mem)|*.mem|Xilinx COE (*.coe)|*.coe|VHDL (*.vhd)|*.vhd|C Header (*.h)|*.h|All files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            File.WriteAllText(dlg.FileName, text, new UTF8Encoding(false));
+            if (SimExportStatusText != null)
+                SimExportStatusText.Text = "Saved " + summary + " -> " + Path.GetFileName(dlg.FileName);
+        }
+
+        private void OnCopySimData(object sender, RoutedEventArgs e)
+        {
+            string text, ext, summary;
+            if (!TryBuildSimExportText(out text, out ext, out summary))
+            {
+                if (SimExportStatusText != null) SimExportStatusText.Text = summary;
+                return;
+            }
+            Clipboard.SetText(text);
+            if (SimExportStatusText != null)
+                SimExportStatusText.Text = "Copied " + summary + " to clipboard.";
+        }
+
+        private void OnSendToDspLab(object sender, RoutedEventArgs e)
+        {
+            string recipeErr;
+            SignalRecipe recipe = BuildRecipe(out recipeErr);
+            if (recipe == null)
+            {
+                if (SimExportStatusText != null) SimExportStatusText.Text = "Recipe invalid: " + (recipeErr ?? "unknown error");
+                return;
+            }
+            int count;
+            if (!int.TryParse(SimExportCountBox != null ? SimExportCountBox.Text.Trim() : "1024",
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count < 16 || count > 262144)
+            {
+                count = 1024;
+            }
+
+            double[] ch1;
+            double[] ch2 = null;
+            int srcIdx = SimExportSourceCombo != null ? SimExportSourceCombo.SelectedIndex : 0;
+            if ((recipe.ChannelB != null || recipe.Kind == SignalRecipeKind.Iq) && (srcIdx == 1 || srcIdx == 2 || srcIdx == 3 || srcIdx == 4))
+            {
+                DualChannelSource dual = SignalFactory.CreatePair(recipe);
+                double[][] pair = dual.GeneratePair(count);
+                ch1 = pair[0];
+                ch2 = pair[1];
+                if (srcIdx == 1) { ch1 = ch2; ch2 = null; }
+                else if (srcIdx == 3) { ch1 = SignalLabDacPlanner.ComputeMath(ch1, ch2, SelectedMathOp()); ch2 = null; }
+            }
+            else
+            {
+                ch1 = SignalFactory.Create(recipe).Generate(count);
+            }
+
+            Services.DspLabBridge.PublishStimulus(ch1, ch2, recipe.SampleRateHz,
+                "Signal Lab · " + recipe.Kind + " (" + count.ToString(CultureInfo.InvariantCulture) + " pts)");
+            Services.DspLabBridge.RequestOpenInstrument(WorkbenchInstruments.DspLab);
+            if (SimExportStatusText != null)
+                SimExportStatusText.Text = "Sent " + count.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
+                    + recipe.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz to DSP Lab.";
+        }
+
+        private void OnRunSigLabAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var conv = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunConvolutionStepperAndRocAa1(0.65, true, fault ? 1.05 : 0.72);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("SignalLab", twin, fault, 2e6, 50e3);
+            if (EditingLayerStatusText != null)
+                EditingLayerStatusText.Text = "[AA3 SignalLab] BIBO=" + conv.IsBiboStable + " | " + audit;
         }
     }
 }

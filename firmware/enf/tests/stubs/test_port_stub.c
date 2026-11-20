@@ -446,7 +446,7 @@ int main(void)
               stub_tim3.ARR == 1199u &&
               stub_tim6.PSC == 0u && stub_tim8.PSC == 0u &&
               stub_tim3.PSC == 0u);
-        check("engine: PA3 (CH1) + PA6 (CH2) + PF7 (CH3) analog",
+        check("engine: PF7 (CH1/ADC3) + PA6 (CH2/ADC2) + PA3 (CH3/ADC1) analog",
               stub_gpioa_modes[3] == GPIO_MODE_ANALOG &&
               stub_gpioa_modes[6] == GPIO_MODE_ANALOG &&
               stub_gpiof_modes[7] == GPIO_MODE_ANALOG);
@@ -494,10 +494,10 @@ int main(void)
         check("engine: NDTR movement gated the invalidate (R243h)",
               stub_invalidate_calls > 0);
 
-        /* per-channel sample read: each engine has ITS OWN ring */
-        stub_adc_ring[0][0] = 0x8000u;         /* ch0 mid-scale -> 0 */
-        stub_adc_ring[1][1] = 0xFFFFu;         /* ch1 full-scale -> 32767 */
-        stub_adc_ring[2][1] = 0x7FFFu;         /* ch2 one-below-mid -> -1 */
+        /* per-channel sample read: CH1->ADC3(ring[2]), CH2->ADC2(ring[1]), CH3->ADC1(ring[0]) */
+        stub_adc_ring[2][0] = 0x8000u;         /* ch0 (ADC3) mid-scale -> 0 */
+        stub_adc_ring[1][1] = 0xFFFFu;         /* ch1 (ADC2) full-scale -> 32767 */
+        stub_adc_ring[0][1] = 0x7FFFu;         /* ch2 (ADC1) one-below-mid -> -1 */
         check("engine: sample(ch) reads ring[ch] (offset-binary ^ 0x8000)",
               port->engine_sample(0, 0u, 16) == 0 &&
               port->engine_sample(1, 1u, 16) == 32767 &&
@@ -518,10 +518,10 @@ int main(void)
          * mid-scale is 0x80 -- not 0x8000. Proving it here pins the
          * ring's 8-bit content convention, which is what the R590
          * left-alignment math depends on. */
-        stub_adc_ring[0][2] = 0x0080u;         /* 8-bit mid-scale */
+        stub_adc_ring[2][2] = 0x0080u;         /* 8-bit mid-scale on CH1 (ADC3) */
         check("engine: 8-bit mid-scale (code 128) is exactly zero (R590)",
               port->engine_sample(0, 2u, 8) == 0);
-        stub_adc_ring[0][3] = 0x00FFu;         /* 8-bit full-scale */
+        stub_adc_ring[2][3] = 0x00FFu;         /* 8-bit full-scale on CH1 (ADC3) */
         check("engine: 8-bit full-scale (code 255) left-aligns to 32512 (R590)",
               port->engine_sample(0, 3u, 8) == 32512);
 
@@ -555,8 +555,8 @@ int main(void)
               port->engine_start(NULL, 200000u, 12u, 85u) == 0);
         check("engine: the ADC resolution register follows the ask (12B)",
               stub_adc_init_by[0].Resolution == ADC_RESOLUTION_12B);
-        stub_adc_ring[0][2] = 0x0800u;    /* the 12-bit mid-scale code */
-        stub_adc_ring[0][3] = 0x0FFFu;    /* the 12-bit full-scale code */
+        stub_adc_ring[2][2] = 0x0800u;    /* the 12-bit mid-scale code on CH1 (ADC3) */
+        stub_adc_ring[2][3] = 0x0FFFu;    /* the 12-bit full-scale code on CH1 (ADC3) */
         check("engine: a 12-bit code normalizes into the 16-bit container",
               port->engine_sample(0, 2u, 12) == 0 &&
               port->engine_sample(0, 3u, 12) == 32752);
@@ -649,6 +649,38 @@ int main(void)
               port->engine_start(NULL, 44172u, 8u, 8105u) == -1);
         check("engine: the P1 default's ceiling is above the 2.0 M cap (unchanged law)",
               port->engine_start(NULL, 2000000u, 16u, 85u) == 0);
+
+        /* R700 (his 2x bench): the kernel clock is SILICON, not the .ioc's
+         * wish. Above Rev Y the converter's kernel is halved internally
+         * (18 MHz), so 16-bit at 8.5 c can only be paced to 1.06 MS/s —
+         * 2.0 MS/s is refused instead of arming a pace the SAR cannot keep
+         * (which used to drop every second trigger and read every tone at
+         * DOUBLE its frequency). The 8-bit rung keeps its headroom, and
+         * the refusal names its stage. */
+        port->engine_stop(NULL);
+        stub_hal_revision = 0x2003u;
+        check("engine: Rev V's 18 MHz kernel refuses 16-bit @ 2.0 MS/s (the 2x law)",
+              port->engine_start(NULL, 2000000u, 16u, 85u) == -1);
+        check("engine: Rev V still arms 16-bit @ 1.0 MS/s (ceiling 1,058,823)",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0);
+        check("engine: Rev V's 16-bit ceiling edge is 1,058,823 Hz exactly",
+              port->engine_start(NULL, 1058823u, 16u, 85u) == 0 &&
+              port->engine_start(NULL, 1058824u, 16u, 85u) == -1);
+        check("engine: Rev V's 8-bit 1.5 c rung still reaches 3.0 MS/s",
+              port->engine_start(NULL, 3000000u, 8u, 15u) == 0 &&
+              port->engine_start(NULL, 3000001u, 8u, 15u) == -1);
+        {
+            ENF_AdcStartFault vfault;
+            check("engine: the Rev V refusal carries the RATE_WINDOW stage",
+                  port->engine_start(NULL, 2000000u, 16u, 85u) == -1 &&
+                  port->engine_start_fault(NULL, &vfault) == 1 &&
+                  vfault.stage == ENF_ADC_START_RATE_WINDOW &&
+                  vfault.revision == 0x2003u);
+        }
+        stub_hal_revision = REV_ID_Y;
+        check("engine: Rev Y keeps the published 36 MHz ceiling (2,117,647)",
+              port->engine_start(NULL, 2117647u, 16u, 85u) == 0 &&
+              port->engine_start(NULL, 2117648u, 16u, 85u) == -1);
     }
 
     /* The optional START evidence is a record of the actual failed branch,
@@ -780,8 +812,8 @@ int main(void)
                 DAC_CR_DMAEN1 | DAC_CR_EN1) |
                ((DAC_CR_TSEL1_2 | DAC_CR_TSEL1_1 | DAC_CR_TEN1 |
                  DAC_CR_DMAEN1 | DAC_CR_EN1) << 16)));
-        check("tones: MCR = 0 (normal mode, output buffer ON)",
-              stub_dac1.MCR == 0u);
+        check("tones: MCR = HFSEL(01) with normal mode, output buffer ON (MODE=000)",
+              stub_dac1.MCR == (1u << 14));
         check("tones: DAC clock via APB1LENR + TIM7 clock macro",
               (stub_rcc.APB1LENR & RCC_APB1LENR_DAC12EN) != 0u &&
               (stub_rcc_enables & 16u) != 0u);
@@ -970,6 +1002,45 @@ int main(void)
               && port->pwm_pattern_stop(NULL, 8u) == -1);
     }
 
+    /* A stale/foreign DMA2 stream is not grounds to lose a working
+     * encoder. Try the next free stream BEFORE altering its timer pin. */
+    reset_stubs();
+    {
+        static const uint32_t wave[4] = { 0u, 60u, 0u, 0u };
+        int rc;
+        stub_dma2_stream0.CR = 0u;
+        stub_dma2_stream1.CR = 0u;
+        stub_dma_init_refuse[8] = 1; /* Stream0 refuses HAL_DMA_Init */
+        rc = port->pwm_pattern_apply(NULL, 4u, wave, 4u, 0u, 59u, 0u, 0u);
+        check("encoder DMA: failed Stream0 init falls back to free Stream1",
+              rc == 0 && stub_dma_started[8] == 0
+              && stub_dma_started[9] == 1
+              && stub_dma_req[9] == DMA_REQUEST_TIM16_UP);
+        (void)port->pwm_pattern_stop(NULL, 4u);
+        stub_dma_init_refuse[8] = 0;
+        stub_dma2_stream0.CR = DMA_SxCR_EN; /* another peripheral owns it */
+        rc = port->pwm_pattern_apply(NULL, 5u, wave, 4u, 0u, 59u, 0u, 0u);
+        check("encoder DMA: foreign enabled Stream0 is not DeInit'ed or stolen",
+              rc == 0 && stub_dma2_stream0.CR == DMA_SxCR_EN
+              && stub_dma_started[9] == 2);
+        (void)port->pwm_pattern_stop(NULL, 5u);
+        stub_dma2_stream1.CR = DMA_SxCR_EN;
+        stub_dma2_stream2.CR = DMA_SxCR_EN;
+        stub_dma2_stream3.CR = DMA_SxCR_EN;
+        {
+            uint32_t old_ccer = TIM16->CCER;
+            uint32_t old_cr1 = TIM16->CR1;
+            check("encoder DMA: all streams busy refuses before changing the output",
+                  port->pwm_pattern_apply(NULL, 4u, wave, 4u, 0u, 59u, 0u, 0u) != 0
+                  && TIM16->CCER == old_ccer && TIM16->CR1 == old_cr1
+                  && stub_dma2_stream0.CR == DMA_SxCR_EN);
+        }
+        stub_dma2_stream0.CR = 0u;
+        stub_dma2_stream1.CR = 0u;
+        stub_dma2_stream2.CR = 0u;
+        stub_dma2_stream3.CR = 0u;
+    }
+
     /* == 10. the AWG engine (R282m — the host's plan on real registers) =====
      *
      * THE ARITHMETIC THIS SECTION PINS (his calculation order):
@@ -1019,8 +1090,8 @@ int main(void)
               stub_dma_dir[2] == DMA_MEMORY_TO_PERIPH &&
               stub_dma1_stream2.NDTR == 100u &&
               stub_dma_dst[2] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R1);
-        check("awg: ch A's DAC CR = TEN|TSEL(TIM7)|DMAEN|EN",
-              stub_dac1.CR == cr_a && stub_dac1.MCR == 0u);
+        check("awg: ch A's DAC CR = TEN|TSEL(TIM7)|DMAEN|EN and buffered MCR (HFSEL=01)",
+              stub_dac1.CR == cr_a && stub_dac1.MCR == (1u << 14));
         check("awg: the D-cache CLEAN covers the used span rounded to a line"
               " (200 B -> 224)",
               stub_clean_calls == cleans_before + 1 && stub_clean_addr != NULL &&
@@ -1093,18 +1164,36 @@ int main(void)
          * out); 1 MHz stays accepted. */
         apply_rc = ENF_DeviceInstance.port->dac_apply(
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 119u);
-        check("awg: 2 MHz pacing ACCEPTED (the R282aa law — the settle physics is the host's verdict line, never a hidden refusal)",
+        check("awg: 2 MHz pacing ACCEPTED (the R282aa law — MODE=010, HFSEL=01)",
               apply_rc == 0 && stub_tim7.ARR == 119u &&
               stub_dma1_stream2.NDTR == 100u &&
-              (stub_tim7.CR1 & TIM_CR1_CEN) != 0u);
+              (stub_tim7.CR1 & TIM_CR1_CEN) != 0u &&
+              stub_dac1.MCR == ((1u << 14) | 0x2u));
+        {
+            uint8_t rx[8];
+            uint32_t before = ENF_PortDiagSuppressed();
+            /* DAC-only: no ADC/LA streaming to suppress the periodic UART.
+             * The fast AWG itself must hold diagnostics during its run. */
+            ENF_DeviceInstance.streaming = 0u;
+            stub_dwt.CYCCNT += 480u * 1005000u;
+            (void)ENF_DeviceInstance.port->uart_rx(NULL, rx, sizeof(rx));
+            check("awg: >250 kS/s DAC-only run suppresses blocking 1s UART diagnostics",
+                  ENF_PortDiagSuppressed() > before
+                  && (stub_tim7.CR1 & TIM_CR1_CEN) != 0u);
+        }
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
         apply_rc = ENF_DeviceInstance.port->dac_apply(
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 239u);
-        check("awg: exactly 1 MHz pacing accepted (fs = 240 MHz/240)",
+        check("awg: exactly 1 MHz pacing accepted with buffer ON (MODE=000, HFSEL=01)",
               apply_rc == 0 && stub_tim7.ARR == 239u &&
               stub_dma1_stream2.NDTR == 100u &&
-              240000000u / 240u == 1000000u);
+              240000000u / 240u == 1000000u &&
+              stub_dac1.MCR == (1u << 14));
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
+        apply_rc = ENF_DeviceInstance.port->dac_apply(
+            ENF_DeviceInstance.port->ctx, 0, awg_codes, 16u, 0u, 7u);
+        check("awg: 30 MS/s (> 24 MS/s DMA/DAC ceiling) is honestly REFUSED",
+              apply_rc == -1);
 
         /* 5) the ownership guard: someone else's stream is an honest -1 */
         stub_dma1_stream2.CR = DMA_SxCR_EN;      /* pretend an owner came */
@@ -1131,7 +1220,6 @@ int main(void)
         check("awg: the tones REFUSE while the AWG owns the streams",
               ENF_DAC_TestTones() == -1);
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
-        (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 1);
 
         /* 7) R122 (his bench: the FIRST send broke the OTHER channel —
          * "only the first time; the second send is fine"): the boot
@@ -1147,8 +1235,13 @@ int main(void)
               stub_tim2.PSC == 0u && stub_tim2.ARR == 11999u &&
               stub_dma1_stream3.NDTR == 200u &&
               (stub_tim7.CR1 & TIM_CR1_CEN) == 0u);
+        (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 1);
+        check("r122: explicit STOP also parks a boot tone with no AWG upload",
+              stub_dac1.CR == 0u &&
+              (stub_tim2.CR1 & TIM_CR1_CEN) == 0u &&
+              (stub_dma1_stream3.CR & DMA_SxCR_EN) == 0u);
         ENF_DAC_TestTones_Stop();
-        check("r122: TestTones_Stop retires the survivor + its pacer (CR 0, TIM2 CEN clear)",
+        check("r122: TestTones_Stop remains idempotent after explicit stop",
               stub_dac1.CR == 0u &&
               (stub_tim2.CR1 & TIM_CR1_CEN) == 0u);
 
@@ -1375,6 +1468,22 @@ int main(void)
               ENF_IN_SDRAM((void *)(uintptr_t)0x24000000u) == 0);
         check("r166: the macro never overflows on a real pointer",
               ENF_IN_SDRAM(fake_bank) == 0);
+        check("r718: upper RAM_D2 LA window starts at 0x30024000 (144 KiB) above ETH/lwIP/ADC rings",
+              ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30024000u) == 1
+              && ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30047FFFu) == 1
+              && ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30023FFFu) == 0
+              && ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30048000u) == 0);
+        check("r718: lower RAM_D2 (0x30000000..0x30023FFF) is reserved for ETH/lwIP/ADC",
+              ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30000000u) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30006000u) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x3000C000u) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30023FFFu) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30024000u) == 0);
+        check("r719: RAM_D1 AXI SRAM window covers 0x24000000..0x2407FFFF (512 KiB)",
+              ENF_IN_RAM_D1((void *)(uintptr_t)0x24000000u) == 1
+              && ENF_IN_RAM_D1((void *)(uintptr_t)0x2407FFFFu) == 1
+              && ENF_IN_RAM_D1((void *)(uintptr_t)0x23FFFFFFu) == 0
+              && ENF_IN_RAM_D1((void *)(uintptr_t)0x24080000u) == 0);
     }
 
     /* ---- R184: silicon VREFINT measurement + non-intrusive streaming cache ---- */
@@ -1394,9 +1503,9 @@ int main(void)
         stub_vrefint_raw = 20000u;
         uv_live = port->vref_measure_uv(NULL);
         port->engine_stop(NULL);
-        check("r184: vref_measure_uv averages 8 VREFINT samples @ 810.5c when idle and caches during DMA",
+        check("r184: vref_measure_uv averages 8 VREFINT samples @ 810.5c when idle, disables VREFEN, and caches during DMA",
               uv_idle == 3279973u
-              && (stub_adc3_common.CCR & ADC_CCR_VREFEN) != 0u
+              && (stub_adc3_common.CCR & ADC_CCR_VREFEN) == 0u
               && polls_before == 8
               && uv_live == 3279973u
               && stub_vref_poll_calls == 8);
@@ -1718,13 +1827,13 @@ int main(void)
         uint16_t pairs;
         uint32_t k;
 
-        /* 1) ADC 65,536-sample deep SDRAM staging ring across 3x RAM_D2 wraps */
+        /* 1) ADC 65,536-sample deep SDRAM staging ring across 3x RAM_D2 wraps (CH1 = ADC3 = ring[2]) */
         ENF_STM32_SetAdcStageForce(1u);
         check("r186: ADC deep SDRAM staging arms cleanly",
               port->engine_start(NULL, 500000u, 16u, 85u) == 0);
         /* Batch 1: 12,000 samples [0..11999] */
         for (k = 0u; k < 12000u; k++) {
-            stub_adc_ring[0][k] = (uint16_t)(0x8000u + (k & 0x0FFFu));
+            stub_adc_ring[2][k] = (uint16_t)(0x8000u + (k & 0x0FFFu));
         }
         stub_dma1_stream1.NDTR = ENF_ADC_RING - 12000u;
         stub_dma1_stream4.NDTR = ENF_ADC_RING - 12000u;
@@ -1732,7 +1841,7 @@ int main(void)
         (void)port->engine_status(NULL, 0u, &adc_lost);
         /* Batch 2: wrap past 16,384 to 26,000 (overwrites RAM_D2 [0..9615]!) */
         for (k = 12000u; k < 26000u; k++) {
-            stub_adc_ring[0][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 5000u + (k & 0x0FFFu));
+            stub_adc_ring[2][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 5000u + (k & 0x0FFFu));
         }
         stub_dma1_stream1.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
         stub_dma1_stream4.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
@@ -1740,7 +1849,7 @@ int main(void)
         /* Batch 3: wrap again to 40,000 total samples (still <= 65,536 SDRAM stage!) */
         (void)port->engine_status(NULL, 0u, &adc_lost);
         for (k = 26000u; k < 40000u; k++) {
-            stub_adc_ring[0][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 9000u + (k & 0x0FFFu));
+            stub_adc_ring[2][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 9000u + (k & 0x0FFFu));
         }
         stub_dma1_stream1.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
         stub_dma1_stream4.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
@@ -2066,6 +2175,71 @@ int main(void)
                   pairs == 1u && rle_samples == 24u && rle_wrd[0] == 0x01u
                   && (stub_dac1.CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) == (DAC_CR_EN1 | (DAC_CR_EN1 << 16)));
         }
+        /* The new ceiling must arm both finite and circular-DMA Live paths.
+         * This checks configuration, NOT 30 MS/s physical DMA throughput. */
+        reset_stubs();
+        check("experimental 30 MS/s Live is gated when Max-Perf is off",
+              port->logic_stream_start(NULL, 30000000u, 128u, ENF_LOGIC_GROUP_H)
+                  == ENF_LOGIC_ERR_CONFIG);
+        (void)port->logic_maxperf(NULL, 1u);
+        check("experimental 30 MS/s Live arms TIM4 / 8 and FIFO in Max-Perf",
+              port->logic_stream_start(NULL, 30000000u, 128u, ENF_LOGIC_GROUP_H) == 0
+              && stub_tim4.ARR == 7u && stub_tim4.PSC == 0u
+              && stub_last_dma != NULL && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
+              && stub_last_dma->Init.MemBurst == DMA_MBURST_INC4);
+        port->logic_stop(NULL);
+        (void)port->logic_maxperf(NULL, 0u);
+        /* The new timer step must also work through the Live DBM/FIFO path.
+         * No stub can establish physical DMA throughput or wire delivery. */
+        reset_stubs();
+        check("experimental TIM4 / 7 Live requires Max-Perf",
+              port->logic_stream_start(NULL, 34285714u, 128u, ENF_LOGIC_GROUP_H)
+                  == ENF_LOGIC_ERR_CONFIG);
+        (void)port->logic_maxperf(NULL, 1u);
+        check("retired TIM4 / 7 Live refused with Max-Perf too",
+              port->logic_stream_start(NULL, 34285714u, 128u, ENF_LOGIC_GROUP_H)
+                  == ENF_LOGIC_ERR_CONFIG);
+        port->logic_stop(NULL);
+        (void)port->logic_maxperf(NULL, 0u);
+
+        /* 40 MS/s uses the same gated circular DMA path; this only proves
+         * simulated register configuration, not sustained silicon throughput. */
+        reset_stubs();
+        check("experimental TIM4 / 6 Live requires Max-Perf",
+              port->logic_stream_start(NULL, 40000000u, 128u, ENF_LOGIC_GROUP_H)
+                  == ENF_LOGIC_ERR_CONFIG);
+        (void)port->logic_maxperf(NULL, 1u);
+        check("experimental TIM4 / 6 Live arms ARR=5 and FIFO",
+              port->logic_stream_start(NULL, 40000000u, 128u, ENF_LOGIC_GROUP_H) == 0
+              && stub_tim4.ARR == 5u && stub_tim4.PSC == 0u
+              && stub_last_dma != NULL && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
+              && stub_last_dma->Init.MemBurst == DMA_MBURST_INC4);
+        port->logic_stop(NULL);
+        (void)port->logic_maxperf(NULL, 0u);
+
+        reset_stubs();
+        check("experimental TIM4 / 5 Live requires Max-Perf",
+              port->logic_stream_start(NULL, 48000000u, 128u, ENF_LOGIC_GROUP_H)
+                  == ENF_LOGIC_ERR_CONFIG);
+        (void)port->logic_maxperf(NULL, 1u);
+        check("experimental TIM4 / 5 Live arms ARR=4 and FIFO",
+              port->logic_stream_start(NULL, 48000000u, 128u, ENF_LOGIC_GROUP_H) == 0
+              && stub_tim4.ARR == 4u && stub_tim4.PSC == 0u
+              && stub_last_dma != NULL && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE);
+        port->logic_stop(NULL);
+        (void)port->logic_maxperf(NULL, 0u);
+
+        /* Retired /4: timer arithmetic is exact, but the arm must refuse it. */
+        reset_stubs();
+        check("retired TIM4 / 4 Live refused without Max-Perf",
+              port->logic_stream_start(NULL, 60000000u, 128u, ENF_LOGIC_GROUP_H)
+                  == ENF_LOGIC_ERR_CONFIG);
+        (void)port->logic_maxperf(NULL, 1u);
+        check("retired TIM4 / 4 Live refused even in Max-Perf mode",
+              port->logic_stream_start(NULL, 60000000u, 128u, ENF_LOGIC_GROUP_H)
+                  == ENF_LOGIC_ERR_CONFIG);
+        port->logic_stop(NULL);
+        (void)port->logic_maxperf(NULL, 0u);
 
         /* R694 (LA audit M-3): the other half of that hold-back.
          *
@@ -2234,6 +2408,116 @@ int main(void)
                   && run_before_done == 1u
                   && run_after_done == 0u);
         }
+
+        reset_stubs();
+        {
+            /* R719: 3-wire 1 MS/s SPI (ARR=59 -> 4 MHz DMA word clock) on TIM1(PA8)+TIM16(PB8)+TIM17(PB9):
+             * stale SR_UIF from software EGR=UG must be cleared before sync_start,
+             * held counters stay stopped at CNT=0, and sync_start releases all 3 timers together. */
+            uint32_t sclk_tbl[8] = { 0u, 0u, 0u, 0u, 60u, 60u, 0u, 0u };
+            uint32_t mosi_tbl[8] = { 0u, 0u, 0u, 0u, 60u, 60u, 60u, 60u };
+            uint32_t cs_tbl[8]   = { 60u, 60u, 0u, 0u, 0u, 0u, 0u, 60u };
+            int rc0 = port->pwm_pattern_apply_ex(NULL, 0u, sclk_tbl, 8u, 0u, 59u, 0u, 0u, 1u, 1u);
+            int rc4 = port->pwm_pattern_apply_ex(NULL, 4u, mosi_tbl, 8u, 0u, 59u, 0u, 0u, 1u, 1u);
+            int rc5 = port->pwm_pattern_apply_ex(NULL, 5u, cs_tbl,   8u, 0u, 59u, 0u, 0u, 1u, 1u);
+            uint8_t pre_held = (uint8_t)(((TIM1->CR1 & TIM_CR1_CEN) == 0u)
+                                      && ((TIM16->CR1 & TIM_CR1_CEN) == 0u)
+                                      && ((TIM17->CR1 & TIM_CR1_CEN) == 0u));
+            uint8_t uif_clear = (uint8_t)(((TIM1->SR & TIM_SR_UIF) == 0u)
+                                       && ((TIM16->SR & TIM_SR_UIF) == 0u)
+                                       && ((TIM17->SR & TIM_SR_UIF) == 0u));
+            uint8_t started = port->pwm_pattern_sync_start(NULL, (uint8_t)((1u << 0) | (1u << 4) | (1u << 5)));
+            uint8_t post_cen = (uint8_t)(((TIM1->CR1 & TIM_CR1_CEN) != 0u)
+                                      && ((TIM16->CR1 & TIM_CR1_CEN) != 0u)
+                                      && ((TIM17->CR1 & TIM_CR1_CEN) != 0u));
+            (void)port->pwm_pattern_stop(NULL, 0u);
+            (void)port->pwm_pattern_stop(NULL, 4u);
+            (void)port->pwm_pattern_stop(NULL, 5u);
+            check("r719: 3-wire 1 MS/s SPI (ARR=59) holds TIM1/TIM16/TIM17 with UIF cleared and sync-starts all 3",
+                  rc0 == 0 && rc4 == 0 && rc5 == 0
+                  && pre_held == 1u && uif_clear == 1u
+                  && started == (uint8_t)((1u << 0) | (1u << 4) | (1u << 5))
+                  && post_cen == 1u);
+        }
+    }
+
+    /* Same TIM1 counter, three independent CCRs/DMA streams. This is a
+     * register/DMAMUX stub, NOT a pin timing measurement at 4 MHz. */
+    reset_stubs();
+    {
+        uint32_t a[8] = { 0u, 0u, 0u, 60u, 60u, 0u, 0u, 0u };
+        uint32_t b[8] = { 60u, 60u, 0u, 0u, 60u, 60u, 60u, 60u };
+        uint32_t c[8] = { 0u, 0u, 60u, 60u, 60u, 60u, 0u, 0u };
+        uint8_t mask = (uint8_t)((1u << 0) | (1u << 1) | (1u << 2));
+        int x = port->pwm_pattern_apply_ex(NULL, 0u, a, 8u, 0u, 59u, 0u, 0u, 0u, 1u);
+        int y = port->pwm_pattern_apply_ex(NULL, 1u, b, 8u, 0u, 59u, 0u, 0u, 0u, 1u);
+        int z = port->pwm_pattern_apply_ex(NULL, 2u, c, 8u, 0u, 59u, 0u, 0u, 0u, 1u);
+        uint8_t pre = (uint8_t)(((TIM1->CR1 & TIM_CR1_CEN) == 0u)
+            && ((TIM1->DIER & TIM_DIER_UDE) == 0u));
+        uint8_t partial = port->pwm_pattern_sync_start(NULL, 1u);
+        uint8_t started = port->pwm_pattern_sync_start(NULL, mask);
+        check("encoder TIM1 3-wire: held group uses one counter and three TIM1_UP DMA streams",
+              port->pwm_pattern_shared_tim1 == 1u
+              && x == 0 && y == 0 && z == 0 && pre && partial == 0u
+              && started == mask && (TIM1->CR1 & TIM_CR1_CEN) != 0u
+              && (TIM1->DIER & TIM_DIER_UDE) != 0u
+              && stub_dma_req[8] == DMA_REQUEST_TIM1_UP
+              && stub_dma_req[9] == DMA_REQUEST_TIM1_UP
+              && stub_dma_req[10] == DMA_REQUEST_TIM1_UP
+              && stub_dma_mode[8] == DMA_CIRCULAR
+              && stub_dma_mode[9] == DMA_CIRCULAR
+              && stub_dma_mode[10] == DMA_CIRCULAR
+              && stub_dma_dst[8] != stub_dma_dst[9]
+              && stub_dma_dst[9] != stub_dma_dst[10]
+              && port->pwm_pattern_is_running(NULL, 0u)
+              && port->pwm_pattern_is_running(NULL, 1u)
+              && port->pwm_pattern_is_running(NULL, 2u));
+        (void)port->pwm_pattern_stop(NULL, 2u);
+        check("encoder TIM1: stop CS leaves SCLK/MOSI DMA and counter running",
+              !port->pwm_pattern_is_running(NULL, 2u)
+              && port->pwm_pattern_is_running(NULL, 0u)
+              && port->pwm_pattern_is_running(NULL, 1u)
+              && (TIM1->CR1 & TIM_CR1_CEN) != 0u
+              && (TIM1->DIER & TIM_DIER_UDE) != 0u);
+        (void)port->pwm_pattern_stop(NULL, 0u);
+        (void)port->pwm_pattern_stop(NULL, 1u);
+        check("encoder TIM1: last stop disables UDE and counter",
+              (TIM1->DIER & TIM_DIER_UDE) == 0u
+              && (TIM1->CR1 & TIM_CR1_CEN) == 0u);
+    }
+    reset_stubs();
+    {
+        uint32_t p[4] = { 0u, 60u, 0u, 0u };
+        int i, first = 1, second = 1;
+        uint8_t mask = (uint8_t)((1u << 0) | (1u << 1) | (1u << 2));
+        for (i = 0; i < 3; i++)
+            first &= port->pwm_pattern_apply_ex(NULL, (uint8_t)i, p, 4u,
+                                                 0u, 59u, 0u, 0u, 1u, 1u) == 0;
+        first &= port->pwm_pattern_sync_start(NULL, mask) == mask;
+        stub_dma2_stream0.NDTR = 0u;
+        stub_dma2_stream1.NDTR = 0u;
+        stub_dma2_stream2.NDTR = 0u;
+        for (i = 0; i < 3; i++)
+            first &= !port->pwm_pattern_is_running(NULL, (uint8_t)i);
+        /* DMA finished, not explicitly stopped: its idle outputs still
+         * hold their driven levels, but are not static PWM siblings. */
+        for (i = 0; i < 3; i++)
+            second &= port->pwm_pattern_apply_ex(NULL, (uint8_t)i, p, 4u,
+                                                  0u, 59u, 0u, 0u, 1u, 1u) == 0;
+        second &= port->pwm_pattern_sync_start(NULL, mask) == mask;
+        check("encoder TIM1: paced finite burst can re-arm all wires after idle hold",
+              first && second && (TIM1->CR1 & TIM_CR1_CEN) != 0u);
+        for (i = 0; i < 3; i++) (void)port->pwm_pattern_stop(NULL, (uint8_t)i);
+    }
+    reset_stubs();
+    {
+        uint32_t p[4] = { 0u, 60u, 0u, 0u };
+        int first = port->pwm_pattern_apply_ex(NULL, 5u, p, 4u, 0u, 59u, 0u, 0u, 0u, 1u);
+        int alias = port->pwm_pattern_apply_ex(NULL, 6u, p, 4u, 0u, 59u, 0u, 0u, 0u, 1u);
+        (void)port->pwm_pattern_stop(NULL, 5u);
+        check("encoder TIM17 CH1/CH1N: alias takes over and parks old pin",
+              first == 0 && alias == 0
+              && (TIM17->CCER & TIM_CCER_CC1E) == 0u);
     }
 
     /* ================= R671: the ten-row firmware round ================= */
@@ -2343,6 +2627,64 @@ int main(void)
         check("r671 r-02: 20 MS/s is exact (240/12)",
               ENF_LogicSolveTimerRate(ENF_TIM_CLK, 20000000u, &psc, &arr)
                   == 20000000u && arr == 11u);
+        check("experimental 24 MS/s is an exact TIM4 divisor (240/10)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 24000000u, &psc, &arr)
+                  == 24000000u && psc == 0u && arr == 9u);
+        check("experimental 30 MS/s is an exact TIM4 divisor (240/8)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 30000000u, &psc, &arr)
+                  == 30000000u && psc == 0u && arr == 7u);
+        check("experimental TIM4 / 7 returns the rounded integer Hz and ARR=6",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 34285714u, &psc, &arr)
+                  == 34285714u && psc == 0u && arr == 6u);
+        check("experimental 40 MS/s is an exact TIM4 divisor (240/6)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 40000000u, &psc, &arr)
+                  == 40000000u && psc == 0u && arr == 5u);
+        check("48 MS/s is exact TIM4 / 5 (timer law, not hardware throughput)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 48000000u, &psc, &arr)
+                  == 48000000u && psc == 0u && arr == 4u);
+        check("60 MS/s is exact TIM4 / 4 (timer law, not hardware throughput)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 60000000u, &psc, &arr)
+                  == 60000000u && psc == 0u && arr == 3u);
+        {
+            int normal, maxp24, maxp30, retired34, maxp40, maxp48, maxp60, over60, timer_exact;
+            port->logic_stop(NULL);
+            (void)port->logic_maxperf(NULL, 0u);
+            normal = port->logic_start(NULL, 30000000u, 1024u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            (void)port->logic_maxperf(NULL, 1u);
+            maxp24 = port->logic_start(NULL, 24000000u, 1024u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            port->logic_stop(NULL);
+            maxp30 = port->logic_start(NULL, 30000000u, 65504u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            port->logic_stop(NULL);
+            retired34 = port->logic_start(NULL, 34285714u, 65504u, 0u, 0u, 0u,
+                                          ENF_LOGIC_GROUP_H);
+            timer_exact = retired34 == ENF_LOGIC_ERR_CONFIG;
+            port->logic_stop(NULL);
+            maxp40 = port->logic_start(NULL, 40000000u, 65504u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            timer_exact = timer_exact && stub_tim4.ARR == 5u && stub_tim4.PSC == 0u;
+            port->logic_stop(NULL);
+            maxp48 = port->logic_start(NULL, 48000000u, 65504u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            timer_exact = timer_exact && stub_tim4.ARR == 4u && stub_tim4.PSC == 0u;
+            port->logic_stop(NULL);
+            maxp60 = port->logic_start(NULL, 60000000u, 65504u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            port->logic_stop(NULL);
+            check("48,000,001 request refuses instead of quantizing down to /5",
+                  port->logic_start(NULL, 48000001u, 1024u, 0u, 0u, 0u,
+                                    ENF_LOGIC_GROUP_H) == ENF_LOGIC_ERR_CONFIG);
+            over60 = port->logic_start(NULL, 60000001u, 1024u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            port->logic_stop(NULL);
+            (void)port->logic_maxperf(NULL, 0u);
+            check("/4 and /7 retired; 24/30/40/48 retained; above ceiling refused",
+                  normal == ENF_LOGIC_ERR_CONFIG && maxp24 == 0 && maxp30 == 0
+                  && retired34 == ENF_LOGIC_ERR_CONFIG && maxp40 == 0 && maxp48 == 0
+                  && maxp60 == ENF_LOGIC_ERR_CONFIG && timer_exact && over60 == ENF_LOGIC_ERR_CONFIG);
+        }
         {
             int normal, maxp;
             port->logic_stop(NULL);
@@ -2520,6 +2862,22 @@ int main(void)
               w64 == (uint64_t)total);
         check("r671 b2: and the loss is the part the ring could not hold",
               lost == (uint64_t)total - (uint64_t)ENF_ADC_RING);
+        check("b2: port records the 5 unobserved laps in ENF_STM32_AdcLapsSeen",
+              ENF_STM32_AdcLapsSeen() == 5u);
+        /* Verify hardware DMA Transfer-Complete ISR hook without double-counting
+         * when pos < prev_pos, and catching extra laps when pos >= prev_pos. */
+        ENF_STM32_OnAdcDmaTc(0);
+        ENF_STM32_OnAdcDmaTc(1);
+        ENF_STM32_OnAdcDmaTc(2);
+        ENF_STM32_OnAdcDmaTc(0);
+        ENF_STM32_OnAdcDmaTc(1);
+        ENF_STM32_OnAdcDmaTc(2);
+        stub_dma1_stream1.NDTR = ENF_ADC_RING - pos;
+        stub_dma1_stream4.NDTR = ENF_ADC_RING - pos;
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - pos;
+        w64 = port->engine_status64(NULL, w64, &lost);
+        check("b2: hardware DMA TC hook adds 2 whole laps when cursor returned to same slot",
+              ENF_STM32_AdcLapsSeen() == 7u && w64 == (uint64_t)total + 2ull * (uint64_t)ENF_ADC_RING);
         port->engine_stop(NULL);
     }
 
@@ -3046,6 +3404,249 @@ int main(void)
               samples710 == 300u && pump_after == pump_mid);
         (void)pairs710;
         port->logic_stop(NULL);
+    }
+
+    /* ---- High-rate DAC + 1 MSPS analog stream stall regressions -------- */
+    {
+        uint16_t awg_pts[64];
+        uint8_t uart_tmp[16];
+        uint32_t i, sup0, sup1, udr0, dma_starts_before;
+        int rc;
+        extern void ENF_STM32_SetAdcStageForce(uint8_t force);
+
+        for (i = 0u; i < 64u; i++) {
+            awg_pts[i] = (uint16_t)(2048u + (i & 15u) * 64u);
+        }
+
+        /* 1) DAC DMA: VERY_HIGH + FIFO enabled + buffer NOT in SDRAM + clears DMAUDR */
+        DAC1->SR = DAC_SR_DMAUDR1;
+        rc = port->dac_apply(NULL, 0u, awg_pts, 64u, 0u, 119u); /* 2 MSPS */
+        check("dac high-rate: 2 MSPS apply succeeds, clears latched DMAUDR1, leaves SDRAM",
+              rc == 0 && (DAC1->SR & DAC_SR_DMAUDR1) == 0u
+              && !ENF_IN_SDRAM((const void *)(uintptr_t)stub_dma_src[2]));
+        check("dac high-rate: DMA1_Stream2 uses VERY_HIGH priority + HALFFULL FIFO",
+              stub_last_dma != NULL
+              && stub_last_dma->Init.Priority == DMA_PRIORITY_VERY_HIGH
+              && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
+              && stub_last_dma->Init.FIFOThreshold == DMA_FIFO_THRESHOLD_HALFFULL
+              && stub_last_dma->Init.MemBurst == DMA_MBURST_SINGLE
+              && stub_last_dma->Init.PeriphBurst == DMA_PBURST_SINGLE);
+
+        /* 2) Runtime DMAUDR recovery via poll path */
+        udr0 = ENF_STM32_DacUnderruns(0u);
+        dma_starts_before = (uint32_t)stub_dma_started[2];
+        DAC1->SR = DAC_SR_DMAUDR1;
+        (void)port->uart_rx(NULL, uart_tmp, sizeof(uart_tmp));
+        check("dac high-rate: poll path detects DMAUDR1, clears SR, increments counter, re-arms DMA",
+              (DAC1->SR & DAC_SR_DMAUDR1) == 0u
+              && ENF_STM32_DacUnderruns(0u) == udr0 + 1u
+              && (uint32_t)stub_dma_started[2] > dma_starts_before);
+        (void)port->dac_stop(NULL, 0u);
+
+        /* 3) Analog streaming suppresses blocking 1-second UART diagnostics */
+        ENF_DeviceInstance.streaming = 1u;
+        sup0 = ENF_PortDiagSuppressed();
+        stub_dwt.CYCCNT += 480u * 1005000u;
+        (void)port->uart_rx(NULL, uart_tmp, sizeof(uart_tmp));
+        sup1 = ENF_PortDiagSuppressed();
+        ENF_DeviceInstance.streaming = 0u;
+        check("1msps stall: live analog streaming suppresses blocking 1s UART diagnostics",
+              sup1 > sup0);
+
+        /* 4) Staged ADC capture with laps > 0 copies the surviving ring cleanly */
+        ENF_STM32_SetAdcStageForce(1u);
+        check("1msps staged lap: 1 MSPS engine arms with staging forced",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0);
+        {
+            uint64_t lost = 0u, w64;
+            const uint32_t total = 2u * ENF_ADC_RING + 500u;
+            const uint32_t pos = total % ENF_ADC_RING;
+            uint32_t k;
+            (void)port->engine_status64(NULL, 0u, &lost);
+            for (k = 0u; k < ENF_ADC_RING; k++) {
+                stub_adc_ring[2][k] = (uint16_t)(0x4000u + (k & 0x0FFFu));
+            }
+            stub_dma1_stream1.NDTR = ENF_ADC_RING - pos;
+            stub_dma1_stream4.NDTR = ENF_ADC_RING - pos;
+            stub_dma1_stream5.NDTR = ENF_ADC_RING - pos;
+            stub_dwt.CYCCNT += (uint32_t)(((uint64_t)total * 1000000ull) / 1000000u) * 480u;
+            w64 = port->engine_status64(NULL, 0u, &lost);
+            check("1msps staged lap: lost reflects overwritten samples before final ring",
+                  w64 == (uint64_t)total
+                  && lost == (uint64_t)total - (uint64_t)ENF_ADC_RING);
+            check("1msps staged lap: final sample in adc_stage matches surviving DMA ring slot",
+                  port->engine_sample(0u, w64 - 1u, 16u)
+                  == (int16_t)(stub_adc_ring[2][(w64 - 1u) & (ENF_ADC_RING - 1u)] ^ 0x8000u));
+        }
+        port->engine_stop(NULL);
+        ENF_STM32_SetAdcStageForce(0u);
+    }
+
+    /* ---- Channel-selective ADC arming & zero-overhead disabled channels ---- */
+    {
+        uint32_t init0, init1, init2, cal0, cal1, cal2, dma0, dma1, dma2;
+        uint32_t stops0;
+        uint64_t lost = 0u, w64;
+
+        port->engine_stop(NULL);
+
+        /* 1) Empty mask (0x00) refuses start and arms zero ADCs/DMAs */
+        init0 = (uint32_t)stub_adc_init_calls_by[0];
+        init1 = (uint32_t)stub_adc_init_calls_by[1];
+        init2 = (uint32_t)stub_adc_init_calls_by[2];
+        port->engine_set_channels(NULL, 0x00u);
+        check("ch_select: 0x00 mask refuses engine_start and arms nothing",
+              port->engine_start(NULL, 1000000u, 16u, 85u) != 0
+              && (uint32_t)stub_adc_init_calls_by[0] == init0
+              && (uint32_t)stub_adc_init_calls_by[1] == init1
+              && (uint32_t)stub_adc_init_calls_by[2] == init2);
+
+        /* 2) CH1 only (0x01): only ADC3 (PF7, idx=2) + DMA1_Stream5 armed; CH2 & CH3 untouched */
+        init0 = (uint32_t)stub_adc_init_calls_by[0];
+        init1 = (uint32_t)stub_adc_init_calls_by[1];
+        init2 = (uint32_t)stub_adc_init_calls_by[2];
+        cal0  = (uint32_t)stub_adc_cal_calls_by[0];
+        cal1  = (uint32_t)stub_adc_cal_calls_by[1];
+        cal2  = (uint32_t)stub_adc_cal_calls_by[2];
+        dma0  = (uint32_t)stub_adc_startdma_by[0];
+        dma1  = (uint32_t)stub_adc_startdma_by[1];
+        dma2  = (uint32_t)stub_adc_startdma_by[2];
+        stops0 = (uint32_t)stub_adc_stopdma_calls;
+        port->engine_set_pacing(NULL, 1u);
+        port->engine_set_channels(NULL, 0x01u);
+        check("ch_select: 0x01 arms CH1 only; CH2 and CH3 remain unclocked/uncalibrated/off-DMA",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0
+              && (uint32_t)stub_adc_init_calls_by[0] == init0
+              && (uint32_t)stub_adc_init_calls_by[1] == init1
+              && (uint32_t)stub_adc_init_calls_by[2] == init2 + 1u
+              && (uint32_t)stub_adc_cal_calls_by[0] == cal0
+              && (uint32_t)stub_adc_cal_calls_by[1] == cal1
+              && (uint32_t)stub_adc_cal_calls_by[2] == cal2 + 1u
+              && (uint32_t)stub_adc_startdma_by[0] == dma0
+              && (uint32_t)stub_adc_startdma_by[1] == dma1
+              && (uint32_t)stub_adc_startdma_by[2] == dma2 + 1u);
+        stub_dma1_stream1.NDTR = ENF_ADC_RING; /* CH3 idle */
+        stub_dma1_stream4.NDTR = ENF_ADC_RING; /* CH2 idle */
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - 32u; /* CH1 active */
+        w64 = port->engine_status64(NULL, 0u, &lost);
+        port->engine_stop(NULL);
+        check("ch_select: 0x01 advances W on CH1 alone and stops only 1 ADC DMA",
+              w64 == 32u && lost == 0u
+              && (uint32_t)stub_adc_stopdma_calls == stops0 + 1u);
+
+        /* 3) CH2 only (0x02) in Shared TIM6 mode: TIM6 starts, ADC2 runs, CH1 & CH3 idle */
+        init0 = (uint32_t)stub_adc_init_calls_by[0];
+        init1 = (uint32_t)stub_adc_init_calls_by[1];
+        init2 = (uint32_t)stub_adc_init_calls_by[2];
+        dma0  = (uint32_t)stub_adc_startdma_by[0];
+        dma1  = (uint32_t)stub_adc_startdma_by[1];
+        dma2  = (uint32_t)stub_adc_startdma_by[2];
+        stops0 = (uint32_t)stub_adc_stopdma_calls;
+        port->engine_set_pacing(NULL, 1u);
+        port->engine_set_channels(NULL, 0x02u);
+        check("ch_select: 0x02 (Shared TIM6) arms CH2 only and skips ADC1 & ADC3",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0
+              && (uint32_t)stub_adc_init_calls_by[0] == init0
+              && (uint32_t)stub_adc_init_calls_by[1] == init1 + 1u
+              && (uint32_t)stub_adc_init_calls_by[2] == init2
+              && (uint32_t)stub_adc_startdma_by[0] == dma0
+              && (uint32_t)stub_adc_startdma_by[1] == dma1 + 1u
+              && (uint32_t)stub_adc_startdma_by[2] == dma2);
+        stub_dma1_stream5.NDTR = ENF_ADC_RING; /* CH1 idle (w=0) */
+        stub_dma1_stream4.NDTR = ENF_ADC_RING - 48u;
+        w64 = port->engine_status64(NULL, 0u, &lost);
+        port->engine_stop(NULL);
+        check("ch_select: 0x02 advances W on CH2 without CH1 pinning W=0 and stops only 1 ADC DMA",
+              w64 == 48u && lost == 0u
+              && (uint32_t)stub_adc_stopdma_calls == stops0 + 1u);
+
+        /* 4) CH1+CH2 (0x03): CH3 (ADC1, idx=0) remains unclocked/off-DMA */
+        init0 = (uint32_t)stub_adc_init_calls_by[0];
+        init1 = (uint32_t)stub_adc_init_calls_by[1];
+        init2 = (uint32_t)stub_adc_init_calls_by[2];
+        dma0  = (uint32_t)stub_adc_startdma_by[0];
+        stops0 = (uint32_t)stub_adc_stopdma_calls;
+        port->engine_set_channels(NULL, 0x03u);
+        check("ch_select: 0x03 arms CH1+CH2 and leaves CH3 completely idle",
+              port->engine_start(NULL, 1000000u, 16u, 85u) == 0
+              && (uint32_t)stub_adc_init_calls_by[0] == init0
+              && (uint32_t)stub_adc_init_calls_by[1] == init1 + 1u
+              && (uint32_t)stub_adc_init_calls_by[2] == init2 + 1u
+              && (uint32_t)stub_adc_startdma_by[0] == dma0);
+        port->engine_stop(NULL);
+        check("ch_select: 0x03 stops only 2 ADC DMAs",
+              (uint32_t)stub_adc_stopdma_calls == stops0 + 2u);
+
+        /* Restore legacy default mask (0x07) */
+        port->engine_set_channels(NULL, 0x07u);
+    }
+
+    /* ---- Physical silicon rate ceilings (36 MHz kernel, 1.5c) + fast block packer ---- */
+    {
+        uint8_t blk8[64], blk16[128];
+        uint32_t i;
+        int ok8 = 1, ok16 = 1;
+
+        port->engine_set_channels(NULL, 0x01u);
+        check("silicon_rate: 8-bit 1.5c arms up to 6.00 MS/s and refuses 6.01 MS/s",
+              port->engine_start(NULL, 6000000u, 8u, 15u) == 0
+              && port->engine_start(NULL, 6010000u, 8u, 15u) != 0);
+        port->engine_stop(NULL);
+
+        check("silicon_rate: 12-bit 1.5c arms up to 4.50 MS/s and refuses 4.51 MS/s",
+              port->engine_start(NULL, 4500000u, 12u, 15u) == 0
+              && port->engine_start(NULL, 4510000u, 12u, 15u) != 0);
+        port->engine_stop(NULL);
+
+        check("silicon_rate: 16-bit 1.5c arms up to 3.60 MS/s and refuses 3.61 MS/s",
+              port->engine_start(NULL, 3600000u, 16u, 15u) == 0
+              && port->engine_start(NULL, 3610000u, 16u, 15u) != 0);
+        port->engine_stop(NULL);
+
+        /* Fast block packer across ring wrap boundary (from = ENF_ADC_RING - 16, count = 32) */
+        check("raw_block: 8-bit 6 MS/s engine arms cleanly for block-packer parity",
+              port->engine_start(NULL, 6000000u, 8u, 15u) == 0);
+        for (i = 0u; i < 64u; i++) {
+            uint32_t slot = (ENF_ADC_RING - 16u + i) & (ENF_ADC_RING - 1u);
+            stub_adc_ring[2][slot] = (uint16_t)(i * 3u + 17u);
+        }
+        {
+            uint64_t rb_lost = 0u;
+            stub_dma1_stream5.NDTR = ENF_ADC_RING - 16u;
+            ENF_STM32_OnAdcDmaTc(2u);
+            (void)port->engine_status64(NULL, 0u, &rb_lost);
+            stub_dma1_stream5.NDTR = ENF_ADC_RING - 16u - 16u;
+            (void)port->engine_status64(NULL, 0u, &rb_lost);
+        }
+        port->engine_sample_raw_block(0u, (uint64_t)(ENF_ADC_RING - 16u), 32u, 8u, blk8);
+        for (i = 0u; i < 32u; i++) {
+            int16_t s = port->engine_sample64(0u, (uint64_t)(ENF_ADC_RING - 16u + i), 8u);
+            uint8_t expect = (uint8_t)((uint16_t)s >> 8);
+            if (blk8[i] != expect) ok8 = 0;
+        }
+        check("raw_block: 8-bit block across DMA ring wrap matches engine_sample64 byte-for-byte",
+              ok8);
+        port->engine_stop(NULL);
+
+        check("raw_block: 16-bit 3.6 MS/s engine arms cleanly for block-packer parity",
+              port->engine_start(NULL, 3600000u, 16u, 15u) == 0);
+        for (i = 0u; i < 64u; i++) {
+            uint32_t slot = (ENF_ADC_RING - 16u + i) & (ENF_ADC_RING - 1u);
+            stub_adc_ring[2][slot] = (uint16_t)(0x4000u + i * 257u);
+        }
+        port->engine_sample_raw_block(0u, (uint64_t)(ENF_ADC_RING - 16u), 32u, 16u, blk16);
+        for (i = 0u; i < 32u; i++) {
+            int16_t s = port->engine_sample64(0u, (uint64_t)(ENF_ADC_RING - 16u + i), 16u);
+            uint16_t u = (uint16_t)s;
+            if (blk16[i * 2u] != (uint8_t)(u & 0xFFu) ||
+                blk16[i * 2u + 1u] != (uint8_t)(u >> 8)) {
+                ok16 = 0;
+            }
+        }
+        check("raw_block: 16-bit block across DMA ring wrap matches engine_sample64 byte-for-byte",
+              ok16);
+        port->engine_stop(NULL);
+        port->engine_set_channels(NULL, 0x07u);
     }
 
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);

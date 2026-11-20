@@ -1,4 +1,4 @@
-﻿<!-- =====================================================================
+<!-- =====================================================================
      Enf.OcsFFT · App / Views / DashboardWindow.xaml
      ·····································································
      R164 (Epoch 4.7, gap C2): the SERIAL DASHBOARD — name=value frames
@@ -36,10 +36,12 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="CounterText" VerticalAlignment="Center"
                        Foreground="{DynamicResource Brush.TextDim}" Text="no frames yet" />
-            <Button Grid.Column="1" Content="Clear" MinWidth="76" Click="OnClear" />
+            <Button Grid.Column="1" Content="IEEE 1451 Telemetry Demo (AD)" MinWidth="175" Margin="0,0,8,0" Click="OnRunTelemetryDemoAd" />
+            <Button Grid.Column="2" Content="Clear" MinWidth="76" Click="OnClear" />
         </Grid>
     </Grid>
 </Window>

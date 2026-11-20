@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfDevice.Decode.cs (partial)
 // ---------------------------------------------------------------------------
 // R606 — THE STEP R604 AND R605 LEFT UNDONE.
@@ -86,8 +86,9 @@ namespace Enf.OcsFFT.Transport
     {
         public List<HwDecodeFrame> Frames = new List<HwDecodeFrame>();
 
-        /// <summary>Frames the board decoded and threw away because the host
-        /// did not drain fast enough. Cumulative, like the LA's.</summary>
+        /// <summary>Frames lost before this reply: per reply, not
+        /// cumulative. DrainDecodeFrames adds the deltas. Raw sample gaps
+        /// have a different counter in EnfDecodeStats.</summary>
         public long Dropped;
 
         /// <summary>Empty when the batch is trustworthy. When it is not, the
@@ -99,12 +100,68 @@ namespace Enf.OcsFFT.Transport
         public bool More;
     }
 
+    /// <summary>Read-only, non-consuming decode integrity counters. RawGapSamples
+    /// is cumulative modulo 2^32 for THIS configured session; it is not a
+    /// count of dropped frames. A refusal means decoded-only cannot claim
+    /// the sample gaps are known.</summary>
+    public sealed class EnfDecodeStats
+    {
+        public ulong SampleIndex;
+        public uint RawGapSamples;
+        public uint PendingFrameDrops;
+        public string Refusal = string.Empty;
+    }
+
     public sealed partial class EnfDevice
     {
+        /// <summary>Read 0x29 AFTER an exclusive non-push arm. Old firmware
+        /// refuses; the caller must fall back to host rather than printing
+        /// a misleading zero for unknown raw gaps.</summary>
+        public EnfDecodeStats ReadDecodeStats()
+        {
+            var stats = new EnfDecodeStats();
+            EnfCtlResponse response;
+            try
+            {
+                response = SendCommand(EnfProtocol.CmdDecodeStats, new byte[0],
+                    _options.CommandTimeoutMs, 2);
+            }
+            catch (Exception ex)
+            {
+                stats.Refusal = "decode integrity counters unavailable: " + ex.Message;
+                return stats;
+            }
+            if (response == null || response.Status != EnfProtocol.StOk
+                || response.Body == null || response.Body.Length != 16)
+            {
+                string why = response == null ? "no response"
+                    : response.Status == EnfProtocol.StBadCmd
+                      || response.Status == EnfProtocol.StUnsupported ? "firmware predates 0x29"
+                    : response.Status == EnfProtocol.StOrder ? "decoder is not exclusively armed"
+                    : response.Status != EnfProtocol.StOk
+                        ? "status 0x" + response.Status.ToString("X2", CultureInfo.InvariantCulture)
+                        : "reply length is not 16 bytes";
+                stats.Refusal = "decode integrity counters unavailable (" + why + "); "
+                    + "use host raw capture rather than treating unknown raw gaps as zero";
+                return stats;
+            }
+            byte[] b = response.Body;
+            ulong index = 0;
+            for (int i = 0; i < 8; i++) index |= (ulong)b[i] << (8 * i);
+            stats.SampleIndex = index;
+            stats.RawGapSamples = ReadU32(b, 8);
+            stats.PendingFrameDrops = ReadU32(b, 12);
+            return stats;
+        }
+
         /// <summary>The ctl reply ceiling the board builds against. Mirrors
         /// ENF_DEC_REPLY_HEADER's arithmetic: 63 frames if every one is FULL,
         /// 471 if only the first is.</summary>
         public const int DecodeReplyCapBytes = EnfProtocol.MaxPayload;
+        // ENF_DEC_READ_FRAMES in firmware. Asking for more is silently
+        // clamped there, and comparing the reply to the larger host request
+        // made DrainDecodeFrames stop early despite a full 48-frame batch.
+        public const int DecodeReadMaxFrames = 48;
 
         private EnfDecodeCaps _decodeCaps;
 
@@ -214,10 +271,10 @@ namespace Enf.OcsFFT.Transport
                 return caps.Fallback.Length != 0 ? caps.Fallback
                     : "this board reports no decoder engines";
             }
-            if (slots == null || slots.Count == 0)
-            {
-                return string.Empty;   // nothing to arm is not a failure
-            }
+            // An EMPTY configuration is the firmware's DISARM command.
+            // Returning locally without sending 0x25 left slots running on
+            // the board after the host thought it had released ownership.
+            if (slots == null) slots = new HwDecodeConfig[0];
             if (slots.Count > caps.Slots)
             {
                 return "this board has " + caps.Slots + " decoder slot"
@@ -381,7 +438,8 @@ namespace Enf.OcsFFT.Transport
         {
             var batch = new EnfDecodeBatch();
             if (maxFrames < 1) maxFrames = 1;
-            int ceiling = HwFrameCodec.MaxFramesMostlyCompact(DecodeReplyCapBytes);
+            int ceiling = Math.Min(DecodeReadMaxFrames,
+                HwFrameCodec.MaxFramesMostlyCompact(DecodeReplyCapBytes));
             if (maxFrames > ceiling) maxFrames = ceiling;
             byte[] payload = new byte[]
             {
@@ -410,6 +468,11 @@ namespace Enf.OcsFFT.Transport
             {
                 batch.Refusal = "this firmware predates on-board decoding "
                     + "(0x26 refused)";
+                return batch;
+            }
+            if (response.Status == EnfProtocol.StOrder)
+            {
+                batch.Refusal = "the board refused decode read (ST_ORDER): decoder or logic stream is not armed for this rate, or raw push owns the active capture; stop and re-arm an exclusive non-push decode stream before reading frames";
                 return batch;
             }
             if (response.Status != EnfProtocol.StOk)
@@ -454,7 +517,7 @@ namespace Enf.OcsFFT.Transport
                     all.Refusal = one.Refusal;
                     break;
                 }
-                all.Dropped = one.Dropped;      // cumulative on the board
+                all.Dropped += one.Dropped;     // reply deltas, not cumulative
                 if (one.Frames.Count == 0) break;
                 all.Frames.AddRange(one.Frames);
                 if (!one.More) break;

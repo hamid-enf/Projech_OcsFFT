@@ -1,4 +1,4 @@
-﻿// Experimental, read-only view of a copied, aligned digital MSO slice.
+// Experimental, read-only view of a copied, aligned digital MSO slice.
 using System;
 using System.Globalization;
 using System.Windows;
@@ -102,10 +102,10 @@ namespace Enf.OcsFFT.App.Views
                 _lanes[i].Content = _snapshot.Document.SeriesAt(i).Name + ((_chart.VisibleMask & (1 << i)) != 0 ? ": ON" : ": OFF");
                 _lanes[i].Foreground = _chart.SeriesBrush(i);
             }
-            _status.Text = _snapshot.SampleCount.ToString(CultureInfo.InvariantCulture) + " display samples per lane · "
+            _status.Text = _snapshot.SampleCount.ToString(CultureInfo.InvariantCulture) + " source samples · "
+                + _snapshot.Document.SeriesAt(0).Trace.Count.ToString(CultureInfo.InvariantCulture) + " retained points/lane · "
                 + _snapshot.RecordBreaks.ToString(CultureInfo.InvariantCulture) + " annotated internal break(s) (gap duration and unmarked gaps unknown) · "
-                + _snapshot.SampleRateHz.ToString("R", CultureInfo.InvariantCulture) + " samples/s · source time ("
-                + _snapshot.FirstSampleIndex.ToString(CultureInfo.InvariantCulture) + "+i)/fs · "
+                + _snapshot.SampleRateHz.ToString("R", CultureInfo.InvariantCulture) + " samples/s · source time index/fs · "
                 + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")
                 + " · Gutter +" + _chart.AxisGutterExtra.ToString("0", CultureInfo.InvariantCulture) + " DIP.";
             if (_chart.TimeCursorsVisible)

@@ -1,13 +1,13 @@
-﻿// R185: Calibrated synchronous STM32H743 hardware frequency-sweep runner
+// R185: Calibrated synchronous STM32H743 hardware frequency-sweep runner
 // shared by FraAnalyzerWindow (Bode Gain/Phase) and ImpedanceAnalyzerWindow
 // (LCR |Z|/Phase/Series R-X via reference resistor R_ref).
 //
 // Hardware topology:
-//   PA4 (DAC1_OUT1, calibrated) ─┬──► PA3 (CH1: Stimulus V_in)
+//   PA4 (DAC1_OUT1, calibrated) ─┬──► PF7 (CH1: Stimulus V_in)
 //                                └──► [ DUT or R_ref ──┬──► PA6 (CH2: V_out) ]
 //                                                      └──► [ DUT ──► GND ]
 //
-// Both ADCs (ADC1 + ADC2) are locked onto Shared TIM6_TRGO (0.0 ns sample-0
+// Both ADCs (ADC3 + ADC2) are locked onto Shared TIM6_TRGO (0.0 ns sample-0
 // inter-channel skew) during the sweep so high-frequency phase is never biased
 // by sequential HAL_TIM_Base_Start delays.
 
@@ -111,7 +111,7 @@ namespace Enf.OcsFFT.App.Services
                     double fReq = targetFreqsHz[i];
                     if (onProgress != null) onProgress(i + 1, targetFreqsHz.Length, fReq);
 
-                    int nPts = fReq <= 5000.0 ? 128 : (fReq <= 25000.0 ? 64 : 32);
+                    int nPts = fReq <= 5000.0 ? 128 : (fReq <= 50000.0 ? 64 : (fReq <= 500000.0 ? 32 : 16));
                     DacClock.DacClockPlan plan = DacClock.Solve(240000000.0, fReq, nPts, 1);
                     if (plan.Path == "refused")
                     {

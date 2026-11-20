@@ -29,7 +29,7 @@ def wiring(source):
             if part.find(after,match.end())<0:return False
             blocks.append(match.group(1))
         if '_liveRecord = null;' not in blocks[-1] or '_liveClock.Stop();' not in blocks[-1]:return False
-        conn=re.findall(r'if \(!hw20M\)\s*\{([^{}]*)\}',connect)
+        conn=re.findall(r'if \(!hwMaxPerf\)\s*\{([^{}]*)\}',connect)
         if len(conn)!=2 or any('return;' not in x or '_liveStartPending = false;' not in x
                                or '_captureAfterOpen = false;' not in x or 'not confirmed' not in x for x in conn):return False
         return 'if (MayReleaseMaxPerfOnClose(closingDev)) ReleaseAllHeld();' in closed

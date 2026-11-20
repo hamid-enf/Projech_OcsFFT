@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / SpectrogramWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 5 stage 5.4: the STFT spectrogram view — a time-frequency heatmap
@@ -69,12 +69,17 @@ namespace Enf.OcsFFT.App.Views
         private System.Windows.Threading.DispatcherTimer _windowParamDebounce;
         private const double WindowParamDebounceSeconds = 0.150;   // P2-10: the audit's 150ms
         private StftStreamer _liveStreamer;
+        private StftStreamer _liveStreamer2;
         private double _liveFs;
         private Enf.OcsFFT.App.Services.ScopeTapHub.Tap _liveTap;
         private int _liveChannel;
+        private bool _liveDual;
         private long _liveReadPosition;   // the ring cursor: only NEW samples feed the streamer
         private long _liveGapFed;         // P1-4: the gap watermark — the wire holes this session already handed to the streamer's Gap
+        private long _liveReadPosition2;
+        private long _liveGapFed2;
         private double[] _liveBuffer;     // the reused read buffer (sized to one tick's load)
+        private double[] _liveBuffer2;
         private long _liveDropped;        // samples the reader fell behind on (ring wrapped past them)
         private long _liveRunId;          // the run the cursor belongs to (a new run re-zeros it)
         // GPT-F05: the session's provenance signature (a transfer/K/mode/
@@ -104,8 +109,12 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveStarveLogged;    // the one-shot: the class, named in the log
         private readonly System.Collections.Generic.List<double[]> _liveRows =
             new System.Collections.Generic.List<double[]>();
+        private readonly System.Collections.Generic.List<double[]> _liveRows2 =
+            new System.Collections.Generic.List<double[]>();
         private long _liveFirstFrame;
+        private long _liveFirstFrame2;
         private bool _liveRunning;
+        private bool _programmaticPin;
         private const int LiveCapacityFrames = 300;
 
         // R81 (stage 7.5): colormap chips (the R76/R78 chip pattern) + the
@@ -197,6 +206,11 @@ namespace Enf.OcsFFT.App.Views
 
             // R199 (wave 2): SI ticks on both axes
             SpectrogramChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
+            if (SpectrogramChart2 != null) SpectrogramChart2.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
+            SliceChart.IsOverviewVisible = false;
+            SliceChart.SetAxisStyle("Frequency (Hz)", "Level (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SliceChart.SetLineStroke(0, 0xFF, 0x7A, 0x00, 1.4, null);
+            SliceChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.2, null);
 
             // The profile parameter keeps the window-factory signature uniform
             // across instrument views (the heatmap needs no point budget —
@@ -210,8 +224,30 @@ namespace Enf.OcsFFT.App.Views
 
             // Stage 5.7: draggable-marker readouts (the markers themselves are
             // added per render / live start when the checkbox is on).
-            SpectrogramChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag(); };
-            SpectrogramChart.FreqMarkerMoved += delegate { UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag(); };
+            SpectrogramChart.TimeMarkerMoved += delegate(double nt)
+            {
+                if (_liveDual && SpectrogramChart2 != null) SpectrogramChart2.AddTimeMarker(nt);
+                UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
+            };
+            SpectrogramChart.FreqMarkerMoved += delegate(double nf)
+            {
+                if (_liveDual && SpectrogramChart2 != null) SpectrogramChart2.AddFreqMarker(nf);
+                UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
+            };
+            if (SpectrogramChart2 != null)
+            {
+                SpectrogramChart2.TimeMarkerMoved += delegate(double nt)
+                {
+                    SpectrogramChart.AddTimeMarker(nt);
+                    UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
+                };
+                SpectrogramChart2.FreqMarkerMoved += delegate(double nf)
+                {
+                    SpectrogramChart.AddFreqMarker(nf);
+                    UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
+                };
+                SpectrogramChart2.ViewChanged += OnHeatmapViewChanged;
+            }
             // R81: zoom-linked axes — when the heatmap's view changes, the
             // slice's frequency axis follows it.
             SpectrogramChart.ViewChanged += OnHeatmapViewChanged;
@@ -222,6 +258,7 @@ namespace Enf.OcsFFT.App.Views
                 LiveChannelCombo.Items.Add("CH" + (ch + 1).ToString(
                     CultureInfo.InvariantCulture));
             }
+            LiveChannelCombo.Items.Add("CH1 + CH2");
             LiveChannelCombo.SelectedIndex = 0;
             Closed += delegate { StopLive(); RetireAnalysisJob(); };   // the tap and any in-flight job die with the window
             // R84 (S16-02): Esc cancels the in-flight analysis/export —
@@ -286,6 +323,8 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Open a .enfcap to analyze, or press Run live (the oscilloscope must be running).";
                 return;
             }
+            _liveDual = false;
+            SetDualHeatVisibility(false);
 
             double floor;
             if (!double.TryParse(FloorBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out floor)
@@ -602,9 +641,32 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveStreamer.RemoveDcPerFrame = removeDc;
             }
+            if (_liveStreamer2 != null)
+            {
+                _liveStreamer2.RemoveDcPerFrame = removeDc;
+            }
         }
 
         // ==================================================================
+        private void SetDualHeatVisibility(bool dual)
+        {
+            if (HeatRow2 == null || HeatPane2 == null || DualHeatSplitter == null || HeatLabel1 == null) return;
+            HeatRow2.Height = dual ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            HeatPane2.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
+            DualHeatSplitter.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
+            HeatLabel1.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private static int LiveTimerIntervalMs(int hop, double fs)
+        {
+            if (fs <= 0.0) return 100;
+            double frameMs = hop * 1000.0 / fs;
+            int ms = (int)Math.Round(frameMs * 0.5);
+            if (ms < 60) ms = 60;
+            if (ms > 220) ms = 220;
+            return ms;
+        }
+
         // Stage 5.7: live waterfall (simulated real-time stream) + markers.
         // ==================================================================
         private void OnLiveToggle(object sender, RoutedEventArgs e)
@@ -622,34 +684,25 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Floor must be a number (dB), e.g. -110.";
                 return;
             }
-            // R78 (S16-05, his V2 audit): a parsed floor is FINITE or
-            // refused by name — NumberStyles.Float accepts "NaN" and
-            // "Infinity" and the value rode straight into the slice
-            // chart's SetYRange and threw.
             if (double.IsNaN(floor) || double.IsInfinity(floor))
             {
                 HintText.Text = "Floor must be a finite number (dB) — NaN/Infinity are refused.";
                 return;
             }
 
-            // R257: the REAL live source — the scope's stream through the
-            // tap hub (the board carries one session; this window taps the
-            // scope, never the wire). Rolling feeds the channel-processed
-            // acquired stream; triggered feeds the raw captured windows
-            // (the header's Mode says which).
             Enf.OcsFFT.App.Services.ScopeTapRunHeader header =
                 Enf.OcsFFT.App.Services.ScopeTapHub.Current;
             _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
-            if (!header.Running || header.Channels <= _liveChannel || header.SampleRateHz <= 0)
+            _liveDual = _liveChannel >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount;
+            int primaryCh = _liveDual ? 0 : _liveChannel;
+            int reqChannels = _liveDual ? 2 : (primaryCh + 1);
+            if (!header.Running || header.Channels < reqChannels || header.SampleRateHz <= 0)
             {
-                HintText.Text = "No live run to tap — start the oscilloscope first (rolling or triggered).";
+                HintText.Text = _liveDual
+                    ? "Dual CH1 + CH2 requires both CH1 and CH2 enabled in the running oscilloscope."
+                    : "No live run to tap — start the oscilloscope first (rolling or triggered).";
                 return;
             }
-            // GPT-F05 (the one policy): the STFT is a spectrum — a stream
-            // the policy refuses a spectrum for (the SUM code statistic)
-            // never starts a session. The scope's own chart still draws
-            // sum÷K as a MEAN trace and Sigma= carries the signed code sum,
-            // not energy — the waterfall is not that stream's surface.
             Enf.OcsFFT.Core.Signals.SpectrumEligibilityVerdict eligibility =
                 Enf.OcsFFT.Core.Signals.SpectrumEligibility.Evaluate(header.Provenance);
             if (!eligibility.SpectrumAllowed)
@@ -658,104 +711,109 @@ namespace Enf.OcsFFT.App.Views
                     + " — the STFT is barred for this source: " + eligibility.Reason;
                 return;
             }
-            _liveEligibilityName = eligibility.RepresentationName;   // GPT-F05: the readout names the stream (never a silent raw claim)
-            _liveProvSign = header.Provenance.Signature;   // GPT-F05: the E-2 session rides the provenance signature too
+            _liveEligibilityName = eligibility.RepresentationName;
+            _liveProvSign = header.Provenance.Signature;
             _liveFs = header.SampleRateHz;
-            RetireAnalysisJob();   // R84: the live path takes the screen — an in-flight static walk dies here
+            RetireAnalysisJob();
             int n = SelectedSize();
             int hop = SelectedHop(n);
-            _liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs,
-                BuildWindowParams(), RemoveDcCheck != null && RemoveDcCheck.IsChecked == true);
+            bool remDc = RemoveDcCheck != null && RemoveDcCheck.IsChecked == true;
+            WindowKind wk = SelectedWindow();
+            WindowParams wp = BuildWindowParams();
+            _liveStreamer = new StftStreamer(n, hop, wk, _liveFs, wp, remDc);
+            _liveStreamer2 = _liveDual ? new StftStreamer(n, hop, wk, _liveFs, wp, remDc) : null;
             _liveRows.Clear();
+            _liveRows2.Clear();
             _liveFirstFrame = 0;
+            _liveFirstFrame2 = 0;
             _liveDropped = 0;
             _liveRunId = header.RunId;
-            // E-2 (the audit's P1-6): the buffer holds ONE SECOND now (the
-            // 100 ms shape lost ~36k of 50k samples through a 500 ms stall
-            // at 100 kS/s), and the task's drain loop reads until the
-            // ring's Written — a stall is repaid in ONE pass, never one
-            // tick at a time. The old keep-the-newest clamp is GONE: the
-            // loop never sacrifices; only the ring's own wrap can lose
-            // data, and that hole is honest (blank rows, P1-3).
-            _liveBuffer = new double[(int)Math.Ceiling(_liveFs * 1.0) + 4096];
-            // the cursor starts at the ring's NOW — the waterfall begins
-            // with the frames that arrive from this moment on
-            _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[_liveChannel].Written;
-            _liveGapFed = _liveReadPosition;   // P1-4: the watermark rides the cursor (a fresh session consumed nothing)
+
+            int bufCap = (int)Math.Ceiling(_liveFs * 1.0) + 4096;
+            _liveBuffer = new double[bufCap];
+            _liveBuffer2 = _liveDual ? new double[bufCap] : null;
+
+            long prefillSamples = (long)n + Math.Min(24, Math.Max(4, _liveCapacity / 4)) * (long)hop;
+            long w0 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh].Written;
+            _liveReadPosition = w0 > prefillSamples ? (w0 - prefillSamples) : 0;
+            _liveGapFed = _liveReadPosition;
+
+            if (_liveDual)
+            {
+                long w1 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1].Written;
+                _liveReadPosition2 = w1 > prefillSamples ? (w1 - prefillSamples) : 0;
+                _liveGapFed2 = _liveReadPosition2;
+            }
+            else
+            {
+                _liveReadPosition2 = 0;
+                _liveGapFed2 = 0;
+            }
             _liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();
 
-            SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
-                hop / _liveFs, _liveFs / n);
+            SetDualHeatVisibility(_liveDual);
+            SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
+            if (_liveDual && SpectrogramChart2 != null)
+            {
+                SpectrogramChart2.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
+                SpectrogramChart2.SetColormap(ColormapStops[_colormapIndex]);
+            }
+
             _liveFloorDb = floor;
-            _liveCeilingDb = floor + 80.0;   // R258: the data-driven ceiling's start
+            double manualCeil;
+            _liveCeilingDb = TryParseCeilingBox(out manualCeil) ? manualCeil : (floor + 80.0);
             ApplyColorRange(floor, _liveCeilingDb);
-            // R261: a fresh live run is a fresh VIEW — auto axes, the user's
-            // freq band (if any) clamped into the new run's band.
             _viewManual = false;
             if (_freqManual)
             {
                 _freqMaxHz = Math.Min(_freqMaxHz, _liveFs / 2);
                 if (_freqMaxHz <= _freqMinHz) _freqManual = false;
             }
-            // P2-9: the live cells ride the SAME center law as the batch —
-            // the first cell's left edge is the offset (N==hop: zero, the
-            // old axis bit-identical).
             double liveCellOffset = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
                 _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs);
-            PinAxes(liveCellOffset, liveCellOffset + _liveCapacity * hop / _liveFs,
+            int initialCols = Math.Min(_liveCapacity, 32);
+            PinAxes(liveCellOffset, liveCellOffset + initialCols * hop / _liveFs,
                 _freqManual ? _freqMinHz : 0.0, _freqManual ? _freqMaxHz : _liveFs / 2);
             SpectrogramChart.ShowLegend(true);
+            if (_liveDual && SpectrogramChart2 != null) SpectrogramChart2.ShowLegend(true);
             if (MarkerCheck.IsChecked == true)
             {
-                // R259: the marker starts at the FIRST frame — the data
-                // grows from the first cell's edge; the old capacity-midpoint
-                // start sat in the not-yet-arrived future (the slice opened
-                // EMPTY). P2-9: the first cell now starts AT the offset.
                 SpectrogramChart.AddTimeMarker(liveCellOffset);
                 SpectrogramChart.AddFreqMarker(_liveFs / 8.0);
+                if (_liveDual && SpectrogramChart2 != null)
+                {
+                    SpectrogramChart2.AddTimeMarker(liveCellOffset);
+                    SpectrogramChart2.AddFreqMarker(_liveFs / 8.0);
+                }
             }
 
-            // The analysis controls would invalidate the stream mid-run.
             AnalyzeButton.IsEnabled = false;
             ExportButton.IsEnabled = false;
             LiveChannelCombo.IsEnabled = false;
             WindowCombo.IsEnabled = false;
             SizeCombo.IsEnabled = false;
             HopCombo.IsEnabled = false;
-            // R282h: FloorBox stays ENABLED (his live verdict — the color
-            // knobs were frozen for the whole run); the TextChanged handler
-            // re-applies the range the moment the number parses.
             LiveButton.Content = "Stop live";
 
-            // E-4 (the B6 priority law, the missed sibling): the live
-            // ANALYSIS reader rides NORMAL — above the Render queue. The
-            // default constructor is Background, and a WPF dispatcher runs
-            // Background items only when the Render queue EMPTIES; a
-            // rolling scope keeps a render permanently queued (the
-            // composition hook fires per pull), so the Background tick
-            // starved to ZERO fires for whole runs — the FFT pane (Normal
-            // since B6) kept drawing while this window's waterfall stayed
-            // blank (his report). The drain loop + the 1-second buffer
-            // (E-2/P1-6) repay whatever the cadence misses.
             _liveTimer = new System.Windows.Threading.DispatcherTimer(
                 System.Windows.Threading.DispatcherPriority.Normal)
             {
-                Interval = TimeSpan.FromMilliseconds(100)
+                Interval = TimeSpan.FromMilliseconds(LiveTimerIntervalMs(hop, _liveFs))
             };
             _liveTimer.Tick += OnLiveTick;
-            System.Threading.Interlocked.Increment(ref _liveSession);   // E-2 (F-07): a fresh session — a straggler of the previous one never lands
+            System.Threading.Interlocked.Increment(ref _liveSession);
             _liveRunning = true;
             _liveTimer.Start();
-            HintText.Text = "Live waterfall · CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+            string chTitle = _liveDual ? "CH1 + CH2" : ("CH" + (primaryCh + 1).ToString(CultureInfo.InvariantCulture));
+            HintText.Text = "Live waterfall · " + chTitle
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(_liveFs) + "S/s — one frame per "
                 + (hop / _liveFs * 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " ms of signal. "
-                // GPT-F05: a stream that is not raw is NAMED in the readout —
-                // the waterfall is a visualization of the decoded stream.
                 + (_liveEligibilityName != "RAW"
                     ? "Source: " + _liveEligibilityName + " — a named visualization of the decoded stream, not a raw waveform's spectrum. "
                     : "")
                 + "Drag the amber time marker and the cyan frequency marker; the readout follows.";
             UpdateMarkerReadout();
+            OnLiveTick(this, EventArgs.Empty);
         }
 
         private void OnLiveTick(object sender, EventArgs e)
@@ -802,150 +860,164 @@ namespace Enf.OcsFFT.App.Views
                 RebuildLiveSession(header);
             }
             if (_liveBusy) return;
+            int primaryCh = _liveDual ? 0 : _liveChannel;
             Enf.OcsFFT.App.Services.ScopeTapChannel ring =
-                Enf.OcsFFT.App.Services.ScopeTapHub.Channels[_liveChannel];
+                Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh];
+            Enf.OcsFFT.App.Services.ScopeTapChannel ring2 = _liveDual
+                ? Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1]
+                : null;
             StftStreamer streamer = _liveStreamer;
+            StftStreamer streamer2 = _liveDual ? _liveStreamer2 : null;
             double[] buffer = _liveBuffer;
+            double[] buffer2 = _liveDual ? _liveBuffer2 : null;
             if (streamer == null || buffer == null || buffer.Length == 0) return;
-            if (ring.Written - _liveReadPosition <= 0) return;
+            bool needCh1 = ring.Written - _liveReadPosition > 0;
+            bool needCh2 = _liveDual && ring2 != null && streamer2 != null && buffer2 != null
+                && (ring2.Written - _liveReadPosition2 > 0);
+            if (!needCh1 && !needCh2)
+            {
+                if (_liveRows.Count == 0 && streamer.FftSize > 0)
+                {
+                    long have = Math.Min(ring.Written, streamer.FftSize);
+                    if (have > 0 && have < streamer.FftSize)
+                    {
+                        HintText.Text = "Warming up first STFT window: "
+                            + have.ToString("N0", CultureInfo.InvariantCulture) + " / "
+                            + streamer.FftSize.ToString("N0", CultureInfo.InvariantCulture) + " samples…";
+                    }
+                }
+                return;
+            }
             long cursor = _liveReadPosition;
-            long gapFed = _liveGapFed;   // P1-4: the gap watermark rides the cursor
+            long gapFed = _liveGapFed;
+            long cursor2 = _liveReadPosition2;
+            long gapFed2 = _liveGapFed2;
             int session = _liveSession;
             _liveBusy = true;
             System.Threading.Tasks.Task.Run(delegate
             {
-                // E-2 (F-06/P1-5): the whole worker body rides
-                // try/catch/finally — one exception in Feed used to leave
-                // _liveBusy true FOREVER (every later tick returned at the
-                // guard; the waterfall froze silently).
                 long droppedTotal = 0;
-                // R92 (S16-04, his V2 report — the live worker's frame
-                // budget): at most `capacity` frames BUILT per pass — his
-                // own cap. The worker computed EVERY frame of a repaid
-                // backlog (~1953 frames/s x 16 KB = ~32 MB/s at 1 MS/s,
-                // N=4096, hop=N/8) while the ring evicted all but the
-                // last `capacity` UNSEEN; now the excess OLDEST frames
-                // are fast-forwarded inside the streamer (their samples
-                // pass through without the FFT — Gap-like, the grid
-                // advances the full distance) and only the frames that
-                // can still be seen earn the FFT. The budget is read
-                // ONCE per pass (the window-swap law — a mid-pass depth
-                // change never tears it).
                 int budgetLeft = _liveCapacity;
                 try
                 {
-                    // E-2 (P1-6): the DRAIN LOOP — read until the ring's
-                    // Written; a stall's backlog is repaid in ONE pass,
-                    // buffer-load by buffer-load, no tick cadence in between.
-                    // P1-4 (the audit's wire-hole item): the read is the
-                    // gap-aware one — the ring's own continuity would sew a
-                    // wire hole shut (the scope NAMED it: a mark at the
-                    // boundary), so the read STOPS at the first unconsumed
-                    // mark and the loop hands it to the streamer's Gap: the
-                    // staged half-frame dies, the hole's duration becomes
-                    // BLANK rows, the axis stays honest. The cursor law is
-                    // completed too: the wrap-skip ADVANCES the cursor
-                    // (skipped + got — the E-2 shape advanced by got alone
-                    // and re-fed the same oldest block, one Gap per pass,
-                    // an axis that raced whole screens ahead).
-                    while (true)
+                    if (needCh1)
                     {
-                        if (session != _liveSession) return;   // F-07: the session died — the straggler leaves whole
-                        long skipped, gapAt, gapMissing;
-                        int got = ring.ReadNew(cursor, gapFed, buffer, out skipped, out gapAt, out gapMissing);
-                        if (skipped > 0)
+                        while (true)
                         {
-                            // E-2 (P1-3): the ring wrapped past the cursor —
-                            // an honest HOLE (the reader fell behind). One
-                            // big Gap covers everything below the clamp,
-                            // wire holes included — the watermark rises with
-                            // the cursor so none of them fires twice.
-                            cursor += skipped;
-                            gapFed = cursor;
-                            droppedTotal += skipped;
-                            DeliverLiveHole(session, streamer, skipped);
-                        }
-                        if (got > 0)
-                        {
-                            System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got, budgetLeft);
-                            cursor += got;
-                            budgetLeft -= rows.Count;
-                            if (budgetLeft < 0) budgetLeft = 0;
-                            if (rows != null && rows.Count > 0)
+                            if (session != _liveSession) return;
+                            long skipped, gapAt, gapMissing;
+                            int got = ring.ReadNew(cursor, gapFed, buffer, out skipped, out gapAt, out gapMissing);
+                            if (skipped > 0)
                             {
-                                // R92 (S16-04): after a budget fast-forward the
-                                // first row sits at the NEW front — the batch's
-                                // start is read from the engine's own grid
-                                // (FramesEmitted - Count, the Feed docstring's
-                                // law), never assumed contiguous with the
-                                // previous batch.
-                                long feedStart = streamer.FramesEmitted - rows.Count;
-                                // R258: the batch's loudest bin — the worker
-                                // scans the rows so the UI thread never does
-                                // (the ceiling rides it). NaN blanks never lift
-                                // it (NaN > x is false).
-                                double frameMax = double.NegativeInfinity;
-                                for (int i = 0; i < rows.Count; i++)
-                                {
-                                    double[] row = rows[i];
-                                    for (int k = 0; k < row.Length; k++)
-                                    {
-                                        if (row[k] > frameMax) frameMax = row[k];
-                                    }
-                                }
-                                DeliverLiveBatch(session, new LiveRowBatch(rows, feedStart, false, frameMax));
+                                cursor += skipped;
+                                gapFed = cursor;
+                                droppedTotal += skipped;
+                                DeliverLiveHole(session, streamer, skipped, 0);
                             }
+                            if (got > 0)
+                            {
+                                System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got, budgetLeft);
+                                cursor += got;
+                                budgetLeft -= rows.Count;
+                                if (budgetLeft < 0) budgetLeft = 0;
+                                if (rows != null && rows.Count > 0)
+                                {
+                                    long feedStart = streamer.FramesEmitted - rows.Count;
+                                    double frameMax = double.NegativeInfinity;
+                                    for (int i = 0; i < rows.Count; i++)
+                                    {
+                                        double[] row = rows[i];
+                                        for (int k = 0; k < row.Length; k++)
+                                        {
+                                            if (row[k] > frameMax) frameMax = row[k];
+                                        }
+                                    }
+                                    DeliverLiveBatch(session, new LiveRowBatch(rows, feedStart, false, frameMax), 0);
+                                }
+                            }
+                            if (gapMissing > 0)
+                            {
+                                DeliverLiveHole(session, streamer, gapMissing, 0);
+                                gapFed = gapAt;
+                            }
+                            if (got <= 0 && gapMissing <= 0 && skipped <= 0) break;
+                            if (ring.Written - cursor <= 0) break;
                         }
-                        if (gapMissing > 0)
+                    }
+
+                    if (needCh2 && ring2 != null && streamer2 != null && buffer2 != null)
+                    {
+                        int budgetLeft2 = _liveCapacity;
+                        while (true)
                         {
-                            // P1-4: a WIRE hole the ring survived — the data
-                            // before it is fed, the staged half-frame dies
-                            // NOW, and the watermark passes the mark (the
-                            // cursor does not move: a hole occupies no fed
-                            // samples).
-                            DeliverLiveHole(session, streamer, gapMissing);
-                            gapFed = gapAt;
+                            if (session != _liveSession) return;
+                            long skipped2, gapAt2, gapMissing2;
+                            int got2 = ring2.ReadNew(cursor2, gapFed2, buffer2, out skipped2, out gapAt2, out gapMissing2);
+                            if (skipped2 > 0)
+                            {
+                                cursor2 += skipped2;
+                                gapFed2 = cursor2;
+                                DeliverLiveHole(session, streamer2, skipped2, 1);
+                            }
+                            if (got2 > 0)
+                            {
+                                System.Collections.Generic.List<double[]> rows2 = streamer2.Feed(buffer2, 0, got2, budgetLeft2);
+                                cursor2 += got2;
+                                budgetLeft2 -= rows2.Count;
+                                if (budgetLeft2 < 0) budgetLeft2 = 0;
+                                if (rows2 != null && rows2.Count > 0)
+                                {
+                                    long feedStart2 = streamer2.FramesEmitted - rows2.Count;
+                                    double frameMax2 = double.NegativeInfinity;
+                                    for (int i = 0; i < rows2.Count; i++)
+                                    {
+                                        double[] row = rows2[i];
+                                        for (int k = 0; k < row.Length; k++)
+                                        {
+                                            if (row[k] > frameMax2) frameMax2 = row[k];
+                                        }
+                                    }
+                                    DeliverLiveBatch(session, new LiveRowBatch(rows2, feedStart2, false, frameMax2), 1);
+                                }
+                            }
+                            if (gapMissing2 > 0)
+                            {
+                                DeliverLiveHole(session, streamer2, gapMissing2, 1);
+                                gapFed2 = gapAt2;
+                            }
+                            if (got2 <= 0 && gapMissing2 <= 0 && skipped2 <= 0) break;
+                            if (ring2.Written - cursor2 <= 0) break;
                         }
-                        if (got <= 0 && gapMissing <= 0 && skipped <= 0) break;
-                        if (ring.Written - cursor <= 0) break;   // E-2 (P1-6): the drain ends caught-up (a frontier hole rides the next tick's data)
                     }
                 }
                 catch (Exception ex)
                 {
-                    // E-2 (F-06): named, never silent — and the finally
-                    // still releases the busy flag.
                     Log.Error("STFT live feed fault (session " + session.ToString(CultureInfo.InvariantCulture) + ")", ex);
                 }
                 finally
                 {
                     long finalCursor = cursor;
                     long finalGapFed = gapFed;
+                    long finalCursor2 = cursor2;
+                    long finalGapFed2 = gapFed2;
                     long finalDropped = droppedTotal;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         if (session == _liveSession)
                         {
-                            // only the LIVE session moves the cursor — a
-                            // dead task's stale cursor would re-feed its
-                            // old samples into the rebuilt session.
                             _liveReadPosition = finalCursor;
-                            _liveGapFed = finalGapFed;   // P1-4: the watermark lands with the cursor
+                            _liveGapFed = finalGapFed;
+                            _liveReadPosition2 = finalCursor2;
+                            _liveGapFed2 = finalGapFed2;
                             if (finalDropped > 0) _liveDropped += finalDropped;
                         }
-                        _liveBusy = false;   // E-2 (F-06): ALWAYS — even when the session died
+                        _liveBusy = false;
                     }));
                 }
             });
         }
 
-        /// <summary>P1-4/E-2 (the audit's holes, one delivery): hand a
-        /// hole — the ring's wrap-skip or a named wire hole — to the live
-        /// streamer. The staged half-frame dies (a frame is never sewn
-        /// across a hole), the hole's duration becomes BLANK rows (the
-        /// axis stays honest), and a capped monster hole forces a fresh
-        /// segment (the pre-hole rows must never render adjacent to
-        /// it).</summary>
-        private void DeliverLiveHole(int session, StftStreamer streamer, long skipped)
+        private void DeliverLiveHole(int session, StftStreamer streamer, long skipped, int channelIdx)
         {
             long startFrame = streamer.FramesEmitted;
             System.Collections.Generic.List<double[]> blanks = streamer.Gap(skipped);
@@ -955,19 +1027,16 @@ namespace Enf.OcsFFT.App.Views
                 DeliverLiveBatch(session, new LiveRowBatch(blanks,
                     streamer.FramesEmitted - blanks.Count,
                     advanced > blanks.Count,
-                    double.NegativeInfinity));
+                    double.NegativeInfinity), channelIdx);
             }
         }
 
-        /// <summary>E-2 (F-07): hand one row batch to the UI — it lands
-        /// only when the session it was computed for is still the live
-        /// one (a stale callback of a dead session never writes).</summary>
-        private void DeliverLiveBatch(int session, LiveRowBatch batch)
+        private void DeliverLiveBatch(int session, LiveRowBatch batch, int channelIdx)
         {
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (session != _liveSession || !_liveRunning) return;
-                AppendLiveRows(batch);
+                AppendLiveRows(batch, channelIdx);
             }));
         }
 
@@ -1006,61 +1075,67 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Interlocked.Increment(ref _liveSession);
             _liveRunId = header.RunId;
             _liveFs = header.SampleRateHz;
-            // GPT-F05: the rebuilt session adopts the new provenance — the
-            // signature (the next rebuild's key) and the representation's
-            // own name (the readout never claims a raw stream it is not).
             _liveProvSign = header.Provenance.Signature;
             _liveEligibilityName = Enf.OcsFFT.Core.Signals.SpectrumEligibility
                 .Evaluate(header.Provenance).RepresentationName;
             int n = SelectedSize();
             int hop = SelectedHop(n);
-            _liveStreamer = new StftStreamer(n, hop, SelectedWindow(), _liveFs,
-                BuildWindowParams(), RemoveDcCheck != null && RemoveDcCheck.IsChecked == true);
+            bool remDc = RemoveDcCheck != null && RemoveDcCheck.IsChecked == true;
+            WindowKind wk = SelectedWindow();
+            WindowParams wp = BuildWindowParams();
+            int primaryCh = _liveDual ? 0 : _liveChannel;
+            _liveDual = _liveChannel >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount && header.Channels >= 2;
+            SetDualHeatVisibility(_liveDual);
+
+            _liveStreamer = new StftStreamer(n, hop, wk, _liveFs, wp, remDc);
+            _liveStreamer2 = _liveDual ? new StftStreamer(n, hop, wk, _liveFs, wp, remDc) : null;
             _liveRows.Clear();
+            _liveRows2.Clear();
             _liveFirstFrame = 0;
+            _liveFirstFrame2 = 0;
             _liveDropped = 0;
-            _liveBuffer = new double[(int)Math.Ceiling(_liveFs * 1.0) + 4096];
-            _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub
-                .Channels[_liveChannel].Written;
-            // P1-4: the fresh session's watermark starts at the cursor —
-            // a hole landing exactly AT the frontier is semantically
-            // consumed for a FRESH streamer (nothing is staged to sew);
-            // anything later fires.
-            _liveGapFed = Enf.OcsFFT.App.Services.ScopeTapHub
-                .Channels[_liveChannel].Written;
-            SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
-                hop / _liveFs, _liveFs / n);
-            _liveCeilingDb = _liveFloorDb + 80.0;   // R258: the data-driven ceiling restarts with the session
+            int bufCap = (int)Math.Ceiling(_liveFs * 1.0) + 4096;
+            _liveBuffer = new double[bufCap];
+            _liveBuffer2 = _liveDual ? new double[bufCap] : null;
+            _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh].Written;
+            _liveGapFed = _liveReadPosition;
+            if (_liveDual)
+            {
+                _liveReadPosition2 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1].Written;
+                _liveGapFed2 = _liveReadPosition2;
+            }
+            SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
+            if (_liveDual && SpectrogramChart2 != null)
+            {
+                SpectrogramChart2.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
+                SpectrogramChart2.SetColormap(ColormapStops[_colormapIndex]);
+            }
+            double manualCeil;
+            _liveCeilingDb = TryParseCeilingBox(out manualCeil) ? manualCeil : (_liveFloorDb + 80.0);
             ApplyColorRange(_liveFloorDb, _liveCeilingDb);
-            // R261: a fresh session is a fresh VIEW — the user's freq band
-            // (if any) clamped into the new run's band.
             _viewManual = false;
             if (_freqManual)
             {
                 _freqMaxHz = Math.Min(_freqMaxHz, _liveFs / 2);
                 if (_freqMaxHz <= _freqMinHz) _freqManual = false;
             }
-            // R91 (S16-03): the rebuild joins the ONE origin law (the
-            // initial go-live and the live scroll already had it).
             double rebuildOff = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
                 _liveStreamer.FftSize, hop, _liveFs);
-            PinAxes(rebuildOff, rebuildOff + _liveCapacity * hop / _liveFs,
+            int initialCols = Math.Min(_liveCapacity, 32);
+            PinAxes(rebuildOff, rebuildOff + initialCols * hop / _liveFs,
                 _freqManual ? _freqMinHz : 0.0, _freqManual ? _freqMaxHz : _liveFs / 2);
-            HintText.Text = "Live waterfall — new run (CH"
-                + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture)
+            if (_liveTimer != null)
+                _liveTimer.Interval = TimeSpan.FromMilliseconds(LiveTimerIntervalMs(hop, _liveFs));
+            string chTitle = _liveDual ? "CH1 + CH2" : ("CH" + (primaryCh + 1).ToString(CultureInfo.InvariantCulture));
+            HintText.Text = "Live waterfall — new run (" + chTitle
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(_liveFs)
                 + "S/s) — the view restarted with the run.";
         }
 
-        private void AppendLiveRows(LiveRowBatch batch)
+        private void AppendLiveRows(LiveRowBatch batch, int channelIdx)
         {
             System.Collections.Generic.List<double[]> rows = batch.Rows;
             double frameMax = batch.FrameMax;
-            // R258: the ceiling only RISES (+6 dB over the loudest frame so
-            // far) — monotone, so the palette never flickers frame to frame.
-            // R282h: a MANUAL ceiling (the box) pins the palette — the auto
-            // rise is suspended while the number holds (his DC-dims-the-
-            // waterfall mystery: the auto ceiling rides the DC bin).
             double manualCeiling;
             if (TryParseCeilingBox(out manualCeiling))
             {
@@ -1077,25 +1152,46 @@ namespace Enf.OcsFFT.App.Views
             }
             if (rows.Count > 0)
             {
+                if (channelIdx == 1 && _liveDual && _liveStreamer2 != null && SpectrogramChart2 != null)
+                {
+                    if (batch.ClearFirst) _liveRows2.Clear();
+                    if (_liveRows2.Count == 0) _liveFirstFrame2 = batch.StartFrame;
+                    else
+                    {
+                        long landed2 = _liveFirstFrame2 + _liveRows2.Count;
+                        if (batch.StartFrame > landed2) _liveFirstFrame2 += batch.StartFrame - landed2;
+                    }
+                    _liveRows2.AddRange(rows);
+                    int hop2 = _liveStreamer2.Hop;
+                    while (_liveRows2.Count > _liveCapacity)
+                    {
+                        _liveRows2.RemoveAt(0);
+                        _liveFirstFrame2++;
+                    }
+                    double liveOff2 = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                        _liveStreamer2.FftSize, hop2, _liveFs);
+                    double firstTime2 = _liveFirstFrame2 * hop2 / _liveFs + liveOff2;
+                    if (batch.ClearFirst) SpectrogramChart2.ResetStreamSegment(firstTime2);
+                    SpectrogramChart2.PushStreamFrames(rows, firstTime2);
+                    if (_liveRows.Count == 0)
+                    {
+                        double lastTime2 = (_liveFirstFrame2 + _liveRows2.Count) * hop2 / _liveFs + liveOff2;
+                        PinLiveAxes(firstTime2, lastTime2);
+                    }
+                    UpdateSlice();
+                    return;
+                }
+
                 if (batch.ClearFirst)
                 {
-                    _liveRows.Clear();   // E-2 (P1-3): a capped monster hole — the pre-hole rows never render adjacent to it
+                    _liveRows.Clear();
                 }
                 if (_liveRows.Count == 0)
                 {
-                    _liveFirstFrame = batch.StartFrame;   // E-2: the explicit start (a hole makes the frame index jump)
+                    _liveFirstFrame = batch.StartFrame;
                 }
                 else
                 {
-                    // R92 (S16-04): THE LANDING LAW — a mid-list batch
-                    // whose StartFrame lands AHEAD of the retained tail
-                    // (the budget's fast-forward: the worker skipped the
-                    // frames the ring would evict unseen — the grid
-                    // advanced without rows) advances the origin by
-                    // exactly the difference, so the rows land at their
-                    // TRUE global slots — never a silent time-shift. The
-                    // origin never regresses (a stale batch never pulls
-                    // the axis back).
                     long landedFrames = _liveFirstFrame + _liveRows.Count;
                     if (batch.StartFrame > landedFrames)
                     {
@@ -1106,41 +1202,26 @@ namespace Enf.OcsFFT.App.Views
                 int hop = _liveStreamer.Hop;
                 while (_liveRows.Count > _liveCapacity)
                 {
-                    _liveRows.RemoveAt(0);   // ring semantics: the newest stay
+                    _liveRows.RemoveAt(0);
                     _liveFirstFrame++;
                 }
 
-                // P2-9: the live axis rides the same cell law (the offset
-                // centers each cell on its window — batch/live parity).
                 double liveOff = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
                     _liveStreamer.FftSize, hop, _liveFs);
-            double firstTime = _liveFirstFrame * hop / _liveFs + liveOff;
-            double lastTime = (_liveFirstFrame + _liveRows.Count) * hop / _liveFs + liveOff;
-            if (batch.ClearFirst)
-            {
-                // GPT-F08: THE MATRIX DIES WITH THE VIEW LIST — the old
-                // shape cleared only _liveRows (above) while the chart's
-                // internal matrix kept the pre-hole columns; the push below
-                // appended the new rows into the OLD matrix and rebound the
-                // series at the NEW origin — the dead segment's cells
-                // rendered at the new times (a time-shifted ghost). The
-                // reset restores the BeginStream blank at the new origin;
-                // the push lands from column 0.
-                SpectrogramChart.ResetStreamSegment(firstTime);
-            }
-            SpectrogramChart.PushStreamFrames(rows, firstTime);
-                PinLiveAxes(firstTime, lastTime);   // R261: the band rides, a manual view is the user's
-                // R259 (ENF's verdict: «اسلاید و اون کپچر زیرش ... یه واری
-                // میاد بعدش میره»): the time marker is a FIXED t, but the
-                // waterfall scrolls — once the data passed it, the slice
-                // went empty FOREVER (the marker sat left of the window).
-                // The marker now RIDES: outside the data span, it jumps to
-                // the span's centre (drag it anywhere INSIDE and it stays
-                // exactly where you put it).
+                double firstTime = _liveFirstFrame * hop / _liveFs + liveOff;
+                double lastTime = (_liveFirstFrame + _liveRows.Count) * hop / _liveFs + liveOff;
+                if (batch.ClearFirst)
+                {
+                    SpectrogramChart.ResetStreamSegment(firstTime);
+                }
+                SpectrogramChart.PushStreamFrames(rows, firstTime);
+                PinLiveAxes(firstTime, lastTime);
                 double? markerT = SpectrogramChart.TimeMarkerPosition;
                 if (markerT != null && (markerT.Value < firstTime || markerT.Value > lastTime))
                 {
-                    SpectrogramChart.AddTimeMarker(0.5 * (firstTime + lastTime));
+                    double midT = 0.5 * (firstTime + lastTime);
+                    SpectrogramChart.AddTimeMarker(midT);
+                    if (_liveDual && SpectrogramChart2 != null) SpectrogramChart2.AddTimeMarker(midT);
                 }
                 UpdateMarkerReadout();
                 UpdateSlice();
@@ -1219,23 +1300,30 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_liveRunning)
                 {
-                    SpectrogramChart.AddTimeMarker(
-                        (_liveFirstFrame + _liveRows.Count / 2.0) * _liveStreamer.Hop / _liveFs
+                    double tm = (_liveFirstFrame + _liveRows.Count / 2.0) * _liveStreamer.Hop / _liveFs
                         + Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
-                            _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs));   // P2-9: the cell law
-                    SpectrogramChart.AddFreqMarker(_liveFs / 8.0);
+                            _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs);
+                    double fm = _liveFs / 8.0;
+                    SpectrogramChart.AddTimeMarker(tm);
+                    SpectrogramChart.AddFreqMarker(fm);
+                    if (_liveDual && SpectrogramChart2 != null)
+                    {
+                        SpectrogramChart2.AddTimeMarker(tm);
+                        SpectrogramChart2.AddFreqMarker(fm);
+                    }
                 }
                 else if (_lastPooled != null)
                 {
                     SpectrogramChart.AddTimeMarker(
                         _lastPooled.CellOffsetSeconds
-                        + _lastPooled.FrameCount * _lastPooled.HopSeconds / 2.0);   // P2-9: the cell law (the result's own offset — one owner)
+                        + _lastPooled.FrameCount * _lastPooled.HopSeconds / 2.0);
                     SpectrogramChart.AddFreqMarker(_lastPooled.SampleRateHz / 4.0);
                 }
             }
             else
             {
                 SpectrogramChart.RemoveMarkers();
+                if (SpectrogramChart2 != null) SpectrogramChart2.RemoveMarkers();
             }
             UpdateMarkerReadout();
             UpdateSlice();
@@ -1329,6 +1417,8 @@ namespace Enf.OcsFFT.App.Views
             _colorMin = minimum;
             _colorMax = maximum;
             SpectrogramChart.SetColorRange(minimum, maximum);
+            if (_liveDual && SpectrogramChart2 != null)
+                SpectrogramChart2.SetColorRange(minimum, maximum);
         }
 
         private void BuildColormapChips()
@@ -1403,6 +1493,7 @@ namespace Enf.OcsFFT.App.Views
             _colormapIndex = index;
             HighlightColormapChips();
             SpectrogramChart.SetColormap(ColormapStops[index]);
+            if (SpectrogramChart2 != null) SpectrogramChart2.SetColormap(ColormapStops[index]);
         }
 
         /// <summary>R262 (his marker report: «مارکرش روی شکل حرکت می‌کنه …
@@ -1420,42 +1511,66 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnHeatmapViewChanged(object sender, EventArgs e)
         {
-            UpdateSlice();   // zoom-linked: the slice's frequency axis follows the heatmap
-            // R261: the manual-view law — a view change that is NOT the echo
-            // of our own programmatic pin is the USER's zoom/pan: from that
-            // moment the live refreshes leave both axes alone (Fit hands
-            // them back). The echo check compares all four edges: our own
-            // pins update _lastSet* first, so they are recognised.
-            if (_viewManual) return;
+            if (_programmaticPin) return;
+            UpdateSlice();
+            Controls.NativeSpectrogramChart src = ReferenceEquals(sender, SpectrogramChart2)
+                ? SpectrogramChart2
+                : SpectrogramChart;
+            Controls.NativeSpectrogramChart other = ReferenceEquals(src, SpectrogramChart)
+                ? SpectrogramChart2
+                : SpectrogramChart;
             double x0, x1, y0, y1;
-            if (SpectrogramChart.TryGetVisibleRanges(out x0, out x1, out y0, out y1)
-                && (Math.Abs(x0 - _lastSetX0) > 1e-9 || Math.Abs(x1 - _lastSetX1) > 1e-9
-                    || Math.Abs(y0 - _lastSetY0) > 1e-9 || Math.Abs(y1 - _lastSetY1) > 1e-9))
+            if (src != null && src.TryGetVisibleRanges(out x0, out x1, out y0, out y1))
             {
-                _viewManual = true;
-                HintText.Text = "Waterfall view: MANUAL — your zoom is held on every refresh (Fit hands the axes back).";
+                if (_liveDual && other != null)
+                {
+                    _programmaticPin = true;
+                    try { other.SetAxisRanges(x0, x1, y0, y1); }
+                    finally { _programmaticPin = false; }
+                }
+                if (!_viewManual
+                    && (Math.Abs(x0 - _lastSetX0) > 1e-9 || Math.Abs(x1 - _lastSetX1) > 1e-9
+                        || Math.Abs(y0 - _lastSetY0) > 1e-9 || Math.Abs(y1 - _lastSetY1) > 1e-9))
+                {
+                    _viewManual = true;
+                    HintText.Text = "Waterfall view: MANUAL — your zoom is held on every refresh (Fit hands the axes back).";
+                }
             }
         }
 
-        /// <summary>R261: pin both axes AND remember the pin (the echo law).</summary>
         private void PinAxes(double x0, double x1, double y0, double y1)
         {
-            if (x1 <= x0) x1 = x0 + 1e-6;   // SetAxisRanges refuses an empty span
+            if (x1 <= x0) x1 = x0 + 1e-6;
             if (y1 <= y0) y1 = y0 + 1e-6;
             _lastSetX0 = x0; _lastSetX1 = x1;
             _lastSetY0 = y0; _lastSetY1 = y1;
-            SpectrogramChart.SetAxisRanges(x0, x1, y0, y1);
+            _programmaticPin = true;
+            try
+            {
+                SpectrogramChart.SetAxisRanges(x0, x1, y0, y1);
+                if (_liveDual && SpectrogramChart2 != null)
+                    SpectrogramChart2.SetAxisRanges(x0, x1, y0, y1);
+            }
+            finally
+            {
+                _programmaticPin = false;
+            }
         }
 
-        /// <summary>R261: the live pin — the user's freq band rides it; a
-        /// manual view is left completely alone.</summary>
         private void PinLiveAxes(double firstTime, double lastTime)
         {
             if (_viewManual) return;
             double fMin = _freqManual ? _freqMinHz : 0.0;
             double fMax = _freqManual ? _freqMaxHz : _liveFs / 2;
             if (fMax <= fMin) { fMin = 0.0; fMax = _liveFs / 2; }
-            PinAxes(firstTime, lastTime, fMin, fMax);
+            double xEnd = lastTime;
+            if (_liveStreamer != null && _liveFs > 0.0)
+            {
+                int minCols = Math.Min(_liveCapacity, Math.Max(32, _liveRows.Count));
+                double minSpanEnd = firstTime + minCols * (_liveStreamer.Hop / _liveFs);
+                if (minSpanEnd > xEnd) xEnd = minSpanEnd;
+            }
+            PinAxes(firstTime, xEnd, fMin, fMax);
         }
 
         /// <summary>R261 (ENF's ask: «از صفر تا چه فرکانسی رو نمایش بده»):
@@ -1491,9 +1606,19 @@ namespace Enf.OcsFFT.App.Views
             _freqManual = true;
             _freqMinHz = from;
             _freqMaxHz = to;
-            _lastSetY0 = from;   // the echo law: our own pin is recognised
+            _lastSetY0 = from;
             _lastSetY1 = to;
-            SpectrogramChart.SetFreqRange(from, to);
+            _programmaticPin = true;
+            try
+            {
+                SpectrogramChart.SetFreqRange(from, to);
+                if (_liveDual && SpectrogramChart2 != null)
+                    SpectrogramChart2.SetFreqRange(from, to);
+            }
+            finally
+            {
+                _programmaticPin = false;
+            }
             HintText.Text = "Freq span: " + FormatFreqHz(from) + " .. " + FormatFreqHz(to)
                 + " — held on every live refresh (Fit hands it back).";
         }
@@ -1541,16 +1666,22 @@ namespace Enf.OcsFFT.App.Views
             int n = _liveStreamer.FftSize;
             SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
                 _liveStreamer.Hop / _liveFs, _liveFs / n);
-            // R91 (S16-03): the depth change rides the ONE origin law —
-            // BOTH the re-push origin and the axis pins (the anchor is
-            // the cell law, never zero: a push at zero under an offset
-            // axis would time-shift the whole retained history).
+            if (_liveDual && _liveStreamer2 != null && SpectrogramChart2 != null)
+            {
+                SpectrogramChart2.BeginStream(_liveCapacity, n / 2 + 1,
+                    _liveStreamer2.Hop / _liveFs, _liveFs / n);
+            }
             double depthOff = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
                 _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs);
             if (_liveRows.Count > 0)
             {
                 SpectrogramChart.PushStreamFrames(_liveRows,
                     depthOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs);
+            }
+            if (_liveDual && _liveRows2.Count > 0 && _liveStreamer2 != null && SpectrogramChart2 != null)
+            {
+                SpectrogramChart2.PushStreamFrames(_liveRows2,
+                    depthOff + _liveFirstFrame2 * _liveStreamer2.Hop / _liveFs);
             }
             PinLiveAxes(depthOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs,
                 depthOff + (_liveFirstFrame + Math.Max(1, _liveRows.Count)) * _liveStreamer.Hop / _liveFs);
@@ -1579,13 +1710,12 @@ namespace Enf.OcsFFT.App.Views
         {
             double? t = SpectrogramChart.TimeMarkerPosition;
             double[] row = null;
+            double[] rowCh2 = null;
             double binHz = 0.0;
             if (t != null)
             {
                 if (_liveRows.Count > 0 && _liveStreamer != null)
                 {
-                    // P2-9: the slice reads the cell the marker sits on —
-                    // the same inversion LiveCellDb rides.
                     int frame = (int)Math.Floor((t.Value * _liveFs
                         - Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
                             _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs) * _liveFs)
@@ -1595,6 +1725,12 @@ namespace Enf.OcsFFT.App.Views
                     {
                         row = _liveRows[index];
                         binHz = _liveFs / _liveStreamer.FftSize;
+                    }
+                    if (_liveDual && _liveRows2.Count > 0 && _liveStreamer2 != null)
+                    {
+                        int idx2 = frame - (int)_liveFirstFrame2;
+                        if (idx2 >= 0 && idx2 < _liveRows2.Count)
+                            rowCh2 = _liveRows2[idx2];
                     }
                 }
                 else if (_lastPooled != null)
@@ -1685,7 +1821,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 // SetLineData builds x = i / rate — for a Hz axis, rate = 1 / binHz.
                 SliceChart.SetLineData(0, row, 1.0 / binHz, 8192);
-                SliceChart.ClearLine(1);
+                if (rowCh2 != null)
+                    SliceChart.SetLineData(1, rowCh2, 1.0 / binHz, 8192);
+                else
+                    SliceChart.ClearLine(1);
             }
         }
 
@@ -1832,6 +1971,10 @@ namespace Enf.OcsFFT.App.Views
         {
             if (WindowCombo == null) return;   // during InitializeComponent
             UpdateParamKnobArmed();
+            if (_liveRunning && _liveStreamer != null)
+            {
+                ApplyLiveWindowParams();
+            }
         }
 
         /// <summary>R282i (his STFT verdict — «توی پنل STFT دوباره این مقدار
@@ -1911,10 +2054,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 return;   // mid-typing: the last good window keeps shaping the frames
             }
-            if (_liveStreamer.UpdateWindow(SelectedWindow(), BuildWindowParams()))
+            WindowKind win = SelectedWindow();
+            WindowParams wp = BuildWindowParams();
+            bool updated1 = _liveStreamer.UpdateWindow(win, wp);
+            bool updated2 = _liveStreamer2 != null && _liveStreamer2.UpdateWindow(win, wp);
+            if (updated1 || updated2)
             {
-                var wp = BuildWindowParams();
-                HintText.Text = "Live window updated \u2014 \u03b2=" 
+                HintText.Text = "Live window updated (" + win + ") \u2014 \u03b2="
                     + wp.KaiserBeta.ToString("0.###", CultureInfo.InvariantCulture)
                     + " \u00b7 \u03c3=" + wp.GaussianSigma.ToString("0.###", CultureInfo.InvariantCulture)
                     + " rides the NEXT frame (the frames already on the waterfall keep their own shaping \u2014 the history is honest).";
@@ -2089,6 +2235,16 @@ namespace Enf.OcsFFT.App.Views
                     if (open) { DockBottomRow.Height = size; DockBottomSplitRow.Height = auto; }
                     break;
             }
+        }
+
+        private void OnRunSpecgramAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var ieee = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(3, fault ? 12.0 : 5.5, 0.0);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("Spectrogram", twin, fault, 48000.0, 2048.0);
+            if (MeasureText != null)
+                MeasureText.Text = "[AA3 IEEE 1241 STFT/Gabor] " + ieee.Summary + " | " + audit;
         }
 
     }

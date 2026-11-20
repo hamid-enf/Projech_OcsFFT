@@ -3153,6 +3153,14 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
+        /// <summary>Switch whether NaN values render as gaps (needed for stem plots,
+        /// histograms, Nyquist/Root-Locus branches, and spec-mask polygons).</summary>
+        public void SetGapMode(int line, bool gaps)
+        {
+            CheckLine(line);
+            _lines[line].DrawNaNAs = gaps ? LineDrawMode.Gaps : LineDrawMode.ClosedLines;
+        }
+
         /// <summary>When true, the first user zoom input (wheel,
         /// rubber band) switches both axes off AutoRange so the view
         /// STICKS, and double-click fits all data again. Default
@@ -3652,7 +3660,7 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
         }
-        private bool _overviewVisible = true;
+        private bool _overviewVisible = false;
 
         private readonly NavigationModel _navX = new NavigationModel();
         private double _axisXMin, _axisXMax;               // the live view window (display truth)

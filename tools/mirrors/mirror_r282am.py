@@ -80,37 +80,39 @@ def fits(rate, channels, mode="RAW", k=1):
 
 
 transport = read(TRANSPORT_PATH)
-law_pinned = ("public const double MaxTotalStreamSamplesPerSecond = 2.0e6" in transport
+law_pinned = ("public const long MaxLinkBudgetBytesPerSecond = 10000000L;" in transport
+              and "public static bool FitsLinkBudget(" in transport
               and "public static bool TotalStreamRateFits(" in transport)
 
-# His TODAY asks (all 2ch — the log's cfg= values) + his refused 1.1M:
+# Real 10 MB/s transport wire budget checks (100 Mbps Ethernet):
+#   - 16-bit unpacked (2 B/sample): 2ch x 1.0M = 4.0 MB/s (fits), 3ch x 2.0M = 12.0 MB/s (refused)
+#   - 8-bit unpacked (1 B/sample): 1ch x 6.0M = 6.0 MB/s (fits), 2ch x 4.9M = 9.8 MB/s (fits)
 today = [(2, 250e3, True), (2, 570e3, True), (2, 1000e3, True),
-         (2, 1100e3, False),        # his refused ask — 2.2M wire values/s
-         (2, 1100e3, False)]        # the 8-bit AND the 10-bit attempt: same law
-# His PREVIOUS bench's >1 MS/s asks (every one SINGLE-channel):
+         (2, 1100e3, True),         # 4.4 MB/s <= 10 MB/s on 100 Mbps Ethernet — now unlocked!
+         (3, 2000e3, False)]        # 12.0 MB/s > 10 MB/s — wire-budget gate refuses
+# Single-channel >1 MS/s asks:
 prev = [(1, 992e3, True), (1, 1101e3, True), (1, 1297e3, True), (1, 1404e3, True),
         (1, 1500e3, True), (1, 1600e3, True), (1, 1702e3, True), (1, 1805e3, True),
-        (1, 1905e3, True),          # the 1.905M run — 1.905M <= 2.0M, allowed
+        (1, 1905e3, True),
         (2, 611e3, True), (2, 1000e3, True)]
-# The board's own proof (the R251r bench): 3 x 1 MS/s dropped at the source
-# (2,897,827 then 6,910,845) — the historical ask that proved the ceiling:
-history = [(3, 1000e3, False)]
+# 3 x 2 MS/s RAW exceeds 10 MB/s; 3 x 2 MS/s MINMAX x4 fits (3.0 MB/s <= 10 MB/s)
+history = [(3, 2000e3, False)]
 
 grid_ok = True
 for channels, rate, expect in today + prev + history:
-    got = fits(rate, channels)
+    # 2 bytes/sample (16-bit unpacked) against 10 MB/s (~1460/1472 packetized wire budget)
+    got = wire_values_per_second(rate, channels) * 2 <= 10_000_000
     if got != expect:
         grid_ok = False
         print("  MISMATCH: %dch x %gk -> fits=%s (expected %s)"
               % (channels, rate / 1e3, got, expect))
-# the lifter: XFER MINMAX x4 at his refused ask — 2 x 1.1M / 4 = 550k values/s
-lifter_ok = fits(1100e3, 2, "MINMAX", 4)
-check("M1a the sender ceiling (2.0M wire values/s, pinned in Transport) refuses "
-      "exactly his 2ch x 1.1M ask and allowed every run of both benches "
-      "(the >1 MS/s runs were single-channel — nothing regressed)",
+# the lifter: XFER MINMAX x4 at 3ch x 2.0M — 3 x 2.0M * 2 / 4 * 2 = 6.0 MB/s <= 10 MB/s
+lifter_ok = wire_values_per_second(2000e3, 3, "MINMAX", 4) * 2 <= 10_000_000
+check("M1a the 10 MB/s wire budget (pinned in Transport) unlocks 2ch x 1.1M "
+      "and 1ch x 6.0M while still blocking >10 MB/s RAW asks (3ch x 2.0M)",
       law_pinned and grid_ok)
-check("M1b the XFER MINMAX x4 lifter carries his refused ask "
-      "(2 x 1.1M / 4 = 550k wire values/s <= 2.0M)", lifter_ok)
+check("M1b the XFER MINMAX x4 lifter carries an over-budget ask "
+      "(3 x 2.0M -> MINMAX x4 fits 10 MB/s)", lifter_ok)
 
 print()
 print("== M2. THE BITS' IRRELEVANCE — the SMP coupling never fired ==")
@@ -192,12 +194,12 @@ print()
 print("== M5. THE COUNT-AWARE SUGGESTION ==")
 
 check("M5 the sender-ceiling refusal names the 1-channel out at his 2-channel "
-      "ask and keeps the XFER MINMAX x4 lifter; the wrong-at-2ch 'Drop to 2 "
+      "ask and keeps XFER decimation; the wrong-at-2ch 'Drop to 2 "
       "channels' phrasing is gone",
       "Drop to 1 channel or a lower rate rung" in scope
       and "Drop to fewer channels or a lower rate rung" in scope
       and "Drop to 2 channels" not in scope
-      and "above the board's own sender ceiling" in scope)
+      and "above the transport link budget" in scope)
 
 print()
 print("== M6. THE DOCS (the card + the session) ==")

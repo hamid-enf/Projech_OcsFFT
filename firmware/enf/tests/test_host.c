@@ -320,7 +320,11 @@ static ENF_Port mock_port = {
     NULL, NULL,                   /* optional long-session engine hooks */
     NULL,                         /* optional observed STOP freeze */
     NULL,                         /* R688: optional staged-sample count */
-    NULL                          /* R694: optional quiesce (M-3) */
+    NULL,                         /* R694: optional quiesce (M-3) */
+    NULL,                         /* channel-selective ADC mask hook */
+    NULL,                         /* fast RAW block packer */
+    NULL,                         /* DAC output buffer hook */
+    0u                            /* no shared TIM1 on the mock port */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -501,11 +505,11 @@ static int eng_start_fn(void *ctx, uint32_t rate, uint8_t resolution,
     (void)resolution;   /* R264: the mock only counts the ask */
     (void)ctx;
     /* the P1f window: the 16-bit ARR floor (240 MHz/65536 -> 3663 Hz) and
-     * the 36 MHz async-kernel ceiling (2.117 MS/s hard, 2.0 M capped).
+     * the 36 MHz async-kernel physical conversion ceiling.
      * R278: the (rate, sampling) coupling is silicon too - the mock
      * refuses a pace above kernel*10/(smp + 5*bits + 5), exactly the
      * port's own ceiling law (AN5354: t_conv = t_sample + N/2 + 0.5). */
-    if (eng_start_fail || rate < 3663u || rate > 2000000u) {
+    if (eng_start_fail || rate < 3663u || rate > 6000000u) {
         return -1;
     }
     if (sample_time_x10 != 15u && sample_time_x10 != 25u
@@ -528,6 +532,15 @@ static void eng_stop_fn(void *ctx)
 {
     (void)ctx;
     eng_stop_calls++;
+}
+
+static uint8_t eng_last_ch_mask = 0xFFu;
+static int     eng_set_ch_calls = 0;
+static void eng_set_channels_fn(void *ctx, uint8_t mask)
+{
+    (void)ctx;
+    eng_last_ch_mask = mask;
+    eng_set_ch_calls++;
 }
 
 static uint32_t eng_status_fn(void *ctx, uint32_t read_pos, uint32_t *lost)
@@ -553,6 +566,24 @@ static int16_t eng_sample64_fn(uint8_t ch, uint64_t n, uint8_t resolution)
 {
     (void)resolution;
     return (int16_t)(3u * (uint32_t)(n & 0xFFFFu) + 7u * ch);
+}
+
+static int eng_raw_block_calls = 0;
+static void eng_sample_raw_block_fn(uint8_t ch, uint64_t from, uint32_t count,
+                                    uint8_t resolution, uint8_t *dst)
+{
+    uint32_t i;
+    eng_raw_block_calls++;
+    for (i = 0u; i < count; i++) {
+        int16_t s = eng_sample64_fn(ch, from + i, resolution);
+        if (resolution == 8u) {
+            dst[i] = (uint8_t)((uint16_t)s >> 8);
+        } else {
+            uint16_t u = (uint16_t)s;
+            dst[i * 2u] = (uint8_t)(u & 0xFFu);
+            dst[i * 2u + 1u] = (uint8_t)(u >> 8);
+        }
+    }
 }
 
 static void engine_attach_wide(void)
@@ -1997,6 +2028,59 @@ static void r604_packed_wire_tests(void)
               ENF_LogicUnpackSamples(blob, 2u, 4u, 0x0Fu, back, 2u) == 0u);
         check("r604: a zero count has no packed length",
               ENF_LogicPackedBytes(0u, 4u) == 0u);
+    }
+    /* Stream poll zero-scratch RLE-to-packed integration */
+    {
+        uint16_t rle_idx[4] = { 0u, 2u, 5u, 7u };
+        uint16_t rle_wrd[4] = { 0x01u, 0x05u, 0x04u, 0x07u };
+        uint16_t raw[8]     = { 0x01u, 0x01u, 0x05u, 0x05u, 0x05u, 0x04u, 0x04u, 0x07u };
+        uint8_t blk_ref[64], blk_rle[64];
+        uint16_t n_ref, n_rle;
+        n_ref = ENF_LogicPackedBlock(11u, 100u, 8u, 5000000u, 0x07u, raw, blk_ref, sizeof(blk_ref));
+        n_rle = ENF_LogicPackedBlockFromRle(11u, 100u, 8u, 5000000u, 0x07u, rle_idx, rle_wrd, 4u, blk_rle, sizeof(blk_rle));
+        check("r604: ENF_LogicPackedBlockFromRle matches ENF_LogicPackedBlock byte-for-byte",
+              n_ref > 0u && n_rle == n_ref && memcmp(blk_ref, blk_rle, n_ref) == 0);
+    }
+    {
+        /* Busy 3-lane toggling stream emits PACKED on ENF_LogicStreamPoll, while idle stays RLE */
+        ENF_Port poll_port = mock_port;
+        uint32_t i;
+        uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x4Bu, 0x4Cu, 0x00u, /* 5 MS/s */
+                           ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                           ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                           ENF_TAG_LOGIC_LANE_MASK, 2u, 0x07u, 0x00u };
+        uint8_t push1[] = { 1u };
+        dev_reset();
+        poll_port.logic_stream_start = mock_logic_stream_start;
+        poll_port.logic_stream_read = mock_logic_stream_read;
+        poll_port.logic_stream_consume = mock_logic_stream_consume;
+        poll_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+        poll_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+        dev.port = &poll_port;
+
+        for (i = 0u; i < 200u; i++) mock_logic_words[i] = (uint16_t)(i & 0x07u);
+        mock_logic_count = 200u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_now_us = 1000ull;
+
+        feed_cmd(ENF_CMD_SET_LOGIC, 245, lcfg, (uint16_t)sizeof(lcfg));
+        feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 246, push1, (uint16_t)sizeof(push1));
+        dg_count = 0;
+
+        ENF_LogicStreamPoll(&dev, 1u);
+        check("r604: busy stream poll emits PACKED wire block when smaller than RLE",
+              dg_count == 1 && dg_len[0] > 24u && dg_store[0][15] == ENF_EV_LOGIC_STREAM
+              && dg_store[0][24] == ENF_LOGIC_FLAG_PACKED);
+
+        /* Idle bus (1 pair across 500 samples) stays RLE */
+        for (i = 200u; i < 700u; i++) mock_logic_words[i] = 0x05u;
+        mock_logic_count = 700u;
+        dg_count = 0;
+        ENF_LogicStreamPoll(&dev, 1u);
+        check("r604: idle stream poll retains RLE wire block when smaller than PACKED",
+              dg_count == 1 && dg_len[0] > 24u && dg_store[0][15] == ENF_EV_LOGIC_STREAM
+              && dg_store[0][24] == ENF_LOGIC_FLAG_RLE);
     }
 }
 
@@ -3536,7 +3620,9 @@ static int r662_match(const ENF_DecodeFrame *got, int n,
  * Analyzer's Max-Performance ceiling). A "capacity" measured past the
  * hardware's own ceiling is a number about arithmetic, not about this
  * instrument, so the search stops here and SAYS it stopped. */
-#define R662_RATE_CEILING  ENF_LOGIC_MAXPERF_RATE
+/* Historical R662 bandwidth measurements used 20 MS/s; do not re-label
+ * those measurements as validating the experimental 24 MS/s timer rate. */
+#define R662_RATE_CEILING  20000000u
 
 static uint32_t r662_sustainable_hz(uint8_t nch, uint8_t tm, uint16_t k)
 {
@@ -3737,12 +3823,13 @@ static int16_t r662_counting_sample_fn(uint8_t ch, uint32_t n,
 static void r662_b12_pool_tests(void)
 {
     /* ---- 1. the pool total, and what it means --------------------- */
-    check("R662 B12: the five .sdram pools total 816 KiB of a 32 MiB bank - "
-          "a single sum, asserted at compile time against the real objects, "
-          "where before there were five separate asserts and no total",
-          ENF_SDRAM_TENANTS_BYTES == 835584u
-          && ENF_SDRAM_FREE_BYTES == 32718848u
-          && ENF_SDRAM_TENANTS_BYTES * 40u < ENF_SDRAM_BYTES);
+    check("R719 / R718 / R662 B12: the remaining .sdram pool (adc_stage) "
+          "totals 384 KiB of a 32 MiB bank after LA + pat_buf + awg_dma_buf moved to SRAM",
+          ENF_SDRAM_TENANTS_BYTES == 393216u
+          && ENF_SDRAM_FREE_BYTES == 33161216u
+          && ENF_SDRAM_TENANTS_BYTES * 80u < ENF_SDRAM_BYTES);
+    check("R718: FFT ceiling is N=4096 (LOG2=12) so arena+scratch+state fit 128K DTCMRAM",
+          ENF_FFT_MAX_LOG2 == 12u && ENF_FFT_MAX_N == 4096u);
 
     /* ---- 1b. R1 region 6 (R682e): the width, and what it buys ------
      *
@@ -3800,7 +3887,7 @@ static void r662_b12_pool_tests(void)
      * compressible the capture is, and for incompressible data at the
      * Max-Performance rate it is not close. */
     {
-        uint64_t slice_pairs = ((uint64_t)ENF_LOGIC_MAXPERF_RATE
+        uint64_t slice_pairs = ((uint64_t)R662_RATE_CEILING
                                 * (uint64_t)ENF_LOGIC_POLL_SLICE_US)
                                / 1000000ull;         /* worst case: 1 pair
                                                       * per sample */
@@ -5779,9 +5866,13 @@ int main(void)
             ENF_ConfigDefaults(&cfg);
             check("config: rate 0 → PARAM",
                   ENF_ConfigApply(&cfg, q, 6) == ENF_ST_PARAM);
-            (void)tlv_u32(q, ENF_TAG_RATE, 5000000u);
+            (void)tlv_u32(q, ENF_TAG_RATE, ENF_ACQ_MODE0_CAP_HZ + 1u);
             check("config: rate above mode cap → PARAM",
                   ENF_ConfigApply(&cfg, q, 6) == ENF_ST_PARAM);
+            (void)tlv_u32(q, ENF_TAG_RATE, 5000000u);
+            check("config: 5 MS/s raw within mode cap → OK",
+                  ENF_ConfigApply(&cfg, q, 6) == ENF_ST_OK);
+            ENF_ConfigDefaults(&cfg);
             (void)tlv_u8(q, ENF_TAG_RESOLUTION, 9);
             check("config: resolution 9 → PARAM",
                   ENF_ConfigApply(&cfg, q, 3) == ENF_ST_PARAM);
@@ -6610,47 +6701,56 @@ int main(void)
                 t++;
                 off = (uint16_t)(off + 2 + b[off + 1]);
             }
-            if (t != 14) {
+            if (t != 15) {
                 ok = 0;
             } else {
-                uint8_t want[14] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+                uint8_t want[15] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
                                      0x40, 0x41, 0x42, 0x43, 0x44,
-                                     0x45, 0x46, 0x47 };
-                for (i = 0; i < 14; i++) {
+                                     0x45, 0x46, 0x47, 0x49 };
+                for (i = 0; i < 15; i++) {
                     if (tags[i] != want[i]) {
                         ok = 0;
                     }
                 }
             }
-            check("info: descriptor TLVs ascending 01..06 then v2 40..47", ok);
+            check("info: descriptor TLVs ascending 01..06 then v2 40..49", ok);
             /* hw_caps (tag 0x04, index 3) now declares pwm + comp pair;
              * the pwm_outputs blob (index 8) is the board table verbatim:
              * 8 outputs x 4 B, PA8 first, PH10 (0x7A) last with WIDE32;
              * R180 adds dac_count (0x43, index 9) and dac_pin_names (0x44, index 10);
              * R183 adds la_count (0x45, index 11), la_pin_names (0x46, index 12),
-             * and la_groups (0x47, index 13). */
+             * and la_groups (0x47, index 13);
+             * link_budget_bps (0x49, index 14) reports ENF_LINK_BUDGET_BPS. */
             check("info: hw_caps carries the R148 output bits + R151 pattern",
-                  t == 14 && b[offs[3] + 1] == 4u
+                  t == 15 && b[offs[3] + 1] == 4u
                   && (uint32_t)(b[offs[3] + 2] | (b[offs[3] + 3] << 8)
                       | ((uint32_t)b[offs[3] + 4] << 16)
                       | ((uint32_t)b[offs[3] + 5] << 24))
                      == (0x0Fu | ENF_CAPS_PWM | ENF_CAPS_PATTERN_PWM | ENF_CAPS_COMP_PAIR));
+            check("info: adc_pin_names reports PF7 (CH1/ADC3), PA6 (CH2/ADC2), PA3 (CH3/ADC1)",
+                  t == 15 && b[offs[7] + 1] == 11u
+                  && memcmp(b + offs[7] + 2, "PF7\0PA6\0PA3", 11) == 0);
             check("info: pwm_outputs blob is the board table (32 B)",
-                  t == 14 && b[offs[8] + 1] == 32u
+                  t == 15 && b[offs[8] + 1] == 32u
                   && b[offs[8] + 2] == 1u && b[offs[8] + 4] == 0x08u
                   && b[offs[8] + 2 + 28] == 5u
                   && b[offs[8] + 2 + 30] == 0x7Au
                   && b[offs[8] + 2 + 31] == (ENF_PWM_FLAG_WIDE32 | ENF_PWM_FLAG_PATTERN));
             check("info: dac_count + dac_pin_names introduce PA4/PA5 hardware DAC channels",
-                  t == 14 && b[offs[9] + 1] == 1u && b[offs[9] + 2] == ENF_DAC_CHANNELS
+                  t == 15 && b[offs[9] + 1] == 1u && b[offs[9] + 2] == ENF_DAC_CHANNELS
                   && b[offs[10] + 1] == 7u
                   && memcmp(b + offs[10] + 2, "PA4\0PA5", 7) == 0);
             check("info: R183 la_count + la_pin_names + la_groups advertise 7-pin Port H STM32H743 LA",
-                  t == 14 && b[offs[11] + 1] == 1u && b[offs[11] + 2] == ENF_BOARD_LA_LANES
+                  t == 15 && b[offs[11] + 1] == 1u && b[offs[11] + 2] == ENF_BOARD_LA_LANES
                   && ENF_BOARD_LA_LANES == 7u
                   && b[offs[12] + 1] == 33u
                   && memcmp(b + offs[12] + 2, "PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15", 33) == 0
                   && b[offs[13] + 1] == 1u && b[offs[13] + 2] == ENF_LOGIC_GROUP_H);
+            check("info: link_budget_bps (0x49) advertises ENF_LINK_BUDGET_BPS",
+                  t == 15 && b[offs[14] + 1] == 4u
+                  && (uint32_t)(b[offs[14] + 2] | (b[offs[14] + 3] << 8)
+                      | ((uint32_t)b[offs[14] + 4] << 16)
+                      | ((uint32_t)b[offs[14] + 5] << 24)) == ENF_LINK_BUDGET_BPS);
         }
         /* R282a (the external audit's F-01, ASan-proven): a version
          * string of 17+ chars used to write 8 bytes past v[16] on
@@ -7032,6 +7132,19 @@ int main(void)
         uint16_t echo_ref_len, ck_ref;
         uint16_t n2, i;
 
+        /* A boot tone is outside the protocol's running flag. Even before
+         * any upload, STOP must reach the physical port, not merely ACK. */
+        {
+            uint8_t stop_boot[6] = { 0x2A, 0x01, 0x00, 0x29, 0x01, 0x00 };
+            int stops_before = mock_dac_stop_calls;
+            feed_cmd(ENF_CMD_SET_DAC, 39, stop_boot, sizeof(stop_boot));
+            check("awg: stop before any upload reaches the port (boot tone)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.dac.ch[0].running == 0u
+                  && mock_dac_stop_calls == stops_before + 1);
+            mock_dac_stop_calls = 0;
+        }
+
         /* 1) the CONFIG frame arms ch 1: N=64 PSC=23 ARR=124, received=0 */
         n2 = 0;
         cfg[n2++] = 0x2A; cfg[n2++] = 0x01; cfg[n2++] = 0x01;   /* ch 1 (PA5) */
@@ -7149,9 +7262,9 @@ int main(void)
                   && dev.dac.ch[1].running == 0u
                   && mock_dac_stop_calls == 1);
             feed_cmd(ENF_CMD_SET_DAC, 49, stop, 6);
-            check("awg: a second stop is a legal no-op",
+            check("awg: a second stop is legal and still reaches the port",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
-                  && mock_dac_stop_calls == 1);
+                  && mock_dac_stop_calls == 2);
             /* re-config while STOPPED re-arms (received=0, table intact) */
             n2 = 0;
             cfg[n2++] = 0x2A; cfg[n2++] = 0x01; cfg[n2++] = 0x01;
@@ -7649,8 +7762,8 @@ int main(void)
             feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 110, one1,
                      (uint16_t)sizeof(one1));
         }
-        check("pattern: the timer yield is echoed (CH1 off, CH2N on)",
-              dev.pwm.pat[0].running == 0u && dev.pwm.pat[1].running == 1u);
+        check("pattern: distinct TIM1 compare channels retain independent portable state",
+              dev.pwm.pat[0].running == 1u && dev.pwm.pat[1].running == 1u);
         n2 = 0;
         f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x01;
         f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x00;
@@ -7734,10 +7847,24 @@ int main(void)
                   (ec_ft & ENF_ENC_FEAT_CONTINUATION) != 0u
                   && (ec_ft & ENF_ENC_FEAT_HELD_START) != 0u
                   && (ec_ft & ENF_ENC_FEAT_FINITE_REPEAT) != 0u
+                  && (ec_ft & ENF_ENC_FEAT_SHARED_TIM1) == 0u
                   && (ec_ft & (uint16_t)~(ENF_ENC_FEAT_CONTINUATION
                                         | ENF_ENC_FEAT_HELD_START
-                                        | ENF_ENC_FEAT_FINITE_REPEAT)) == 0u);
+                                        | ENF_ENC_FEAT_FINITE_REPEAT
+                                        | ENF_ENC_FEAT_SHARED_TIM1)) == 0u);
 
+            {
+                ENF_Port opt_in = mock_port;
+                const ENF_Port *original = dev.port;
+                opt_in.pwm_pattern_shared_tim1 = 1u;
+                dev.port = &opt_in;
+                feed_cmd(ENF_CMD_ENCODER_CAPS, 99, NULL, 0u);
+                ec_ft = (uint16_t)((uint16_t)dev.resp_body[5]
+                       | ((uint16_t)dev.resp_body[6] << 8));
+                check("encoder caps advertise shared TIM1 only when port opts in",
+                      (ec_ft & ENF_ENC_FEAT_SHARED_TIM1) != 0u);
+                dev.port = original;
+            }
             feed_cmd(ENF_CMD_ENCODER_CAPS, 98, ec_body, 2u);
             check("r681: a caps question with arguments is refused",
                   dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
@@ -7928,7 +8055,11 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL,  /* R688: + logic_stream_queued */
-                NULL         /* R694: + logic_quiesce */
+                NULL,        /* R694: + logic_quiesce */
+                NULL,        /* + engine_set_channels */
+                NULL,        /* + engine_sample_raw_block */
+                NULL,        /* + dac_set_buffer */
+                0u           /* + shared TIM1 capability */
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8090,7 +8221,11 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL,  /* R688: + logic_stream_queued */
-                NULL         /* R694: + logic_quiesce */
+                NULL,        /* R694: + logic_quiesce */
+                NULL,        /* + engine_set_channels */
+                NULL,        /* + engine_sample_raw_block */
+                NULL,        /* + dac_set_buffer */
+                0u           /* + shared TIM1 capability */
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8118,7 +8253,11 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL,  /* R688: + logic_stream_queued */
-                NULL         /* R694: + logic_quiesce */
+                NULL,        /* R694: + logic_quiesce */
+                NULL,        /* + engine_set_channels */
+                NULL,        /* + engine_sample_raw_block */
+                NULL,        /* + dac_set_buffer */
+                0u           /* + shared TIM1 capability */
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -8225,14 +8364,72 @@ int main(void)
                   && dev.dac.ch[0].running == 0u
                   && dev.pwm.pat[0].running == 0u);
             feed_cmd(ENF_CMD_SET_LOGIC, 192, hi, k);
-            check("logic: 20 MS/s is accepted once Max-Performance has quiesced contenders",
-                  dg_store[dg_count - 1][17] == ENF_ST_OK
-                  && dev.logic.rate_hz == 20000000u);
+            check("logic: 20 MS/s refused; only 48 MS/s may run above normal ceiling",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.logic.rate_hz == 1000000u);
+            /* Experimental 24 MS/s: protocol gate/echo only, not a board bandwidth test. */
+            hi[2] = 0x00u; hi[3] = 0x36u; hi[4] = 0x6Eu; hi[5] = 0x01u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 194, hi, k);
+            check("logic: 24 MS/s refused; only 48 MS/s may run above normal ceiling",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.logic.rate_hz == 1000000u);
+            /* 30,000,000 = 0x01C9C380, exact TIM4 / 8. Protocol only. */
+            hi[2] = 0x80u; hi[3] = 0xC3u; hi[4] = 0xC9u; hi[5] = 0x01u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 195, hi, k);
+            check("logic: 30 MS/s refused; only 48 MS/s may run above normal ceiling",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.logic.rate_hz == 1000000u);
+            /* TIM4 / 7 = 34,285,714.285... Hz; integer wire echo is 34,285,714.
+             * This tests protocol acceptance, NOT sustainable DMA/link rate. */
+            hi[2] = 0x92u; hi[3] = 0x28u; hi[4] = 0x0Bu; hi[5] = 0x02u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 197, hi, k);
+            check("logic: retired TIM4 / 7 refused even in Max-Perf mode",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            /* A nearby custom request quantizing to /7 is refused too. */
+            hi[2] = 0x80u; hi[3] = 0x35u; hi[4] = 0x0Eu; hi[5] = 0x02u; /* 34,485,632 */
+            feed_cmd(ENF_CMD_SET_LOGIC, 201, hi, k);
+            check("logic: nearby request mapping to retired /7 refused",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            /* TIM4 / 6 is exact 40,000,000 Hz = 0x02625A00. Protocol only. */
+            hi[2] = 0x00u; hi[3] = 0x5Au; hi[4] = 0x62u; hi[5] = 0x02u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 198, hi, k);
+            check("logic: 40 MS/s refused; only 48 MS/s may run above normal ceiling",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.logic.rate_hz == 1000000u);
+            /* TIM4 / 5 = 48 MS/s = 0x02DC6C00, unverified on board. */
+            hi[2] = 0x00u; hi[3] = 0x6Cu; hi[4] = 0xDCu; hi[5] = 0x02u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 200, hi, k);
+            check("logic: experimental 48 MS/s accepted in Max-Perf mode",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK && dev.logic.rate_hz == 48000000u);
+            /* A neighbouring custom request may quantize to /5, but is NOT the
+             * separately enabled 48 MS/s request. Fail closed in firmware. */
+            hi[2] = 0xFFu; hi[3] = 0x6Bu; hi[4] = 0xDCu; hi[5] = 0x02u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 204, hi, k);
+            check("logic: 47,999,999 Hz cannot quantize into Max-Perf 48 MS/s",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM && dev.logic.rate_hz == 48000000u);
+            /* Retired TIM4 / 4 = 60 MS/s = 0x03938700: reject even in Max-Perf. */
+            hi[2] = 0x00u; hi[3] = 0x87u; hi[4] = 0x93u; hi[5] = 0x03u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 202, hi, k);
+            check("logic: retired 60 MS/s refused in Max-Perf mode",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM && dev.logic.rate_hz == 48000000u);
+            hi[2] = 0x01u; /* 60,000,001 remains refused */
+            feed_cmd(ENF_CMD_SET_LOGIC, 199, hi, k);
+            check("logic: above 48 MS/s request ceiling refused",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            /* A nearby rate MUST not quantize down to 48 and arm silently. */
+            hi[2] = 0x01u; hi[3] = 0x6Cu; hi[4] = 0xDCu; hi[5] = 0x02u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 203, hi, k);
+            check("logic: 48,000,001 request refuses instead of clamping to /5",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 193, &mp_off, 1u);
             check("logic: LOGIC_MAXPERF(0) drops rate back to safe 1 MS/s window",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.maxperf == 0u
                   && dev.logic.rate_hz == 1000000u);
+            hi[2] = 0x00u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 196, hi, k);
+            check("logic: retired 60 MS/s refused without Max-Perf",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
         }
 
         {   /* R184: ENF_CalcVrefUv + GET_INFO TagVrefMeasUv (0x48) */
@@ -8278,6 +8475,11 @@ int main(void)
             uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
                                ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x10u, 0x00u, 0x00u,
                                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t lcfg_one[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                                   ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x10u, 0x00u, 0x00u,
+                                   ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                                   ENF_TAG_LOGIC_LANE_MASK, 2u, 0x01u, 0x00u };
+            uint16_t unpacked[200];
             uint16_t def_echo_len, ind_echo_len;
             uint32_t i2;
 
@@ -8329,6 +8531,37 @@ int main(void)
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.resp_body_len == 4u);
             feed_cmd(ENF_CMD_LOGIC_STOP, 205, NULL, 0u);
+
+            /* Poll on one busy enabled lane: arbitrary toggling on inactive
+             * pins must not enter the reply. The block must expand back to
+             * exactly the selected bit at the same sample indices. */
+            for (i2 = 0u; i2 < 200u; i2++)
+                mock_logic_words[i2] = (uint16_t)((i2 & 1u) | ((i2 % 3u) == 0u ? 0x20u : 0u));
+            mock_logic_count = 200u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 206, lcfg_one, sizeof(lcfg_one));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 207, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_READ, 208, NULL, 0u);
+            check("LA poll: busy one-lane reply chooses packed and consumes all 200 samples",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == 4u + 20u + 25u
+                  && dev.resp_body[6] == ENF_LOGIC_FLAG_PACKED
+                  && dev.resp_body[21] == 1u && dev.resp_body[23] == 1u
+                  && mock_stream_rpos == 200u && dev.logic_written == 200u);
+            check("LA poll: packed bytes expand with masked lanes and exact sample order",
+                  ENF_LogicUnpackSamples(dev.resp_body + 24u, 25u,
+                                         200u, 1u, unpacked, 200u) == 200u
+                  && unpacked[0] == 0u && unpacked[1] == 1u
+                  && unpacked[198] == 0u && unpacked[199] == 1u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 209, NULL, 0u);
+            for (i2 = 0u; i2 < 200u; i2++) mock_logic_words[i2] = 1u;
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 210, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_READ, 211, NULL, 0u);
+            check("LA poll: quiet one-lane reply stays smaller RLE, not forced packed",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == 4u + ENF_LOGIC_BLOCK_HEADER + 4u
+                  && dev.resp_body[6] == ENF_LOGIC_FLAG_RLE
+                  && mock_stream_rpos == 200u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 212, NULL, 0u);
             dev_reset();
         }
 
@@ -8342,6 +8575,7 @@ int main(void)
                                   ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
             uint8_t  d_cfg[ENF_DEC_CFG_RECORD * (ENF_DEC_SLOTS + 1u)];
             uint8_t  d_two[2];
+            uint8_t  d_push[] = { 1u };
             uint16_t d_caps;
             uint32_t i3;
 
@@ -8349,6 +8583,8 @@ int main(void)
             d_port.logic_stream_start = mock_logic_stream_start;
             d_port.logic_stream_read = mock_logic_stream_read;
             d_port.logic_stream_consume = mock_logic_stream_consume;
+            d_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+            d_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
             dev.port = &d_port;
             feed_cmd(ENF_CMD_DECODE_CAPS, 210, NULL, 0u);
             d_caps = (uint16_t)((uint16_t)dev.resp_body[0]
@@ -8408,15 +8644,52 @@ int main(void)
             mock_stream_rpos = 0u;
             mock_stream_dropped_next = 0u;
             feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 217, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_READ, 229, NULL, 0u);
+            check("LA decoded-only owner refuses raw poll without advancing its DMA cursor",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER && mock_stream_rpos == 0u
+                  && dev.decode.index == 0u);
             feed_cmd(ENF_CMD_DECODE_READ, 218, NULL, 0u);
             check("r628: DECODE_READ drains the capture and answers an envelope",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.resp_body_len >= 8u
                   && mock_stream_rpos == 500u);
+            /* Both spans are 250 samples. Assert the COMMAND, not only
+             * the helper, used a run of length 250 and advanced all 500
+             * source indices. The old per-sample path left step_run == 1;
+             * this does not count the number of calls or benchmark CPU. */
+            check("LA offload: DECODE_READ records the final 250-word run and all 500 indices",
+                  dev.decode.index == 500u && dev.decode.step_run == 250u
+                  && dev.logic_written == 500u);
             check("r628: the envelope's payload length agrees with what was sent",
                   (uint16_t)((uint16_t)dev.resp_body[6]
                            | ((uint16_t)dev.resp_body[7] << 8))
                   <= (uint16_t)dev.resp_body_len);
+            feed_cmd(ENF_CMD_DECODE_STATS, 225, NULL, 0u);
+            check("LA decode stats: non-consuming 16-byte index/gap/frame counters",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == 16u
+                  && dev.resp_body[0] == (uint8_t)(dev.decode.index & 0xFFu)
+                  && dev.resp_body[1] == (uint8_t)((dev.decode.index >> 8) & 0xFFu)
+                  && dev.resp_body[8] == 0u && dev.resp_body[12] == 0u
+                  && mock_stream_rpos == 500u);
+            feed_cmd(ENF_CMD_DECODE_STATS, 226, d_two, 2u);
+            check("LA decode stats: malformed query is refused",
+                  dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+
+            /* Two consumers may not both claim the active capture. A
+             * decoded-only host must choose non-push ARM explicitly. */
+            feed_cmd(ENF_CMD_LOGIC_STOP, 222, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 223, d_push, sizeof(d_push));
+            check("LA board decode: push ARM is actually active before exclusive-reader refusal",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic_push_mode == 1u && mock_stream_rpos == 0u);
+            feed_cmd(ENF_CMD_DECODE_READ, 224, NULL, 0u);
+            check("LA board decode: DECODE_READ refuses concurrent raw push without consuming samples",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER
+                  && dev.decode.index == 500u && mock_stream_rpos == 0u);
+            feed_cmd(ENF_CMD_DECODE_STATS, 227, NULL, 0u);
+            check("LA board decode: raw push also refuses decoded-only stats",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER && mock_stream_rpos == 0u);
 
             /* An empty body is the documented way to disarm, and a read
              * after it must refuse rather than return stale frames. */
@@ -8427,7 +8700,48 @@ int main(void)
             feed_cmd(ENF_CMD_DECODE_READ, 220, NULL, 0u);
             check("r628: reading with nothing armed is an order error, not an empty success",
                   dg_store[dg_count - 1][17] == ENF_ST_ORDER);
+            feed_cmd(ENF_CMD_DECODE_STATS, 228, NULL, 0u);
+            check("LA decoded-only stats also refuse after an empty-config disarm",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER);
             feed_cmd(ENF_CMD_LOGIC_STOP, 221, NULL, 0u);
+
+            /* Command-level reply budget + debt: 64 SPI bytes in one
+             * scan exceed the 48-frame staging array. They are counted,
+             * not silently lost, and the next empty reply carries the
+             * 16-frame debt. The 48-frame reply also fits ENF_RESP_BUF
+             * even if an encoder chose FULL for every frame. */
+            dev_reset();
+            dev.port = &d_port;
+            d_lcfg[2] = 0x40u; d_lcfg[3] = 0x42u;
+            d_lcfg[4] = 0x0Fu; d_lcfg[5] = 0x00u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 230, d_lcfg, sizeof(d_lcfg));
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 231, d_cfg, ENF_DEC_CFG_RECORD);
+            for (i3 = 0u; i3 < 1024u; i3++) {
+                /* 512 observed rising edges = 64 complete 8-bit words. */
+                mock_logic_words[i3] = (uint16_t)((i3 & 1u)
+                    | (((i3 / 16u) & 1u) << 1));
+            }
+            mock_logic_count = 1024u;
+            mock_stream_rpos = 0u;
+            mock_stream_dropped_next = 0u;
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 232, NULL, 0u);
+            feed_cmd(ENF_CMD_DECODE_READ, 233, NULL, 0u);
+            check("LA board decode: 64 words exceed 48 staging slots but the reply stays within 1024 bytes",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len <= ENF_RESP_BUF
+                  && dev.resp_body[4] == 48u && dev.resp_body[5] == 0u
+                  && mock_stream_rpos == 1024u && dev.decode_dropped == 16u);
+            feed_cmd(ENF_CMD_DECODE_STATS, 234, NULL, 0u);
+            check("LA board decode: stats report 16 pending omitted frames without consuming the cursor",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body[12] == 16u && mock_stream_rpos == 1024u);
+            feed_cmd(ENF_CMD_DECODE_READ, 235, NULL, 0u);
+            check("LA board decode: next empty reply carries the 16-frame debt exactly once",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == ENF_DEC_REPLY_HEADER
+                  && dev.resp_body[0] == 16u && dev.resp_body[4] == 0u
+                  && dev.decode_dropped == 0u && mock_stream_rpos == 1024u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 236, NULL, 0u);
 
             /* ======================================================
              * R670 (R-09): AN ADMISSION IS ONLY VALID AT A RATE.
@@ -8803,10 +9117,10 @@ int main(void)
         }
 
         {   /* R187: LOGIC_MAXPERF auto-disarms active LA run (never fails ST_BUSY)
-             *       and SET_LOGIC accepts inline ENF_TAG_LOGIC_MAXPERF (0x58) + 20 MS/s */
+             *       and SET_LOGIC accepts inline ENF_TAG_LOGIC_MAXPERF (0x58) + 48 MS/s */
             uint8_t mp_on = 1u, mp_off = 0u;
             uint8_t hi_mp[] = {
-                ENF_TAG_LOGIC_RATE, 4u, 0x00u, 0x2Du, 0x31u, 0x01u, /* 20,000,000 Hz */
+                ENF_TAG_LOGIC_RATE, 4u, 0x00u, 0x6Cu, 0xDCu, 0x02u, /* 48,000,000 Hz */
                 ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
                 ENF_TAG_LOGIC_MAXPERF, 1u, 1u
             };
@@ -8819,10 +9133,10 @@ int main(void)
                   && dev.logic.maxperf == 1u);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 218, &mp_off, 1u);
             feed_cmd(ENF_CMD_SET_LOGIC, 219, hi_mp, sizeof(hi_mp));
-            check("r187: SET_LOGIC accepts inline TagLogicMaxPerf=1 with 20 MS/s Port H config",
+            check("r187: SET_LOGIC accepts inline TagLogicMaxPerf=1 with 48 MS/s Port H config",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.maxperf == 1u
-                  && dev.logic.rate_hz == 20000000u
+                  && dev.logic.rate_hz == 48000000u
                   && dev.logic.groups == ENF_LOGIC_GROUP_H);
             dev_reset();
         }
@@ -9059,9 +9373,9 @@ int main(void)
             ENF_Port m4b_port = mock_port;
             uint8_t enable_maxperf = 1u;
             uint8_t disable_maxperf = 0u;
-            uint8_t cfg_20ms[] = {
+            uint8_t cfg_48ms[] = {
                 ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
-                ENF_TAG_LOGIC_RATE, 4u, 0x00u, 0x2Du, 0x31u, 0x01u, /* 20 MS/s */
+                ENF_TAG_LOGIC_RATE, 4u, 0x00u, 0x6Cu, 0xDCu, 0x02u, /* 48 MS/s */
                 ENF_TAG_LOGIC_MAXPERF, 1u, 1u
             };
             uint8_t cfg_8ms[] = {
@@ -9077,9 +9391,9 @@ int main(void)
             dev_reset();
             dev.port = &m4b_port;
 
-            feed_cmd(ENF_CMD_SET_LOGIC, 252, cfg_20ms, (uint16_t)sizeof cfg_20ms);
-            check("r705g m-4: a 20 MS/s Max-Perf config lands as asked",
-                  dev.logic.maxperf == 1u && dev.logic.rate_hz == 20000000u);
+            feed_cmd(ENF_CMD_SET_LOGIC, 252, cfg_48ms, (uint16_t)sizeof cfg_48ms);
+            check("r705g m-4: a 48 MS/s Max-Perf config lands as asked",
+                  dev.logic.maxperf == 1u && dev.logic.rate_hz == 48000000u);
 
             feed_cmd(ENF_CMD_SET_LOGIC, 253, cfg_8ms, (uint16_t)sizeof cfg_8ms);
             check("r705g m-4: dropping below the boundary gives the user the rate "
@@ -9091,10 +9405,10 @@ int main(void)
              * follows -- and there it is doing its job. */
             dev_reset();
             dev.port = &m4b_port;
-            feed_cmd(ENF_CMD_SET_LOGIC, 254, cfg_20ms, (uint16_t)sizeof cfg_20ms);
+            feed_cmd(ENF_CMD_SET_LOGIC, 254, cfg_48ms, (uint16_t)sizeof cfg_48ms);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 255, &disable_maxperf, 1u);
             check("r705g m-4: via the standalone MAXPERF command the clamp IS "
-                  "live, and it must be -- leaving Max-Perf at 20 MS/s would "
+                  "live, and it must be -- leaving Max-Perf at 48 MS/s would "
                   "otherwise strand a rate the normal mode cannot run",
                   dev.logic.maxperf == 0u && dev.logic.rate_hz == 1000000u);
             (void)enable_maxperf;
@@ -9309,6 +9623,282 @@ int main(void)
         check("R694/M-3: a port with no quiesce hook still stops cleanly",
               ENF_LogicStop(&dev) == ENF_ST_OK && mock_quiesce_calls == 0);
         r688_port.logic_quiesce = NULL;
+    }
+
+    /* ---- B2: ADC poll-gap & stage-high-water telemetry ----------------- */
+    {
+        uint8_t acq_cfg[] = {
+            ENF_TAG_CHANNELS, 1u, 0x01u,
+            ENF_TAG_RATE,     4u, 0xA0u, 0x86u, 0x01u, 0x00u, /* 100 kHz */
+            ENF_TAG_RESOLUTION, 1u, 16u
+        };
+        dev_reset();
+        engine_attach_wide();
+        mock_now_us = 10000ull;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 250, acq_cfg, (uint16_t)sizeof(acq_cfg));
+        feed_cmd(ENF_CMD_START, 251, NULL, 0u);
+        ENF_Poll(&dev);
+        check("B2 telemetry: START resets ADC poll gap and stage high-water",
+              ENF_AdcPollGapMaxUs(&dev) == 0u && ENF_AdcStageHighWater(&dev) == 0u);
+        mock_now_us += 1500ull;
+        eng_w64_val = 150u;
+        ENF_Poll(&dev);
+        mock_now_us += 4200ull;
+        eng_w64_val = 570u;
+        ENF_Poll(&dev);
+        check("B2 telemetry: ENF_Poll tracks worst poll gap (us) and stage high-water",
+              ENF_AdcPollGapMaxUs(&dev) == 4200u && ENF_AdcStageHighWater(&dev) >= 150u);
+        feed_cmd(ENF_CMD_STOP, 252, NULL, 0u);
+        ENF_Poll(&dev);
+        engine_detach_wide();
+    }
+
+    /* ---- FW-04: ENF_DecodeNotifyGap resets partial slot state on dropped samples ---- */
+    {
+        ENF_DecodeCtx dctx;
+        ENF_DecodeConfig dcfg;
+        ENF_DecodeFrame dframe[ENF_DEC_SLOTS];
+        ENF_DecodeReset(&dctx);
+        memset(&dcfg, 0, sizeof(dcfg));
+        dcfg.slot = 0u;
+        dcfg.proto = ENF_DEC_PROTO_UART;
+        dcfg.data_lane = 0u;
+        dcfg.bits = 8u;
+        dcfg.cell_q16 = (10u << 16);
+        check("FW-04: UART decode slot configures cleanly",
+              ENF_DecodeConfigure(&dctx, &dcfg) == ENF_ST_OK);
+        /* Feed idle then start bit (low) + partial bits */
+        ENF_DecodeFeed(&dctx, 0x0001u, dframe, ENF_DEC_SLOTS);
+        ENF_DecodeFeed(&dctx, 0x0000u, dframe, ENF_DEC_SLOTS);
+        ENF_DecodeFeed(&dctx, 0x0000u, dframe, ENF_DEC_SLOTS);
+        ENF_DecodeNotifyGap(&dctx, 125u);
+        check("FW-04: ENF_DecodeNotifyGap advances index, logs drop, sets overrun_pending, clears partial rx_state",
+              dctx.index == 128u && dctx.dropped == 125u
+              && dctx.overrun_pending == 1u && dctx.slots[0].rx_state == 0u
+              && dctx.slots[0].cfg.proto == ENF_DEC_PROTO_UART);
+    }
+
+    /* ---- FW-11 & FW-09: end-to-end DECODE_READ gap injection + packed link budget ---- */
+    {
+        ENF_Port g_port = mock_port;
+        uint8_t g_lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                             ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                             ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+        uint8_t g_dcfg[ENF_DEC_CFG_RECORD];
+        uint32_t j, reply_dropped;
+        uint64_t packed_bps, raw_bps;
+
+        dev_reset();
+        g_port.logic_stream_start = mock_logic_stream_start;
+        g_port.logic_stream_read = mock_logic_stream_read;
+        g_port.logic_stream_consume = mock_logic_stream_consume;
+        dev.port = &g_port;
+
+        feed_cmd(ENF_CMD_SET_LOGIC, 210, g_lcfg, sizeof(g_lcfg));
+
+        memset(g_dcfg, 0, sizeof(g_dcfg));
+        g_dcfg[0] = 0u;
+        g_dcfg[1] = (uint8_t)ENF_DEC_PROTO_UART;
+        g_dcfg[2] = 0xFFu; /* clk unused */
+        g_dcfg[3] = 0u;    /* data lane D0 */
+        g_dcfg[4] = 0xFFu;
+        g_dcfg[5] = 0xFFu;
+        g_dcfg[6] = 8u;
+        /* 10 samples/bit @ 1 MHz => 100,000 baud */
+        g_dcfg[9]  = (uint8_t)(100000u & 0xFFu);
+        g_dcfg[10] = (uint8_t)((100000u >> 8) & 0xFFu);
+        g_dcfg[11] = (uint8_t)((100000u >> 16) & 0xFFu);
+        g_dcfg[12] = (uint8_t)((100000u >> 24) & 0xFFu);
+        feed_cmd(ENF_CMD_DECODE_CONFIG, 211, g_dcfg, ENF_DEC_CFG_RECORD);
+        feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 212, NULL, 0u);
+
+        /* First read: feed partial start bit + 2 zero bits -> rx_state becomes non-zero */
+        mock_logic_words[0] = 1u; /* idle */
+        for (j = 1u; j < 25u; j++) mock_logic_words[j] = 0u;
+        mock_logic_count = 25u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        feed_cmd(ENF_CMD_DECODE_READ, 213, NULL, 0u);
+        check("FW-11: pre-gap partial UART byte leaves decoder mid-frame",
+              dg_store[dg_count - 1][17] == ENF_ST_OK && dev.decode.slots[0].rx_state != 0u);
+
+        /* Second read: inject 125 dropped samples + clean UART frame 0x55 after idle */
+        mock_stream_dropped_next = 125u;
+        mock_logic_words[25] = 1u; /* idle */
+        for (j = 0u; j < 10u; j++) mock_logic_words[26u + j] = 0u; /* start bit */
+        for (j = 0u; j < 8u; j++) {
+            uint16_t bit = (uint16_t)((0x55u >> j) & 1u);
+            uint32_t s;
+            for (s = 0u; s < 10u; s++) mock_logic_words[36u + j * 10u + s] = bit;
+        }
+        for (j = 0u; j < 10u; j++) mock_logic_words[116u + j] = 1u; /* stop bit */
+        mock_logic_count = 126u;
+        feed_cmd(ENF_CMD_DECODE_READ, 214, NULL, 0u);
+        reply_dropped = (uint32_t)dev.resp_body[0]
+                      | ((uint32_t)dev.resp_body[1] << 8)
+                      | ((uint32_t)dev.resp_body[2] << 16)
+                      | ((uint32_t)dev.resp_body[3] << 24);
+        check("FW-11 & FW-04: command-path gap advances index, clears stale partial byte, and separates sample gap from frame drops",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.decode_gap_samples == 125u
+              && reply_dropped == 0u
+              && dev.decode.dropped == 125u
+              && dev.decode.index == 251u);
+        feed_cmd(ENF_CMD_DECODE_STATS, 215, NULL, 0u);
+        check("FW-11: decoded-only stats report the known raw gap independently of frame drops",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.resp_body_len == 16u
+              && dev.resp_body[0] == 251u
+              && dev.resp_body[8] == 125u
+              && dev.resp_body[9] == 0u
+              && dev.resp_body[12] == 0u);
+
+        /* FW-09: 3ch x 2 MS/s x 12-bit packed fits under 10 MB/s while 16-bit RAW exceeds it */
+        packed_bps = ENF_StreamPackedAggregateBps(3u, 12u, 2000000u);
+        raw_bps = ENF_StreamAggregateBps(3u, ENF_TM_RAW, 1u, 2000000u);
+        check("FW-09: 12-bit packed link budget < 10 MB/s while 16-bit RAW > 10 MB/s",
+              packed_bps > 0u && packed_bps < (uint64_t)ENF_LINK_BUDGET_BPS
+              && raw_bps > (uint64_t)ENF_LINK_BUDGET_BPS);
+    }
+
+    /* ---- Channel-selective engine_set_channels & stream mask contract ---- */
+    {
+        uint8_t pl[32];
+        uint16_t plen;
+        uint32_t starts_before;
+
+        dev_reset();
+        engine_attach_wide();
+        mock_port.engine_set_channels = eng_set_channels_fn;
+        eng_last_ch_mask = 0xFFu;
+        eng_set_ch_calls = 0;
+
+        /* Default cfg.channels is 0x01 (CH1 only, CH3 disabled by default) */
+        check("ch_select host: default cfg.channels is 0x01 (CH3 disabled)",
+              dev.cfg.channels == 0x01u);
+
+        /* 1) CH2 only (0x02): CMD_START forwards 0x02 and streams only CH2 chunk */
+        plen = 0u;
+        plen += tlv_u8(pl + plen, ENF_TAG_CHANNELS, 0x02u);
+        plen += tlv_u8(pl + plen, ENF_TAG_RESOLUTION, 16u);
+        plen += tlv_u32(pl + plen, ENF_TAG_RATE, 1000000u);
+        plen += tlv_u8(pl + plen, ENF_TAG_TRANSFER, ENF_TM_RAW);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 10u, pl, plen);
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 11u, NULL, 0u);
+        check("ch_select host: START with CH2 (0x02) calls engine_set_channels(0x02)",
+              dev.streaming == 1u
+              && eng_set_ch_calls == 1
+              && eng_last_ch_mask == 0x02u);
+        capture_reset();
+        eng_w64_val = 512u;
+        ENF_Poll(&dev);
+        check("ch_select host: stream datagram carries only CH2 chunk (cid=1) and omits CH1/CH3",
+              dg_count == 1
+              && dg_len[0] == 20u + 3u + 512u * 2u
+              && dg_store[0][20] == 1u);
+        feed_cmd(ENF_CMD_STOP, 12u, NULL, 0u);
+
+        /* 2) CH1+CH2 (0x03): CMD_START forwards 0x03 and streams CH1+CH2 (no CH3) */
+        plen = 0u;
+        plen += tlv_u8(pl + plen, ENF_TAG_CHANNELS, 0x03u);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 13u, pl, plen);
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 14u, NULL, 0u);
+        check("ch_select host: START with CH1+CH2 (0x03) forwards 0x03 and keeps CH3 off",
+              dev.streaming == 1u
+              && eng_last_ch_mask == 0x03u);
+        capture_reset();
+        eng_w64_val = 256u;
+        ENF_Poll(&dev);
+        check("ch_select host: 0x03 datagram contains exactly CH1 (cid=0) and CH2 (cid=1)",
+              dg_count == 1
+              && dg_len[0] == 20u + 2u * (3u + 256u * 2u)
+              && dg_store[0][20] == 0u
+              && dg_store[0][20u + 3u + 256u * 2u] == 1u);
+        feed_cmd(ENF_CMD_STOP, 15u, NULL, 0u);
+
+        /* 3) Empty mask (0x00) refused before engine_start */
+        starts_before = eng_start_calls;
+        dev.cfg.channels = 0x00u;
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 16u, NULL, 0u);
+        check("ch_select host: empty mask (0x00) is refused without calling engine_start",
+              dev.streaming == 0u
+              && eng_start_calls == starts_before
+              && r661_start_status() == ENF_ST_PARAM
+              && r661_start_sub() == ENF_START_SUB_EMPTY_MASK);
+
+        mock_port.engine_set_channels = NULL;
+        engine_detach_wide();
+    }
+
+    /* ---- 8-bit RAW wire-budget + block-packer fast path ---- */
+    {
+        uint8_t pl[32];
+        uint16_t plen;
+        uint8_t raw_buf[2048];
+        uint8_t scalar_buf[2048];
+        uint16_t i2;
+
+        check("8-bit RAW bps: 1 ch @ 6 MS/s fits 10 MB/s link budget",
+              ENF_StreamAggregateBpsEx(1u, ENF_TM_RAW, 1u, 8u, 6000000u) < ENF_LINK_BUDGET_BPS);
+        check("8-bit RAW bps: 2 ch @ 4.9 MS/s fits 10 MB/s link budget",
+              ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 4900000u) < ENF_LINK_BUDGET_BPS);
+        check("8-bit RAW bps: 2 ch @ 6 MS/s exceeds 10 MB/s link budget",
+              ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 6000000u) > ENF_LINK_BUDGET_BPS);
+
+        dev_reset();
+        engine_attach_wide();
+        mock_port.engine_sample_raw_block = eng_sample_raw_block_fn;
+        eng_raw_block_calls = 0;
+
+        /* 1 ch @ 6 MS/s, 8-bit RAW must start cleanly (1.5c sample time) */
+        plen = 0u;
+        plen += tlv_u32(pl + plen, ENF_TAG_RATE, 6000000u);
+        plen += tlv_u8(pl + plen, ENF_TAG_RESOLUTION, 8u);
+        plen += tlv_u8(pl + plen, ENF_TAG_CHANNELS, 0x01u);
+        plen += tlv_u8(pl + plen, ENF_TAG_TRANSFER, ENF_TM_RAW);
+        plen += tlv_u16(pl + plen, ENF_TAG_DECIM_K, 1u);
+        plen += tlv_u16(pl + plen, ENF_TAG_SAMPLE_TIME, 15u);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 21u, pl, plen);
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 22u, NULL, 0u);
+        check("8-bit 1ch 6MS/s RAW starts OK within 10 MB/s link budget",
+              dev.streaming == 1u && dev.cfg.rate == 6000000u);
+
+        capture_reset();
+        eng_w64_val = 700u;
+        ENF_Poll(&dev);
+        check("8-bit fast raw block packer called and emits 1-byte samples",
+              eng_raw_block_calls > 0
+              && dg_count == 1
+              && dg_len[0] == 20u + 3u + 700u);
+        /* Verify byte-for-byte parity between fast block packer and scalar path */
+        if (dg_count == 1 && dg_len[0] == 20u + 3u + 700u) {
+            memcpy(raw_buf, dg_store[0] + 23u, 700u);
+            for (i2 = 0u; i2 < 700u; i2++) {
+                int16_t s = eng_sample64_fn(0u, i2, 8u);
+                scalar_buf[i2] = (uint8_t)((uint16_t)s >> 8);
+            }
+            check("8-bit fast raw block matches scalar engine_sample64 byte-for-byte",
+                  memcmp(raw_buf, scalar_buf, 700u) == 0);
+        }
+        feed_cmd(ENF_CMD_STOP, 23u, NULL, 0u);
+
+        /* 2 ch @ 6 MS/s, 8-bit RAW must still be refused by real 10 MB/s link budget */
+        plen = 0u;
+        plen += tlv_u8(pl + plen, ENF_TAG_CHANNELS, 0x03u);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 24u, pl, plen);
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 25u, NULL, 0u);
+        check("8-bit 2ch 6MS/s RAW still refused by real link budget",
+              dev.streaming == 0u
+              && r661_start_status() == ENF_ST_PARAM
+              && r661_start_sub() == ENF_START_SUB_LINK_BUDGET);
+
+        mock_port.engine_sample_raw_block = NULL;
+        engine_detach_wide();
     }
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);

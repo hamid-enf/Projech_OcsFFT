@@ -1,0 +1,1579 @@
+Read-only audit: DSP Lab Tabs 1, 2, 3, 6 and 7
+Result: The reviewed implementation should not be treated as standards-compliant measurement or used to control consequential hardware without further validation. The most urgent issues are HIL stop ordering, capture freshness and synchronization, and several cases where displayed numerical results describe a different model from the one simulated.
+
+This was a static, read-only audit. No files were modified and no tests or hardware experiments were run. Counterexamples below follow from the cited implementation; IEEE compliance was not certified against the normative standards text.
+
+For compact citations, paths below are relative to OcsFFT_Solution/src/:
+
+Core: OcsFFT.Core/Signals/
+UI: OcsFFT.App/Views/
+Critical
+1. A stopped HIL controller can restart the DAC
+Location: UI/DspLabWindow.CompleteLab.cs:1715–1723, 1754–1768
+
+A PID tick queues SetDacWaveform on a worker. Stop independently queues SetDacStop, without waiting for the upload or invalidating it. A valid ordering is:
+
+Upload is queued.
+Stop is queued and executes.
+The delayed upload executes, restarting the output after the UI says “Stopped.”
+The same stop/restart pattern is possible for the Tab 1 upload (UI/DspLabWindow.xaml.cs:921–962). Swept-sine also stops only on the successful path, not in finally (UI/DspLabWindow.CompleteLab.cs:919–945).
+
+Recommendation: Serialize commands per physical DAC, cancel or drain outstanding work before a final stop, and require an acknowledged stop. Invalidate stale work with a session generation and put cleanup in finally. Define a hardware-safe output on disconnect and failure.
+
+High
+2. DSP Lab does not own a scope subscription; captures can be absent or stale
+Location: UI/DspLabWindow.xaml.cs:134–151, 516–534, 977–1000; OcsFFT.App/Services/ScopeTapHub.cs:979–983; UI/OscilloscopeWindow.xaml.cs:4466–4480
+
+The DSP Lab reads ScopeTapHub, but the reviewed window does not call Subscribe(). The scope feeds the hub only while there are subscribers. Thus opening DSP Lab and the oscilloscope alone need not produce tap data; another subscribed instrument can make it appear to work. Existing latest samples are also reused without a freshness check.
+
+For HIL PID, the same 16 samples can be reused on successive ticks (UI/DspLabWindow.CompleteLab.cs:1683–1709), so the controller can integrate against an old measurement.
+
+Recommendation: Hold and dispose a tap subscription for each live session. Track run, sample position, timestamp and rate epoch; stop or refuse HIL output when fresh, continuous capture is unavailable.
+
+3. Two-channel data is paired by array tail, not sample identity
+Location: UI/DspLabWindow.xaml.cs:997–1027; UI/DspLabWindow.CompleteLab.cs:922–936, 1236–1257; OcsFFT.App/Services/ScopeTapHub.cs:516–525
+
+Each channel is snapshotted separately under its own lock. Matching the last n values does not prove equal sample positions or triggered-window identity: a feed can arrive between reads. At 10 kHz, a one-sample mismatch at 1 kHz introduces 36° apparent phase error. Diode current (Vin − Vd)/R and component fits are likewise corrupted.
+
+Recommendation: Pair captures using run/window identity, channel sample positions, rate epoch and continuity metadata; reject mismatches. Use the measurement-aware snapshot facilities and explicitly account for channel skew.
+
+4. The active low-pass time model disagrees with its Bode model
+Location: Core/AnalogActiveLabEngine.cs:221–225, 281–288, 459–470
+
+The time-domain equations describe a loaded two-RC ladder. Their denominator has the linear coefficient
+
+R
+1
+C
+1
++
+R
+1
+C
+2
++
+R
+2
+C
+2
+,
+R 
+1
+​
+ C 
+1
+​
+ +R 
+1
+​
+ C 
+2
+​
+ +R 
+2
+​
+ C 
+2
+​
+ ,
+whereas the plotted “Sallen-Key” transfer function uses 
+C
+2
+(
+R
+1
++
+R
+2
+)
+C 
+2
+​
+ (R 
+1
+​
+ +R 
+2
+​
+ ). With all components equal, these are 3RC versus 2RC. The time response, reported Q and frequency response therefore cannot all represent the same circuit.
+
+Recommendation: Implement the intended Sallen-Key topology consistently, or label the loaded ladder correctly. Derive the transfer function and time equations from one model and cross-check impulse/step FFTs against the Bode curve.
+
+5. Fixed-step integration can generate false instability and non-finite plots
+Location: Core/AnalogActiveLabEngine.cs:203–205, 281–306; Core/FpgaMixedSignalEngine.cs:863–880, 906–918; Core/ControlSystemLabEngine.cs:297–308, 341–377, 714–725
+
+The active and mixed-signal filters use fixed explicit Euler steps; the control plant uses fixed-step RK4 without checking pole locations against its stability region. For a scalar stable pole, Euler is unstable when 
+h
+/
+τ
+>
+2
+h/τ>2. In the control simulation, for example, dur=2.5 s gives 
+h
+≈
+0.000782
+h≈0.000782 s; the permitted first-order minimum 
+τ
+=
+0.0001
+τ=0.0001 s gives 
+h
+/
+τ
+≈
+7.82
+h/τ≈7.82, well outside RK4’s approximately 2.785 negative-real-axis limit.
+
+The line plot skips non-finite points (OcsFFT.App/Controls/NativeLinePlot.cs:460–468), which can hide the failure rather than report it. Heatmap pooling similarly skips non-finite values (OcsFFT.App/Controls/NativeHeatmapPlot.cs:130–146).
+
+Recommendation: Use exact state transitions or stable discretization where appropriate, or adaptive integration with stability/error checks. Reject non-finite results and show an explicit numerical-failure status rather than silently plotting partial data.
+
+6. RLC matrix exponential can overflow its scaling and can hang
+Location: Core/CircuitLabEngine.cs:345–380, 692–703
+
+The scaling uses 1 << s, a 32-bit integer shift. At s=31 it becomes negative; at s=32 the shift count wraps and produces 1 rather than 
+2
+32
+2 
+32
+ . Even finite component inputs can create such a matrix norm. If a matrix entry overflows to infinity, repeatedly halving norm leaves infinity unchanged, so the while loop never terminates.
+
+Recommendation: Validate all derived quantities for finiteness and bound the scaling count. Use a numerically robust matrix exponential with floating-point power-of-two scaling and explicit failure reporting.
+
+7. ADC SINAD/ENOB and ZOH droop are incorrectly labelled in Mixed-Signal Lab
+Location: Core/FpgaMixedSignalEngine.cs:926–966; UI/DspLabWindow.CompleteLab.cs:2291–2299
+
+The reported “SINAD” compares quantized samples with the entire ideal sampled input, including the second tone. It is a model-reference quantization/error ratio, not a single-fundamental SINAD: a second tone is treated as signal rather than distortion. ENOB is then derived from that number without an explicit full-scale amplitude convention.
+
+Droop uses min(f1, 0.499 fs), not the folded alias frequency. For the provided 6.5 kHz at 10 kHz example, the alias is 3.5 kHz. Baseband ZOH droop is about −1.83 dB, while the code evaluates approximately −3.90 dB.
+
+Recommendation: Label the existing ratio as reference error/SQNR. For ADC SINAD and SFDR, define the fundamental, DC, harmonics, noise bandwidth, window and amplitude/full-scale conventions; compute droop at the actual output frequency being described.
+
+8. Code-density results can call unobserved codes “missing”
+Location: Core/IeeeDspStandardsEngine.cs:188–199, 209–263; UI/DspLabWindow.IeeeLab.cs:112–117
+
+Every run uses only 4096 samples, even for 4096 codes. Near midscale at 12 bits, the expected sine-histogram population is only about 0.64 sample per code before noise and coherence effects. An empty bin is therefore not evidence of a physically missing code, but every empty bin is counted as one. The 0.995-FS input also deliberately leaves end codes unexercised.
+
+Coherent selection does choose an integer, coprime cycle count for the fixed power-of-two record; that alone does not provide sufficient code-density coverage.
+
+Recommendation: Size the acquisition for target uncertainty and code coverage, distinguish unobserved from verified missing codes, expose confidence/coverage and full-scale conditions, and validate DNL/INL against known transition levels.
+
+9. ADC sine-fit residual plot uses the wrong phase convention
+Location: Core/IeeeDspStandardsEngine.cs:285–297; Core/IeeePulseMetrics.cs:1751–1765
+
+AnalyzeSineFit documents and returns a sine-phase convention, but the residual display reconstructs using cosine with that phase. For a fitted sin(ωt), the displayed residual becomes sin(ωt) − cos(ωt), although the fit residual should be near zero. The displayed residual is thus inconsistent with the reported fitted residual RMS and SINAD.
+
+Recommendation: Reconstruct with the documented sine convention, or convert phase explicitly. Test pure sine and cosine records with offsets and non-coherent frequencies.
+
+10. Control Bode model and time-domain controller are different systems
+Location: Core/ControlSystemLabEngine.cs:316–335, 449–480; OcsFFT.Core/Robotics/PidControlAndTuning.cs:69–74
+
+The Bode PID derivative pole uses 
+t
+f
+=
+∣
+K
+d
+∣
+/
+(
+∣
+K
+p
+∣
+N
+)
+t 
+f
+​
+ =∣K 
+d
+​
+ ∣/(∣K 
+p
+​
+ ∣N). The simulated PID uses alpha=1/(1+N dt), corresponding approximately to a derivative filter pole at 
+N
+N rad/s. With defaults 
+K
+p
+=
+2.5
+K 
+p
+​
+ =2.5, 
+K
+d
+=
+0.15
+K 
+d
+​
+ =0.15, 
+N
+=
+15
+N=15, these poles are 250 rad/s versus 15 rad/s. Derivative-on-measurement also makes the reference-to-output response different from a simple 
+L
+/
+(
+1
++
+L
+)
+L/(1+L) reference path.
+
+Recommendation: Define one controller realization and discretization, use it consistently for analysis and simulation, and distinguish reference and disturbance transfer functions.
+
+11. Gain/phase margins and stability can be falsely reassuring
+Location: Core/ControlSystemLabEngine.cs:179–182, 210–225, 250–267, 281–295, 561–609; UI/DspLabWindow.CompleteLab.cs:1496–1502
+
+Only the first crossing within 0.05–1000 rad/s is examined, and only the −180° phase branch is checked. No crossing in that finite grid is reported as infinite gain margin, even when a crossing exists outside it. Multiple crossings can give a more restrictive margin. The root solver returns after 120 iterations without checking residuals or convergence; NaN >= -1e-6 is false, so non-finite roots do not mark the loop unstable.
+
+The root locus is explicitly for the plant with proportional gain, while displayed open/closed-loop poles include the selected controller (Core/ControlSystemLabEngine.cs:281–295). No Routh-Hurwitz implementation was found in the reviewed code.
+
+Recommendation: Report all relevant crossovers and the limiting margin, adapt or disclose sweep limits, validate root residuals and classify non-convergence as unknown. Label the locus model and implement/test Routh-Hurwitz separately if required.
+
+12. Ziegler–Nichols recommendations are produced when the fit is not valid
+Location: Core/ControlSystemLabEngine.cs:380–396; OcsFFT.Core/Robotics/PidControlAndTuning.cs:113–145, 156–162
+
+The reaction fit uses the first and last simulated samples as baseline and steady state, even for an integrating, unstable, clipped or insufficiently settled plant. A delay-free first-order response has theoretical reaction delay 
+L
+=
+0
+L=0; replacing it with 1e-6 in tuning can produce enormous gains rather than an invalid-fit warning. The simulation also clips yOpen to ±100 before fitting.
+
+Recommendation: Require a stable, settled, suitable reaction curve with identifiable positive delay and known step onset. Return fit quality and “not applicable” instead of silently falling back to current gains or a tiny delay.
+
+Medium
+13. Step metrics assume the final sample is steady state
+Location: OcsFFT.Core/Robotics/PidControlAndTuning.cs:183–225; Core/CircuitLabEngine.cs:618–647, 674–689
+
+For a truncated monotonic step, the last sample is declared the final level, so a settling time is always measured relative to that premature value. A response that has not reached its true 2% band can therefore be reported as settled. The circuit path also applies 63.2% and overshoot-derived damping formulas to output nodes and waveforms for which first-order or standard second-order step assumptions do not hold.
+
+Recommendation: Establish baseline, input edge, polarity and steady-state validity; report censored/not-settled results. Apply τ and ζ fits only to supported topology/output combinations. The dedicated IEEE pulse path does interpolate crossings and refuses edge metrics across non-finite samples (Core/IeeePulseMetrics.cs:645–651, 1297–1334), but that does not establish full IEEE 181 compliance for all these other step metrics.
+
+14. Digital control timing is quantized to the display grid
+Location: Core/ControlSystemLabEngine.cs:298–308, 337–377
+
+ts is forced to at least the plot interval, and updates occur at the first plot sample after each scheduled time. For ts=10 ms and dt≈3.129 ms, updates occur on a mix of 3- and 4-grid-step intervals, while PID calculations always use 10 ms. Also, output is recorded at t=i*dt after advancing one dt, shifting the time axis.
+
+Recommendation: Integrate exactly to each controller event and sample output at the stated timestamps; disclose any requested versus effective sample period.
+
+15. Single-frame Welch “coherence” is identically one
+Location: Core/CircuitLabEngine.cs:870–873, 887–915, 950–956
+
+When only one FFT frame is available, 
+∣
+Y
+X
+∗
+∣
+2
+/
+(
+∣
+X
+∣
+2
+∣
+Y
+∣
+2
+)
+=
+1
+∣YX 
+∗
+ ∣ 
+2
+ /(∣X∣ 
+2
+ ∣Y∣ 
+2
+ )=1 wherever both powers are nonzero, even for unrelated records. A 128-sample capture with a 128-point FFT therefore passes the 0.20 coherence threshold without statistical evidence.
+
+Recommendation: Require multiple independent/effectively averaged frames and report degrees of freedom and confidence; suppress coherence-based acceptance with only one frame.
+
+16. DDS SFDR and “THD” have measurement limitations
+Location: Core/FpgaMixedSignalEngine.cs:516–567, 569–577
+
+SFDR uses the largest single FFT bin outside a fixed ±3-bin fundamental exclusion. Non-coherent window leakage, a spur’s position between bins, and fundamentals near DC can bias the result. The reported THD is instead total time-domain error against an ideal sine, including quantization and phase-truncation noise—not harmonic-only distortion.
+
+Recommendation: Identify the known fundamental and integrate appropriately sized spectral lobes, account for window leakage and DC/Nyquist, and separate harmonic THD from total residual/noise. Label the predicted SFDR as a heuristic.
+
+17. DAC glitch result is a synthetic, convention-dependent quantity
+Location: Core/IeeeDspStandardsEngine.cs:327–350, 377–384; UI/DspLabWindow.IeeeLab.cs:98–100, 124–125
+
+The waveform is generated from fixed exponential and sinusoidal terms; it is not a board DAC capture. Its “glitch area” integrates the absolute difference from a chosen exponential step model. For equal positive and negative lobes, that differs from signed impulse area. Settling is only checked within the finite simulated window.
+
+Recommendation: Clearly identify this as a synthetic demonstration and specify baseline, signed versus absolute area, integration window and settling criterion. Do not imply an IEEE 1658 measurement without the applicable procedure and hardware evidence.
+
+18. Exported CSV can differ from the visible live chart
+Location: UI/DspLabWindow.CompleteLab.cs:211–235, 864–868, 1590–1595, 1738–1745, 2312–2316
+
+Circuit export always writes _lastCircuitSim, even when the visible chart includes hardware. During HIL PID, the chart is replaced with live logs, but control export still writes _ctrlResult simulation arrays. The shared exporter also fills a short or missing column with zero, inventing data.
+
+Recommendation: Make source and mode explicit in filenames, headers and UI; offer live capture/log export separately. Reject mismatched column lengths or emit an explicit missing value rather than zero.
+
+Low
+19. SI parsing and displayed effective settings can be misleading
+Location: UI/DspLabWindow.xaml.cs:2573–2592; UI/DspLabWindow.CompleteLab.cs:2255–2277, 2291–2295
+
+TryParseSi accepts suffixes such as 1k, but not a unit-bearing value such as 1 kHz; ignored TryParse failures overwrite initialized defaults with zero. The mixed-signal engine clamps sample rate to 500 Hz, but the UI’s Nyquist marker uses the un-clamped parsed fs, so a bad or low input can show a marker inconsistent with the simulation.
+
+Recommendation: Validate inputs before running, preserve defaults only deliberately, and display the effective clamped values. Define accepted SI/unit syntax.
+
+20. Transfer-function evaluation at DC has singular expressions
+Location: Core/CircuitLabEngine.cs:441–475
+
+RC and RLC paths explicitly compute 
+1
+/
+(
+s
+C
+)
+1/(sC), and the parallel tank computes 
+1
+/
+(
+s
+L
+)
+1/(sL). Calling the public transfer function at 
+s
+=
+0
+s=0 produces division by zero/non-finite complex values even though the physical DC limits are defined.
+
+Recommendation: Evaluate algebraically reduced polynomial forms or explicit DC limits, with finite/singularity checks.
+
+Data-flow and coverage notes
+Tab 1: UI component/stimulus controls → CircuitLabEngine → simulated chart and CSV. Optional DAC planning goes to EnfDevice; scope samples return through ScopeTapHub → transient/Bode/component fit. The live path has the subscription and pairing issues above.
+Tab 2: UI-generated input → AnalogActiveLabEngine → time/Bode or device curves and CSV. Hardware diode capture uses two independently read scope channels.
+Tab 3: UI parameters → ControlSystemLabEngine → step/Bode/Nyquist/root-locus charts and simulation CSV. HIL separately reads scope samples, runs host-side PID, and queues DAC commands.
+Tabs 6–7: FPGA designs and mixed-signal waveforms are generated by FpgaMixedSignalEngine and displayed/exported by CompleteLab.cs; the reviewed mixed-signal ADC/DAC path is synthetic, not a board ADC characterization.
+Bridge: DspLabBridge payloads are cloned into verification and XFFT inputs (UI/DspLabWindow.xaml.cs:411–465); they are not the live circuit/HIL capture path.
+PLL: No PLL implementation was found in the reviewed engine and DSP Lab window files, so PLL accuracy could not be verified within this scope.
+Existing smoke tests exercise several nominal paths, but their assertions do not establish standards compliance or cover the counterexamples above (OcsFFT.Core/SelfTest/DspLabTests.cs:342–355, 399–414, 519–524). The working tree remains unchanged.
+
+
+
+
+
+DSP Lab audit report
+Assessment: not yet reliable for bit-exact hardware sign-off or quantitative standards claims. The highest-risk issues can produce a successful-looking XFFT verification without valid hardware data, or report incorrect fixed-point values and measurements.
+
+This was a read-only source audit. No repository files were changed, no code was written to the repository, and no commit was made. The .NET runtime was not available, so the application and its tests were not executed. A standalone, in-memory Python transcription of the elliptic prototype was used for a limited numerical sanity check; it is not a substitute for testing the C# implementation.
+
+Paths below are relative to OcsFFT_Solution/src/.
+
+Critical
+1. XFFT verification can pass without a valid hardware result
+References: OcsFFT.App/Views/DspLabWindow.xaml.cs:2113-2137, 2254-2295; OcsFFT.Core/Signals/VivadoVerificationEngine.cs:303-336, 394-395, 457-483
+
+If imported output length differs from the selected FFT size, the UI silently substitutes a locally computed FFT/IFFT reference. It then produces a verification report; the render call receives a flag indicating whether matching hardware data was present, but the underlying result is still a self-comparison.
+
+The core verifier also accepts null or partial output, pads missing data with zeros, and does not reject non-finite values. In particular, a NaN error sum fails the sumErrSq > 1e-30 test and produces the hard-coded 160 dB SQNR, after which ordinary threshold comparisons can leave the verdict as Pass.
+
+Improve: Require exact frame length and finite, complete real/imaginary arrays before verification. Make simulated-reference mode explicit and unable to produce a hardware-pass verdict. Preserve import provenance and invalidate prior reports on failed imports.
+
+High
+2. Signed decimal TXT/CSV import sign-extends negative values twice
+Reference: OcsFFT.Core/Signals/SimDataImporter.cs:287-327
+
+Sign extension is applied regardless of whether an integer token is already negative. For 16-bit signed input, decimal -1 has the sign bit set and becomes -65537 before fractional scaling. This corrupts negative Vivado samples and can invalidate the comparison.
+
+Improve: Decode signed decimal according to its declared representation; sign-extend only nonnegative bit-pattern encodings. Validate values against the configured width.
+
+3. Packed XFFT layout is nibble-padded, not the documented contiguous bit layout
+References: OcsFFT.Core/Signals/SimDataImporter.cs:213-246; OcsFFT.Core/Signals/SimDataExporter.cs:297-321
+
+The parser documents {Im[W-1:0], Re[W-1:0]} but shifts imaginary data by ceil(W/4)*4, rather than W. For contiguous 18-bit fields, {Im=1, Re=0} is 0x40000; the importer shifts by 20 and reads imaginary zero. The exporter uses the same nibble-padded convention, so its own round-trip test does not reveal the incompatibility. Actual AXI interfaces may have their own byte padding, which also must be configured explicitly.
+
+Improve: Define selectable, documented contiguous, nibble-padded, and IP-specific byte-padded layouts. Reject excess or nonzero padding bits and test against independently generated hardware words.
+
+4. Quantized SOS reference is not a bit-exact hardware model
+References: OcsFFT.App/Views/DspLabWindow.xaml.cs:1347-1359, 1910-1923; OcsFFT.Core/Signals/ClassicFilterDesign.cs:67-97; OcsFFT.Core/Signals/VivadoVerificationEngine.cs:234-244
+
+The UI quantizes all six SOS coefficients, including a0, then evaluates the filter in double precision. In Q1.15, unity a0 clips to 32767/32768, and feedback coefficients near ±2 clip much more severely. The reference does not model per-product/accumulator width, shifts, intermediate rounding, saturation or wrap. Yet a close match is described as confirming FPGA rounding/truncation behavior.
+
+Improve: Keep normalized a0=1 implicit, use coefficient formats with adequate integer range, and implement a target-configured integer SOS/FIR arithmetic model. Check stability after quantization and distinguish coefficient-only simulation from bit-exact verification.
+
+5. XFFT scaling and EVM can hide gain or phase errors
+Reference: OcsFFT.Core/Signals/VivadoVerificationEngine.cs:340-395, 408-441
+
+Auto-scale selects common factors, but falls back to an arbitrary measured RMS ratio when none is close. Thus a pure unexpected gain error can be normalized away before the pass/SQNR decision. Magnitude-only data is also reported through ComplexEvmPct, although phase error is unobservable. Magnitude RMSE sums only bins above a reference threshold but divides by all displayed bins, understating error.
+
+The complex formula 100·sqrt(Σ|test-reference|²/Σ|reference|²) is valid for the stated reference normalization when complete complex vectors are compared without unauthorized correction.
+
+Improve: Require an expected hardware scale or report raw and corrected metrics separately; do not silently use arbitrary gain. Label magnitude-only error separately, mark phase/EVM unavailable, and divide RMSE by the number of included bins.
+
+6. Goertzel phase is not the DFT phase
+Reference: OcsFFT.Core/Signals/DspLabAdvancedEngine.cs:401-415
+
+The returned s1 − e⁻ʲω s2 has the correct magnitude, but equals eʲω(N−1)X(ω) for the conventional DFT sign convention. Its phase is therefore rotated by ω(N−1). For a bin-centered impulse at sample zero, the DFT phase is zero but this code reports −ω modulo 2π.
+
+Improve: Apply the phase correction or compute the complex DTFT explicitly. Test impulse, sine/cosine, arbitrary phase, and off-bin tones against an independent direct DFT.
+
+7. Wavelet “SNR gain” is not an SNR measurement
+References: OcsFFT.Core/Signals/IeeeDspStandardsEngine.cs:1483-1521; OcsFFT.App/Views/DspLabWindow.IeeeLab.cs:280-284
+
+10 log10(inVar / (inVar − 0.5·diffVar)) does not compare noise before and after denoising against a clean reference and cannot establish SNR improvement. The UI nevertheless displays it as “SNR Gain.” The implementation is Haar VisuShrink, not SUREshrink or BayesShrink. It processes only the largest power-of-two prefix and leaves the remainder untouched, causing inconsistent treatment at that boundary.
+
+Improve: Report actual input/output SNR only when a clean reference exists; otherwise label an estimate with its assumptions. Implement and independently test SURE/Bayes threshold selection if those methods are required. Define boundary extension and reconstruct the entire input.
+
+8. Welch comparison and “95% CI” are quantitatively misleading
+Reference: OcsFFT.Core/Signals/IeeeDspStandardsEngine.cs:499-548
+
+The raw periodogram and multitaper plots use two-sided density values while the core Welch result is one-sided; interior Welch bins are therefore approximately 3.01 dB higher for the same density convention. Welch’s 256-point grid is mapped to a 512-point grid using k/2, duplicating each bin and assigning odd positions the wrong frequency.
+
+The displayed confidence bounds use 1 ± 1.96√(2/ν) directly as multipliers, with an arbitrary lower clamp. A PSD confidence interval based on chi-square statistics instead uses inverse chi-square quantiles, e.g. ν P̂ / χ² at the appropriate tail probabilities. The effective degrees of freedom should account for window overlap.
+
+Improve: Use consistent one- or two-sided PSD units, retain each estimator’s actual frequency grid, and calculate intervals using chi-square quantiles and a documented effective-DOF model.
+
+9. Sample-rate provenance is lost across sandbox and IEEE stages
+References: OcsFFT.App/Views/DspLabWindow.xaml.cs:1195, 2455-2472; OcsFFT.App/Views/DspLabWindow.CompleteLab.cs:2356-2373; OcsFFT.Core/Signals/DspLabAdvancedEngine.cs:457-460, 503-510; OcsFFT.Core/Signals/IeeeDspStandardsEngine.cs:610-612; OcsFFT.App/Views/DspLabWindow.IeeeLab.cs:255-260, 280-282
+
+A filter designed at _fltFs is applied to sandbox samples at a separately configured rate without checking or redesigning it; its physical cutoff consequently changes. The heatmap rereads the editable textbox rather than the rate used for _sbxResult, so editing the box or using a value clamped by the pipeline changes chart coordinates without recomputing samples. The IEEE time-frequency generator clamps fs to 2 kHz, while the Goertzel bank receives the original UI value.
+
+Improve: Carry an immutable effective sample rate with every result and filter. Reject rate mismatches or explicitly redesign/resample; render and analyze only from result metadata.
+
+10. Malformed input can be silently altered or accepted as a shorter stream
+References: OcsFFT.Core/Signals/SimDataImporter.cs:82-87, 132-163, 228-265; OcsFFT.App/Views/DspLabWindow.xaml.cs:1743-1760, 2254-2295; OcsFFT.Core/Signals/FilterCoefficientExporter.cs:284-340
+
+The generic importer skips invalid primary rows; the XFFT UI ignores its warnings. A missing extra channel becomes NaN, while a failed parse of an existing extra token can become zero because the out parameter is initialized to zero. Autodetection treats the first non-decimal token as a header, so a first hex row such as FFFF can be dropped. The COE parser can return an empty/partial vector without requiring a data declaration or terminal semicolon and does not proactively restrict radix.
+
+Improve: Use strict transactional parsing for verification: every expected row and channel must be valid and finite, with line-specific errors. Require explicit format/width and full COE grammar validation; never silently compress a sample stream.
+
+Medium
+11. COE and FCF round-trip support is narrower than advertised
+References: OcsFFT.Core/Signals/FilterCoefficientExporter.cs:135-140, 183-188, 233-244, 282-360; OcsFFT.App/Views/DspLabWindow.xaml.cs:1576-1579, 1743-1756; OcsFFT.Core/SelfTest/DspLabTests.cs:120-148
+
+Fixed-point COE radix 2/10/16 export/import is internally consistent for ordinary supported widths, but radix-10 export without a fixed format emits floating coefficients while the importer accepts integers only. Stimulus COE import also defaults to Q15 instead of using the verification format. FCF is export-only in the inspected path; its test checks header text, not MATLAB compatibility or import/bit-exactness.
+
+Improve: Separate floating FIR COE from integer memory formats, preserve or require Q-format metadata, add an FCF importer if round-trip is required, and test exact integer words with independent Vivado/MATLAB fixtures.
+
+12. SOS export can change the transfer function
+References: OcsFFT.Core/Signals/FilterCoefficientExporter.cs:93-100, 261-279; OcsFFT.App/Views/DspLabWindow.xaml.cs:1613-1629
+
+ExportSos flattens five coefficients per section but omits SosFilter.Gain. If “normalize to unity” is selected, ExportFir divides all flattened coefficients—including feedback coefficients—by their global maximum, changing the poles. Generic .coe and .fcf output also do not encode section boundaries or feedback conventions.
+
+Improve: Preserve overall gain explicitly or distribute it into numerators; never normalize feedback coefficients as a flat vector. Export structured sections with format-specific sign conventions and metadata.
+
+13. Filter alignment and metrology need stronger assumptions
+References: OcsFFT.Core/Signals/VivadoVerificationEngine.cs:119-155, 170-176, 526-561, 584-650; OcsFFT.Core/Signals/FilterVerifier.cs:125-129, 153-155
+
+Correlation search is limited to 512 samples, uses global means for varying overlaps, and cannot uniquely identify latency for periodic signals. Unequal streams are truncated to overlap and a short input is zero-filled for spectral analysis. ENOB (SQNR−1.76)/6.02 is presented without the full-scale sinusoidal SINAD assumptions; infinity is arbitrarily converted to 24 bits. Spurious level defaults to reference RMS but is labelled dBFS. A single-window output/input spectral ratio is also unreliable where excitation is weak or transients dominate.
+
+Improve: Report overlap and ambiguity, require a latency range/minimum overlap and suitable stimulus, preserve original time offsets, and separate relative error from ADC ENOB/dBFS. Use averaged cross/auto-spectral transfer estimates with excitation/coherence checks.
+
+14. SFDR and XFFT time/error displays are not generally valid
+Reference: OcsFFT.Core/Signals/VivadoVerificationEngine.cs:370-378, 408-416, 441-455, 667-677
+
+SFDR excludes a fixed ±2 bins regardless of window main-lobe width and ignores DC, so leakage can be counted as a spur or an actual nearby spur excluded. The error spectrum displays ||test|−|reference||, hiding pure phase errors. For forward FFT, transformed bins are also put into fields named TimeSeconds and RefTimeRe, which are not time-domain data.
+
+Improve: Use window-aware lobe integration/exclusion and state whether DC is excluded. Plot |test−reference| for complex error and maintain distinct time- and frequency-domain result types.
+
+15. Sandbox heatmap scaling and coordinate fidelity differ from the core STFT
+References: OcsFFT.Core/Signals/FpgaMixedSignalEngine.cs:1083-1135; OcsFFT.App/Views/DspLabWindow.CompleteLab.cs:2370-2373; OcsFFT.App/Controls/NativeHeatmapPlot.cs:97-139
+
+The sandbox uses a separate symmetric-Hann implementation, doubles DC amplitude, omits Nyquist, calls amplitude dB “PowerDb,” and anchors the first displayed cell at zero instead of positioning it around the analysis window center. For the UI’s default 256-point FFT and 64-sample hop, the core cell-left convention would offset it by (256−64)/(2fs). Heatmap pooling takes maxima across time and frequency, so a displayed cell is a pooled maximum, not an exact point measurement.
+
+Improve: Reuse the validated StftAnalyzer and its axis conventions; explicitly label amplitude versus PSD and pooled cells. Preserve raw frames for any quantitative lookup or export.
+
+16. Display decimation shifts extrema and can bridge invalid samples
+References: OcsFFT.App/Controls/NativeLinePlot.cs:169-178, 422-499, 607-618, 717-740; OcsFFT.App/Views/DspLabWindow.xaml.cs:2472-2489; OcsFFT.App/Views/DspLabWindow.CompleteLab.cs:2390-2404
+
+Min/max buckets assign both extrema to the bucket’s midpoint X and connect buckets in low-to-high order, not temporal order. Invalid samples inside a bucket are skipped, so a discontinuity can be visually bridged unless gap mode is enabled. This can make cursor-to-feature interpretation inaccurate at overview scale. Zoom, pan, and cursor coordinate transforms themselves are mutually consistent in the inspected linear-coordinate paths.
+
+The sandbox’s metrics and CSV use _sbxResult arrays, while charts clone those arrays and cache drawing geometry. No display-cache or decimation leak into those quantitative sandbox paths was found in the inspected code.
+
+Improve: Preserve extrema’s actual X/order, split at invalid runs, and label cursor coordinates as geometric rather than sample-snapped. Keep display data types separate from measurement/export data.
+
+Areas checked without a demonstrated defect
+IIR mapping: pre-warping Ω=2fs tan(πf/fs), bilinear mapping and the inspected low/high/band transformations follow the standard form (OcsFFT.Core/Signals/ClassicFilterDesign.cs:771-892). Butterworth and Chebyshev prototype constructions are consistent with their usual formulas (:199-271). A limited independent transcription of the elliptic prototype produced the requested 1 dB passband ripple and 60 dB stopband attenuation for orders 2, 3, 4, 5 and 8; edge cases and the compiled C# path remain unverified.
+Floating SOS: the update equations are DF-II transposed, and the Jury checks test normalized section denominators (ClassicFilterDesign.cs:80-97, 181-193). This does not establish fixed-point internal overflow safety.
+FIR phase: the windowed-sinc and Kaiser implementations enforce odd tap counts and symmetric windows; Parks–McClellan constructs symmetric Type-I taps (OcsFFT.Core/Signals/FilterDesign.cs:53-103, 165-206; ClassicFilterDesign.cs:390-394, 636-648). Equiripple convergence and specification compliance still need independent numerical tests.
+Core FFT/STFT/Welch: inverse FFT includes 1/N (OcsFFT.Core/Fft/FftEngine.cs:54-66); core STFT uses coherent-gain amplitude normalization with correct DC/Nyquist factors (StftAnalyzer.cs:329-337); core Welch uses fs·Σw², one-sided interior doubling and ENBW=fs·Σw²/(Σw)² (WelchPsd.cs:116-135, 169-176).
+Haar reconstruction: the inspected forward/inverse pair is algebraically consistent on its processed power-of-two prefix before thresholding (IeeeDspStandardsEngine.cs:1467-1479, 1497-1509). The reported gain and untouched tail remain defects described above.
+Recommended verification priority
+Make imports and hardware verdicts fail closed; add malformed, missing-channel, wrong-length and non-finite fixtures.
+Establish independently generated COE/XFFT bit-pattern goldens across widths, radices and packing layouts, then implement target-specific fixed-point arithmetic.
+Add direct-DFT Goertzel phase tests, independent filter-response/stability vectors, and full-length wavelet reconstruction/denoising tests.
+Add PSD integration, confidence-interval coverage, STFT coordinate/scaling and sample-rate-provenance tests; test charts separately from measurement data.
+Existing tests provide useful smoke coverage, but notably check self-round-trips and loose tolerances rather than independent bit-exact fixtures (OcsFFT.Core/SelfTest/DspLabTests.cs:120-170, 255-271, 535-546).
+
+
+
+DSP Lab Tab 9 + Audio Core — Strict Read-Only Audit Report
+Severity Legend
+Level	Meaning
+P0 Critical	Wrong result per cited standard; silent data corruption
+P1 High	Numerical edge-case producing misleading output; standard clause omitted
+P2 Medium	Performance/allocation risk; fragile integration; missing guard
+P3 Low / Enhancement	Documentation, robustness, or feature-improvement suggestions
+1. International Acoustic & Audio Standards Compliance
+P1-H01 — T20 reverberation time missing from ISO 3382 set
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/RoomAcoustics.cs:103-108
+
+ISO 3382-1 defines three standard reverberation metrics: EDT, T20, and T30. The code only computes EDT and T30 (stored in Rt60Seconds). T20 = 3 × (t₂₅ − t₅) is absent. This is the metric most commonly reported in room-acoustic surveys for moderately-damped spaces where −35 dB is unreachable.
+
+text
+
+Current:  Rt60Seconds = 2.0 * (t35 - t5);   // T30 only
+Missing:  T20Seconds  = 3.0 * (t25 - t5);   // ISO 3382-1 §4.2
+Check: For an exponential decay h = exp(−t/τ), T20 should equal 6.908·τ, same as T30 and EDT. The current code would report NaN for T30 on short IRs where −35 dB is never reached, even though T20 (−5 to −25 dB range) would succeed.
+
+P1-H02 — A-weighting tolerance not validated against IEC 61672-1 Table 1
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/AudioAnalysis.cs:51-62
+
+The A and C weighting transfer functions use the correct analog prototype poles/zeros, and the header comment documents exact-base-10 evaluation. However, no automated tolerance check verifies the implementation against the IEC 61672-1 Class 1 (±0.5 dB at octave centers from 20 Hz to 16 kHz) or Class 2 (±1.0 dB) tables.
+
+Numerical check at standard frequencies (computed from code):
+
+f (Hz)	A-weight code	IEC table	Δ
+31.5	−39.38 dB	−39.4	+0.02
+63	−26.22 dB	−26.2	−0.02
+125	−16.14 dB	−16.1	−0.04
+1000	0.00 dB	0.0	0.00
+8000	−1.14 dB	−1.1	−0.04
+All within ±0.1 dB — passes Class 1 at the exact centers. The code evaluates at the bin's actual frequency, not the nominal label, which is correct practice. But the absence of automated golden-table verification means a future refactor could silently break compliance.
+
+P1-H03 — STIPA uses uniform MTF across all modulation frequencies
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/AudioLabAdvancedEngine.cs:390-396
+
+csharp
+
+double m = SpeechIntelligibility.MFromSnr(stiSnrDb);
+for (int b = 0; b < 7; b++)
+{
+    stipaMtf[b] = new double[14];
+    for (int k = 0; k < 14; k++) stipaMtf[b][k] = m;  // all 14 mods identical
+}
+Real STIPA per IEC 60268-16:2011 uses 2 modulation frequencies per octave band (14 total) with specific paired values (e.g., 1.0 Hz and 2.0 Hz for the 500 Hz band), and applies redundancy correction and auditory masking terms between adjacent bands. The current implementation feeds the same m to all 98 cells, collapsing the MTF to a single scalar. The resulting STI is a rough estimate, not a compliant measurement.
+
+Impact: For room acoustics with frequency-dependent RT60, the STIPA reading will be biased — it cannot capture the band-dependent modulation reduction that real STIPA is designed to measure.
+
+P2-H04 — IEC 61260 Parseval energy: bins at band edges may double-count or skip
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/AudioAnalysis.cs:177-187
+
+The bin-to-band assignment uses inclusive lower / exclusive upper bounds:
+
+csharp
+
+bool inside = frequency >= bands[j].LowerHz
+    && (frequency < bands[j].UpperHz
+        || (j == last && frequency == bands[last].UpperHz));
+This correctly assigns each bin to at most one band. However, for fractional-octave analysis, the band edges are at center × G^(±1/2). A bin landing exactly on a band boundary (e.g., f = 1000 Hz sitting on the edge between the 800 Hz and 1 kHz 1/3-octave bands) is included in the lower band (inclusive >=) but excluded from the upper band. Since the loop breaks on the first match (break), this is consistent. The out-of-band accounting captures any bins that fall between band gaps.
+
+Verdict: Correctly implemented. The Parseval check in the UI (parsevalErrPct) confirms this. No action needed — included for completeness.
+
+2. ANC & Adaptive Filtering Math
+P1-A01 — RLS covariance matrix: no symmetry enforcement
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/ActiveNoiseCanceller.cs:270-284
+
+csharp
+
+for (int r = 0; r < order; r++)
+{
+    double kr = kGain[r];
+    for (int c = 0; c < order; c++)
+        p[r, c] = (p[r, c] - kr * px[c]) * invLam;
+}
+The Sherman-Morrison update P = (P − k·(Px)ᵀ) / λ preserves symmetry in exact arithmetic, but floating-point accumulation over thousands of iterations can break it. A drifted asymmetric P can produce non-positive-definite covariance, leading to weight divergence.
+
+Fix needed: Periodic symmetrization P = (P + Pᵀ)/2 (e.g., every 256 samples) or a UD-factorized RLS.
+
+P1-A02 — Kalman ANC uses diagonal-only covariance approximation (undocumented)
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/ActiveNoiseCanceller.cs:310-341
+
+The Kalman filter tracks only pDiag[order] — the diagonal of the state covariance matrix. This is O(L) instead of O(L²), which is excellent for real-time use, but:
+
+Cross-tap correlations are lost → slower convergence on colored reference signals
+The result is not equivalent to a full Kalman filter
+The summary string says "Kalman State-Space Adaptive Filter ANC" without disclosing the diagonal approximation. Users comparing against literature Kalman ANC benchmarks will see degraded performance.
+
+P2-A03 — Spectral Wiener OLA: edge artifacts at buffer boundaries
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/ActiveNoiseCanceller.cs:369-414
+
+The OLA loop runs from f = -1 to f = nFrames, adding one extra frame before and after the data. The boundary guard idx >= 0 && idx < n correctly prevents out-of-bounds writes, but:
+
+The first ~256 samples and last ~256 samples have reduced overlap-add normalization
+The accWin[i] > 0.05 guard falls through to the original primary[i] where normalization is weak, creating a discontinuity at the transition point
+Impact: ~5 ms of unprocessed audio at both ends of the buffer at 48 kHz. Inaudible for most content, but measurable in test signals.
+
+P2-A04 — NLMS regularization constant too small for quiet signals
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/ActiveNoiseCanceller.cs:237-238
+
+csharp
+
+double normPwr = 1e-6;
+for (int k = 0; k < order; k++) { y += w[k] * xBuf[k]; normPwr += xBuf[k] * xBuf[k]; }
+The regularization 1e-6 is very small. For a quiet reference signal with RMS ≈ 1e-4, normPwr ≈ order × 1e-8 + 1e-6 ≈ 1e-6, making step = mu / 1e-6 = 80000 × mu. This can cause weight explosion during silence periods.
+
+Fix: Scale regularization to the reference signal power: normPwr = max(meanRefPwr * 0.01, sumX2).
+
+P3-A05 — FxLMS secondary path is hardcoded (no online identification)
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/ActiveNoiseCanceller.cs:100
+
+csharp
+
+private static readonly double[] DefaultSecondaryPath = { 0.85, 0.32, -0.16, 0.07 };
+Real FxLMS systems estimate S(z) offline using white-noise injection or online via auxiliary path modeling. The fixed 4-tap path is a reasonable demo, but the sign and delay are critical: a sign error in S(z) causes positive feedback (divergence). The current path has positive DC gain (sum = 1.08), which is correct for a typical direct-path speaker-to-mic coupling.
+
+3. Logical Bugs & Numerical Edge Cases
+P0-B01 — ENOB reports 19.6 bits for silent/all-zero signals
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/AudioLabEngine.cs:141-146
+
+csharp
+
+double sinadDb = noiseDistPow > 1e-24 && fundPow > 1e-24
+    ? 10.0 * Math.Log10(fundPow / noiseDistPow)
+    : 120.0;   // ← silent signal gets SINAD = 120 dB
+double enob = (sinadDb - 1.76) / 6.02;  // = 19.6 bits
+A silent signal (all zeros) or a DC-only signal produces fundPow = 0, triggering the fallback sinadDb = 120.0, yielding ENOB = 19.6 bits — falsely implying a 20-bit converter. The correct behavior is NaN or 0.0 when no fundamental is detected.
+
+Same issue for thdPct = 0.0 when fundPow ≤ 1e-24 — implies perfect linearity on silence.
+
+P1-B02 — THD reports 0% (not NaN) when all harmonics exceed Nyquist in FFT-based THD
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/AudioLabEngine.cs:128-136
+
+csharp
+
+for (int h = 2; h <= 10; h++)
+{
+    int hBin = (int)Math.Round(fundBin * (double)h);
+    if (hBin + 3 > maxBin) break;  // ← silently stops; harmPow stays 0
+    ...
+}
+double thdPct = fundPow > 1e-24 ? 100.0 * Math.Sqrt(harmPow / fundPow) : 0.0;
+When the fundamental is above ~10 kHz (at 48 kHz sample rate, H2 > 20 kHz), the loop breaks immediately and harmPow = 0, yielding thdPct = 0.000%. This implies perfect linearity when in reality no harmonics could be measured. The stepped-distortion engine (SteppedDistortion.cs:186-191) correctly returns NaN in this case — the FFT-based engine should match.
+
+P1-B03 — Sample rate silently clamped to 48 kHz for rates below 44.1 kHz
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/AudioLabEngine.cs — multiple methods
+
+csharp
+
+// Line 116 (AnalyzeImd):
+if (sampleRateHz < 44100.0) sampleRateHz = 48000.0;
+// Line 196 (AnalyzeRiaaPhono):
+if (sampleRateHz < 44100.0) sampleRateHz = 48000.0;
+// Line 373 (RunFarinaEssDeconvolution):
+if (sampleRateHz < 16000.0) sampleRateHz = 48000.0;
+Telephony rates (8 kHz, 16 kHz) and narrowband rates (22.05 kHz, 32 kHz) are silently replaced with 48 kHz. The user's signal was captured at 8 kHz but is analyzed as if it were 48 kHz — all frequency readings will be 6× too high, harmonic bins will be wrong, and THD/IMD measurements will be meaningless.
+
+Fix: Either refuse sub-44.1k rates with an ArgumentException, or analyze at the actual rate and adjust measurement bandwidths accordingly.
+
+P2-B04 — WavFile.Read allocates entire file in memory twice
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/WavFile.cs:176-179
+
+csharp
+
+byte[] blob = File.ReadAllBytes(path);
+// ... then Array.Copy for fmt and data chunks
+For a 1-hour recording at 96 kHz/24-bit stereo, the raw file is ~1 GB. ReadAllBytes allocates the full file, then fmt and data arrays copy the chunks — total memory ~2 GB. For embedded or memory-constrained scenarios, this causes OutOfMemoryException.
+
+Fix: Use FileStream with seek-based chunk navigation.
+
+P2-B05 — LoudnessMeter True-Peak ring buffer indexing error
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/LoudnessMeter.cs:247-257 (in LoudnessMeterStream.Push)
+
+csharp
+
+_tpRing[_tpPos] = x;
+_tpPos = (_tpPos + 1) % 12;
+for (int ph = 0; ph < 4; ph++)
+{
+    double[] taps = LoudnessMeter.GetTruePeakPhase(ph);
+    double acc = 0.0;
+    for (int k = 0; k < 12; k++)
+    {
+        acc += _tpRing[(_tpPos + k) % 12] * taps[k];  // reads FORWARD from _tpPos
+    }
+After writing the new sample at _tpPos and incrementing, the FIR convolution reads forward from the new position. The BS.1770-5 Annex 2 coefficients expect the 12 taps to span 6 past + 6 future samples around the interpolation point. The ring reads the oldest sample at _tpPos (the slot just overwritten next cycle) and the newest at _tpPos - 1 (mod 12). The tap ordering in the coefficient table assumes a specific time ordering that may not match the ring traversal.
+
+Impact: Potential true-peak underestimation of ~0.1-0.3 dB for transient-heavy signals. The static ComputeTruePeakLinear (non-streaming) uses linear indexing which is correct.
+
+P2-B06 — DigitalSignalMixer pan law scaling factor
+File: OcsFFT_Solution/src/OcsFFT.Core/Audio/DigitalSignalMixer.cs:153-156
+
+csharp
+
+double angle = (pan + 1.0) * 0.25 * Math.PI;
+double gL = gain * Math.Cos(angle) * 1.41421356;  // sqrt(2) boost
+double gR = gain * Math.Sin(angle) * 1.41421356;
+The constant-power pan law cos²(θ) + sin²(θ) = 1 already maintains constant power. Multiplying by √2 adds +3 dB at center pan (θ = π/4), which pushes a full-scale centered signal to +3 dBFS — guaranteed clipping. This is the constant-amplitude boost factor, not constant-power.
+
+Check: At pan=0 (center), gL = gR = gain × cos(π/4) × √2 = gain × 0.707 × 1.414 = gain × 1.0. So a mono signal at amplitude 1.0 produces L = R = 1.0 — correct at center. But at pan=−1 (full left), gL = gain × cos(0) × √2 = gain × 1.414 — the left channel gets a +3 dB boost over the input. This is a deliberate design choice (center-to-edge compensation) but undocumented and can cause clipping on already-hot signals.
+
+P3-B07 — Mixer WAV export filter index fragile
+File: OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.AudioLab.cs:692-693
+
+csharp
+
+WavDepth depth = dlg.FilterIndex == 2 ? WavDepth.Float32 
+    : (dlg.FilterIndex == 3 ? WavDepth.Pcm16 : WavDepth.Pcm24);
+The depth selection depends on the exact order of the file dialog filter string. If the filter is reordered, the wrong depth is silently selected. This pattern appears in 3 locations (lines 692, 1700, 2076).
+
+4. Input/Output Data Streams
+P2-D01 — Oscilloscope→Audio path: sample rate mismatch possible
+File: OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.AudioLab.cs:445-460
+
+When pulling from the oscilloscope via PullScopeIntoAudio, the sample rate is taken from hdr.SampleRateHz. If the scope was running at a very high rate (e.g., 10 MHz for a digital capture), the audio buffer _audBufL gets 32768 samples at 10 MHz. The subsequent RunAudioSpectrumLab then analyzes at 10 MHz:
+
+Octave analysis extends to fMax = 0.45 × 10M = 4.5 MHz — well beyond acoustic range
+LUFS metering K-weighting coefficients may become inaccurate at very high rates
+EnsureSyntheticAudioBuffer clamps fs to 8k–192k, but pulled scope data bypasses this
+Fix: Add a sample-rate sanity check and resample or truncate when pulling scope data above 192 kHz.
+
+P2-D02 — ANC cleaned output overwrites both L and R channels identically
+File: OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.AudioLab.cs:2048-2050
+
+csharp
+
+_audBufL = (double[])_ancLastResult.CleanedOutput.Clone();
+_audBufR = (double[])_ancLastResult.CleanedOutput.Clone();
+The ANC engine produces a single mono cleaned output. When applied back to the main buffer, both channels receive identical copies — destroying any stereo information. The user should be warned, or the right channel should be preserved from the original.
+
+P3-D03 — CSV import for ANC uses _audBufFs fallback instead of file metadata
+File: OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.AudioLab.cs:1961-1975
+
+When loading a .csv file for ANC processing, the sample rate falls back to _audBufFs (the main buffer's rate) rather than asking the user. If the main buffer was last set to 48 kHz but the CSV was captured at 16 kHz, all frequency-dependent processing (post-filters, spectral analysis) will be miscalibrated.
+
+5. High-Value Feature/Accuracy Improvements
+Priority	Suggestion	File	Impact
+P1	Add T20 to RoomAcousticsResult	RoomAcoustics.cs	Completes ISO 3382 metric set
+P1	Report NaN (not 0%) when no harmonics are measurable in FFT-based THD	AudioLabEngine.cs:141	Honest metrology
+P1	Add RLS periodic symmetrization: P = (P + Pᵀ)/2 every 256 samples	ActiveNoiseCanceller.cs:284	Prevents divergence on long signals
+P1	Implement real STIPA with 2 modulation freqs/band + redundancy correction	AudioLabAdvancedEngine.cs	IEC 60268-16:2011 compliance
+P2	Add A-weighting golden-table regression test	AudioAnalysis.cs	Prevents silent standard drift
+P2	Refuse sub-8 kHz sample rates in LoudnessMeter with clear message	LoudnessMeter.cs	K-weighting accuracy
+P2	Document diagonal Kalman approximation in summary string	ActiveNoiseCanceller.cs	Honest algorithm labeling
+P2	Stream-read WAV files > 100 MB to cap memory	WavFile.cs	Enables long recordings
+P3	Add T20 display to room acoustics readout	DspLabWindow.AudioLab.cs	User-visible completeness
+P3	Normalize pan-law √2 factor and document as constant-amplitude law	DigitalSignalMixer.cs	Prevents surprise clipping
+Summary Scorecard
+Domain	Compliance	Critical Issues
+IEC 61672-1 A/C/Z weighting	✅ Correct (within Class 1 tolerance)	Missing automated tolerance test
+IEC 61260 Octave/Third-octave	✅ Correct, Parseval-verified	None
+ISO 3382 Schroeder (EDT, T30, C50, C80, D50)	⚠️ T20 missing	P1-H01
+IEC 60268-16 STI	⚠️ Classical method only (documented)	P1-H03 (STIPA simplification)
+ITU-R BS.1770-4/5 LUFS + LRA + True-Peak	✅ Full compliance	P2-B05 (streaming ring)
+Farina ESS	✅ Correct harmonic separation	None
+ANC LMS/NLMS/FxLMS/LeakyFxLMS	✅ Mathematically correct	P2-A04 (NLMS reg.)
+ANC RLS	⚠️ No symmetry enforcement	P1-A01
+ANC APA	✅ Correct	None
+ANC Kalman	⚠️ Diagonal approx. undocumented	P1-A02
+ANC Spectral Wiener	✅ COLA Root-Hann correct	P2-A03 (edge artifacts)
+THD/IMD/Stepped Distortion	⚠️ NaN vs 0% inconsistency	P0-B01, P1-B02
+Sample rate handling	⚠️ Silent clamping below 44.1 kHz	P1-B03
+WAV I/O	✅ Correct format handling	P2-B04 (memory)
+Overall assessment: The audio engines are mathematically sound with well-documented design choices. The most impactful findings are (1) silent-signal ENOB/THD misreporting, (2) RLS covariance drift risk, (3) T20 omission from ISO 3382, and (4) sub-44.1 kHz sample rate silent replacement. All are fixable with localized changes that don't affect the architecture.
+
+
+
+
+
+
+
+
+
+Audit complete. I read the full Tab 1–4 paths (engine, metrics, Touchstone, de-embedding, UI code-behind/XAML, 3D plot control) and hand-checked the numerics in pure Python (no numpy in the sandbox). No files were modified. Below is the severity‑ranked finding list.
+
+OcsFFT RF Lab — Tabs 1–4 audit (read‑only)
+What was verified correct (so the findings are credible)
+Area	Result
+Hammerstad‑Jensen microstrip W/H, ε_eff	Correct. z0=50, εr=4.4, h=1.6 → W=3.06 mm, ε_eff=3.33
+Skin depth δ=√(ρ/(πfμ))	Correct. 433.92 MHz → 3.13 µm
+Γ, Z_in(l), VSWR, RL, ML, Smith track	Correct for passive loads
+L‑section synthesis	Correct. (18,−24)→50 Ω needs only C=4.64 pF shunt; both branches match
+Single shunt stub	Correct ((85,30) → `
+Rollett K, Edwards‑Sinsky μ1/μ2, MAG/MSG	Formulas correct
+Friis cascade NF	Correct (18/1.2, −7/7.5, 24/4 → 1.794 dB)
+FSPL / two‑ray / log‑distance	Correct
+Touchstone MA/DB/RI, freq units, R, 2‑port order, [Reference]	Correct; 2‑port power‑wave renormalization hand‑checked to 1e‑16
+ABCD de‑embedding, SOLT 3‑term solver	Correct (SOLT linear system sign verified)
+TDR step impedance	Correct. 75 Ω/0.5 m/vf 0.66 → Z(0.22 m)=75.0 Ω, Z(0.70 m)=50.8 Ω
+Leeson phase noise / jitter	Correct (L(10k), L(1M), σφ, ps)
+HIGH
+H1. MaxHermitianGramEigenvalue returns the wrong eigenvalue → false “passive”
+OcsFFT.Core/Rf/RfMetrics.cs:213‑297 (diagonal update at 285‑286)
+
+The Hermitian Jacobi diagonal update is sign‑flipped. It uses
+h[p,p]=app+t·mag, h[q,q]=aqq−t·mag; the correct similarity update is app−t·mag, aqq+t·mag. The routine therefore does not return λ_max(SᴴS). It is only correct when app==aqq or hpq=0.
+
+Hand check S = [[0.9, 0.5],[0.5, 0.1]] (clearly active):
+
+True λ_max(SᴴS)=1.3003 → σ_max=1.140 → non‑passive
+Code λ_max=0.8197 → σ_max=0.905 → CheckPassivity returns true
+CheckPassivity (RfMetrics.cs:198) and MaxSingularValue (:209) both inherit the error, so Tab 3’s “Passive” flag and the LX‑13 passivity checks are unreliable for asymmetric matrices.
+
+Why the tests miss it: LabExpansionPhaseCTests.cs:307‑319 uses [[0.75,0.75],[0.75,0.75]] (diagonals equal → bug masked), and LabExpansionPhaseCTests.cs:125‑136 uses [[0.9,0.2],[0.9,0.1]] where code gives 1.575 vs true 1.665 — both >1, so it still passes.
+
+H2. Cascaded OIP3 uses a linear sum of reciprocals (must be power‑add)
+OcsFFT.Core/Rf/RfLabEngine.cs:691‑698, used at 702; documented (wrongly) at RfLabWindow.xaml.cs:284
+
+Code: invOip3Tot += 1/(tailGain·OIP3_i). Correct output‑referred cascade is
+1/OIP3_tot² = Σ 1/(OIP3_i·Π_{j>i} g_j)².
+
+Hand checks
+
+3 identical stages, G=1, OIP3=30 dBm: code 25.23 dBm, correct 27.62 dBm (2.4 dB low)
+Default UI chain 18/1.2/24, −7/7.5/18, 24/4/30: code 29.42 dBm, correct 29.98 dBm
+Error is bounded by 5·log10(n) dB and grows with stage count/gain imbalance. The reference card RfLabWindow.xaml.cs:284 (1/OIP3 = 1/OIP3_3 + 1/(G3·OIP3_2)+…) propagates the error. The self‑test (DspLabTests.cs:646) checks only NF, never OIP3.
+
+MEDIUM
+M1. Quarter‑wave transformer drops the load reactance at f0
+RfLabEngine.cs:537
+
+Guard if (|cos θ|<1e-4) zIn = zT²/max(0.1, Re(zLoad)). The exact limit is zT²/Z_L (complex). At f=f0 the sweep hits θ=π/2 exactly, so the reported match is wrong for any reactive load.
+
+Hand check (rL,xL)=(18,−24), z0=50: rEff=50, zT=50
+
+Exact Z_in = 2500/(18−j24) = 50+j66.67 → |S11|=0.5547 = −5.12 dB
+Code Z_in = 2500/18 = 138.9 → |S11|=0.4706 = −6.55 dB
+M2. Active / negative‑R loads are silently normalized
+RfLabEngine.cs:280 (if (|Γ_L|>1) Γ_L /= |Γ_L|), then 286‑289, 316‑317
+
+A load with R<0 (or |Γ|>1) is clamped to the unit circle and then reported with VSWR, RL, ML, ReflectedPowerPct=100, TransmittedPowerPct=0, RL=0 dB, ML=120 dB — i.e. an active load is presented as a total‑reflection passive load. No warning is emitted.
+
+M3. TDR ImpulseReflection is not a physical impulse response
+RfMetrics.cs:398 (impScale = nFft/winSum) and 428 (gammaImp = re[i]*impScale)
+
+Correct impulse response is h(t)=re[i]/dt = re[i]·nFft·dfUniform. The code’s normalization differs by dfUniform·winSum. For the LX‑13 case (nFft=2048, dfUniform=7.8125 MHz, winSum=256) the error factor is 2×10⁹; integrating ImpulseReflection over TimeSeconds yields Γ/(winSum·dfUniform), not Γ. The field is currently unused by the UI, but it is public API with a misleading name/semantics.
+
+M4. “Lossy Microstrip” preset is non‑passive
+RfLabWindow.xaml.cs:526‑533 (data at 528‑533)
+
+S11=0.04−0.02j, S21=0.96−0.12j. Because the matrix is symmetric, σ_max = |S11+S21| = |1.00−0.14j| = 1.0098 > 1. Tab 3 will report “Passive: False” for a passive lossy line. (The other two presets are fine.)
+
+M5. Tab 3 Smith chart label/contents mismatch + no reference renormalization
+RfLabWindow.xaml:402 (“SMITH CHART (S11 / S22)”), RfLabWindow.xaml.cs:668 (plots S[i,0,0] only), RfMetrics.cs:160‑172 (defaults z0=50)
+
+Only S11 is drawn, and the r/x grid is implicitly 50 Ω. If the Touchstone has RefZ=75, S11 is referenced to 75 Ω but plotted on a 50 Ω grid (no TouchstoneParser.Renormalize call). The TDR path does use RefZ[0] (RfMetrics.cs:340), so the two visualizations use different references.
+
+M6. 3D Smith color‑scale legend is inconsistent with the height encoding
+NativeMesh3DPlot.cs:123 passes SetMesh(..., 0.0, 1.0, "|Γ|"), but heights are z=−0.95+1.80·|Γ|^0.85 (106), i.e. −0.95…0.85. NativeMeshSurface colors by (h+1)/2 (NativeMeshSurface.cs:360‑365), so the legend “0…1 |Γ|” does not match the color ramp. Compare SetPolar3D (150), which correctly uses −45…0 dB with h=−1+2·norm (147).
+
+M7. TDR diagnostics are computed but never surfaced
+RfMetrics.cs:24‑27, assigned 439‑448; only StartHzWarning is shown (RfLabWindow.xaml.cs:592)
+
+HasNonPassiveStep, NonPassiveMask, WindowGainSum, ExtrapolationMode, StepReflection are dead. A TDR of an active device (|Γ|>1 step) is presented as valid with no warning.
+
+M8. Group‑delay “unambiguous span” is 2× too small
+RfMetrics.cs:131 (unambiguous = 0.5/maxDf)
+
+Phase is unambiguous over ±π, so |τ| < 1/(2·df) and the span is 1/df. The code reports 0.5/df. Purely diagnostic, but the GroupDelayResult.Note is wrong.
+
+LOW
+#	Finding	Location
+L1	Tier selector skips Tab 2 and Tab 4 (1→tab0, 2→tab2, 3→tab4, 4→tab6)	RfLabWindow.xaml.cs:217‑220
+L2	Tab 2 Smith “trajectory” is a synthetic straight line + sinusoidal bend, not the real L/stub/λ‑4 path	RfLabEngine.cs:554‑563
+L3	Bandwidth10DbMhz counts all bins S11≤−10 dB over 0.2–2.2 f0 (not the contiguous band), no crossing interpolation	RfLabEngine.cs:547, 565‑566
+L4	Stability summary says “μ1>1 & K>1” but code uses μ1>1 && μ2>1; minK/minMu1 unclamped while arrays clamped to [-5,50]	RfLabEngine.cs:615, 638‑640, 647
+L5	TDR velocity factor hardcoded 0.66 in Tab 3, no UI control (wrong distance axis for other media)	RfLabWindow.xaml.cs:584 (also LabExpansionHubWindow.xaml.cs:1369,1532)
+L6	MDS = kTB+NF+3 dB but SFDR = ⅔(IIP3−(kTB+NF)) → displayed MDS and SFDR reference differ by 3 dB	RfLabEngine.cs:709‑710
+L7	pinSat computed, never used	RfLabEngine.cs:734
+L8	Save Touchstone writes the editor text as ASCII → non‑ASCII comments corrupted	RfLabWindow.xaml.cs:571
+L9	TDR resamples a coarse sweep onto a uniform grid with nPos=max(16, fMax/df+1); the default 8‑point preset is interpolated between 643 MHz‑spaced knots (no density/aliasing warning beyond StartHzWarning)	RfMetrics.cs:347‑352
+L10	Validate does not check S dimensions against Ports/FreqHz → IndexOutOfRange on malformed sets	RfMetrics.cs:548‑553
+L11	Vswr returns a negative number for |Γ|>1 instead of ∞/(|Γ|+1)/(|Γ|−1)	RfMetrics.cs:76‑77
+L12	_pnRes field declared mid‑class	RfLabWindow.xaml.cs:759
+Concrete engineering / standards improvements
+Fix the Jacobi sign (RfMetrics.cs:285‑286) and add a regression test with app≠aqq, e.g. [[0.9,0.5],[0.5,0.1]] → σ_max=1.140. Also add a non‑passive asymmetric multiport case to LX‑13.
+Fix the OIP3 cascade to Σ 1/(OIP3_i·Π_{j>i}g_j)² and correct the reference card (RfLabWindow.xaml.cs:284). Add a test: 3 identical G=1, OIP3=30 dBm → 27.62 dBm.
+Fix the λ/4 limit to zIn = zT²/zLoadF (complex) and add a complex‑load test at f0 ((18,−24) → −5.12 dB).
+Stop clamping active loads; flag \|Γ\|>1 / R<0 explicitly and suppress the passive‑power percentages.
+Normalize ImpulseReflection to re[i]/dt (or rename/document it as a discrete derivative) and add a test that Σ ImpulseReflection·dt = S11(DC).
+Fix the “Lossy Microstrip” preset so σ_max≤1 (e.g. S21=0.958−0.12j → σ_max≈1.0), or relabel it “non‑passive demo”.
+Smith chart: label it “S11” (or plot S22 too) and either renormalize to 50 Ω or print the active RefZ on the chart.
+3D Smith: use SetMesh(..., -1, 1, "norm") (or map h=2|Γ|−1) so the legend matches the color ramp.
+Surface TDR diagnostics in the readout (HasNonPassiveStep, ExtrapolationMode, WindowGainSum) and warn when |Γ_step|>1.
+Add a Tab 3 velocity‑factor control and a TDR density/aliasing warning; use RefZ[0] consistently.
+Bandwidth: measure the contiguous −10 dB span around f0 with linear crossing interpolation.
+Standards alignment: document the conventions used (IEEE 1139 for phase noise, Touchstone 2.0 §[Reference]/[Matrix Format], ITU‑R P.525 for FSPL, two‑ray breakpoint 4πh_t h_r/λ), and add the reference impedance/units to every exported CSV/HTML report.
+Note: OcsFFT.Core/Rf/SpectrumMetrics.cs (Tab 5 ACPR/OBW) was not audited — it is outside the Tab 1–4 scope you set.
+
+
+
+
+
+
+
+
+RF Lab read-only audit — Tabs 5, 6, and 7
+Verdict: The default 2D Range–Doppler heatmap cannot render signed velocity data. The MIMO curves do not use the complex channel’s singular values, the radar detector does not deliver its stated false-alarm probability, and the PLL model applies its power-transfer factors twice. The spectral-mask overlay is illustrative, not an FCC, ETSI, or IEEE 802.11 compliance check.
+
+This was a static audit of commit 0e5e140b566d7bb9d14b57900dda75328d2230c4. The requested phase-noise feature is actually in Tab 4, and was included. No files were changed, no code was written, and no build, tests, or hardware actions were run. The working tree remains clean.
+
+Critical — default view is broken
+C1. The 2D radar heatmap silently rejects every normal signed Doppler axis. The engine produces [Doppler, Range] with a negative first velocity, and the window passes that velocity as the heatmap’s Y origin (RfLabEngine.cs:1461–1465,1490–1506; RfLabWindow.xaml.cs:1084–1092). The wrapper constructs Y edges from that origin, but NativeHeatmap requires nonnegative Y edges because it treats them as frequencies. The wrapper catches and discards the resulting exception, so the data is never installed (NativeHeatmapPlot.cs:116–119,143–151; NativeHeatmap.cs:83–104).
+
+Upgrade: Add a signed Cartesian-axis mode for radar rather than weakening the existing frequency-axis contract. Surface rejected data in the UI. This is not a transpose bug: columns are X and rows are Y, and the renderer maps increasing Y upward (NativeHeatmapSurface.cs:122–138).
+
+High — wrong numerical results or unsupported measurement claims
+H1. The MIMO curves are not complex SVD or mean Rayleigh capacity. BuildRayleighGramReal keeps only the real part of 
+H
+H
+H
+HH 
+H
+  or 
+H
+H
+H
+H 
+H
+ H, which can change rank and eigenvalues (RfLabEngine.cs:1854–1881). For example, a 
+2
+×
+2
+2×2 channel with columns 
+(
+1
+,
+j
+)
+T
+(1,j) 
+T
+  and 
+(
+0
+,
+0
+)
+T
+(0,0) 
+T
+  has squared singular values 2 and 0; the real-only Gram matrix returns 1 and 1. The code then averages sorted gains over 25 trials before computing capacity. Because the logarithm is nonlinear, that is not mean capacity; it biases the equal-power result upward relative to averaging the same trials’ capacities (RfLabEngine.cs:1151–1177). The SISO reference is a unit-gain AWGN channel, not a Rayleigh average.
+
+Upgrade: Use a complex SVD or Hermitian eigensolver, compute both capacities for each realization at the same total SNR 
+ρ
+=
+P
+/
+N
+0
+ρ=P/N 
+0
+​
+ , then average. The allocation itself has the right form for valid gains: 
+q
+i
+=
+max
+⁡
+(
+0
+,
+μ
+−
+1
+/
+λ
+i
+)
+q 
+i
+​
+ =max(0,μ−1/λ 
+i
+​
+ ), 
+∑
+q
+i
+=
+ρ
+∑q 
+i
+​
+ =ρ, 
+C
+=
+∑
+log
+⁡
+2
+(
+1
++
+q
+i
+λ
+i
+)
+C=∑log 
+2
+​
+ (1+q 
+i
+​
+ λ 
+i
+​
+ ). Use an upper search bound based on the strongest positive gain rather than ρ + 100, which can fail for weak channels, and label the required transmitter CSI and SISO baseline (RfLabEngine.cs:1944–1966; RfLabWindow.xaml.cs:297–299).
+
+H2. The radar simulates a 1.28 µs pulse at the default settings but reports 6 µs and uses it for processing gain. At 
+B
+=
+25
+B=25 MHz, 
+f
+s
+=
+37.5
+f 
+s
+​
+ =37.5 MS/s. A 6 µs pulse requires 225 samples; the cap at 48 makes the actual pulse 1.28 µs. The receive record is fixed at 128 samples, so the echo starting at bin 88 retains only 40 of those 48 samples. Changing bandwidth also moves all three targets in metres because their delays are fixed in bins, not in physical range (RfLabWindow.xaml.cs:1076–1082; RfLabEngine.cs:1394–1419,1430–1457,1534–1541). The reported 
+10
+log
+⁡
+10
+(
+B
+T
+M
+)
+10log 
+10
+​
+ (BTM) is an ideal nominal gain using the wrong 
+T
+T, not a measured gain for the Hamming pulse and Hann-windowed CPI.
+
+What checks out: The chirp phase and conjugate matched filter are consistent. 
+c
+/
+(
+2
+f
+s
+)
+c/(2f 
+s
+​
+ ) is range sample spacing (about 4.00 m by default), distinct from nominal 
+c
+/
+(
+2
+B
+)
+c/(2B) resolution (6.00 m). Positive slow-time phase produces positive Doppler with this FFT convention. The 24-pulse CPI zero-padded to 32 has 10.41 m/s bin spacing, versus 13.88 m/s nominal unwindowed CPI resolution; Hann broadens the response, and padding does not improve resolution (RfLabEngine.cs:1403–1412,1432–1457,1461–1506,1534–1536; FftEngine.cs:44–52).
+
+Upgrade: Size the simulation from actual pulse duration and receive span, use delays defined in metres or seconds, and report effective pulse length, CPI, bin spacing, windowed resolution, and the SNR/gain reference separately.
+
+H3. CA-CFAR uses the correct 
+α
+α, but on the wrong statistic for the advertised 
+P
+F
+A
+P 
+FA
+​
+ . With 20 reference cells and 
+P
+F
+A
+=
+10
+−
+4
+P 
+FA
+​
+ =10 
+−4
+ , the formula gives 
+α
+≈
+11.70
+α≈11.70 for the mean of independent exponential power cells. Instead, ZeroDopplerProfileDb takes the maximum over every Doppler row at each range, after flooring the map at −55 dB. That maximum is not exponential, and matched filtering also correlates neighboring range cells. Near the ends the code uses fewer reference cells without changing 
+α
+α, then adds a separate −25 dB gate. The reported count is contiguous runs above threshold in a 1D projection, not a count of Range–Doppler detections (RfLabEngine.cs:1493–1532; RfLabWindow.xaml.cs:1095–1099). IEEE 686 is a radar definitions standard, not the authority for this threshold implementation 3. The CA-CFAR multiplier has specific statistical assumptions 4.
+
+Upgrade: Apply detection to unclipped linear power on a named Doppler slice or a defined 2D neighborhood. Specify the edge policy and actual reference count, then verify empirical 
+P
+F
+A
+P 
+FA
+​
+  with noise-only trials through the same simulated processing. If keeping the current projection, call it peak-over-Doppler range profile with heuristic threshold.
+
+H4. The PLL double-squares its transfer factors. With 
+r
+=
+f
+/
+f
+B
+W
+r=f/f 
+BW
+​
+ , 
+r
+2
+/
+(
+1
++
+r
+2
+)
+r 
+2
+ /(1+r 
+2
+ ) and 
+1
+/
+(
+1
++
+r
+2
+)
+1/(1+r 
+2
+ ) are already the first-order high-pass and low-pass power gains. The code squares them again before summing the input PSDs. At loop bandwidth each contribution is weighted by ¼ instead of ½ (−3.01 dB error before flooring); deep in-band, the VCO suppression follows 
+f
+4
+f 
+4
+  instead of 
+f
+2
+f 
+2
+  for the stated first-order model (RfLabEngine.cs:2115–2123). The high-pass VCO / low-pass reference split is appropriate 1. Separately, the Leeson corner and slope factors are dimensionally consistent, but floorLin already contains 
+F
+k
+T
+/
+(
+2
+P
+s
+)
+FkT/(2P 
+s
+​
+ ) and is then halved again. Relative to that SSB convention, the unfloored result is 3.01 dB low; IEEE 1139 does not prescribe a Leeson prefactor (RfLabEngine.cs:2093–2114) 1.
+
+Upgrade: Apply each power transfer once, document the Leeson convention, and use oscillator sustaining-stage noise factor and signal power. The UI currently substitutes receiver cascade NF and link transmit power, with fixed 
+Q
+L
+Q 
+L
+​
+ , flicker corner, loop bandwidth, and reference floor (RfLabWindow.xaml.cs:727–746). Label the PLL floor as output-referred or explicitly model the reference/divider scaling.
+
+H5. The spectral-mask curve is not a standards profile. The window always selects the non-ETSI branch and labels it “FCC Spectral Mask.” Both branches are generic functions of offset divided by half bandwidth, with a discontinuity just outside that boundary (RfLabEngine.cs:2065–2080; RfLabWindow.xaml.cs:842–854). For a 20 MHz profile, the non-ETSI curve gives −21.5, −35, and −42.5 dBr at 11, 20, and 30 MHz; legacy IEEE 802.11a §17.3.9.2 specifies −20, −28, and −40 dBr, with the 0 dBr breakpoint at 9 MHz and a specified 100 kHz RBW / 30 kHz VBW 1. ETSI EN 301 893 V2.2.1 §4.2.4.2.2.1 uses a 1 MHz reference for its in-band mean-PSD mask and an absolute −30 dBm/MHz alternative limit, neither of which this overlay implements 1. The mask can also be rebuilt from an edited symbol-rate field against an old simulated PSD (RfLabWindow.xaml.cs:793–796,847–854).
+
+Upgrade: Rename it illustrative mask now. A standards mode needs a specific edition, PHY, band, channel width, measurement procedure, calibrated power where required, and per-offset margin. Bind it to the simulated result’s metadata, not the current text box.
+
+H6. The IQ constellation does not represent a matched-filtered, fading receiver. The transmitter applies an RRC, but the receiver directly takes every eighth sample; there is no receive matched filter, so the transmit RRC alone leaves symbol-spaced ISI. The fading branch generates a Rician-like magnitude, multiplies by it, then divides it out before adding noise. It therefore models neither fading phase nor fading-induced SNR changes. The CFO estimate is displayed but never used to derotate; the all-symbol complex gain fit removes only a constant gain and phase. The first-power CFO estimator used for non-QPSK modes does not remove data transitions (RfLabEngine.cs:846–858,886–952; ModulationMath.cs:419–443).
+
+EVM and MER are internally consistent, but are decision-directed: known transmitted labels are used for BER, not EVM. A symbol landing exactly on the wrong ideal point can contribute zero EVM and nonzero BER (ModulationMath.cs:207–220,258–278; PskApskMath.cs:261–283,321–341). Upgrade: Apply impairments to oversampled IQ, then matched-filter, align, and recover the carrier before decisions. Put AWGN before optional channel equalization and define SNR at a named point. Report known-reference and decision-directed EVM separately. Tab 5’s phase-noise knob is independent Gaussian phase per symbol, not the Tab 4 Leeson spectrum (RfLabEngine.cs:890–909).
+
+H7. DPD before/after values are actually computed, but do not establish improvement at equal output power on new data. Both ACPRs come from actual outputs of the same PA model and use the same Hann PSD and channel bands. Both EVMs use the same known reference and the same form of optimal complex gain fit. Those are genuine comparisons, not fabricated deltas. However, the fit and evaluation use the same 2,048-sample payload, only the DPD arm receives a nonlinear tanh limiter, and neither arm is adjusted to a common in-band output power. ACPR is invariant to constant scaling after the PA, but not to a change in the PA’s operating point. The reported EVM is a gain-fitted oversampled waveform error, not demodulated symbol EVM (RfLabEngine.cs:1569–1590,1592–1658,1825–1851).
+
+Upgrade: Train and evaluate on independent payloads. Compare at a declared common in-band output power or output backoff, report the actual before/after powers, and include a limiter-only control. Use the same aligned receiver for symbol EVM in both arms and label waveform error separately. The stimulus is single-carrier RRC-shaped 16-QAM, not the “OFDM-like” signal described in the comment (RfLabEngine.cs:1569–1584).
+
+Medium — accuracy, interpretation, and visualization
+SSB jitter conversion is correct; input handling and reporting are not robust. IEEE 1139-2022 defines 
+S
+ϕ
+=
+2
+L
+S 
+ϕ
+​
+ =2L in linear units. The code correctly computes 
+σ
+t
+=
+2
+∫
+10
+L
+d
+B
+c
+/
+H
+z
+/
+10
+ 
+d
+f
+/
+(
+2
+π
+f
+0
+)
+σ 
+t
+​
+ = 
+2∫10 
+L 
+dBc/Hz
+​
+ /10
+ df
+​
+ /(2πf 
+0
+​
+ ) and converts seconds to ps. It uses analytic integration of a log-log power-law segment, not a trapezoid in log coordinates; the 
+1
+/
+f
+1/f logarithmic limit is correct 1. But it silently truncates mismatched arrays, rewrites invalid or closely spaced offsets, and drops nonfinite segment results. The summary omits the fixed 10 Hz–10 MHz integration band, and integrates the −178 dBc/Hz display-floored curves (RfLabEngine.cs:2039–2062,2099–2130). Validate finite, positive, strictly increasing offsets; separate model and display floors; show the integration band. An analytic check is 0.225 ps for a 1 GHz carrier with a flat −120 dBc/Hz over a 1 MHz offset span.
+
+Saleh, OBW, ACPR, and CCDF: mostly sound formulas, but the measurement reference needs work. Saleh’s 
+A
+(
+r
+)
+=
+α
+A
+r
+/
+(
+1
++
+β
+A
+r
+2
+)
+A(r)=α 
+A
+​
+ r/(1+β 
+A
+​
+ r 
+2
+ ) and 
+Φ
+(
+r
+)
+=
+α
+ϕ
+r
+2
+/
+(
+1
++
+β
+ϕ
+r
+2
+)
+Φ(r)=α 
+ϕ
+​
+ r 
+2
+ /(1+β 
+ϕ
+​
+ r 
+2
+ ) are implemented with phase in radians. The 1.4 drive multiplier is not referenced to the model’s saturation input 
+r
+s
+a
+t
+=
+1
+/
+β
+A
+r 
+sat
+​
+ =1/ 
+β 
+A
+​
+ 
+​
+ , and post-PA unit-RMS normalization removes absolute gain and output backoff. The dBm/Hz and dBm labels therefore represent an assumed 50 Ω scale for a normalized waveform, not calibrated transmit power (RfLabEngine.cs:860–884,980–992).
+
+The centered two-sided Hann PSD normalization is appropriate for a complex periodogram. SpectrumMetrics integrates linear power, takes 0.5% tails for 99% OBW, and reports 
+10
+log
+⁡
+10
+(
+max
+⁡
+(
+P
+L
+,
+P
+U
+)
+/
+P
+m
+a
+i
+n
+)
+10log 
+10
+​
+ (max(P 
+L
+​
+ ,P 
+U
+​
+ )/P 
+main
+​
+ ) for ACPR. Its interpolated integration is valid for the assumed piecewise-linear PSD; bands outside the sampled span can be silently clipped (SpectrumMetrics.cs:24–66,70–101,111–137). The IQ caller uses 1.2 
+R
+s
+R 
+s
+​
+  for channel power but 1.1 
+R
+s
+R 
+s
+​
+  for the ACPR main band, narrower than the nominal 1.35 
+R
+s
+R 
+s
+​
+  RRC extent. PSD uses only the first 2,048 of the default 4,096 samples, while PAPR and CCDF use the whole record. CCDF correctly counts sample power exceedances relative to mean, not block-maximum PAPR exceedances (RfLabEngine.cs:954–1002; ModulationMath.cs:313–340). Expose the bands, both ACPR sides, sample count, and calibration; use averaged PSD for repeatable measurements and a log-probability view that distinguishes no observed exceedances from zero probability.
+
+ULA steering and ideal directivity are sound; HPBW and “first SLL” are not reliable across the scan. The phase signs give 
+A
+F
+∝
+∑
+n
+w
+n
+e
+j
+n
+k
+d
+(
+sin
+⁡
+θ
+−
+sin
+⁡
+θ
+0
+)
+AF∝∑ 
+n
+​
+ w 
+n
+​
+ e 
+jnkd(sinθ−sinθ 
+0
+​
+ )
+ . The ideal grating criterion is correct: aliases occur at 
+u
+=
+u
+0
++
+m
+/
+(
+d
+/
+λ
+)
+u=u 
+0
+​
+ +m/(d/λ) inside 
+[
+−
+1
+,
+1
+]
+[−1,1]; 
+d
+>
+λ
+/
+2
+d>λ/2 alone does not guarantee an alias at broadside. The 
+cos
+⁡
+θ
+ 
+d
+θ
+cosθdθ integral correctly yields isotropic-element ULA directivity 
+2
+/
+∫
+−
+1
+1
+P
+n
+o
+r
+m
+(
+u
+)
+ 
+d
+u
+2/∫ 
+−1
+1
+​
+ P 
+norm
+​
+ (u)du. But metrics center on the largest sampled peak, which may be an alias. HPBW uses 0.5° grid crossings without interpolation and can substitute a scan edge for a missing crossing. “First SLL” is the largest interior local peak outside a heuristic exclusion, not the first sidelobe; its 4° minimum exclusion can skip the actual first sidelobe (RfLabEngine.cs:1072–1142). Select the beam nearest the commanded direction, interpolate half-power crossings, and report nearest and worst sidelobes outside actual main-lobe nulls. Mark aliases separately. The “Taylor” option uses a Blackman formula with a weight floor, not a Taylor taper (RfLabEngine.cs:1053–1068; RfLabWindow.xaml:698–704).
+
+MUSIC has no conjugate or steering-sign bug; the peak list is heuristic. The covariance is 
+X
+X
+H
+/
+L
+XX 
+H
+ /L with the correct imaginary sign. Both source generation and the scan use 
+e
++
+j
+m
+π
+sin
+⁡
+θ
+e 
++jmπsinθ
+ , and the real embedding 
+[
+ℜ
+R
+,
+−
+ℑ
+R
+;
+ℑ
+R
+,
+ℜ
+R
+]
+[ℜR,−ℑR;ℑR,ℜR] correctly uses both real eigenvectors per complex mode. This yields the expected MUSIC noise projection, loaded Capon inverse, and Bartlett quadratic form, each normalized to its own peak (RfLabEngine.cs:1223–1258,1267–1347). The source count is supplied from the simulation, not estimated. The picker accepts any interior local maximum above −24 dB, with no prominence, separation, or refinement. It excludes ±90°, which are also indistinguishable at half-wavelength spacing. With four sensors and three requested angles, only two sources are simulated but all three angles are printed (RfLabEngine.cs:1212–1217,1349–1367). Validate angles and effective source count, show truth and detected markers, and distinguish supplied model order from estimated order. This is a fixed half-wavelength 1D scan, independent of Tab 6 spacing.
+
+The 3D array lobe is illustrative, and the radar views do not preserve physical coordinates consistently. SetPolar3D samples the cut at approximately 
+arcsin
+⁡
+(
+x
+)
+arcsin(x), maps dB to height, and multiplies by an invented phiRoll(y). It is not a radial radiation surface or a measured elevation cut. For an ideal isotropic-element broadside ULA, all directions perpendicular to the array axis have the same peak; this height field attenuates them as Y changes (NativeMesh3DPlot.cs:130–152,180–186). There is no azimuth/elevation heatmap in these tabs to transpose. A physical 3D view should evaluate the array factor at the direction cosine along the array axis and apply an explicit element pattern only if one is modeled.
+
+For radar, once signed Y is supported, the 2D wrapper still treats the bin centres as left/bottom edges, shifting displayed centres by half a bin. It also formats ticks as time and frequency despite the km and m/s titles (RfLabWindow.xaml.cs:1084–1089; NativeHeatmapPlot.cs:116–119; NativeHeatmapSurface.cs:170–190). The 3D radar view retains the row/column order but discards the physical axes and point-subsamples 128 range bins down to 64, so peaks between retained samples can disappear (NativeMesh3DPlot.cs:155–175; NativeMesh3D.cs:244–260). Pass centre-derived edges and real units to both views; preserve peaks when reducing the display grid.
+
+DPD uses a valid odd-order basis, but conditioning and AM/AM–AM/PM interpretation need work. The complex conjugation and real blocks correctly implement the normal equations for 
+x
+[
+n
+−
+m
+]
+∣
+x
+[
+n
+−
+m
+]
+∣
+2
+k
+x[n−m]∣x[n−m]∣ 
+2k
+ . Order 4 silently uses terms 1 and 3, and order 6 uses 1, 3, and 5, while the summary prints the requested order. Adjacent taps on an 8× oversampled signal and unscaled high-order columns can be strongly correlated; forming 
+A
+H
+A
+A 
+H
+ A squares the unregularized condition number. The fixed 
+10
+−
+4
+10 
+−4
+  ridge on unnormalized sums and pivoted elimination provide no rank or conditioning diagnosis (RfLabEngine.cs:1564–1567,1595–1601,1660–1665,1715–1785,1790–1821). Use a declared odd-order set, common training/deployment normalization, scaled regularization, and QR or SVD. The AM/AM chart shows desired input versus gain-aligned cascade output, not actual PA-terminal input/output, and there is no AM/PM chart (RfLabEngine.cs:1634–1655; RfLabWindow.xaml.cs:1120–1125). Label the existing scatter accordingly and separate raw PA AM/AM–AM/PM from residual cascade distortion.
+
+Live IQ and exports lose alignment or sample-rate provenance. Scope I and Q are copied in separate per-channel snapshots with no common sample/window identity, then treated as QPSK symbols without timing recovery. The live result contains no PSD or CCDF (RfLabWindow.xaml.cs:866–900; ScopeTapHub.cs:516–525,685–697). WAV export stamps 48 kHz without resampling: the default simulated waveform is 8 MS/s, so it plays about 167× slower. DAC output is explicitly I-only, but schedules a fixed 1 kHz table repeat: 4,096 points imply about 4.096 MS/s, above the planner’s 1 MS/s limit, and the caller checks refusal but not RateAboveSpec (RfLabWindow.xaml.cs:904–940; WavFile.cs:138–155; DacClock.cs:109–111,242–251). Carry sample rate and capture identity with the waveform; distinguish native-rate export from resampled playback, and report or reject an out-of-spec DAC plan.
+
+Input-to-display trace
+Path	What actually reaches the display
+Tab 5 — IQ	Scheme, symbol rate, and backoff produce 512 symbols → 8× RRC → Saleh PA → normalized baseband. That stream feeds PSD/OBW/ACPR and CCDF/PAPR. The separate symbol-rate impairment path feeds the received constellation and EVM/BER (RfLabWindow.xaml.cs:804–861; RfLabEngine.cs:837–1025).
+Tab 6 — array and MIMO	Element count, spacing, steering, taper, phase bits, and failed-element index feed the same 1D cut used by the line, polar, and 3D views. Only 
+N
+t
+,
+N
+r
+N 
+t
+​
+ ,N 
+r
+​
+  determine the separate Rayleigh simulation; the array geometry does not affect MIMO capacity (RfLabWindow.xaml.cs:974–999; RfLabEngine.cs:1144–1163).
+Tab 7 — MUSIC	Sensor count, angle CSV, and SNR feed 200 snapshots. Noise variance is relative to a unit-power individual source, not the sum of all sources. The plots receive three normalized spatial spectra and the covariance eigenvalues (RfLabWindow.xaml.cs:1041–1065; RfLabEngine.cs:1219–1250).
+Tab 7 — radar and DPD	Radar carrier, BW, PRI, pulse count, and the shared SNR field feed the synthetic CPI; noise uses (E
+Verification priority: Restore the signed heatmap and remove unsupported compliance labels first. Then add reference cases for a complex rank-one MIMO channel, a signed bin-centred radar map, noise-only CFAR, PLL crossover and flat-spectrum jitter, and held-out DPD at equal output power. The existing RF self-tests mostly assert broad ranges, array sizes, detection counts, or improvement on one seed; they do not establish those properties (DspLabTests.cs:650–679; LabExpansionPhaseCTests.cs:138–150).
+
+
+
+

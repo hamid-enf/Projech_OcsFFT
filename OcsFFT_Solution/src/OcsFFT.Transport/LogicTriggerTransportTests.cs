@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Signals;
@@ -14,14 +14,154 @@ namespace Enf.OcsFFT.Transport
             fake.LogicStreamSlices.Enqueue(new KeyValuePair<uint, ushort[]>(dropped, words));
         }
 
+        private static void DecodeOwnershipAndCounters()
+        {
+            var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk,
+                LogicStreamPushMode = true, DecodeSupported = true, DecodeStatsSupported = true,
+                DecodeIndex = 500, DecodeRawGapSamples = 125 };
+            using (var device = new EnfDevice(fake, fake.Source, null))
+            {
+                device.Open();
+                device.SetLogic(1000000, 8192, 0, 0, 0, LogicLaws.GroupH, 7);
+                var config = new HwDecodeConfig { Protocol = HwProtocol.Spi, Slot = 0,
+                    ClockLane = 0, DataLane = 1, CsLane = 2, Bits = 8 };
+                string refusal = device.ConfigureDecode(new[] { config }, 7);
+                string armRefusal;
+                bool exclusive = device.TryArmLogicDecodeOnly(out armRefusal);
+                byte[] armPayload; byte armSeq;
+                bool nonPush = fake.LastPayloadOf(EnfProtocol.CmdLogicStreamArm,
+                    out armPayload, out armSeq) && armPayload.Length == 1 && armPayload[0] == 0;
+                EnfDecodeStats stats = device.ReadDecodeStats();
+                fake.LogicStreamSlices.Enqueue(new KeyValuePair<uint, ushort[]>(0, new ushort[] { 0, 1 }));
+                bool rawReaderRefused = false;
+                try
+                {
+                    uint droppedRaw, rawRate;
+                    device.ReadLogicStreamSlice(236, out droppedRaw, out rawRate);
+                }
+                catch (InvalidOperationException) { rawReaderRefused = true; }
+                SelfTest.Check(rawReaderRefused && fake.LogicStreamSlices.Count == 1,
+                    "decoded-only transport: raw poll cannot steal the decoder's reader cursor");
+                fake.DecodeFrameQueue.Enqueue(new HwDecodeFrame { StartSample = 300,
+                    DurationSamples = 8, Slot = 0, Kind = HwFrameKind.Mosi, Value = 0xA5 });
+                EnfDecodeBatch batch = device.ReadDecodeFrames(48);
+                SelfTest.Check(refusal.Length == 0 && exclusive && nonPush
+                    && stats.Refusal.Length == 0 && stats.SampleIndex == 500
+                    && stats.RawGapSamples == 125 && stats.PendingFrameDrops == 0
+                    && batch.Refusal.Length == 0 && batch.Frames.Count == 1
+                    && batch.Frames[0].Value == 0xA5,
+                    "decoded-only transport: non-push owner, real frame parser and separate raw-gap stats");
+                for (int i = 0; i < 55; i++)
+                    fake.DecodeFrameQueue.Enqueue(new HwDecodeFrame { StartSample = 301 + i,
+                        DurationSamples = 8, Slot = 0, Kind = HwFrameKind.Mosi, Value = i & 0xFF });
+                fake.DecodePendingFrameDrops = 3;
+                EnfDecodeBatch drained = device.DrainDecodeFrames(100);
+                SelfTest.Check(drained.Refusal.Length == 0 && drained.Frames.Count == 55
+                    && drained.Dropped == 3 && fake.CommandCount(EnfProtocol.CmdDecodeRead) >= 3,
+                    "decoded-only transport: 48-frame firmware cap drains all later frames and sums reply drops");
+                int before = fake.CommandCount(EnfProtocol.CmdDecodeConfig);
+                string disarm = device.ConfigureDecode(new HwDecodeConfig[0], 7);
+                byte[] empty; byte seq;
+                SelfTest.Check(disarm.Length == 0 && !fake.DecodeArmed
+                    && fake.CommandCount(EnfProtocol.CmdDecodeConfig) == before + 1
+                    && fake.LastPayloadOf(EnfProtocol.CmdDecodeConfig, out empty, out seq)
+                    && empty.Length == 0,
+                    "decoded-only transport: empty config actually disarms firmware");
+                device.StopLogic();
+            }
+            var old = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk,
+                DecodeSupported = true, DecodeStatsSupported = false };
+            using (var device = new EnfDevice(old, old.Source, null))
+            {
+                device.Open();
+                device.SetLogic(1000000, 8192, 0, 0, 0, LogicLaws.GroupH, 7);
+                device.ConfigureDecode(new[] { new HwDecodeConfig {
+                    Protocol = HwProtocol.Spi, Slot = 0, ClockLane = 0, DataLane = 1,
+                    CsLane = 2, Bits = 8 } }, 7);
+                string reason;
+                SelfTest.Check(device.TryArmLogicDecodeOnly(out reason)
+                    && device.ReadDecodeStats().Refusal.Contains("unknown raw gaps"),
+                    "decoded-only transport: old firmware cannot claim zero raw gaps");
+                device.StopLogic();
+            }
+        }
+
+        private static void DeepLossHonesty()
+        {
+            var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk };
+            using (var device = new EnfDevice(fake, fake.Source, null))
+            {
+                device.Open();
+                Slice(fake, 0, 1, 1, 0);
+                Slice(fake, 66526, 1, 0);
+                int stopsBefore = fake.CommandCount(EnfProtocol.CmdLogicStop);
+                bool rejected = false;
+                try { device.CaptureDeepStreamRecord(1000000, 1000000, LogicLaws.GroupH, 0x0001); }
+                catch (InvalidOperationException ex)
+                {
+                    rejected = ex.Message.Contains("66526 reported missing samples")
+                        && ex.Message.Contains("Received 3/1000000 contiguous samples")
+                        && ex.Message.Contains("no data is stitched across a gap");
+                }
+                SelfTest.Check(rejected && fake.CommandCount(EnfProtocol.CmdLogicStop) > stopsBefore,
+                    "deep capture: reported gap discards partial host record and disarms board");
+            }
+        }
+
+        private static void RawEventStream()
+        {
+            var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk };
+            using (var device = new EnfDevice(fake, fake.Source, null))
+            {
+                device.Open();
+                var start = LogicEventSequence.Parse("D0=010", 7);
+                var end = LogicEventSequence.Parse("D0=101", 7);
+                Slice(fake, 0, 0, 1, 0);
+                Slice(fake, 0, 1, 0, 1);
+                var record = device.CaptureRawEventRecord(1000000, 16, start, end,
+                    1, LogicLaws.GroupH, 0x0001, 60, false);
+                SelfTest.Check(record.Triggered && record.HostAssembled
+                    && record.Words.Length == 5 && record.TriggerSampleIndex == 1
+                    && record.RangeEndSampleIndex == 4 && record.Words[0] == 1,
+                    "custom raw transport: waits for start, retains pre-history and stops at independent end");
+                var absent = new ushort[20];
+                absent[1] = 1;
+                Slice(fake, 0, absent);
+                int stopBefore = fake.CommandCount(EnfProtocol.CmdLogicStop);
+                bool missingEnd = false;
+                try { device.CaptureRawEventRecord(1000000, 16,
+                    LogicEventSequence.Parse("D0=010", 7), LogicEventSequence.Parse("D0=101", 7),
+                    0, LogicLaws.GroupH, 0x0001, 60, false); }
+                catch (InvalidOperationException ex) { missingEnd = ex.Message.Contains("end event was not seen"); }
+                SelfTest.Check(missingEnd && fake.CommandCount(EnfProtocol.CmdLogicStop) > stopBefore,
+                    "custom raw transport: depth exhausted before end discards partial window and STOPs");
+            }
+        }
+
         public static void Run()
         {
+            DecodeOwnershipAndCounters();
+            DeepLossHonesty();
+            RawEventStream();
             var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk };
             var pattern = new LogicPattern();
             pattern.SetLane(0, LogicQualifier.Rising);
             using (var device = new EnfDevice(fake, fake.Source, null))
             {
                 device.Open();
+                int beforeInvalid = fake.CommandCount(EnfProtocol.CmdSetLogic);
+                var missingLane = new LogicPattern();
+                missingLane.SetLane(7, LogicQualifier.Low);
+                bool missingRefused = false, disabledRefused = false;
+                try { device.CaptureTriggeredRecord(1000000, 16, missingLane, 0,
+                    LogicLaws.GroupH, 0xFFFF, 60, false); }
+                catch (ArgumentOutOfRangeException) { missingRefused = true; }
+                try { device.CaptureTriggeredRecord(1000000, 16, pattern, 0,
+                    LogicLaws.GroupH, 0xFFFE, 60, false); }
+                catch (ArgumentException) { disabledRefused = true; }
+                SelfTest.Check(missingRefused && disabledRefused
+                    && fake.CommandCount(EnfProtocol.CmdSetLogic) == beforeInvalid,
+                    "trigger transport: missing/disabled qualifier refuses before SET_LOGIC, never matches fabricated zero");
                 Slice(fake, 0, 0, 0);
                 Slice(fake, 7, 1, 1, 1);
                 EnfDevice.EnfLogicCapture gap = device.CaptureTriggeredRecord(
@@ -167,6 +307,48 @@ namespace Enf.OcsFFT.Transport
                 catch (TimeoutException ex) { stalled = ex.Message.Contains("after the trigger"); }
                 SelfTest.Check(stalled && fake.CommandCount(EnfProtocol.CmdLogicStop) > stopsBefore,
                     "trigger transport: post-trigger sample stall aborts the incomplete window and stops streaming");
+            }
+
+            // Both wire legs use LogicBlock.Parse; a packed header carries
+            // zero RLE pairs by design. The actual transport must expand
+            // these samples, not silently treat them as an empty reply.
+            var packedBoard = new FakeEnfBoard
+            {
+                LogicStreamArmStatus = EnfProtocol.StOk,
+                LogicStreamPackedMode = true
+            };
+            using (var packedDevice = new EnfDevice(packedBoard, packedBoard.Source, null))
+            {
+                packedDevice.Open();
+                packedDevice.SetLogic(1000000, 1024, 0, 0, 0, LogicLaws.GroupH, 0x0001);
+                Slice(packedBoard, 0, 0, 1, 0, 1, 1, 0, 1, 0);
+                uint dropped, rate;
+                bool pollPacked;
+                ushort[] poll = packedDevice.ReadLogicStreamSlice(236, out dropped, out rate, out pollPacked);
+                SelfTest.Check(pollPacked && poll.Length == 8 && poll[0] == 0 && poll[1] == 1
+                    && poll[7] == 0 && dropped == 0 && rate == 1000000,
+                    "packed poll reply with zero RLE pairs expands all one-bit samples");
+                packedBoard.LogicStreamPackedMode = false;
+                Slice(packedBoard, 0, 1, 1, 0);
+                poll = packedDevice.ReadLogicStreamSlice(236, out dropped, out rate, out pollPacked);
+                SelfTest.Check(!pollPacked && poll.Length == 3 && poll[0] == 1 && poll[2] == 0,
+                    "the same poll API keeps old-firmware RLE replies readable and reports their encoding");
+
+                packedBoard.LogicStreamPackedMode = true;
+                packedBoard.LogicStreamPushMode = true;
+                Slice(packedBoard, 0, 1, 0, 1, 0, 1, 0, 1, 0);
+                Slice(packedBoard, 3, 1, 1, 0);
+                string refusal;
+                bool push;
+                bool armed = packedDevice.TryArmLogicStream(out refusal, out push);
+                ushort[] live = packedDevice.WaitDequeueLogicStreamPush(0, out dropped, out rate);
+                SelfTest.Check(armed && push && live.Length == 8 && live[0] == 1
+                    && live[1] == 0 && live[7] == 0 && dropped == 0 && rate == 1000000,
+                    "packed push event with zero RLE pairs expands all one-bit samples");
+                live = packedDevice.WaitDequeueLogicStreamPush(0, out dropped, out rate);
+                SelfTest.Check(live.Length == 3 && live[0] == 1 && live[1] == 1
+                    && live[2] == 0 && dropped == 3 && rate == 1000000,
+                    "packed push preserves reported lost samples as a seam, not a fabricated level");
             }
         }
     }

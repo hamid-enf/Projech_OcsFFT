@@ -1,4 +1,4 @@
-﻿// =========================================================================
+// =========================================================================
 // Enf.OcsFFT · App / Views / MeasurementSuiteWindow.xaml.cs
 // ·········································································
 // R168 / R177 / R179 / R181: THE MEASUREMENT SUITE — IEEE Std 181-2011 /
@@ -2531,6 +2531,19 @@ namespace Enf.OcsFFT.App.Views
             if (magnitude >= 1e6) return (voltsPerSec * 1e-6).ToString("0.###", CultureInfo.InvariantCulture) + " V/\u00b5s";
             if (magnitude >= 1e3) return (voltsPerSec * 1e-3).ToString("0.###", CultureInfo.InvariantCulture) + " V/ms";
             return voltsPerSec.ToString("0.###", CultureInfo.InvariantCulture) + " V/s";
+        }
+
+        private void OnRunMeasSuiteAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var pq = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunLdoFlybackAndFocMotorAa1(2.2, fault ? 0.65 : 0.15, 8.0);
+            var skin = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(4, fault ? 18.0 : 4.0, 0.0);
+            if (StatusText != null)
+            {
+                StatusText.Text = "[AA3 IEEE 181/1159 Suite] Twin=" + (twin ? "ON" : "OFF") + " | Class=" + pq.Ieee1159EventClass
+                    + " | " + skin.Summary;
+            }
         }
     }
 }

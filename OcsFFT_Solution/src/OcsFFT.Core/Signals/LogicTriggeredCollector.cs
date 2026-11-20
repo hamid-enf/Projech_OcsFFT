@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / LogicTriggeredCollector.cs
 // ---------------------------------------------------------------------
 // A bounded, streaming logic-trigger window. The caller supplies the
@@ -21,11 +21,13 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly ushort[] _autoRing;
         private int _preWrite, _preCount, _autoWrite, _autoCount;
         private ushort[] _triggeredWords;
+        private readonly ushort[] _reservedWindow;
         private int _filled;
         private bool _hasPrevious;
         private uint _previous;
 
-        public LogicTriggeredCollector(int depth, int preSamples, LogicPattern pattern, bool autoRollover)
+        public LogicTriggeredCollector(int depth, int preSamples, LogicPattern pattern, bool autoRollover,
+            bool reserveWindowBeforeArm = false)
         {
             if (depth < 1) throw new ArgumentOutOfRangeException("depth");
             if (pattern == null) throw new ArgumentNullException("pattern");
@@ -34,6 +36,9 @@ namespace Enf.OcsFFT.Core.Signals
             _preSamples = Math.Max(0, Math.Min(preSamples, depth - 1));
             _preRing = new ushort[Math.Max(1, _preSamples)];
             _autoRing = autoRollover ? new ushort[depth] : null;
+            // At high rates the first match cannot pause DMA consumption to
+            // allocate/zero a multi-megabyte window; reserve it before ARM.
+            _reservedWindow = reserveWindowBeforeArm ? new ushort[depth] : null;
             LogicTrigger.CompileMasks(pattern, LogicCapture.MaxLanes,
                 out _mustOne, out _mustZero, out _riseMask, out _fallMask, out _eitherMask);
             TriggerSampleIndex = -1;
@@ -90,7 +95,7 @@ namespace Enf.OcsFFT.Core.Signals
                         _mustOne, _mustZero, _riseMask, _fallMask, _eitherMask))
                     {
                         int keep = Math.Min(_preSamples, _preCount);
-                        _triggeredWords = new ushort[_depth];
+                        _triggeredWords = _reservedWindow ?? new ushort[_depth];
                         int start = (_preWrite - keep + _preRing.Length) % _preRing.Length;
                         for (int p = 0; p < keep; p++)
                             _triggeredWords[p] = _preRing[(start + p) % _preRing.Length];

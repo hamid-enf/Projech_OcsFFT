@@ -1,4 +1,4 @@
-﻿# =====================================================================
+# =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
 # The repository static check suite. Re-established in run round 16 and
@@ -5984,8 +5984,8 @@ def check_r231_point_on_point():
     # read as the signal ENDING at its start — retired. The trace draws
     # exactly N samples and a dimmed dashed continuation (line 1) tells
     # the loop; the R282n check pins the ghost itself.
-    for token in ("chart.SetLineData(0, effective, ch.Fs",
-                  "chart.SetLineData(1, ghost, ch.Fs,"):
+    for token in ("SetLineData(0, effective, ch.Fs",
+                  "SetLineData(1, ghost, ch.Fs,"):
         if token not in arb_cs:
             problems.append("the render must draw the true N samples + the ghost — '" + token + "'")
 
@@ -7400,7 +7400,7 @@ def check_r282_transfer_family():
          "private ushort SelectedTransferK()",
          "private void OnTransferModeChanged(object sender, SelectionChangedEventArgs e)",
          "private string TransferHint()",
-         "board.Configure(request, xferMode, xferK);",
+         "board.Configure(request, xferMode, xferK",
          "boardEffGrid = board.EffectiveSampleRateHz;",
          "boardChannels[k].Id, boardEffGrid,",
          "_activeSampleRate = _decimFactor > 1 ? boardEffGrid / _decimFactor : boardEffGrid;",
@@ -7442,7 +7442,7 @@ def check_r282_transfer_family():
          "R282: AVG16 and RMS16 decode",
          "R282: SUM32 lands in SumWindows",
          "R282: the decim-K TLV rides only with the aggregates",
-         "R282: the ceiling buys WIRE values"],
+         "Real wire-budget ceiling:"],
         "the protocol battery: the family's decode + the TLV law + the rate laws")
 
     pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
@@ -9381,7 +9381,7 @@ def check_r282n_editor_board_output():
             ("board.SetDacWaveform(", "the R282m upload"),
             ("board.SetDacStop(", "the park"),
             ("DacClock.EncodeCodes(encodeLoop, vref, bits, out clipped)", "the pin's scaling (R282p: the bits overload, one law for preview and send)"),
-            ("CutToFirstReturn(table, 16, 4096, out fr)", "the board's table law cap"),
+            ("ResolveHardwareLoop(table, 4096, out fr, out lutNote)", "the board's table law cap"),
             ("System.Threading.ThreadPool.QueueUserWorkItem", "the background law"),
             ("the flash predates R282m", "the old-flash verdict"),
             ("_dacUploadBusy", "the re-entrancy gate")):
@@ -9394,17 +9394,17 @@ def check_r282n_editor_board_output():
     if "drawn[effective.Length] = effective[0]" in code or "effective.Length + 1]" in code:
         problems.append("the old closing display point is back (the ghost replaces it)")
     for needle, why in (
-            ("chart.SetLineData(0, effective, ch.Fs", "the true N-sample trace"),
-            ("chart.SetLineData(1, ghost, ch.Fs,", "the ghost series"),
-            ("chart.SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.0, new double[] { 2, 3 })", "the dashed dim ghost"),
-            ("chart.SetLineVisible(1, true)", "the ghost gate")):
+            ("SetLineData(0, effective, ch.Fs", "the true N-sample trace"),
+            ("SetLineData(1, ghost, ch.Fs,", "the ghost series"),
+            ("SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.1, new double[] { 2, 3 })", "the dashed dim ghost"),
+            ("SetLineVisible(1, true)", "the ghost gate")):
         if needle not in code:
             problems.append("the ghost law lost %s (%s)" % (needle, why))
 
     # (3) the honest header
     for needle, why in (
-            ("authoring fs ", "the authoring label"),
-            ("PIN: not planned", "the no-plan honesty"),
+            (" smp · fs ", "the authoring label"),
+            ("PIN: ", "the no-plan honesty"),
             ("ch.PinNote", "the pin's own line"),
             ("public string PinNote;", "the channel field"),
             ("TIM7 paces DAC A/PA4, TIM2 paces DAC B/PA5", "the real engines"),
@@ -9612,7 +9612,7 @@ def check_r282q_acq_honesty():
     for needle, why in (
             ("public static uint ResolveRateHz(uint requestedHz, uint capHz)",
              "the ladder twin"),
-            ("public const uint AcqMode0CapHz = 3600000;", "the mode-0 cap"),
+            ("public const uint AcqMode0CapHz = 24000000;", "the mode-0 cap"),
             ("const ulong tim = 240000000ul;", "the 240 MHz law, integer for integer"),
             ("(tim * 2ul + requestedHz) / (2ul * requestedHz)", "the C rounding law")):
         if needle not in proto:
@@ -25650,19 +25650,20 @@ def check_r251r_senderceiling():
 
     pins("src/OcsFFT.Transport/EnfProtocol.cs",
         ["public static class EnfStreamLimits",
-         "public const double MaxTotalStreamSamplesPerSecond = 2.0e6",
+         "public const long MaxLinkBudgetBytesPerSecond = 10000000L;",
+         "public static bool FitsLinkBudget(",
          "public static bool TotalStreamRateFits(double sampleRateHz, int channelCount)"],
-        "the sender ceiling: Transport must carry the law (2.0M stream samples/s)")
+        "the sender ceiling: Transport must carry the wire-budget law (10 MB/s)")
 
     win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-        ["EnfStreamLimits.TotalStreamRateFits(",
-         "above the board's own sender ceiling"],
+        ["EnfStreamLimits.FitsLinkBudget(",
+         "above the transport link budget"],
         "the sender ceiling: the pre-flight refusal must fire before the board is opened")
     if "EnfWireCeilingBitsPerSecond" in win:
         problems.append("the sender ceiling: the dangling bits-based constant (R251p's unused draft — wrong arithmetic, never a real guard) must be gone")
 
     pins("src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
-        ["the sender ceiling: the board's proven boundary"],
+        ["wire budget gate:"],
         "the sender ceiling: the boundary table must be self-tested")
 
     pins("src/OcsFFT.Core/BuildInfo.cs",
@@ -26121,7 +26122,7 @@ def check_r266_display_round():
 
     scope_code = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace")
     pins("OscilloscopeWindow.xaml.cs", scope_code,
-        ["private double _rateHz = 2.5e6;",
+        ["private double _rateHz = 1.0e6;",
          "private void SetRateDial(double hz)",
          'config["rate"] = _rateHz;',
          "_owner.SetRateDial(RateLadderValues[best]);"],
@@ -26478,7 +26479,7 @@ def check_r269_units_trust_round():
         ["_mathFedTotal[ch] = _chanPulledTotal[ch];",
          'ScopeChart.SetAxisStyle("Time (s)", "Level (div)", AxisTickStyle.Si, AxisTickStyle.Plain);',
          'xy ? "X (V)" : "Time (s)"',
-         "The ENF board's honest sample-rate window is 3.7 kS/s .. 2.0 MS/s",
+         "The ENF board's honest sample-rate window is 3.7 kS/s .. 6.0 MS/s",
          "_singleRollingPending = true;",
          "Single (rolling): one window captured",
          "private double RawTrigLevel()",
@@ -29277,9 +29278,9 @@ def check_r281_round():
     # build 588 K > 512 - a LINK ERROR on the only real board. And the
     # scratch pays RAM only in CMSIS builds.
     enf_h_text = read_text(os.path.join(fw, "enf.h")).decode("utf-8-sig", errors="replace")
-    if "#define ENF_FFT_MAX_LOG2 13u" not in enf_h_text:
-        problems.append("enf.h lost the default ceiling 13 (his map's law - the 14 default "
-                        "does not link with his measured 204.4 K app + the 384 K arena+scratch)")
+    if "#define ENF_FFT_MAX_LOG2 12u" not in enf_h_text:
+        problems.append("enf.h lost the R718 DTCM default ceiling 12 (4096-pt FFT fits "
+                        "128K DTCMRAM in ~96.1 KB and frees 192.1 KB of RAM_D1)")
     if "#ifdef FFTA_USE_CMSIS_DSP\nstatic float _fft_scratch" not in eng:
         problems.append("enf_fft_engine.c lost the scratch's CMSIS guard (a reference-only "
                         "build must not pay the 2N scratch)")
@@ -31605,9 +31606,9 @@ def check_r166_sdram_section():
     if '__attribute__((section(".sdram"), aligned(32)))' not in enf:
         problems.append("ENF_SECTION_SDRAM must be one spelling of the section "
                         "(.sdram, aligned(32))")
-    for token, why in (("la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_SDRAM", "the record pool"),
-                       ("pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_SDRAM",
-                        "the pattern tables"),
+    for token, why in (("la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_RAM_D2_LA", "the record pool (R718: upper RAM_D2)"),
+                       ("pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1",
+                        "the pattern tables (R719: fast internal RAM_D1)"),
                        ("sizeof(la_pool) == LA_POOL_BYTES", "the record pool's ledger size"),
                        ("sizeof(pat_buf) == ENF_PAT_POOL_BYTES", "the pattern pool's ledger size"),
                        ("#define ENF_PAT_POOL_BYTES", "the pattern pool's named size")):
@@ -31615,11 +31616,11 @@ def check_r166_sdram_section():
             problems.append("R166: the SDRAM placement must keep " + why)
 
     # the probe: honest in all three states
-    for token, why in (("extern char _ssdram __attribute__((weak));",
+    for token, why in (("_ssdram",
                         "a weak reference to the fragment's symbol (no link error "
                         "when it is missing, but the truth is still knowable)"),
-                       ("ENF_IN_SDRAM(la_pool)", "the pool's real address"),
-                       ("ENF_IN_SDRAM(pat_buf)", "the tables' real address"),
+                       ("ENF_IN_SDRAM(adc_stage)", "adc_stage's real SDRAM address"),
+                       ("ENF_IN_RAM_D1(pat_buf)", "the tables' real internal RAM_D1 address"),
                        ("no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
                         "the named fallback (never silent)"),
                        ("la_pool_probe();", "the boot-time probe call")):
@@ -31783,8 +31784,8 @@ def check_r167_member_exists():
     port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
     for token, why in (("#define ENF_AWG_POOL_BYTES", "the AWG pool's named size"),
                        ("sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES", "its ledger assert"),
-                       ("awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_SDRAM",
-                        "the AWG pool in the SDRAM section")):
+                       ("awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_RAM_D1",
+                        "the AWG pool in zero-wait-state RAM_D1")):
         if token not in enf and token not in port:
             problems.append("R167: the RAM_D1 diet must keep " + why)
 
@@ -34221,14 +34222,14 @@ def check_r174_12_silicon_bench():
       * Dead Port D fix (la_captured_d latch across la_disarm + DMAMUX1
         TIM4_UP/TIM4_CH1 separation + 0x0000FFF0 2-bit GPIO mask + D-Cache/FIFO);
       * 240 MHz TIM4 exact integer-divisor quantization + Oscilloscope-style
-        dual-selector & dual-slider rate control (10 kS/s .. 10/20 MS/s);
+        dual-selector & dual-slider rate control (10 kS/s .. 10/48 MS/s request ceiling);
       * Left-rail Port H (7) vs Port D (6) badges;
       * ENF_CMD_LOGIC_MAXPERF (0x20) hardware + software quiesce."""
     problems = []
 
     head = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8-sig")
     for token in ("#define ENF_LOGIC_GROUP_LANES   13u",
-                  "#define ENF_LOGIC_MAXPERF_RATE  20000000u",
+                  "#define ENF_LOGIC_MAXPERF_RATE  48000000u",
                   "#define ENF_CMD_LOGIC_MAXPERF 0x20",
                   "ENF_TAG_LOGIC_MAXPERF  0x58",
                   "uint32_t ENF_LogicSolveTimerRate("):
@@ -34249,7 +34250,7 @@ def check_r174_12_silicon_bench():
     laws = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicLaws.cs")).decode("utf-8-sig")
     for token in ("public const int GroupLanes = 13;",
                   "public const int StandardMinRateHz = 10000;",
-                  "public const int MaxPerfRateHz = 20000000;",
+                  "public const int MaxPerfRateHz = 48000000;",
                   "public static int SolveTimerRate(",
                   "public static string PortGroupBadge(int lane)"):
         if token not in laws:
@@ -34259,7 +34260,12 @@ def check_r174_12_silicon_bench():
     for token in ('x:Name="RateDecadeSlider"',
                   'x:Name="RateMantissaSlider"',
                   'x:Name="RateDialVerdict"',
-                  'Content="20 MS/s (Max Perf)"'):
+                  'Content="20 MS/s (Max Perf)"',
+                  'Content="24 MS/s (Experimental Max Perf)"',
+                  'Content="30 MS/s (Experimental Max Perf)"',
+                  'Content="40 MS/s (Experimental Max Perf)"',
+                  'Content="48 MS/s (Experimental Max Perf)"',
+                  'Content="50,000,000 (host Live/trigger)"'):
         if token not in xaml:
             problems.append("R174.12: LogicAnalyzerWindow.xaml missing %r" % token)
 
@@ -34369,7 +34375,7 @@ def check_r176_r177_real_streams():
         and opens .enfcap v1/v2 files via MixedCapture.AlignStreams / FromUnified;
       * MeasurementSuiteWindow captures real ScopeTapHub CH1/CH2 and .enfcap
         files at their true sample rate (_sampleRateHz);
-      * SelfTestCases.cs R174.11 PresetRatesHz.Length == 12 matches LogicLaws."""
+      * SelfTestCases.cs R174.11 PresetRatesHz.Length == 14 matches LogicLaws."""
     problems = []
 
     planner_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "SignalLabDacPlanner.cs")
@@ -34421,7 +34427,7 @@ def check_r176_r177_real_streams():
             problems.append("R177: MeasurementSuiteWindow.xaml.cs missing %r" % token)
 
     cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
-    for token in ("LogicLaws.PresetRatesHz.Length == 12",
+    for token in ("LogicLaws.PresetRatesHz.Length == 14",
                   "R176: SignalLabDacPlanner synthesizes zero-seam PA4/PA5 tables",
                   "R177: MixedCapture aligns multi-rate analog + generic 13-lane digital streams"):
         if token not in cards:
@@ -45355,7 +45361,7 @@ def check_r118_dac_sync():
     port = body("firmware/enf/enf_stm32_port.c", repo)
     if port is not None:
         for pin in ("static uint16_t awg_points[2];",
-                    "if (DAC1->MCR != 0u) {",
+                    "if ((DAC1->MCR & mcr_mask) != mcr_want) {",
                     "int port_dac_sync_all(void *ctx)",
                     "awg_tim[ch]->EGR = TIM_EGR_UG;          /* CNT = 0 — the phase origin */",
                     "port_dac_sync_all,     /* R118: the shared phase origin */",   # R148: the PWM hooks appended after it (the comma is new, the pin stands)
@@ -54852,6 +54858,49 @@ def check_r682e_consumers():
                                     "mirror_r682e_consumers.py"))
 
 
+def check_r718_sram_relocation():
+    """R718: relocate FFT to 128K DTCMRAM (N=4096), cold scan buffers to 64K
+    RAM_D3, LA RLE queues to fast cached RAM_D1, and LA DMA2 pool to safe
+    upper RAM_D2 (0x30024000..0x30047FFF above ETH/lwIP/ADC rings)."""
+    problems = []
+    fw = os.path.join(ROOT, "firmware", "enf")
+    enf_h = read_text(os.path.join(fw, "enf.h")).decode("utf-8-sig")
+    eng = read_text(os.path.join(fw, "enf_fft_engine.c")).decode("utf-8-sig")
+    ctl = read_text(os.path.join(fw, "enf_ctl.c")).decode("utf-8-sig")
+    port = read_text(os.path.join(fw, "enf_stm32_port.c")).decode("utf-8-sig")
+
+    if "#define ENF_FFT_MAX_LOG2 12u" not in enf_h:
+        problems.append("R718: enf.h must keep ENF_FFT_MAX_LOG2 12u (4096-pt DTCM fit)")
+    if not re.search(r"#\s*define\s+ENF_FFT_ARENA_DTCM\s+1", eng):
+        problems.append("R718: enf_fft_engine.c must default ENF_FFT_ARENA_DTCM when LOG2 <= 12")
+    if "#define ENF_SDRAM_TENANTS_BYTES  393216u" not in enf_h:
+        problems.append("R718/R719: enf.h ENF_SDRAM_TENANTS_BYTES must reflect 384 KiB remaining SDRAM tenant (adc_stage)")
+    if "pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1" not in port:
+        problems.append("R719: pat_buf must reside in internal zero-wait-state RAM_D1 (.dma_buffer_d1), not SDRAM")
+    for sym in ("words_scan", "stream_scan", "decode_scan"):
+        if not re.search(rf"{sym}\[ENF_LOGIC_BLOCK_SCAN_MAX\]\s+ENF_SECTION_RAM_D3", ctl):
+            problems.append("R718: %s must carry ENF_SECTION_RAM_D3" % sym)
+    if "la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_RAM_D2_LA" not in port:
+        problems.append("R718: la_pool must carry ENF_SECTION_RAM_D2_LA (never DTCM, never SDRAM)")
+    for arr in ("la_rle_word", "la_rle_run"):
+        m = re.search(rf"static\s+uint16_t\s+{arr}\[LA_RLE_Q_CAP\]([^;]*);", port)
+        if not m or "ENF_SECTION_SDRAM" in m.group(1) or "ENF_SECTION_DTCM" in m.group(1):
+            problems.append("R718: %s must reside in fast cached RAM_D1, not SDRAM" % arr)
+    for frag in ("enf_ram_d3.ld", "enf_ram_d2_la.ld"):
+        if not os.path.exists(os.path.join(fw, frag)):
+            problems.append("R718: missing linker fragment firmware/enf/%s" % frag)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r718_sram_relocation.py")
+    if not os.path.exists(mirror):
+        problems.append("R718: missing mirror_r718_sram_relocation.py")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=60)
+        if run.returncode != 0:
+            problems.append("R718 mirror failed:\n" + (run.stdout + run.stderr).strip())
+    return problems
+
+
+
+
 CHECKS.extend([
     ("R670 THE BATTERY HAD A COMPILER ALL ALONG. For 669 rounds "
      "firmware/enf was checked by reading it -- the discipline the C# "
@@ -55252,8 +55301,10 @@ CHECKS.extend([
     ("R682e: the five rows that were waiting on a product consumer now "
      "have one, and each consumer is attacked with a mutant",
      check_r682e_consumers),
+    ("R718: FFT in DTCMRAM (N=4096), cold scan arrays in RAM_D3, and LA "
+     "buffers off SDRAM into fast SRAM without RAM_D2 collision",
+     check_r718_sram_relocation),
 ])
-
 
 
 

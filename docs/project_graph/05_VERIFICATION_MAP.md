@@ -12,7 +12,7 @@ What proves this product works, and how to run each part.
 
 | Gate | Command | Size |
 |---|---|---|
-| Static battery | `python3 tools/static_checks.py` | 740 checks |
+| Static battery | `python3 tools/static_checks.py` | 741 checks |
 | Mirror corpus | `python3 tools/mirrors/<name>.py` | 439 files |
 | Mirror census | `python3 tools/mirror_coverage.py` | runs the unwired ones too |
 | Mirror integrity | `python3 tools/mirror_integrity.py` | hunts checks that cannot fail |
@@ -41,7 +41,7 @@ was written, and nothing ever says so. That is why the census exists.
 
 ## 3. In-product self-test
 
-- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (45,775 lines)
+- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (45,780 lines)
 - test classes: **168**, entry points (`Run()`): **164**, assertions (`Check(...)`): **2,959**
 
 This is the only gate that runs on the **real build**, with the real

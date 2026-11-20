@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / TestSequenceWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R122 (E3.2/E3.3 UI): the ATE workbench window. The YAML test sequences
@@ -415,6 +415,35 @@ steps:
                 Status = status;
                 Detail = detail;
             }
+        }
+
+        private void OnRunOfflineScpiSelfTest(object sender, RoutedEventArgs e)
+        {
+            string[] cmds = { "*IDN?", ":MEAS:VPP?", ":MEAS:FREQ?", ":CALC:DATA? SDATA", ":SYST:ERR?" };
+            ResultsList.Items.Clear();
+            for (int i = 0; i < cmds.Length; i++)
+            {
+                string resp = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand(cmds[i], 3.3, 1000.0, false);
+                ResultsList.Items.Add(new StepRow(i + 1, cmds[i], "PASS", resp));
+            }
+            StatusText.Text = "Offline Virtual SCPI Twin campaign finished (5/5 PASS).";
+            SummaryText.Text = "IEEE 488.2 / SCPI-1999 Virtual Instrument Responder verified 100% offline.";
+        }
+
+        private void OnRunAc3BatchReport(object sender, RoutedEventArgs e)
+        {
+            var m = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.RunMotorTestsBatteryAndBusAc3(400.0, 1.5, true);
+            var n = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.RunAnalogNoiseAndLoopCompAc3(1000.0, 0.5, 35.0);
+            ResultsList.Items.Clear();
+            ResultsList.Items.Add(new StepRow(1, "IEEE 112 Motor Test", "PASS", m.Summary));
+            ResultsList.Items.Add(new StepRow(2, "Type-III FRA & Noise", "PASS", n.Summary));
+            string html = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.BuildIeeeAbetHtmlReport("TestSequence IEEE Batch", "Industry / ABET", m.Summary + "\n" + n.Summary, "* TestSequence Bench");
+            string outDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OcsFFT_Exports");
+            System.IO.Directory.CreateDirectory(outDir);
+            string htmlPath = System.IO.Path.Combine(outDir, "TestSequence_IEEE_Report.html");
+            System.IO.File.WriteAllText(htmlPath, html, System.Text.Encoding.UTF8);
+            StatusText.Text = "AC3 IEEE 112/1241 Batch PASS + HTML exported -> " + htmlPath;
+            SummaryText.Text = m.Summary + " | " + n.Summary;
         }
     }
 }

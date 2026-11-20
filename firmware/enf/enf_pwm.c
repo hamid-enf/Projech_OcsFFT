@@ -620,11 +620,12 @@ uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
                 dev->pwm.out[m].psc = q->psc;
                 dev->pwm.out[m].arr = q->arr;
             }
-            /* the one-update-request law: the port YIELDS a sister
-             * channel's pattern on this timer to the new one — the
-             * echo must say so, never claim two live DMA loops */
+            /* Only the SAME compare channel aliases another output
+             * (TIM17 CH1/CH1N). Distinct channels may share update-DMA
+             * on the same timer when the port accepts a held group. */
             if (m != output
                     && ENF_PWM_BOARD[m].timer == ENF_PWM_BOARD[output].timer
+                    && ENF_PWM_BOARD[m].channel == ENF_PWM_BOARD[output].channel
                     && (dev->pwm.pat[m].running || dev->pwm.pat[m].hardware_owned)) {
                 dev->pwm.pat[m].running = 0;
                 dev->pwm.pat[m].hardware_owned = 0u;

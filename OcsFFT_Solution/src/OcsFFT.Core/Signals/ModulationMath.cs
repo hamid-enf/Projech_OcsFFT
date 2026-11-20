@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / ModulationMath.cs
 // ---------------------------------------------------------------------
 // R200 (the scan's B9): DIGITAL MODULATION ANALYSIS — the EVM / MER /
@@ -52,6 +52,7 @@
 
 using System;
 using System.Globalization;
+using System.Numerics;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -195,6 +196,11 @@ namespace Enf.OcsFFT.Core.Signals
             IdealPoints(order, out ptsI, out ptsQ, out labels, out levels);
             int levelCount = levels.Length;
             int k = BitCount(order);
+            // Gray labels are bit words, not indices into the constellation
+            // geometry. In 16/64-QAM those differ; using the label as an
+            // index corrupts reference-aided EVM even for ideal symbols.
+            var pointForLabel = new int[order];
+            for (int p = 0; p < order; p++) pointForLabel[labels[p]] = p;
 
             var result = new ModulationResult
             {
@@ -211,12 +217,13 @@ namespace Enf.OcsFFT.Core.Signals
                 int gy = NearestLevel(levels, q[s]);
                 int idx = gx * levelCount + gy;
                 result.DecidedIndices[s] = idx;
-                double ex = i[s] - ptsI[idx];
-                double eq = q[s] - ptsQ[idx];
+                int refIdx = referenceLabels != null ? pointForLabel[referenceLabels[s]] : idx;
+                double ex = i[s] - ptsI[refIdx];
+                double eq = q[s] - ptsQ[refIdx];
                 sumE2 += ex * ex + eq * eq;
                 sumR2 += i[s] * i[s] + q[s] * q[s];
-                // R666 (SL-15): the measured reference power.
-                sumRef2 += ptsI[idx] * ptsI[idx] + ptsQ[idx] * ptsQ[idx];
+                // R666 (SL-15): the measured reference power (reference-aided when labels are supplied).
+                sumRef2 += ptsI[refIdx] * ptsI[refIdx] + ptsQ[refIdx] * ptsQ[refIdx];
             }
 
             // R666 (SL-15): EVM AND MER NOW NAME THE SAME REFERENCE, AND
@@ -413,6 +420,52 @@ namespace Enf.OcsFFT.Core.Signals
                 v >>= 1;
             }
             return count;
+        }
+
+        /// <summary>LX-13.4: Estimate carrier frequency offset (Hz) from complex I/Q symbols.
+        /// Use phasePower=1 for unmodulated/CW/BPSK-diff, 2 for BPSK, or 4 for QPSK.</summary>
+        public static double CarrierFreqOffsetHz(Complex[] iq, double symbolRateHz, int phasePower = 1)
+        {
+            if (iq == null || iq.Length < 2)
+                throw new ArgumentException("Need at least 2 I/Q symbols for CFO estimation.", "iq");
+            if (!(symbolRateHz > 0.0) || double.IsNaN(symbolRateHz) || double.IsInfinity(symbolRateHz))
+                throw new ArgumentOutOfRangeException("symbolRateHz");
+            if (phasePower < 1) throw new ArgumentOutOfRangeException("phasePower");
+
+            Complex acc = Complex.Zero;
+            for (int k = 1; k < iq.Length; k++)
+            {
+                Complex diff = iq[k] * Complex.Conjugate(iq[k - 1]);
+                if (phasePower > 1)
+                {
+                    Complex p = Complex.One;
+                    for (int m = 0; m < phasePower; m++) p *= diff;
+                    diff = p;
+                }
+                acc += diff;
+            }
+            if (acc.Magnitude < 1e-18) return 0.0;
+            double angle = Math.Atan2(acc.Imaginary, acc.Real);
+            return angle * symbolRateHz / (2.0 * Math.PI * phasePower);
+        }
+
+        /// <summary>LX-13.4: Peak EVM fraction relative to RMS decided reference magnitude.</summary>
+        public static double EvmPeak(double[] i, double[] q, int order)
+        {
+            ModulationResult res = Analyze(i, q, order, null);
+            double[] gridI = IdealI(order);
+            double[] gridQ = IdealQ(order);
+            double maxErr = 0.0;
+            for (int k = 0; k < i.Length; k++)
+            {
+                int idx = res.DecidedIndices[k];
+                double di = i[k] - gridI[idx];
+                double dq = q[k] - gridQ[idx];
+                double mag = Math.Sqrt(di * di + dq * dq);
+                if (mag > maxErr) maxErr = mag;
+            }
+            double denom = res.ReferencePowerMean > 0.0 ? Math.Sqrt(res.ReferencePowerMean) : 1.0;
+            return maxErr / denom;
         }
     }
 }

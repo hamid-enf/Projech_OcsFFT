@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfDevice.Logic.cs (partial)
 // ---------------------------------------------------------------------------
 // R160 — the Logic Analyzer's REAL source. Four commands and one honest
@@ -40,6 +40,10 @@ namespace Enf.OcsFFT.Transport
             public int DepthMax;    // R163: the PORT's own record budget (0 = not reported)
             public bool MaxPerf;    // R174.12: hardware Max-Performance state (tag 0x58)
             public ushort LaneMask = 0xFFFF; // R189: active RLE lane bitmask (tag 0x5A)
+            internal bool HasTrigger;
+            internal bool HasPreSamples;
+            internal bool HasMaxPerf;
+            internal bool HasLaneMask;
         }
 
         /// <summary>R163: what one capture actually was — the words plus the
@@ -57,11 +61,15 @@ namespace Enf.OcsFFT.Transport
             public bool AutoRolled;
             /// <summary>One finite snapshot was searched because stream arm is unsupported.</summary>
             public bool FiniteFallback;
+            /// <summary>Long window assembled on the PC from a stream, not a larger board DMA allocation.</summary>
+            public bool HostAssembled;
             public int TriggerSampleIndex = -1;
+            /// <summary>Independent custom end event, relative to the returned window; -1 when absent.</summary>
+            public int RangeEndSampleIndex = -1;
             /// <summary>R170: what the pull had to work around (empty first
             /// read, a retry), or empty when the first attempt was clean.</summary>
             public string Note = string.Empty;
-            public bool Clamped { get { return DepthMax > 0 && RequestedDepth > DepthMax; } }
+            public bool Clamped { get { return !HostAssembled && DepthMax > 0 && RequestedDepth > DepthMax; } }
         }
 
         // Last acknowledged control state plus an explicit uncertainty bit.
@@ -120,13 +128,26 @@ namespace Enf.OcsFFT.Transport
                 RequireOk(response, "SET_LOGIC");
                 EnfLogicEcho echo = ParseLogicEcho(response.Body);
                 if ((echo.RateHz != rateHz && echo.RateHz != quantizedHz)
-                    || echo.Depth != depth || echo.Groups != groups)
+                    || echo.Depth != depth || echo.Groups != groups
+                    || (echo.HasTrigger && (echo.TriggerMask != triggerMask || echo.TriggerValue != triggerValue))
+                    || (echo.HasPreSamples && echo.PreSamples != preSamples)
+                    || (echo.HasMaxPerf && echo.MaxPerf != requestedMaxPerf)
+                    || (echo.HasLaneMask && echo.LaneMask != laneMask))
                 {
                     throw new InvalidOperationException("SET_LOGIC echo disagrees with the request: asked "
                         + rateHz + " Hz / " + depth + " samples / groups 0x"
-                        + groups.ToString("X2", CultureInfo.InvariantCulture) + ", the board echoed "
+                        + groups.ToString("X2", CultureInfo.InvariantCulture)
+                        + " / trig 0x" + triggerMask.ToString("X4", CultureInfo.InvariantCulture)
+                        + ":0x" + triggerValue.ToString("X4", CultureInfo.InvariantCulture)
+                        + " / pre " + preSamples
+                        + " / lanes 0x" + laneMask.ToString("X4", CultureInfo.InvariantCulture)
+                        + ", the board echoed "
                         + echo.RateHz + " Hz / " + echo.Depth + " samples / groups 0x"
-                        + echo.Groups.ToString("X2", CultureInfo.InvariantCulture) + ".");
+                        + echo.Groups.ToString("X2", CultureInfo.InvariantCulture)
+                        + " / trig 0x" + echo.TriggerMask.ToString("X4", CultureInfo.InvariantCulture)
+                        + ":0x" + echo.TriggerValue.ToString("X4", CultureInfo.InvariantCulture)
+                        + " / pre " + echo.PreSamples
+                        + " / lanes 0x" + echo.LaneMask.ToString("X4", CultureInfo.InvariantCulture) + ".");
                 }
                 return echo;
             }
@@ -135,7 +156,7 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>R174.12 / R187: toggle hardware Max-Performance mode on the STM32H7
         /// (quiesces ADC streaming, DAC/AWG, boot 20 kHz TestTones, and PWM
-        /// Pattern DMA2 transfers, unlocking 20 MS/s). Synchronizes host _state
+        /// Pattern DMA2 transfers, unlocking TIM4 / 5 (48 MS/s) request ceiling. Synchronizes host _state
         /// via Stop() before enabling, and re-applies any active host DAC/AWG
         /// waveforms via ReapplyActiveDacCalibration() upon disabling.</summary>
         public bool SetLogicMaxPerf(bool enable)
@@ -512,6 +533,33 @@ namespace Enf.OcsFFT.Transport
             return TryArmLogicStream(out refusalDetail, out pushActive);
         }
 
+        /// <summary>Exclusive decode reader: request non-push STREAM_ARM
+        /// explicitly. Never call the raw-path helper (which asks for push
+        /// first), and never adopt an already-running raw owner. The caller
+        /// must configure decode at the applied sample rate before this
+        /// command, then StopLogic/disarm its slots when the session ends.
+        /// No legacy retry silently changes the ownership contract.</summary>
+        public bool TryArmLogicDecodeOnly(out string refusalDetail)
+        {
+            refusalDetail = null;
+            if (_logicPushActive)
+            {
+                refusalDetail = "raw push owns this device; stop it before a decoded-only capture";
+                return false;
+            }
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStreamArm,
+                new byte[] { 0 }, _options.CommandTimeoutMs, 2);
+            if (response == null || response.Status != EnfProtocol.StOk)
+            {
+                refusalDetail = response == null ? "non-push STREAM_ARM timed out"
+                    : DescribeArmRefusal(response);
+                return false;
+            }
+            _logicPushActive = false;
+            ResetLogicPushQueue();
+            return true;
+        }
+
         public bool TryArmLogicStream(out string refusalDetail, out bool pushActive)
         {
             refusalDetail = null;
@@ -580,7 +628,7 @@ namespace Enf.OcsFFT.Transport
             return false;
         }
 
-        /// <summary>R186: dequeue one autonomous UDP EvLogicStream (0x06) RLE frame,
+        /// <summary>R186: dequeue one autonomous UDP EvLogicStream (0x06) RLE/packed frame,
         /// blocking up to <paramref name="waitMs"/> when the queue is temporarily empty.
         /// Compares the reported modulo sample index when consecutive push
         /// events are available; a missing event is refused because its content
@@ -773,11 +821,13 @@ namespace Enf.OcsFFT.Transport
             _logicPushLastSequence = ev.PushSeq;
             _logicPushHasSample = true;
             _logicPushExpectedSample = unchecked(blk.Header.First + blk.Header.Samples);
-            if (blk.Header.Samples == 0 || blk.Pairs.Count == 0)
+            // Packed push blocks carry zero RLE pairs by wire contract.
+            // The common expansion door chooses packed or RLE by header.
+            if (blk.Header.Samples == 0 || (!blk.Header.IsPacked && blk.Pairs.Count == 0))
             {
                 return new ushort[0];
             }
-            return blk.Expand();
+            return blk.ExpandAny();
         }
 
         /// <summary>R705b (LA acquisition audit m-6): the firmware's STREAM_READ
@@ -800,8 +850,19 @@ namespace Enf.OcsFFT.Transport
         /// words were available.</summary>
         public ushort[] ReadLogicStreamSlice(int maxPairs, out uint droppedSamples, out uint actualRateHz)
         {
+            bool packed;
+            return ReadLogicStreamSlice(maxPairs, out droppedSamples, out actualRateHz, out packed);
+        }
+
+        /// <summary>The same poll, with the actual per-block encoding. This
+        /// is an observation of a parsed reply, not a capability guess.
+        /// An empty reply reports packed=false.</summary>
+        public ushort[] ReadLogicStreamSlice(int maxPairs, out uint droppedSamples,
+            out uint actualRateHz, out bool packed)
+        {
             droppedSamples = 0;
             actualRateHz = 0;
+            packed = false;
             if (maxPairs < 1) maxPairs = 1;
             // R705b (LA acquisition audit m-6): ask for what the firmware can
             // actually give. This clamped to 238 while the firmware's own
@@ -834,6 +895,7 @@ namespace Enf.OcsFFT.Transport
             Buffer.BlockCopy(body, 4, blkBytes, 0, blkLen);
             LogicBlock blk = LogicBlock.Parse(blkBytes);
             actualRateHz = blk.Header.RateHz;
+            packed = blk.Header.IsPacked;
             // R620 (audit defect #6): the one continuity signal this leg has.
             // Unsigned 16-bit serial arithmetic, so the 65535 -> 0 wrap is an
             // ordinary delta of 1 and never a false alarm. delta == 0 would be
@@ -849,11 +911,13 @@ namespace Enf.OcsFFT.Transport
                 }
             }
             _logicPollLastBlockSeq = blk.Header.Seq;
-            if (blk.Header.Samples == 0 || blk.Pairs.Count == 0)
+            // A packed block deliberately carries zero RLE pairs. Parse
+            // validates its body; ExpandAny chooses the correct codec.
+            if (blk.Header.Samples == 0 || (!blk.Header.IsPacked && blk.Pairs.Count == 0))
             {
                 return new ushort[0];
             }
-            return blk.Expand();
+            return blk.ExpandAny();
         }
 
         /// <summary>Arm, let the engine fill the record, stop, and pull every
@@ -917,6 +981,107 @@ namespace Enf.OcsFFT.Transport
             return result;
         }
 
+        /// <summary>Opt-in deep untriggered capture in HOST memory. It is not
+        /// a larger board DMA buffer: collect one contiguous stream window
+        /// and refuse missing samples, unsupported firmware, or stalled RX.
+        /// Legacy short CaptureRecord keeps its single-shot/clamp behaviour.
+        /// A complete stream is still no independent proof of physical rate.</summary>
+        public EnfLogicCapture CaptureDeepStreamRecord(int rateHz, int depth,
+            int groups, ushort laneMask, Func<bool> abort = null)
+        {
+            if (depth < LogicLaws.StreamedCaptureFloorSamples || depth > LogicLaws.HostFreezeMaximumSamples)
+                throw new ArgumentOutOfRangeException("depth", "Deep stream Capture requires 1..50 M samples.");
+            int boardDepth = QueryLogicDepthMax(groups);
+            int ringCap = boardDepth > 0 ? Math.Min(65504, boardDepth) : 65504;
+            if (ringCap < 16)
+                throw new InvalidOperationException("Logic deep stream: board has no usable Port H ring.");
+            // At 48 MS/s the physical 65,504-sample ring lasts ~1.36 ms.
+            // Allocating/zeroing 2..100 MB AFTER ARM can consume that entire
+            // window before the first read. Reserve host memory while the
+            // board is still stopped; allocation failure cannot arm it.
+            ushort[] words = new ushort[depth];
+            if (abort != null && abort()) return null;
+            EnfLogicEcho applied = SetLogic(rateHz, ringCap, 0, 0, 0, groups, laneMask);
+            string refusal;
+            bool pushActive;
+            if (!TryArmLogicStream(out refusal, out pushActive))
+            {
+                // Even a lost ARM ACK may have started the hardware. Disarm
+                // before reporting failure; never fall back to a short shot.
+                try { StopLogic(); } catch { }
+                throw new InvalidOperationException("Deep Capture requires continuous logic streaming; "
+                    + (string.IsNullOrEmpty(refusal) ? "this firmware does not support STREAM_ARM."
+                        : refusal));
+            }
+
+            int received = 0;
+            var clock = Stopwatch.StartNew();
+            long lastDataMs = 0;
+            int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
+            try
+            {
+                while (received < depth)
+                {
+                    if (abort != null && abort()) return null;
+                    uint dropped, chunkRate;
+                    ushort[] chunk = pushActive
+                        ? WaitDequeueLogicStreamPush(20, out dropped, out chunkRate)
+                        : ReadLogicStreamSlice(236, out dropped, out chunkRate);
+                    if (chunkRate > 0 && chunkRate != (uint)actualRate)
+                        throw new InvalidOperationException("Deep Capture stream rate changed mid-record; the time axis is ambiguous.");
+                    if (dropped != 0)
+                    {
+                        // The count comes from the stream continuity ledger,
+                        // not from an estimated time or an invented waveform.
+                        // Distinguish a saturated PC queue from a board/link
+                        // overrun without claiming which part caused the loss.
+                        long rejected = LogicPushQueueRejectedEvents;
+                        throw new InvalidOperationException("Deep Capture refused " + dropped
+                            + " reported missing samples; no data is stitched across a gap."
+                            + " Received " + received.ToString(CultureInfo.InvariantCulture)
+                            + "/" + depth.ToString(CultureInfo.InvariantCulture)
+                            + " contiguous samples at " + actualRate.ToString(CultureInfo.InvariantCulture)
+                            + " S/s via " + (pushActive ? "push" : "poll") + "."
+                            + (pushActive ? " Host queue rejected "
+                                + rejected.ToString(CultureInfo.InvariantCulture)
+                                + " event(s) (peak " + LogicPushPeakQueuedBytes.ToString(CultureInfo.InvariantCulture)
+                                + " bytes)." : "")
+                            + " At high rates a toggling 1-byte/sample stream can exceed the"
+                            + " 100 Mb/s link even with Max-Perf; try fewer active lanes, a quieter"
+                            + " signal or a shorter finite record. No automatic rate/depth downgrade was made.");
+                    }
+                    if (chunk != null && chunk.Length > 0)
+                    {
+                        int take = Math.Min(chunk.Length, depth - received);
+                        Array.Copy(chunk, 0, words, received, take);
+                        received += take;
+                        lastDataMs = clock.ElapsedMilliseconds;
+                    }
+                    else if (clock.ElapsedMilliseconds - lastDataMs >= 5000)
+                        throw new TimeoutException("Deep Capture stalled for 5 seconds before completing; "
+                            + received + " of " + depth + " samples received. Incomplete record discarded.");
+                    if ((chunk == null || chunk.Length == 0) && !pushActive) Thread.Sleep(4);
+                }
+            }
+            finally
+            {
+                // A failed STOP must not produce a successful deep record or
+                // let a second capture silently reuse an active DMA owner.
+                StopLogic();
+            }
+            return new EnfLogicCapture
+            {
+                RequestedDepth = depth,
+                Depth = received,
+                DepthMax = boardDepth, // physical board ring; never claim 50 M of board DMA
+                HostAssembled = true,
+                Groups = groups,
+                ActualRateHz = actualRate,
+                Words = words,
+                Note = "host-assembled continuous stream; physical sample rate and missing edges require independent verification"
+            };
+        }
+
         /// <summary>R189: armed stream-backed pattern capture with a circular
         /// pre-trigger buffer. Poll-mode gaps reset trigger history; any
         /// push-mode loss is refused because older firmware can hide a seam
@@ -937,6 +1102,19 @@ namespace Enf.OcsFFT.Transport
                 return CaptureRecord(rateHz, depth, 0, 0, 0, plainSettle, groups, laneMask, abort);
             }
 
+            int laneCount = LogicLaws.CaptureLaneExtent(Capabilities, groups);
+            if (laneCount == 0)
+                throw new ArgumentException("Triggered capture needs a supported complete lane group.", "groups");
+            // A missing/disabled lane reads as zero; accepting a Low or edge
+            // qualifier on it would fabricate a trigger. Validate BEFORE
+            // arming the board, including the streaming collector's inputs.
+            uint one, zero, rise, fall, either;
+            LogicTrigger.CompileMasks(pattern, laneCount, out one, out zero, out rise, out fall, out either);
+            uint disabled = (one | zero | rise | fall | either) & ~(uint)laneMask;
+            for (int lane = 0; lane < laneCount; lane++)
+                if ((disabled & (1u << lane)) != 0)
+                    throw new ArgumentException("Trigger qualifies disabled lane D" + lane + ".", "laneMask");
+
             int depthMax = QueryLogicDepthMax(groups);
             int wanted = depth;
             if (depth <= 0) depth = 16384;
@@ -945,6 +1123,11 @@ namespace Enf.OcsFFT.Transport
             if (preSamples < 0) preSamples = 0;
             if (preSamples >= depth) preSamples = Math.Max(0, depth - 1);
 
+            // Reserve the trigger's host window (and Auto/pre rings) before
+            // the DMA begins, not on the first match at 48 MS/s.
+            var collector = new LogicTriggeredCollector(depth, preSamples, pattern, autoRollover,
+                rateHz > LogicLaws.MaxRateHz);
+            if (abort != null && abort()) return null;
             EnfLogicEcho applied = SetLogic(rateHz, ringCap, 0, 0, 0, groups, laneMask);
             int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
             string armRefusal;
@@ -997,13 +1180,11 @@ namespace Enf.OcsFFT.Transport
                 return finite;
             }
 
-            LogicTriggeredCollector collector;
             const int postTriggerStallMs = 5000;
             long lastTriggeredDataMs = 0;
             var elapsed = Stopwatch.StartNew();
             try
             {
-                collector = new LogicTriggeredCollector(depth, preSamples, pattern, autoRollover);
                 while (true)
                 {
                     if (abort != null && abort()) break;
@@ -1063,7 +1244,8 @@ namespace Enf.OcsFFT.Transport
                 {
                     RequestedDepth = wanted,
                     Depth = words.Length,
-                    DepthMax = Math.Max(depthMax, depth),
+                    DepthMax = depthMax, // board ring; the long trigger window is HOST-assembled
+                    HostAssembled = true,
                     Groups = groups,
                     ActualRateHz = actualRate,
                     Words = words,
@@ -1080,7 +1262,8 @@ namespace Enf.OcsFFT.Transport
                 {
                     RequestedDepth = wanted,
                     Depth = freeRun.Length,
-                    DepthMax = Math.Max(depthMax, depth),
+                    DepthMax = depthMax, // board ring; the long trigger window is HOST-assembled
+                    HostAssembled = true,
                     Groups = groups,
                     ActualRateHz = actualRate,
                     Words = freeRun,
@@ -1357,14 +1540,26 @@ namespace Enf.OcsFFT.Transport
         {
             var echo = new EnfLogicEcho();
             // the firmware prefixes every echo with its own CRC-16 (the
-            // SET_ACQ_CONFIG convention); the TLVs start after it
-            if (body == null || body.Length < 4) return echo;
-            int at = 2;
-            while (at + 2 <= body.Length)
+            // SET_ACQ_CONFIG convention); verify it before parsing TLVs.
+            if (body == null || body.Length < 4)
+                throw new InvalidOperationException("SET_LOGIC echo body too short.");
+            ushort ck = (ushort)(body[0] | (body[1] << 8));
+            ushort want = EnfProtocol.Crc16(body, 2, body.Length - 2);
+            if (ck != want)
             {
+                throw new InvalidOperationException(
+                    "SET_LOGIC echo CRC-16 mismatch (expected 0x" + want.ToString("X4", CultureInfo.InvariantCulture)
+                    + ", got 0x" + ck.ToString("X4", CultureInfo.InvariantCulture) + ").");
+            }
+            int at = 2;
+            while (at < body.Length)
+            {
+                if (at + 2 > body.Length)
+                    throw new InvalidOperationException("SET_LOGIC echo contains truncated TLV header.");
                 byte tag = body[at];
                 int len = body[at + 1];
-                if (at + 2 + len > body.Length) break;
+                if (at + 2 + len > body.Length)
+                    throw new InvalidOperationException("SET_LOGIC echo contains truncated TLV payload.");
                 switch (tag)
                 {
                     case 0x50:
@@ -1378,10 +1573,15 @@ namespace Enf.OcsFFT.Transport
                         {
                             echo.TriggerMask = (ushort)(body[at + 2] | (body[at + 3] << 8));
                             echo.TriggerValue = (ushort)(body[at + 4] | (body[at + 5] << 8));
+                            echo.HasTrigger = true;
                         }
                         break;
                     case 0x53:
-                        if (len == 2) echo.PreSamples = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                        if (len == 2)
+                        {
+                            echo.PreSamples = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                            echo.HasPreSamples = true;
+                        }
                         break;
                     case 0x56:
                         if (len == 1) echo.Groups = body[at + 2];
@@ -1390,10 +1590,18 @@ namespace Enf.OcsFFT.Transport
                         if (len == 4) echo.DepthMax = (int)ReadU32(body, at + 2);
                         break;
                     case 0x58:
-                        if (len == 1) echo.MaxPerf = body[at + 2] != 0;
+                        if (len == 1)
+                        {
+                            echo.MaxPerf = body[at + 2] != 0;
+                            echo.HasMaxPerf = true;
+                        }
                         break;
                     case 0x5A:
-                        if (len == 2) echo.LaneMask = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                        if (len == 2)
+                        {
+                            echo.LaneMask = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                            echo.HasLaneMask = true;
+                        }
                         break;
                 }
                 at += 2 + len;

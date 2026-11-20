@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfProtocolSelfTest.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 1): the ENF wire-protocol battery — the C# side of
@@ -754,16 +754,30 @@ namespace Enf.OcsFFT.Transport
                     "R282: the decim-K TLV rides only with the aggregates (RAW stays R278-byte-identical)");
             }
 
-            // 11e. the mode-aware sender ceiling + the effective rate
+            // 11e. real wire-budget + resolution-aware start ceilings (no 2.0 MS/s cap)
             SelfTest.Check(
-                !EnfStreamLimits.TotalStreamRateFits(1000000, 3)
-                && !EnfStreamLimits.TotalStreamRateFits(1000000, 3, EnfProtocol.TmRaw, 1)
-                && EnfStreamLimits.TotalStreamRateFits(1000000, 3, EnfProtocol.TmMinmax, 4)
-                && EnfStreamLimits.TotalStreamRateFits(1000000, 3, EnfProtocol.TmSkip, 2)
+                !EnfStreamLimits.TotalStreamRateFits(2000000, 3)
+                && !EnfStreamLimits.TotalStreamRateFits(2000000, 3, EnfProtocol.TmRaw, 1)
+                && EnfStreamLimits.TotalStreamRateFits(2000000, 3, EnfProtocol.TmMinmax, 4)
+                && EnfStreamLimits.TotalStreamRateFits(2000000, 3, EnfProtocol.TmSkip, 2)
+                && EnfStreamLimits.FitsLinkBudget(6000000, 1, EnfProtocol.TmRaw, 1, 8, false, 10000000L)
+                && EnfStreamLimits.FitsLinkBudget(4900000, 2, EnfProtocol.TmRaw, 1, 8, false, 10000000L)
+                && !EnfStreamLimits.FitsLinkBudget(6000000, 2, EnfProtocol.TmRaw, 1, 8, false, 10000000L)
+                && EnfStreamLimits.FitsLinkBudget(3200000, 2, EnfProtocol.TmRaw, 1, 12, true, 10000000L)
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmMinmax, 4) == 5000.0
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmAvg, 4) == 2500.0
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmRaw, 1) == 10000.0,
-                "R282: the ceiling buys WIRE values (3x1MS MINMAX/4 ships) and the effective rate is the honest grid");
+                "Real wire-budget ceiling: 8-bit 1ch@6MS/s & 2ch@4.9MS/s & 12-bit packed 2ch@3.2MS/s fit 10 MB/s; 3x2MS/s RAW needs aggregate");
+
+            SelfTest.Check(
+                EnfStreamLimits.MaxStartSampleRateHz(0, 6000000.0, EnfProtocol.TmRaw, 1) == 0.0
+                && EnfStreamLimits.MaxStartSampleRateHz(1, 3600000.0, EnfProtocol.TmRaw, 1, 16, false, 10000000L) == 3600000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(1, 6000000.0, EnfProtocol.TmRaw, 1, 8, false, 10000000L) == 6000000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(2, 6000000.0, EnfProtocol.TmRaw, 1, 8, false, 10000000L) > 4900000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(2, 3600000.0, EnfProtocol.TmMinmax, 4, 16, false, 10000000L) == 3600000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(2, 6000000.0, EnfProtocol.TmRaw, 1, 8, false, 40000000L) == 6000000.0
+                && EnfStreamLimits.MaxStartSampleRateHz(1, 43956.0, EnfProtocol.TmRaw, 1) == 43956.0,
+                "Start sample-rate limit: 0 ch idle, 1 ch 16b 3.6 MS/s, 1 ch 8b 6.0 MS/s, 2 ch 8b ~4.91 MS/s, 480M USB scales cleanly");
 
             // ---- R282m: the AWG upload wire (SET_DAC 0x17 / SET_DAC_DATA
             //      0x18). The goldens were computed by the twin's law

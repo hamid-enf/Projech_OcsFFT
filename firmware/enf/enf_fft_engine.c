@@ -74,6 +74,12 @@ typedef char enf_fft_window_count_matches_ffta[
  *     .bss (RAM_D1) with the 8192 ceiling (R281a, his map's law: his
  *     app's own 204.4 KB left no room for the 14 ceiling's 384 K) —
  *     one source, two recipes. */
+/* R718: default the FFT arena+scratch+state to DTCMRAM whenever LOG2 <= 12
+ * (~96.1 KiB <= 128 KiB DTCMRAM). Define ENF_FFT_ARENA_NO_DTCM to keep .bss. */
+#if !defined(ENF_FFT_ARENA_DTCM) && !defined(ENF_FFT_ARENA_NO_DTCM) && (ENF_FFT_MAX_LOG2 <= 12)
+#  define ENF_FFT_ARENA_DTCM 1
+#endif
+
 #if defined(ENF_FFT_ARENA_DTCM)
 #  if ENF_FFT_MAX_LOG2 > 12
 #    error "ENF_FFT_ARENA_DTCM: the 128K DTCM holds arena+scratch only at ENF_FFT_MAX_LOG2 <= 12 (4096: 64K + 32K + state ~= 96K) - define ENF_FFT_MAX_LOG2=12 with the DTCM recipe"
@@ -105,6 +111,7 @@ static FFTA_Context _fft_ctx;
 static uint32_t _fft_key_size, _fft_key_rate;
 static uint8_t  _fft_key_window, _fft_key_dc;
 static uint8_t  _fft_ctx_ready;
+static uint64_t _fft_last_overruns;
 
 /* the i16->volts border law (the wire's own volts law, one place) */
 static float enf_fft_volts(int16_t raw, float vref)
@@ -141,9 +148,19 @@ int ENF_FftEngineTick(ENF_Device *dev)
         return 0;    /* the configured channel is not in the session */
     }
     cursor = dev->produced;         /* grid samples per channel since START */
-    if (cursor < dev->fft_last_cursor) dev->fft_last_cursor = 0u;
+    if (cursor < dev->fft_last_cursor) {
+        dev->fft_last_cursor = 0u;
+        _fft_last_overruns = dev->dma_overruns;
+    }
     if (cursor < n || cursor - dev->fft_last_cursor < n) {
         return 0;                   /* not a full NEW window yet */
+    }
+    /* FW-05: refuse to compute spectral metrics across a window contaminated
+     * by a DMA ring overrun; advance past the gap so the next clean window runs. */
+    if (dev->dma_overruns != _fft_last_overruns) {
+        _fft_last_overruns = dev->dma_overruns;
+        dev->fft_last_cursor = cursor;
+        return 0;
     }
 
     /* the analysis shape changed (or the first tick): rebuild the context */

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT \u2014 Core / Education / LabReport.cs
 // ---------------------------------------------------------------------------
 // R146 (E4.4): the GRADED LAB CARD as a self-contained HTML document
@@ -35,6 +35,15 @@ namespace Enf.OcsFFT.Core.Education
         public static string BuildHtml(LabTemplate lab, LabGrade grade,
             IList<LabAnswer> answers, string studentName)
         {
+            return BuildHtml(lab, grade, answers, studentName, null);
+        }
+
+        /// <summary>LX-04: extended lab card with optional component Verdict
+        /// (LX-03), FeatureSet summary (LX-02), wiring SVG, and assistant
+        /// warnings (LX-21). Calling without extras keeps legacy output exact.</summary>
+        public static string BuildHtml(LabTemplate lab, LabGrade grade,
+            IList<LabAnswer> answers, string studentName, LabReportExtras extras)
+        {
             if (lab == null) throw new ArgumentNullException("lab");
             if (grade == null) throw new ArgumentNullException("grade");
             if (answers == null) throw new ArgumentNullException("answers");
@@ -69,7 +78,22 @@ namespace Enf.OcsFFT.Core.Education
             sb.Append("<div class=\"meta\">Student: ").Append(Esc(studentName ?? ""))
               .Append(" \u00b7 Generated ")
               .Append(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm",
-                  CultureInfo.InvariantCulture)).Append(" UTC</div>\n");
+                  CultureInfo.InvariantCulture)).Append(" UTC");
+            if (extras != null)
+            {
+                if (!string.IsNullOrWhiteSpace(extras.GateReason))
+                    sb.Append(" \u00b7 Gate: ").Append(Esc(extras.GateReason));
+                if (extras.SafetyConsent != null)
+                {
+                    sb.Append(" \u00b7 Safety Consent: ")
+                      .Append(extras.SafetyConsent.Accepted ? "Accepted" : "Declined")
+                      .Append(" (").Append(extras.SafetyConsent.CheckedItems).Append(" items, operator=")
+                      .Append(Esc(extras.SafetyConsent.OperatorName ?? ""))
+                      .Append(" @ ").Append(extras.SafetyConsent.TimestampUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
+                      .Append(" UTC)");
+                }
+            }
+            sb.Append("</div>\n");
             sb.Append("<div class=\"chips\">")
               .Append("<span class=\"chip\">").Append(grade.PassCount)
               .Append(" pass</span>")
@@ -116,7 +140,7 @@ namespace Enf.OcsFFT.Core.Education
                     detail = answer != null && answer.MeasuredValue.HasValue
                         ? "answered: " + answer.MeasuredValue.Value.ToString("0.###",
                               CultureInfo.InvariantCulture)
-                          + (string.IsNullOrEmpty(step.Unit) ? "" : " " + step.Unit)
+                          + (string.IsNullOrEmpty(step.Unit) ? "" : " " + Esc(step.Unit))
                         : "not answered";
                     if (row.Verdict == "Fail" && !string.IsNullOrEmpty(step.Hint))
                     {
@@ -132,6 +156,64 @@ namespace Enf.OcsFFT.Core.Education
                   .Append("</span></td><td>").Append(detail).Append("</td></tr>\n");
             }
             sb.Append("</table>\n");
+            if (extras != null)
+            {
+                if (extras.ComponentVerdict != null)
+                {
+                    var v = extras.ComponentVerdict;
+                    string statusName = v.Status.ToString();
+                    sb.Append("<div class=\"score\">Component Verdict: ")
+                      .Append("<span class=\"verdict verdict-").Append(Esc(statusName)).Append("\">")
+                      .Append(Esc(statusName)).Append("</span> &middot; ")
+                      .Append(Esc(v.Summary ?? "")).Append("</div>\n");
+                    if (v.Evidence != null && v.Evidence.Count > 0)
+                    {
+                        sb.Append("<table>\n<tr><th>Feature</th><th>Measured</th><th>Baseline Median</th><th>Robust Z</th><th>Threshold</th><th>Status</th></tr>\n");
+                        for (int i = 0; i < v.Evidence.Count; i++)
+                        {
+                            var ev = v.Evidence[i];
+                            sb.Append("<tr><td>").Append(Esc(ev.Feature))
+                              .Append("</td><td>").Append(ev.Value.ToString("0.###", CultureInfo.InvariantCulture))
+                              .Append(string.IsNullOrEmpty(ev.Unit) ? "" : " " + Esc(ev.Unit))
+                              .Append("</td><td>").Append(ev.BaselineMedian.ToString("0.###", CultureInfo.InvariantCulture))
+                              .Append("</td><td>").Append(ev.RobustZ.ToString("0.00", CultureInfo.InvariantCulture))
+                              .Append("</td><td>").Append(ev.Threshold.ToString("0.##", CultureInfo.InvariantCulture))
+                              .Append("</td><td><span class=\"verdict verdict-").Append(Esc(ev.FeatureStatus.ToString())).Append("\">")
+                              .Append(Esc(ev.FeatureStatus.ToString())).Append("</span></td></tr>\n");
+                        }
+                        sb.Append("</table>\n");
+                    }
+                }
+                if (extras.AssistantWarnings != null && extras.AssistantWarnings.Count > 0)
+                {
+                    sb.Append("<div class=\"chips\">");
+                    for (int i = 0; i < extras.AssistantWarnings.Count; i++)
+                    {
+                        var w = extras.AssistantWarnings[i];
+                        if (w == null) continue;
+                        sb.Append("<span class=\"chip\">[").Append(Esc(w.Severity)).Append("] ")
+                          .Append(Esc(w.Message)).Append("</span>");
+                    }
+                    sb.Append("</div>\n");
+                }
+                if (extras.Wiring != null)
+                {
+                    sb.Append("<div>").Append(extras.Wiring.ToSvg()).Append("</div>\n");
+                }
+                if (extras.Features != null && extras.Features.Items != null && extras.Features.Items.Count > 0)
+                {
+                    sb.Append("<table>\n<tr><th>Extracted Feature</th><th>Value</th><th>Unit</th></tr>\n");
+                    for (int i = 0; i < extras.Features.Items.Count; i++)
+                    {
+                        var fi = extras.Features.Items[i];
+                        if (!fi.IsValid) continue;
+                        sb.Append("<tr><td>").Append(Esc(fi.Name))
+                          .Append("</td><td>").Append(fi.Value.ToString("G6", CultureInfo.InvariantCulture))
+                          .Append("</td><td>").Append(Esc(fi.Unit ?? "")).Append("</td></tr>\n");
+                    }
+                    sb.Append("</table>\n");
+                }
+            }
             sb.Append("<div class=\"footer\">ENF OcsFFT \u00b7 ")
               .Append(Esc(BuildInfo.Tag)).Append("</div>\n");
             sb.Append("</body>\n</html>\n");
@@ -177,7 +259,9 @@ namespace Enf.OcsFFT.Core.Education
                 + "th{background:#1f4e79;color:#fff;}\n"
                 + ".verdict{font-weight:bold;}\n"
                 + ".verdict-Pass{color:#1b5e20;}\n"
+                + ".verdict-Suspect{color:#e65100;}\n"
                 + ".verdict-Fail{color:#b71c1c;}\n"
+                + ".verdict-Unknown{color:#455a64;}\n"
                 + ".verdict-NotAnswered{color:#e65100;}\n"
                 + ".verdict-Info{color:#555;}\n"
                 + ".hint{color:#b71c1c;font-size:11.5px;}\n"

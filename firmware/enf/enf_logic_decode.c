@@ -63,6 +63,23 @@ void ENF_DecodeReset(ENF_DecodeCtx *ctx)
     memset(ctx, 0, sizeof(*ctx));
 }
 
+void ENF_DecodeNotifyGap(ENF_DecodeCtx *ctx, uint32_t dropped_samples)
+{
+    uint8_t i;
+    if (ctx == NULL || dropped_samples == 0u) {
+        return;
+    }
+    ctx->index += (uint64_t)dropped_samples;
+    ctx->dropped += dropped_samples;
+    ctx->overrun_pending = 1u;
+    ctx->have_last = 0u;
+    for (i = 0u; i < ENF_DEC_SLOTS; i++) {
+        ENF_DecodeConfig saved_cfg = ctx->slots[i].cfg;
+        memset(&ctx->slots[i], 0, sizeof(ctx->slots[i]));
+        ctx->slots[i].cfg = saved_cfg;
+    }
+}
+
 uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
 {
     ENF_DecodeSlot *s;

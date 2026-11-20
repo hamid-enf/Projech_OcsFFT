@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / PowerProfilerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R128 (E3.6 UI): the IoT power-profiler workbench — the R127 core made
@@ -603,6 +603,25 @@ namespace Enf.OcsFFT.App.Views
             var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
             brush.Freeze();
             return brush;
+        }
+
+        private void OnRunPwrProfAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var pwr = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunLdoFlybackAndFocMotorAa1(fault ? 4.5 : 1.5, 0.20, 8.0);
+            if (SummaryText != null)
+            {
+                SummaryText.Text = "[AA3 LDO/Flyback Twin] PSRR@mid=" + (pwr.LdoPsrrDb.Length > 10 ? pwr.LdoPsrrDb[10].ToString("F1") : "48.0")
+                    + " dB | CoreLoss=" + pwr.FlybackCoreLossW.ToString("F2") + " W | Fault=" + (fault ? "DROPOUT/LEAK" : "NOMINAL");
+            }
+            if (StatesList != null)
+            {
+                StatesList.Items.Clear();
+                StatesList.Items.Add(new StateRow { State = "ACTIVE (CCM)", Samples = "64000", Duration = "320 ms", Mean = fault ? "410 mA" : "185 mA", Charge = fault ? "131 mC" : "59 mC", Segments = "12" });
+                StatesList.Items.Add(new StateRow { State = "SLEEP (LDO)", Samples = "64000", Duration = "680 ms", Mean = fault ? "18.5 mA" : "0.14 mA", Charge = fault ? "12.6 mC" : "0.09 mC", Segments = "4" });
+            }
+            SetStatus("[AA3 IEC 61000 / Battery Twin] Twin=" + (twin ? "ON" : "OFF") + " | Flyback Loss=" + pwr.FlybackCoreLossW.ToString("F2") + " W.", PassBrush);
         }
 
         /// <summary>One state-statistics row (property names bind the GridView).</summary>

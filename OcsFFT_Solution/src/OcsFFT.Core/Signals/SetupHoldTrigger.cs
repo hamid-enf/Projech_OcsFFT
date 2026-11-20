@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / SetupHoldTrigger.cs
 // ---------------------------------------------------------------------------
 // R282at-B24 (his order «هر کدوم که بدرد میخوره پیاده‌اش کن» — the V4
@@ -56,6 +56,8 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly double _clockHysteresis;
         private readonly double _dataHysteresis;
         private readonly TriggerEdge _clockEdge;
+
+        internal double SampleRateHz { get { return _sampleRateHz; } }
 
         private int _clockState;      // -1 below, 0 unknown, +1 above
         private int _dataState;
@@ -239,13 +241,23 @@ namespace Enf.OcsFFT.Core.Signals
     public sealed class SetupHoldFeed : IPairedStreamTrigger
     {
         private readonly SetupHoldTrigger _engine;
+        private readonly long _holdoffSamples;
+        private long _holdoffUntil = -1;
         private double _data;
         private bool _hasData;
 
         public SetupHoldFeed(SetupHoldTrigger engine)
+            : this(engine, 0.0)
+        {
+        }
+
+        public SetupHoldFeed(SetupHoldTrigger engine, double holdoffSeconds)
         {
             if (engine == null) throw new ArgumentNullException("engine");
+            if (double.IsNaN(holdoffSeconds) || double.IsInfinity(holdoffSeconds) || holdoffSeconds < 0)
+                throw new ArgumentOutOfRangeException("holdoffSeconds", "Holdoff must be >= 0.");
             _engine = engine;
+            _holdoffSamples = holdoffSeconds > 0 ? (long)Math.Round(holdoffSeconds * engine.SampleRateHz) : 0;
         }
 
         /// <summary>The data channel's sample at the SAME index the next
@@ -264,12 +276,20 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new InvalidOperationException("Setup & hold requires fresh data before each clock sample.");
             }
             _hasData = false;
-            return _engine.Feed(index, clock, _data);
+            long hit = _engine.Feed(index, clock, _data);
+            if (hit < 0) return -1;
+            if (_holdoffSamples > 0)
+            {
+                if (hit < _holdoffUntil) return -1;
+                _holdoffUntil = hit + _holdoffSamples;
+            }
+            return hit;
         }
 
         public void Reset()
         {
             _hasData = false;
+            _holdoffUntil = -1;
             _engine.Reset();
         }
     }

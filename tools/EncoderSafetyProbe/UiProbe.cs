@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private readonly List<PwmOutputInfo> _encoderBoardOutputs = new List<PwmOutputInfo>();
         private volatile bool _encoderCancel;
-        private bool _encoderRunning, _hardwareLive = true;
+        private bool _encoderRunning, _encoderContinuousArmed, _hardwareLive = true;
         private int[] _activeEncoderOutputs = new int[0];
         private readonly ProbeButton _encRunBtn = new ProbeButton();
         private readonly ProbeText _encVerdictText = new ProbeText();
@@ -135,6 +135,17 @@ internal static class EncoderUiProbe
             Check("late cancel before completion still stops the continuous output", done && b.Stops == 1 && !ui.Running
                 && ui.Verdict.Contains("cancellation requested") && ui.Verdict.Contains("pin state not measured"),
                 "stops=" + b.Stops + " verdict=" + ui.Verdict);
+        }
+        using (var b = new PatternBoard(PatternMode.Good))
+        using (var d = new EnfDevice(b, b, null))
+        {
+            d.Open(); var ui = new Enf.OcsFFT.App.Views.DigitalScopeWindow { Board = d, Plan = Uart(EncoderRepeatMode.ContinuousLoop) }; ui.UseCaps(); ui.Run();
+            bool done = PumpCompletion(ui);
+            Check("continuous DMA stays armed after upload acknowledgement", done && ui.Running
+                && ui.Verdict.Contains("running until Stop"), ui.Verdict);
+            if (done) ui.Run(); // the Run button is now an actual stop, not a dead cancel flag
+            Check("continuous Run/Stop click parks output", done && !ui.Running && b.Stops == 1,
+                "stops=" + b.Stops);
         }
         using (var b = new PatternBoard(PatternMode.Good))
         using (var d = new EnfDevice(b, b, null))

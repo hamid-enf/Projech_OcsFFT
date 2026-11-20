@@ -480,7 +480,9 @@ namespace Enf.OcsFFT.Core.Signals
             EncoderProtocolKind kind,
             int[] outputs,
             int[] outputTimers,
-            bool[] outputPatternCapable)
+            bool[] outputPatternCapable,
+            bool sharedTimerCapable = false,
+            int[] outputChannels = null)
         {
             string[] roles = RolesFor(kind);
             if (outputs == null || outputs.Length != roles.Length)
@@ -512,8 +514,17 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     if (outputTimers[i] == outputTimers[j])
                     {
-                        return roles[j] + " and " + roles[i] + " are both on TIM" + outputTimers[i]
-                            + " (one timer has one update-DMA channel). Assign each wire to a separate timer (e.g. PA8 [TIM1], PB8 [TIM16], PB9 [TIM17], PH10 [TIM5]).";
+                        // One physical compare register cannot encode two independent
+                        // roles (TIM17 CH1 and CH1N alias). Old boards still require
+                        // separate timers. New firmware can fan TIM1_UP out through
+                        // DMAMUX to CCR1/2/3, with one counter for every wire.
+                        if (!sharedTimerCapable || outputTimers[i] != 1
+                            || outputChannels == null || outputChannels.Length != roles.Length)
+                            return roles[j] + " and " + roles[i] + " share TIM"
+                                + outputTimers[i] + ": this firmware requires separate timers for those pins.";
+                        if (outputChannels[i] == outputChannels[j])
+                            return roles[j] + " and " + roles[i]
+                                + " share the same compare channel; choose independent timer channels.";
                     }
                 }
             }
@@ -566,7 +577,9 @@ namespace Enf.OcsFFT.Core.Signals
             bool allTimersWide32,
             double timerClockHz,
             double repeatIntervalValue,
-            EncoderTimeUnit repeatIntervalUnit)
+            EncoderTimeUnit repeatIntervalUnit,
+            bool sharedTimerCapable = false,
+            int[] outputChannels = null)
         {
             if (commands == null || commands.Count == 0)
             {
@@ -577,7 +590,8 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("The TX command queue holds at most "
                     + MaxQueueCommands + " commands (got " + commands.Count + ").");
             }
-            string pinErr = ValidatePinAssignment(kind, outputs, outputTimers, outputPatternCapable);
+            string pinErr = ValidatePinAssignment(kind, outputs, outputTimers,
+                outputPatternCapable, sharedTimerCapable, outputChannels);
             if (pinErr.Length != 0)
             {
                 throw new ArgumentException(pinErr);
@@ -674,6 +688,7 @@ namespace Enf.OcsFFT.Core.Signals
             var cur = new List<uint>();
             AppendRepeat(cur, idleWord, leadTicks);
             double intraMacroSec = 0.0;
+            int lastTrailTicks = 0; // idle already present after the final command
 
             for (int c = 0; c < commandTelemetry.Count; c++)
             {
@@ -785,6 +800,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     int minTrail = Math.Min(Math.Max(2, minPostTicks > 16 ? 8 : minPostTicks), Math.Max(1, MaxDmaPoints - cur.Count));
                     AppendRepeat(cur, idleWord, minTrail);
+                    lastTrailTicks = minTrail;
                 }
             }
 
@@ -820,14 +836,19 @@ namespace Enf.OcsFFT.Core.Signals
                     repeatGapSec = UnitToSeconds(repeatIntervalValue, repeatIntervalUnit, clk.Fout);
                 }
             }
-            plan.RepeatIntervalSeconds = repeatGapSec;
-
             long repeatGapTicks = (long)Math.Round(repeatGapSec * clk.Fout);
-            // Ensure Modbus / LIN / CAN circular loops also respect minimum inter-frame silence at wrap boundary
-            if (repeatMode != EncoderRepeatMode.SingleShot && passSegments.Count == 1 && repeatGapTicks < minPostTicks)
+            if (repeatMode != EncoderRepeatMode.SingleShot)
             {
-                repeatGapTicks = minPostTicks;
+                // Every loop boundary (including a multi-segment/host-paced
+                // pass) must honor the final command's own Post Delay and the
+                // protocol minimum. The last hardware segment already has
+                // lastTrailTicks idle cells; only the remaining silence is
+                // inserted between passes. Do not report an unclamped rate.
+                long lastRequested = commandGapTicksExact[commandGapTicksExact.Count - 1];
+                long needed = Math.Max((long)minPostTicks, lastRequested) - lastTrailTicks;
+                if (needed > repeatGapTicks) repeatGapTicks = needed;
             }
+            plan.RepeatIntervalSeconds = repeatGapTicks / clk.Fout;
 
             for (int i = 0; i < passSegments.Count; i++)
             {
@@ -897,7 +918,9 @@ namespace Enf.OcsFFT.Core.Signals
             // Macro repeat interval or multi-segment queue: pace passes cleanly via PassTemplateSegments + Stopwatch!
             plan.SingleAtomicDmaBuffer = false;
             plan.PacedRepeat = true;
-            plan.TailRepeatWaitSeconds = repeatGapSec;
+            // Use the clamped boundary gap (final command Post Delay / protocol minimum),
+            // not the original UI value. Otherwise Max/0 silently drops that silence.
+            plan.TailRepeatWaitSeconds = plan.RepeatIntervalSeconds;
             for (int i = 0; i < passSegments.Count; i++)
             {
                 plan.Segments.Add(passSegments[i]);

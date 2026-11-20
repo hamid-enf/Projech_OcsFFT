@@ -95,7 +95,7 @@ def law_b_sources():
 
     check("B1: the twin lives in EnfStreamLimits with the mode-0 cap",
           "public static uint ResolveRateHz(uint requestedHz, uint capHz)" in proto
-          and "public const uint AcqMode0CapHz = 3600000;" in proto
+          and "public const uint AcqMode0CapHz = 24000000;" in proto
           and "(tim * 2ul + requestedHz) / (2ul * requestedHz)" in proto)
     check("B2: the acceptance verifies against the LADDER, not the request",
           "uint resolvedRate = EnfStreamLimits.ResolveRateHz(config.RateHz," in dev

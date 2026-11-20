@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / App.xaml.cs
 // ---------------------------------------------------------------------------
 // Composition root: paths, logging, config, licensing, then MainWindow.
@@ -363,7 +363,11 @@ namespace Enf.OcsFFT.App
         private string _lastFaultFamily;
         private long _lastFaultModalTicks;
         private long _suppressedFaults;
+        private long _stormWindowStartTicks;
+        private int _stormBurstCount;
         private static readonly TimeSpan FaultModalCooldown = TimeSpan.FromSeconds(5.0);
+        private static readonly TimeSpan FaultStormWindow = TimeSpan.FromSeconds(10.0);
+        private const int FaultStormStopThreshold = 5;
 
         private void OnDispatcherUnhandledException(object sender,
             System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
@@ -373,10 +377,26 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.Diagnostics.CrashWatch.WriteReport(e.Exception, "dispatcher");   // R153: the report file
             string family = e.Exception.GetType().FullName + ": " + e.Exception.Message;
             bool modal;
+            bool stopActiveRun = false;
             long suppressed;
             lock (_faultGate)
             {
                 long nowTicks = DateTime.UtcNow.Ticks;
+                if (_stormWindowStartTicks == 0 || nowTicks - _stormWindowStartTicks > FaultStormWindow.Ticks)
+                {
+                    _stormWindowStartTicks = nowTicks;
+                    _stormBurstCount = 1;
+                }
+                else
+                {
+                    _stormBurstCount++;
+                    if (_stormBurstCount >= FaultStormStopThreshold)
+                    {
+                        stopActiveRun = true;
+                        _stormBurstCount = 0;
+                        _stormWindowStartTicks = nowTicks;
+                    }
+                }
                 if (family == _lastFaultFamily
                     || nowTicks - _lastFaultModalTicks < FaultModalCooldown.Ticks)
                 {
@@ -391,11 +411,19 @@ namespace Enf.OcsFFT.App
                 }
                 suppressed = _suppressedFaults;
             }
+            MainWindow window = MainWindow as MainWindow;
+            bool stoppedRun = false;
+            if (stopActiveRun && window != null)
+            {
+                try { stoppedRun = window.StopActiveRunOnFaultStorm(); }
+                catch (Exception) { }
+            }
             if (modal)
             {
                 MessageBox.Show(
                     "An unexpected error occurred:\n\n" + e.Exception.Message +
                     "\n\nThe application will try to continue. Details were written to the log"
+                    + (stoppedRun ? " (active acquisition was stopped to break a UI fault storm)." : "")
                     + (suppressed > 0
                         ? " (" + suppressed.ToString(CultureInfo.InvariantCulture)
                           + " earlier fault(s) of the same storm were logged silently)."
@@ -406,12 +434,12 @@ namespace Enf.OcsFFT.App
             {
                 // the non-modal surface: the notice the MainWindow already
                 // owns — the storm is VISIBLE, never a stack of boxes
-                MainWindow window = MainWindow as MainWindow;
                 if (window != null)
                 {
                     window.ShowConfigNotice("An unexpected error occurred: "
                         + e.Exception.Message
-                        + " — the app keeps running; details in the log ("
+                        + (stoppedRun ? " — active run stopped to halt the fault storm" : " — the app keeps running")
+                        + "; details in the log ("
                         + suppressed.ToString(CultureInfo.InvariantCulture)
                         + " fault(s) in this storm so far).");
                 }

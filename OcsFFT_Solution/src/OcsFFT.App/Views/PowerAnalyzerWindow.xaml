@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.PowerAnalyzerWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.PowerAnalyzerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="AC Power Analyzer — single phase · P/Q/S/PF · harmonics · limits"
@@ -34,6 +34,10 @@
                     ToolTip="Analyze the paired block (power-of-two length; the line defines the fundamental)." />
             <Button Content="Cancel AC" MinWidth="76" MinHeight="26" Margin="6,0,0,0" VerticalAlignment="Center" Click="OnCancelAnalysis"
                     ToolTip="Cancel the current AC analysis; a running spectrum may take time to stop." />
+            <CheckBox x:Name="PowTwinCheck" Content="Offline Twin" IsChecked="True" Margin="10,0,0,0" VerticalAlignment="Center" />
+            <CheckBox x:Name="PowFaultCheck" Content="Course Fault" IsChecked="False" Margin="6,0,0,0" VerticalAlignment="Center" />
+            <Button Content="SVPWM + IEEE 519 (Z3)" MinHeight="26" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnRunPowerSvpwmZ3" />
+            <Button Content="Buck CCM/DCM · IEEE 519 (AB3)" MinHeight="26" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center" Click="OnRunPwrAb3Converter" />
         </StackPanel>
 
         <CheckBox x:Name="AssumeAlignedCheck" DockPanel.Dock="Top" Margin="0,0,0,4"

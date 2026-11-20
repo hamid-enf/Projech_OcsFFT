@@ -1,0 +1,72 @@
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build -c Debug -p:EnableNet10=true
+
+Restore complete (1.6s)
+
+  OcsFFT.Charting.Native net472 succeeded (3.5s) → src\OcsFFT.Charting.Native\bin\Debug\net472\Enf.OcsFFT.Charting.Native.dll
+
+  OcsFFT.Core net472 succeeded (17.2s) → src\OcsFFT.Core\bin\Debug\net472\Enf.OcsFFT.Core.dll
+
+  OcsFFT.Charting.Native net10.0-windows succeeded (19.1s) → src\OcsFFT.Charting.Native\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.Native.dll
+
+  OcsFFT.Core net10.0 succeeded (24.3s) → src\OcsFFT.Core\bin\Debug\net10.0\Enf.OcsFFT.Core.dll
+
+  OcsFFT.Licensing net472 succeeded (0.9s) → src\OcsFFT.Licensing\bin\Debug\net472\Enf.OcsFFT.Licensing.dll
+
+  OcsFFT.Licensing net10.0 succeeded (3.0s) → src\OcsFFT.Licensing\bin\Debug\net10.0\Enf.OcsFFT.Licensing.dll
+
+  OcsFFT.Transport net472 succeeded (2.9s) → src\OcsFFT.Transport\bin\Debug\net472\Enf.OcsFFT.Transport.dll
+
+  OcsFFT.Transport net10.0 succeeded (2.8s) → src\OcsFFT.Transport\bin\Debug\net10.0\Enf.OcsFFT.Transport.dll
+
+  OcsFFT.Core.Tests net472 win-x86 succeeded (0.9s) → tests\OcsFFT.Core.Tests\bin\Debug\net472\Enf.OcsFFT.Core.Tests.exe
+
+  OcsFFT.Charting net472 succeeded (4.9s) → src\OcsFFT.Charting\bin\Debug\net472\Enf.OcsFFT.Charting.dll
+
+  OcsFFT.App_kswi2czo_wpftmp net472 win-x64 succeeded with 1 warning(s) (4.6s)
+
+D:\\Projech\_OcsFFT\\git4\\OcsFFT\_Solution\\src\\[OcsFFT.App](http://OcsFFT.App)\\Views\\DspLabWindow.AudioLab.cs(52,22): warning CS0414: The field 'DspLabWindow.\_audTsValid' is assigned but its value is never used
+
+  OcsFFT.Charting net10.0-windows succeeded (4.4s) → src\OcsFFT.Charting\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.dll
+
+  OcsFFT.App net472 win-x64 succeeded with 1 warning(s) (12.2s) → src\OcsFFT.App\bin\Debug\net472\Enf.OcsFFT.App.exe
+
+D:\\Projech\_OcsFFT\\git4\\OcsFFT\_Solution\\src\\[OcsFFT.App](http://OcsFFT.App)\\Views\\DspLabWindow.AudioLab.cs(52,22): warning CS0414: The field 'DspLabWindow.\_audTsValid' is assigned but its value is never used
+
+  OcsFFT.App_xesya2ii_wpftmp net10.0-windows succeeded with 1 warning(s) (5.5s)
+
+D:\\Projech\_OcsFFT\\git4\\OcsFFT\_Solution\\src\\[OcsFFT.App](http://OcsFFT.App)\\Views\\DspLabWindow.AudioLab.cs(52,22): warning CS0414: The field 'DspLabWindow.\_audTsValid' is assigned but its value is never used
+
+  OcsFFT.App net10.0-windows succeeded with 1 warning(s) (15.4s) → src\OcsFFT.App\bin\Debug\net10.0-windows\Enf.OcsFFT.App.dll
+
+D:\\Projech\_OcsFFT\\git4\\OcsFFT\_Solution\\src\\[OcsFFT.App](http://OcsFFT.App)\\Views\\DspLabWindow.AudioLab.cs(52,22): warning CS0414: The field 'DspLabWindow.\_audTsValid' is assigned but its value is never used
+
+Build succeeded with 4 warning(s) in 57.4s
+
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution>
+
+
+
+
+
+============================================================
+Core self-test — Passed: 7315   Failed: 14
+Slowest cases: Transport/ENF device (R248) 6332 ms · STFT 3390 ms · The Morlet scalogram (R196) 3254 ms · Streams/LiveEnvelopeIndex (render-cost law) 2707 ms · Hardening/decoder fuzz 2580 ms
+============================================================
+FAILURES (14) — copy this block back instead of the whole log
+— DSP Lab: Analog Circuits, Filter Export, Vivado Round-Trip & XFFT
+  [FAIL] DSP Lab: RC step response at t=tau matches 63.21% analytical curve — got 1.2585 expected 1.5803
+  [FAIL] DSP Lab: RC measured step fit recovers tau within 2% and r > 0.9999 — tauErr=4.78%
+  [FAIL] DSP Lab R&D: Vivado fault classifier flags SIGNED/UNSIGNED MISMATCH and computes transfer H(f)
+  [FAIL] DSP Lab R&D: End-to-end Sandbox Pipeline computes ENOB/SFDR and generates HTML Lab Report
+  [FAIL] Complete Lab: Op-Amp Sallen-Key captures slew-rate THD & GBWP roll-off
+  [FAIL] Complete Lab: Lock-In Swept-Sine & STM32 PWM-to-Analog planner accurate
+  [FAIL] Complete Lab: CIC+Comp, Halfband, DDS SFDR, CORDIC & Vivado .v testbenches verified
+  [FAIL] Complete Lab: IIR DF-I/DF-II/TDF-II, Aliasing (6.5k@10k->3.5k), Error Histogram & STFT Waterfall
+  [FAIL] Audio Lab: Level/THD+N/SINAD & Stereo Phase Correlation (+1.0 / -1.0)
+  [FAIL] Audio Lab: RIAA Phono curve & LR4 Crossover coherent 0 dB summation
+  [FAIL] Audio Lab: Farina ESS harmonic separation, TPDF/Noise Shaping & Compressor ballistics
+  [FAIL] Audio Lab Phase-2: CCIR-468 weighting (+12.2dB @ 6.3k), Mic .cal interp & AES17/SPL
+  [FAIL] Audio Lab Phase-2: Dunn J-Test Jitter, ASRC 44.1->48k, NLMS ANC/AEC, PDM CIC4+HB & I2S Decoder
+  [FAIL] IEEE Spectral Est: Welch 95% CI, Multitaper DPSS, Burg AR & MUSIC super-resolution
+============================================================
+

@@ -35,7 +35,8 @@ uint32_t ENF_LogicMaxDepth(void)
 }
 
 /* The rate the port can actually clock: the timer ladder's floor and the
- * DMA/GPIO ceiling. A request outside it is REFUSED (ENF_ST_PARAM), never
+ * configured experimental timer ceiling (not a measured DMA/GPIO limit).
+ * A request outside it is REFUSED (ENF_ST_PARAM), never
  * rounded euphemistically — the analyzer shows the refusal. */
 uint8_t ENF_LogicCheckRate(uint32_t rate_hz)
 {
@@ -45,13 +46,21 @@ uint8_t ENF_LogicCheckRate(uint32_t rate_hz)
     return ENF_ST_OK;
 }
 
-/* R174.12: mode-aware rate ceiling — 10 MS/s in normal concurrent mode, up to
- * 20 MS/s when competing DMA/SDRAM engines (ADC, DAC/TestTones, PWM Pattern)
- * have been hardware-quiesced via Max-Performance mode. */
+/* Mode-aware rate gate: normal requests up to 10 MS/s, plus ONLY the exact
+ * TIM4 / 5 (48 MS/s) request when competing DMA/SDRAM engines (ADC,
+ * DAC/TestTones, PWM Pattern) have been hardware-quiesced via Max-Perf.
+ * 20/24/30/40 MS/s are not executable in Max-Perf until separately reviewed.
+ * The divider is exactly 5 (reported integer rate 48,000,000 Hz); sustained
+ * board capture is not verified here. */
 uint8_t ENF_LogicCheckRateMode(uint32_t rate_hz, uint8_t maxperf)
 {
-    uint32_t ceiling = (maxperf != 0u) ? ENF_LOGIC_MAXPERF_RATE : ENF_LOGIC_MAX_RATE;
-    if (rate_hz < ENF_LOGIC_MIN_RATE || rate_hz > ceiling) {
+    if (rate_hz < ENF_LOGIC_MIN_RATE
+        || (rate_hz > ENF_LOGIC_MAX_RATE
+            && (maxperf == 0u || rate_hz != ENF_LOGIC_MAXPERF_RATE))
+        || ENF_LogicSolveTimerRate(ENF_LOGIC_TIM_CLK_HZ, rate_hz, NULL, NULL) == 34285714u) {
+        /* Above the normal ceiling only the exact TIM4 / 5 request may arm
+         * in Max-Perf. Never quantize a nearby custom request to /5 or
+         * expose the retired /7 step. */
         return ENF_ST_PARAM;
     }
     return ENF_ST_OK;
@@ -622,11 +631,37 @@ void ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush)
 
         first_idx = dev->logic_written + dropped;
         if (pairs > 0u && samples > 0u) {
-            blk_len = ENF_LogicBlock(dev->logic_block_seq,
-                                     (uint8_t)ENF_LOGIC_FLAG_RLE,
-                                     first_idx, samples, dev->logic.rate_hz,
-                                     idx, wrd, pairs,
-                                     blk_buf, (uint16_t)sizeof(blk_buf));
+            uint16_t group_mask = 0u;
+            uint16_t eff_mask;
+            uint8_t enc;
+            if ((dev->logic.groups & ENF_LOGIC_GROUP_H) != 0u) {
+                group_mask |= (uint16_t)((1u << ENF_LOGIC_GROUP_H_LANES) - 1u);
+            }
+            if ((dev->logic.groups & ENF_LOGIC_GROUP_D) != 0u) {
+                group_mask |= (uint16_t)(((1u << ENF_LOGIC_GROUP_D_LANES) - 1u)
+                                         << ENF_LOGIC_GROUP_H_LANES);
+            }
+            if (port->logic_supported_lanes != NULL) {
+                group_mask &= port->logic_supported_lanes(port->ctx);
+            }
+            eff_mask = (dev->logic.lane_mask != 0u && dev->logic.lane_mask != 0xFFFFu)
+                     ? (uint16_t)(dev->logic.lane_mask & (group_mask != 0u ? group_mask : 0xFFFFu))
+                     : (group_mask != 0u ? group_mask : 0x1FFFu);
+
+            enc = ENF_LogicChooseEncoding(samples, (uint32_t)pairs, eff_mask, NULL, NULL);
+            if (enc == ENF_LOGIC_FLAG_PACKED) {
+                blk_len = ENF_LogicPackedBlockFromRle(
+                    dev->logic_block_seq, first_idx, samples,
+                    dev->logic.rate_hz, eff_mask, idx, wrd, pairs,
+                    blk_buf, (uint16_t)sizeof(blk_buf));
+            }
+            if (blk_len == 0u) {
+                blk_len = ENF_LogicBlock(dev->logic_block_seq,
+                                         (uint8_t)ENF_LOGIC_FLAG_RLE,
+                                         first_idx, samples, dev->logic.rate_hz,
+                                         idx, wrd, pairs,
+                                         blk_buf, (uint16_t)sizeof(blk_buf));
+            }
             if (blk_len == 0u) {
                 break;
             }
@@ -989,6 +1024,61 @@ uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
         return 0u;
     }
     return (uint16_t)(o + (uint16_t)wrote);
+}
+
+uint16_t ENF_LogicPackedBlockFromRle(uint16_t seq, uint32_t first, uint32_t samples,
+                                     uint32_t rate, uint16_t lane_mask,
+                                     const uint16_t *idx, const uint16_t *wrd,
+                                     uint16_t pairs,
+                                     uint8_t *out, uint16_t cap)
+{
+    uint8_t bits = ENF_LogicLaneBits(lane_mask);
+    uint32_t body = ENF_LogicPackedBytes(samples, bits);
+    uint32_t need = (uint32_t)ENF_LOGIC_PACKED_HEADER + body;
+    uint16_t o = 0u;
+    uint32_t bit_pos = 0u;
+    uint32_t s;
+    uint16_t p = 0u;
+    uint16_t cur_compact = 0u;
+    if (out == NULL || idx == NULL || wrd == NULL || pairs == 0u
+        || samples == 0u || bits == 0u || body == 0u || need > cap) {
+        return 0u;
+    }
+    out[o++] = (uint8_t)(seq & 0xFFu);
+    out[o++] = (uint8_t)((seq >> 8) & 0xFFu);
+    out[o++] = (uint8_t)(ENF_LOGIC_FLAG_PACKED);
+    out[o++] = (uint8_t)(first & 0xFFu);
+    out[o++] = (uint8_t)((first >> 8) & 0xFFu);
+    out[o++] = (uint8_t)((first >> 16) & 0xFFu);
+    out[o++] = (uint8_t)((first >> 24) & 0xFFu);
+    out[o++] = (uint8_t)(samples & 0xFFu);
+    out[o++] = (uint8_t)((samples >> 8) & 0xFFu);
+    out[o++] = (uint8_t)((samples >> 16) & 0xFFu);
+    out[o++] = (uint8_t)((samples >> 24) & 0xFFu);
+    out[o++] = (uint8_t)(rate & 0xFFu);
+    out[o++] = (uint8_t)((rate >> 8) & 0xFFu);
+    out[o++] = (uint8_t)((rate >> 16) & 0xFFu);
+    out[o++] = (uint8_t)((rate >> 24) & 0xFFu);
+    out[o++] = 0u;    /* pairs = 0: a pre-R604 reader sees an empty block */
+    out[o++] = 0u;
+    out[o++] = (uint8_t)(lane_mask & 0xFFu);
+    out[o++] = (uint8_t)((lane_mask >> 8) & 0xFFu);
+    out[o++] = bits;
+    memset(&out[o], 0, (size_t)body);
+    for (s = 0u; s < samples; s++) {
+        uint8_t b;
+        while (p < pairs && s >= (uint32_t)idx[p]) {
+            cur_compact = ENF_LogicCompactLanes(wrd[p], lane_mask);
+            p++;
+        }
+        for (b = 0u; b < bits; b++) {
+            if (((cur_compact >> b) & 1u) != 0u) {
+                out[o + (uint16_t)(bit_pos >> 3)] |= (uint8_t)(1u << (bit_pos & 7u));
+            }
+            bit_pos++;
+        }
+    }
+    return (uint16_t)(o + (uint16_t)body);
 }
 
 /* ---- the software trigger --------------------------------------------- */

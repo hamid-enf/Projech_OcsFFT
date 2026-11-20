@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / EdgeTrigger.cs
 // ---------------------------------------------------------------------------
 // Edge-trigger detection (the first trigger type of the Phase-4 trigger
@@ -204,6 +204,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly double _acA; // a = e^(-2*pi*fc*dt), fc = 10 Hz
         private double _acY;
         private double _acPrevX;
+        private bool _acSeeded;
 
         public CoupledEdgeDetector(double level, TriggerEdge edge,
             TriggerCoupling coupling, double band, int stableSamples,
@@ -248,22 +249,13 @@ namespace Enf.OcsFFT.Core.Signals
             long result = -1;
             if (_coupling == TriggerCoupling.AC)
             {
-                if (!_hasPrev)
+                if (!_acSeeded)
                 {
-                    // S12-02 (the V2 audit's AC-settle item): THE SEED —
-                    // the priming sample charges the DC-blocker's input
-                    // memory instead of flooding it. The born state
-                    // (y=0, prevX=0) made the first sample's output
-                    // a*(0 + x - 0) = a*x: the FULL DC poured in and
-                    // decayed with the 15.9 ms pole — a 1.65 V-offset
-                    // signal at level 0 crossed nothing for ~80 ms, and
-                    // the live capture loop builds a fresh detector per
-                    // attempt (the live knobs), so the AC trigger almost
-                    // never fired. x[0] as prevX with a zero output: a
-                    // constant input couples to EXACTLY 0 from the very
-                    // first sample — no warm-up, no 5*tau wait.
+                    // S12-02 seed: a constant input couples to EXACTLY 0.0 from
+                    // sample 0 with no floating-point mean rounding drift.
+                    _acSeeded = true;
                     _acPrevX = sample;
-                    _acY = 0;
+                    _acY = 0.0;
                     sample = 0.0;
                 }
                 else
@@ -304,10 +296,7 @@ namespace Enf.OcsFFT.Core.Signals
             return result;
         }
 
-        /// <summary>Back to the newborn state (after a fire). The AC
-        /// DC-blocker state SURVIVES — it is the front end, not the rule:
-        /// the coupled signal must stay continuous across fires (a scope's
-        /// AC coupling never recharges per trigger).</summary>
+        /// <summary>Back to the newborn state (after a fire or at a declared segment seam).</summary>
         public void Reset()
         {
             _hasPrev = false;
@@ -317,6 +306,9 @@ namespace Enf.OcsFFT.Core.Signals
             _runLength = 0;
             _candidate = -1;
             _nearRun = 0;
+            _acSeeded = false;
+            _acY = 0.0;
+            _acPrevX = 0.0;
         }
 
         // ---- NoiseReject: the armed hysteresis -----------------------

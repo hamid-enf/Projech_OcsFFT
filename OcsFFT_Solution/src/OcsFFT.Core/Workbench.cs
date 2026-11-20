@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Workbench.cs
 // ---------------------------------------------------------------------------
 // Stage 3.9: the workbench shell — instrument registry, live BUSY states
@@ -65,10 +65,19 @@ namespace Enf.OcsFFT.Core
         public const string Motor = "motor";
         public const string Can = "can";
         public const string LabPlayer = "lab-player";
+        /// <summary>Retired duplicate of DspLab Tab 9 (Audio &amp; Acoustic Lab); kept as alias for saved workspaces.</summary>
         public const string AudioAnalyzer = "audio-analyzer";
+        /// <summary>Full 2D/3D/AR-VR Robotics Lab (6-DOF D-H, Yoshikawa, 360-deg LiDAR, ISO/TS 15066, Pure-Pursuit &amp; PID).</summary>
+        public const string RoboticsLab = "robotics-lab";
         public const string NativeChartLab = "native-chart-lab";
-        /// <summary>R193 (A6): the Filter Designer window.</summary>
+        /// <summary>R193 (A6) retired into DspLab; kept as alias so saved workspaces redirect cleanly.</summary>
         public const string FilterDesigner = "filter-designer";
+        /// <summary>DSP Lab: RC/RL/RLC simulation &amp; HIL, full Filter Designer &amp; Vivado COE/XFFT verification.</summary>
+        public const string DspLab = "dsp-lab";
+        /// <summary>RF Engineering &amp; Research Lab: Smith Chart, Matching, 2-Port S-Params/TDR, Link/Cascade, IQ/PA/OBW, Array/MIMO, MUSIC/Radar/DPD.</summary>
+        public const string RfLab = "rf-lab";
+        /// <summary>Parts Vault: electronic component inventory, warehouse bins, resistor colour-band decoder &amp; BOM verification.</summary>
+        public const string PartsVault = "parts-vault";
         /// <summary>R193 (A8): the correlation / coherence / cepstrum window.</summary>
         public const string Correlation = "correlation";
         /// <summary>R200 (the scan's B9): the modulation analyzer.</summary>
@@ -118,7 +127,9 @@ namespace Enf.OcsFFT.Core
             new Instrument(Spectrogram, "STFT Spectrogram"),
             new Instrument(EyeJitter, "Eye & Jitter"),
             new Instrument(FraBode, "FRA / Bode"),
-            new Instrument(FilterDesigner, "Filter Designer"),
+            new Instrument(DspLab, "DSP Lab"),
+            new Instrument(RfLab, "RF Lab"),
+            new Instrument(PartsVault, "Parts Vault — Inventory"),
             new Instrument(Correlation, "Correlation · Coherence"),
             new Instrument(Modulation, "Modulation EVM · Constellation"),
             new Instrument(Impedance, "Impedance / LCR"),
@@ -131,7 +142,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(Motor, "Motor Analyzer"),
             new Instrument(Can, "CAN Analyzer"),
             new Instrument(LabPlayer, "Lab Player"),
-            new Instrument(AudioAnalyzer, "Audio Analyzer"),
+            new Instrument(RoboticsLab, "Robotics Lab (2D/3D/AR)"),
             new Instrument(NativeChartLab, "ENF Chart Lab"),
         };
 
@@ -146,11 +157,13 @@ namespace Enf.OcsFFT.Core
             return found == null ? null : found.Label;
         }
 
-        /// <summary>R175: Redirects retired legacy IDs (such as PatternOut) to
+        /// <summary>R175: Redirects retired legacy IDs (PatternOut, FilterDesigner) to
         /// the live instrument that now owns their hardware surface.</summary>
         public static string ResolveActiveId(string id)
         {
             if (id == PatternOut) return DigitalScope;
+            if (id == FilterDesigner) return DspLab;
+            if (id == AudioAnalyzer) return DspLab;
             return id;
         }
 
@@ -167,6 +180,8 @@ namespace Enf.OcsFFT.Core
                 case ArbEditor:
                 case SignalLab:
                 case MixedSignal:
+                case DspLab:
+                case RfLab:
                     return WorkbenchInstrumentTier.HardwareBoard;
 
                 case Console:
@@ -184,14 +199,14 @@ namespace Enf.OcsFFT.Core
                 case Motor:
                 case Can:
                 case LabPlayer:
-                case AudioAnalyzer:
+                case PartsVault:
                     return WorkbenchInstrumentTier.FileAnalysis;
 
+                case RoboticsLab:
                 case NativeChartLab:
                     return WorkbenchInstrumentTier.DevelopmentLab;
 
                 case FraBode:
-                case FilterDesigner:
                 case Correlation:
                 case Modulation:
                 case Impedance:

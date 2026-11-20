@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / ArbWaveEditorWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R223 (ENF: "دو تا سیگنال رو ساپورت بکنه ... time division و volt division
@@ -32,6 +32,7 @@ using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Units;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
@@ -135,16 +136,9 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
 
-            foreach (SimpleLineChart chart in new[] { ChartA, ChartB, ChartSum })
-            {
-                chart.SetAxisStyle("Time (s)", "Voltage (V)",
-                    AxisTickStyle.Si, AxisTickStyle.Si);
-                chart.AutoStickyZoom = true;
-            }
-            ZoomA.Target = ChartA;
-            ZoomB.Target = ChartB;
-            ZoomSum.Target = ChartSum;
-            ChartXy.SetAxisTitles("AO1 · A (V)", "AO2 · B (V)");
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)",
+                Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
+            ScopeChart.AutoStickyZoom = true;
 
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
 
@@ -155,16 +149,13 @@ namespace Enf.OcsFFT.App.Views
             }
             if (LibraryCombo.Items.Count > 0) LibraryCombo.SelectedIndex = 0;
 
-            // R224: the freehand edit hook (both charts; the handler checks
-            // which one is ACTIVE)
-            ChartA.FreehandEdit += OnFreehandEdit;
-            ChartB.FreehandEdit += OnFreehandEdit;
-            // R226: the draggable measurement cursors (per channel)
-            ChartA.CursorMoved += delegate { OnChartCursorMoved(_chA, ChartA); };
-            ChartB.CursorMoved += delegate { OnChartCursorMoved(_chB, ChartB); };
+            // R224: the freehand edit hook on unified NativeScopeChart
+            ScopeChart.FreehandEdit += OnFreehandEdit;
+            // R226: the draggable measurement cursors (for active channel view)
+            ScopeChart.CursorMoved += delegate { OnChartCursorMoved(); };
 
             SetEditingChannel(false);
-            SetView(ViewMode.Ab);
+            SetView(ViewMode.ChA);
         }
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -187,7 +178,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private enum ViewMode { Ab, Sum, Xy }
+        private enum ViewMode { ChA, ChB, Overlay, MathResult, Xy }
         private ViewMode _view;
 
         // ==================================================================
@@ -218,6 +209,16 @@ namespace Enf.OcsFFT.App.Views
             PaintSegment(EditChAButton, !_editingB);
             PaintSegment(EditChBButton, _editingB);
             if (_drawMode) ApplyDrawMode();   // the pencil follows the edited channel
+            if (_view == ViewMode.ChA || _view == ViewMode.ChB)
+            {
+                _view = _editingB ? ViewMode.ChB : ViewMode.ChA;
+                PaintSegment(ViewChAButton, _view == ViewMode.ChA);
+                PaintSegment(ViewChBButton, _view == ViewMode.ChB);
+                PaintSegment(ViewOverlayButton, false);
+                PaintSegment(ViewSumButton, false);
+                PaintSegment(ViewXyButton, false);
+                RenderAll();
+            }
             UpdateOpButtons();
         }
 
@@ -244,10 +245,13 @@ namespace Enf.OcsFFT.App.Views
             UndoButton.IsEnabled = UndoStack.CanUndo;
             RedoButton.IsEnabled = UndoStack.CanRedo;
             DrawToggleButton.Content = "Draw: " + side + (_drawMode ? " ●" : "");
+            // R700 (his «اون متنای پایین صفحه هم زیاد شلوغن»): one line, the
+            // two facts that change what the next click does — which channel
+            // owns the fields and whether it has a table at all.
             HintText.Text = has
-                ? "Editing channel " + side + " — its table has " + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples. Ops and the output arithmetic apply to " + side + "."
-                : "Editing channel " + side + " — build its table first (points · expression · import).";
+                ? side + " · " + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " pts · ops & output maths apply to " + side
+                : side + " · no table yet — build one (points / f(t) / import)";
         }
 
         /// <summary>R224: record the ACTIVE table BEFORE a destructive
@@ -407,14 +411,28 @@ namespace Enf.OcsFFT.App.Views
         /// (Signal Peeler / Zero-Phase Filter / Demodulator) into ArbWaveEditor Channel A.</summary>
         public void LoadExternalWaveform(double[] samples, double sampleRateHz, string sourceLabel)
         {
-            if (samples == null || samples.Length == 0) return;
+            LoadExternalDualWaveform(samples, null, sampleRateHz, sourceLabel);
+        }
+
+        /// <summary>1-click dual-channel waveform handoff (e.g. from FFT Spectrum Editor IFFT reconstruction)
+        /// into ArbWaveEditor Channel A (and optional Channel B).</summary>
+        public void LoadExternalDualWaveform(double[] chA, double[] chB, double sampleRateHz, string sourceLabel)
+        {
+            if (chA == null || chA.Length == 0) return;
             double fs = sampleRateHz > 0.0 ? sampleRateHz : 48000.0;
+            string label = string.IsNullOrEmpty(sourceLabel) ? "External waveform" : sourceLabel;
+            if (chB != null && chB.Length > 0)
+            {
+                SetEditingChannel(true);
+                SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
+                BuiltTable((double[])chB.Clone(), fs, label + " (CH2)");
+            }
             SetEditingChannel(false);
             SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
-            string label = string.IsNullOrEmpty(sourceLabel) ? "MSO Signal Peeler" : sourceLabel;
-            BuiltTable((double[])samples.Clone(), fs, label);
-            HintText.Text = "Loaded " + samples.Length.ToString(CultureInfo.InvariantCulture)
-                + " recovered samples @ " + fs.ToString("0.###", CultureInfo.InvariantCulture)
+            BuiltTable((double[])chA.Clone(), fs, label + (chB != null && chB.Length > 0 ? " (CH1)" : ""));
+            HintText.Text = "Loaded " + chA.Length.ToString(CultureInfo.InvariantCulture)
+                + (chB != null && chB.Length > 0 ? " (CH1+CH2)" : "")
+                + " samples @ " + fs.ToString("0.###", CultureInfo.InvariantCulture)
                 + " Hz from " + label + ".";
         }
 
@@ -452,16 +470,11 @@ namespace Enf.OcsFFT.App.Views
             if (!TryGetSettings(out fs, out length)) return;
 
             string expression = ExpressionBox.Text;
-            double result;
-            string error;
-            if (!ExpressionEvaluator.TryEvaluate(expression, 0, 0, fs, out result, out error))
-            {
-                HintText.Text = "Expression: " + error;
-                return;
-            }
-
             try
             {
+                // Sample parses once and checks every sample. A separate
+                // TryEvaluate(0) parsed the same expression a second time
+                // without catching singularities elsewhere in the table.
                 double[] table = ExpressionEvaluator.Sample(expression, fs, length);
                 BuiltTable(table, fs, "expression");
             }
@@ -683,6 +696,242 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // R224: the library load, the table math, the smooth
         // ==================================================================
+        private double[] _xyArtTableA, _xyArtTableB;
+        private int _xyArtTurns, _xyArtShape;
+        private double _xyPairTargetHz, _xyPairTimclkHz;
+
+        private bool HasIntactXyArtPair()
+        {
+            return _xyArtTurns > 0 && ReferenceEquals(_chA.Table, _xyArtTableA)
+                && ReferenceEquals(_chB.Table, _xyArtTableB)
+                && _chA.Table != null && _chA.Table.Length == _chB.Table.Length
+                && _chA.Fs > 0 && _chA.Fs == _chB.Fs;
+        }
+
+        private double[] ResolveXyAwareLoop(double[] table, int cap,
+            out LoopSeam.FirstReturnReport fr, out string note)
+        {
+            if (HasIntactXyArtPair() && table.Length == _chA.Table.Length)
+            {
+                // A Fourier/polar shape is one TWO-AXIS closed orbit. The
+                // generic per-channel first-return detector can cut X at a
+                // different harmonic than Y and destroy the geometry.
+                fr = new LoopSeam.FirstReturnReport
+                    { Path = "xy-closed", CutLength = table.Length, Cycles = _xyArtTurns };
+                note = " · XY pair: no independent cut/resample";
+                return table;
+            }
+            return ResolveHardwareLoop(table, cap, out fr, out note);
+        }
+
+        private void UpdateXyArtClockReadout()
+        {
+            if (XyArtClockText == null || XyArtTargetBox == null || HwTimclkBox == null) return;
+            if (!HasIntactXyArtPair())
+            {
+                XyArtClockText.Text = "Build a matched pair to see its loop/turn frequencies.";
+                return;
+            }
+            double target, timclk;
+            if (!double.TryParse(XyArtTargetBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out target)
+                || !double.TryParse(HwTimclkBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out timclk)
+                || !(target > 0) || !(timclk > 0) || double.IsInfinity(target) || double.IsInfinity(timclk))
+            {
+                XyArtClockText.Text = "XY hardware f*: enter a positive target and TIMxCLK.";
+                return;
+            }
+            var plan = DacClock.Solve(timclk, target, _chA.Table.Length, _xyArtTurns);
+            if (plan.Path == "refused")
+            {
+                XyArtClockText.Text = "XY hardware plan refused: " + plan.Refusal;
+                return;
+            }
+            double fLoop = plan.Fs / _chA.Table.Length;
+            int detailHarmonic = _xyArtShape == 3 ? 16 : _xyArtShape == 2 ? 10
+                : _xyArtShape == 1 ? 6 : _xyArtShape == 0 ? 4 : 3;
+            double fDetail = detailHarmonic * plan.Fout; // display guidance, not a bandwidth proof
+            double maxXyStep = 0;
+            if (_xyArtShape == 8)
+            {
+                for (int i = 0; i < _chA.Table.Length; i++)
+                {
+                    int next = (i + 1) % _chA.Table.Length;
+                    double dx = _chA.Table[next] - _chA.Table[i];
+                    double dy = _chB.Table[next] - _chB.Table[i];
+                    maxXyStep = Math.Max(maxXyStep, Math.Sqrt(dx * dx + dy * dy));
+                }
+            }
+            XyArtClockText.Text = "XY board: full table " + fLoop.ToString("0.######", CultureInfo.InvariantCulture)
+                + " loops/s · figure " + plan.Fout.ToString("0.######", CultureInfo.InvariantCulture)
+                + " turns/s · fs " + EngineeringFormat.Format(plan.Fs, "Hz")
+                + " (PSC=" + plan.Psc + ", ARR=" + plan.Arr + ", " + plan.Path + ")"
+                + " · scope XY: start near " + EngineeringFormat.Format(0.2 / plan.Fout, "s")
+                + (_xyArtShape == 8
+                    ? "/div; custom formula detail bandwidth unknown — use ≥20 real samples across the smallest feature, inspect spectrum and pin output."
+                    : "/div, ADC ≥ " + EngineeringFormat.Format(20 * fDetail, "S/s")
+                        + " for fine detail (if available; no physical phase guarantee).")
+                + (_xyArtShape == 8 && maxXyStep > 0.25
+                    ? " [!] Max XY step " + maxXyStep.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " / sample: increase Points or simplify detail; discrete samples can alias (this check cannot detect every alias)."
+                    : "")
+                + (plan.Fs > 250000.0
+                    ? " [!] Above reported 250 kS/s DAC dropout threshold; lower Figure turns/s until firmware health is verified."
+                    : "");
+        }
+
+        private void OnXyArtClockChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (XyArtClockText != null) UpdateXyArtClockReadout();
+        }
+
+        private void OnXyShapeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (XyArtClockText == null || _xyArtTurns == 0
+                || XyArtShape.SelectedIndex == _xyArtShape) return;
+            _xyArtTurns = 0;
+            UpdateXyArtClockReadout();
+            if (HintText != null) HintText.Text = "XY shape changed; Build A+B before uploading a new pair.";
+        }
+
+        private void OnXyGeometryChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (XyArtClockText == null || _xyArtTurns == 0) return;
+            _xyArtTurns = 0;
+            UpdateXyArtClockReadout();
+            if (HintText != null) HintText.Text = "XY geometry changed; Build A+B before uploading the new shape.";
+        }
+
+        private void OnXyFormulaChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (XyArtClockText == null || _xyArtShape != 8 || _xyArtTurns == 0) return;
+            // A formula edit changes authoring intent, not the already-built
+            // DAC tables. Require an explicit rebuild before another pair send.
+            _xyArtTurns = 0;
+            UpdateXyArtClockReadout();
+        }
+
+        private void OnXyInsertExample(object sender, RoutedEventArgs e)
+        {
+            if (XyFormulaExample == null) return;
+            switch (XyFormulaExample.SelectedIndex)
+            {
+                case 1:
+                    XyFormulaX.Text = "(sin(a)+0.25*sin(5*a))/1.25";
+                    XyFormulaY.Text = "(sin(2*a)+0.2*cos(7*a))/1.2";
+                    break;
+                case 2:
+                    XyFormulaX.Text = "cos(a)";
+                    XyFormulaY.Text = "sin(a)";
+                    break;
+                default:
+                    XyFormulaX.Text = "(cos(a)+0.4*cos(7*a))/1.4";
+                    XyFormulaY.Text = "(sin(a)-0.4*sin(7*a))/1.4";
+                    break;
+            }
+            XyArtShape.SelectedIndex = 8;
+            HintText.Text = "Editable XY formulas inserted; Build A+B to validate closure, sample both axes and preview.";
+        }
+
+        // XY Art: build a coherent PAIR in one transaction. Do not call
+        // BuiltTable twice: Track would overwrite B with A and separate
+        // render passes would briefly show an unpaired figure. The outputs'
+        // individual scale/offset, DAC code encoding and buffer switch still
+        // belong to their own channels.
+        private void OnBuildXyArt(object sender, RoutedEventArgs e)
+        {
+            if (_xyPairStage != 0 || _dacUploadBusy)
+            {
+                HintText.Text = "XY Art: wait for the current board upload before rebuilding.";
+                return;
+            }
+            try
+            {
+                double fs;
+                int n, turns;
+                if (!double.TryParse(SampleRateBox.Text, NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out fs) || fs <= 0 || double.IsInfinity(fs)
+                    || !int.TryParse(XyArtPoints.Text, NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out n)
+                    || !int.TryParse(XyArtTurns.Text, NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out turns))
+                    throw new ArgumentException("XY: enter positive fs, integer points and integer turns.");
+                double[] values = new double[6];
+                TextBox[] boxes = { XyArtRotation, XyArtWidth, XyArtHeight,
+                    XyArtCenterX, XyArtCenterY, XyArtPhase };
+                for (int i = 0; i < boxes.Length; i++)
+                    if (!double.TryParse(boxes[i].Text, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out values[i]))
+                        throw new ArgumentException("XY: rotation, width, height, centers and phase must be numbers (decimal point).");
+                double[] x, y;
+                if (XyArtShape.SelectedIndex == 8)
+                    ParametricXyArt.BuildCustom(XyFormulaX.Text, XyFormulaY.Text,
+                        n, turns, fs, values[0], values[1], values[2], values[3], values[4],
+                        out x, out y);
+                else
+                    ParametricXyArt.Build(XyArtShape.SelectedIndex, n, turns,
+                        values[0], values[1], values[2], values[3], values[4], values[5],
+                        out x, out y);
+                PushUndoOn(_chA, _undoA, "XY Art A");
+                PushUndoOn(_chB, _undoB, "XY Art B");
+                _chA.Table = x; _chB.Table = y;
+                _xyArtTableA = x; _xyArtTableB = y;
+                _xyArtTurns = turns; _xyArtShape = XyArtShape.SelectedIndex;
+                _chA.Fs = _chB.Fs = fs;
+                _chA.LengthText = _chB.LengthText = n.ToString(CultureInfo.InvariantCulture);
+                string label = ((ComboBoxItem)XyArtShape.SelectedItem).Content.ToString();
+                _chA.SourceNote = "XY Art " + label + " · X";
+                _chB.SourceNote = "XY Art " + label + " · Y";
+                // Tracking duplicates A into B on the next ordinary build;
+                // disable it visibly instead of silently losing Y.
+                if (TrackToggle.IsChecked == true) TrackToggle.IsChecked = false;
+                SetEditingChannel(false);
+                SetView(ViewMode.Xy);
+                UpdateXyArtClockReadout();
+                HintText.Text = "XY Art: " + label + " · A=X, B=Y · preview fs="
+                    + EngineeringFormat.Format(fs, "Hz") + " · figure "
+                    + (turns * fs / n).ToString("0.######", CultureInfo.InvariantCulture)
+                    + " turns/s (" + turns + " turns / " + n + " points). Board uses Figure turns/s above, not preview fs.";
+            }
+            catch (Exception ex) { HintText.Text = "XY Art: " + ex.Message; }
+        }
+
+        private int _xyPairStage; // 0 idle, 1 A upload, 2 B upload, then sync
+        private double[] _xyUploadA, _xyUploadB;
+        private string _xyUploadLawA, _xyUploadLawB;
+        private bool XyUploadStillMatches()
+        {
+            return HasIntactXyArtPair() && ReferenceEquals(_chA.Table, _xyUploadA)
+                && ReferenceEquals(_chB.Table, _xyUploadB)
+                && OutputLawNote(_chA) == _xyUploadLawA
+                && OutputLawNote(_chB) == _xyUploadLawB;
+        }
+        private void OnUploadXyPair(object sender, RoutedEventArgs e)
+        {
+            if (_xyPairStage != 0 || _dacUploadBusy)
+            {
+                BoardOutText.Text = "XY pair: an upload is already in progress.";
+                return;
+            }
+            if (!HasIntactXyArtPair())
+            {
+                BoardOutText.Text = "XY pair: geometry was edited independently or the sample clocks changed; rebuild A+B first.";
+                return;
+            }
+            if (!double.TryParse(XyArtTargetBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out _xyPairTargetHz)
+                || !double.TryParse(HwTimclkBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out _xyPairTimclkHz)
+                || !(_xyPairTargetHz > 0) || !(_xyPairTimclkHz > 0)
+                || double.IsInfinity(_xyPairTargetHz) || double.IsInfinity(_xyPairTimclkHz))
+            {
+                BoardOutText.Text = "XY pair: enter a finite positive figure-turn frequency f* and timer clock.";
+                return;
+            }
+            _xyUploadA = _chA.Table; _xyUploadB = _chB.Table;
+            _xyUploadLawA = OutputLawNote(_chA); _xyUploadLawB = OutputLawNote(_chB);
+            _xyPairStage = 1;
+            SendToBoard(false);
+            if (!_dacUploadBusy) _xyPairStage = 0; // early guard refusal
+        }
+
         private void OnLoadLibrary(object sender, RoutedEventArgs e)
         {
             double fs;
@@ -806,19 +1055,18 @@ namespace Enf.OcsFFT.App.Views
                 : "Draw off - the chart's rubber-band zoom is back.";
         }
 
-        /// <summary>The pencil rides the ACTIVE channel's chart only; the
-        /// other chart keeps its normal modifiers.</summary>
+        /// <summary>The pencil rides the unified chart for the active channel.</summary>
         private void ApplyDrawMode()
         {
-            ChartA.SetEditMode(_drawMode && !_editingB);
-            ChartB.SetEditMode(_drawMode && _editingB);
+            if (ScopeChart == null) return;
+            bool canDraw = _drawMode && (_view == ViewMode.ChA || _view == ViewMode.ChB || _view == ViewMode.Overlay);
+            ScopeChart.SetEditMode(canDraw);
         }
 
         private void OnFreehandEdit(object sender, SimpleLineChart.FreehandEditEventArgs e)
         {
             if (!_drawMode) return;
-            SimpleLineChart chart = sender as SimpleLineChart;
-            if (_editingB != (chart == ChartB)) return;   // only the ACTIVE channel's chart
+            if (_view != ViewMode.ChA && _view != ViewMode.ChB && _view != ViewMode.Overlay) return;
             if (Active.Table == null || Active.Table.Length == 0 || Active.Fs <= 0) return;
 
             int index = (int)Math.Round(e.TimeSec * Active.Fs);
@@ -1033,57 +1281,48 @@ namespace Enf.OcsFFT.App.Views
             PushUndo("first-return cut");
             Active.Table = cut;
             Active.LengthText = fr.CutLength.ToString(CultureInfo.InvariantCulture);
+            LengthBox.Text = Active.LengthText;
             Active.SourceNote = Active.SourceNote + " · cut at the first return ("
                 + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + ", K=" + fr.Cycles + ")";
             RenderAll();
             double fLoop = Active.Fs > 0 ? fr.Cycles * Active.Fs / fr.CutLength : 0;
-            // R231: THE POINT-ON-POINT TRUTH — why the end SAMPLE is one step
-            // below the start, and why forcing it onto the start is worse.
+            if (BoardOutText != null)
+            {
+                BoardOutText.Text = "SNAP (ch " + (_editingB ? "B" : "A") + "): S="
+                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " pts (K=" + fr.Cycles
+                    + " cycles, " + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture) + " dropped)"
+                    + (fLoop > 0 ? " · loop f=" + fLoop.ToString("0.###", CultureInfo.InvariantCulture) + " Hz" : "")
+                    + " · ρ=" + FormatRho(LoopSeam.SeamRatio(cut)) + " (" + fr.Path + ").";
+            }
+            // R700 (his «اون متنای پایین صفحه هم زیاد شلوغن، فقط چیزایی به
+            // درد بخور بذار»): the seam verdict is now the four numbers a
+            // bench acts on — S, K, the loop frequency with its exactness,
+            // and ρ — plus ONE line of consequence when the cut could not be
+            // exact. The essays moved into the log (Log.Info) where an audit
+            // can still read them.
             double frStep = cut.Length >= 2 ? cut[1] - cut[0] : 0;
-            double fFolded = Active.Fs > 0 ? fr.Cycles * Active.Fs / (fr.CutLength + 1.0) : 0;
-            string pointNote = " POINT ON POINT: the end sample sits one natural step ("
-                + EngineeringFormat.Format(frStep, "V") + ") below the start — BY DESIGN: the wrap itself "
-                + "supplies that step, so the pin's staircase stays perfectly uniform (the loop replays the "
-                + "SAME samples forever — bit-exact). Forcing the end ONTO the start would play the start "
-                + "value TWICE and stretch the loop to "
-                + (fr.CutLength + 1).ToString("N0", CultureInfo.InvariantCulture) + " points"
-                + (fFolded > 0
-                    ? ", folding the frequency to " + fFolded.ToString("0.###", CultureInfo.InvariantCulture) + " Hz"
-                    : "")
-                + ". The chart tells the loop with the GHOST: the dashed continuation"
-                + " one loop to the right IS this table's first samples replaying.";
-            string story = "Cut channel " + (_editingB ? "B" : "A") + " at the FIRST RETURN: "
-                + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " points kept ("
-                + fr.Cycles + " whole cycles), "
-                + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture)
-                + " dropped — the samples are UNTOUCHED (a bit-exact prefix; no interpolation, no resample). EQUILIBRIUM: the wrap's value error "
-                + EngineeringFormat.Format(Math.Abs(eyBefore) < 1e-12 ? 0 : eyBefore, "V") + " → "
-                + EngineeringFormat.Format(fr.SeamValueError, "V") + " and the slope kink "
-                + EngineeringFormat.Format(Math.Abs(exBefore) < 1e-12 ? 0 : exBefore, "V") + " → "
-                + EngineeringFormat.Format(fr.SeamSlopeError, "V") + ".";
-            if (fr.Path == "exact")
-            {
-                story += " The loop frequency is EXACTLY "
-                    + fLoop.ToString("0.########", CultureInfo.InvariantCulture)
-                    + " Hz = " + fr.Cycles + " × " + Active.Fs.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " / " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                    + " (below one DAC LSB — no fold, the data was never bent; any other exact target f* needs the sample clock fs' = f* × "
-                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + fr.Cycles
-                    + " — the timer math). The hardware loops "
-                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                    + " points: that is the DMA count.";
-            }
-            else
-            {
-                story += " No exact return exists (the period "
-                    + fr.Period.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " samples is not a whole number) — the BEST cut keeps this residual. The direct loop frequency is "
-                    + fLoop.ToString("0.########", CultureInfo.InvariantCulture)
-                    + " Hz; for an exact target f* set the sample clock to fs' = f* × "
-                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture) + " / " + fr.Cycles
-                    + " (the timer math — the data stays untouched), or crossfade the residual away.";
-            }
-            HintText.Text = story + pointNote;
+            string seam = "SNAP " + (_editingB ? "B" : "A") + ": S="
+                + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                + " · K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
+                + " · loop " + (fLoop > 0
+                    ? fLoop.ToString("0.####", CultureInfo.InvariantCulture) + " Hz"
+                    : "—")
+                + (fr.Path == "exact"
+                    ? " EXACT (f = K·fs/S)"
+                    : " (period " + fr.Period.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " samples is not whole — crossfade or move fs)")
+                + " · ρ=" + FormatRho(LoopSeam.SeamRatio(cut));
+            Log.Info("ARB snap ch=" + (_editingB ? "B" : "A")
+                + " S=" + fr.CutLength.ToString(CultureInfo.InvariantCulture)
+                + " K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
+                + " dropped=" + fr.DroppedPoints.ToString(CultureInfo.InvariantCulture)
+                + " seam value " + EngineeringFormat.Format(fr.SeamValueError, "V")
+                + " slope " + EngineeringFormat.Format(fr.SeamSlopeError, "V")
+                + " (was " + EngineeringFormat.Format(eyBefore, "V") + " / "
+                + EngineeringFormat.Format(exBefore, "V") + ")"
+                + " end-step " + EngineeringFormat.Format(frStep, "V")
+                + " path=" + fr.Path);
+            HintText.Text = seam;
         }
 
         private void OnSeamCrossfade(object sender, RoutedEventArgs e)
@@ -1134,13 +1373,45 @@ namespace Enf.OcsFFT.App.Views
                 + nonfinite.ToString(CultureInfo.InvariantCulture) + ")") + ".";
         }
 
+        private int SelectedDacLutResolution()
+        {
+            if (DacLutResCombo == null) return 0;
+            switch (DacLutResCombo.SelectedIndex)
+            {
+                case 1: return 512;
+                case 2: return 1024;
+                case 3: return 2048;
+                case 4: return 4096;
+                default: return 0;
+            }
+        }
+
+        private double[] ResolveHardwareLoop(double[] table, int maxCap, out LoopSeam.FirstReturnReport fr, out string lutNote)
+        {
+            lutNote = "";
+            double[] loop = LoopSeam.CutToFirstReturn(table, 16, maxCap, out fr);
+            if (loop == null) return null;
+            int targetPts = SelectedDacLutResolution();
+            if (targetPts > 0 && loop.Length != targetPts)
+            {
+                loop = ArbTableOps.ResamplePeriodic(loop, targetPts);
+                fr.CutLength = targetPts;
+                lutNote = " · LUT resampled → " + targetPts.ToString(CultureInfo.InvariantCulture) + " pts";
+            }
+            return loop;
+        }
+
         // R230 H7 program estimate: integer timer/loop laws and an ideal
         // zero-order-hold model, using current UI/calibration snapshots.
         // No pin is measured; Send may later use different settings. The
         // authored table is never mutated here.
         private void OnHardwarePlan(object sender, RoutedEventArgs e)
         {
-            if (NoTable()) return;
+            if (NoTable())
+            {
+                if (BoardOutText != null) BoardOutText.Text = HintText.Text;
+                return;
+            }
             // R282al (his 1638-line bench caught it): the plan encodes the
             // channel's OUTPUT table, the range fit included, exactly like
             // the send — the compute line read codes 807..3289 / 2.000 Vpp
@@ -1150,39 +1421,49 @@ namespace Enf.OcsFFT.App.Views
             double[] table = Effective(Active);
             if (table == null || table.Length < 16)
             {
-                HintText.Text = "H7 program: the table needs at least 16 samples.";
+                string msg = "H7 program: the table needs at least 16 samples.";
+                HintText.Text = msg;
+                if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
             }
             double target, timclk, vref;
-            if (!double.TryParse(HwTargetBox.Text, System.Globalization.NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out target) || target <= 0
+            string targetText = HasIntactXyArtPair() ? XyArtTargetBox.Text : HwTargetBox.Text;
+            if (!double.TryParse(targetText, System.Globalization.NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out target) || !(target > 0) || double.IsInfinity(target)
                 || !double.TryParse(HwTimclkBox.Text, System.Globalization.NumberStyles.Float,
                     CultureInfo.InvariantCulture, out timclk) || timclk <= 0
                 || !double.TryParse(HwVrefBox.Text, System.Globalization.NumberStyles.Float,
                     CultureInfo.InvariantCulture, out vref) || vref <= 0)
             {
-                HintText.Text = "H7 program: f*, TIMxCLK and Vref must be positive numbers.";
+                string msg = "H7 program: f*, TIMxCLK and Vref must be positive numbers.";
+                HintText.Text = msg;
+                if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
             }
             // 1) the seamless loop: the first-return cut (reported, not materialized)
             LoopSeam.FirstReturnReport fr;
-            double[] loop = LoopSeam.CutToFirstReturn(table, 16, DacClock.NdtrMax, out fr);
+            string lutNote;
+            double[] loop = ResolveXyAwareLoop(table, DacClock.NdtrMax, out fr, out lutNote);
             if (loop == null)
             {
-                HintText.Text = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
+                string msg = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
                     + (fr.Period <= 0 || fr.Strength <= 0
                         ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
                         : " — the content is not stationary enough (strength "
                             + fr.Strength.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.75)")
                     + ".";
+                HintText.Text = msg;
+                if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
             }
             // 2) the integer clock
             DacClock.DacClockPlan plan = DacClock.Solve(timclk, target, fr.CutLength, fr.Cycles);
             if (plan.Path == "refused")
             {
-                HintText.Text = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
+                string msg = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
                     + ": " + plan.Refusal + ".";
+                HintText.Text = msg;
+                if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
             }
             // 3) the 12-bit staircase model — R282n's scaling, R282p's two
@@ -1191,12 +1472,12 @@ namespace Enf.OcsFFT.App.Views
             // the same EncodeForPin law as send. Compute is only a plan: the
             // calibration/settings can change before upload and no pin is read.
             CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
-            loop = activeCal.CompensateDacTable(_editingB ? 1 : 0, loop);
             bool dcShiftEnabled = DcShiftBox == null || DcShiftBox.IsChecked == true;
             double dcOffset;
             int dacBits, clipped, codeMin, codeMax;
             ushort[] codes = EncodeForPin(loop, vref,
-                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax);
+                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax,
+                activeCal, _editingB ? 1 : 0);
             // R666 (SL-05): the staircase numbers now ride the PLAN
             // (plan.ZohGain / ZohDroopDb / ZohPrecompGain / FirstImage*),
             // computed once by the solver that knows fs, so the report and
@@ -1208,10 +1489,11 @@ namespace Enf.OcsFFT.App.Views
                     + " (the period is not a whole number of samples — crossfade first if you need it cleaner)."
                 : "";
             HintText.Text = "H7 PROGRAM for channel " + (_editingB ? "B" : "A") + " — plan preview, not a pin measurement:"
-                + " Loop: the first return at " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
-                + " points (" + fr.Cycles + " whole cycles)"
-                + (fr.Path == "noop"
-                    ? " (the table's own length IS the loop)"
+                + (fr.Path == "xy-closed" ? " XY complete paired table: " : " Loop: the first return at ")
+                + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                + " points (" + fr.Cycles + (fr.Path == "xy-closed" ? " figure turns)" : " whole cycles)")
+                + (fr.Path == "noop" || fr.Path == "xy-closed"
+                    ? " (no per-axis cut)"
                     : ", " + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture) + " dropped")
                 + " — the authored table is untouched; the plan uses the effective table and current DAC calibration. "
                 + BuildAuthoredRangeNote(Active.Table) + seamNote
@@ -1226,12 +1508,15 @@ namespace Enf.OcsFFT.App.Views
                         + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture) + " Hz = "
                         + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture)
                         + " ppm; a different TIMxCLK or a different table length can close it — never bent data).")
-                + " Loop law: K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
-                + " whole cycle(s) per loop — f* is the LOOP's own repetition rate"
-                + (fr.Cycles > 1
-                    ? "; a component at the m-th multiple of the loop's base plays at m" + "\u00b7" + "f*"
-                        + " (span composites so the FIRST term is the base, or read its multiple here)"
-                    : " (the loop is one cycle of its content — a single tone plays at exactly f*)") + "."
+                + (fr.Path == "xy-closed"
+                    ? " XY law: table repetition " + (plan.Fs / fr.CutLength).ToString("0.######", CultureInfo.InvariantCulture)
+                        + " Hz; f*=" + plan.Fout.ToString("0.######", CultureInfo.InvariantCulture)
+                        + " figure turns/s (the X/Y harmonics are shape-dependent)."
+                    : " Loop law: K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
+                        + " whole cycle(s) per loop — f* is the LOOP's own repetition rate"
+                        + (fr.Cycles > 1
+                            ? "; an m-th harmonic plays at m times the loop base"
+                            : " (one cycle of a single tone plays at f*)") + ".")
                 + " DMA: circular, half-word, NDTR = " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
                 + " → " + plan.DmaBytes.ToString("N0", CultureInfo.InvariantCulture)
                 + " bytes — the loop replays forever, zero CPU."
@@ -1308,6 +1593,18 @@ namespace Enf.OcsFFT.App.Views
                 + (plan.Path == "exact" ? "EXACT"
                     : "(" + plan.ErrorHz.ToString("+0.######;-0.######", CultureInfo.InvariantCulture)
                         + " Hz, " + plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " ppm)");
+            if (BoardOutText != null)
+            {
+                BoardOutText.Text = "Compute (ch " + (_editingB ? "B" : "A") + "): N="
+                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                    + " (K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture) + ")" + lutNote
+                    + " · " + Active.PinNote
+                    + " · codes " + codeMin.ToString(CultureInfo.InvariantCulture)
+                    + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
+                    + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture) + "% FS)"
+                    + (clipped > 0 ? " · [!] " + clipped.ToString(CultureInfo.InvariantCulture) + " clipped" : " · 0 clipped")
+                    + (fr.CutLength > 4096 ? " · [!] >4096 LUT (select 512..4096 in DAC LUT)" : "");
+            }
             // R282ak: the PLAN's audit line — every number the pin will
             // obey, on the record BEFORE the send (the 3012 Hz mystery of
             // this bench would have been one grep)
@@ -1357,6 +1654,65 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private bool _dacUploadBusy;
 
+        /// <summary>R700 (his buffer order): the DAC output buffer switch.
+        /// ON (default, checked) = MODE 1 (buffered, the path the DAC is
+        /// characterised at); OFF = MODE 0 (the raw R_DAC ≈ 13 kΩ path —
+        /// full 0..Vref swing, ~1.7 µs settle, high-Z load only). One law
+        /// for every send, the preview and the status line.</summary>
+        private byte DacBufferMode()
+        {
+            return (BoardDacBufferCheck != null && BoardDacBufferCheck.IsChecked == true)
+                ? (byte)1 : (byte)0;
+        }
+
+        private static string DacBufferLabel(byte mode)
+        {
+            return mode == 0 ? "buffer OFF (MODE=010)" : "buffer ON (MODE=000)";
+        }
+
+        /// <summary>Flipping the switch while a channel is playing applies at
+        /// once — the firmware takes a bare channel+buffer frame, so the
+        /// table, the pace and the phase never move for a mode change.</summary>
+        private void OnDacBufferChanged(object sender, RoutedEventArgs e)
+        {
+            if (BoardOutText == null) return;      // during InitializeComponent
+            byte mode = DacBufferMode();
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (board == null)
+            {
+                BoardOutText.Text = "Board: DAC output " + DacBufferLabel(mode)
+                    + " — applies to the next Send (no live board session yet).";
+                return;
+            }
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                string verdict;
+                try
+                {
+                    bool a = board.TrySetDacBuffer(0, mode);
+                    bool b = board.TrySetDacBuffer(1, mode);
+                    verdict = (a && b)
+                        ? "Board: DAC output " + DacBufferLabel(mode)
+                            + " on BOTH channels (the running pin switched path; table, pace and phase kept)."
+                        : "Board: DAC output " + DacBufferLabel(mode)
+                            + " is set for the next Send (this flash does not take the live switch).";
+                }
+                catch (Exception ex)
+                {
+                    verdict = "Board: DAC output " + DacBufferLabel(mode)
+                        + " NOT applied — " + ex.Message
+                        + (ex.Message.IndexOf("bad command", StringComparison.OrdinalIgnoreCase) >= 0
+                            ? " → the flash predates R700 (reflash the board); a Send still plans it."
+                            : "");
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    Log.Info("ARB dac-buffer mode=" + mode + " " + verdict);
+                    BoardOutText.Text = verdict;
+                }));
+            });
+        }
+
         private void OnSendDacA(object sender, RoutedEventArgs e) { SendToBoard(false); }
         private void OnSendDacB(object sender, RoutedEventArgs e) { SendToBoard(true); }
         private void OnStopDacA(object sender, RoutedEventArgs e) { StopBoardDac(false); }
@@ -1364,11 +1720,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void SetDacButtonsEnabled(bool enabled)
         {
-            SendDacAButton.IsEnabled = enabled;
-            SendDacBButton.IsEnabled = enabled;
-            StopDacAButton.IsEnabled = enabled;
-            StopDacBButton.IsEnabled = enabled;
-            SyncDacButton.IsEnabled = enabled;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard
+                ?? Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = board != null ? board.Capabilities : null;
+            bool chASupported = !enabled || caps == null || SignalLabDacPlanner.IsHardwareChannelSupported(caps, 0);
+            bool chBSupported = !enabled || caps == null || SignalLabDacPlanner.IsHardwareChannelSupported(caps, 1);
+            SendDacAButton.IsEnabled = enabled && chASupported;
+            SendDacBButton.IsEnabled = enabled && chBSupported;
+            StopDacAButton.IsEnabled = enabled && chASupported;
+            StopDacBButton.IsEnabled = enabled && chBSupported;
+            SyncDacButton.IsEnabled = enabled && chASupported && chBSupported;
         }
 
         /// <summary>R282p: the EFFECTIVE bits off the panel's combo
@@ -1434,7 +1795,8 @@ namespace Enf.OcsFFT.App.Views
         /// clamp is COUNTED (the R282m law).</summary>
         private ushort[] EncodeForPin(double[] loop, double vref,
             out double dcOffset, out int bits, out int clipped,
-            out int codeMin, out int codeMax)
+            out int codeMin, out int codeMax,
+            CalTable cal = null, int dacChannel = -1)
         {
             bits = ReadDacBits();
             dcOffset = 0.0;
@@ -1453,6 +1815,10 @@ namespace Enf.OcsFFT.App.Views
                     encodeLoop = new double[loop.Length];
                     for (int i = 0; i < loop.Length; i++) encodeLoop[i] = loop[i] + dcOffset;
                 }
+            }
+            if (cal != null && dacChannel >= 0)
+            {
+                encodeLoop = cal.CompensateDacTable(dacChannel, encodeLoop);
             }
             ushort[] codes = DacClock.EncodeCodes(encodeLoop, vref, bits, out clipped);
             codeMin = int.MaxValue; codeMax = int.MinValue;
@@ -1480,15 +1846,23 @@ namespace Enf.OcsFFT.App.Views
             }
             string label = channelB ? "B" : "A";
             ChannelState ch = channelB ? _chB : _chA;
-            double target, timclk, vref;
-            if (!double.TryParse(HwTargetBox.Text, System.Globalization.NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out target) || target <= 0
-                || !double.TryParse(HwTimclkBox.Text, System.Globalization.NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out timclk) || timclk <= 0
-                || !double.TryParse(HwVrefBox.Text, System.Globalization.NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out vref) || vref <= 0)
+            if (_xyPairStage != 0 && !XyUploadStillMatches())
             {
-                BoardOutText.Text = "Board: f*, TIMxCLK and Vref must be positive numbers.";
+                BoardOutText.Text = "XY pair changed while uploading; B/sync refused. A may still run: STOP A explicitly, then rebuild the pair.";
+                return;
+            }
+            double target, timclk, vref;
+            target = _xyPairStage != 0 ? _xyPairTargetHz : 0;
+            timclk = _xyPairStage != 0 ? _xyPairTimclkHz : 0;
+            string targetText = HasIntactXyArtPair() ? XyArtTargetBox.Text : HwTargetBox.Text;
+            if ((_xyPairStage == 0 && (!double.TryParse(targetText, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out target) || !(target > 0) || double.IsInfinity(target)
+                || !double.TryParse(HwTimclkBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out timclk) || !(timclk > 0) || double.IsInfinity(timclk)))
+                || !double.TryParse(HwVrefBox.Text, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out vref) || !(vref > 0) || double.IsInfinity(vref))
+            {
+                BoardOutText.Text = "Board: f*, TIMxCLK and Vref must be finite positive numbers.";
                 return;
             }
             double[] table = Effective(ch);
@@ -1499,7 +1873,8 @@ namespace Enf.OcsFFT.App.Views
             }
             // the seamless loop, capped at the BOARD'S table law (4096)
             LoopSeam.FirstReturnReport fr;
-            double[] loop = LoopSeam.CutToFirstReturn(table, 16, 4096, out fr);
+            string lutNote;
+            double[] loop = ResolveXyAwareLoop(table, 4096, out fr, out lutNote);
             if (loop == null)
             {
                 BoardOutText.Text = "Board: channel " + label + " REFUSED — the first return is not identifiable ("
@@ -1538,9 +1913,9 @@ namespace Enf.OcsFFT.App.Views
             double dcOffset;
             int dacBits, clipped, codeMin, codeMax;
             CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
-            loop = activeCal.CompensateDacTable(channelB ? 1 : 0, loop);
             ushort[] codes = EncodeForPin(loop, vref,
-                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax);
+                out dcOffset, out dacBits, out clipped, out codeMin, out codeMax,
+                activeCal, channelB ? 1 : 0);
             // R282ah: the pin's own volts + the ZOH number ride the verdict
             // (his >21 kHz attenuation bench needs BOTH on the line: the
             // pin volts are what the scope must read, the ZOH is what the
@@ -1565,6 +1940,18 @@ namespace Enf.OcsFFT.App.Views
                     + " (the one-session law: the editor never opens its own device; the scope owns the board).";
                 return;
             }
+            int hwChannel = channelB ? 1 : 0;
+            if (!SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, hwChannel))
+            {
+                BoardOutText.Text = "Board: DAC " + label + " (" + (channelB ? "PA5" : "PA4")
+                    + ") unavailable — connected board exposes "
+                    + SignalLabDacPlanner.SupportedDacChannels(board.Capabilities) + " hardware DAC channel(s).";
+                return;
+            }
+            // WPF controls belong to the dispatcher. Snapshot the buffer
+            // checkbox before dispatch: reading it in the worker throws a
+            // cross-thread exception BEFORE SET_DAC is ever put on the wire.
+            byte bufferMode = DacBufferMode();
             _dacUploadBusy = true;
             SetDacButtonsEnabled(false);
             BoardOutText.Text = "Board: uploading channel " + label + " — "
@@ -1599,10 +1986,15 @@ namespace Enf.OcsFFT.App.Views
                 string verdict;
                 try
                 {
+                    // R700b: the buffer state rides the CONFIG frame of this
+                    // very upload. A separate call first was fatal on an older
+                    // flash: SET_DAC with no N/PSC/ARR is refused there, and the
+                    // upload never happened (his "the DAC stopped reacting").
                     Enf.OcsFFT.Transport.EnfDacEcho echo = board.SetDacWaveform(
-                        channelB ? 1 : 0, codes, plan.Psc, plan.Arr, target);
-                    verdict = "Board: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
-                        + " RUNNING — the board's own echo: N=" + echo.Points
+                        channelB ? 1 : 0, codes, plan.Psc, plan.Arr, target,
+                        bufferMode);
+                    verdict = "Board ACK: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
+                        + " RUNNING per firmware (pin voltage NOT measured) — echo: N=" + echo.Points
                         + " PSC=" + echo.Psc + " ARR=" + echo.Arr
                         + " stored " + echo.Received + "/" + echo.Points
                         + " · " + pinNote
@@ -1621,10 +2013,14 @@ namespace Enf.OcsFFT.App.Views
                             ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
                                 + " samples CLIPPED (the pin saturates at 0/Vref — lower the scale/offset)"
                             : " — nothing clipped")
+                        + " · " + (bufferMode == 0
+                            ? "buffer OFF (MODE=010, R_DAC ~13k)"
+                            : "buffer ON (MODE=000)")
                         + (plan.RateAboveSpec
                             ? " — [!] fs " + EngineeringFormat.Format(plan.Fs, "Hz")
-                                + " is above the DAC's 1 Msps settle spec: full-scale steps will not settle"
-                                + " (the pacing is EXACT — the slew is the physics, yours to judge)"
+                                + (bufferMode == 0
+                                    ? " above 1 Msps on the unbuffered path: use a high-Z load"
+                                    : " is above the DAC's 1 Msps buffered spec — untick \"DAC output buffer ON\" for the unbuffered path")
                             : "");
                 }
                 catch (Exception ex)
@@ -1633,11 +2029,10 @@ namespace Enf.OcsFFT.App.Views
                         + (ex.Message.IndexOf("bad command", StringComparison.OrdinalIgnoreCase) >= 0
                             ? " → the flash predates R282m (reflash the board)."
                             : "")
-                        // R282aa: a refusal never stops the channel — the pin
-                        // keeps playing the PREVIOUS program, which is exactly
-                        // how a refused retune reads as «a wildly-off weak
-                        // signal» on the bench
-                        + " — the channel keeps its PREVIOUS program (a refusal never stops it).";
+                        // Preflight refusal may preserve the old program;
+                        // config/data-stage refusal may have stopped it.
+                        // Never infer the pin's state from this exception.
+                        + " — output state unknown; check board log and PA4/PA5.";
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -1658,6 +2053,31 @@ namespace Enf.OcsFFT.App.Views
                     _dacUploadBusy = false;
                     SetDacButtonsEnabled(true);
                     RenderAll();
+                    if (_xyPairStage != 0)
+                    {
+                        if (verdict.IndexOf("RUNNING", StringComparison.Ordinal) < 0)
+                            _xyPairStage = 0; // never sync a half-programmed pair
+                        else if (_xyPairStage == 1 && !channelB)
+                        {
+                            if (!XyUploadStillMatches())
+                            {
+                                _xyPairStage = 0;
+                                BoardOutText.Text = "XY geometry/output changed during A upload; B/sync cancelled. A may run: STOP A explicitly and rebuild.";
+                            }
+                            else
+                            {
+                                _xyPairStage = 2;
+                                SendToBoard(true);
+                                if (!_dacUploadBusy) _xyPairStage = 0;
+                            }
+                        }
+                        else if (_xyPairStage == 2 && channelB)
+                        {
+                            _xyPairStage = 0;
+                            if (XyUploadStillMatches()) OnSyncDac(this, new RoutedEventArgs());
+                            else BoardOutText.Text = "XY pair changed during B upload; no sync. STOP A/B explicitly and rebuild.";
+                        }
+                    }
                 }));
             });
         }
@@ -1738,8 +2158,8 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     board.SetDacStop(channelB ? 1 : 0);
-                    verdict = "Board: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
-                        + " parked — the pin rests, the table stays on the board (Send arms it again).";
+                    verdict = "Board ACK: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
+                        + " STOP accepted (pin voltage not measured; older firmware may leave boot tones playing).";
                 }
                 catch (Exception ex)
                 {
@@ -1777,18 +2197,15 @@ namespace Enf.OcsFFT.App.Views
             RenderAll();
         }
 
-        /// <summary>Place/re-place the cursors on one chart: the stored
-        /// positions when they exist, otherwise the honest defaults — A/B
-        /// at the measured period (the first two rising midline crossings),
-        /// C/D at the table's max/min (ΔV = Vpp).</summary>
-        private void ApplyCursors(ChannelState ch, SimpleLineChart chart)
+        private void ApplyCursors(ChannelState ch)
         {
-            if (CursorsToggle == null) return;
+            if (CursorsToggle == null || ScopeChart == null) return;
             double[] eff = Effective(ch);
-            bool on = CursorsToggle.IsChecked == true && eff != null && eff.Length >= 2 && ch.Fs > 0;
+            bool allowView = _view == ViewMode.ChA || _view == ViewMode.ChB || _view == ViewMode.Overlay;
+            bool on = allowView && CursorsToggle.IsChecked == true && eff != null && eff.Length >= 2 && ch.Fs > 0;
             if (!on)
             {
-                chart.SetCursors(false, false, 0, 0, 0, 0);
+                ScopeChart.SetCursors(false, false, 0, 0, 0, 0);
                 return;
             }
             double duration = (eff.Length - 1) / ch.Fs;
@@ -1808,19 +2225,19 @@ namespace Enf.OcsFFT.App.Views
                 ch.CursorVoltD = min;
                 ch.CursorsPlaced = true;
             }
-            // clamp into the window (a rebuild may have shortened it)
             if (ch.CursorTimeA < 0) ch.CursorTimeA = 0;
             if (ch.CursorTimeB < 0) ch.CursorTimeB = 0;
             if (ch.CursorTimeA > duration) ch.CursorTimeA = duration;
             if (ch.CursorTimeB > duration) ch.CursorTimeB = duration;
-            chart.SetCursors(true, true, ch.CursorTimeA, ch.CursorTimeB, ch.CursorVoltC, ch.CursorVoltD);
+            ScopeChart.SetCursors(true, true, ch.CursorTimeA, ch.CursorTimeB, ch.CursorVoltC, ch.CursorVoltD);
         }
 
-        private void OnChartCursorMoved(ChannelState ch, SimpleLineChart chart)
+        private void OnChartCursorMoved()
         {
-            if (CursorsToggle == null || CursorsToggle.IsChecked != true) return;
+            if (CursorsToggle == null || CursorsToggle.IsChecked != true || ScopeChart == null) return;
+            ChannelState ch = (_view == ViewMode.ChB) ? _chB : (_view == ViewMode.ChA ? _chA : Active);
             double a, b, c, d;
-            chart.GetCursorPositions(out a, out b, out c, out d);
+            ScopeChart.GetCursorPositions(out a, out b, out c, out d);
             ch.CursorTimeA = a;
             ch.CursorTimeB = b;
             ch.CursorVoltC = c;
@@ -1941,183 +2358,84 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Views: A·B / SUM / XY  (+ the V/div + s/div rungs)
+        // Views: CH A / CH B / A&B Overlay / Math Result / XY
         // ==================================================================
         private void SetView(ViewMode mode)
         {
             _view = mode;
-            PaintSegment(ViewAbButton, mode == ViewMode.Ab);
-            PaintSegment(ViewSumButton, mode == ViewMode.Sum);
+            PaintSegment(ViewChAButton, mode == ViewMode.ChA);
+            PaintSegment(ViewChBButton, mode == ViewMode.ChB);
+            PaintSegment(ViewOverlayButton, mode == ViewMode.Overlay);
+            PaintSegment(ViewSumButton, mode == ViewMode.MathResult);
             PaintSegment(ViewXyButton, mode == ViewMode.Xy);
-            // R228 (corrected): the charts own the space — one chart per FULL
-            // PAGE, the scroll walks the four pages; the buttons JUMP to
-            // their page. Each page is exactly one viewport tall, so page k
-            // starts at k × ViewportHeight.
-            if (ChartsScroll != null)
-            {
-                if (mode == ViewMode.Sum)
-                    ChartsScroll.ScrollToVerticalOffset(2.0 * ChartsScroll.ViewportHeight);
-                else if (mode == ViewMode.Xy)
-                    ChartsScroll.ScrollToVerticalOffset(3.0 * ChartsScroll.ViewportHeight);
-                else
-                    ChartsScroll.ScrollToHome();
-            }
+            if (_drawMode) ApplyDrawMode();
             RenderAll();
         }
 
-        /// <summary>R228: is chart page k (0=A, 1=B, 2=SUM, 3=XY) on screen
-        /// right now? A full-page chart renders when its page is visible —
-        /// the SUM beat (up to the 16M cap) and the Lissajous never burn
-        /// time on pages nobody is looking at.</summary>
-        private bool PageVisible(int pageIndex)
+        private void OnViewChA(object sender, RoutedEventArgs e)
         {
-            if (ChartsScroll == null) return pageIndex == 0;
-            double h = ChartsScroll.ViewportHeight;
-            if (h <= 0) return pageIndex == 0;
-            double top = pageIndex * h;
-            return ChartsScroll.VerticalOffset < top + h
-                && ChartsScroll.VerticalOffset + h > top;
+            SetEditingChannel(false);
+            SetView(ViewMode.ChA);
         }
 
-        private void OnChartsScrollChanged(object sender, ScrollChangedEventArgs e)
+        private void OnViewChB(object sender, RoutedEventArgs e)
         {
-            // a page scrolled into view renders NOW (tables may have changed
-            // while it was off-screen)
-            if (PageVisible(2)) RenderSum();
-            if (PageVisible(3)) RenderXy();
+            SetEditingChannel(true);
+            SetView(ViewMode.ChB);
         }
 
-        private void OnViewAb(object sender, RoutedEventArgs e) { SetView(ViewMode.Ab); }
-        private void OnViewSum(object sender, RoutedEventArgs e) { SetView(ViewMode.Sum); }
+        private void OnViewOverlay(object sender, RoutedEventArgs e) { SetView(ViewMode.Overlay); }
+        private void OnViewSum(object sender, RoutedEventArgs e) { SetView(ViewMode.MathResult); }
         private void OnViewXy(object sender, RoutedEventArgs e) { SetView(ViewMode.Xy); }
         private void OnNativeRawTablePreviewClicked(object sender, RoutedEventArgs e)
         {
             OnNativeRawTablePreview(sender, e);
         }
 
-        private void OnAvDivChanged(object sender, SelectionChangedEventArgs e)
+        private void OnZoomFit(object sender, RoutedEventArgs e) { if (ScopeChart != null) ScopeChart.ZoomExtents(); }
+        private void OnZoomIn(object sender, RoutedEventArgs e) { if (ScopeChart != null) ScopeChart.ZoomIn(); }
+        private void OnZoomOut(object sender, RoutedEventArgs e) { if (ScopeChart != null) ScopeChart.ZoomOut(); }
+
+        private void OnChartVdivChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ChartA == null) return;
-            ApplyVdiv(AvDivCombo, ChartA);
+            if (ScopeChart == null) return;
+            ApplyRungs();
         }
 
-        private void OnBvDivChanged(object sender, SelectionChangedEventArgs e)
+        private void OnChartSdivChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ChartB == null) return;
-            ApplyVdiv(BvDivCombo, ChartB);
+            if (ScopeChart == null) return;
+            ApplyRungs();
         }
 
-        private void OnSumVdivChanged(object sender, SelectionChangedEventArgs e)
+        private void ApplyRungs()
         {
-            if (ChartSum == null) return;
-            ApplyVdiv(SumVdivCombo, ChartSum);
-        }
-
-        /// <summary>The R215 law: 'auto' fits the data; a rung pins the Y
-        /// axis to 8 zero-centred divisions and it STICKS.</summary>
-        private static void ApplyVdiv(ComboBox combo, SimpleLineChart chart)
-        {
-            int index = combo.SelectedIndex;
-            if (index <= 0)
+            if (ScopeChart == null || ChartVdivCombo == null || ChartSdivCombo == null) return;
+            if (_view == ViewMode.Xy)
             {
-                chart.SetAxisAutoRange(true, true);
+                ScopeChart.SetAxisAutoRange(true, true);
                 return;
             }
-            double vdiv = VdivLadder[index - 1];
-            chart.SetAxisAutoRange(true, false);
-            chart.SetYRange(-4.0 * vdiv, 4.0 * vdiv);
-        }
-
-        private void OnAsDivChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (ChartA == null || _chA.Table == null) return;
-            ApplySdiv(AsDivCombo, ChartA, _chA.Table.Length / _chA.Fs);
-        }
-
-        private void OnBsDivChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (ChartB == null || _chB.Table == null) return;
-            ApplySdiv(BsDivCombo, ChartB, _chB.Table.Length / _chB.Fs);
-        }
-
-        /// <summary>The time law: 'auto' fits the whole table; a rung
-        /// windows 10 divisions from t = 0 (the scope graticule — the
-        /// signal may occupy part of it).</summary>
-        private static void ApplySdiv(ComboBox combo, SimpleLineChart chart, double duration)
-        {
-            int index = combo.SelectedIndex;
-            if (index <= 0 || double.IsNaN(duration) || duration <= 0)
+            bool autoX = ChartSdivCombo.SelectedIndex <= 0;
+            bool autoY = ChartVdivCombo.SelectedIndex <= 0;
+            ScopeChart.SetAxisAutoRange(autoX, autoY);
+            if (!autoY)
             {
-                chart.SetAxisAutoRange(true, true);
-                return;
+                double vdiv = VdivLadder[ChartVdivCombo.SelectedIndex - 1];
+                ScopeChart.SetYRange(-4.0 * vdiv, 4.0 * vdiv);
             }
-            double window = 10.0 * SdivLadder[index - 1];
-            chart.SetAxisAutoRange(false, true);
-            chart.SetXRange(0, window);
+            if (!autoX)
+            {
+                double window = 10.0 * SdivLadder[ChartSdivCombo.SelectedIndex - 1];
+                ScopeChart.SetXRange(0, window);
+            }
         }
 
         // ==================================================================
-        // Render (the honest WYSIWYG: charts carry the EFFECTIVE tables)
+        // Render (unified NativeScopeChart WYSIWYG)
         // ==================================================================
-        private void RenderAll()
+        private void UpdateCachedSpan(ChannelState ch)
         {
-            RenderChannel(_chA, ChartA, ReadoutAText, "A", AvDivCombo, AsDivCombo);
-            RenderChannel(_chB, ChartB, ReadoutBText, "B", BvDivCombo, BsDivCombo);
-            RenderSum();
-            RenderXy();
-            UpdateSeamText();
-            ApplyCursors(_chA, ChartA);
-            ApplyCursors(_chB, ChartB);
-            UpdateCursorReadout();
-        }
-
-        private void RenderChannel(ChannelState ch, SimpleLineChart chart, TextBlock readout,
-            string label, ComboBox vdivCombo, ComboBox sdivCombo)
-        {
-            double[] effective = Effective(ch);
-            if (effective == null)
-            {
-                chart.ClearAll();
-                readout.Text = label + ": no table yet";
-                return;
-            }
-            // R282n (his «اند همون اول نشون میده — کدومش درسته؟» verdict):
-            // the trace draws EXACTLY the table's N samples — the last one
-            // sits one natural step below the start (the wrap supplies that
-            // step; forcing it onto the start would play the start twice).
-            // The loop is told by the GHOST: the first G samples re-drawn,
-            // dimmed and dashed, one loop-length to the right — the viewer
-            // SEES the wrap continue without a fake 289th data point.
-            chart.SetLineData(0, effective, ch.Fs, _profile.ScopeMaxPointsPerRender);
-            int ghostLen = Math.Min(64, Math.Max(4, effective.Length / 8));
-            if (effective.Length >= 16)
-            {
-                var ghost = new double[ghostLen];
-                Array.Copy(effective, ghost, ghostLen);
-                chart.SetLineData(1, ghost, ch.Fs,
-                    effective.Length / ch.Fs, _profile.ScopeMaxPointsPerRender);
-                chart.SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.0, new double[] { 2, 3 });
-                chart.SetLineVisible(1, true);
-            }
-            else
-            {
-                chart.SetLineVisible(1, false);
-            }
-            // re-apply the rungs (SetLineData re-ranges)
-            if (vdivCombo.SelectedIndex > 0) ApplyVdiv(vdivCombo, chart);
-            if (sdivCombo.SelectedIndex > 0) ApplySdiv(sdivCombo, chart, effective.Length / ch.Fs);
-
-            int maxAt = 0, minAt = 0;
-            double min = double.PositiveInfinity, max = double.NegativeInfinity, sumSquares = 0;
-            for (int i = 0; i < effective.Length; i++)
-            {
-                double v = effective[i];
-                if (v < min) { min = v; minAt = i; }
-                if (v > max) { max = v; maxAt = i; }
-                sumSquares += v * v;
-            }
-            // R282ak: the SOURCE table's own span, cached for the range
-            // fit's pen inverse (the fit maps THIS span onto the range)
             if (ch.Table != null && ch.Table.Length > 0)
             {
                 double tmin = double.PositiveInfinity, tmax = double.NegativeInfinity;
@@ -2130,14 +2448,124 @@ namespace Enf.OcsFFT.App.Views
                 ch.TableMax = tmax;
                 ch.TableSpanKnown = tmax > tmin;
             }
-            // R226: ONE deterministic annotation pipeline — clear, then add
-            // exactly what is on (this also ends the old additive leak, where
-            // repeated renders stacked duplicate peak markers while peaks stayed on)
-            chart.ClearMarkers();
-            // R224: the peak markers (each channel's own max/min)
+        }
+
+        private string FormatChannelReadout(ChannelState ch, string label, double[] effective)
+        {
+            int maxAt = 0, minAt = 0;
+            double min = double.PositiveInfinity, max = double.NegativeInfinity, sumSquares = 0;
+            for (int i = 0; i < effective.Length; i++)
+            {
+                double v = effective[i];
+                if (v < min) { min = v; minAt = i; }
+                if (v > max) { max = v; maxAt = i; }
+                sumSquares += v * v;
+            }
+            double rms = Math.Sqrt(sumSquares / effective.Length);
+            double peak = Math.Max(Math.Abs(min), Math.Abs(max));
+            double seamRho = LoopSeam.SeamRatio(effective);
+            return label + ": " + effective.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " smp · fs " + EngineeringFormat.Format(ch.Fs, "Hz")
+                + " · loop " + EngineeringFormat.Format(effective.Length / ch.Fs, "s")
+                + " (f " + EngineeringFormat.Format(ch.Fs / effective.Length, "Hz") + ")"
+                + (string.IsNullOrEmpty(ch.PinNote) ? "" : " · PIN: " + ch.PinNote)
+                + (string.IsNullOrEmpty(ch.PinVoltsNote) ? "" : " · " + ch.PinVoltsNote)
+                + " · " + EngineeringFormat.Format(max - min, "Vpp")
+                + " · out: " + OutputLawNote(ch)
+                + " · RMS " + EngineeringFormat.Format(rms, "V")
+                + " · " + ArbTableOps.DbmInto(peak, 50).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω"
+                + (ch.Invert ? " · inverted" : "")
+                + " · seam ρ=" + FormatRho(seamRho) + (LoopSeam.IsSeamless(effective) ? " ✓" : " ✗");
+        }
+
+        private void SetBadge(string text, byte r, byte g, byte b)
+        {
+            if (ViewBadgeText != null) ViewBadgeText.Text = text;
+            if (ViewBadgeBorder != null)
+            {
+                ViewBadgeBorder.Background = new System.Windows.Media.SolidColorBrush(
+                    System.Windows.Media.Color.FromRgb(r, g, b));
+            }
+        }
+
+        private void RenderAll()
+        {
+            if (ScopeChart == null) return;
+            UpdateCachedSpan(_chA);
+            UpdateCachedSpan(_chB);
+            ScopeChart.ClearAll();
+            ScopeChart.ClearHorizontalGuides();
+
+            if (_view == ViewMode.ChA)
+            {
+                SetBadge("AO1 · A", 0xF0, 0x8C, 0x1E);
+                RenderSingleChannelView(_chA, "A", 0xF0, 0x8C, 0x1E);
+            }
+            else if (_view == ViewMode.ChB)
+            {
+                SetBadge("AO2 · B", 0x39, 0xB7, 0xD8);
+                RenderSingleChannelView(_chB, "B", 0x39, 0xB7, 0xD8);
+            }
+            else if (_view == ViewMode.Overlay)
+            {
+                SetBadge("AO1 + AO2 · OVERLAY", 0x7A, 0xC6, 0xF0);
+                RenderOverlayView();
+            }
+            else if (_view == ViewMode.MathResult)
+            {
+                SetBadge("MATH (A op B)", 0x5F, 0xBF, 0x6E);
+                RenderMathView();
+            }
+            else
+            {
+                SetBadge("A (X) vs B (Y) · XY", 0xB4, 0x8C, 0xE0);
+                RenderXyView();
+            }
+
+            UpdateSeamText();
+            ApplyCursors(_view == ViewMode.ChB ? _chB : (_view == ViewMode.ChA ? _chA : Active));
+            UpdateCursorReadout();
+        }
+
+        private void RenderSingleChannelView(ChannelState ch, string label, byte r, byte g, byte b)
+        {
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
+            double[] effective = Effective(ch);
+            if (effective == null)
+            {
+                ChartReadoutText.Text = label + ": no table yet";
+                ViewNoteText.Text = "";
+                return;
+            }
+            ScopeChart.SetLineStroke(0, r, g, b, 1.8, null);
+            ScopeChart.SetLineData(0, effective, ch.Fs, _profile.ScopeMaxPointsPerRender);
+            ScopeChart.SetLineVisible(0, true);
+            int ghostLen = Math.Min(64, Math.Max(4, effective.Length / 8));
+            if (effective.Length >= 16)
+            {
+                var ghost = new double[ghostLen];
+                Array.Copy(effective, ghost, ghostLen);
+                ScopeChart.SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.1, new double[] { 2, 3 });
+                ScopeChart.SetLineData(1, ghost, ch.Fs,
+                    effective.Length / ch.Fs, _profile.ScopeMaxPointsPerRender);
+                ScopeChart.SetLineVisible(1, true);
+            }
+            else
+            {
+                ScopeChart.SetLineVisible(1, false);
+            }
+            ApplyRungs();
+
+            int maxAt = 0, minAt = 0;
+            double min = double.PositiveInfinity, max = double.NegativeInfinity;
+            for (int i = 0; i < effective.Length; i++)
+            {
+                if (effective[i] < min) { min = effective[i]; minAt = i; }
+                if (effective[i] > max) { max = effective[i]; maxAt = i; }
+            }
             if (_markPeaks)
             {
-                chart.SetPointMarkers(
+                ScopeChart.SetPointMarkers(
                     new double[] { maxAt / ch.Fs, minAt / ch.Fs },
                     new string[]
                     {
@@ -2145,16 +2573,10 @@ namespace Enf.OcsFFT.App.Views
                         "min " + EngineeringFormat.Format(min, "V") + " @ " + EngineeringFormat.Format(minAt / ch.Fs, "s")
                     });
             }
-            // R226: the SEAM GAUGE — the dashed midline + the start/end lines.
-            // The start line sits at the FIRST sample's value, the end line at
-            // the LAST sample's value: when the loop is continuous they LAND ON
-            // EACH OTHER (the pin output never pops at the repeat point); their
-            // separation IS the seam step. Judged on the EFFECTIVE (output)
-            // table — the pin is the judge, not the picture.
             if (_seamGuides && effective.Length >= 2)
             {
                 double mid = 0.5 * (min + max);
-                chart.SetHorizontalGuides(
+                ScopeChart.SetHorizontalGuides(
                     new double[] { mid, effective[0], effective[effective.Length - 1] },
                     new string[]
                     {
@@ -2164,88 +2586,109 @@ namespace Enf.OcsFFT.App.Views
                     },
                     new bool[] { true, true, false });
             }
-            double rms = Math.Sqrt(sumSquares / effective.Length);
-            double peak = Math.Max(Math.Abs(min), Math.Abs(max));
-            // R282n (his «این فرکانس‌ها چرت هستن» verdict): the 48 kHz and
-            // its derived f are the AUTHORING grid (the expression's own
-            // time axis) — the PIN's frequency comes from the DAC plan
-            // (the pacing timer), and it rides this line as its own fact.
-            readout.Text = label + ": " + effective.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " smp · authoring fs " + EngineeringFormat.Format(ch.Fs, "Hz")
-                + " · loop " + EngineeringFormat.Format(effective.Length / ch.Fs, "s")
-                + " (f " + EngineeringFormat.Format(ch.Fs / effective.Length, "Hz")
-                + " at the authoring fs)"
-                + (string.IsNullOrEmpty(ch.PinNote)
-                    ? " · PIN: not planned — Compute or → DAC"
-                    : " · PIN: " + ch.PinNote)
-                + (string.IsNullOrEmpty(ch.PinVoltsNote)
-                    ? ""
-                    : " · " + ch.PinVoltsNote)
-                + " · " + EngineeringFormat.Format(max - min, "Vpp")
-                + " · out: " + OutputLawNote(ch)
-                + " · peak " + EngineeringFormat.Format(peak, "V")
-                + " · RMS " + EngineeringFormat.Format(rms, "V")
-                + " · " + ArbTableOps.DbmInto(peak, 50).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω"
-                + (peak > 10 ? " · OVER ±10 V" : "")
-                + (ch.Invert ? " · inverted" : "");
-            // R225: the seam verdict on the OUTPUT table (the pin is the judge)
-            double seamRho = LoopSeam.SeamRatio(effective);
-            readout.Text += " · seam ρ=" + FormatRho(seamRho) + (LoopSeam.IsSeamless(effective) ? " ✓" : " ✗");
+            ChartReadoutText.Text = FormatChannelReadout(ch, label, effective);
+            ViewNoteText.Text = "";
         }
 
-        private void RenderSum()
+        private void RenderOverlayView()
         {
-            if (!PageVisible(2) && _view != ViewMode.Sum) return;
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
+            double[] a = Effective(_chA);
+            double[] b = Effective(_chB);
+            if (a == null && b == null)
+            {
+                ChartReadoutText.Text = "A & B Overlay: build A and/or B first.";
+                return;
+            }
+            if (a != null)
+            {
+                ScopeChart.SetLineStroke(0, 0xF0, 0x8C, 0x1E, 1.8, null);
+                ScopeChart.SetLineData(0, a, _chA.Fs, _profile.ScopeMaxPointsPerRender);
+                ScopeChart.SetLineVisible(0, true);
+            }
+            else ScopeChart.SetLineVisible(0, false);
+
+            if (b != null)
+            {
+                ScopeChart.SetLineStroke(1, 0x39, 0xB7, 0xD8, 1.6, null);
+                ScopeChart.SetLineData(1, b, _chB.Fs, _profile.ScopeMaxPointsPerRender);
+                ScopeChart.SetLineVisible(1, true);
+            }
+            else ScopeChart.SetLineVisible(1, false);
+
+            ApplyRungs();
+            ChartReadoutText.Text = (a != null ? "A: " + a.Length + " smp @ " + EngineeringFormat.Format(_chA.Fs, "Hz") : "A: —")
+                + "   |   "
+                + (b != null ? "B: " + b.Length + " smp @ " + EngineeringFormat.Format(_chB.Fs, "Hz") : "B: —");
+            ViewNoteText.Text = "Orange = A · Cyan = B";
+        }
+
+        private void RenderMathView()
+        {
+            ScopeChart.SetAxisStyle("Time (s)", "Voltage (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             double[] a = Effective(_chA);
             double[] b = Effective(_chB);
             if (a == null || b == null)
             {
-                ChartSum.ClearAll();
-                SumReadoutText.Text = "SUM: both channels need tables.";
+                ChartReadoutText.Text = "Math (A op B): both channels need tables.";
+                ViewNoteText.Text = "";
                 return;
             }
             try
             {
+                char op = MathOpCombo != null && MathOpCombo.SelectedIndex == 1 ? '-'
+                    : (MathOpCombo != null && MathOpCombo.SelectedIndex == 2 ? '*' : '+');
+                string opName = op == '+' ? "A + B" : (op == '-' ? "A − B" : "A × B");
                 bool truncated;
                 long lcm;
-                double[] sum = ArbTableOps.SumLoop(a, _chA.Fs, b, _chB.Fs, SumCapSamples,
+                double[] combined = ArbTableOps.CombineLoop(a, _chA.Fs, b, _chB.Fs, op, SumCapSamples,
                     out truncated, out lcm);
-                ChartSum.SetLineData(0, sum, _chA.Fs, _profile.ScopeMaxPointsPerRender);
-                if (SumVdivCombo.SelectedIndex > 0) ApplyVdiv(SumVdivCombo, ChartSum);
-                SumReadoutText.Text = "SUM: period LCM(" + a.Length + ", " + b.Length + ") = "
+                ScopeChart.SetLineStroke(0, 0x5F, 0xBF, 0x6E, 1.8, null);
+                ScopeChart.SetLineData(0, combined, _chA.Fs, _profile.ScopeMaxPointsPerRender);
+                ScopeChart.SetLineVisible(0, true);
+                ScopeChart.SetLineVisible(1, false);
+                ApplyRungs();
+                ChartReadoutText.Text = opName + ": period LCM(" + a.Length + ", " + b.Length + ") = "
                     + lcm.ToString("N0", CultureInfo.InvariantCulture) + " samples ("
                     + EngineeringFormat.Format(lcm / _chA.Fs, "s") + " — the true beat)"
-                    + (truncated ? " · window capped at " + SumCapSamples.ToString("N0", CultureInfo.InvariantCulture)
-                        + " (honest truncation)" : "")
-                    + (a.Length != b.Length ? " · lengths differ — the beat is real, not an artifact" : "");
+                    + (truncated ? " · window capped at " + SumCapSamples.ToString("N0", CultureInfo.InvariantCulture) : "")
+                    + (a.Length != b.Length ? " · lengths differ — beat is real" : "");
                 ViewNoteText.Text = "";
             }
             catch (Exception ex)
             {
-                ChartSum.ClearAll();
-                SumReadoutText.Text = "SUM: " + ex.Message;
+                ScopeChart.ClearAll();
+                ChartReadoutText.Text = "Math view: " + ex.Message;
             }
         }
 
-        private void RenderXy()
+        private void RenderXyView()
         {
-            if (!PageVisible(3) && _view != ViewMode.Xy) return;
+            ScopeChart.SetAxisStyle("AO1 · A (V)", "AO2 · B (V)", Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             double[] a = Effective(_chA);
             double[] b = Effective(_chB);
             if (a == null || b == null)
             {
-                ChartXy.ClearTrace();
-                XyReadoutText.Text = "XY: both channels need tables.";
+                ChartReadoutText.Text = "XY: both channels need tables.";
+                ViewNoteText.Text = "";
                 return;
             }
             double[] xs, ys;
             ArbTableOps.XyPairs(a, b, out xs, out ys);
-            ChartXy.SetTrace(xs, ys, _profile.ScopeMaxPointsPerRender);
-            XyReadoutText.Text = "XY: " + xs.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " points (the shortest table: " + a.Length + " vs " + b.Length + ")"
-                + (a.Length != b.Length
-                    ? " · the lengths differ — the real trace DRIFTS; resample one channel to see the steady figure"
-                    : "");
+            ScopeChart.SetAxisAutoRange(true, true);
+            ScopeChart.SetLineStroke(0, 0xB4, 0x8C, 0xE0, 1.7, null);
+            ScopeChart.SetParametricData(0, xs, ys);
+            ScopeChart.SetLineVisible(0, true);
+            ScopeChart.SetLineVisible(1, false);
+            ChartReadoutText.Text = "XY: " + xs.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " points (A=" + a.Length + ", B=" + b.Length + ")"
+                + (HasIntactXyArtPair()
+                    ? " · PREVIEW figure " + EngineeringFormat.Format(_xyArtTurns * _chA.Fs / a.Length, "Hz")
+                        + " (" + _xyArtTurns + " turns/table; board frequency is f* in XY Studio)"
+                    : a.Length != b.Length
+                        ? " · lengths differ — real trace drifts; resample to stabilize"
+                        : " · no paired-shape frequency metadata");
+            ViewNoteText.Text = "";
         }
 
         // ==================================================================
@@ -2278,8 +2721,8 @@ namespace Enf.OcsFFT.App.Views
             _chA.Invert = false;
             _chA.RangeFit = false;
             _chA.SourceNote = string.IsNullOrWhiteSpace(sourceNote) ? "Signal Lab" : sourceNote.Trim();
-            if (AvDivCombo != null) AvDivCombo.SelectedIndex = 0;
-            if (AsDivCombo != null) AsDivCombo.SelectedIndex = 0;
+            if (ChartVdivCombo != null) ChartVdivCombo.SelectedIndex = 0;
+            if (ChartSdivCombo != null) ChartSdivCombo.SelectedIndex = 0;
             SetEditingChannel(false);
             UpdateOpButtons();
             RenderAll();
@@ -2315,10 +2758,8 @@ namespace Enf.OcsFFT.App.Views
             _chB.Invert = false;
             _chB.RangeFit = false;
             _chB.SourceNote = baseNote + " (B)";
-            if (AvDivCombo != null) AvDivCombo.SelectedIndex = 0;
-            if (AsDivCombo != null) AsDivCombo.SelectedIndex = 0;
-            if (BvDivCombo != null) BvDivCombo.SelectedIndex = 0;
-            if (BsDivCombo != null) BsDivCombo.SelectedIndex = 0;
+            if (ChartVdivCombo != null) ChartVdivCombo.SelectedIndex = 0;
+            if (ChartSdivCombo != null) ChartSdivCombo.SelectedIndex = 0;
             SetEditingChannel(false);
             UpdateOpButtons();
             RenderAll();
@@ -2400,6 +2841,17 @@ namespace Enf.OcsFFT.App.Views
                     LengthText = _chB.LengthText, SourceNote = _chB.SourceNote
                 };
                 UnifiedCapture capture = ArbEditorSession.ToCapture(a, b);
+                if (HasIntactXyArtPair())
+                {
+                    capture.SourceParams["xy_art_shape"] = _xyArtShape;
+                    capture.SourceParams["xy_art_turns"] = _xyArtTurns;
+                    capture.SourceParams["xy_art_target_hz"] = XyArtTargetBox.Text;
+                    if (_xyArtShape == 8)
+                    {
+                        capture.SourceParams["xy_art_formula_x"] = XyFormulaX.Text;
+                        capture.SourceParams["xy_art_formula_y"] = XyFormulaY.Text;
+                    }
+                }
                 var dialog = new Microsoft.Win32.SaveFileDialog
                 {
                     Title = "Save the editor session",
@@ -2432,11 +2884,43 @@ namespace Enf.OcsFFT.App.Views
                 ArbEditorSession.FromCapture(capture, out a, out b);
                 LoadChannelData(_chA, a);
                 LoadChannelData(_chB, b);
+                _xyArtTableA = _xyArtTableB = null;
+                _xyArtTurns = 0;
+                var p = capture.SourceParams;
+                if (p != null && _chA.SourceNote.StartsWith("XY Art ", StringComparison.Ordinal)
+                    && _chA.SourceNote.EndsWith(" · X", StringComparison.Ordinal)
+                    && _chB.SourceNote.StartsWith("XY Art ", StringComparison.Ordinal)
+                    && _chB.SourceNote.EndsWith(" · Y", StringComparison.Ordinal))
+                {
+                    int shape = Dicts.AsInt(p, "xy_art_shape", -1);
+                    int turns = Dicts.AsInt(p, "xy_art_turns", 0);
+                    if (shape >= 0 && shape <= 8 && turns >= 1 && turns <= 16
+                        && _chA.Table.Length == _chB.Table.Length
+                        && _chA.Table.Length >= 64 * turns && _chA.Fs == _chB.Fs
+                        && (shape != 8 || (p.ContainsKey("xy_art_formula_x")
+                            && p.ContainsKey("xy_art_formula_y")
+                            && _chA.Table.Length % turns == 0)))
+                    {
+                        if (shape == 8)
+                        {
+                            XyFormulaX.Text = Dicts.AsString(p, "xy_art_formula_x", "");
+                            XyFormulaY.Text = Dicts.AsString(p, "xy_art_formula_y", "");
+                        }
+                        _xyArtShape = shape;
+                        XyArtShape.SelectedIndex = shape;
+                        XyArtTurns.Text = turns.ToString(CultureInfo.InvariantCulture);
+                        XyArtPoints.Text = _chA.Table.Length.ToString(CultureInfo.InvariantCulture);
+                        XyArtTargetBox.Text = Dicts.AsString(p, "xy_art_target_hz", "200");
+                        _xyArtTableA = _chA.Table; _xyArtTableB = _chB.Table;
+                        _xyArtTurns = turns;
+                    }
+                }
                 _undoA.Clear();
                 _undoB.Clear();
                 SetEditingChannel(false);
                 UpdateOpButtons();
                 RenderAll();
+                UpdateXyArtClockReadout();
                 HintText.Text = "Session recalled: A (" + _chA.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " smp) + B (" + _chB.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " smp) — the settings and the authored sources came back too.";
@@ -2473,6 +2957,34 @@ namespace Enf.OcsFFT.App.Views
         {
             return int.TryParse((text ?? "").Trim(), NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out value);
+        }
+
+        private void OnLoadIecEsdStd(object sender, RoutedEventArgs e) { LoadStandardArbZ3(0, false); }
+        private void OnLoadIeee181Std(object sender, RoutedEventArgs e) { LoadStandardArbZ3(1, false); }
+        private void OnLoadPrbs7Std(object sender, RoutedEventArgs e) { LoadStandardArbZ3(2, false); }
+        private void OnLoadSincCompStd(object sender, RoutedEventArgs e) { LoadStandardArbZ3(3, true); }
+
+        private void LoadStandardArbZ3(int kind, bool useSincComp)
+        {
+            double fs = 100000.0;
+            int len = 256;
+            TryParseDouble(SampleRateBox.Text, out fs);
+            TryParseInt(LengthBox.Text, out len);
+            if (fs < 1000.0) fs = 100000.0;
+            if (len < 64) len = 256;
+            ArbStandardPulseResult res = PhaseZ3OfflineBenchAndScpiEngine.GenerateStandardArbWaveform(kind, len, fs);
+            BuiltTable(useSincComp ? res.SincCompensatedVolts : res.WaveformVolts, fs, res.Summary);
+            HintText.Text = res.Summary;
+        }
+
+        private void OnLoadAc2WaveletArb(object sender, RoutedEventArgs e)
+        {
+            double fs = 100000.0;
+            TryParseDouble(SampleRateBox.Text, out fs);
+            if (fs < 1000.0) fs = 100000.0;
+            WaveletDenoiseAndMatchedAc2Result res = DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.28, 16.0);
+            BuiltTable(res.DwtVisuShrinkClean, fs, res.Summary);
+            HintText.Text = "AC2 DWT VisuShrink Denoised & Savitzky-Golay Pulse Loaded to ARB Buffer: " + res.Summary;
         }
     }
 }

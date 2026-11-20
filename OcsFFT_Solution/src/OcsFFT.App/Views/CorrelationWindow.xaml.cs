@@ -1,4 +1,4 @@
-﻿// R193 (A8): the correlation view window — the UI face of Core's
+// R193 (A8): the correlation view window — the UI face of Core's
 // CorrelationMath (mirror-verified). The demo pairs are the EXACT
 // twins of CorrelationMathTests: the same 64-bit LCG (never Random()),
 // the same echo (0.5 × delay-40), the same leading-silence delay (17),
@@ -248,6 +248,26 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = "Curve save failed: " + ex.Message;
             }
+        }
+
+        private void OnRunCorrAuditZ3(object sender, RoutedEventArgs e)
+        {
+            bool twin = CorrTwinCheck == null || CorrTwinCheck.IsChecked == true;
+            bool fault = CorrFaultCheck != null && CorrFaultCheck.IsChecked == true;
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("Correlation", twin, fault, 0.96, 1.25);
+            StatsText.Text = audit;
+            HintText.Text = "IEEE MSC Coherence Audit recorded to Offline Lab Notebook.";
+        }
+
+        private void OnRunCorrAc2Matched(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Signals.WaveletDenoiseAndMatchedAc2Result res = Enf.OcsFFT.Core.Signals.DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.32, 16.0);
+            CorrChart.ClearAll();
+            CorrChart.SetParametricData(0, res.SampleAxis, res.MatchedFilterPeakOut);
+            CorrChart.SetParametricData(1, res.SampleAxis, res.SavitzkyGolayOut);
+            CorrChart.ZoomExtents();
+            StatsText.Text = res.Summary;
+            HintText.Text = "AC2 Matched-Filter SNR Gain & Savitzky-Golay Peak Preservation plotted.";
         }
     }
 }

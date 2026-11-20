@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -1475,21 +1475,61 @@ namespace Enf.OcsFFT.Core
                 "AWG planner: a 20 kHz square is forced below its 128 floor — the 1 Msps wall caps N at 50, and the LARGEST survivor wins (N=50, PSC 14, ARR 15, fs = 1 MHz at the wall, still exact)");
             DacClock.PointSelection awgS997 = DacClock.SelectPoints(240000000.0, 997.0,
                 DacClock.WaveShapeKind.Sine, 16, 4096);
-            SelfTest.Check(awgS997.Ok && !awgS997.BelowFloor && awgS997.Points == 74
-                && awgS997.Plan.Path == "approx"
-                && Math.Abs(awgS997.Plan.Fout - 997.000689592) <= 1e-6
-                && Math.Abs(awgS997.Plan.ErrorHz - 0.000689592) <= 1e-9,
-                "AWG planner: 997 Hz (997 is prime to 240 MHz) has NO exact divider — the best plan is honest: N 74, PSC 0, ARR 3252, +0.69 mHz (+0.69 ppm), never bent samples");
+            // K>1 can improve on the former N=74, K=1 (+0.69 ppm)
+            // candidate. Keep that measured bound, not a frozen plan tuple.
+            SelfTest.Check(awgS997.Ok && awgS997.Plan != null && !awgS997.BelowFloor
+                && awgS997.Plan.Path == "approx" && awgS997.Plan.ErrorHz != 0.0
+                && Math.Abs(awgS997.Plan.ErrorHz) <= 0.000689593
+                && awgS997.Points / (double)awgS997.Cycles >= 64.0
+                && awgS997.Plan.Fs <= DacClock.SpecMaxFs
+                && Math.Abs(awgS997.Plan.Fout - awgS997.Cycles * awgS997.Plan.Fs / awgS997.Points) < 1e-9
+                && Math.Abs(awgS997.Plan.ErrorHz - (awgS997.Plan.Fout - 997.0)) < 1e-10,
+                "AWG planner: 997 Hz is NOT integer-exact; multi-cycle search never worsens the old +0.69 ppm result and reports K/N/fs and nonzero residual honestly",
+                awgS997.Plan == null ? (awgS997.Refusal ?? "no plan")
+                    : "N=" + awgS997.Points + ", K=" + awgS997.Cycles
+                        + ", PSC=" + awgS997.Plan.Psc + ", ARR=" + awgS997.Plan.Arr
+                        + ", errorHz=" + awgS997.Plan.ErrorHz.ToString("G17", CultureInfo.InvariantCulture));
             DacClock.PointSelection awgS100k = DacClock.SelectPoints(240000000.0, 100000.0,
                 DacClock.WaveShapeKind.Sine, 16, 4096);
-            SelfTest.Check(!awgS100k.Ok && awgS100k.Refusal != null
-                && awgS100k.Refusal.Contains("1 Msps") && awgS100k.Refusal.Contains("15.6 kHz"),
-                "AWG planner: 100 kHz is refused WITH THE NUMBERS — staying inside the 1 Msps spec needs N≤10, below the 16-point engine floor (cycle-based silicon tops out near 15.6 kHz)");
+            SelfTest.Check(awgS100k.Ok && !awgS100k.BelowFloor && awgS100k.Points == 75
+                && awgS100k.Plan.Path == "exact" && awgS100k.Plan.RateAboveSpec
+                && Math.Abs(awgS100k.Plan.Fout - 100000.0) <= 1e-6,
+                "AWG planner: 100 kHz sine succeeds in unbuffered high-speed mode (N=75, fs=7.5 MS/s <= 24 MS/s, exact)");
+            DacClock.PointSelection awgS2m = DacClock.SelectPoints(240000000.0, 2000000.0,
+                DacClock.WaveShapeKind.Sine, 16, 4096);
+            SelfTest.Check(!awgS2m.Ok && awgS2m.Refusal != null
+                && awgS2m.Refusal.Contains("24 MS/s") && awgS2m.Refusal.Contains("1.5 MHz"),
+                "AWG planner: 2 MHz is refused WITH THE NUMBERS — exceeding the 24 MS/s DMA/DAC ceiling (1.5 MHz with 16 points)");
             DacClock.PointSelection awgEmpty = DacClock.SelectPoints(240000000.0, 1000.0,
                 DacClock.WaveShapeKind.Sine, 4096, 64);
             SelfTest.Check(!awgEmpty.Ok && awgEmpty.Refusal != null
                 && awgEmpty.Refusal.Contains("empty"),
                 "AWG planner: an inverted capability window (min 4096, max 64) is refused, never silently swapped");
+            // R700 (his 0.1..0.5 % high-frequency DAC bench error): the N
+            // sweep used to be K=1 only, so above ~100 kHz the divider got
+            // coarse and the report called a 0.3 % tone its best integer
+            // clock. A multi-cycle LUT multiplies the reachable dividers.
+            // 350 kHz: 240e6/(350e3 x 64) = 10.71 for one cycle (>= 1 % step);
+            // N=480 with K=7 lands d = 10 exactly at 24 MS/s while
+            // retaining >64 samples per sine cycle — 0 ppm.
+            {
+                DacClock.PointSelection awgHigh = DacClock.SelectPoints(240000000.0, 350000.0,
+                    DacClock.WaveShapeKind.Sine, 16, 4096);
+                SelfTest.Check(awgHigh.Ok && awgHigh.Plan.Path == "exact"
+                    && Math.Abs(awgHigh.Plan.ErrorPpm) <= 1e-9
+                    && awgHigh.Cycles > 1 && awgHigh.Points <= 4096
+                    && awgHigh.Points / (double)awgHigh.Cycles >= 64.0
+                    && awgHigh.Plan.Fs <= DacClock.MaxHardwareFs
+                    && Math.Abs(awgHigh.Plan.Fout - 350000.0) <= 1e-6,
+                    "AWG planner R700: 350 kHz resolves to an EXACT divider (multi-cycle loop when one cycle cannot) — never a 0.3 % 'best integer clock'");
+                SelfTest.Check(Math.Abs(awgHigh.Cycles * awgHigh.Plan.Fs / awgHigh.Points
+                        - 350000.0) <= 1e-6,
+                    "AWG planner R700: the reported K/N/fs triple obeys Fout = K x fs / N — the caller never has to guess the loop length");
+                DacClock.PointSelection awgLow = DacClock.SelectPoints(240000000.0, 1000.0,
+                    DacClock.WaveShapeKind.Sine, 16, 4096);
+                SelfTest.Check(awgLow.Ok && awgLow.Cycles == 1,
+                    "AWG planner R700: a frequency a single cycle already nails keeps K=1 (the sweep is not spent where it cannot help)");
+            }
             double[] awgSine = DacClock.GenerateShape(DacClock.WaveShapeKind.Sine, 16, 1.0, 0.0);
             double[] awgSq = DacClock.GenerateShape(DacClock.WaveShapeKind.Square, 16, 1.0, 0.0);
             double[] awgTri = DacClock.GenerateShape(DacClock.WaveShapeKind.Triangle, 16, 1.0, 0.0);
@@ -7809,7 +7849,7 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Preset library.
             // --------------------------------------------------------------
-            SelfTest.CheckEqual(14, SignalPresets.All.Length, "preset library has 14 entries");
+            SelfTest.CheckEqual(16, SignalPresets.All.Length, "preset library has 16 entries");
             var names = new HashSet<string>();
             bool unique = true;
             foreach (SignalPreset preset in SignalPresets.All)
@@ -8070,7 +8110,7 @@ namespace Enf.OcsFFT.Core
             // The window, its board model and its self-test case are gone,
             // not hidden: a retired feature left in the tree is a feature
             // someone will wire back up by accident.
-            SelfTest.CheckEqual(27, WorkbenchInstruments.All.Length, "instrument catalogue has 27 entries after Static I/O is retired");
+            SelfTest.CheckEqual(29, WorkbenchInstruments.All.Length, "instrument catalogue has 29 entries including Parts Vault");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -10689,6 +10729,90 @@ namespace Enf.OcsFFT.Core
         public static void Run()
         {
             SelfTest.Section("Logic analyzer core (6.1)");
+
+            // A firmware capability is not proof that the LA window called
+            // DECODE_CONFIG/DECODE_READ. Its only executed path is host decode.
+            foreach (DecodeSource requested in new[] { DecodeSource.Board,
+                DecodeSource.BoardRebuiltClock })
+            {
+                DecodeSourceDecision planned = DecodeSourceArbiter.Decide(requested,
+                    "SPI", HwProtocols.CurrentCaps, false, HwProtocols.CapsVersion, 0.5);
+                SelfTest.Check(planned.Actual == requested,
+                    "LA provenance: board-capable SPI can be planned as " + requested);
+                DecodeSourceDecision actual = DecodeSourceArbiter.ExecutedOnHost(planned, 0.5);
+                SelfTest.Check(actual.Requested == requested
+                    && actual.Actual == DecodeSource.Host && actual.Label == "host"
+                    && actual.FellBack && actual.Reason.Contains("not wired")
+                    && actual.RawLanesOnWire && !actual.ClockIsDrawn
+                    && actual.RawWindowNote.Contains("received"),
+                    "LA provenance: a requested but unexecuted " + requested
+                    + " mode cannot label host rows as board or reconstructed");
+            }
+            DecodeSourceDecision refused = DecodeSourceArbiter.Decide(DecodeSource.Board,
+                "SPI", 0, false, HwProtocols.CapsVersion, 0.5);
+            string refusal = refused.Reason;
+            refused = DecodeSourceArbiter.ExecutedOnHost(refused, 0.5);
+            SelfTest.Check(refused.Label == "host" && refused.Reason == refusal,
+                "LA provenance: a missing firmware primitive retains its specific refusal");
+
+            var spiBoardEditor = new DecoderConfig();
+            spiBoardEditor.MapPin(SpiDecoder.SclkPin, 0);
+            spiBoardEditor.MapPin(SpiDecoder.MosiPin, 1);
+            spiBoardEditor.MapPin(SpiDecoder.CsPin, 2);
+            spiBoardEditor.SetOption(SpiDecoder.CpolOption, "1");
+            spiBoardEditor.SetOption(SpiDecoder.CphaOption, "1");
+            string spiBoardRefusal;
+            HwDecodeConfig spiBoardSlot = BoardSpiDecodePlan.TryCreate(spiBoardEditor,
+                7, 0x0007, out spiBoardRefusal);
+            SelfTest.Check(spiBoardSlot != null && spiBoardRefusal.Length == 0
+                && spiBoardSlot.ClockIdleHigh && spiBoardSlot.SampleOnSecondEdge
+                && spiBoardSlot.ClockLane == 0 && spiBoardSlot.DataLane == 1
+                && spiBoardSlot.CsLane == 2,
+                "LA board SPI plan preserves mapped pins and CPOL/CPHA without guessing");
+            spiBoardEditor.SetOption(SpiDecoder.BitsOption, "24");
+            SelfTest.Check(BoardSpiDecodePlan.TryCreate(spiBoardEditor, 7,
+                0x0007, out spiBoardRefusal) == null && spiBoardRefusal.Contains("1..16"),
+                "LA board SPI refuses host-only 24-bit word without truncation");
+            spiBoardEditor.SetOption(SpiDecoder.BitsOption, "8");
+            SelfTest.Check(BoardSpiDecodePlan.TryCreate(spiBoardEditor, 7,
+                0x0003, out spiBoardRefusal) == null && spiBoardRefusal.Contains("not enabled"),
+                "LA board SPI refuses a CS lane absent from the acquired mask");
+
+            // A three-wire SCLK/CS/DATA observation may be MISO-only or
+            // MOSI-only. The firmware's primary data input has no direction
+            // electrical meaning; the host must preserve the selected role
+            // when it displays the board's genuine decoded frame.
+            var misoBoardEditor = new DecoderConfig();
+            misoBoardEditor.MapPin(SpiDecoder.SclkPin, 0);
+            misoBoardEditor.MapPin(SpiDecoder.MisoPin, 1);
+            misoBoardEditor.MapPin(SpiDecoder.CsPin, 2);
+            bool misoPrimary;
+            HwDecodeConfig misoSlot = BoardSpiDecodePlan.TryCreate(misoBoardEditor,
+                7, 0x0007, out misoPrimary, out spiBoardRefusal);
+            SelfTest.Check(misoSlot != null && misoPrimary && spiBoardRefusal.Length == 0
+                && misoSlot.ClockLane == 0 && misoSlot.DataLane == 1
+                && misoSlot.MisoLane == -1 && misoSlot.CsLane == 2
+                && BoardSpiDecodePlan.DisplayKind(HwFrameKind.Mosi, misoPrimary) == HwFrameKind.Miso
+                && BoardSpiDecodePlan.DisplayKind(HwFrameKind.Data, misoPrimary) == HwFrameKind.Data,
+                "LA board SPI three-wire MISO-only uses actual D1 data and displays its true role");
+            SelfTest.Check(BoardSpiDecodePlan.TryCreate(misoBoardEditor, 7, 0x0003,
+                out misoPrimary, out spiBoardRefusal) == null && spiBoardRefusal.Contains("not enabled"),
+                "LA board SPI MISO-only still enforces the CS capture mask");
+            var twoWireEditor = new DecoderConfig();
+            twoWireEditor.MapPin(SpiDecoder.SclkPin, 0);
+            twoWireEditor.MapPin(SpiDecoder.MosiPin, 1);
+            HwDecodeConfig twoWire = BoardSpiDecodePlan.TryCreate(twoWireEditor, 7, 0x0003,
+                out misoPrimary, out spiBoardRefusal);
+            SelfTest.Check(twoWire != null && !misoPrimary && twoWire.CsLane == -1
+                && twoWire.DataLane == 1 && spiBoardRefusal.Length == 0
+                && BoardSpiDecodePlan.DisplayKind(HwFrameKind.Mosi, misoPrimary) == HwFrameKind.Mosi,
+                "LA board SPI SCLK plus MOSI works without optional CS and never relabels MOSI");
+            var noDataEditor = new DecoderConfig();
+            noDataEditor.MapPin(SpiDecoder.SclkPin, 0);
+            noDataEditor.MapPin(SpiDecoder.CsPin, 2);
+            SelfTest.Check(BoardSpiDecodePlan.TryCreate(noDataEditor, 7, 0x0007,
+                out misoPrimary, out spiBoardRefusal) == null && spiBoardRefusal.Contains("at least one data pin"),
+                "LA board SPI refuses SCLK plus CS without any observed data pin");
 
             var longRun = new ushort[131100];
             for (int i = 131073; i < longRun.Length; i++) longRun[i] = 1;
@@ -13546,6 +13670,11 @@ namespace Enf.OcsFFT.Core
             oneLevel.Append(new ushort[] { 1 }, 0);
             SelfTest.Check(chunkInvariant && oneLevel.Complete && oneLevel.TriggerSampleIndex == 0,
                 "LA audit: trigger collection is chunk-invariant and a level can match its first real sample");
+            var reserved = new LogicTriggeredCollector(4, 0, onlyD0, false, true);
+            reserved.Append(new ushort[] { 1, 1, 1, 1 }, 0);
+            SelfTest.Check(reserved.Complete && reserved.TriggerSampleIndex == 0
+                && reserved.TriggeredWords().Length == 4,
+                "LA high-rate: host trigger window may be reserved before ARM and reused on first match");
 
             // ---- qualifier outside the capture ----------------------------------------
             var outside = new LogicPattern();
@@ -13553,6 +13682,56 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
                 delegate { LogicTrigger.Find(new LogicCapture(a, Fs, 2), outside, 0); },
                 "a qualifier on a lane the capture does not carry -> config error, never silently ignored");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { LogicTrigger.FindLast(new LogicCapture(a, Fs, 2), outside); },
+                "FindLast also refuses a qualifier on an absent lane instead of matching everything");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { LogicTrigger.Find(new LogicCapture(a, Fs, 2), outside, a.Length); },
+                "a missing lane remains a config error even when the search range is empty");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { new LogicPattern().SetLane(0, (LogicQualifier)99); },
+                "an unknown qualifier cannot silently behave as an all-X trigger");
+
+            // Raw custom condition counts transitions, not elapsed samples;
+            // start/end have separate matchers and a gap cannot join them.
+            var rawEvents = LogicEventSequence.Parse("D0=010", 7);
+            var rawEnd = LogicEventSequence.Parse("D0=101", 7);
+            var range = new LogicEventWindow(rawEvents, rawEnd);
+            uint[] levels = { 0, 0, 1, 1, 0, 1, 0, 1 };
+            for (int i = 0; i < levels.Length; i++) range.Feed(i, levels[i]);
+            SelfTest.Check(range.Complete && range.StartIndex == 4 && range.EndIndex == 7,
+                "custom raw: D0=010 starts at the completing transition; independent D0=101 ends later");
+            var acrossGap = new LogicEventWindow(LogicEventSequence.Parse("D0=010", 7),
+                LogicEventSequence.Parse("D0=1", 7));
+            for (int i = 0; i < 5; i++) acrossGap.Feed(i, levels[i]);
+            acrossGap.Feed(5, levels[5], true);
+            SelfTest.Check(acrossGap.Interrupted && !acrossGap.Complete,
+                "custom raw: a missing-sample seam after start refuses the window");
+            var noCross = LogicEventSequence.Parse("D0=010", 7);
+            SelfTest.Check(noCross.Feed(0, 0) == -1 && noCross.Feed(1, 1) == -1
+                && noCross.Feed(2, 0, true) == -1,
+                "custom raw: an event sequence never crosses a gap");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { LogicEventSequence.Parse("D0=001", 7); },
+                "custom raw: repeated level without an intervening transition is invalid");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { LogicEventSequence.Parse("D7=01", 7); },
+                "custom raw: missing board lane is rejected");
+            var rawCollector = new LogicEventCollector(8, 2,
+                LogicEventSequence.Parse("D0=010", 7), LogicEventSequence.Parse("D0=101", 7), false);
+            rawCollector.Append(new ushort[] { 0, 0, 1 }, 0);
+            rawCollector.Append(new ushort[] { 1, 0, 1, 0, 1 }, 0);
+            ushort[] rawWindow = rawCollector.TriggeredWords();
+            SelfTest.Check(rawCollector.Complete && rawCollector.TriggerSampleIndex == 2
+                && rawCollector.EndSampleIndex == 5 && rawWindow.Length == 6
+                && rawWindow[0] == 1 && rawWindow[5] == 1,
+                "custom raw: independent start/end with pre-history is invariant across chunks");
+            var rawLoss = new LogicEventCollector(8, 0,
+                LogicEventSequence.Parse("D0=010", 7), LogicEventSequence.Parse("D0=101", 7), false);
+            rawLoss.Append(new ushort[] { 0, 1, 0 }, 0);
+            rawLoss.Append(new ushort[] { 1, 0, 1 }, 3);
+            SelfTest.Check(rawLoss.Interrupted && !rawLoss.Complete && rawLoss.TriggeredWords().Length == 0,
+                "custom raw: an in-window reported gap discards the entire incomplete record");
         }
     }
 
@@ -20630,6 +20809,32 @@ namespace Enf.OcsFFT.Core
             UnifiedCapture capture = UnifiedCapture.FromLogic(logic, "LA");
             DecodeEvents.AddTo(capture, "uart", decoded);
             var database = new EventDatabase(capture);
+            var decodedRange = ProtocolTriggerRange.First(database,
+                ProtocolPattern.Text("Hi"), ProtocolPattern.Text("ENF"));
+            SelfTest.Check(decodedRange.Complete && decodedRange.Start != null
+                && decodedRange.End != null && decodedRange.Start.StartSeconds < decodedRange.End.StartSeconds,
+                "custom decoded: independent text start/end use the same byte events as all decoder searches");
+            var gapLogic = new LogicCapture(logic.Words, logic.SampleRateHz, logic.LaneCount)
+            {
+                SegmentStarts = new int[] { 240 }
+            };
+            UnifiedCapture gapEvents = UnifiedCapture.FromLogic(gapLogic, "LA");
+            DecodeEvents.AddTo(gapEvents, "uart", decoded);
+            var interruptedRange = ProtocolTriggerRange.First(new EventDatabase(gapEvents),
+                ProtocolPattern.Text("Hi"), ProtocolPattern.Text("ENF"));
+            SelfTest.Check(interruptedRange.Started && !interruptedRange.Complete
+                && interruptedRange.Interrupted,
+                "custom decoded: a known raw gap between byte start/end refuses the range");
+            UnifiedCapture mixedDecoders = new UnifiedCapture();
+            mixedDecoders.AddEvent(1.0, "decode", "uart-rx", "0x48");
+            mixedDecoders.AddEvent(1.1, "decode", "spi-mosi", "0x99");
+            mixedDecoders.AddEvent(1.2, "decode", "uart-rx", "0x69");
+            mixedDecoders.AddEvent(1.3, "decode", "spi-mosi", "0x45");
+            var mixedRange = ProtocolTriggerRange.First(new EventDatabase(mixedDecoders),
+                ProtocolPattern.Text("Hi"), ProtocolPattern.Parse("45"));
+            SelfTest.Check(mixedRange.Complete && mixedRange.Start.Source == "uart-rx"
+                && mixedRange.End.Source == "spi-mosi",
+                "custom decoded: interleaved active decoders are searched independently; start/end may use different decoders");
 
             List<ProtocolMatch> found = ProtocolMatcher.Find(database, ProtocolPattern.Text("Hi"));
             SelfTest.Check(found.Count == 1 && found[0].StartSeconds == 20e-6
@@ -37440,6 +37645,17 @@ steps:
                 "MER = 10·log10(mean|ref|²/mean|e|²) on the same toy, "
                 + "and it is exactly -20log10(EVM) — one ratio, two readings");
 
+            int[] lab16 = ModulationMath.IdealLabels(16);
+            double[] ideal16I = ModulationMath.IdealI(16);
+            double[] ideal16Q = ModulationMath.IdealQ(16);
+            // Index 2 has a different Gray bit label: exercise the inverse
+            // mapping, not just the identity-labelled QPSK corners.
+            ModulationResult perfect16 = ModulationMath.Analyze(
+                new[] { ideal16I[2] }, new[] { ideal16Q[2] }, 16,
+                new[] { lab16[2] });
+            SelfTest.Check(perfect16.EvmPercent == 0.0 && perfect16.BitErrors == 0,
+                "16-QAM reference Gray label maps back to point index for EVM, not geometry[label]");
+
             ModulationResult ber = ModulationMath.Analyze(
                 new[] { -r5, r5 + 1e-3 }, new[] { -r5, r5 + 1e-3 }, 4,
                 new[] { 2, 3 });
@@ -40517,7 +40733,16 @@ steps:
             SelfTest.Check(convThrow,
                 "the conversion law refuses a non-native resolution (6 bit)");
 
-            // (c) the silicon rate ceiling: kernel/(smp + conv)
+            // (c) numeric fixtures below describe Rev Y's 36 MHz kernel;
+            // unknown revision is deliberately conservative at 18 MHz.
+            uint priorRevision = AdcSampleTimeTable.SiliconRevisionId;
+            AdcSampleTimeTable.ResetSiliconRevision();
+            SelfTest.Check(AdcSampleTimeTable.RevisionHalvesKernel(0x2003u)
+                && AdcSampleTimeTable.EffectiveKernelHz == 18.0e6,
+                "unknown/Rev V ADC kernel defaults to a conservative 18 MHz");
+            try
+            {
+            AdcSampleTimeTable.SetSiliconRevision(AdcSampleTimeTable.RevisionIdY);
             SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxRateHz(85, 16) - 36000000.0 / 17.0) < 0.01,
                 "the ceiling at the P1 default: 8.5 c + 16 bit = 2 117 647 S/s (36 MHz / 17 cycles — the number the 2.0 M cap always sat under)");
             SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxRateHz(8105, 16) - 360000000.0 / 8190.0) < 0.01,
@@ -40583,6 +40808,12 @@ steps:
                 && AdcSampleTimeTable.Label(8105) == "810.5 c"
                 && AdcSampleTimeTable.Label(3875) == "387.5 c",
                 "the label law: 8.5 c / 387.5 c / 810.5 c — the one spelling every readout prints");
+            }
+            finally
+            {
+                if (priorRevision == 0) AdcSampleTimeTable.ResetSiliconRevision();
+                else AdcSampleTimeTable.SetSiliconRevision(priorRevision);
+            }
         }
     }
 
@@ -43457,11 +43688,48 @@ steps:
                 bool mp20RefusedOff = false;
                 try { LogicBlock.BuildConfig(20000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
                 catch (ArgumentException) { mp20RefusedOff = true; }
-                byte[] mp20Config = LogicBlock.BuildConfig(20000000, 65504, 0, 0, 0, LogicLaws.GroupH, true);
-                SelfTest.Check(mp20RefusedOff
-                    && mp20Config.Length == 28 && mp20Config[22] == 0x56 && mp20Config[24] == LogicLaws.GroupH
-                    && mp20Config[25] == 0x58 && mp20Config[26] == 1 && mp20Config[27] == 1,
-                    "R187: LogicBlock.BuildConfig refuses 20 MS/s when maxPerf=false and frames TLV 0x58=1 at 20 MS/s Port H when maxPerf=true");
+                bool mp20RefusedOn = false;
+                try { LogicBlock.BuildConfig(20000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { mp20RefusedOn = true; }
+                SelfTest.Check(mp20RefusedOff && mp20RefusedOn,
+                    "LogicBlock.BuildConfig refuses 20 MS/s in both modes; only exact 48 MS/s may run above 10 MS/s");
+                bool mp24RefusedOff = false, mp30RefusedOff = false, retired34Refused = false, mp40RefusedOff = false, mp48RefusedOff = false, mp60RefusedOff = false, mp60RefusedOn = false, above60Refused = false;
+                try { LogicBlock.BuildConfig(24000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { mp24RefusedOff = true; }
+                try { LogicBlock.BuildConfig(30000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { mp30RefusedOff = true; }
+                try { LogicBlock.BuildConfig(34285714, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { retired34Refused = true; }
+                try { LogicBlock.BuildConfig(40000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { mp40RefusedOff = true; }
+                try { LogicBlock.BuildConfig(48000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { mp48RefusedOff = true; }
+                try { LogicBlock.BuildConfig(60000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { mp60RefusedOff = true; }
+                try { LogicBlock.BuildConfig(60000001, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { above60Refused = true; }
+                bool mp24RefusedOn = false;
+                try { LogicBlock.BuildConfig(24000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { mp24RefusedOn = true; }
+                bool mp30RefusedOn = false;
+                try { LogicBlock.BuildConfig(30000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { mp30RefusedOn = true; }
+                bool retired34RefusedOn = false;
+                try { LogicBlock.BuildConfig(34285714, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { retired34RefusedOn = true; }
+                bool mp40RefusedOn = false;
+                try { LogicBlock.BuildConfig(40000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { mp40RefusedOn = true; }
+                byte[] mp48Config = LogicBlock.BuildConfig(48000000, 65504, 0, 0, 0, LogicLaws.GroupH, true);
+                try { LogicBlock.BuildConfig(60000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { mp60RefusedOn = true; }
+                SelfTest.Check(mp24RefusedOff && mp30RefusedOff && retired34Refused && retired34RefusedOn
+                    && mp40RefusedOff && mp48RefusedOff && mp60RefusedOff && mp60RefusedOn && above60Refused
+                    && mp24RefusedOn && mp30RefusedOn && mp40RefusedOn
+                    && mp48Config.Length == 28 && mp48Config[2] == 0x00
+                    && mp48Config[3] == 0x6C && mp48Config[4] == 0xDC && mp48Config[5] == 0x02
+                    && mp48Config[25] == 0x58 && mp48Config[27] == 1,
+                    "Only 48 MS/s Max-Perf TLV valid above 10 MS/s; 20/24/30/40/60 and /7 refused");
 
                 // ---- R170: the live ring + the settle law -----------------
                 // His bench report: depth 10,000 at 1 MS/s failed with
@@ -43536,6 +43804,17 @@ steps:
                     + "fewer than the four reads it always did",
                     "65504=" + LogicLaws.PollDrainReadsFor(65504, 20000000).ToString(CultureInfo.InvariantCulture));
 
+                // A dense 236-pair reply can stop after just 236 samples.
+                // The old 'shorter than half a scan => drained' condition
+                // silently abandoned this backlog. It must keep polling
+                // until the response cannot have hit its pair ceiling.
+                SelfTest.Check(!LogicLaws.PollReplyMayHaveBacklog(0)
+                    && !LogicLaws.PollReplyMayHaveBacklog(235)
+                    && LogicLaws.PollReplyMayHaveBacklog(236)
+                    && LogicLaws.PollReplyMayHaveBacklog(8192),
+                    "LA poll: short dense replies are not an empty ring",
+                    "dense=" + LogicLaws.PollReplyMayHaveBacklog(236).ToString());
+
                 // Degenerate inputs must not produce a spin or a stall: an
                 // unknown rate or depth falls back to the old flat 8 ms.
                 SelfTest.Check(LogicLaws.PollIdleMsFor(0, 20000000) == 8
@@ -43598,10 +43877,10 @@ steps:
                         "quiet=" + LogicLaws.MaxPollRateForBaud(64.0, 1000000L).ToString("F0", CultureInfo.InvariantCulture));
 
                     // Which presets survive a fully-toggling signal at the
-                    // board's own 1 Mbaud? Counted, not assumed: the dense
-                    // ceiling is 23 718 S/s, so the three slowest presets fit
-                    // and the other nine -- everything from 50 kS/s up,
-                    // including the 1 MS/s default -- do not.
+                    // board's own 1 Mbaud? Counted from the current preset
+                    // ladder, not a fixed count from before 24/30 MS/s were
+                    // added: the dense ceiling is ~23 719 S/s, so only
+                    // 1/10/20 kS/s fit; 50 kS/s and above are catch-up.
                     int denseFits = 0, denseMisses = 0;
                     for (int pr = 0; pr < LogicLaws.PresetRatesHz.Length; pr++)
                     {
@@ -43610,7 +43889,8 @@ steps:
                         else
                             denseMisses++;
                     }
-                    SelfTest.Check(denseFits == 3 && denseMisses == 9
+                    SelfTest.Check(denseFits == 3
+                        && denseMisses == LogicLaws.PresetRatesHz.Length - denseFits
                         && LogicLaws.PollKeepsUp(20000, 1.0, 1000000L)
                         && !LogicLaws.PollKeepsUp(50000, 1.0, 1000000L),
                         "R705h M-2: for a fully-toggling signal at 1 Mbaud only "
@@ -43865,37 +44145,88 @@ steps:
                     && !LogicLaws.AcceptStandardBoardRate(5000, false)
                     && LogicLaws.AcceptStandardBoardRate(10000, false)
                     && !LogicLaws.AcceptRateMode(20000000, false)
-                    && LogicLaws.AcceptRateMode(20000000, true)
-                    && !LogicLaws.AcceptRateMode(20000001, true)
+                    && !LogicLaws.AcceptRateMode(20000000, true)
+                    && LogicLaws.QuantizeTimerRate(24000000) == 24000000
+                    && !LogicLaws.AcceptRateMode(24000000, true)
+                    && !LogicLaws.AcceptRateMode(24000000, false)
+                    && LogicLaws.QuantizeTimerRate(30000000) == 30000000
+                    && !LogicLaws.AcceptRateMode(30000000, true)
+                    && !LogicLaws.AcceptRateMode(30000000, false)
+                    && LogicLaws.QuantizeTimerRate(34285714) == 34285714
+                    && !LogicLaws.AcceptRateMode(34285714, true)
+                    && !LogicLaws.AcceptRateMode(34485632, true)
+                    && !LogicLaws.AcceptRateMode(34285714, false)
+                    && LogicLaws.QuantizeTimerRate(40000000) == 40000000
+                    && !LogicLaws.AcceptRateMode(40000000, true)
+                    && !LogicLaws.AcceptRateMode(40000000, false)
+                    && LogicLaws.QuantizeTimerRate(48000000) == 48000000
+                    && LogicLaws.AcceptRateMode(48000000, true)
+                    && !LogicLaws.AcceptRateMode(47999999, true)
+                    && LogicLaws.AcceptRateMode(10000000, true)
+                    && !LogicLaws.AcceptRateMode(48000000, false)
+                    && LogicLaws.QuantizeTimerRate(60000000) == 60000000
+                    && !LogicLaws.AcceptRateMode(60000000, true)
+                    && !LogicLaws.AcceptRateMode(60000000, false)
+                    && !LogicLaws.AcceptRateMode(60000001, true)
+                    && LogicLaws.LiveDecodeSpanForRate(long.MaxValue, 40000000) == 200000
+                    && LogicLaws.LiveDecodeSpanForRate(long.MaxValue, 48000000) == 240000
+                    && LogicLaws.LiveDecodeSpanForRate(100000, 48000000) == 100000
+                    && LogicLaws.LiveDecodeSpanForRate(long.MaxValue, 30000000) == long.MaxValue
                     && LogicLaws.PortGroupName(0) == "Port H" && LogicLaws.PortGroupBadge(6) == "H"
                     && LogicLaws.PortGroupName(7) == "Port D" && LogicLaws.PortGroupBadge(12) == "D",
                     "R174.12: TIM4 quantization/rate window and legacy 7+6 protocol badges hold");
 
+                // 48 MS/s is the request ceiling. Deep host records must not
+                // impersonate the 65,504-sample STM32 finite DMA buffer.
+                SelfTest.Check(LogicLaws.MaxPerfRateHz == 48000000
+                    && LogicLaws.RecordDepthPresets.Length == 8
+                    && LogicLaws.RecordDepthPresets[5] == 10000000
+                    && LogicLaws.RecordDepthPresets[6] == 20000000
+                    && LogicLaws.RecordDepthPresets[7] == 50000000
+                    && LogicLaws.BoardDepthCeiling(LogicLaws.GroupH) == 65504
+                    && LogicLaws.HostBudgetForDepth(100L * 1024 * 1024, 10000000) == 100L * 1024 * 1024
+                    && LogicLaws.HostBudgetForDepth(100L * 1024 * 1024, 50000000) == 200000000L
+                    && LogicLaws.HostFreezeLimitForDepth(100000) == 5000000
+                    && LogicLaws.HostFreezeLimitForDepth(10000000) == 10000000
+                    && LogicLaws.HostFreezeLimitForDepth(20000000) == 20000000
+                    && LogicLaws.HostFreezeLimitForDepth(50000000) == 50000000
+                    && LogicLaws.StreamedCaptureFloorSamples == 1000000
+                    && LogicLaws.AcceptPre(47500000, 50000000)
+                    && !LogicLaws.AcceptPre(50000000, 50000000)
+                    && Math.Abs(LogicLaws.SecondsFor(50000000, 48000000) - 50.0 / 48.0) < 1e-9,
+                    "48 MS/s ceiling: 10/20/50 M are host depths; finite board DMA remains 65,504; deep Stop opt-in");
+
                 // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
-                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 7
+                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 9
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 5
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 9
-                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 5
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 4
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.LogicAnalyzer) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.SignalLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MixedSignal) == "HW"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.DspLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MeasurementSuite) == "LIVE"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.PartsVault) == "FILE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
-                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope,
-                    "R175: Honest Workbench classifies all 26 rail instruments (7 HW + 5 LIVE + 9 FILE + 5 SIM) and redirects retired PatternOut");
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.FilterDesigner) == WorkbenchInstruments.DspLab
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.AudioAnalyzer) == WorkbenchInstruments.DspLab,
+                    "R175: Honest Workbench classifies all rail instruments (9 HW + 5 LIVE + 9 FILE + 4 SIM + 2 LAB) and redirects retired IDs");
                 // R675 retired one SIM instrument (6 -> 5). This assertion
                 // was the THIRD place that count was pinned and the only one
                 // the R675 sweep missed: it names no instrument at all, it
                 // pins the SIZE of the set. Grepping for a deleted member's
                 // NAME cannot find the pins that will break -- grep for the
                 // COUNT, and for the tier names, as well.
-                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 1
+                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 2
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.RoboticsLab) == "LAB"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.NativeChartLab) == "LAB"
+                    && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.RoboticsLab)
                     && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.NativeChartLab)
-                    && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.AudioAnalyzer) >= 0
+                    && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.RoboticsLab) >= 0
                     && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.NativeChartLab)
-                        == Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.AudioAnalyzer) + 1,
-                    "Chart Lab has LAB provenance immediately after Audio Analyzer");
+                        == Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.RoboticsLab) + 1,
+                    "Robotics Lab & Chart Lab have LAB provenance (AudioAnalyzer retired into DspLab Tab 9)");
 
                 // ---- R174.3: what a pattern really plays
                 // His doubt: is the frequency on the screen the frequency on
@@ -44054,14 +44385,24 @@ steps:
                     "R155: a dry-run plan is labelled as such (never mistaken for a real send)", plan);
 
                 // ---- R174.11: pure preset lookup + custom-rate survival + close release
-                SelfTest.Check(LogicLaws.PresetRatesHz.Length == 12
+                SelfTest.Check(LogicLaws.PresetRatesHz.Length == 16
                     && Math.Abs(LogicLaws.PresetRateAt(0) - 1000000.0) < 0.5
                     && Math.Abs(LogicLaws.PresetRateAt(3) - 10000000.0) < 0.5
                     && Math.Abs(LogicLaws.PresetRateAt(4) - 20000000.0) < 0.5
-                    && Math.Abs(LogicLaws.PresetRateAt(10) - 10000.0) < 0.5
-                    && Math.Abs(LogicLaws.PresetRateAt(11) - 1000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(5) - 24000000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(6) - 30000000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(7) - 40000000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(8) - 48000000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(14) - 10000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(15) - 1000.0) < 0.5
                     && LogicLaws.ExactPresetIndex(2000000.0) == 1
                     && LogicLaws.ExactPresetIndex(20000000.0) == 4
+                    && LogicLaws.ExactPresetIndex(24000000.0) == 5
+                    && LogicLaws.ExactPresetIndex(30000000.0) == 6
+                    && LogicLaws.ExactPresetIndex(34285714.0) == -1
+                    && LogicLaws.ExactPresetIndex(40000000.0) == 7
+                    && LogicLaws.ExactPresetIndex(48000000.0) == 8
+                    && LogicLaws.ExactPresetIndex(60000000.0) == -1
                     && LogicLaws.ExactPresetIndex(1500000.0) == -1
                     && LogicLaws.NearestPresetIndex(10000000.0) == 3
                     && LogicLaws.NearestPresetIndex(1400000.0) == 0
@@ -44924,6 +45265,15 @@ steps:
                 string r193ComplementaryConflict = ProtocolEncoderEngine.ValidatePinAssignment(
                     EncoderProtocolKind.I2c, new[] { 5, 6 }, new[] { 17, 17 },
                     new[] { true, true });
+                string sharedTim1Spi = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.Spi, new[] { 0, 1, 2 }, new[] { 1, 1, 1 },
+                    new[] { true, true, true }, true, new[] { 1, 2, 3 });
+                string oldTim1Spi = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.Spi, new[] { 0, 1, 2 }, new[] { 1, 1, 1 },
+                    new[] { true, true, true }, false, new[] { 1, 2, 3 });
+                string aliasedTim17 = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.I2c, new[] { 5, 6 }, new[] { 17, 17 },
+                    new[] { true, true }, true, new[] { 1, 1 });
                 string r193NoUde = ProtocolEncoderEngine.ValidatePinAssignment(
                     EncoderProtocolKind.I2c, new[] { 1, 3 }, new[] { 1, 12 },
                     new[] { true, false });
@@ -44944,7 +45294,9 @@ steps:
                     && r193Board[5].PinName == "PB9" && r193Board[5].Timer == 17
                     && r193Board[6].PinName == "PB7" && r193Board[6].IsNegative
                     && r193NegativePinError.Length == 0 && r193ThreeWireError.Length == 0
-                    && r193ComplementaryConflict.IndexOf("one timer has one update-DMA channel", StringComparison.Ordinal) >= 0
+                    && r193ComplementaryConflict.IndexOf("requires separate timers", StringComparison.Ordinal) >= 0
+                    && sharedTim1Spi.Length == 0 && oldTim1Spi.Length != 0
+                    && aliasedTim17.Length != 0
                     && r193NoUde.IndexOf("no hardware update-DMA request", StringComparison.Ordinal) >= 0
                     && r193ThreeWirePlan.Outputs.Length == 3
                     && r193ThreeWirePlan.Outputs[0] == 1 && r193ThreeWirePlan.Outputs[1] == 4
@@ -44980,6 +45332,25 @@ steps:
                         }
                     }
                 }
+
+                // Shared TIM1 path: all three SPI roles use separate CCRs on
+                // the same timer, including CH2N/CH3N. This is a synthetic
+                // plan/decode test; hardware skew still requires pin traces.
+                CompiledProtocolPlan sharedSpi1M = ProtocolEncoderEngine.CompileWithTiming(
+                    EncoderProtocolKind.Spi,
+                    new[] { new ProtocolQueueCommand { Payload = "9F A5", PostGapTicks = 8 } },
+                    1000000.0, 0, 0, 0, EncoderRepeatMode.ContinuousLoop, 1,
+                    new[] { 0, 1, 2 }, new[] { 1, 1, 1 },
+                    new[] { true, true, true }, false, 240000000.0,
+                    0.0, EncoderTimeUnit.Milliseconds, true, new[] { 1, 2, 3 });
+                var sharedSpiDecoded = ProtocolEncoderEngine.VerifyDecodeRoundTrip(sharedSpi1M, 0, 0, 0);
+                SelfTest.Check(sharedSpi1M.Clock.Fout > 3900000.0
+                    && sharedSpi1M.Segments.Count == 1
+                    && sharedSpi1M.Segments[0].HardwareRepeatCount == 0
+                    && sharedSpi1M.Segments[0].RoleDuties.Length == 3
+                    && sharedSpi1M.Segments[0].RoleDuties[0].Length == sharedSpi1M.Segments[0].RoleDuties[2].Length
+                    && sharedSpiDecoded != null && sharedSpiDecoded.Error == null,
+                    "Encoder: 1 MHz SPI continuous TIM1 CH1/CH2N/CH3N shares one clock and synthetic decode");
 
                 // R189b: 64-command queue + sub-table repeat gap (baked 1-table DMA) + macro per-command & Hz repeat pacing
                 var r189Queue64 = new List<ProtocolQueueCommand>(64);
@@ -45022,6 +45393,32 @@ steps:
                     EncoderProtocolKind.I2c, r189bTimedQueue, 100000.0, 0, 0, 0,
                     EncoderRepeatMode.ContinuousLoop, 1, new[] { 0, 1 }, new[] { 1, 16 }, new[] { true, true },
                     true, 240000000.0, 10.0, EncoderTimeUnit.RateHz);
+
+                var fastUartCommand = new[] { new ProtocolQueueCommand { Payload = "text:HELLO", PostGapTicks = 4 } };
+                CompiledProtocolPlan maxUart1M = ProtocolEncoderEngine.CompileWithTiming(
+                    EncoderProtocolKind.Uart, fastUartCommand, 1000000.0, 0, 0, 0,
+                    EncoderRepeatMode.ContinuousLoop, 1, new[] { 7 }, new[] { 5 },
+                    new[] { true }, true, 240000000.0, 0.0, EncoderTimeUnit.Milliseconds);
+                CompiledProtocolPlan gapUart1M = ProtocolEncoderEngine.CompileWithTiming(
+                    EncoderProtocolKind.Uart, fastUartCommand, 1000000.0, 0, 0, 0,
+                    EncoderRepeatMode.ContinuousLoop, 1, new[] { 7 }, new[] { 5 },
+                    new[] { true }, true, 240000000.0, 10.0, EncoderTimeUnit.Milliseconds);
+                SelfTest.Check(!maxUart1M.PacedRepeat && maxUart1M.Segments.Count == 1
+                    && maxUart1M.Segments[0].HardwareRepeatCount == 0
+                    && gapUart1M.PacedRepeat && gapUart1M.TailRepeatWaitSeconds >= 0.01,
+                    "Encoder: fast UART Max runs circular DMA; 10ms idle gap requires honest host pacing");
+
+                CompiledProtocolPlan pacedBoundary = ProtocolEncoderEngine.CompileWithTiming(
+                    EncoderProtocolKind.I2c, r189bTimedQueue, 100000.0, 0, 0, 0,
+                    EncoderRepeatMode.ContinuousLoop, 1, new[] { 0, 1 }, new[] { 1, 16 },
+                    new[] { true, true }, false, 240000000.0, 0.0,
+                    EncoderTimeUnit.Milliseconds);
+                SelfTest.Check(pacedBoundary.PacedRepeat
+                    && pacedBoundary.PassTemplateSegments.Count > 1
+                    && pacedBoundary.TailRepeatWaitSeconds >= 0.0002
+                    && Math.Abs(pacedBoundary.TailRepeatWaitSeconds
+                        - pacedBoundary.RepeatIntervalSeconds) < 1e-8,
+                    "Encoder: host-paced Max repeat honors final command's 250 us post delay");
 
                 // R190: 600-char oversized single UART command -> auto-sliced <=4096 DMA segments + full 600-byte preview & decode
                 var r190LongUartQ = new List<ProtocolQueueCommand>

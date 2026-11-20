@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.FilterDesignerWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.FilterDesignerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -58,6 +58,12 @@
                 <Button Content="Native preview…" MinWidth="120" Margin="8,0,0,0"
                         Click="OnNativePreview"
                         ToolTip="Open a separate experimental snapshot of the last successful response; the existing chart and CSV stay unchanged." />
+                <Button Content="Bessel / Elliptic / E96 Sallen-Key (Y3)" MinWidth="210" Margin="8,0,0,0"
+                        Click="OnComputeAnalogY3" />
+                <Button Content="Run History Diff" MinWidth="110" Margin="8,0,0,0"
+                        Click="OnShowFilterDiffY3" />
+                <Button Content="Remez + LC Ladder (AB2)" MinWidth="165" Margin="8,0,0,0"
+                        Click="OnRunFltAb2Remez" />
                 <TextBlock x:Name="SummaryText" Margin="14,0,0,0" VerticalAlignment="Center"
                            FontFamily="Consolas" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" Text="no design yet" />

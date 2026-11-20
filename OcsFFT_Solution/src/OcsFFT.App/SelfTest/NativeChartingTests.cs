@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / SelfTest / NativeChartingTests.cs
 // ---------------------------------------------------------------------------
 // R595 (inventory C38): the FIRST automated battery for the in-house
@@ -33,6 +33,7 @@
 using System;
 using System.Globalization;
 using Enf.OcsFFT.Charting.Native;
+using Enf.OcsFFT.Charting.Views;
 using CoreSelfTest = Enf.OcsFFT.Core.SelfTest;
 
 namespace Enf.OcsFFT.App
@@ -88,9 +89,38 @@ namespace Enf.OcsFFT.App
             Navigation();
             Ticks();
             DigitalLanes();
+            DecoderBandDensityTests();
             XyPlot();
             SpectrumPath();
             EdgeCursor();
+        }
+
+        private static void DecoderBandDensityTests()
+        {
+            var blue = System.Windows.Media.Color.FromRgb(30, 130, 220);
+            var bands = new System.Collections.Generic.List<LaneBand>();
+            for (int i = 0; i < 6252; i++)
+                bands.Add(new LaneBand(1, i / 6252.0, i / 6252.0 + 0.00001,
+                    "word", blue, i == 3101, i % 2, "SPI", false, i % 3));
+            bands.Add(new LaneBand(2, 0.6, 0.61, "wrong-gap", blue, true, 0, "SPI"));
+            var counts = DecoderBandDensityProjection.Build(bands, null, true, true,
+                true, 3, new bool[] { true, true, true }, 0, 1, 80,
+                new double[] { 0.605 });
+            int sum = 0, red = 0;
+            for (int b = 0; b < counts.BinCount; b++)
+            { sum += counts.Starts(1, b); red += counts.Errors(1, b); }
+            CoreSelfTest.Check(sum == 6252 && red == 1 && counts.TotalStarts == 6252
+                && counts.ErrorStarts == 1 && counts.ExcludedCrossingGaps == 1
+                && counts.OccupiedCells <= 80,
+                "LA dense bands: all 6,252 starts and the one error survive the 240-box budget; a gap-crossing false word is refused");
+            var off = DecoderBandDensityProjection.Build(bands, null, true, true,
+                true, 3, new bool[] { true, false, true }, 0, 1, 80, null);
+            CoreSelfTest.Check(off.TotalStarts == 1 && off.ErrorStarts == 1,
+                "LA dense bands: hidden lanes cannot contribute phantom density cells");
+            var clipped = DecoderBandDensityProjection.Build(bands, null, true, true,
+                true, 3, null, 0.5, 0.75, 80, null);
+            CoreSelfTest.Check(clipped.TotalStarts > 0 && clipped.TotalStarts < 6252,
+                "LA density viewport counts only starts in the view, never moves an earlier word to its left edge");
         }
 
         // ---- L1 -------------------------------------------------------
@@ -1515,6 +1545,39 @@ namespace Enf.OcsFFT.App
             CoreSelfTest.Check(explicitNone.RecordBreaks == 0,
                 "an EMPTY seam array OVERRIDES the uniform length — explicit beats "
                 + "implicit, so the line stays unbroken");
+
+            // A rolling window begins at t0, not at sample index zero on the
+            // global axis. Keep exact seam indices while shifting times.
+            NativeDigitalSnapshot rolling = NativeLogicSlice.FromVisibleWords(
+                words, 1000.0, 1, 1, 0, 0, new[] { 12 }, 2.510, 2.520, 2.5);
+            NativeTrace rollingTrace = rolling.Document.SeriesAt(0).Trace;
+            CoreSelfTest.Check(rolling.FirstSampleIndex == 10 && rolling.SampleCount == 11
+                && rollingTrace.XAt(0) == 2.510 && rollingTrace.XAt(10) == 2.520
+                && rollingTrace.BreakBefore(2) && rolling.RecordBreaks == 1,
+                "native rolling LA uses the retained tail's time origin and keeps the gap at sample 12");
+
+            // The opt-in long-window projection must never erase a narrow
+            // pulse, move a seam or shift the source's time origin.
+            uint[] longLevels = new uint[20000];
+            longLevels[10000] = 1; longLevels[10001] = 1;
+            NativeDigitalSnapshot lod = NativeLogicSlice.FromVisibleWordsEdgePreserving(
+                longLevels, 1000.0, 1, 1, 0, 0, new[] { 5000, 5000, 15000 },
+                5.0, 24.999, 5.0);
+            NativeTrace lt = lod.Document.SeriesAt(0).Trace;
+            double nearby;
+            CoreSelfTest.Check(lod.SampleCount == 20000 && lod.RecordBreaks == 2
+                && lt.Count == 10 && lt.XAt(2) == 10.0 && lt.BreakBefore(2)
+                && lt.XAt(4) == 15.0 && lt.YAt(4) == 1.0
+                && lt.XAt(6) == 15.002 && lt.YAt(6) == 0.0
+                && !NativeDigitalEdges.TryNearest(lt, 10.0, 0.000001, out nearby)
+                && NativeDigitalEdges.TryNearest(lt, 15.0, 0.000001, out nearby),
+                "long native LA view keeps exact seams and narrow pulses with the rolling origin");
+            uint[] busy = new uint[10000];
+            for (int i = 0; i < busy.Length; i++) busy[i] = (uint)(i & 1);
+            CoreSelfTest.CheckThrows<ArgumentException>(delegate {
+                NativeLogicSlice.FromVisibleWordsEdgePreserving(busy, 1000, 1, 1, 0, 0,
+                    null, 0, 9.999, 0);
+            }, "a busy LA view refuses to hide any of its >8192 essential edge points");
 
             // ---- the refusals -----------------------------------------
             CoreSelfTest.CheckThrows<ArgumentException>(

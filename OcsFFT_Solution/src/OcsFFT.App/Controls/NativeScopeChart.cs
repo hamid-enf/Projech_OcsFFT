@@ -1,0 +1,3007 @@
+// =====================================================================
+// ENF OcsFFT — App / Controls / NativeScopeChart.cs
+// ---------------------------------------------------------------------
+// 100% SciChart-free native high-FPS Oscilloscope chart control built atop
+// Enf.OcsFFT.Charting.Native / WPF DrawingContext.
+// Eliminates SciChart bottlenecks:
+//   * Zero X-array allocation on uniform Y-T (SetLineData / RenderStreamWindow)
+//   * Zero Clear()+Append() copy or C++ resampler marshal per frame
+//   * In-place reusable min/max envelope bucket buffers per line
+//   * Cached DrawingGroup trace layer + lightweight interactive overlay
+//   * Full mirror ring + wire-clock epoch model, X-Y, cursors, guides,
+//     mask regions, point markers, and IZoomableChart / IVerticalPanChart.
+// Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Enf.OcsFFT.Charting.Views;
+
+namespace Enf.OcsFFT.App.Controls
+{
+    public sealed class NativeScopeChart : Grid, IZoomableChart, IVerticalPanChart
+    {
+        public const int LineCount = 7;
+        public const int StreamMirrorCapacity = 131072;
+        public const int MirrorMaxCapacity = 8 * 1024 * 1024;
+        public const int RenderFifoMaxCapacity = 8 * 1024 * 1024;
+        private const int DefaultMaxStreamPoints = RenderFifoMaxCapacity;
+        private const double ZoomStepFactor = 0.75;
+
+        private sealed class PlotSurface : FrameworkElement
+        {
+            private readonly NativeScopeChart _owner;
+            public PlotSurface(NativeScopeChart owner) { _owner = owner; ClipToBounds = true; Focusable = true; }
+            protected override void OnRender(DrawingContext dc) { _owner.RenderPlot(dc, ActualWidth, ActualHeight); }
+        }
+
+        private sealed class OverviewSurface : FrameworkElement
+        {
+            private readonly NativeScopeChart _owner;
+            public OverviewSurface(NativeScopeChart owner) { _owner = owner; ClipToBounds = true; }
+            protected override void OnRender(DrawingContext dc) { _owner.RenderOverview(dc, ActualWidth, ActualHeight); }
+        }
+
+        private struct MirrorEpoch
+        {
+            public long Start;
+            public double X0;
+            public double Dx;
+        }
+
+        private enum LineKind
+        {
+            None = 0,
+            UniformStatic = 1,
+            Parametric = 2,
+            RollingEnvelope = 3
+        }
+
+        private sealed class LineRenderState
+        {
+            public LineKind Kind;
+            public bool Visible = true;
+
+            // UniformStatic (zero X-array)
+            public double[] StaticY;
+            public double StaticX0;
+            public double StaticDx;
+
+            // Parametric / CaptureTrace / CaptureSparse
+            public double[] ParamX;
+            public double[] ParamY;
+
+            // RollingEnvelope (reusable per-line bucket arrays; zero allocation per frame)
+            public double[] BucketX;
+            public double[] BucketMin;
+            public double[] BucketMax;
+            public bool[] BucketHas;
+            public int BucketCount;
+            public double BucketLeftX;
+            public double BucketRightX;
+        }
+
+        private sealed class PointMarkerGroup
+        {
+            public double[] Times;
+            public string[] Labels;
+        }
+
+        private static readonly Color[] PaletteColors =
+        {
+            Color.FromRgb(255, 165, 56),   // 0: CH1 Orange
+            Color.FromRgb(64, 224, 138),   // 1: CH2 Green
+            Color.FromRgb(0, 210, 224),    // 2: CH3 Cyan
+            Color.FromRgb(242, 201, 76),   // 3: CH4 Yellow
+            Color.FromRgb(154, 166, 188),  // 4: Ref Gray (dash-dot)
+            Color.FromRgb(179, 136, 255),  // 5: Math Violet
+            Color.FromRgb(255, 110, 168)   // 6: Trend / RefA Pink
+        };
+
+        private static readonly Pen[] LinePens;
+        private static readonly Brush[] LineBrushes;
+        private static readonly Brush BgBrush = Freeze(new SolidColorBrush(Color.FromRgb(13, 18, 26)));
+        private static readonly Brush SurfaceBrush = Freeze(new SolidColorBrush(Color.FromRgb(22, 26, 34)));
+        private static readonly Pen BorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(64, 78, 96))), 1.0));
+        private static readonly Pen GridPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(44, 130, 160, 195))), 1.0));
+        private static readonly Pen ZeroPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(85, 165, 190, 218))), 1.0));
+        private static readonly Pen CursorXPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(255, 214, 102))), 1.3) { DashStyle = DashStyles.Dash });
+        private static readonly Pen CursorYPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(120, 230, 255))), 1.3) { DashStyle = DashStyles.Dash });
+        private static readonly Pen GuidePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(190, 255, 196, 86))), 1.1) { DashStyle = DashStyles.Dash });
+        private static readonly Brush GuideTextBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 210, 120)));
+        private static readonly Brush RegionFillBrush = Freeze(new SolidColorBrush(Color.FromArgb(48, 224, 92, 92)));
+        private static readonly Pen RegionBorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(145, 235, 110, 110))), 1.0));
+        private static readonly Brush MarkerBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 108, 108)));
+        private static readonly Pen MarkerLinePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(145, 255, 108, 108))), 1.0) { DashStyle = DashStyles.Dash });
+        private static readonly Brush TextBrush = Freeze(new SolidColorBrush(Color.FromRgb(196, 208, 224)));
+        private static readonly Brush DimBrush = Freeze(new SolidColorBrush(Color.FromRgb(136, 150, 170)));
+        private static readonly Brush OverviewWindowFill = Freeze(new SolidColorBrush(Color.FromArgb(46, 76, 180, 255)));
+        private static readonly Pen OverviewWindowPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(105, 202, 255))), 1.4));
+        private static readonly Brush OverviewScrimBrush = Freeze(new SolidColorBrush(Color.FromArgb(118, 6, 9, 15)));
+        private static readonly Brush OverviewHandleBrush = Freeze(new SolidColorBrush(Color.FromRgb(120, 212, 255)));
+        private static readonly Brush ZoomBoxFill = Freeze(new SolidColorBrush(Color.FromArgb(40, 76, 180, 255)));
+        private static readonly Pen ZoomBoxPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(110, 205, 255))), 1.2) { DashStyle = DashStyles.Dash });
+        private static readonly Typeface UiFont = new Typeface("Segoe UI");
+        private static readonly Typeface MonoFont = new Typeface("Consolas");
+
+        static NativeScopeChart()
+        {
+            LinePens = new Pen[LineCount];
+            LineBrushes = new Brush[LineCount];
+            for (int i = 0; i < LineCount; i++)
+            {
+                var b = Freeze(new SolidColorBrush(PaletteColors[i]));
+                LineBrushes[i] = b;
+                var p = new Pen(b, i == 4 ? 1.3 : 1.5);
+                if (i == 4) p.DashStyle = DashStyles.DashDot;
+                LinePens[i] = FreezePen(p);
+            }
+        }
+
+        private readonly PlotSurface _plotSurface;
+        private readonly Border _overviewHost;
+        private readonly OverviewSurface _overviewSurface;
+        private readonly DispatcherTimer _overviewTimer;
+
+        private readonly LineRenderState[] _renderLines = new LineRenderState[LineCount];
+        private readonly Pen[] _customLinePens = new Pen[LineCount];
+        private readonly object[] _mirrorGates = new object[LineCount];
+        private readonly double[][] _mirrorY = new double[LineCount][];
+        private readonly long[] _mirrorHead = new long[LineCount];
+        private readonly long[] _mirrorStart = new long[LineCount];
+        private readonly long[] _gridTotal = new long[LineCount];
+        private readonly long[] _gridFifoCap = new long[LineCount];
+        private readonly double[] _gridDx = new double[LineCount];
+        private readonly bool[] _gridUniform = new bool[LineCount];
+        private readonly bool[] _gridLinear = new bool[LineCount];
+        private readonly List<MirrorEpoch>[] _mirrorEpochs = new List<MirrorEpoch>[LineCount];
+        private readonly long[] _streamPosition = new long[LineCount];
+        private readonly double[] _lineSkewSeconds = new double[LineCount];
+        private readonly int[] _lineSincFactor = new int[LineCount];
+        private readonly double[] _lastDrawnCoverage = new double[LineCount];
+        private readonly double[] _lastDrawnLatestX = new double[LineCount];
+        private readonly double[] _lastDrawnSpanSec = new double[LineCount];
+        private readonly double[] _staticMinX = new double[LineCount];
+        private readonly double[] _staticMaxX = new double[LineCount];
+        private readonly double[] _staticMinY = new double[LineCount];
+        private readonly double[] _staticMaxY = new double[LineCount];
+        private readonly bool[] _staticHasBounds = new bool[LineCount];
+
+        private volatile bool _streaming;
+        private int _fifoCapacity = DefaultMaxStreamPoints;
+        private int _pendingGrowCapacity;
+        private long _backwardChunkDrops;
+
+        private bool _streamPassEverRan;
+        private double _passMinAnchor = double.PositiveInfinity;
+        private double _passMaxAnchor = double.NegativeInfinity;
+        private double _lastPassAnchorSpreadSeconds;
+
+        // Axis & viewport state
+        private string _xTitle = "Time (s)";
+        private string _yTitle = "Level (div)";
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _xTickStyle = Enf.OcsFFT.Charting.Views.AxisTickStyle.Si;
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _yTickStyle = Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain;
+        private double _xMin = 0.0, _xMax = 0.002;
+        private double _yMin = -4.0, _yMax = 4.0;
+        private double _lastPushedXMin = 0.0, _lastPushedXMax = 0.002;
+        private bool _autoRangeX = false, _autoRangeY = false;
+        private bool _userZoomed = false;
+
+        // Overlays
+        private double[] _guideYs = new double[0];
+        private string[] _guideLabels = new string[0];
+        private bool[] _guideLabelAbove = new bool[0];
+        private bool _showTrigTimeGuide;
+        private double _trigTimeGuideX;
+        private string _trigTimeGuideLabel = string.Empty;
+        private double[] _regionStarts = new double[0];
+        private double[] _regionEnds = new double[0];
+        private string[] _regionLabels = new string[0];
+        private readonly Dictionary<string, PointMarkerGroup> _pointMarkers = new Dictionary<string, PointMarkerGroup>(StringComparer.Ordinal);
+
+        // Cursors
+        private bool _showVertCursors, _showHorizCursors;
+        private double _cursorA, _cursorB, _cursorC, _cursorD;
+        private int _dragCursor; // 0=none, 1=A, 2=B, 3=C, 4=D
+
+        // Mouse pan, smooth 2D drag-zoom (SimpleLineChart / NativeChartSurface parity) & box zoom
+        private bool _panning;
+        private bool _dragZooming;
+        private int _dragZoomAxisMask; // 1=X, 2=Y, 3=both
+        private Point _panStartPt;
+        private double _panStartXMin, _panStartXMax, _panStartYMin, _panStartYMax;
+        private double _dragZoomAnchorX, _dragZoomAnchorY;
+        private bool _boxZooming;
+        private Point _boxStartPt, _boxCurrentPt;
+        private bool _editMode;
+        private bool _freehandDrawing;
+        private double[] _xyTrailX;
+        private double[] _xyTrailY;
+        private int _xyTrailCap;
+        private int _xyTrailCount;
+        private int _xyTrailHead;
+
+        public bool AutoStickyZoom { get; set; }
+        public bool EnableMouseDragPan { get; set; }
+
+        private enum OverviewDragKind
+        {
+            None = 0,
+            Pan = 1,
+            ResizeLeft = 2,
+            ResizeRight = 3,
+        }
+        private OverviewDragKind _ovDragKind;
+        private double _ovGrabX;
+        private double _ovGrabXMin, _ovGrabXMax;
+
+        // Scene cache
+        private DrawingGroup _cachedTraceScene;
+        private bool _sceneDirty = true;
+        private double _cachedW, _cachedH;
+
+        // Telemetry counters
+        private int _appendCount;
+        private int _renderCount;
+        private double _drawMaxMs;
+        private double _overviewMaxMs;
+        private bool _overviewVisible = false;
+
+        public int LastXyGuardBits;
+
+        public event EventHandler CursorMoved;
+        public event EventHandler UserViewChanged;
+        public event EventHandler ViewFit;
+        public event EventHandler<Enf.OcsFFT.Charting.Views.SimpleLineChart.FreehandEditEventArgs> FreehandEdit;
+
+        public NativeScopeChart()
+        {
+            AutoStickyZoom = true;
+            EnableMouseDragPan = true;
+            RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            for (int i = 0; i < LineCount; i++)
+            {
+                _renderLines[i] = new LineRenderState();
+                _mirrorGates[i] = new object();
+                _mirrorEpochs[i] = new List<MirrorEpoch>(8);
+                _lineSincFactor[i] = 1;
+            }
+
+            _plotSurface = new PlotSurface(this);
+            _plotSurface.MouseLeftButtonDown += OnPlotMouseDown;
+            _plotSurface.MouseRightButtonDown += OnPlotRightDown;
+            _plotSurface.MouseMove += OnPlotMouseMove;
+            _plotSurface.MouseLeftButtonUp += OnPlotMouseUp;
+            _plotSurface.MouseRightButtonUp += OnPlotRightUp;
+            _plotSurface.MouseWheel += OnPlotMouseWheel;
+            Grid.SetRow(_plotSurface, 0);
+            Children.Add(_plotSurface);
+
+            _overviewSurface = new OverviewSurface(this);
+            _overviewSurface.MouseLeftButtonDown += OnOverviewMouseDown;
+            _overviewSurface.MouseMove += OnOverviewMouseMove;
+            _overviewSurface.MouseLeftButtonUp += OnOverviewMouseUp;
+            _overviewSurface.MouseWheel += OnOverviewMouseWheel;
+            var ovGrid = new Grid();
+            ovGrid.Children.Add(_overviewSurface);
+            var ovLabel = new TextBlock
+            {
+                Text = "CAPTURE OVERVIEW  (drag window to pan · drag edges to zoom · 2x click to fit)",
+                FontSize = 9,
+                Foreground = DimBrush,
+                Margin = new Thickness(6, 2, 0, 0),
+                IsHitTestVisible = false
+            };
+            ovGrid.Children.Add(ovLabel);
+            _overviewHost = new Border
+            {
+                Height = 76,
+                Margin = new Thickness(0, 4, 0, 0),
+                Background = SurfaceBrush,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(58, 58, 66)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                ClipToBounds = true,
+                Visibility = Visibility.Collapsed,
+                Child = ovGrid
+            };
+            Grid.SetRow(_overviewHost, 1);
+            Children.Add(_overviewHost);
+
+            _overviewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _overviewTimer.Tick += OnOverviewTick;
+            Loaded += delegate
+            {
+                if (_overviewVisible) _overviewTimer.Start();
+            };
+            Unloaded += delegate
+            {
+                _overviewTimer.Stop();
+            };
+        }
+
+        public bool IsOverviewVisible
+        {
+            get { return _overviewVisible; }
+            set
+            {
+                _overviewVisible = value;
+                _overviewHost.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+                if (value)
+                {
+                    if (IsLoaded) _overviewTimer.Start();
+                    _overviewSurface.InvalidateVisual();
+                }
+                else
+                {
+                    _overviewTimer.Stop();
+                }
+            }
+        }
+
+        private void OnOverviewTick(object sender, EventArgs e)
+        {
+            if (!_overviewVisible || Visibility != Visibility.Visible) return;
+            long t0 = Stopwatch.GetTimestamp();
+            _overviewSurface.InvalidateVisual();
+            double ms = 1000.0 * (Stopwatch.GetTimestamp() - t0) / Stopwatch.Frequency;
+            if (ms > _overviewMaxMs) _overviewMaxMs = ms;
+        }
+
+        private void InvalidateTraces()
+        {
+            _sceneDirty = true;
+            _plotSurface.InvalidateVisual();
+        }
+
+        private void InvalidateOverlays()
+        {
+            _plotSurface.InvalidateVisual();
+        }
+
+        // =====================================================================
+        // Axis & Line configuration API
+        // =====================================================================
+
+        public void SetAxisStyle(string xTitle, string yTitle, Enf.OcsFFT.Charting.Views.AxisTickStyle xTicks, Enf.OcsFFT.Charting.Views.AxisTickStyle yTicks)
+        {
+            if (xTitle != null) _xTitle = xTitle;
+            if (yTitle != null) _yTitle = yTitle;
+            _xTickStyle = xTicks;
+            _yTickStyle = yTicks;
+            InvalidateOverlays();
+        }
+
+        public void SetAxisAutoRange(bool xAxis, bool yAxis)
+        {
+            _autoRangeX = xAxis;
+            _autoRangeY = yAxis;
+            if (xAxis || yAxis) FitDataBounds(xAxis, yAxis);
+            InvalidateTraces();
+        }
+
+        public void SetXRange(double min, double max)
+        {
+            if (double.IsNaN(min) || double.IsNaN(max) || double.IsInfinity(min) || double.IsInfinity(max)) return;
+            if (max <= min) max = min + 1e-9;
+            _xMin = min;
+            _xMax = max;
+            _lastPushedXMin = min;
+            _lastPushedXMax = max;
+            _userZoomed = false;
+            InvalidateTraces();
+            if (_overviewVisible) _overviewSurface.InvalidateVisual();
+        }
+
+        public void SetYRange(double min, double max)
+        {
+            if (double.IsNaN(min) || double.IsNaN(max) || double.IsInfinity(min) || double.IsInfinity(max)) return;
+            if (max <= min) max = min + 1e-6;
+            _yMin = min;
+            _yMax = max;
+            _userZoomed = false;
+            InvalidateTraces();
+        }
+
+        public bool TryGetVisibleXRange(out double min, out double max)
+        {
+            min = _xMin;
+            max = _xMax;
+            return max > min && !double.IsNaN(min) && !double.IsNaN(max);
+        }
+
+        public bool TryGetVisibleYRange(out double min, out double max)
+        {
+            min = _yMin;
+            max = _yMax;
+            return max > min && !double.IsNaN(min) && !double.IsNaN(max);
+        }
+
+        public bool XViewMatchesPush()
+        {
+            if (_userZoomed) return false;
+            double span = Math.Max(1e-12, _lastPushedXMax - _lastPushedXMin);
+            return Math.Abs(_xMin - _lastPushedXMin) <= span * 1e-6
+                && Math.Abs(_xMax - _lastPushedXMax) <= span * 1e-6;
+        }
+
+        public void SetLineVisible(int line, bool visible)
+        {
+            CheckLine(line);
+            _renderLines[line].Visible = visible;
+            InvalidateTraces();
+        }
+
+        public void SetLineStroke(int line, byte r, byte g, byte b, double thickness, double[] dash)
+        {
+            CheckLine(line);
+            var brush = Freeze(new SolidColorBrush(Color.FromRgb(r, g, b)));
+            var pen = new Pen(brush, Math.Max(0.5, thickness));
+            if (dash != null && dash.Length > 0)
+            {
+                pen.DashStyle = new DashStyle(dash, 0.0);
+            }
+            _customLinePens[line] = FreezePen(pen);
+            InvalidateTraces();
+        }
+
+        private Pen GetLinePen(int line)
+        {
+            return _customLinePens[line] ?? LinePens[line];
+        }
+
+        public void ClearMarkers()
+        {
+            ClearPointMarkers();
+            ClearRegionMarkers();
+        }
+
+        public void SetEditMode(bool enabled)
+        {
+            _editMode = enabled;
+            if (!enabled && _freehandDrawing)
+            {
+                _freehandDrawing = false;
+                _plotSurface.ReleaseMouseCapture();
+            }
+            _plotSurface.Cursor = enabled ? Cursors.Pen : Cursors.Arrow;
+        }
+
+        public void BeginStream(int fifoCapacity)
+        {
+            ClearAll();
+            BeginFixedFifoStream(fifoCapacity);
+        }
+
+        public void BeginTrail(int capacity)
+        {
+            BeginXyTrail(capacity);
+        }
+
+        public void AppendTrail(double[] xs, double[] ys)
+        {
+            AppendXyTrail(xs, ys);
+        }
+
+        public void AppendStream(int line, double[] samples, double sampleRateHz)
+        {
+            AppendStream(line, samples, sampleRateHz, 0.0);
+        }
+
+        public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)
+        {
+            CheckLine(line);
+            if (samples == null || samples.Length == 0) return;
+            FeedStreamMirror(line, samples, sampleRateHz, tSkewSeconds);
+
+            double span = 0.0;
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] < 2) return;
+                long total = _gridTotal[line];
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long minStart = Math.Max(_mirrorStart[line], total - fifo);
+                long visCount = Math.Max(2L, total - minStart);
+                double dx = _gridDx[line] > 0 ? _gridDx[line] : (1.0 / Math.Max(1.0, sampleRateHz));
+                span = (visCount - 1L) * dx;
+            }
+            if (span <= 0.0) return;
+            BeginStreamRenderPass();
+            RenderStreamWindow(line, span, 0.0, 2048, 1);
+            EndStreamRenderPass();
+            if (_autoRangeY && !_userZoomed) FitDataBounds(false, true);
+        }
+
+        public void BeginXyTrail(int capacity)
+        {
+            int cap = Math.Max(64, Math.Min(20000, capacity));
+            _xyTrailCap = cap;
+            _xyTrailX = new double[cap];
+            _xyTrailY = new double[cap];
+            _xyTrailCount = 0;
+            _xyTrailHead = 0;
+        }
+
+        public void AppendXyTrail(double[] xs, double[] ys)
+        {
+            if (xs == null || ys == null) return;
+            int n = Math.Min(xs.Length, ys.Length);
+            if (n <= 0) return;
+            if (_xyTrailX == null || _xyTrailCap < 64) BeginXyTrail(2048);
+
+            for (int i = 0; i < n; i++)
+            {
+                int slot = (_xyTrailHead + _xyTrailCount) % _xyTrailCap;
+                if (_xyTrailCount < _xyTrailCap)
+                {
+                    _xyTrailX[slot] = xs[i];
+                    _xyTrailY[slot] = ys[i];
+                    _xyTrailCount++;
+                }
+                else
+                {
+                    _xyTrailX[_xyTrailHead] = xs[i];
+                    _xyTrailY[_xyTrailHead] = ys[i];
+                    _xyTrailHead = (_xyTrailHead + 1) % _xyTrailCap;
+                }
+            }
+
+            double[] outX = new double[_xyTrailCount];
+            double[] outY = new double[_xyTrailCount];
+            for (int i = 0; i < _xyTrailCount; i++)
+            {
+                int idx = (_xyTrailHead + i) % _xyTrailCap;
+                outX[i] = _xyTrailX[idx];
+                outY[i] = _xyTrailY[idx];
+            }
+            SetParametricData(0, outX, outY);
+        }
+
+        public void SetLineSkew(int line, double tSkewSeconds)
+        {
+            CheckLine(line);
+            if (!double.IsNaN(tSkewSeconds) && !double.IsInfinity(tSkewSeconds))
+            {
+                _lineSkewSeconds[line] = tSkewSeconds;
+            }
+        }
+
+        public void ClearLine(int line)
+        {
+            CheckLine(line);
+            var lr = _renderLines[line];
+            lr.Kind = LineKind.None;
+            lr.StaticY = null;
+            lr.ParamX = null;
+            lr.ParamY = null;
+            lr.BucketCount = 0;
+            _staticHasBounds[line] = false;
+            InvalidateMirror(line);
+            InvalidateTraces();
+        }
+
+        public void ClearAll()
+        {
+            _streaming = false;
+            for (int i = 0; i < LineCount; i++)
+            {
+                var lr = _renderLines[i];
+                lr.Kind = LineKind.None;
+                lr.StaticY = null;
+                lr.ParamX = null;
+                lr.ParamY = null;
+                lr.BucketCount = 0;
+                _staticHasBounds[i] = false;
+                _lastDrawnCoverage[i] = 0;
+                InvalidateMirror(i);
+            }
+            _pointMarkers.Clear();
+            ClearRegionMarkers();
+            InvalidateTraces();
+        }
+
+        // =====================================================================
+        // Static / Triggered / Capture / X-Y Data API (zero X-array allocation)
+        // =====================================================================
+
+        public void SetLineData(int line, double[] samples, double sampleRateHz, int maxPoints)
+        {
+            SetLineData(line, samples, sampleRateHz, 0.0, maxPoints);
+        }
+
+        public void SetLineData(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)
+        {
+            CheckLine(line);
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (double.IsNaN(t0Seconds) || double.IsInfinity(t0Seconds)) t0Seconds = 0.0;
+
+            _streaming = false;
+            double dx = 1.0 / sampleRateHz;
+            var lr = _renderLines[line];
+            lr.Kind = LineKind.UniformStatic;
+            lr.StaticY = samples;
+            lr.StaticX0 = t0Seconds;
+            lr.StaticDx = dx;
+            lr.ParamX = null;
+            lr.ParamY = null;
+            lr.BucketCount = 0;
+
+            // Update uniform mirror for cursors / TryGetDrawnValueAt
+            lock (_mirrorGates[line])
+            {
+                int n = samples.Length;
+                if (_mirrorY[line] == null || _mirrorY[line].Length < n)
+                {
+                    _mirrorY[line] = new double[Math.Max(n, 1024)];
+                }
+                if (n > 0) Array.Copy(samples, 0, _mirrorY[line], 0, n);
+                _mirrorHead[line] = 0;
+                _mirrorStart[line] = 0;
+                _gridTotal[line] = n;
+                _gridFifoCap[line] = n;
+                _gridDx[line] = dx;
+                _gridUniform[line] = n > 0;
+                _gridLinear[line] = false;
+                _mirrorEpochs[line].Clear();
+                if (n > 0) _mirrorEpochs[line].Add(new MirrorEpoch { Start = 0, X0 = t0Seconds, Dx = dx });
+            }
+
+            UpdateBoundsForUniform(line, samples, t0Seconds, dx);
+            if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
+            _lastDrawnCoverage[line] = samples.Length > 0 ? 1.0 : 0.0;
+            InvalidateTraces();
+        }
+
+        public int SetCaptureTraceData(int line, double[] samples, double sampleRateHz,
+            double t0Seconds, int maxBuckets, int[] seams)
+        {
+            CheckLine(line);
+            int bucketBudget = Math.Max(1, Math.Min(maxBuckets,
+                Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets));
+            var points = Enf.OcsFFT.Core.Capture.CaptureTraceProjection.Create(
+                samples, seams, sampleRateHz, t0Seconds, bucketBudget);
+            InstallParametric(line, points.X, points.Y);
+            return points.HiddenBuckets;
+        }
+
+        public int CaptureSparseBucketBudget(int requested)
+        {
+            if (requested < 1) throw new ArgumentOutOfRangeException("requested");
+            return Math.Min(requested, Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets);
+        }
+
+        public void SetCaptureSparseData(int line, double[] xs, double[] ys)
+        {
+            CheckLine(line);
+            if (xs == null) throw new ArgumentNullException("xs");
+            if (ys == null) throw new ArgumentNullException("ys");
+            if (xs.Length != ys.Length) throw new ArgumentException("Sparse point arrays must have equal lengths.");
+            int maximum = Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets * 2;
+            if (xs.Length > maximum) throw new ArgumentException("Sparse points exceed the safe chart budget.");
+
+            double[] safeY = ys;
+            double previous = double.NegativeInfinity;
+            for (int i = 0; i < xs.Length; i++)
+            {
+                if (double.IsNaN(xs[i]) || double.IsInfinity(xs[i]) || xs[i] < previous)
+                    throw new ArgumentException("Sparse X coordinates must be finite and sorted.");
+                previous = xs[i];
+                if (double.IsInfinity(ys[i]))
+                {
+                    if (object.ReferenceEquals(safeY, ys)) safeY = (double[])ys.Clone();
+                    safeY[i] = double.NaN;
+                }
+            }
+            InstallParametric(line, xs, safeY);
+        }
+
+        public void SetParametricData(int line, double[] xs, double[] ys)
+        {
+            CheckLine(line);
+            if (xs == null || ys == null) return;
+            var lr = _renderLines[line];
+            lr.Kind = LineKind.Parametric;
+            lr.ParamX = xs;
+            lr.ParamY = ys;
+            UpdateBoundsForParametric(line, xs, ys);
+            if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
+            InvalidateTraces();
+        }
+
+        private void InstallParametric(int line, double[] xs, double[] ys)
+        {
+            _streaming = false;
+            var lr = _renderLines[line];
+            lr.Kind = LineKind.Parametric;
+            lr.ParamX = xs;
+            lr.ParamY = ys;
+            InvalidateMirror(line);
+            UpdateBoundsForParametric(line, xs, ys);
+            if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
+            InvalidateTraces();
+        }
+
+        // =====================================================================
+        // Streaming Mirror & Wire-Clock Epoch Model (Rolling Y-T + Live X-Y)
+        // =====================================================================
+
+        public int MaxStreamPoints()
+        {
+            return _fifoCapacity;
+        }
+
+        public void BeginFixedFifoStream(int fifoCapacity)
+        {
+            int cap = Math.Max(64, Math.Min(MirrorMaxCapacity, fifoCapacity));
+            _fifoCapacity = cap;
+            _streaming = true;
+            _streamPassEverRan = false;
+            _backwardChunkDrops = 0;
+            for (int i = 0; i < LineCount; i++)
+            {
+                _streamPosition[i] = 0;
+                InvalidateMirror(i);
+                lock (_mirrorGates[i])
+                {
+                    _gridFifoCap[i] = cap;
+                }
+            }
+        }
+
+        public void RestartStreamKeepingSeries(int fifoCapacity)
+        {
+            int cap = Math.Max(64, Math.Min(MirrorMaxCapacity, fifoCapacity));
+            _fifoCapacity = cap;
+            _streaming = true;
+            for (int i = 0; i < LineCount; i++)
+            {
+                lock (_mirrorGates[i])
+                {
+                    _gridFifoCap[i] = cap;
+                }
+            }
+        }
+
+        public void EndStream()
+        {
+            _streaming = false;
+            InvalidateTraces();
+        }
+
+        public void GrowStreamMirrorCapacity(int newCapacity)
+        {
+            int cap = Math.Max(64, Math.Min(MirrorMaxCapacity, newCapacity));
+            Interlocked.Exchange(ref _pendingGrowCapacity, cap);
+        }
+
+        public void ExecuteMirrorGrowAsks()
+        {
+            int ask = Interlocked.Exchange(ref _pendingGrowCapacity, 0);
+            if (ask <= 0) return;
+            _fifoCapacity = Math.Max(_fifoCapacity, ask);
+            for (int i = 0; i < LineCount; i++)
+            {
+                lock (_mirrorGates[i])
+                {
+                    _gridFifoCap[i] = _fifoCapacity;
+                }
+            }
+        }
+
+        public void FeedStreamMirror(int line, double[] samples, double sampleRateHz, double tSkewSeconds)
+        {
+            FeedStreamMirror(line, samples, sampleRateHz, tSkewSeconds, _streamPosition[line]);
+        }
+
+        public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,
+            double tSkewSeconds, long wireStartIndex)
+        {
+            CheckLine(line);
+            if (samples == null || samples.Length == 0) return;
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (double.IsNaN(tSkewSeconds) || double.IsInfinity(tSkewSeconds)) tSkewSeconds = 0.0;
+
+            _lineSkewSeconds[line] = tSkewSeconds;
+            double dx = 1.0 / sampleRateHz;
+            double chunkX0 = wireStartIndex * dx + tSkewSeconds;
+            int n = samples.Length;
+
+            lock (_mirrorGates[line])
+            {
+                int cap = Math.Max(256, Math.Min(MirrorMaxCapacity, _fifoCapacity));
+                double[] ring = _mirrorY[line];
+                if (ring == null || ring.Length < cap)
+                {
+                    int newCap = Math.Max(cap, ring == null ? 4096 : ring.Length * 2);
+                    if (newCap > MirrorMaxCapacity) newCap = MirrorMaxCapacity;
+                    var next = new double[newCap];
+                    if (ring != null && _gridTotal[line] > _mirrorStart[line])
+                    {
+                        long held = _gridTotal[line] - _mirrorStart[line];
+                        if (held > newCap) held = newCap;
+                        long copyStart = _gridTotal[line] - held;
+                        for (long k = 0; k < held; k++)
+                        {
+                            long idx = copyStart + k;
+                            int oldSlot = (int)((_mirrorHead[line] + (idx - _mirrorStart[line])) % ring.Length);
+                            next[k] = ring[oldSlot];
+                        }
+                        _mirrorHead[line] = 0;
+                        _mirrorStart[line] = copyStart;
+                    }
+                    else
+                    {
+                        _mirrorHead[line] = 0;
+                        _mirrorStart[line] = wireStartIndex;
+                        _gridTotal[line] = wireStartIndex;
+                    }
+                    ring = next;
+                    _mirrorY[line] = ring;
+                }
+
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                if (!_gridUniform[line] || _gridTotal[line] == 0 || epochs.Count == 0)
+                {
+                    _mirrorHead[line] = 0;
+                    _mirrorStart[line] = wireStartIndex;
+                    _gridTotal[line] = wireStartIndex;
+                    epochs.Clear();
+                    epochs.Add(new MirrorEpoch { Start = wireStartIndex, X0 = chunkX0, Dx = dx });
+                }
+                else
+                {
+                    MirrorEpoch last = epochs[epochs.Count - 1];
+                    double expectedX0 = last.X0 + (_gridTotal[line] - last.Start) * last.Dx;
+                    if (chunkX0 < expectedX0 - dx * 0.5)
+                    {
+                        Interlocked.Increment(ref _backwardChunkDrops);
+                        return;
+                    }
+                    long gap = wireStartIndex - _gridTotal[line];
+                    if (gap > 0 || Math.Abs(dx - last.Dx) > dx * 1e-6 || Math.Abs(chunkX0 - expectedX0) > dx * 1.5)
+                    {
+                        if (gap > 0)
+                        {
+                            // Fill short or clamp long gaps into NaN breaks
+                            if (gap < ring.Length)
+                            {
+                                AppendToRingLocked(line, ring, double.NaN, (int)gap);
+                            }
+                            else
+                            {
+                                _mirrorHead[line] = 0;
+                                _mirrorStart[line] = wireStartIndex;
+                                _gridTotal[line] = wireStartIndex;
+                                epochs.Clear();
+                            }
+                        }
+                        epochs.Add(new MirrorEpoch { Start = wireStartIndex, X0 = chunkX0, Dx = dx });
+                        if (epochs.Count > 256) epochs.RemoveAt(0);
+                    }
+                }
+
+                // Append samples into ring
+                int ringLen = ring.Length;
+                int offset = 0;
+                if (n >= ringLen)
+                {
+                    offset = n - ringLen;
+                    Array.Copy(samples, offset, ring, 0, ringLen);
+                    _mirrorHead[line] = 0;
+                    _mirrorStart[line] = wireStartIndex + offset;
+                    _gridTotal[line] = wireStartIndex + n;
+                }
+                else
+                {
+                    long held = _gridTotal[line] - _mirrorStart[line];
+                    long overflow = held + n - ringLen;
+                    if (overflow > 0)
+                    {
+                        _mirrorHead[line] = (_mirrorHead[line] + overflow) % ringLen;
+                        _mirrorStart[line] += overflow;
+                    }
+                    int tail = (int)((_mirrorHead[line] + (_gridTotal[line] - _mirrorStart[line])) % ringLen);
+                    int firstPart = Math.Min(n, ringLen - tail);
+                    Array.Copy(samples, 0, ring, tail, firstPart);
+                    if (firstPart < n)
+                    {
+                        Array.Copy(samples, firstPart, ring, 0, n - firstPart);
+                    }
+                    _gridTotal[line] += n;
+                }
+
+                // Prune epochs wholly older than _mirrorStart
+                while (epochs.Count > 1 && epochs[1].Start <= _mirrorStart[line])
+                {
+                    epochs.RemoveAt(0);
+                }
+
+                _gridFifoCap[line] = cap;
+                _gridDx[line] = dx;
+                _gridUniform[line] = true;
+                _gridLinear[line] = false;
+                _streamPosition[line] = wireStartIndex + n;
+            }
+        }
+
+        private void AppendToRingLocked(int line, double[] ring, double fillVal, int count)
+        {
+            int ringLen = ring.Length;
+            long held = _gridTotal[line] - _mirrorStart[line];
+            long overflow = held + count - ringLen;
+            if (overflow > 0)
+            {
+                _mirrorHead[line] = (_mirrorHead[line] + overflow) % ringLen;
+                _mirrorStart[line] += overflow;
+            }
+            int tail = (int)((_mirrorHead[line] + (_gridTotal[line] - _mirrorStart[line])) % ringLen);
+            for (int i = 0; i < count; i++)
+            {
+                ring[(tail + i) % ringLen] = fillVal;
+            }
+            _gridTotal[line] += count;
+        }
+
+        public void BeginStreamRenderPass()
+        {
+            _passMinAnchor = double.PositiveInfinity;
+            _passMaxAnchor = double.NegativeInfinity;
+        }
+
+        public void RenderStreamWindow(int line, double windowSeconds, double endOffsetSeconds, int budget, int sincFactor)
+        {
+            Interlocked.Increment(ref _appendCount);
+            CheckLine(line);
+            _lineSincFactor[line] = Math.Max(1, Math.Min(8, sincFactor));
+            if (windowSeconds <= 0) return;
+
+            int maxBuckets = Math.Max(64, Math.Min(budget > 0 ? budget / 2 : 1600, 2048));
+            var lr = _renderLines[line];
+            if (lr.BucketX == null || lr.BucketX.Length < maxBuckets)
+            {
+                lr.BucketX = new double[maxBuckets];
+                lr.BucketMin = new double[maxBuckets];
+                lr.BucketMax = new double[maxBuckets];
+                lr.BucketHas = new bool[maxBuckets];
+            }
+
+            double latestX = 0.0;
+            double bucketLeftX = 0.0, bucketRightX = 0.0;
+            int outCount = 0;
+            int filledBuckets = 0;
+            bool continuousPoints = false;
+
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] < 2) return;
+                long total = _gridTotal[line];
+                double[] ring = _mirrorY[line];
+                if (ring == null || ring.Length < 2) return;
+                int ringLen = ring.Length;
+                List<MirrorEpoch> eps = _mirrorEpochs[line];
+                int epCount = eps.Count;
+                if (epCount == 0) return;
+
+                MirrorEpoch newest = eps[epCount - 1];
+                if (newest.Dx <= 0) return;
+                latestX = newest.X0 + ((total - 1) - newest.Start) * newest.Dx;
+
+                double rightEdge = latestX - endOffsetSeconds;
+                double leftEdge = rightEdge - windowSeconds;
+                if (rightEdge <= leftEdge) return;
+                bucketLeftX = leftEdge;
+                bucketRightX = rightEdge;
+
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long minStart = Math.Max(_mirrorStart[line], total - fifo);
+
+                // Count total samples in [leftEdge, rightEdge] across active epochs
+                long totalWindowSamples = 0;
+                for (int ei = 0; ei < epCount; ei++)
+                {
+                    MirrorEpoch ep = eps[ei];
+                    if (ep.Dx <= 0) continue;
+                    long epStart = Math.Max(ep.Start, minStart);
+                    long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                    if (epEnd < epStart) continue;
+
+                    long g0 = ep.Start + (long)Math.Floor((leftEdge - ep.X0) / ep.Dx) - 1L;
+                    long g1 = ep.Start + (long)Math.Ceiling((rightEdge - ep.X0) / ep.Dx) + 1L;
+                    if (g0 < epStart) g0 = epStart;
+                    if (g1 > epEnd) g1 = epEnd;
+                    if (g1 >= g0) totalWindowSamples += (g1 - g0 + 1L);
+                }
+
+                if (totalWindowSamples <= maxBuckets && totalWindowSamples >= 2)
+                {
+                    // Low Time/div or zoomed-in: emit exact point-to-point samples (never hides trace!)
+                    continuousPoints = true;
+                    outCount = 0;
+                    for (int ei = 0; ei < epCount && outCount < maxBuckets; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+
+                        long g0 = ep.Start + (long)Math.Floor((leftEdge - ep.X0) / ep.Dx) - 1L;
+                        long g1 = ep.Start + (long)Math.Ceiling((rightEdge - ep.X0) / ep.Dx) + 1L;
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+
+                        for (long g = g0; g <= g1 && outCount < maxBuckets; g++)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            double y = ring[slot];
+                            double x = ep.X0 + (g - ep.Start) * ep.Dx;
+                            lr.BucketX[outCount] = x;
+                            lr.BucketMin[outCount] = y;
+                            lr.BucketMax[outCount] = y;
+                            lr.BucketHas[outCount] = !double.IsNaN(y) && !double.IsInfinity(y);
+                            if (lr.BucketHas[outCount]) filledBuckets++;
+                            outCount++;
+                        }
+                    }
+                }
+                else
+                {
+                    // High Time/div / high sample rate: O(1) bounded peak-envelope scan (never drops FPS!)
+                    outCount = maxBuckets;
+                    Array.Clear(lr.BucketHas, 0, maxBuckets);
+                    double invSpan = maxBuckets / windowSeconds;
+                    long maxStepSamples = Math.Max(1L, totalWindowSamples / 16384L);
+
+                    for (int ei = 0; ei < epCount; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+
+                        long g0 = ep.Start + (long)Math.Floor((leftEdge - ep.X0) / ep.Dx);
+                        long g1 = ep.Start + (long)Math.Ceiling((rightEdge - ep.X0) / ep.Dx);
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+
+                        for (long g = g0; g <= g1; g += maxStepSamples)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            double y = ring[slot];
+                            if (double.IsNaN(y) || double.IsInfinity(y)) continue;
+                            double x = ep.X0 + (g - ep.Start) * ep.Dx;
+                            int b = (int)((x - leftEdge) * invSpan);
+                            if (b < 0) b = 0;
+                            if (b >= maxBuckets) b = maxBuckets - 1;
+                            if (!lr.BucketHas[b])
+                            {
+                                lr.BucketHas[b] = true;
+                                lr.BucketX[b] = leftEdge + (b + 0.5) / invSpan;
+                                lr.BucketMin[b] = y;
+                                lr.BucketMax[b] = y;
+                                filledBuckets++;
+                            }
+                            else
+                            {
+                                if (y < lr.BucketMin[b]) lr.BucketMin[b] = y;
+                                if (y > lr.BucketMax[b]) lr.BucketMax[b] = y;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (latestX < _passMinAnchor) _passMinAnchor = latestX;
+            if (latestX > _passMaxAnchor) _passMaxAnchor = latestX;
+
+            _lastDrawnLatestX[line] = latestX;
+            _lastDrawnSpanSec[line] = windowSeconds;
+            lr.BucketCount = outCount;
+            lr.BucketLeftX = bucketLeftX;
+            lr.BucketRightX = bucketRightX;
+            lr.Kind = LineKind.RollingEnvelope;
+
+            if (continuousPoints && outCount > 0)
+            {
+                _lastDrawnCoverage[line] = (double)filledBuckets / outCount;
+            }
+            else
+            {
+                _lastDrawnCoverage[line] = maxBuckets > 0 ? (double)filledBuckets / maxBuckets : 0.0;
+            }
+            InvalidateTraces();
+        }
+
+        public void EndStreamRenderPass()
+        {
+            _streamPassEverRan = true;
+            if (!double.IsInfinity(_passMinAnchor) && !double.IsInfinity(_passMaxAnchor) && _passMaxAnchor >= _passMinAnchor)
+            {
+                _lastPassAnchorSpreadSeconds = _passMaxAnchor - _passMinAnchor;
+            }
+        }
+
+        public void RebuildStreamFromMirror(int line)
+        {
+            CheckLine(line);
+            if (!_streaming) return;
+            InvalidateTraces();
+        }
+
+        public double StreamPassAnchorSpreadSeconds() { return _lastPassAnchorSpreadSeconds; }
+        public bool StreamPassEverRan() { return _streamPassEverRan; }
+        public int StreamEpochCount(int line) { CheckLine(line); lock (_mirrorGates[line]) { return _mirrorEpochs[line].Count; } }
+        public long StreamBackwardChunkDrops() { return Interlocked.Read(ref _backwardChunkDrops); }
+
+        public long StreamMirrorHeld(int line)
+        {
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                return Math.Max(0, _gridTotal[line] - _mirrorStart[line]);
+            }
+        }
+
+        public double StreamOldestX(int line)
+        {
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line]) return 0.0;
+                return MirrorXLocked(line, _mirrorStart[line]);
+            }
+        }
+
+        public bool TryGetDrawnCoverage(int line, out double fraction)
+        {
+            fraction = (line >= 0 && line < LineCount) ? _lastDrawnCoverage[line] : 0.0;
+            return line >= 0 && line < LineCount;
+        }
+
+        public bool TryGetDrawnWindow(int line, out double latestX, out double visibleSpanSeconds)
+        {
+            latestX = 0.0;
+            visibleSpanSeconds = 0.0;
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] < 2) return false;
+                long total = _gridTotal[line];
+                long visible = _gridFifoCap[line] > 0 ? Math.Min(total, _gridFifoCap[line]) : total;
+                double dx = _gridDx[line];
+                if (dx <= 0) return false;
+                latestX = MirrorXLocked(line, total - 1);
+                visibleSpanSeconds = (visible - 1) * dx;
+                return visibleSpanSeconds > 0;
+            }
+        }
+
+        public bool TryGetDrawnValueAt(int line, double t, out double value)
+        {
+            value = 0.0;
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line]) return false;
+                long total = _gridTotal[line];
+                if (total == 0) return false;
+                long visibleLo = _gridFifoCap[line] > 0 ? total - Math.Min(total, _gridFifoCap[line]) : 0;
+                if (visibleLo < _mirrorStart[line]) visibleLo = _mirrorStart[line];
+
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                for (int ei = epochs.Count - 1; ei >= 0; ei--)
+                {
+                    MirrorEpoch ep = epochs[ei];
+                    if (ep.Dx <= 0) continue;
+                    long eLast = Math.Min((ei + 1 < epochs.Count ? epochs[ei + 1].Start : total) - 1, total - 1);
+                    if (eLast < Math.Max(ep.Start, visibleLo)) continue;
+                    if (t < ep.X0) continue;
+                    double xLast = ep.X0 + (eLast - ep.Start) * ep.Dx;
+                    if (t > xLast) return false;
+                    double pos = ep.Start + (t - ep.X0) / ep.Dx;
+                    if (pos < visibleLo || pos > total - 1) return false;
+                    long i0 = (long)Math.Floor(pos);
+                    if (i0 < visibleLo) i0 = visibleLo;
+                    long i1 = Math.Min(i0 + 1, eLast);
+                    double frac = pos - i0;
+                    double y0, y1;
+                    if (!TryGetSampleLocked(line, i0, out y0)) return false;
+                    if (i1 == i0 || frac <= 0) { value = y0; return true; }
+                    if (!TryGetSampleLocked(line, i1, out y1)) return false;
+                    value = y0 + frac * (y1 - y0);
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        public void ReadXyGridState(int xLine, int yLine, out long totalX, out long totalY, out long startX, out long startY)
+        {
+            totalX = 0; totalY = 0; startX = 0; startY = 0;
+            if (xLine < 0 || yLine < 0 || xLine >= LineCount || yLine >= LineCount) return;
+            int first = Math.Min(xLine, yLine);
+            int second = Math.Max(xLine, yLine);
+            lock (_mirrorGates[first]) lock (_mirrorGates[second])
+            {
+                totalX = _gridTotal[xLine];
+                totalY = _gridTotal[yLine];
+                startX = _mirrorStart[xLine];
+                startY = _mirrorStart[yLine];
+            }
+        }
+
+        public bool TrySnapshotXyPair(int xLine, int yLine, long windowSamples, int budget, out double[] xs, out double[] ys)
+        {
+            xs = null;
+            ys = null;
+            if (xLine == yLine || xLine < 0 || yLine < 0 || xLine >= LineCount || yLine >= LineCount)
+            {
+                LastXyGuardBits = xLine == yLine ? 1 : 2;
+                return false;
+            }
+            int first = Math.Min(xLine, yLine);
+            int second = Math.Max(xLine, yLine);
+            lock (_mirrorGates[first]) lock (_mirrorGates[second])
+            {
+                if (!_gridUniform[xLine] || !_gridUniform[yLine]) { LastXyGuardBits = 4; return false; }
+                if (_gridLinear[xLine] || _gridLinear[yLine]) { LastXyGuardBits = 8; return false; }
+                long xTotal = _gridTotal[xLine];
+                long yTotal = _gridTotal[yLine];
+                if (xTotal < 2 || yTotal < 2) { LastXyGuardBits = 16; return false; }
+
+                long xStart = _mirrorStart[xLine];
+                long yStart = _mirrorStart[yLine];
+                long lo = Math.Max(Math.Max(xStart, yStart), Math.Max(xTotal, yTotal) - windowSamples);
+                long hi = Math.Min(xTotal, yTotal) - 1;
+                if (hi - lo < 1) { LastXyGuardBits = 32; return false; }
+
+                double[] ringX = _mirrorY[xLine];
+                double[] ringY = _mirrorY[yLine];
+                if (ringX == null || ringY == null) { LastXyGuardBits = 64; return false; }
+
+                long n = hi - lo + 1;
+                int cap = Math.Max(2, budget);
+                long stride = Math.Max(1L, (n + cap - 1) / cap);
+                int drawn = (int)((n + stride - 1) / stride);
+
+                double[] outX = new double[drawn];
+                double[] outY = new double[drawn];
+                int capX = ringX.Length, capY = ringY.Length;
+                long headX = _mirrorHead[xLine], headY = _mirrorHead[yLine];
+                int w = 0;
+                for (long i = lo; i <= hi; i += stride)
+                {
+                    double xv = ringX[(int)((headX + (i - xStart)) % capX)];
+                    double yv = ringY[(int)((headY + (i - yStart)) % capY)];
+                    if (double.IsNaN(xv) || double.IsInfinity(xv) || double.IsNaN(yv) || double.IsInfinity(yv))
+                    {
+                        outX[w] = double.NaN;
+                        outY[w] = double.NaN;
+                    }
+                    else
+                    {
+                        outX[w] = xv;
+                        outY[w] = yv;
+                    }
+                    w++;
+                }
+                xs = outX;
+                ys = outY;
+                LastXyGuardBits = 128;
+                return w >= 2;
+            }
+        }
+
+        // =====================================================================
+        // Overlays: Cursors, Horizontal Guides, Regions, Point Markers
+        // =====================================================================
+
+        public void SetCursors(bool vertical, bool horizontal, double timeA, double timeB, double voltageC, double voltageD)
+        {
+            _showVertCursors = vertical;
+            _showHorizCursors = horizontal;
+            _cursorA = timeA;
+            _cursorB = timeB;
+            _cursorC = voltageC;
+            _cursorD = voltageD;
+            InvalidateOverlays();
+        }
+
+        public void MoveCursors(double timeA, double timeB, double voltageC, double voltageD)
+        {
+            _cursorA = timeA;
+            _cursorB = timeB;
+            _cursorC = voltageC;
+            _cursorD = voltageD;
+            InvalidateOverlays();
+        }
+
+        public void GetCursorPositions(out double timeA, out double timeB, out double voltageC, out double voltageD)
+        {
+            timeA = _cursorA;
+            timeB = _cursorB;
+            voltageC = _cursorC;
+            voltageD = _cursorD;
+        }
+
+        public void SetHorizontalGuides(double[] ys, string[] labels, bool[] labelAbove)
+        {
+            if (ys == null || labels == null || labelAbove == null) throw new ArgumentNullException("ys");
+            if (ys.Length != labels.Length || ys.Length != labelAbove.Length)
+                throw new ArgumentException("ys/labels/labelAbove must have equal length.");
+            _guideYs = (double[])ys.Clone();
+            _guideLabels = (string[])labels.Clone();
+            _guideLabelAbove = (bool[])labelAbove.Clone();
+            InvalidateOverlays();
+        }
+
+        public void ClearHorizontalGuides()
+        {
+            if (_guideYs.Length == 0) return;
+            _guideYs = new double[0];
+            _guideLabels = new string[0];
+            _guideLabelAbove = new bool[0];
+            InvalidateOverlays();
+        }
+
+        public void SetTriggerTimeGuide(bool visible, double xSeconds, string label)
+        {
+            bool changed = _showTrigTimeGuide != visible
+                || (visible && (Math.Abs(_trigTimeGuideX - xSeconds) > 1e-12 || !string.Equals(_trigTimeGuideLabel, label ?? string.Empty, StringComparison.Ordinal)));
+            _showTrigTimeGuide = visible;
+            _trigTimeGuideX = xSeconds;
+            _trigTimeGuideLabel = label ?? string.Empty;
+            if (changed) InvalidateOverlays();
+        }
+
+        public void SetPointMarkers(double[] times, string[] labels)
+        {
+            SetPointMarkers("default", times, labels);
+        }
+
+        public void SetPointMarkers(string owner, double[] times, string[] labels)
+        {
+            if (string.IsNullOrEmpty(owner)) owner = "default";
+            if (times == null || labels == null || times.Length == 0)
+            {
+                _pointMarkers.Remove(owner);
+            }
+            else
+            {
+                _pointMarkers[owner] = new PointMarkerGroup
+                {
+                    Times = (double[])times.Clone(),
+                    Labels = (string[])labels.Clone()
+                };
+            }
+            InvalidateOverlays();
+        }
+
+        public void ClearPointMarkers()
+        {
+            _pointMarkers.Clear();
+            InvalidateOverlays();
+        }
+
+        public void ClearPointMarkers(string owner)
+        {
+            if (string.IsNullOrEmpty(owner)) owner = "default";
+            _pointMarkers.Remove(owner);
+            InvalidateOverlays();
+        }
+
+        public void SetRegionMarkers(double[] starts, double[] ends, string[] labels)
+        {
+            _regionStarts = starts != null ? (double[])starts.Clone() : new double[0];
+            _regionEnds = ends != null ? (double[])ends.Clone() : new double[0];
+            _regionLabels = labels != null ? (string[])labels.Clone() : new string[0];
+            InvalidateOverlays();
+        }
+
+        public void ClearRegionMarkers()
+        {
+            _regionStarts = new double[0];
+            _regionEnds = new double[0];
+            _regionLabels = new string[0];
+            InvalidateOverlays();
+        }
+
+        // =====================================================================
+        // IZoomableChart & IVerticalPanChart
+        // =====================================================================
+
+        public void ZoomIn()
+        {
+            double cx = 0.5 * (_xMin + _xMax);
+            double half = 0.5 * (_xMax - _xMin) * ZoomStepFactor;
+            if (half < 1e-12) half = 1e-12;
+            _xMin = cx - half;
+            _xMax = cx + half;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void ZoomOut()
+        {
+            double cx = 0.5 * (_xMin + _xMax);
+            double half = 0.5 * (_xMax - _xMin) / ZoomStepFactor;
+            _xMin = cx - half;
+            _xMax = cx + half;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void ZoomExtents()
+        {
+            _userZoomed = false;
+            FitDataBounds(true, _autoRangeY);
+            InvalidateTraces();
+            if (_overviewVisible) _overviewSurface.InvalidateVisual();
+            EventHandler fit = ViewFit;
+            if (fit != null) fit(this, EventArgs.Empty);
+        }
+
+        public void PanX(double fractionOfWidth)
+        {
+            double delta = (_xMax - _xMin) * fractionOfWidth;
+            _xMin += delta;
+            _xMax += delta;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void PanY(double fractionOfHeight)
+        {
+            double delta = (_yMax - _yMin) * fractionOfHeight;
+            _yMin += delta;
+            _yMax += delta;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void JumpStart()
+        {
+            double dMin, dMax;
+            if (!TryGetFullXSpan(out dMin, out dMax)) return;
+            double span = _xMax - _xMin;
+            _xMin = dMin;
+            _xMax = dMin + span;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void JumpEnd()
+        {
+            double dMin, dMax;
+            if (!TryGetFullXSpan(out dMin, out dMax)) return;
+            double span = _xMax - _xMin;
+            _xMax = dMax;
+            _xMin = dMax - span;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        // =====================================================================
+        // Telemetry Counters
+        // =====================================================================
+
+        public int TakeAppendCount() { return Interlocked.Exchange(ref _appendCount, 0); }
+        public int TakeRenderCount() { return Interlocked.Exchange(ref _renderCount, 0); }
+
+        public double TakeDrawMaxMs()
+        {
+            double v = _drawMaxMs;
+            _drawMaxMs = 0.0;
+            return v;
+        }
+
+        public double TakeOverviewEnvelopeMaxMs()
+        {
+            double v = _overviewMaxMs;
+            _overviewMaxMs = 0.0;
+            return v;
+        }
+
+        public string LeiCensusLine()
+        {
+            return "native=on (zero-x / in-place envelope)";
+        }
+
+        // =====================================================================
+        // Rendering (Cached Trace Scene + Live Overlay)
+        // =====================================================================
+
+        private Rect PlotRect(double w, double h)
+        {
+            double left = 54.0, right = 14.0, top = 12.0, bottom = 36.0;
+            double pw = w - left - right;
+            double ph = h - top - bottom;
+            return (pw < 20 || ph < 20) ? Rect.Empty : new Rect(left, top, pw, ph);
+        }
+
+        private void RenderPlot(DrawingContext dc, double width, double height)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            if (width <= 2 || height <= 2) return;
+
+            dc.DrawRectangle(SurfaceBrush, null, new Rect(0, 0, width, height));
+            Rect plot = PlotRect(width, height);
+            if (plot.IsEmpty) return;
+
+            dc.DrawRectangle(BgBrush, null, plot);
+
+            // 10x8 graticule
+            for (int i = 1; i < 10; i++)
+            {
+                double gx = plot.Left + plot.Width * (i / 10.0);
+                dc.DrawLine(GridPen, new Point(gx, plot.Top), new Point(gx, plot.Bottom));
+            }
+            for (int j = 1; j < 8; j++)
+            {
+                double gy = plot.Top + plot.Height * (j / 8.0);
+                dc.DrawLine(GridPen, new Point(plot.Left, gy), new Point(plot.Right, gy));
+            }
+            if (_yMin < 0 && _yMax > 0)
+            {
+                double zy = YToScreen(0.0, plot);
+                dc.DrawLine(ZeroPen, new Point(plot.Left, zy), new Point(plot.Right, zy));
+            }
+            if (_xMin < 0 && _xMax > 0)
+            {
+                double zx = XToScreen(0.0, plot);
+                dc.DrawLine(ZeroPen, new Point(zx, plot.Top), new Point(zx, plot.Bottom));
+            }
+
+            // Region markers (under traces)
+            DrawRegionMarkers(dc, plot);
+
+            // Cached trace DrawingGroup
+            if (_sceneDirty || _cachedTraceScene == null || Math.Abs(_cachedW - width) > 0.5 || Math.Abs(_cachedH - height) > 0.5)
+            {
+                _cachedTraceScene = BuildTraceScene(plot);
+                _cachedW = width;
+                _cachedH = height;
+                _sceneDirty = false;
+            }
+            if (_cachedTraceScene != null)
+            {
+                dc.PushClip(new RectangleGeometry(plot));
+                dc.DrawDrawing(_cachedTraceScene);
+                dc.Pop();
+            }
+
+            // Horizontal guides, point markers, cursors
+            DrawGuidesAndMarkers(dc, plot);
+            DrawCursors(dc, plot);
+
+            dc.DrawRectangle(null, BorderPen, plot);
+            DrawAxes(dc, plot, width, height);
+
+            Interlocked.Increment(ref _renderCount);
+            double ms = 1000.0 * (Stopwatch.GetTimestamp() - t0) / Stopwatch.Frequency;
+            if (ms > _drawMaxMs) _drawMaxMs = ms;
+        }
+
+        private DrawingGroup BuildTraceScene(Rect plot)
+        {
+            var dg = new DrawingGroup();
+            using (DrawingContext dc = dg.Open())
+            {
+                for (int line = 0; line < LineCount; line++)
+                {
+                    LineRenderState lr = _renderLines[line];
+                    if (!lr.Visible || lr.Kind == LineKind.None) continue;
+
+                    Pen pen = GetLinePen(line);
+                    if (lr.Kind == LineKind.UniformStatic)
+                    {
+                        DrawUniformLine(dc, plot, pen, lr.StaticY, lr.StaticX0, lr.StaticDx);
+                    }
+                    else if (lr.Kind == LineKind.RollingEnvelope)
+                    {
+                        DrawEnvelopeLine(dc, plot, pen, lr, line);
+                    }
+                    else if (lr.Kind == LineKind.Parametric)
+                    {
+                        DrawParametricLine(dc, plot, pen, lr.ParamX, lr.ParamY);
+                    }
+                }
+            }
+            dg.Freeze();
+            return dg;
+        }
+
+        private void DrawUniformLine(DrawingContext dc, Rect plot, Pen pen, double[] y, double x0, double dx)
+        {
+            if (y == null || y.Length == 0 || dx <= 0) return;
+            int n = y.Length;
+            int iStart = (int)Math.Floor((_xMin - x0) / dx) - 1;
+            int iEnd = (int)Math.Ceiling((_xMax - x0) / dx) + 1;
+            if (iStart < 0) iStart = 0;
+            if (iEnd >= n) iEnd = n - 1;
+            if (iEnd < iStart) return;
+
+            int visible = iEnd - iStart + 1;
+            int maxCols = Math.Max(64, (int)Math.Ceiling(plot.Width) * 2);
+
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                if (visible <= maxCols)
+                {
+                    bool open = false;
+                    for (int i = iStart; i <= iEnd; i++)
+                    {
+                        double v = y[i];
+                        if (double.IsNaN(v) || double.IsInfinity(v)) { open = false; continue; }
+                        Point pt = new Point(XToScreen(x0 + i * dx, plot), YToScreen(v, plot));
+                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                        else ctx.LineTo(pt, true, false);
+                    }
+                }
+                else
+                {
+                    int cols = Math.Max(32, (int)Math.Ceiling(plot.Width));
+                    double step = (double)visible / cols;
+                    bool open = false;
+                    for (int c = 0; c < cols; c++)
+                    {
+                        int bLo = iStart + (int)(c * step);
+                        int bHi = Math.Min(iEnd, iStart + (int)((c + 1) * step) - 1);
+                        if (bHi < bLo) bHi = bLo;
+                        int innerStep = Math.Max(1, (bHi - bLo + 1) / 16);
+                        double minV = double.PositiveInfinity, maxV = double.NegativeInfinity;
+                        bool any = false;
+                        for (int i = bLo; i <= bHi; i += innerStep)
+                        {
+                            double v = y[i];
+                            if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                            if (v < minV) minV = v;
+                            if (v > maxV) maxV = v;
+                            any = true;
+                        }
+                        if (!any) { open = false; continue; }
+                        double px = XToScreen(x0 + 0.5 * (bLo + bHi) * dx, plot);
+                        Point pMin = new Point(px, YToScreen(minV, plot));
+                        Point pMax = new Point(px, YToScreen(maxV, plot));
+                        if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
+                        else ctx.LineTo(pMin, true, false);
+                        if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                    }
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+        }
+
+        private void DrawEnvelopeLine(DrawingContext dc, Rect plot, Pen pen, LineRenderState lr, int line)
+        {
+            double viewSpan = _xMax - _xMin;
+            double cachedSpan = lr.BucketRightX - lr.BucketLeftX;
+            bool cacheMatchesView = lr.BucketCount > 0 && lr.BucketX != null
+                && cachedSpan > 0.0 && viewSpan > 0.0
+                && Math.Abs(viewSpan - cachedSpan) <= cachedSpan * 0.06
+                && _xMin >= lr.BucketLeftX - cachedSpan * 0.03
+                && _xMax <= lr.BucketRightX + cachedSpan * 0.03;
+
+            if (!cacheMatchesView && viewSpan > 0.0)
+            {
+                if (DrawEnvelopeFromMirror(dc, plot, pen, line)) return;
+            }
+
+            int n = lr.BucketCount;
+            if (n <= 0 || lr.BucketX == null) return;
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                bool open = false;
+                int emptyRun = 0;
+                for (int b = 0; b < n; b++)
+                {
+                    if (!lr.BucketHas[b])
+                    {
+                        emptyRun++;
+                        // Break only on an actual multi-bucket gap / NaN discontinuity
+                        if (emptyRun > 3) open = false;
+                        continue;
+                    }
+                    emptyRun = 0;
+                    double px = XToScreen(lr.BucketX[b], plot);
+                    Point pMin = new Point(px, YToScreen(lr.BucketMin[b], plot));
+                    Point pMax = new Point(px, YToScreen(lr.BucketMax[b], plot));
+                    if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
+                    else ctx.LineTo(pMin, true, false);
+                    if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+        }
+
+        private bool DrawEnvelopeFromMirror(DrawingContext dc, Rect plot, Pen pen, int line)
+        {
+            double left = _xMin;
+            double right = _xMax;
+            double span = right - left;
+            if (span <= 0.0) return false;
+
+            int maxBuckets = Math.Max(128, Math.Min(2048, (int)Math.Ceiling(plot.Width) * 2));
+            double[] bx = null;
+            double[] bmin = null;
+            double[] bmax = null;
+            bool[] bhas = null;
+            double[] ptX = null;
+            double[] ptY = null;
+            int count = 0;
+            bool pointMode = false;
+
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] < 2) return false;
+                long total = _gridTotal[line];
+                double[] ring = _mirrorY[line];
+                if (ring == null || ring.Length < 2) return false;
+                int ringLen = ring.Length;
+                List<MirrorEpoch> eps = _mirrorEpochs[line];
+                int epCount = eps.Count;
+                if (epCount == 0) return false;
+
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long minStart = Math.Max(_mirrorStart[line], total - fifo);
+
+                long totalSamples = 0;
+                for (int ei = 0; ei < epCount; ei++)
+                {
+                    MirrorEpoch ep = eps[ei];
+                    if (ep.Dx <= 0) continue;
+                    long epStart = Math.Max(ep.Start, minStart);
+                    long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                    if (epEnd < epStart) continue;
+                    long g0 = ep.Start + (long)Math.Floor((left - ep.X0) / ep.Dx) - 1L;
+                    long g1 = ep.Start + (long)Math.Ceiling((right - ep.X0) / ep.Dx) + 1L;
+                    if (g0 < epStart) g0 = epStart;
+                    if (g1 > epEnd) g1 = epEnd;
+                    if (g1 >= g0) totalSamples += (g1 - g0 + 1L);
+                }
+
+                if (totalSamples < 2) return false;
+
+                if (totalSamples <= maxBuckets)
+                {
+                    pointMode = true;
+                    ptX = new double[totalSamples];
+                    ptY = new double[totalSamples];
+                    for (int ei = 0; ei < epCount && count < totalSamples; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+                        long g0 = ep.Start + (long)Math.Floor((left - ep.X0) / ep.Dx) - 1L;
+                        long g1 = ep.Start + (long)Math.Ceiling((right - ep.X0) / ep.Dx) + 1L;
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+                        for (long g = g0; g <= g1 && count < totalSamples; g++)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            ptX[count] = ep.X0 + (g - ep.Start) * ep.Dx;
+                            ptY[count] = ring[slot];
+                            count++;
+                        }
+                    }
+                }
+                else
+                {
+                    bx = new double[maxBuckets];
+                    bmin = new double[maxBuckets];
+                    bmax = new double[maxBuckets];
+                    bhas = new bool[maxBuckets];
+                    count = maxBuckets;
+                    double invSpan = maxBuckets / span;
+                    long maxStep = Math.Max(1L, totalSamples / 16384L);
+
+                    for (int ei = 0; ei < epCount; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+                        long g0 = ep.Start + (long)Math.Floor((left - ep.X0) / ep.Dx);
+                        long g1 = ep.Start + (long)Math.Ceiling((right - ep.X0) / ep.Dx);
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+                        for (long g = g0; g <= g1; g += maxStep)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            double y = ring[slot];
+                            if (double.IsNaN(y) || double.IsInfinity(y)) continue;
+                            double x = ep.X0 + (g - ep.Start) * ep.Dx;
+                            int b = (int)((x - left) * invSpan);
+                            if (b < 0) b = 0;
+                            if (b >= maxBuckets) b = maxBuckets - 1;
+                            if (!bhas[b])
+                            {
+                                bhas[b] = true;
+                                bx[b] = left + (b + 0.5) / invSpan;
+                                bmin[b] = y;
+                                bmax[b] = y;
+                            }
+                            else
+                            {
+                                if (y < bmin[b]) bmin[b] = y;
+                                if (y > bmax[b]) bmax[b] = y;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (count < 2) return false;
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                bool open = false;
+                if (pointMode)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        double y = ptY[i];
+                        if (double.IsNaN(y) || double.IsInfinity(y)) { open = false; continue; }
+                        Point pt = new Point(XToScreen(ptX[i], plot), YToScreen(y, plot));
+                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                        else ctx.LineTo(pt, true, false);
+                    }
+                }
+                else
+                {
+                    int emptyRun = 0;
+                    for (int b = 0; b < count; b++)
+                    {
+                        if (!bhas[b])
+                        {
+                            emptyRun++;
+                            if (emptyRun > 3) open = false;
+                            continue;
+                        }
+                        emptyRun = 0;
+                        double px = XToScreen(bx[b], plot);
+                        Point pMin = new Point(px, YToScreen(bmin[b], plot));
+                        Point pMax = new Point(px, YToScreen(bmax[b], plot));
+                        if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
+                        else ctx.LineTo(pMin, true, false);
+                        if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                    }
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+            return true;
+        }
+
+        private void DrawParametricLine(DrawingContext dc, Rect plot, Pen pen, double[] xs, double[] ys)
+        {
+            if (xs == null || ys == null) return;
+            int n = Math.Min(xs.Length, ys.Length);
+            if (n < 2) return;
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                bool open = false;
+                for (int i = 0; i < n; i++)
+                {
+                    double x = xs[i], y = ys[i];
+                    if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y))
+                    {
+                        open = false;
+                        continue;
+                    }
+                    Point pt = new Point(XToScreen(x, plot), YToScreen(y, plot));
+                    if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                    else ctx.LineTo(pt, true, false);
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+        }
+
+        private void DrawRegionMarkers(DrawingContext dc, Rect plot)
+        {
+            int count = Math.Min(_regionStarts.Length, _regionEnds.Length);
+            if (count <= 0) return;
+            dc.PushClip(new RectangleGeometry(plot));
+            for (int i = 0; i < count; i++)
+            {
+                double x0 = XToScreen(_regionStarts[i], plot);
+                double x1 = XToScreen(_regionEnds[i], plot);
+                if (x1 < x0) { double tmp = x0; x0 = x1; x1 = tmp; }
+                double w = Math.Max(2.0, x1 - x0);
+                var rect = new Rect(x0, plot.Top, w, plot.Height);
+                dc.DrawRectangle(RegionFillBrush, RegionBorderPen, rect);
+                if (i < _regionLabels.Length && !string.IsNullOrEmpty(_regionLabels[i]))
+                {
+                    var ft = MakeText(_regionLabels[i], 9.5, MarkerBrush, true);
+                    dc.DrawText(ft, new Point(Math.Max(plot.Left + 2, x0 + 3), plot.Top + 3));
+                }
+            }
+            dc.Pop();
+        }
+
+        private void DrawGuidesAndMarkers(DrawingContext dc, Rect plot)
+        {
+            dc.PushClip(new RectangleGeometry(plot));
+            if (_showTrigTimeGuide && _trigTimeGuideX >= _xMin && _trigTimeGuideX <= _xMax)
+            {
+                double tx = XToScreen(_trigTimeGuideX, plot);
+                dc.DrawLine(GuidePen, new Point(tx, plot.Top), new Point(tx, plot.Bottom));
+                if (!string.IsNullOrEmpty(_trigTimeGuideLabel))
+                {
+                    var ft = MakeText(_trigTimeGuideLabel, 9.5, GuideTextBrush, true);
+                    double lx = Math.Min(plot.Right - ft.Width - 4, Math.Max(plot.Left + 4, tx + 4));
+                    dc.DrawText(ft, new Point(lx, plot.Top + 3));
+                }
+            }
+            for (int i = 0; i < _guideYs.Length; i++)
+            {
+                double gy = YToScreen(_guideYs[i], plot);
+                dc.DrawLine(GuidePen, new Point(plot.Left, gy), new Point(plot.Right, gy));
+                if (i < _guideLabels.Length && !string.IsNullOrEmpty(_guideLabels[i]))
+                {
+                    var ft = MakeText(_guideLabels[i], 9.5, GuideTextBrush, true);
+                    bool above = i < _guideLabelAbove.Length && _guideLabelAbove[i];
+                    double ty = above ? Math.Max(plot.Top + 2, gy - ft.Height - 2) : Math.Min(plot.Bottom - ft.Height - 2, gy + 2);
+                    dc.DrawText(ft, new Point(plot.Left + 6, ty));
+                }
+            }
+
+            FormattedText defaultDownArrow = null;
+            foreach (PointMarkerGroup grp in _pointMarkers.Values)
+            {
+                if (grp.Times == null) continue;
+                double lastDrawnMx = double.NegativeInfinity;
+                for (int i = 0; i < grp.Times.Length; i++)
+                {
+                    double mx = XToScreen(grp.Times[i], plot);
+                    if (mx < plot.Left - 8 || mx > plot.Right + 8) continue;
+                    // Pixel-dedupe (~4 px minimum spacing) so thousands of triggers
+                    // in a wide capture stay crystal-clear and sub-millisecond to render.
+                    if (mx >= lastDrawnMx && mx - lastDrawnMx < 4.0) continue;
+                    lastDrawnMx = mx;
+                    dc.DrawLine(MarkerLinePen, new Point(mx, plot.Top), new Point(mx, plot.Bottom));
+                    string lbl = (grp.Labels != null && i < grp.Labels.Length && !string.IsNullOrEmpty(grp.Labels[i]))
+                        ? grp.Labels[i] : "\u25BC";
+                    FormattedText ft;
+                    if (lbl == "\u25B2" || lbl == "\u25BC")
+                    {
+                        if (defaultDownArrow == null) defaultDownArrow = MakeText("\u25BC", 10.5, MarkerBrush, true);
+                        ft = defaultDownArrow;
+                    }
+                    else
+                    {
+                        ft = MakeText(lbl, 10.5, MarkerBrush, true);
+                    }
+                    dc.DrawText(ft, new Point(mx - ft.Width * 0.5, plot.Top + 1.0));
+                }
+            }
+            dc.Pop();
+        }
+
+        private void DrawCursors(DrawingContext dc, Rect plot)
+        {
+            dc.PushClip(new RectangleGeometry(plot));
+            if (_showVertCursors)
+            {
+                double ax = XToScreen(_cursorA, plot);
+                double bx = XToScreen(_cursorB, plot);
+                dc.DrawLine(CursorXPen, new Point(ax, plot.Top), new Point(ax, plot.Bottom));
+                dc.DrawLine(CursorXPen, new Point(bx, plot.Top), new Point(bx, plot.Bottom));
+                dc.DrawText(MakeText("A", 10, CursorXPen.Brush, true), new Point(ax + 3, plot.Top + 2));
+                dc.DrawText(MakeText("B", 10, CursorXPen.Brush, true), new Point(bx + 3, plot.Top + 2));
+            }
+            if (_showHorizCursors)
+            {
+                double cy = YToScreen(_cursorC, plot);
+                double dy = YToScreen(_cursorD, plot);
+                dc.DrawLine(CursorYPen, new Point(plot.Left, cy), new Point(plot.Right, cy));
+                dc.DrawLine(CursorYPen, new Point(plot.Left, dy), new Point(plot.Right, dy));
+                dc.DrawText(MakeText("C", 10, CursorYPen.Brush, true), new Point(plot.Right - 14, cy - 14));
+                dc.DrawText(MakeText("D", 10, CursorYPen.Brush, true), new Point(plot.Right - 14, dy - 14));
+            }
+            if (_boxZooming)
+            {
+                double bx0 = Math.Max(plot.Left, Math.Min(_boxStartPt.X, _boxCurrentPt.X));
+                double bx1 = Math.Min(plot.Right, Math.Max(_boxStartPt.X, _boxCurrentPt.X));
+                double by0 = Math.Max(plot.Top, Math.Min(_boxStartPt.Y, _boxCurrentPt.Y));
+                double by1 = Math.Min(plot.Bottom, Math.Max(_boxStartPt.Y, _boxCurrentPt.Y));
+                if (bx1 - bx0 > 2 && by1 - by0 > 2)
+                {
+                    var zRect = new Rect(bx0, by0, bx1 - bx0, by1 - by0);
+                    dc.DrawRectangle(ZoomBoxFill, ZoomBoxPen, zRect);
+                    double zxSpan = Math.Abs(ScreenToX(bx1, plot) - ScreenToX(bx0, plot));
+                    var zLbl = MakeText("Zoom " + FormatTick(zxSpan, _xTickStyle), 10, OverviewHandleBrush, true);
+                    dc.DrawText(zLbl, new Point(bx0 + 4, Math.Max(plot.Top + 2, by0 - 15)));
+                }
+            }
+            dc.Pop();
+        }
+
+        private void DrawAxes(DrawingContext dc, Rect plot, double width, double height)
+        {
+            for (int i = 0; i <= 5; i++)
+            {
+                double frac = i / 5.0;
+                double xv = _xMin + (_xMax - _xMin) * frac;
+                var ft = MakeText(FormatTick(xv, _xTickStyle), 9.5, DimBrush, true);
+                double tx = Math.Max(plot.Left, Math.Min(plot.Right - ft.Width, plot.Left + frac * plot.Width - ft.Width * 0.5));
+                dc.DrawText(ft, new Point(tx, plot.Bottom + 3));
+            }
+            for (int j = 0; j <= 4; j++)
+            {
+                double frac = j / 4.0;
+                double yv = _yMin + (_yMax - _yMin) * frac;
+                var ft = MakeText(FormatTick(yv, _yTickStyle), 9.5, DimBrush, true);
+                double ty = plot.Bottom - frac * plot.Height - ft.Height * 0.5;
+                dc.DrawText(ft, new Point(Math.Max(2, plot.Left - ft.Width - 5), ty));
+            }
+
+            if (!string.IsNullOrEmpty(_xTitle))
+            {
+                var ftx = MakeText(_xTitle, 10, TextBrush, false);
+                dc.DrawText(ftx, new Point(plot.Left + (plot.Width - ftx.Width) * 0.5, height - ftx.Height - 1));
+            }
+            if (!string.IsNullOrEmpty(_yTitle))
+            {
+                var fty = MakeText(_yTitle, 10, TextBrush, false);
+                dc.PushTransform(new RotateTransform(-90, 12, plot.Top + plot.Height * 0.5));
+                dc.DrawText(fty, new Point(12 - fty.Width * 0.5, plot.Top + plot.Height * 0.5 - fty.Height * 0.5));
+                dc.Pop();
+            }
+        }
+
+        private Rect OverviewPlotRect(double width, double height)
+        {
+            return new Rect(6, 14, Math.Max(16, width - 12), Math.Max(16, height - 20));
+        }
+
+        private void GetOverviewXBounds(out double dMin, out double dMax)
+        {
+            if (!TryGetFullXSpan(out dMin, out dMax))
+            {
+                dMin = _xMin;
+                dMax = _xMax;
+            }
+            if (dMax <= dMin) dMax = dMin + 1e-6;
+        }
+
+        private void RenderOverview(DrawingContext dc, double width, double height)
+        {
+            if (width <= 2 || height <= 2) return;
+            dc.DrawRectangle(BgBrush, null, new Rect(0, 0, width, height));
+            Rect r = OverviewPlotRect(width, height);
+
+            // Subtle baseline at Y=0 or vertical center
+            double zeroY = r.Bottom - ((0.0 - _yMin) / Math.Max(1e-9, _yMax - _yMin)) * r.Height;
+            if (zeroY >= r.Top && zeroY <= r.Bottom)
+            {
+                dc.DrawLine(ZeroPen, new Point(r.Left, zeroY), new Point(r.Right, zeroY));
+            }
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double xSpanFull = dMax - dMin;
+            double ySpanFull = Math.Max(1e-9, _yMax - _yMin);
+
+            // Draw overview envelope across all visible lines (Rolling mirror, Static uniform, or Sparse/Parametric)
+            for (int line = 0; line < LineCount; line++)
+            {
+                LineRenderState lr = _renderLines[line];
+                if (!lr.Visible) continue;
+
+                if (lr.Kind == LineKind.RollingEnvelope)
+                {
+                    lock (_mirrorGates[line])
+                    {
+                        if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line] + 1) continue;
+                        long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : _gridTotal[line];
+                        long lo = Math.Max(_mirrorStart[line], _gridTotal[line] - fifo);
+                        long hi = _gridTotal[line] - 1;
+                        long count = hi - lo + 1;
+                        if (count < 2) continue;
+                        int cols = Math.Max(32, Math.Min(320, (int)r.Width));
+                        long stride = Math.Max(1L, count / cols);
+                        var geom = new StreamGeometry();
+                        using (StreamGeometryContext ctx = geom.Open())
+                        {
+                            bool open = false;
+                            for (long i = lo; i <= hi; i += stride)
+                            {
+                                double yv;
+                                if (!TryGetSampleLocked(line, i, out yv) || double.IsNaN(yv) || double.IsInfinity(yv)) { open = false; continue; }
+                                double xv = MirrorXLocked(line, i);
+                                double sx = r.Left + ((xv - dMin) / xSpanFull) * r.Width;
+                                double sy = r.Bottom - ((yv - _yMin) / ySpanFull) * r.Height;
+                                if (sy < r.Top) sy = r.Top; if (sy > r.Bottom) sy = r.Bottom;
+                                var pt = new Point(sx, sy);
+                                if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                                else ctx.LineTo(pt, true, false);
+                            }
+                        }
+                        geom.Freeze();
+                        dc.DrawGeometry(null, GetLinePen(line), geom);
+                    }
+                }
+                else if (lr.Kind == LineKind.UniformStatic && lr.StaticY != null && lr.StaticY.Length > 1 && lr.StaticDx > 0)
+                {
+                    double[] syArr = lr.StaticY;
+                    int stride = Math.Max(1, syArr.Length / Math.Max(32, Math.Min(320, (int)r.Width)));
+                    var geom = new StreamGeometry();
+                    using (StreamGeometryContext ctx = geom.Open())
+                    {
+                        bool open = false;
+                        for (int i = 0; i < syArr.Length; i += stride)
+                        {
+                            double yv = syArr[i];
+                            if (double.IsNaN(yv) || double.IsInfinity(yv)) { open = false; continue; }
+                            double xv = lr.StaticX0 + i * lr.StaticDx;
+                            double sx = r.Left + ((xv - dMin) / xSpanFull) * r.Width;
+                            double sy = r.Bottom - ((yv - _yMin) / ySpanFull) * r.Height;
+                            if (sy < r.Top) sy = r.Top; if (sy > r.Bottom) sy = r.Bottom;
+                            var pt = new Point(sx, sy);
+                            if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                            else ctx.LineTo(pt, true, false);
+                        }
+                    }
+                    geom.Freeze();
+                    dc.DrawGeometry(null, GetLinePen(line), geom);
+                }
+                else if (lr.Kind == LineKind.Parametric && lr.ParamX != null && lr.ParamY != null && lr.ParamX.Length > 1)
+                {
+                    int len = Math.Min(lr.ParamX.Length, lr.ParamY.Length);
+                    int stride = Math.Max(1, len / Math.Max(32, Math.Min(320, (int)r.Width)));
+                    var geom = new StreamGeometry();
+                    using (StreamGeometryContext ctx = geom.Open())
+                    {
+                        bool open = false;
+                        for (int i = 0; i < len; i += stride)
+                        {
+                            double xv = lr.ParamX[i];
+                            double yv = lr.ParamY[i];
+                            if (double.IsNaN(xv) || double.IsNaN(yv) || double.IsInfinity(xv) || double.IsInfinity(yv)) { open = false; continue; }
+                            double sx = r.Left + ((xv - dMin) / xSpanFull) * r.Width;
+                            double sy = r.Bottom - ((yv - _yMin) / ySpanFull) * r.Height;
+                            if (sy < r.Top) sy = r.Top; if (sy > r.Bottom) sy = r.Bottom;
+                            var pt = new Point(sx, sy);
+                            if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                            else ctx.LineTo(pt, true, false);
+                        }
+                    }
+                    geom.Freeze();
+                    dc.DrawGeometry(null, GetLinePen(line), geom);
+                }
+            }
+
+            // Viewport highlight + dimmed outer scrims + left/right drag handles
+            double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / xSpanFull)) * r.Width;
+            double vx1 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMax - dMin) / xSpanFull)) * r.Width;
+            if (vx1 < vx0 + 6.0)
+            {
+                double mid = 0.5 * (vx0 + vx1);
+                vx0 = Math.Max(r.Left, mid - 3.0);
+                vx1 = Math.Min(r.Right, mid + 3.0);
+            }
+
+            if (vx0 > r.Left)
+            {
+                dc.DrawRectangle(OverviewScrimBrush, null, new Rect(r.Left, r.Top, vx0 - r.Left, r.Height));
+            }
+            if (vx1 < r.Right)
+            {
+                dc.DrawRectangle(OverviewScrimBrush, null, new Rect(vx1, r.Top, r.Right - vx1, r.Height));
+            }
+
+            var winRect = new Rect(vx0, r.Top, Math.Max(4.0, vx1 - vx0), r.Height);
+            dc.DrawRectangle(OverviewWindowFill, OverviewWindowPen, winRect);
+
+            // Left & right resize grip handles
+            double gripH = Math.Min(22.0, Math.Max(10.0, r.Height * 0.45));
+            double gripY = r.Top + (r.Height - gripH) * 0.5;
+            dc.DrawRoundedRectangle(OverviewHandleBrush, null, new Rect(vx0 - 2.0, gripY, 4.0, gripH), 1.5, 1.5);
+            dc.DrawRoundedRectangle(OverviewHandleBrush, null, new Rect(vx1 - 2.0, gripY, 4.0, gripH), 1.5, 1.5);
+
+            // Window span readout top-right
+            var spanLabel = MakeText("View: " + FormatTick(_xMax - _xMin, _xTickStyle), 9, TextBrush, true);
+            dc.DrawText(spanLabel, new Point(Math.Max(6, width - spanLabel.Width - 8), 2));
+        }
+
+        // =====================================================================
+        // Interactive Overview Mouse Navigation (Pan, Resize-Zoom, Jump, Wheel)
+        // =====================================================================
+
+        private double OverviewScreenToX(double sx, Rect r, double dMin, double dMax)
+        {
+            double frac = (sx - r.Left) / Math.Max(1.0, r.Width);
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            return dMin + frac * (dMax - dMin);
+        }
+
+        private void OnOverviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            Rect r = OverviewPlotRect(_overviewSurface.ActualWidth, _overviewSurface.ActualHeight);
+            if (r.IsEmpty) return;
+
+            if (e.ClickCount >= 2)
+            {
+                ZoomExtents();
+                e.Handled = true;
+                return;
+            }
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double spanFull = dMax - dMin;
+            double mx = e.GetPosition(_overviewSurface).X;
+            double xClick = OverviewScreenToX(mx, r, dMin, dMax);
+
+            double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / spanFull)) * r.Width;
+            double vx1 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMax - dMin) / spanFull)) * r.Width;
+
+            if (Math.Abs(mx - vx0) <= 8.0)
+            {
+                _ovDragKind = OverviewDragKind.ResizeLeft;
+            }
+            else if (Math.Abs(mx - vx1) <= 8.0)
+            {
+                _ovDragKind = OverviewDragKind.ResizeRight;
+            }
+            else if (mx >= vx0 && mx <= vx1)
+            {
+                _ovDragKind = OverviewDragKind.Pan;
+            }
+            else
+            {
+                // Jump viewport centered on clicked point, then continue panning
+                double curW = Math.Max(1e-12, _xMax - _xMin);
+                double nextMin = Math.Max(dMin, Math.Min(dMax - curW, xClick - 0.5 * curW));
+                _xMin = nextMin;
+                _xMax = nextMin + curW;
+                _userZoomed = true;
+                _ovDragKind = OverviewDragKind.Pan;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+            }
+
+            _ovGrabX = xClick;
+            _ovGrabXMin = _xMin;
+            _ovGrabXMax = _xMax;
+            _overviewSurface.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMouseMove(object sender, MouseEventArgs e)
+        {
+            Rect r = OverviewPlotRect(_overviewSurface.ActualWidth, _overviewSurface.ActualHeight);
+            if (r.IsEmpty) return;
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double spanFull = dMax - dMin;
+            double mx = e.GetPosition(_overviewSurface).X;
+
+            if (_ovDragKind == OverviewDragKind.None)
+            {
+                double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / spanFull)) * r.Width;
+                double vx1 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMax - dMin) / spanFull)) * r.Width;
+                if (Math.Abs(mx - vx0) <= 8.0 || Math.Abs(mx - vx1) <= 8.0)
+                    _overviewSurface.Cursor = Cursors.SizeWE;
+                else if (mx >= vx0 && mx <= vx1)
+                    _overviewSurface.Cursor = Cursors.SizeAll;
+                else
+                    _overviewSurface.Cursor = Cursors.Hand;
+                return;
+            }
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                _ovDragKind = OverviewDragKind.None;
+                _overviewSurface.ReleaseMouseCapture();
+                return;
+            }
+
+            double xCur = OverviewScreenToX(mx, r, dMin, dMax);
+            double minWindow = Math.Max(1e-9, spanFull * 1e-4);
+
+            if (_ovDragKind == OverviewDragKind.Pan)
+            {
+                double w = Math.Max(minWindow, _ovGrabXMax - _ovGrabXMin);
+                double delta = xCur - _ovGrabX;
+                double nextMin = _ovGrabXMin + delta;
+                if (nextMin < dMin) nextMin = dMin;
+                if (nextMin + w > dMax) nextMin = Math.Max(dMin, dMax - w);
+                _xMin = nextMin;
+                _xMax = nextMin + w;
+            }
+            else if (_ovDragKind == OverviewDragKind.ResizeLeft)
+            {
+                double nextMin = Math.Max(dMin, Math.Min(_ovGrabXMax - minWindow, xCur));
+                _xMin = nextMin;
+                _xMax = _ovGrabXMax;
+            }
+            else if (_ovDragKind == OverviewDragKind.ResizeRight)
+            {
+                double nextMax = Math.Min(dMax, Math.Max(_ovGrabXMin + minWindow, xCur));
+                _xMin = _ovGrabXMin;
+                _xMax = nextMax;
+            }
+
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_ovDragKind == OverviewDragKind.None) return;
+            _ovDragKind = OverviewDragKind.None;
+            _overviewSurface.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            Rect r = OverviewPlotRect(_overviewSurface.ActualWidth, _overviewSurface.ActualHeight);
+            if (r.IsEmpty) return;
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double xAnchor = OverviewScreenToX(e.GetPosition(_overviewSurface).X, r, dMin, dMax);
+            double factor = e.Delta > 0 ? 0.78 : 1.28;
+            double nextMin = xAnchor - (xAnchor - _xMin) * factor;
+            double nextMax = xAnchor + (_xMax - xAnchor) * factor;
+
+            if (e.Delta < 0)
+            {
+                if (nextMin < dMin) nextMin = dMin;
+                if (nextMax > dMax) nextMax = dMax;
+            }
+            if (nextMax - nextMin < Math.Max(1e-9, (dMax - dMin) * 1e-4)) return;
+
+            _xMin = nextMin;
+            _xMax = nextMax;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+            e.Handled = true;
+        }
+
+        // =====================================================================
+        // Mouse Zoom / Pan / Drag-Zoom / Cursor Interaction
+        // (Matches NativeChartSurface / SimpleLineChart / Logic standard:
+        //  Left-drag = Pan; Right-drag or Ctrl+Left-drag = smooth 2D Zoom;
+        //  Left-drag on X/Y axis margin = 1D Zoom; Shift+Left-drag = Box Zoom)
+        // =====================================================================
+
+        private void StartDragZoom(Point pt, Rect plot, int axisMask)
+        {
+            _dragZooming = true;
+            _dragZoomAxisMask = axisMask;
+            _panStartPt = pt;
+            _panStartXMin = _xMin; _panStartXMax = _xMax;
+            _panStartYMin = _yMin; _panStartYMax = _yMax;
+            double cx = Math.Max(plot.Left, Math.Min(plot.Right, pt.X));
+            double cy = Math.Max(plot.Top, Math.Min(plot.Bottom, pt.Y));
+            _dragZoomAnchorX = ScreenToX(cx, plot);
+            _dragZoomAnchorY = ScreenToY(cy, plot);
+            _plotSurface.CaptureMouse();
+        }
+
+        private void RaiseFreehand(Point pt, Rect plot, bool isStart)
+        {
+            var handler = FreehandEdit;
+            if (handler == null) return;
+            double cx = Math.Max(plot.Left, Math.Min(plot.Right, pt.X));
+            double cy = Math.Max(plot.Top, Math.Min(plot.Bottom, pt.Y));
+            double t = ScreenToX(cx, plot);
+            double v = ScreenToY(cy, plot);
+            handler(this, new Enf.OcsFFT.Charting.Views.SimpleLineChart.FreehandEditEventArgs
+            {
+                TimeSec = t,
+                Value = v,
+                IsStrokeStart = isStart
+            });
+        }
+
+        private void OnPlotMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            if (plot.IsEmpty) return;
+            Point pt = e.GetPosition(_plotSurface);
+
+            if (_editMode && plot.Contains(pt) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            {
+                _freehandDrawing = true;
+                _plotSurface.CaptureMouse();
+                RaiseFreehand(pt, plot, true);
+                e.Handled = true;
+                return;
+            }
+
+            if (e.ClickCount == 2)
+            {
+                ZoomExtents();
+                e.Handled = true;
+                return;
+            }
+
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && plot.Contains(pt))
+            {
+                _boxZooming = true;
+                _boxStartPt = pt;
+                _boxCurrentPt = pt;
+                _plotSurface.CaptureMouse();
+                e.Handled = true;
+                return;
+            }
+
+            // Hit-test cursors first
+            if (_showVertCursors)
+            {
+                double ax = XToScreen(_cursorA, plot);
+                double bx = XToScreen(_cursorB, plot);
+                if (Math.Abs(pt.X - ax) <= 8) { _dragCursor = 1; _plotSurface.CaptureMouse(); e.Handled = true; return; }
+                if (Math.Abs(pt.X - bx) <= 8) { _dragCursor = 2; _plotSurface.CaptureMouse(); e.Handled = true; return; }
+            }
+            if (_showHorizCursors)
+            {
+                double cy = YToScreen(_cursorC, plot);
+                double dy = YToScreen(_cursorD, plot);
+                if (Math.Abs(pt.Y - cy) <= 8) { _dragCursor = 3; _plotSurface.CaptureMouse(); e.Handled = true; return; }
+                if (Math.Abs(pt.Y - dy) <= 8) { _dragCursor = 4; _plotSurface.CaptureMouse(); e.Handled = true; return; }
+            }
+
+            // Ctrl + Left-drag inside plot => smooth 2D drag zoom around anchor
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && plot.Contains(pt))
+            {
+                StartDragZoom(pt, plot, 3);
+                e.Handled = true;
+                return;
+            }
+
+            // Left-drag on X axis margin => smooth 1D X zoom
+            if (pt.Y > plot.Bottom && pt.X >= plot.Left && pt.X <= plot.Right)
+            {
+                StartDragZoom(pt, plot, 1);
+                e.Handled = true;
+                return;
+            }
+
+            // Left-drag on Y axis margin => smooth 1D Y zoom
+            if (pt.X < plot.Left && pt.Y >= plot.Top && pt.Y <= plot.Bottom)
+            {
+                StartDragZoom(pt, plot, 2);
+                e.Handled = true;
+                return;
+            }
+
+            if (plot.Contains(pt))
+            {
+                _panning = true;
+                _panStartPt = pt;
+                _panStartXMin = _xMin; _panStartXMax = _xMax;
+                _panStartYMin = _yMin; _panStartYMax = _yMax;
+                _plotSurface.CaptureMouse();
+            }
+        }
+
+        private void OnPlotRightDown(object sender, MouseButtonEventArgs e)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            if (plot.IsEmpty) return;
+            Point pt = e.GetPosition(_plotSurface);
+            if (!plot.Contains(pt)) return;
+
+            StartDragZoom(pt, plot, 3);
+            e.Handled = true;
+        }
+
+        private void OnPlotMouseMove(object sender, MouseEventArgs e)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            if (plot.IsEmpty) return;
+            Point pt = e.GetPosition(_plotSurface);
+
+            if (_freehandDrawing)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _freehandDrawing = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                RaiseFreehand(pt, plot, false);
+                e.Handled = true;
+                return;
+            }
+
+            if (_boxZooming)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _boxZooming = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    InvalidateOverlays();
+                    return;
+                }
+                _boxCurrentPt = pt;
+                InvalidateOverlays();
+                return;
+            }
+
+            if (_dragZooming)
+            {
+                if (e.RightButton != MouseButtonState.Pressed && e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _dragZooming = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                double dx = pt.X - _panStartPt.X;
+                double dy = pt.Y - _panStartPt.Y;
+                if ((_dragZoomAxisMask & 1) != 0)
+                {
+                    double factorX = Math.Exp(-dx / 240.0);
+                    if (factorX < 0.005) factorX = 0.005;
+                    if (factorX > 200.0) factorX = 200.0;
+                    _xMin = _dragZoomAnchorX - (_dragZoomAnchorX - _panStartXMin) * factorX;
+                    _xMax = _dragZoomAnchorX + (_panStartXMax - _dragZoomAnchorX) * factorX;
+                }
+                if ((_dragZoomAxisMask & 2) != 0)
+                {
+                    double factorY = Math.Exp(dy / 240.0);
+                    if (factorY < 0.005) factorY = 0.005;
+                    if (factorY > 200.0) factorY = 200.0;
+                    _yMin = _dragZoomAnchorY - (_dragZoomAnchorY - _panStartYMin) * factorY;
+                    _yMax = _dragZoomAnchorY + (_panStartYMax - _dragZoomAnchorY) * factorY;
+                }
+                _userZoomed = true;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+                return;
+            }
+
+            if (_dragCursor != 0)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _dragCursor = 0;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                if (_dragCursor == 1) _cursorA = ScreenToX(pt.X, plot);
+                else if (_dragCursor == 2) _cursorB = ScreenToX(pt.X, plot);
+                else if (_dragCursor == 3) _cursorC = ScreenToY(pt.Y, plot);
+                else if (_dragCursor == 4) _cursorD = ScreenToY(pt.Y, plot);
+                InvalidateOverlays();
+                EventHandler cm = CursorMoved;
+                if (cm != null) cm(this, EventArgs.Empty);
+                return;
+            }
+
+            if (_panning)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _panning = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                double dxFrac = (pt.X - _panStartPt.X) / plot.Width;
+                double dyFrac = (pt.Y - _panStartPt.Y) / plot.Height;
+                double xSpan = _panStartXMax - _panStartXMin;
+                double ySpan = _panStartYMax - _panStartYMin;
+                _xMin = _panStartXMin - dxFrac * xSpan;
+                _xMax = _panStartXMax - dxFrac * xSpan;
+                _yMin = _panStartYMin + dyFrac * ySpan;
+                _yMax = _panStartYMax + dyFrac * ySpan;
+                _userZoomed = true;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+                return;
+            }
+
+            if (_showVertCursors)
+            {
+                double ax = XToScreen(_cursorA, plot);
+                double bx = XToScreen(_cursorB, plot);
+                if (Math.Abs(pt.X - ax) <= 8 || Math.Abs(pt.X - bx) <= 8)
+                {
+                    _plotSurface.Cursor = Cursors.SizeWE;
+                    return;
+                }
+            }
+            if (_showHorizCursors)
+            {
+                double cy = YToScreen(_cursorC, plot);
+                double dy = YToScreen(_cursorD, plot);
+                if (Math.Abs(pt.Y - cy) <= 8 || Math.Abs(pt.Y - dy) <= 8)
+                {
+                    _plotSurface.Cursor = Cursors.SizeNS;
+                    return;
+                }
+            }
+            if (pt.Y > plot.Bottom && pt.X >= plot.Left && pt.X <= plot.Right)
+            {
+                _plotSurface.Cursor = Cursors.SizeWE;
+                return;
+            }
+            if (pt.X < plot.Left && pt.Y >= plot.Top && pt.Y <= plot.Bottom)
+            {
+                _plotSurface.Cursor = Cursors.SizeNS;
+                return;
+            }
+            _plotSurface.Cursor = _editMode
+                ? Cursors.Pen
+                : (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
+                    ? Cursors.Cross
+                    : (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? Cursors.SizeNESW : Cursors.Arrow));
+        }
+
+        private void OnPlotMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_freehandDrawing)
+            {
+                _freehandDrawing = false;
+                _plotSurface.ReleaseMouseCapture();
+                e.Handled = true;
+                return;
+            }
+            if (_boxZooming)
+            {
+                FinishBoxZoom(false);
+                e.Handled = true;
+                return;
+            }
+            if (_dragZooming)
+            {
+                _dragZooming = false;
+                _plotSurface.ReleaseMouseCapture();
+                e.Handled = true;
+                return;
+            }
+            if (_dragCursor != 0 || _panning)
+            {
+                _dragCursor = 0;
+                _panning = false;
+                _plotSurface.ReleaseMouseCapture();
+            }
+        }
+
+        private void OnPlotRightUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_dragZooming)
+            {
+                _dragZooming = false;
+                _plotSurface.ReleaseMouseCapture();
+                e.Handled = true;
+            }
+        }
+
+        private void FinishBoxZoom(bool zoomOutOnClick)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            _boxZooming = false;
+            _plotSurface.ReleaseMouseCapture();
+
+            double dx = Math.Abs(_boxCurrentPt.X - _boxStartPt.X);
+            double dy = Math.Abs(_boxCurrentPt.Y - _boxStartPt.Y);
+            if (dx >= 6.0 && dy >= 6.0 && !plot.IsEmpty)
+            {
+                double sx0 = Math.Max(plot.Left, Math.Min(_boxStartPt.X, _boxCurrentPt.X));
+                double sx1 = Math.Min(plot.Right, Math.Max(_boxStartPt.X, _boxCurrentPt.X));
+                double sy0 = Math.Max(plot.Top, Math.Min(_boxStartPt.Y, _boxCurrentPt.Y));
+                double sy1 = Math.Min(plot.Bottom, Math.Max(_boxStartPt.Y, _boxCurrentPt.Y));
+
+                double nx0 = ScreenToX(sx0, plot);
+                double nx1 = ScreenToX(sx1, plot);
+                double ny1 = ScreenToY(sy0, plot);
+                double ny0 = ScreenToY(sy1, plot);
+                if (nx1 > nx0 && ny1 > ny0)
+                {
+                    _xMin = nx0; _xMax = nx1;
+                    _yMin = ny0; _yMax = ny1;
+                    _userZoomed = true;
+                    InvalidateTraces();
+                    NotifyUserViewChanged();
+                    return;
+                }
+            }
+            else if (zoomOutOnClick && !plot.IsEmpty)
+            {
+                // Single right-click without drag steps out cleanly around click point
+                double ax = ScreenToX(_boxStartPt.X, plot);
+                double ay = ScreenToY(_boxStartPt.Y, plot);
+                _xMin = ax - (ax - _xMin) / ZoomStepFactor;
+                _xMax = ax + (_xMax - ax) / ZoomStepFactor;
+                _yMin = ay - (ay - _yMin) / ZoomStepFactor;
+                _yMax = ay + (_yMax - ay) / ZoomStepFactor;
+                _userZoomed = true;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+                return;
+            }
+            InvalidateOverlays();
+        }
+
+        private void OnPlotMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            if (plot.IsEmpty) return;
+            Point pt = e.GetPosition(_plotSurface);
+            double factor = e.Delta > 0 ? 0.80 : 1.25;
+            bool zoomY = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+            bool zoomX = !Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+
+            if (zoomX)
+            {
+                double anchor = ScreenToX(pt.X, plot);
+                _xMin = anchor - (anchor - _xMin) * factor;
+                _xMax = anchor + (_xMax - anchor) * factor;
+            }
+            if (zoomY)
+            {
+                double anchor = ScreenToY(pt.Y, plot);
+                _yMin = anchor - (anchor - _yMin) * factor;
+                _yMax = anchor + (_yMax - anchor) * factor;
+            }
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+            e.Handled = true;
+        }
+
+        // =====================================================================
+        // Helpers
+        // =====================================================================
+
+        private void NotifyUserViewChanged()
+        {
+            if (_overviewVisible) _overviewSurface.InvalidateVisual();
+            EventHandler h = UserViewChanged;
+            if (h != null) h(this, EventArgs.Empty);
+        }
+
+        private double XToScreen(double x, Rect plot)
+        {
+            double span = _xMax - _xMin;
+            return span > 0 ? plot.Left + ((x - _xMin) / span) * plot.Width : plot.Left;
+        }
+
+        private double YToScreen(double y, Rect plot)
+        {
+            double span = _yMax - _yMin;
+            return span > 0 ? plot.Bottom - ((y - _yMin) / span) * plot.Height : plot.Bottom;
+        }
+
+        private double ScreenToX(double sx, Rect plot)
+        {
+            double frac = (sx - plot.Left) / Math.Max(1.0, plot.Width);
+            return _xMin + frac * (_xMax - _xMin);
+        }
+
+        private double ScreenToY(double sy, Rect plot)
+        {
+            double frac = (plot.Bottom - sy) / Math.Max(1.0, plot.Height);
+            return _yMin + frac * (_yMax - _yMin);
+        }
+
+        private void InvalidateMirror(int line)
+        {
+            lock (_mirrorGates[line])
+            {
+                _gridUniform[line] = false;
+                _gridLinear[line] = false;
+                _gridTotal[line] = 0;
+                _mirrorStart[line] = 0;
+                _mirrorHead[line] = 0;
+                _mirrorEpochs[line].Clear();
+            }
+        }
+
+        private double MirrorXLocked(int line, long index)
+        {
+            List<MirrorEpoch> eps = _mirrorEpochs[line];
+            for (int i = eps.Count - 1; i >= 0; i--)
+            {
+                if (index >= eps[i].Start)
+                {
+                    return eps[i].X0 + (index - eps[i].Start) * eps[i].Dx;
+                }
+            }
+            return index * _gridDx[line] + _lineSkewSeconds[line];
+        }
+
+        private bool TryGetSampleLocked(int line, long index, out double value)
+        {
+            value = 0.0;
+            double[] ring = _mirrorY[line];
+            if (ring == null || index < _mirrorStart[line] || index >= _gridTotal[line]) return false;
+            int slot = (int)((_mirrorHead[line] + (index - _mirrorStart[line])) % ring.Length);
+            value = ring[slot];
+            return true;
+        }
+
+        private void UpdateBoundsForUniform(int line, double[] y, double x0, double dx)
+        {
+            if (y == null || y.Length == 0) { _staticHasBounds[line] = false; return; }
+            _staticMinX[line] = x0;
+            _staticMaxX[line] = x0 + (y.Length - 1) * dx;
+            double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+            for (int i = 0; i < y.Length; i++)
+            {
+                double v = y[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+            }
+            if (hi >= lo)
+            {
+                _staticMinY[line] = lo;
+                _staticMaxY[line] = hi;
+                _staticHasBounds[line] = true;
+            }
+            else
+            {
+                _staticHasBounds[line] = false;
+            }
+        }
+
+        private void UpdateBoundsForParametric(int line, double[] xs, double[] ys)
+        {
+            int n = Math.Min(xs.Length, ys.Length);
+            double xLo = double.PositiveInfinity, xHi = double.NegativeInfinity;
+            double yLo = double.PositiveInfinity, yHi = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                double x = xs[i], y = ys[i];
+                if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y)) continue;
+                if (x < xLo) xLo = x; if (x > xHi) xHi = x;
+                if (y < yLo) yLo = y; if (y > yHi) yHi = y;
+            }
+            if (xHi >= xLo && yHi >= yLo)
+            {
+                _staticMinX[line] = xLo; _staticMaxX[line] = xHi;
+                _staticMinY[line] = yLo; _staticMaxY[line] = yHi;
+                _staticHasBounds[line] = true;
+            }
+            else
+            {
+                _staticHasBounds[line] = false;
+            }
+        }
+
+        private bool TryGetFullXSpan(out double minX, out double maxX)
+        {
+            minX = double.PositiveInfinity;
+            maxX = double.NegativeInfinity;
+            for (int i = 0; i < LineCount; i++)
+            {
+                if (!_renderLines[i].Visible) continue;
+                if (_renderLines[i].Kind == LineKind.RollingEnvelope)
+                {
+                    lock (_mirrorGates[i])
+                    {
+                        if (_gridUniform[i] && _gridTotal[i] > _mirrorStart[i] + 1)
+                        {
+                            long fifo = _gridFifoCap[i] > 0 ? _gridFifoCap[i] : _gridTotal[i];
+                            long loIdx = Math.Max(_mirrorStart[i], _gridTotal[i] - fifo);
+                            double x0 = MirrorXLocked(i, loIdx);
+                            double x1 = MirrorXLocked(i, _gridTotal[i] - 1);
+                            if (x0 < minX) minX = x0;
+                            if (x1 > maxX) maxX = x1;
+                        }
+                    }
+                }
+                else if (_staticHasBounds[i])
+                {
+                    if (_staticMinX[i] < minX) minX = _staticMinX[i];
+                    if (_staticMaxX[i] > maxX) maxX = _staticMaxX[i];
+                }
+            }
+            return maxX > minX && !double.IsInfinity(minX) && !double.IsInfinity(maxX);
+        }
+
+        private void FitDataBounds(bool fitX, bool fitY)
+        {
+            if (fitX)
+            {
+                double x0, x1;
+                if (TryGetFullXSpan(out x0, out x1)) { _xMin = x0; _xMax = x1; }
+            }
+            if (fitY)
+            {
+                double y0 = double.PositiveInfinity, y1 = double.NegativeInfinity;
+                for (int i = 0; i < LineCount; i++)
+                {
+                    if (!_renderLines[i].Visible) continue;
+                    var lr = _renderLines[i];
+                    if (lr.Kind == LineKind.RollingEnvelope && lr.BucketHas != null)
+                    {
+                        for (int b = 0; b < lr.BucketCount; b++)
+                        {
+                            if (!lr.BucketHas[b]) continue;
+                            if (lr.BucketMin[b] < y0) y0 = lr.BucketMin[b];
+                            if (lr.BucketMax[b] > y1) y1 = lr.BucketMax[b];
+                        }
+                    }
+                    else if (_staticHasBounds[i])
+                    {
+                        if (_staticMinY[i] < y0) y0 = _staticMinY[i];
+                        if (_staticMaxY[i] > y1) y1 = _staticMaxY[i];
+                    }
+                }
+                if (y1 >= y0 && !double.IsInfinity(y0))
+                {
+                    double pad = Math.Max(1e-6, (y1 - y0) * 0.12);
+                    _yMin = y0 - pad;
+                    _yMax = y1 + pad;
+                }
+            }
+        }
+
+        private static string FormatTick(double v, Enf.OcsFFT.Charting.Views.AxisTickStyle style)
+        {
+            if (Math.Abs(v) < 1e-15) return "0";
+            if (style == Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain) return v.ToString("0.##", CultureInfo.InvariantCulture);
+            double abs = Math.Abs(v);
+            if (abs >= 1e6) return (v / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + "M";
+            if (abs >= 1e3) return (v / 1e3).ToString("0.##", CultureInfo.InvariantCulture) + "k";
+            if (abs >= 1.0) return v.ToString("0.##", CultureInfo.InvariantCulture);
+            if (abs >= 1e-3) return (v * 1e3).ToString("0.##", CultureInfo.InvariantCulture) + "m";
+            if (abs >= 1e-6) return (v * 1e6).ToString("0.##", CultureInfo.InvariantCulture) + "µ";
+            if (abs >= 1e-9) return (v * 1e9).ToString("0.##", CultureInfo.InvariantCulture) + "n";
+            return v.ToString("0.##E+0", CultureInfo.InvariantCulture);
+        }
+
+        private FormattedText MakeText(string text, double size, Brush brush, bool mono)
+        {
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            return new FormattedText(text ?? "", CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, mono ? MonoFont : UiFont, size, brush, dpi);
+        }
+
+        private void CheckLine(int line)
+        {
+            if (line < 0 || line >= LineCount)
+                throw new ArgumentOutOfRangeException("line", "Line index must be 0.." + (LineCount - 1) + ".");
+        }
+
+        private static Brush Freeze(SolidColorBrush b) { b.Freeze(); return b; }
+        private static Pen FreezePen(Pen p) { p.Freeze(); return p; }
+    }
+}

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / SpectrumAnalyzer.cs
 // ---------------------------------------------------------------------------
 // Block spectrum analysis, FFTA-aligned (capabilities: FftF32, Windows,
@@ -277,43 +277,33 @@ namespace Enf.OcsFFT.Core.Fft
         public static int[] DominantPeaks(double[] db, int maxCount, int minSeparationBins, int dcGuardBins)
         {
             if (db == null) throw new ArgumentNullException("db");
+            return DominantPeaks(db, maxCount, minSeparationBins, dcGuardBins, 0, db.Length - 1);
+        }
+
+        public static int[] DominantPeaks(double[] db, int maxCount, int minSeparationBins, int dcGuardBins,
+            int minBinInclusive, int maxBinInclusive)
+        {
+            if (db == null) throw new ArgumentNullException("db");
             if (db.Length == 0 || maxCount <= 0) return new int[0];
             if (minSeparationBins < 0) minSeparationBins = 0;
+            int lo = Math.Max(0, minBinInclusive);
+            int hi = Math.Min(db.Length - 1, maxBinInclusive);
+            if (lo > hi) return new int[0];
 
-            // Pass 1: the local maxima, strongest-first. PLATEAU INTERIORS
-            // are excluded (a flat noise floor satisfies >= on both sides
-            // at every bin — without the STRICT edge the cap would fill
-            // with floor bins once the real peaks ran out): a maximum must
-            // STRICTLY beat at least one neighbour — an array-edge bin
-            // qualifies only by beating its single neighbour (a flat trace
-            // has no peaks at all, which is the honest answer).
+            // Pass 1: the local maxima within [lo..hi], strongest-first.
             var maxima = new List<int>();
             if (db.Length == 1)
             {
-                if (dcGuardBins <= 0) maxima.Add(0);   // R653 (A08)
+                if (dcGuardBins <= 0 && lo == 0 && hi == 0) maxima.Add(0);
             }
             else
             {
-                for (int k = 0; k < db.Length; k++)
+                for (int k = lo; k <= hi; k++)
                 {
                     bool leftOk = k == 0 || db[k] >= db[k - 1];
                     bool rightOk = k == db.Length - 1 || db[k] >= db[k + 1];
                     bool strict = (k > 0 && db[k] > db[k - 1])
                         || (k < db.Length - 1 && db[k] > db[k + 1]);
-                    // R676: A ZERO GUARD MUST GUARD NOTHING. R653 wrote
-                    // "k > dcGuardBins", which excludes bin 0 even when the
-                    // guard is zero -- so DC stopped being a candidate on
-                    // the three-argument overload too, whose own comment
-                    // promises "a zero guard IS the old behaviour, bin for
-                    // bin". It was not. The single-element branch twelve
-                    // lines above already reads the zero case correctly
-                    // ("if (dcGuardBins <= 0) maxima.Add(0)"), so the two
-                    // halves of one method disagreed about what a zero
-                    // guard means, and the longer half was wrong.
-                    //
-                    // The guard's purpose is DC's LEAKAGE SKIRT, bins
-                    // 1..ceil(ENBW). Asking for no skirt guard cannot
-                    // sensibly also discard the DC bin itself.
                     bool guarded = dcGuardBins > 0 && k <= dcGuardBins;
                     if (leftOk && rightOk && strict && !guarded) maxima.Add(k);
                 }

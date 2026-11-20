@@ -5,7 +5,7 @@
 // the synthetic pattern sources (Counter / Walking-one / seeded Random /
 // per-line PWM — the same generators the digital scope streams from, but
 // captured once into a LogicCapture snapshot), rendered through the
-// DigitalLaneChart façade with edge-snapped A/B timing markers, per-lane
+// native NativeLogicAnalyzerChart with edge-snapped A/B timing markers, per-lane
 // statistics and the decoder extension point. Stage 6.2 adds the UART
 // decoder: baud/data/stop/parity options, rx = the selected lane (tx =
 // next lane, optional), tabular rows AND inline bands on the lanes —
@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _maxPerfGuard = false;
         // R174.12: Oscilloscope-style dual rate sliders (Decade + Mantissa) +
         // STM32H743 ceiling gate (sliders move freely; board runs are blocked
-        // whenever the dial sits above 10 MS/s normal / 20 MS/s Max-Perf).
+        // whenever the dial sits above 10 MS/s normal / 48 MS/s experimental Max-Perf).
         private bool _rateDialGuard = false;
         private bool _rateOverCeiling = false;
         private double _dialRequestedRate = 1000000.0;
@@ -172,6 +172,12 @@ namespace Enf.OcsFFT.App.Views
         private static readonly uint[] EmptyWords = new uint[0];
         private const int LiveTickMs = 33; // R185: 30 FPS smooth live display (throttled stats + 1-pass viewport emit)
         private volatile bool _liveStreamGapless;
+        // The worker reports the ACTUAL transport path, not a requested mode:
+        // 0 = not armed, 1 = push (adaptive RLE/packed), 2 = poll
+        // (RLE or packed on firmware supporting it), 3 = finite bursts.
+        // Never infer a packed reply from the mask or from a rate estimate.
+        private volatile int _liveWirePath;
+        private volatile bool _livePackedPollObserved;
         private long _liveStreamOverruns;
         private long _lastLiveStatsMs;
         /// <summary>R174.1 (his verdict: «نمودار ریال‌تایم خودش جلو نمی‌ره …
@@ -250,14 +256,16 @@ namespace Enf.OcsFFT.App.Views
         private readonly System.Diagnostics.Stopwatch _boardCaptureStopwatch = new System.Diagnostics.Stopwatch();
         private DispatcherTimer _boardCaptureProgressTimer;
         private int _liveRequestedDepth = 100000; // R179: matches DepthCombo SelectedIndex=2 (board capacity is queried)
+        private int _liveFreezeLimitSamples = LogicLaws.HostFreezeDefaultSamples;
         /// <summary>Where the board source sits in SourceCombo (the item is
         /// LAST on purpose: the index is the switch key in OnCapture).</summary>
         private const int BoardSourceIndex = 19;
 
         /// <summary>R171.1: the decoder dock's width while it is OPEN (the
         /// column is set to 0 when the panel is closed, so the chart takes the
-        /// space — his verdict). 430 px is the dock's shipped default.</summary>
-        private double _decodeDockWidth = 430.0;
+        /// space — his verdict). The 360 px default leaves more chart room;
+        /// the splitter still permits a wider decoder workbench.</summary>
+        private double _decodeDockWidth = 360.0;
 
         private LogicCapture _capture;
         private readonly IDecoder[] _decoders =
@@ -337,13 +345,10 @@ namespace Enf.OcsFFT.App.Views
         private readonly DispatcherTimer _autoDecodeTimer;
         private long _lastLiveDecodeScheduleMs;
         // R609: what the LAST decode pass actually cost, and the earliest
-        // the next live pass may start. The live decode is driven by a
-        // DispatcherTimer, so RunDecodersCore() runs ON THE UI THREAD: a
-        // pass that takes 900 ms is 900 ms in which nothing repaints and
-        // no input is handled. With a fixed 500 ms gate and a span of
-        // 8,000,000 samples the duty cycle goes OVER 100 % and the window
-        // simply stops responding. These two fields turn the fixed gate
-        // into a self-tuning one.
+        // the next live pass may start. Worker decode is asynchronous;
+        // measure the complete pass (worker plus UI publication), not just
+        // the few milliseconds used to launch it. A slow 1 MS/s window
+        // must not queue another full sweep on every 500 ms timer tick.
         private long _lastDecodeMs;
         private long _liveDecodeNextAllowedMs;
         private bool _liveDecodeThrottled;
@@ -352,6 +357,8 @@ namespace Enf.OcsFFT.App.Views
         /// discarded, never drawn over fresher rows.</summary>
         private int _decodeGeneration;
         private bool _decodeInFlight;
+        private bool _decodeRefreshRequested; // one coalesced follow-up, never another concurrent worker
+        private int _decodeSessionVersion; // reject a Live pass after Stop/new Live
         private long _decodeDroppedPasses;
         /// <summary>R707 (his catch): the standing hint a decode pass
         /// prefixes itself to \u2014 and the exact text this window last
@@ -527,7 +534,7 @@ namespace Enf.OcsFFT.App.Views
         /// boundary) — R117: handed to the plain LaneHost grid (the
         /// detach host left the analyzer on his order) — every existing
         /// LaneChart reference keeps resolving to this same instance.</summary>
-        private readonly DigitalLaneChart LaneChart;
+        private readonly NativeLogicAnalyzerChart LaneChart;
 
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
@@ -539,7 +546,7 @@ namespace Enf.OcsFFT.App.Views
                 BoardPortBox.Text = _displayedPort;
             }
             // R181: build the lane chart FIRST, then hand it to the host.
-            LaneChart = new DigitalLaneChart();
+            LaneChart = new NativeLogicAnalyzerChart();
             LaneChart.CompactHiddenLanes = true; // R189: collapse hidden lanes so active channels fill the chart
             // R117 (his order: remove the detach): the lane chart
             // lives in its dock grid again — no DetachableHost in the
@@ -551,7 +558,7 @@ namespace Enf.OcsFFT.App.Views
             // zoom: walls of ~0, no unit anywhere). The span-aware TIME
             // formatter now owns it (s/ms/µs/ns by zoom, like a bench LA).
             LaneChart.SetTimeAxisTitle("Time");
-            LaneChart.SetLaneRailWidth(134.0);
+            LaneChart.SetLaneRailWidth(148.0); // pin + protocol badge, without clipping PH11..PH15
             // The current profile has seven Port H inputs (PH10 is PWM).
             // Keep all 16 catalogue slots, but disable unwired ones.
             var laneOn = new bool[ChannelCatalog.DigitalInputCount];
@@ -571,7 +578,7 @@ namespace Enf.OcsFFT.App.Views
             if (RateRangeText != null)
             {
                 RateRangeText.Text = FormatRate(LogicLaws.MinRateHz) + " .. "
-                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..20 MS/s Max-Perf)";
+                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..48 MS/s experimental Max-Perf)";
             }
             if (RateBox != null)
             {
@@ -616,6 +623,7 @@ namespace Enf.OcsFFT.App.Views
                 DecoderCombo.Items.Add(decoder.Name);
             }
 
+            Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested += OnCrossWindowNavigate;
             Closed += OnAnalyzerClosed;   // R159: the last capture survives the window
             RestoreLastSession();         // R159: and comes back on the next open
 
@@ -689,6 +697,7 @@ namespace Enf.OcsFFT.App.Views
             // R80: clicking an inline band selects its decode row (and the
             // row-selection handler zooms the chart to that frame).
             LaneChart.DecoderBandClicked += OnBandClicked;
+            LaneChart.BandViewRendered += delegate { UpdateChartDensityStatus(); };
             DecoderWordSpansCheck.Checked += OnDecoderGuideOptionsChanged;
             DecoderWordSpansCheck.Unchecked += OnDecoderGuideOptionsChanged;
             DecoderBitGridCheck.Checked += OnDecoderGuideOptionsChanged;
@@ -721,8 +730,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (_liveRunning)
                 {
-                    // R188: ONLY horizontal panning pauses Live follow; zooming (Wheel / Right-drag / Ctrl+drag)
-                    // stays in real-time Live mode at the user's new zoom window!
+                    // Only left-drag panning pauses Live follow. Right-drag
+                    // along EITHER axis and the wheel are both zoom gestures;
+                    // a zoom must keep riding the newest sample.
                     if (LaneChart.LastUserViewChangeWasPan)
                     {
                         if (_liveFollow)
@@ -734,8 +744,11 @@ namespace Enf.OcsFFT.App.Views
                     }
                     else if (_liveFollow)
                     {
+                        // Coalesce rapid mouse moves into the 33 ms Live tick.
+                        // Calling OnLiveTick synchronously on EVERY drag event
+                        // copied/scanned the whole tail repeatedly and made
+                        // a low-rate interactive zoom feel slower than high-speed capture.
                         _liveDirty = true;
-                        OnLiveTick(this, EventArgs.Empty);
                     }
                 }
                 SyncTimelineWindow();
@@ -834,22 +847,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 _autoDecodeTimer.Stop();
                 if (_capture == null && !_liveRunning) return;
-                // R609: measure the pass. This is the only honest input to
-                // the duty-cycle gate below -- guessing from sample count
-                // would be wrong on every machine but the one guessed for.
-                long decodeStartMs = _liveClock.IsRunning ? _liveClock.ElapsedMilliseconds : 0L;
-                string summary = RunDecodersCore();
-                if (_liveClock.IsRunning)
+                if (_decodeInFlight) { _decodeRefreshRequested = true; return; }
+                if (_liveRunning && _liveClock.ElapsedMilliseconds < _liveDecodeNextAllowedMs)
                 {
-                    _lastDecodeMs = Math.Max(0L, _liveClock.ElapsedMilliseconds - decodeStartMs);
-                    // Hold the UI thread for at most 1/N of wall time.
-                    long quiet = _lastDecodeMs * (LiveDecodeDutyDivisor - 1);
-                    _liveDecodeNextAllowedMs = _liveClock.ElapsedMilliseconds + quiet;
-                    _liveDecodeThrottled = quiet > 500L;
-                    // R621: the table on screen is now exactly this old.
-                    _lastDecodeCompletedMs = _liveClock.ElapsedMilliseconds;
+                    _liveDecodePending = true;
+                    long delay = _liveDecodeNextAllowedMs - _liveClock.ElapsedMilliseconds;
+                    _autoDecodeTimer.Interval = TimeSpan.FromMilliseconds(Math.Min(1000L, Math.Max(200L, delay)));
+                    _autoDecodeTimer.Start();
+                    return;
                 }
-                _liveDecodePending = false;     // R621: the held refresh ran
+                _autoDecodeTimer.Interval = TimeSpan.FromMilliseconds(200);
+                // The worker returns asynchronously. Its *completed* pass,
+                // not the few milliseconds spent launching it, owns the
+                // duty gate and the visible rows (ApplyDecodePass).
+                string summary = RunDecodersCore();
                 if (summary != null) HintText.Text = summary;
             };
             BaudBox.TextChanged += delegate { ScheduleAutoDecode(); };
@@ -1770,7 +1781,7 @@ namespace Enf.OcsFFT.App.Views
             Visibility protoVis = showProtocol ? Visibility.Visible : Visibility.Collapsed;
             if (DecodeAddRow != null) DecodeAddRow.Visibility = protoVis;
             if (DecodeTabsBorder != null) DecodeTabsBorder.Visibility = protoVis;
-            if (DecoderEditor != null) DecoderEditor.Visibility = protoVis;
+            if (DecoderSettingsExpander != null) DecoderSettingsExpander.Visibility = protoVis;
             if (DecodeFilterRow != null) DecodeFilterRow.Visibility = protoVis;
             if (DecodeResultsTabs != null)
             {
@@ -2350,6 +2361,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnDepthChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdateDepthReadout();
+            if (_liveRunning) HintText.Text = "Depth change applies to the NEXT Live run; the running ring keeps its own capacity.";
         }
 
         private void SetRateComboIndexSilently(int index)
@@ -2496,16 +2508,23 @@ namespace Enf.OcsFFT.App.Views
         {
             if (RateDialVerdict == null) return;
             int ceiling = LogicLaws.CeilingForMode(IsMaxPerfActive());
-            if (overCeiling)
+            if (overCeiling || !LogicLaws.AcceptRateMode((int)Math.Round(requestedHz), IsMaxPerfActive()))
             {
                 RateDialVerdict.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
                 RateDialVerdict.Text = "\u26a0 " + FormatRate(requestedHz)
-                    + " > H7 limit (" + FormatRate(ceiling) + ") \u2014 run blocked";
+                    + (requestedHz > ceiling ? " > H7 limit (" + FormatRate(ceiling) + ")"
+                        : " not enabled (only exact 48M above 10M)") + " \u2014 run blocked";
                 return;
             }
             int psc, arr;
             int exactHz = LogicLaws.SolveTimerRate((int)Math.Round(requestedHz), out psc, out arr);
             int div = (psc + 1) * (arr + 1);
+            if (psc == 0 && arr == 6)
+            {
+                RateDialVerdict.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+                RateDialVerdict.Text = "TIM4 / 7 retired — run blocked";
+                return;
+            }
             RateDialVerdict.Foreground = (TryFindResource("Brush.TextDim") as System.Windows.Media.Brush)
                 ?? new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xA5));
             if (Math.Abs(exactHz - requestedHz) < 0.5)
@@ -2547,11 +2566,20 @@ namespace Enf.OcsFFT.App.Views
                 _rateOverCeiling = true;
                 UpdateRateDialVerdict(dialHz, true);
                 HintText.Text = "\u26a0 Dial rate " + FormatRate(dialHz)
-                    + " exceeds the optimal STM32H743 ceiling (" + FormatRate(ceiling)
+                    + " exceeds the configured STM32H743 rate limit (" + FormatRate(ceiling)
                     + ") \u2014 board Capture and \u25cf Live are blocked until lowered"
                     + (!IsMaxPerfActive() && dialHz <= LogicLaws.MaxPerfRateHz
-                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 20 MS/s)."
+                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 48 MS/s experimental)."
                         : ".");
+                return;
+            }
+            if (!LogicLaws.AcceptRateMode((int)dialHz, IsMaxPerfActive()))
+            {
+                _rateOverCeiling = true;
+                UpdateRateDialVerdict(dialHz, false);
+                HintText.Text = LogicLaws.IsRetiredTimerStep((int)dialHz)
+                    ? "TIM4 / 7 (~34.286 MS/s) is retired; Capture and Live are blocked."
+                    : "Above 10 MS/s only exactly 48 MS/s with Max-Perf is enabled; Capture and Live are blocked at this dial value.";
                 return;
             }
             _rateOverCeiling = false;
@@ -2569,6 +2597,8 @@ namespace Enf.OcsFFT.App.Views
             OnRateChangedLaneWidths();
             ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
+                + (_captureRate >= LogicLaws.ExperimentalRateFloorHz
+                    ? " (experimental: board sampling and link throughput unverified)" : "")
                 + (Math.Abs(exactHz - dialHz) >= 1.0
                     ? " (quantized from dial " + FormatRate(dialHz) + " to exact 240 MHz TIM4 divisor)"
                     : " (exact 240 MHz TIM4 divisor)")
@@ -2591,17 +2621,23 @@ namespace Enf.OcsFFT.App.Views
             bool maxPerf = IsMaxPerfActive();
             if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
-                // R180: selecting 20 MS/s in RateCombo or QuickRateCombo automatically
-                // engages Max-Performance LA hardware+software quiesce in one click
-                // instead of silently rejecting the selection!
+                // Only the exact 48 MS/s preset may automatically quiesce the board.
+                // All other rates above 10 MS/s are refused in both modes.
                 if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true) && MaxPerfCheck != null)
                 {
                     MaxPerfCheck.IsChecked = true;
                     SyncQuickBarControls();
+                    Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+                    if (IsMaxPerfActive() && (board == null
+                        || (board.IsLogicMaxPerfActive && !board.IsLogicMaxPerfStateUnknown)))
+                    {
+                        SetRateComboIndexSilently(LogicLaws.ExactPresetIndex(wanted));
+                        OnRateChanged(sender, e);
+                    }
                     return;
                 }
-                HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
-                    + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(LogicLaws.CeilingForMode(maxPerf)) + ") \u2014 kept "
+                HintText.Text = "\u26a0 " + FormatRate(wanted)
+                    + " is not enabled: normal rates through 10 MS/s, or exactly 48 MS/s with Max-Perf. Kept "
                     + FormatRate(_captureRate) + ".";
                 SetRateComboIndexSilently(IndexOfRate(_captureRate));
                 return;
@@ -2623,6 +2659,8 @@ namespace Enf.OcsFFT.App.Views
             OnRateChangedLaneWidths();
             ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
+                + (_captureRate >= LogicLaws.ExperimentalRateFloorHz
+                    ? " (experimental: board sampling and link throughput unverified)" : "")
                 + " \u2014 the depth combo's duration and every decoder option follow it.";
             HintText.Text += _liveRateChangeNote;   // R619 defect #10
         }
@@ -2642,11 +2680,14 @@ namespace Enf.OcsFFT.App.Views
             int ceiling = LogicLaws.CeilingForMode(maxPerf);
             if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
+                _rateOverCeiling = true; // do not capture at the previous rate while the box is invalid
                 if (wanted >= 1000.0)
                 {
-                    HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
+                    HintText.Text = LogicLaws.IsRetiredTimerStep((int)Math.Round(wanted))
+                        ? "TIM4 / 7 retired after the board test; Capture and Live blocked. Only 48 MS/s is enabled above 10 MS/s (Max-Perf)."
+                        : "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
                         + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(ceiling)
-                        + ") \u2014 the capture keeps " + FormatRate(_captureRate) + " until the box holds a rate inside it.";
+                        + "; above 10 MS/s only exact 48 MS/s is enabled in Max-Perf) \u2014 Capture and Live are blocked until the entry is valid.";
                 }
                 return;
             }
@@ -2661,6 +2702,8 @@ namespace Enf.OcsFFT.App.Views
             OnRateChangedLaneWidths();
             ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
+                + (_captureRate >= LogicLaws.ExperimentalRateFloorHz
+                    ? " (experimental: board sampling and link throughput unverified)" : "")
                 + (Math.Abs(exactHz - wanted) >= 1.0
                     ? " (TIM4 exact 240 MHz divisor for typed " + FormatRate(wanted) + ")"
                     : "")
@@ -2724,9 +2767,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             string hwNote;
-            bool hw20M = TryApplyHardwareMaxPerf(true, out hwNote);
+            bool hwMaxPerf = TryApplyHardwareMaxPerf(true, out hwNote);
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
-            if (!hw20M && board != null)
+            if (!hwMaxPerf && board != null)
             {
                 bool uncertain = board.IsLogicMaxPerfStateUnknown || board.IsLogicMaxPerfActive;
                 _maxPerfGuard = true;
@@ -2744,7 +2787,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _rateOverCeiling = false;
-            _captureRate = hw20M ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;
+            _captureRate = hwMaxPerf ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;
             _dialRequestedRate = _captureRate;
             SetRateComboIndexSilently(IndexOfRate(_captureRate));
             SyncQuickBarControls();
@@ -2766,7 +2809,7 @@ namespace Enf.OcsFFT.App.Views
             // CAN Analyzer decodes files and PatternOut is retired — never held.
             HoldMaxPerfInstruments();
             HintText.Text = "Max-performance LA selected (" + FormatRate(_captureRate)
-                + "): competing instruments are held in software; "
+                + ", experimental: board sampling and link throughput unverified): competing instruments are held in software; "
                 + (board != null ? "the board acknowledged the quiesce request, physical state is not measured."
                     : "hardware state is not yet confirmed (no board).")
                 + hwNote + " Untick to request release.";
@@ -2914,9 +2957,12 @@ namespace Enf.OcsFFT.App.Views
             if (DepthReadout == null) return;
             int depth = SelectedDepth();
             double spent = depth / Fs;
+            int boardMax = LogicLaws.PortHByteSamples;
             DepthReadout.Text = depth.ToString("N0", CultureInfo.InvariantCulture) + " samples · "
-                + (depth * 4 / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MB · "
-                + FormatSeconds(spent) + " at " + FormatRate(Fs);
+                + (depth * 4L / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MiB · "
+                + FormatSeconds(spent) + " at " + FormatRate(Fs)
+                + (depth > boardMax ? " · single-shot ≤ " + boardMax.ToString("N0", CultureInfo.InvariantCulture)
+                    + "; 1/5/10/20/50 M Capture needs host streaming (lossless not guaranteed)" : string.Empty);
         }
 
         /// <summary>Fit the whole record (F2 / the Fit button).</summary>
@@ -3139,7 +3185,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (20 MS/s)."
+                        ? " or tick Max-performance LA (48 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return null;
             }
@@ -3196,8 +3242,11 @@ namespace Enf.OcsFFT.App.Views
                     (triggerPattern != null && !triggerPattern.IsEmpty)
                         ? board.CaptureTriggeredRecord(rate, depth, triggerPattern, preTriggerSamples,
                             groups, laneMask, timeoutMs, autoMode)
-                        : board.CaptureRecord(rate, depth, 0, 0, 0,
-                            LogicLaws.SettleMsFor(depth, rate), groups, laneMask);
+                        : depth >= LogicLaws.StreamedCaptureFloorSamples
+                            && depth > LogicLaws.BoardDepthCeiling(groups, board.Capabilities)
+                            ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask)
+                            : board.CaptureRecord(rate, depth, 0, 0, 0,
+                                LogicLaws.SettleMsFor(depth, rate), groups, laneMask);
                 ushort[] span = captured.Words;
                 if (triggerPattern != null && !triggerPattern.IsEmpty
                     && !captured.Triggered && !captured.AutoRolled)
@@ -3265,9 +3314,14 @@ namespace Enf.OcsFFT.App.Views
                     CaptureFacts.Text = span.Length.ToString("N0", CultureInfo.InvariantCulture)
                         + " samples of " + depth.ToString("N0", CultureInfo.InvariantCulture)
                         + " requested"
-                        + (captured.Clamped
-                            ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
-                            : "")
+                        + (captured.HostAssembled
+                            ? " (HOST stream; board ring "
+                                + (captured.DepthMax > 0
+                                    ? captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture)
+                                    : "unreported") + ")"
+                            : captured.Clamped
+                                ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
+                                : "")
                         + " \u00b7 " + FormatRate(actualRate)
                         + " \u00b7 " + FormatSeconds(span.Length / (double)actualRate);
                 }
@@ -3276,7 +3330,8 @@ namespace Enf.OcsFFT.App.Views
                     + lanes.ToString(CultureInfo.InvariantCulture) + " lanes"
                     + (LogicLaws.IsStm32BoardProfile(board.Capabilities) ? " (Port H)" : " (advertised profile)")
                     + (captured.Triggered ? (", triggered on " + DescribeTriggerPattern(triggerPattern))
-                        : (captured.AutoRolled ? ", auto free-run" : ", untriggered"));
+                        : (captured.AutoRolled ? ", auto free-run" : ", untriggered"))
+                    + (captured.HostAssembled ? ", HOST-assembled stream (not board SRAM)" : "");
                 if (!string.IsNullOrEmpty(captured.Note))
                 {
                     depthNote = depthNote + " (" + captured.Note + ")";
@@ -3333,7 +3388,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (20 MS/s)."
+                        ? " or tick Max-performance LA (48 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return;
             }
@@ -3369,8 +3424,33 @@ namespace Enf.OcsFFT.App.Views
             {
                 triggerPattern = BuildActiveTriggerPattern(out ignoredQualifiers);
             }
-            bool useArmedTrigger = triggerPattern != null && !triggerPattern.IsEmpty;
-            string triggerDesc = useArmedTrigger ? DescribeTriggerPattern(triggerPattern) : "";
+            bool rawEvents = RawEventCheck.IsChecked == true;
+            LogicEventSequence rawStart = null, rawEnd = null;
+            if (rawEvents)
+            {
+                if (triggerPattern != null && !triggerPattern.IsEmpty)
+                {
+                    HintText.Text = "Choose either the hardware qualifier trigger or HOST raw events, not both.";
+                    return;
+                }
+                try
+                {
+                    rawStart = LogicEventSequence.Parse(RawStartBox.Text, lanes);
+                    if (!string.IsNullOrWhiteSpace(RawEndBox.Text))
+                        rawEnd = LogicEventSequence.Parse(RawEndBox.Text, lanes);
+                    if ((laneMask & (1u << rawStart.Lane)) == 0
+                        || (rawEnd != null && (laneMask & (1u << rawEnd.Lane)) == 0))
+                        throw new ArgumentException("Both raw event lanes must be enabled in the acquisition mask.");
+                }
+                catch (ArgumentException ex)
+                {
+                    HintText.Text = "Raw event trigger refused: " + ex.Message;
+                    return;
+                }
+            }
+            bool useArmedTrigger = rawEvents || (triggerPattern != null && !triggerPattern.IsEmpty);
+            string triggerDesc = rawEvents ? (RawStartBox.Text.Trim() + (rawEnd == null ? "" : " → " + RawEndBox.Text.Trim()))
+                : useArmedTrigger ? DescribeTriggerPattern(triggerPattern) : "";
             string mpSyncNote = "";
             if ((IsMaxPerfActive() || rate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
             {
@@ -3389,9 +3469,12 @@ namespace Enf.OcsFFT.App.Views
             _boardCaptureBusy = true;
             _boardCaptureCancel = false;
             _boardCaptureRateHz = rate;
+            bool deepStreamCapture = !useArmedTrigger && depth >= LogicLaws.StreamedCaptureFloorSamples
+                && depth > effDepthHint;
             _boardCaptureExpectedSec = useArmedTrigger
                 ? (timeoutMs / 1000.0)
-                : Math.Max(0.05, effDepthHint / (double)Math.Max(1, rate));
+                : Math.Max(0.05, (deepStreamCapture ? depth : effDepthHint)
+                    / (double)Math.Max(1, rate));
             _boardCaptureStopwatch.Restart();
 
             CaptureButton.Content = "\u2715 Cancel";
@@ -3426,18 +3509,34 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured = default(Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture);
+                uint[] expandedWords = null;
                 Exception workerEx = null;
                 try
                 {
-                    captured = useArmedTrigger
-                        ? board.CaptureTriggeredRecord(
-                            rate, depth, triggerPattern, preTriggerSamples,
-                            groups, laneMask, timeoutMs, autoMode,
+                    captured = rawEvents
+                        ? board.CaptureRawEventRecord(rate, depth, rawStart, rawEnd,
+                            preTriggerSamples, groups, laneMask, timeoutMs, autoMode,
                             delegate { return _boardCaptureCancel; })
-                        : board.CaptureRecord(
-                            rate, depth, 0, 0, 0,
-                            settleMs, groups, laneMask,
-                            delegate { return _boardCaptureCancel; });
+                        : useArmedTrigger
+                            ? board.CaptureTriggeredRecord(
+                                rate, depth, triggerPattern, preTriggerSamples,
+                                groups, laneMask, timeoutMs, autoMode,
+                                delegate { return _boardCaptureCancel; })
+                        : deepStreamCapture
+                            ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask,
+                                delegate { return _boardCaptureCancel; })
+                            : board.CaptureRecord(
+                                rate, depth, 0, 0, 0,
+                                settleMs, groups, laneMask,
+                                delegate { return _boardCaptureCancel; });
+                    // Deep captures are converted off the dispatcher: a 50 M
+                    // ushort -> uint expansion otherwise blocks every UI event.
+                    if (!_boardCaptureCancel && captured != null && captured.Words != null && captured.Words.Length > 0)
+                    {
+                        ushort[] raw = captured.Words;
+                        expandedWords = new uint[raw.Length];
+                        for (int i = 0; i < raw.Length; i++) expandedWords[i] = raw[i];
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -3518,8 +3617,12 @@ namespace Enf.OcsFFT.App.Views
                             + ". The previous capture is untouched; the board is fine, its record was empty.";
                         return;
                     }
-                    var words = new uint[span.Length];
-                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
+                    uint[] words = expandedWords;
+                    if (words == null || words.Length != span.Length)
+                    {
+                        HintText.Text = "Board capture conversion incomplete; previous capture preserved.";
+                        return;
+                    }
 
                     int actualRate = captured.ActualRateHz > 0 ? captured.ActualRateHz : rate;
                     _captureRate = actualRate;
@@ -3528,9 +3631,14 @@ namespace Enf.OcsFFT.App.Views
                         CaptureFacts.Text = span.Length.ToString("N0", CultureInfo.InvariantCulture)
                             + " samples of " + depth.ToString("N0", CultureInfo.InvariantCulture)
                             + " requested"
-                            + (captured.Clamped
-                                ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
-                                : "")
+                            + (captured.HostAssembled
+                                ? " (HOST stream; board ring "
+                                    + (captured.DepthMax > 0
+                                        ? captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture)
+                                        : "unreported") + ")"
+                                : captured.Clamped
+                                    ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
+                                    : "")
                             + " \u00b7 " + FormatRate(actualRate)
                             + " \u00b7 " + FormatSeconds(span.Length / (double)actualRate);
                     }
@@ -3539,7 +3647,8 @@ namespace Enf.OcsFFT.App.Views
                         + lanes.ToString(CultureInfo.InvariantCulture) + " lanes"
                         + (LogicLaws.IsStm32BoardProfile(board.Capabilities) ? " (Port H)" : " (advertised profile)")
                         + (captured.Triggered ? (", triggered on " + triggerDesc)
-                            : (captured.AutoRolled ? ", auto free-run" : ", untriggered"));
+                            : (captured.AutoRolled ? ", auto free-run" : ", untriggered"))
+                        + (captured.HostAssembled ? ", HOST-assembled stream (not board SRAM)" : "");
                     if (!string.IsNullOrEmpty(captured.Note))
                     {
                         depthNote = depthNote + " (" + captured.Note + ")";
@@ -3568,7 +3677,10 @@ namespace Enf.OcsFFT.App.Views
                                 + " \u00b7 t = " + FormatSeconds(tIdx / (double)actualRate)
                                 + " \u00b7 pre " + tIdx.ToString(CultureInfo.InvariantCulture)
                                 + " \u00b7 " + (words.Length - tIdx).ToString("N0", CultureInfo.InvariantCulture)
-                                + " post-trigger samples";
+                                + " post-trigger samples"
+                                + (captured.RangeEndSampleIndex >= 0
+                                    ? " \u00b7 end @ sample " + captured.RangeEndSampleIndex.ToString(CultureInfo.InvariantCulture)
+                                    : "");
                         }
                         else
                         {
@@ -3971,6 +4083,7 @@ namespace Enf.OcsFFT.App.Views
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             // Null falls back to uniform seams; an explicit empty array means
             // the record is contiguous and must not be replaced by that fallback.
+            LaneChart.SetLiveAvailableSpan(0); // frozen/file capture has finite bounds
             LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
             LaneChart.ShowCapture(words, publishedRate);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
             if (_pendingTriggerMarkerSec.HasValue)
@@ -4103,8 +4216,8 @@ namespace Enf.OcsFFT.App.Views
                 string mpReadyNote = "";
                 if (IsMaxPerfActive() && !Enf.OcsFFT.App.Services.BoardSession.UsableDevice.IsLogicMaxPerfActive)
                 {
-                    bool hw20M = TryApplyHardwareMaxPerf(true, out mpReadyNote);
-                    if (!hw20M)
+                    bool hwMaxPerf = TryApplyHardwareMaxPerf(true, out mpReadyNote);
+                    if (!hwMaxPerf)
                     {
                         _liveStartPending = false;
                         _captureAfterOpen = false;
@@ -4154,8 +4267,8 @@ namespace Enf.OcsFFT.App.Views
                         if (IsMaxPerfActive())
                         {
                             string mpNote;
-                            bool hw20M = TryApplyHardwareMaxPerf(true, out mpNote);
-                            if (!hw20M)
+                            bool hwMaxPerf = TryApplyHardwareMaxPerf(true, out mpNote);
+                            if (!hwMaxPerf)
                             {
                                 _liveStartPending = false;
                                 _captureAfterOpen = false;
@@ -4238,9 +4351,18 @@ namespace Enf.OcsFFT.App.Views
             return LiveRecord.BudgetBytes[i];
         }
 
+        // The depth menu can request a bigger host window than the independently
+        // chosen memory budget. Reserve enough for that many uint samples, never
+        // silently advertise 50 M while rotating after the first 26 M.
+        private long SelectedLiveBudgetBytes()
+        {
+            return LogicLaws.HostBudgetForDepth(SelectedBudgetBytes(), SelectedDepth());
+        }
+
         private string BudgetText()
         {
-            long bytes = SelectedBudgetBytes();
+            long bytes = _liveRecord != null && (_liveRunning || _liveRecord.Count > 0)
+                ? _liveRecord.CapacitySamples * sizeof(uint) : SelectedLiveBudgetBytes();
             const double GB = 1024.0 * 1024.0 * 1024.0;
             return bytes >= (long)GB
                 ? (bytes / GB).ToString("0", CultureInfo.InvariantCulture) + " GB"
@@ -4292,6 +4414,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartLive()
         {
+            if (RawEventCheck.IsChecked == true)
+            {
+                HintText.Text = "Live raw-event start/end is not implemented yet; no trigger was armed. Disable HOST raw events to start ordinary Live.";
+                return;
+            }
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null) return;
             if (_offlineCaptureLaneCount != 0)
@@ -4333,7 +4460,8 @@ namespace Enf.OcsFFT.App.Views
             _liveWorker = null;
             _liveGroups = requestedGroups;
             _liveLaneExtent = requestedExtent;
-            _liveRecord = new LiveRecord(SelectedBudgetBytes());
+            _liveFreezeLimitSamples = LogicLaws.HostFreezeLimitForDepth(SelectedDepth());
+            _liveRecord = new LiveRecord(SelectedLiveBudgetBytes());
             // R588: the in-flight hand-off is sized independently of the
             // retention budget above. 512 MB of backlog is ~6.7 s of slack at
             // the board's fastest logic rate — far more than any repaint.
@@ -4389,8 +4517,11 @@ namespace Enf.OcsFFT.App.Views
                 double optSamples = Math.Max(16.0, Math.Min(4096.0, _liveRequestedDepth));
                 _liveWindowSeconds = Math.Min(0.025, optSamples / Math.Max(1.0, (double)_liveRate));
             }
+            _decodeSessionVersion++;
             _liveRunning = true;
             _liveStreamGapless = false;
+            _liveWirePath = 0;
+            _livePackedPollObserved = false;
             _liveStreamOverruns = 0;
             _lastLiveStatsMs = -1000;
             _rawSegmentLength = 0;
@@ -4454,6 +4585,7 @@ namespace Enf.OcsFFT.App.Views
                 bool streamArmed = board.TryArmLogicStream(out streamRefusal, out pushActive);
                 if (streamArmed)
                 {
+                    _liveWirePath = pushActive ? 1 : 2;
                     _liveStreamGapless = true;
                     bool firstSlice = true;
                     // R667 (B05): the size of the hole the NEXT seam carries.
@@ -4475,7 +4607,10 @@ namespace Enf.OcsFFT.App.Views
                                 int updatedMask = System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
                                 if (updatedMask >= 0 && !_liveStop)
                                 {
-                                    try { board.SetLogic(_liveRate, streamArenaDepth, 0, 0, 0, liveGroups, (ushort)updatedMask); } catch { }
+                                    // Never hide a rejected live mask update: the
+                                    // wire could still carry the previous channels.
+                                    board.SetLogic(_liveRate, streamArenaDepth, 0, 0, 0,
+                                        liveGroups, (ushort)updatedMask);
                                 }
                                 for (int batch = 0; batch < 16 && !_liveStop; batch++)
                                 {
@@ -4632,22 +4767,28 @@ namespace Enf.OcsFFT.App.Views
                                 int updatedMask = System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
                                 if (updatedMask >= 0 && !_liveStop)
                                 {
-                                    try { board.SetLogic(_liveRate, streamArenaDepth, 0, 0, 0, liveGroups, (ushort)updatedMask); } catch { }
+                                    board.SetLogic(_liveRate, streamArenaDepth, 0, 0, 0,
+                                        liveGroups, (ushort)updatedMask);
+                                    _livePackedPollObserved = false; // new mask, new encoding evidence
                                 }
                                 bool gotAny = false;
-                                // R695 (LA audit M-1): size the pass to the ring,
-                                // not to a constant. Four reads is 32 768 samples --
-                                // a whole ring at 1 MS/s and half a lap at 20 MS/s,
-                                // where the ring laps every 3.28 ms. A pass that
-                                // cannot drain one lap can never catch up with a
-                                // writer that laps.
+                                // Size the quiet-signal pass to the ring, not
+                                // a fixed four reads. Dense replies may stop
+                                // at just 236 samples; the serial poll route
+                                // cannot keep up with a fast dense writer.
+                                // Drops remain explicit, not hidden.
                                 int drainBudget = LogicLaws.PollDrainReadsFor(
                                     streamArenaDepth, _liveRate);
                                 for (int drain = 0; drain < drainBudget && !_liveStop; drain++)
                                 {
                                     uint dropped;
                                     uint actualRate;
-                                    ushort[] span = board.ReadLogicStreamSlice(238, out dropped, out actualRate);
+                                    bool packedPoll;
+                                    ushort[] span = board.ReadLogicStreamSlice(
+                                        Enf.OcsFFT.Transport.EnfDevice.StreamReadMaxPairs,
+                                        out dropped, out actualRate, out packedPoll);
+                                    if (packedPoll && span != null && span.Length > 0)
+                                        _livePackedPollObserved = true;
                                     if (span == null || span.Length == 0)
                                     {
                                         if (dropped > 0)
@@ -4708,10 +4849,16 @@ namespace Enf.OcsFFT.App.Views
                                             System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
                                     }
                                     _liveDirty = true;
-                                    // A reply shorter than half a slice means the
-                                    // board had nothing more to give; keep asking
-                                    // otherwise, however many passes that takes.
-                                    if (span.Length < LogicLaws.StreamSliceMaxSamples / 2) break;
+                                    // A reply shorter than 4096 is NOT proof
+                                    // that the ring is empty: a busy bus can hit
+                                    // the 236-pair cap after only 236 samples,
+                                    // even if its wire block was packed later.
+                                    // Fewer than 236 samples cannot have hit
+                                    // that pair cap; a full 8192-sample scan
+                                    // also continues. An extra empty read is
+                                    // safer than silently abandoning a backlog.
+                                    if (!LogicLaws.PollReplyMayHaveBacklog(span.Length))
+                                        break;
                                 }
                                 if (_liveIngest != null) _liveIngest.Flush();
                                 DrainLiveIngest(false);
@@ -4744,6 +4891,7 @@ namespace Enf.OcsFFT.App.Views
                 else
                 {
                     // Legacy pre-R185 firmware fallback (StBadCmd on 0x21)
+                    _liveWirePath = 3;
                     _liveStreamGapless = false;
                     int settleMs = LogicLaws.SettleMsFor(_liveChunk, _liveRate);
                     while (!_liveStop)
@@ -4842,6 +4990,12 @@ namespace Enf.OcsFFT.App.Views
             // drawn, so the capture stops on the FIRST rotated sample rather
             // than one repaint later.
             if (_stopLiveOnOverflow && EnforceNoDataLossPolicy()) return;
+            // The native renderer scans >8192 visible samples off-thread.
+            // Replacing its source on every 33 ms tick continually discards
+            // its generation before completion, so it never paints at high
+            // rates/zoom-out. Keep the newest pending frame coalesced while
+            // the worker finishes; decode scheduling above stays independent.
+            if (LaneChart.IsLongProjectionInFlight) return;
             _liveDirty = false;
             long count;
             long absoluteBase;
@@ -4920,6 +5074,10 @@ namespace Enf.OcsFFT.App.Views
             }
             LaneChart.SetVisibleLanes(LaneVisibility());
             UpdateLaneEdgeCounts(tail);
+            // A live frame is a short tail of the retained record, NOT the
+            // limit of zoom-out. The next tick can copy a wider tail, up to
+            // the explicit chart budget, without stopping acquisition.
+            LaneChart.SetLiveAvailableSpan(Math.Min(count, LiveChartMaxTailSamples) / rate);
             double t0 = (absoluteBase + count - tail.Length) / rate;
             double end = (absoluteBase + count) / rate;
             double tailSpan = tail.Length / rate;
@@ -5200,6 +5358,7 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateLiveText()
         {
             if (LiveText == null || _liveRecord == null) return;
+            UpdateDecodeRouteCard();
             // R588: the UI is about to read the record, so it pays the drain —
             // the staged backlog always lands, even if the worker never won
             // an uncontended TryEnter.
@@ -5208,6 +5367,8 @@ namespace Enf.OcsFFT.App.Views
             string state = _liveRunning
                 ? (_liveStreamGapless ? "live [DMA stream]" : "live")
                 : "frozen";
+            if (_liveRunning && !_liveFollow)
+                state += " [view paused; End resumes]";
             long ovr = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
             long held, totalReceived, ringDropped;
             int timerRate;
@@ -5473,7 +5634,7 @@ namespace Enf.OcsFFT.App.Views
                     ? "  \u00b7  CHART CAP: drawing the newest "
                         + LiveChartMaxTailSamples.ToString("N0", CultureInfo.InvariantCulture)
                         + " of the " + _liveChartTailAsked.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples this zoom covers (decode is NOT capped \u2014 it windows the whole span)"
+                        + " samples this zoom covers (decode span is separate; at 40+ MS/s Live uses newest 5 ms)"
                     : string.Empty)
                 // R666 (A-PC-04): the pool reports itself. A pool whose
                 // saving is asserted rather than counted has not been tested.
@@ -5550,6 +5711,7 @@ namespace Enf.OcsFFT.App.Views
                 DrainLiveIngest(true);
             }
             _liveRunning = false;
+            _decodeSessionVersion++;
             _liveClock.Stop();
             RefreshLiveQualitySnapshot(true);
             LiveButton.Content = "\u25cf Live";
@@ -5560,7 +5722,10 @@ namespace Enf.OcsFFT.App.Views
                 if (publish) HintText.Text = "Live stopped \u2014 it had not received a sample yet.";
                 return;
             }
-            const long FreezeMax = 5000000;
+            // A deep snapshot is explicitly opt-in through the depth menu.
+            // Keep the old 5 M default cap for existing workflows; never try to
+            // allocate a single array beyond 50 M even when the ring is larger.
+            long FreezeMax = _liveFreezeLimitSamples;
             uint[] words;
             int[] burstStarts;
             long held;
@@ -6191,6 +6356,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnLaneChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (LaneChart != null && LaneCombo != null && LaneCombo.SelectedIndex >= 0)
+                LaneChart.SelectedSnapLane = LaneCombo.SelectedIndex;
             if (_restoringSession || _syncingLaneAnchor)
                 _pinMapDefaultAnchorLane = Math.Max(0, LaneCombo.SelectedIndex);
             else
@@ -6339,9 +6506,9 @@ namespace Enf.OcsFFT.App.Views
             //
             // This readout is exactly where a user would take block extrema
             // for a transition, and it is exactly where that cannot happen:
-            // SnapToEdge runs over LaneEdges, which DigitalLaneChart rebuilds
-            // from the real words on every pass and keeps exact whether the
-            // drawing pooled or not. So the numbers above are already right.
+            // The native LA chart snaps marker moves against retained source
+            // words, not against the density cells; the interval calculation
+            // above also uses the capture and its seam metadata.
             //
             // What the user could not tell is that the LINE is an envelope
             // while these numbers are not. Saying so is the whole of m2's
@@ -6351,12 +6518,11 @@ namespace Enf.OcsFFT.App.Views
             MarkerText.Text = "A @ " + aText + " · B @ " + bText
                 + " · Δt = " + deltaText + " · 1/Δt = " + rateText
                 + (LaneChart.LastEmitWasPooled
-                    ? " · TRACE IS AN ENVELOPE (" + LaneChart.LastEmitPooledLanes.ToString(
+                    ? " · COUNTED EDGE DENSITY (" + LaneChart.LastEmitPooledLanes.ToString(
                           CultureInfo.InvariantCulture)
-                        + " lane" + (LaneChart.LastEmitPooledLanes == 1 ? "" : "s")
-                        + " pooled): a mixed block means both levels occurred there, not one"
-                        + " transition — these readings snap to EXACT edges, the drawn line does"
-                        + " not resolve them. Zoom in to separate them."
+                        + " lanes): cells count observed transitions and seams; no continuous"
+                        + " digital waveform or exact edge location is implied. Marker readings"
+                        + " still snap to source edges. Zoom for exact steps."
                     : string.Empty);
         }
 
@@ -6544,6 +6710,12 @@ namespace Enf.OcsFFT.App.Views
             // it is a decode whose cost grew past its own schedule as the
             // record filled.
             if (now - _lastLiveDecodeScheduleMs < 500) return;
+            if (_decodeInFlight)
+            {
+                _decodeRefreshRequested = true;
+                _liveDecodePending = true;
+                return; // never supersede a slow 1 MS/s pass every 500 ms
+            }
             // R621 (§25.4 item 4): the 500 ms floor above is the DESIGNED
             // 2 Hz cadence and is not staleness. This one is different --
             // it is the duty gate withholding a refresh the data has
@@ -6563,6 +6735,11 @@ namespace Enf.OcsFFT.App.Views
         /// own choice (the "decode span" menu). A FROZEN capture is never
         /// restricted here: its depth is already the depth he asked for.</summary>
         private long LiveDecodeSpanSamples()
+        {
+            return LogicLaws.LiveDecodeSpanForRate(RequestedLiveDecodeSpanSamples(), _liveRate);
+        }
+
+        private long RequestedLiveDecodeSpanSamples()
         {
             int index = DecodeSpanCombo != null ? DecodeSpanCombo.SelectedIndex : 2;
             switch (index)
@@ -6592,7 +6769,7 @@ namespace Enf.OcsFFT.App.Views
         /// explicit empty seam array is the honest statement "this slice is
         /// contiguous" — null would mean "fall back to uniform seams".</summary>
         private static LogicCapture SliceCapture(LogicCapture source, long start, long end,
-            SliceBuffers buffers)
+            SliceBuffers buffers, int[] absoluteSeams)
         {
             if (source == null) return null;
             if (start < 0L) start = 0L;
@@ -6609,13 +6786,16 @@ namespace Enf.OcsFFT.App.Views
                 ? buffers.Take((int)length)
                 : new uint[length];
             Array.Copy(source.Words, (int)start, words, 0, (int)length);
-            int[] absolute = LogicFilter.BuildSeamIndexArray(source.SampleCount,
-                source.SegmentLength, source.SegmentOffset, source.SegmentStarts);
+            // The record's seam index is built ONCE per decode pass. Walk
+            // only seams inside this window: scanning every seam of an 8M
+            // live record for every 1M window grows quadratically.
             var local = new List<int>();
-            for (int i = 0; i < absolute.Length; i++)
+            if (absoluteSeams != null && absoluteSeams.Length > 0)
             {
-                long shifted = absolute[i] - start;
-                if (shifted > 0L && shifted < length) local.Add((int)shifted);
+                int first = Array.BinarySearch(absoluteSeams, (int)Math.Min(int.MaxValue, start + 1));
+                if (first < 0) first = ~first;
+                for (int i = first; i < absoluteSeams.Length && absoluteSeams[i] < end; i++)
+                    local.Add((int)(absoluteSeams[i] - start));
             }
             return new LogicCapture(words, source.SampleRateHz, source.LaneCount)
             {
@@ -6643,7 +6823,7 @@ namespace Enf.OcsFFT.App.Views
             SpiDecoder liveSpi, LogicCapture capture, DecoderConfig config,
             bool[] availableLanes, DeepDecodePlan plan,
             out int windowsRun, out int guardLengthFrames,
-            SliceBuffers buffers)
+            SliceBuffers buffers, int[] absoluteSeams)
         {
             windowsRun = 1;
             guardLengthFrames = 0;
@@ -6691,7 +6871,7 @@ namespace Enf.OcsFFT.App.Views
                 // A window that owns nothing can only duplicate a neighbour's
                 // rows; the planner never emits one, and this says so.
                 if (win.OwnedLength <= 0L) continue;
-                LogicCapture slice = SliceCapture(capture, win.Start, win.End, buffers);
+                LogicCapture slice = SliceCapture(capture, win.Start, win.End, buffers, absoluteSeams);
                 if (slice == null) continue;
                 // R713 (v2 audit B/M-1): TELL THE DECODER WHICH SAMPLES THIS
                 // WINDOW WILL KEEP.
@@ -7031,7 +7211,11 @@ namespace Enf.OcsFFT.App.Views
                 // row answers "widen the decode span". Name the binding
                 // constraint instead, and only advise widening when widening
                 // is what would actually help.
+                long selectedSpan = RequestedLiveDecodeSpanSamples();
                 long askedSpan = LiveDecodeSpanSamples();
+                if (selectedSpan > askedSpan)
+                    text += " · high-rate Live: newest 5 ms (" + askedSpan.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples) per pass; Stop decodes the frozen capture (up to the selected depth, max 50 M; high RAM cost)";
                 if (askedSpan > int.MaxValue) askedSpan = int.MaxValue;
                 long window = LiveRecord.WindowCap((int)askedSpan, newestRun);
                 if (window > held) window = held;
@@ -7047,7 +7231,7 @@ namespace Enf.OcsFFT.App.Views
                         + " asked for \u2014 a seam ends it, and no decoder may read"
                         + " across one, so a wider span cannot reach past it";
                 }
-                if (held > plan.TotalSamples && !runBinds)
+                if (held > plan.TotalSamples && !runBinds && selectedSpan <= askedSpan)
                 {
                     text += " \u00b7 live record holds "
                         + held.ToString("N0", CultureInfo.InvariantCulture)
@@ -7063,12 +7247,15 @@ namespace Enf.OcsFFT.App.Views
                 // the link could not keep up and the stream has a hole in it.
                 long gapSamples = System.Threading.Interlocked.Read(ref _livePushGapSamples);
                 long gapEvents = System.Threading.Interlocked.Read(ref _livePushGapEvents);
-                if (gapEvents > 0L)
+                long pollOverruns = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
+                if (gapEvents > 0L || pollOverruns > 0L)
                 {
                     text += " \u00b7 (!) " + gapEvents.ToString("N0", CultureInfo.InvariantCulture)
                         + " link overrun(s), "
-                        + gapSamples.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples never arrived \u2014 seams marked, no decoder reads across them;"
+                        + pollOverruns.ToString("N0", CultureInfo.InvariantCulture)
+                        + " poll overrun(s), "
+                        + Math.Max(gapSamples, pollOverruns).ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples lost \u2014 seams marked, no decoder reads across them;"
                         + " lower the sample rate or fewer lanes to stop the link losing data";
                 }
             }
@@ -7145,18 +7332,11 @@ namespace Enf.OcsFFT.App.Views
         /// <list type="bullet">
         /// <item>HOST — the board streams lanes, this PC decodes. Every edge
         /// on screen was measured. The link is the ceiling.</item>
-        /// <item>BOARD — the board runs the decoder and streams results. A
-        /// decoded byte is ~2 bytes of link instead of ~2 bytes per SAMPLE,
-        /// so a bus that could never be streamed raw becomes readable — but
-        /// you see what the board found, not the waveform it found it in.</item>
-        /// <item>BOARD + REBUILT CLOCK — only the data line is carried and the
-        /// clock is DRAWN here from the configured frequency. Cheapest of
-        /// all, and the drawn lanes are labelled "reconstructed" wherever
-        /// they appear, because they are a drawing, not a measurement.</item>
-        /// </list>
-        ///
-        /// <para>Old firmware refuses the opcode; we fall back to host
-        /// decoding and SAY so rather than quietly producing nothing.</para></summary>
+        /// <item>BOARD and REBUILT CLOCK — requested modes only. The
+        /// transport offers board decode commands, but this window does not
+        /// call them; it streams raw lanes and decodes on the host. Both
+        /// requests therefore fall back visibly, even with current firmware.</item>
+        /// </list></summary>
         private void OnDecodeSourceChanged(object sender, SelectionChangedEventArgs e)
         {
             ComboBox combo = sender as ComboBox;
@@ -7175,24 +7355,63 @@ namespace Enf.OcsFFT.App.Views
         /// <para>The old body of OnDecodeSourceChanged assigned
         /// <c>DecodeSourceLabel(_decodeSourceRequested)</c> to
         /// <c>_decodeSourceActual</c>, which made the provenance column a
-        /// restatement of the combo. Three refusals were already known to
-        /// the app at that moment and none of them reached the label: a
-        /// host-only decoder (CAN, CAN FD, Activity) has no board engine
-        /// at all; a flash without the primitive's caps bit cannot run
-        /// it; and a board speaking a different decode wire version
-        /// cannot be asked in this build's words. The arbiter applies all
-        /// three in that order and returns the sentence that explains the
-        /// one it used.</para></summary>
+        /// restatement of the combo. Capability checks alone are insufficient:
+        /// this window has no executed board-decode path. The arbiter applies
+        /// hardware refusals and then the host-execution fallback, so neither
+        /// rows nor view claims can call a host result "board".</para></summary>
         private void RefreshDecodeDecision()
         {
             string provenance;
             int caps = EffectiveDecodeCaps(out provenance);
             bool assumed = _boardDecodeCaps == null
                 || !object.ReferenceEquals(_decodeCapsFor, _displayedBoard);
+            double rawSeconds = RawSecondsHeld();
             _decodeDecision = DecodeSourceArbiter.Decide(
                 (DecodeSource)_decodeSourceRequested, SelectedDecoderName(),
-                caps, assumed, HwProtocols.CapsVersion, RawSecondsHeld());
+                caps, assumed, HwProtocols.CapsVersion, rawSeconds);
+            // No ConfigureDecode/ReadDecodeFrames call exists in this window:
+            // RunDecodersCore always passes raw lanes to host DecodePlanned.
+            // Capability/admission alone cannot change the source of a row.
+            _decodeDecision = DecodeSourceArbiter.ExecutedOnHost(_decodeDecision, rawSeconds);
             _decodeSourceActual = _decodeDecision.Label;
+            UpdateDecodeRouteCard();
+        }
+
+        /// <summary>Show executed decode and measured path separately. The
+        /// new firmware chooses RLE or packed per block on push AND poll;
+        /// older poll firmware may use RLE only. The poll badge reports
+        /// packed only after a real packed reply arrived. A packed width
+        /// remains a payload estimate, not measured link throughput.</summary>
+        private void UpdateDecodeRouteCard()
+        {
+            if (DecodeExecutionText == null || DecodeRouteNote == null || _decodeDecision == null)
+                return;
+            DecodeExecutionText.Text = _liveRunning
+                ? (_liveWirePath == 0
+                    ? "ACTUAL: HOST · arming raw capture · PC decode"
+                    : "ACTUAL: HOST · raw lanes streamed · PC decode")
+                : "ACTUAL: HOST · stored/raw capture · PC decode";
+            // This is a protocol-neutral request, never a routing switch.
+            // The frozen SPI-only popup was removed; no phantom BOARD rows.
+            string route = _decodeSourceRequested == (int)DecodeSource.Board
+                ? "BOARD is unavailable for all decoders; the current chart and rows stay HOST."
+                : _decodeSourceRequested == (int)DecodeSource.BoardRebuiltClock
+                    ? "Rebuilt clock is not implemented; main chart stays HOST."
+                    : "Raw lanes → PC decoder. No board decode in this chart.";
+            DecodeRouteNote.Text = route;
+            // Keep the full refusal and observed wire path on demand, not
+            // permanently wrapped into the narrow dock. No diagnostics lost.
+            string detail = _decodeDecision.FellBack
+                ? "Request fell back: " + _decodeDecision.Reason : "HOST active.";
+            int lanes = DigitalWireBudget.LaneBits(ActiveLaneMask16());
+            if (_liveWirePath == 1)
+                detail += " Last raw Live push: " + lanes + " lane(s); encoding chosen per block (RLE/packed where supported).";
+            else if (_liveWirePath == 2)
+                detail += " Last raw Live poll: " + lanes + " lane(s); packed reply "
+                    + (_livePackedPollObserved ? "observed." : "not observed (firmware dependent). ");
+            else if (_liveWirePath == 3)
+                detail += " Last raw run: finite bursts with gaps between bursts.";
+            DecodeRouteNote.ToolTip = detail;
         }
 
         /// <summary>R655 (B-5/B15): how much raw lane data this side still
@@ -7213,15 +7432,6 @@ namespace Enf.OcsFFT.App.Views
                 held = _capture.SampleCount;
             }
             return held / rate;
-        }
-
-        /// <summary>R604: the short provenance word that rides every decoded
-        /// row, so a reading can never be mistaken for a measurement.</summary>
-        private static string DecodeSourceLabel(int source)
-        {
-            if (source == 1) return "board";
-            if (source == 2) return "reconstructed";
-            return "host";
         }
 
         /// <summary>R655 (R-04/B-6): change the view. The whole point of
@@ -7320,8 +7530,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R604: the honest bandwidth line (his «۲۰ مگاسمپل …
-        /// الکیه»). The Max-Perf sheet still advertises 20 MS/s; sixteen raw
-        /// lane-words at that rate are 40 MB/s against a link that carries
+        /// الکیه»). The Max-Perf sheet advertises experimental 48 MS/s; sixteen raw
+        /// lane-words at that rate are ~96 MB/s against a link that carries
         /// about 10. This does the arithmetic for the lanes he actually
         /// enabled, names the encoding that wins, and says whether it fits —
         /// in the same sentence as the number, never in a manual.</summary>
@@ -7428,28 +7638,28 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             double rate = EffectiveFilterRateHz();
-            string text;
-            if (_decodeSourceRequested == 0)
+            RefreshDecodeDecision();
+            // Packed is a payload MODEL for the currently selected lanes,
+            // never a measured receive rate. Poll may also choose packed on
+            // new firmware, but only a parsed reply proves it happened.
+            string text = "wire (theoretical packed payload): "
+                + DigitalWireBudget.Describe(rate, mask);
+            if (_liveWirePath == 2)
             {
-                text = "wire: " + DigitalWireBudget.Describe(rate, mask);
+                text += _livePackedPollObserved
+                    ? " · packed poll reply actually observed; per-block RLE/packed"
+                    : " · packed poll not observed (older firmware may only send RLE)";
+                text += " · serial command poll is a catch-up route, NOT a real-time "
+                    + "throughput promise: a dense reply may cover only 236 samples; "
+                    + "reported gaps are retained";
             }
-            else
+            else if (_liveWirePath == 3)
+                text += " · current legacy burst uses neither continuous push nor packed payload";
+            if (_decodeDecision.FellBack)
             {
-                double decoded = DigitalWireBudget.DecodedBytesPerSecond(rate / 8.0, true);
-                double lanes = _decodeSourceRequested == 2
-                    ? DigitalWireBudget.PackedBytesPerSecond(rate, 1)
-                    : 0.0;
-                double total = decoded + lanes;
-                text = "wire: " + DecodeSourceLabel(_decodeSourceRequested) + " \u00b7 "
-                    + (total / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MB/s "
-                    + (DigitalWireBudget.FitsLink(total) ? "fits" : "DOES NOT FIT")
-                    + " \u00b7 host decode of the same lanes would be "
-                    + (DigitalWireBudget.PackedBytesPerSecond(rate, mask) / 1e6)
-                        .ToString("0.###", CultureInfo.InvariantCulture) + " MB/s";
-                if (_decodeSourceRequested == 2)
-                {
-                    text += " \u00b7 clock drawn, not measured";
-                }
+                text += " \u00b7 requested "
+                    + DecodeSourceArbiter.LabelOf(_decodeDecision.Requested)
+                    + " unavailable: " + _decodeDecision.Reason;
             }
             // R605 - and what the BOARD would have to do to serve it. A
             // configuration the core cannot run at this rate is refused
@@ -7476,12 +7686,11 @@ namespace Enf.OcsFFT.App.Views
             string provenance;
             int caps = EffectiveDecodeCaps(out provenance);
             string plan = DecoderFleet.PlanFor(name, caps);
-            // R655 (B-5/B15): this sentence and the table's Source column
-            // used to be able to disagree — the plan knew about the
-            // fallback and the label did not. Both now come from the one
-            // decision, so the bar and the rows cannot contradict.
+            // This is a capability estimate, NOT an executed board decode.
+            // The only executed path below the UI remains host DecodePlanned.
             if (_decodeDecision == null) RefreshDecodeDecision();
-            string line = " \u00b7 " + name + ": " + plan + provenance;
+            string line = " \u00b7 hypothetical board support for " + name
+                + ": " + plan + provenance;
             if (_decodeDecision != null && _decodeDecision.FellBack)
             {
                 line += " \u2014 rows are labelled '" + _decodeDecision.Label
@@ -7755,7 +7964,10 @@ namespace Enf.OcsFFT.App.Views
         private sealed class DecodePass
         {
             public int Generation;
+            public int SessionVersion;
+            public long StartedMs;
             public LogicCapture Capture;
+            public int[] AbsoluteSeams;
             public DeepDecodePlan Plan;
             public double LiveTimeOffset;
             public bool LiveSnapshot;
@@ -7763,8 +7975,22 @@ namespace Enf.OcsFFT.App.Views
             public readonly List<DecodePassJob> Jobs = new List<DecodePassJob>();
         }
 
+        private static DecoderConfig SnapshotDecoderConfig(DecoderConfig source)
+        {
+            var copy = new DecoderConfig();
+            foreach (KeyValuePair<string, int> pin in source.PinMap) copy.MapPin(pin.Key, pin.Value);
+            foreach (KeyValuePair<string, string> option in source.Options)
+                copy.SetOption(option.Key, option.Value);
+            return copy; // worker-owned; RestrictCountsTo never mutates the editor's config
+        }
+
         private string RunDecodersCore()
         {
+            if (_decodeInFlight)
+            {
+                _decodeRefreshRequested = true;
+                return null; // no second worker and no blank table while this one runs
+            }
             LogicCapture decodeCapture = _liveRunning ? null : _capture;
             bool liveSnapshot = false;
             double liveTimeOffset = 0.0;
@@ -7868,9 +8094,10 @@ namespace Enf.OcsFFT.App.Views
             // R603: plan the whole decodeCapture as a sequence of bounded,
             // seam-honest, overlapping windows. The seams come from the one
             // law that already owns them, so the plan and the slices agree.
-            long[] decodeSeams = DeepDecodePlanner.Widen(LogicFilter.BuildSeamIndexArray(
+            int[] absoluteSeams = LogicFilter.BuildSeamIndexArray(
                 decodeCapture.SampleCount, decodeCapture.SegmentLength,
-                decodeCapture.SegmentOffset, decodeCapture.SegmentStarts));
+                decodeCapture.SegmentOffset, decodeCapture.SegmentStarts);
+            long[] decodeSeams = DeepDecodePlanner.Widen(absoluteSeams);
             // R666 (A-PC-03), the FROZEN record: "the whole stream, not
             // merely a bounded window" is literally this case. WholeRecord
             // + a 4,096-window budget decoded the OLDEST 4,096 windows and
@@ -7927,11 +8154,9 @@ namespace Enf.OcsFFT.App.Views
             HarvestEditor();   // D-1: the editor's panels + pin map -> the selected instance
             UpdateLaneBadges();   // D-4: every mapped pin carries its decoder's name ON the channel
             RebuildDecoderTabs();   // R123: titles follow the harvested settings
-            DecodeList.Items.Clear();
-            _decodeRows.Clear();
-            _rowSources.Clear();
-            _visibleRows.Clear();
-            _visibleSources.Clear();
+            // Keep the last completed rows visible while the next pass is
+            // preparing on a worker. Clearing here made a slow 1 MS/s pass
+            // look permanently empty when a newer pass superseded it.
 
             // ==============================================================
             // R666 (A-PC-03): THE DECODE LEAVES THE UI THREAD.
@@ -7961,6 +8186,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 Capture = decodeCapture,
                 Plan = decodePlan,
+                AbsoluteSeams = absoluteSeams,
+                SessionVersion = _decodeSessionVersion,
+                StartedMs = _liveClock.IsRunning ? _liveClock.ElapsedMilliseconds : 0L,
                 LiveTimeOffset = liveTimeOffset,
                 LiveSnapshot = liveSnapshot,
                 // R707: the standing hint, never this window's own echo of
@@ -7975,8 +8203,8 @@ namespace Enf.OcsFFT.App.Views
                 if (inst.DecoderIndex < 0 || inst.DecoderIndex >= _decoders.Length) continue;
                 IDecoder decoder = _decoders[inst.DecoderIndex];
                 job.Decoder = decoder;
-                job.Config = inst.Config;
-                foreach (KeyValuePair<string, int> pin in inst.Config.PinMap)
+                job.Config = SnapshotDecoderConfig(inst.Config);
+                foreach (KeyValuePair<string, int> pin in job.Config.PinMap)
                 {
                     if (pin.Value < 0 || pin.Value >= decodeCapture.LaneCount
                         || pin.Value >= _laneOn.Length || !_laneOn[pin.Value])
@@ -8017,6 +8245,7 @@ namespace Enf.OcsFFT.App.Views
             }
             int decodeGeneration = ++_decodeGeneration;
             pass.Generation = decodeGeneration;
+            _decodeRefreshRequested = false;
             _decodeInFlight = true;
             System.Threading.Tasks.Task.Run(delegate
             {
@@ -8043,7 +8272,7 @@ namespace Enf.OcsFFT.App.Views
                             job.Result = DecodePlanned(job.Decoder, job.Parallel, job.LiveSpi,
                                 job.Target, job.Config, job.AvailableLanes,
                                 job.ActivityBounded ? null : pass.Plan,
-                                out windowsRun, out guardFrames, sliceBuffers);
+                                out windowsRun, out guardFrames, sliceBuffers, pass.AbsoluteSeams);
                             job.WindowsRun = windowsRun;
                             job.GuardFrames = guardFrames;
                         }
@@ -8055,27 +8284,28 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (decodeGeneration != _decodeGeneration)
-                    {
-                        // A newer pass is already running: this one is
-                        // counted, not drawn, and never silently dropped.
-                        //
-                        // R677: and it must not leave the in-flight flag
-                        // behind it. This branch returned without clearing
-                        // _decodeInFlight, which was harmless only because
-                        // the newer pass had already set it true -- the
-                        // kind of correctness that holds by coincidence and
-                        // stops holding the moment the last pass is the one
-                        // superseded. The flag is now cleared on every exit
-                        // from the completion, which is the only way a
-                        // status line reading it can be believed.
-                        _decodeDroppedPasses++;
-                        _decodeInFlight = false;
-                        return;
-                    }
                     _decodeInFlight = false;
-                    _decodeSweepCursor = pass.Plan != null ? pass.Plan.ResumeFromSample : 0L;
-                    ApplyDecodePass(pass);
+                    // Stop/new Live or a different frozen record invalidates
+                    // this pass; neither may publish rows from a prior run.
+                    bool stale = decodeGeneration != _decodeGeneration
+                        || pass.SessionVersion != _decodeSessionVersion
+                        || pass.LiveSnapshot != _liveRunning
+                        || (!pass.LiveSnapshot && !object.ReferenceEquals(pass.Capture, _capture));
+                    if (stale)
+                    {
+                        _decodeDroppedPasses++;
+                        _decodeRefreshRequested = true;
+                    }
+                    else
+                    {
+                        _decodeSweepCursor = pass.Plan != null ? pass.Plan.ResumeFromSample : 0L;
+                        ApplyDecodePass(pass);
+                    }
+                    if (_decodeRefreshRequested && IsVisible && (_capture != null || _liveRunning))
+                    {
+                        _decodeRefreshRequested = false;
+                        ScheduleAutoDecode(); // exactly ONE follow-up, duty-gated by the timer
+                    }
                 }));
             });
             // The answer arrives in ApplyDecodePass, which prints it itself.
@@ -8093,7 +8323,8 @@ namespace Enf.OcsFFT.App.Views
             DeepDecodePlan decodePlan = pass.Plan;
             double liveTimeOffset = pass.LiveTimeOffset;
             bool liveSnapshot = pass.LiveSnapshot;
-            long applyStartMs = _liveClock.IsRunning ? _liveClock.ElapsedMilliseconds : 0L;
+            // StartedMs includes worker time; a separate stopwatch limited to
+            // this method understated the decode cost by orders of magnitude.
             var allBands = new List<LaneBand>();
             var bitBands = new List<LaneBand>();
             var timeline = new List<KeyValuePair<string, DecoderResult>>();
@@ -8109,6 +8340,12 @@ namespace Enf.OcsFFT.App.Views
             int failCount = 0;
             int colorIndex = 0;
             int offLaneSkips = 0;
+            // Publish atomically on completion, never clear at launch. All
+            // matching row/source lists are rebuilt from this same pass.
+            _decodeRows.Clear();
+            _rowSources.Clear();
+            _visibleRows.Clear();
+            _visibleSources.Clear();
             // R666 (A-PC-03): the band track is the job's own slot now; the
             // running counter moved to the pass builder with it.
             foreach (DecodePassJob job in pass.Jobs)
@@ -8365,19 +8602,31 @@ namespace Enf.OcsFFT.App.Views
                     ? " · " + offLaneSkips.ToString(CultureInfo.InvariantCulture)
                       + " skipped (its pins are switched off on the Lanes page)"
                     : "")
-                + " · " + summary.ToString()
-                + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows total"
+                + (failCount > 0 ? " · " + summary.ToString() : " · ")
+                + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows"
+                + (_decodeRows.Count == 0 && failCount == 0 && offLaneSkips == 0
+                    ? " · no observed frames: check clock/data pin map, seams, actual RX rate and samples per bit"
+                    : "")
                 + (liveSnapshot
-                    ? " · Live latest contiguous " + decodeCapture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                    ? " · Live " + decodeCapture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
                       + " samples at " + FormatRate((int)decodeCapture.SampleRateHz)
                     : "")
-                + " (one band colour per instance; errors stay red)"
-                + DescribeBandBudgetR714()
-                + DescribeDecodeSweep(pass)
+                + (pass.Plan != null && pass.Plan.TotalWindows > 1
+                    ? " · sweep " + pass.Plan.Count.ToString(CultureInfo.InvariantCulture)
+                      + "/" + pass.Plan.TotalWindows.ToString(CultureInfo.InvariantCulture)
+                      + (pass.Plan.UncoveredSamples > 0
+                          ? " · " + pass.Plan.UncoveredSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples pending" : " · complete")
+                    : "")
                 + (noteCount > 0
                     ? "  \u00b7  \u26a0 " + noteCount.ToString(CultureInfo.InvariantCulture)
                       + (noteCount == 1 ? " note" : " notes") + " \u2014 button at right"
                     : "");
+            // Full sweep/provenance details remain accessible on demand;
+            // the always-visible line is one answer, not a paragraph.
+            HintText.ToolTip = "Most recent decode pass: " + summary.ToString() + DescribeDecodeSweep(pass)
+                + " · Decoder diagnostics: " + noteCount.ToString(CultureInfo.InvariantCulture)
+                + " (open Notes for full caveats).";
             // R666 (A-PC-03): the pass that just landed owns the hint. The
             // callers used to print the return value; an answer that
             // arrives later has to print itself.
@@ -8388,12 +8637,11 @@ namespace Enf.OcsFFT.App.Views
             // fold; it is the drawer's first entry now, and labelled.
             HintText.Text = passSummary;
             RememberHintWrittenByPassR707();
-            // R609's duty gate measured the wrong thing the moment the
-            // decode left this thread. What it must bound is UI-THREAD
-            // occupancy, and that is exactly this method.
-            if (_liveClock.IsRunning)
+            // Gate on complete pass cost (worker + UI publication), while
+            // only ONE worker may be in flight. No unbounded decode queue.
+            if (_liveClock.IsRunning && liveSnapshot)
             {
-                _lastDecodeMs = Math.Max(0L, _liveClock.ElapsedMilliseconds - applyStartMs);
+                _lastDecodeMs = Math.Max(0L, _liveClock.ElapsedMilliseconds - pass.StartedMs);
                 long quiet = _lastDecodeMs * (LiveDecodeDutyDivisor - 1);
                 _liveDecodeNextAllowedMs = _liveClock.ElapsedMilliseconds + quiet;
                 _liveDecodeThrottled = quiet > 500L;
@@ -8402,42 +8650,41 @@ namespace Enf.OcsFFT.App.Views
             _liveDecodePending = false;
         }
 
-        /// <summary>R714 (v2 audit C/M1): say how many bands the chart drew
-        /// out of how many it was given.
-        ///
-        /// <para>The chart reduces bands twice. LOD thinning is honest and
-        /// silent on purpose: a band narrower than eight pixels cannot be
-        /// told apart from its neighbour, so drawing it would claim a
-        /// resolution the display does not have. The second reduction is
-        /// not: past the 240-box budget the chart keeps every (n/240)th
-        /// band and discards the rest, which is a uniform SUBSAMPLE. It
-        /// keeps no particular band, and an error band is exactly as likely
-        /// to be dropped as an ordinary one.</para>
-        ///
-        /// <para>So the sentence appears only when that second step actually
-        /// cut something, and it names the row table as the place the full
-        /// result still lives — because it does: the chart's index, hover
-        /// and the row list all see every band.</para></summary>
+        private void UpdateChartDensityStatus()
+        {
+            if (DecodeChartDensityText == null || LaneChart == null) return;
+            bool dense = LaneChart.BandDensityActive;
+            DecodeChartDensityText.Visibility = dense ? Visibility.Visible : Visibility.Collapsed;
+            if (!dense) return;
+            DecodeChartDensityText.Text = "Decoder density · "
+                + LaneChart.BandDensityStarts.ToString("N0", CultureInfo.InvariantCulture)
+                + " visible starts / " + LaneChart.BandsDrawn.ToString("N0", CultureInfo.InvariantCulture)
+                + " cells · " + LaneChart.BandDensityErrors.ToString("N0", CultureInfo.InvariantCulture)
+                + " error starts (red)"
+                + (LaneChart.BandDensityGapRefusals > 0
+                    ? " · " + LaneChart.BandDensityGapRefusals.ToString("N0", CultureInfo.InvariantCulture)
+                      + " seam-crossing band(s) excluded" : "")
+                + ". Zoom for exact bands; full rows remain in the table.";
+            DecodeChartDensityText.ToolTip = DescribeBandBudgetR714();
+        }
+
+        /// <summary>Describe exactly what the viewport renderer emitted.
+        /// Dense mode counts every valid visible band START in bounded
+        /// per-lane cells, including errors; it does not turn those cells
+        /// into a fake word-span timeline. Exact bands/metadata remain in
+        /// the chart index and table and return when the view is resolvable.</summary>
         private string DescribeBandBudgetR714()
         {
             int drawn = LaneChart.BandsDrawn;
-            int offered = LaneChart.BandsOffered;
-            if (!LaneChart.BandsSubsampled || drawn <= 0 || offered <= drawn)
-            {
-                return string.Empty;
-            }
-            return "  \u00b7  (!) chart shows "
-                + drawn.ToString("N0", CultureInfo.InvariantCulture) + " of "
-                + offered.ToString("N0", CultureInfo.InvariantCulture)
-                + " bands — past " + DigitalLaneChart.BandBoxBudgetPublic.ToString(
-                    CultureInfo.InvariantCulture)
-                + " boxes the chart keeps every (n/"
-                + DigitalLaneChart.BandBoxBudgetPublic.ToString(CultureInfo.InvariantCulture)
-                + ")th band and drops the rest, so what you see is a UNIFORM"
-                + " SAMPLE, not a summary: an error band is as likely to be"
-                + " dropped as any other. Zoom in to resolve them, or read the"
-                + " row table, which holds all "
-                + offered.ToString("N0", CultureInfo.InvariantCulture) + ".";
+            if (LaneChart.BandDensityActive)
+                return "  \u00b7  density: "
+                    + LaneChart.BandDensityStarts.ToString("N0", CultureInfo.InvariantCulture)
+                    + " visible band starts in " + drawn.ToString("N0", CultureInfo.InvariantCulture)
+                    + " cells (" + LaneChart.BandDensityErrors.ToString("N0", CultureInfo.InvariantCulture)
+                    + " error starts; red wins); not continuous word boxes or exact bit times. "
+                    + "Zoom or inspect the full row table."
+                    + (LaneChart.BandDensityGapRefusals > 0 ? " Gap-crossing bands excluded." : "");
+            return string.Empty;
         }
 
         /// <summary>R707: the standing hint a pass prefixes itself to.
@@ -9299,7 +9546,12 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (res.Warnings != null && res.Warnings.Count > 0)
                 {
-                    sb.Append(" \u00b7 (!) ").Append(string.Join(" \u00b7 ", res.Warnings));
+                    // Warnings are already retained, deduplicated and
+                    // scrollable in the explicit notes drawer. Do not repeat
+                    // the entire SPI dissertation in this narrow page header.
+                    sb.Append(" \u00b7 \u26a0 ")
+                        .Append(res.Warnings.Count.ToString(CultureInfo.InvariantCulture))
+                        .Append(" diagnostics (open Notes above)");
                 }
             }
             PageSummaryText.Text = sb.ToString();
@@ -9355,10 +9607,10 @@ namespace Enf.OcsFFT.App.Views
                     row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture),
                     (row.EndSeconds - row.StartSeconds).ToString("F6", CultureInfo.InvariantCulture),
                     row.Kind,
-                    // R604: the decoder's name AND the end of the wire it
-                    // ran on. A row read off a rebuilt clock says so here.
+                    // Every row here came from host DecodePlanned, regardless
+                    // of which board source the user requested.
                     (rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "")
-                        + (_decodeSourceActual == "host" ? "" : " \u00b7 " + _decodeSourceActual),
+                        + " \u00b7 " + _decodeSourceActual,
                     row.Text));
             }
             if (overflow)
@@ -10117,8 +10369,38 @@ namespace Enf.OcsFFT.App.Views
         /// until after the constructor's build banner overwrites HintText.</summary>
         private string _pendingSkippedSessionNote;
 
+        private void OnCrossWindowNavigate(Enf.OcsFFT.Core.Health.NavigationRequest req)
+        {
+            if (req == null) return;
+            Dispatcher.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    if (_capture != null && _capture.SampleRateHz > 0)
+                    {
+                        double span = _capture.SampleCount / _capture.SampleRateHz;
+                        double tCenter = req.TimeSeconds.HasValue
+                            ? req.TimeSeconds.Value
+                            : (req.SampleIndex / _capture.SampleRateHz);
+                        double from, to;
+                        if (!LaneChart.TryGetViewWindow(out from, out to)) { from = 0; to = span; }
+                        double window = Math.Max(span * 1e-6, to - from);
+                        double left = Math.Max(0.0, Math.Min(Math.Max(0.0, span - window), tCenter - 0.5 * window));
+                        LaneChart.SetViewWindow(left, left + window, false);
+                        SyncRecordNavigator();
+                        UpdateWindowStats();
+                    }
+                    if (HintText != null)
+                        HintText.Text = "CrossWindow Navigate (" + req.SourceWindow + "): sample=" + req.SampleIndex
+                            + (string.IsNullOrEmpty(req.Reason) ? "" : (" — " + req.Reason));
+                }
+                catch { }
+            }));
+        }
+
         private void OnAnalyzerClosed(object sender, EventArgs e)
         {
+            Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested -= OnCrossWindowNavigate;
             _analyzerClosed = true;
             _boardMonitorTimer.Stop();
             _boardMonitorTimer.Tick -= OnBoardMonitorTick;
@@ -11532,14 +11814,9 @@ namespace Enf.OcsFFT.App.Views
 
         private int SelectedDepth()
         {
-            switch (DepthCombo.SelectedIndex)
-            {
-                case 0: return 1000;
-                case 2: return 100000;
-                case 3: return 1000000;
-                case 4: return 5000000;
-                default: return 10000;
-            }
+            int index = DepthCombo == null ? 1 : DepthCombo.SelectedIndex;
+            return index >= 0 && index < LogicLaws.RecordDepthPresets.Length
+                ? LogicLaws.RecordDepthPresets[index] : 10000;
         }
 
         private static string FormatSeconds(double seconds)
@@ -11591,7 +11868,7 @@ namespace Enf.OcsFFT.App.Views
             if (DecodePanel == null) return;
             bool open = DecodePanel.Visibility != Visibility.Visible;
             // R171.1 (his verdict: «پنل رو که می‌بندم، چارت کشیده نمی‌شه»): the
-            // column kept its 430 px while the panel was collapsed, so the
+            // column kept its dock width while the panel was collapsed, so the
             // chart never took the space. The width is now REMEMBERED and the
             // column goes to ZERO on close (and its MinWidth with it — a
             // MinWidth of 300 would hold the hole open).
@@ -11648,5 +11925,24 @@ namespace Enf.OcsFFT.App.Views
             DecodePanelToggle.Content = open ? "\u2699 Decoders \u25B8" : "\u2699 Decoders \u25C2";
         }
 
+        private void OnRunOfflineSiProtocolZ3(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Signals.DigitalSiProtocolAndTiAdcResult res = Enf.OcsFFT.Core.Signals.DspPhaseZ1ResearchEngine.RunDigitalSiProtocolAndTiAdcZ1(2.0, 30.0);
+            if (HintText != null) HintText.Text = res.DecodedProtocolFrame + " | " + res.Summary;
+            Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.RecordRun("LogicAnalyzer", "UART+SI+CDC", "IEEE 1364", res.CdcMtbfYears, 180.0, res.Summary);
+        }
+
+        private void OnRunLogicAc3I2cFsm(object sender, RoutedEventArgs e)
+        {
+            Enf.OcsFFT.Core.Signals.MotorTestsBatteryAndBusAc3Result res = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.RunMotorTestsBatteryAndBusAc3(400.0, 3.2, false);
+            if (LogicBoardAc1 != null)
+            {
+                LogicBoardAc1.Mode = Enf.OcsFFT.App.Controls.DigitalGateMode.MooreFsm101;
+                LogicBoardAc1.InvalidateVisual();
+            }
+            if (DecodePanel != null) DecodePanel.Visibility = Visibility.Visible;
+            if (MeasureStatus != null) MeasureStatus.Text = string.Format(CultureInfo.InvariantCulture, "I2C 10k tr={0:F0}ns | UART err={1:F1}%", res.I2c10kRiseNs, res.UartBaudErrorPct);
+            if (HintText != null) HintText.Text = res.Summary;
+        }
     }
 }

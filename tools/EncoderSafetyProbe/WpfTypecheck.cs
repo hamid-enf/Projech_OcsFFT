@@ -16,7 +16,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private readonly List<PwmOutputInfo> _encoderBoardOutputs = new List<PwmOutputInfo>();
         private volatile bool _encoderCancel;
-        private bool _encoderRunning, _hardwareLive = true;
+        private bool _encoderRunning, _encoderContinuousArmed, _hardwareLive = true;
         private int[] _activeEncoderOutputs = new int[0];
         private readonly Button _encRunBtn = new Button();
         private readonly TextBlock _encVerdictText = new TextBlock();

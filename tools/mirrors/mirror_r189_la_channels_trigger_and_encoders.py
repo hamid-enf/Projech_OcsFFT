@@ -465,17 +465,25 @@ def check_15_r190_visual_guide_badge_and_long_uart():
     for sym in ('"REF CLK"', "UniformGrid", "SyncEditorToSelectedQueueCommand()", "IsEncoderTabSelected()", "FocusCycleOnChart(", "HardwareAtomic"):
         assert sym in ui_cs, f"missing in DigitalScopeWindow.Encoders.cs: {sym}"
 
-    handoff = os.path.join(ROOT, "docs", "ANALOG_DIGITAL_FRONTEND_R190.md")
-    assert os.path.exists(handoff), "missing R190 analog/digital front-end design handoff"
+    # R701 supersedes the R190 block-diagram pack: the deliverable is now the
+    # pin-level sheet set under docs/schematics/R191 (vector SVG + index).
+    handoff = os.path.join(ROOT, "docs", "ANALOG_DIGITAL_FRONTEND_R701.md")
+    assert os.path.exists(handoff), "missing R701 analog front-end design handoff"
     for name in (
-        "00_ENF_H743_4Stage_Master_Architecture.png",
-        "01_DAC_Bipolar_pm5V_Output_Stage.png",
-        "02_ADC_pm24V_Compensated_Input_AFE.png",
-        "03_Digital_Output_5V_3V3_and_Power_Stage.png",
-        "04_Digital_Input_20MSps_7Ch_PortH_Stage.png",
-        "R190_FourStage_Frontend_Schematics.pdf",
+        "R701_sheet1_DAC_external.svg",
+        "R701_sheet2_DAC_internal.svg",
+        "R701_sheet3_ADC_external.svg",
+        "R701_sheet4_ADC_internal.svg",
+        "R701_sheet5_pinout_wiring_rules.svg",
+        "R701_FRONTEND_INDEX.html",
     ):
-        assert os.path.exists(os.path.join(ROOT, "docs", "schematics", name)), f"missing schematic sheet {name}"
+        folder = "schematics" if name.endswith(".svg") else "schematics"
+        assert os.path.exists(os.path.join(ROOT, "docs", folder, "R191", name)), \
+            f"missing schematic sheet {name}"
+    # the rejected deliverables must be gone, not merely superseded
+    for gone in ("ANALOG_DIGITAL_FRONTEND_R190.md", "ANALOG_DIGITAL_FRONTEND_R191.md"):
+        assert not os.path.exists(os.path.join(ROOT, "docs", gone)), \
+            f"{gone} was deleted on purpose (block diagrams rejected)"
 
 
 def main():

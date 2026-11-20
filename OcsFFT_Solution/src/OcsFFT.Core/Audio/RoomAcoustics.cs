@@ -48,6 +48,9 @@ namespace Enf.OcsFFT.Core.Audio
         /// <summary>Early decay time, seconds (NaN = the curve never
         /// reached −10 dB).</summary>
         public double EdtSeconds = double.NaN;
+        /// <summary>Reverberation time T20, seconds (NaN = the curve
+        /// never reached −25 dB).</summary>
+        public double T20Seconds = double.NaN;
         /// <summary>Reverberation time T30, seconds (NaN = the curve
         /// never reached −35 dB).</summary>
         public double Rt60Seconds = double.NaN;
@@ -132,7 +135,12 @@ namespace Enf.OcsFFT.Core.Audio
                 result.EdtSeconds = 6.0 * t10;
             }
             double t5 = Crossing(curve, sampleRateHz, -5.0);
+            double t25 = Crossing(curve, sampleRateHz, -25.0);
             double t35 = Crossing(curve, sampleRateHz, -35.0);
+            if (!double.IsNaN(t5) && !double.IsNaN(t25))
+            {
+                result.T20Seconds = 3.0 * (t25 - t5);
+            }
             if (!double.IsNaN(t5) && !double.IsNaN(t35))
             {
                 result.Rt60Seconds = 2.0 * (t35 - t5);

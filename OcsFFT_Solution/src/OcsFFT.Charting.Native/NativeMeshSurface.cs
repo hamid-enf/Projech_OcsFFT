@@ -1,5 +1,6 @@
-﻿// Independent CPU wireframe surface for a bounded synthetic Chart Lab mesh.
+﻿// Independent CPU wireframe & shaded surface for a bounded synthetic Chart Lab mesh.
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
@@ -13,7 +14,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeMeshProjection _geometry;
         private NativeMeshView _view = NativeMeshView.Initial, _pressView;
         private bool _rotateDrag, _pressed, _zoomDrag, _dragging;
-        private bool _spectrumColors = true, _showAxes = true, _showVertices;
+        private bool _spectrumColors = true, _showAxes = true, _showVertices, _shadedSurface;
         private NativeMeshDirections _directions = NativeMeshDirections.Both;
         private double _scaleMin = -1.0, _scaleMax = 1.0;
         private string _scaleUnit = "norm";
@@ -24,11 +25,15 @@ namespace Enf.OcsFFT.Charting.Native
         private ulong _gestureGeneration;
         private static readonly Brush Background = BrushOf(0x12, 0x19, 0x24);
         private static readonly Brush PlotBackground = BrushOf(0x0D, 0x12, 0x1A);
+        private static readonly Brush LightBackground = BrushOf(0xF3, 0xF5, 0xF8);
+        private static readonly Brush LightPlotBackground = BrushOf(0xFA, 0xFC, 0xFF);
         private static readonly Brush VertexBrush = BrushOf(0xBF, 0xEE, 0xF4);
         private static readonly Brush Text = BrushOf(0xB6, 0xC4, 0xD4);
+        private static readonly Brush LightText = BrushOf(0x1E, 0x26, 0x33);
         private static readonly Pen Border = PenOf(0x54, 0x68, 0x7C);
         private static readonly Pen RowPen = PenOf(0x57, 0xD5, 0xEC);
         private static readonly Pen ColumnPen = PenOf(0x49, 0x8B, 0xC0);
+        private static readonly Pen ShadedEdgePen = new Pen(BrushOf(0x14, 0x1C, 0x26), 0.4);
         private static readonly Pen SelectedVertexPen = PenOf(0xFF, 0xD8, 0x71);
         private static readonly Pen[] SpectrumPens = BuildSpectrumPens();
         private static readonly Brush AxisBackdrop = BrushOf(0x18, 0x22, 0x30);
@@ -46,6 +51,9 @@ namespace Enf.OcsFFT.Charting.Native
         /// <summary>Finite source vertices before viewport clipping, not a count of visible dots.</summary>
         public int FiniteVertexCount { get { return _geometry == null ? 0 : _geometry.VertexCount; } }
         public bool VerticesVisible { get { return _showVertices; } }
+        public bool ShadedSurface { get { return _shadedSurface; } }
+        public void SetShadedSurface(bool shaded) { _shadedSurface = shaded; Publish(); }
+        public void ToggleShadedSurface() { _shadedSurface = !_shadedSurface; Publish(); }
         public string PickMessage { get { return _pickMessage; } }
         public bool TryGetSelectedVertex(out NativeMeshVertex vertex)
         {
@@ -207,21 +215,99 @@ namespace Enf.OcsFFT.Charting.Native
             return new Rect(12, 12, ActualWidth - 24 - gutter, ActualHeight - 24);
         }
 
+        private static bool IsLightThemeActive()
+        {
+            try
+            {
+                if (Application.Current != null && Application.Current.Resources["Brush.Window"] is SolidColorBrush b)
+                {
+                    Color c = b.Color;
+                    return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) > 140.0;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private struct ShadedQuad
+        {
+            public double Depth;
+            public Point P0, P1, P2, P3;
+            public double Height;
+            public double Shade;
+        }
+
+        private void DrawShadedQuads(DrawingContext dc, double cx, double cy, double scale)
+        {
+            if (_mesh == null) return;
+            int rows = _mesh.Rows, cols = _mesh.Columns;
+            double yaw = _view.Yaw * Math.PI / 180.0, pitch = _view.Pitch * Math.PI / 180.0;
+            double cyaw = Math.Cos(yaw), syaw = Math.Sin(yaw), sp = Math.Sin(pitch), cp = Math.Cos(pitch);
+            var quads = new List<ShadedQuad>((rows - 1) * (cols - 1));
+            for (int r = 0; r < rows - 1; r++)
+            {
+                for (int c = 0; c < cols - 1; c++)
+                {
+                    double z00 = _mesh.HeightAt(r, c), z01 = _mesh.HeightAt(r, c + 1);
+                    double z10 = _mesh.HeightAt(r + 1, c), z11 = _mesh.HeightAt(r + 1, c + 1);
+                    if (double.IsNaN(z00) || double.IsNaN(z01) || double.IsNaN(z10) || double.IsNaN(z11)) continue;
+                    double x0 = 2.0 * c / (cols - 1) - 1.0, x1 = 2.0 * (c + 1) / (cols - 1) - 1.0;
+                    double y0 = 2.0 * r / (rows - 1) - 1.0, y1 = 2.0 * (r + 1) / (rows - 1) - 1.0;
+                    double depth = (x0 * syaw + y0 * cyaw) * cp + (z00 + z11) * 0.5 * sp;
+                    double slope = (z01 - z00) * 0.35 + (z10 - z00) * 0.35;
+                    double shade = Math.Max(0.45, Math.Min(1.15, 0.85 - slope * 0.5 + (z00 + z11) * 0.12));
+                    quads.Add(new ShadedQuad
+                    {
+                        Depth = depth,
+                        P0 = new Point(cx + scale * (x0 * cyaw - y0 * syaw), cy + scale * ((x0 * syaw + y0 * cyaw) * sp - z00 * cp)),
+                        P1 = new Point(cx + scale * (x1 * cyaw - y0 * syaw), cy + scale * ((x1 * syaw + y0 * cyaw) * sp - z01 * cp)),
+                        P2 = new Point(cx + scale * (x1 * cyaw - y1 * syaw), cy + scale * ((x1 * syaw + y1 * cyaw) * sp - z11 * cp)),
+                        P3 = new Point(cx + scale * (x0 * cyaw - y1 * syaw), cy + scale * ((x0 * syaw + y1 * cyaw) * sp - z10 * cp)),
+                        Height = (z00 + z01 + z10 + z11) * 0.25,
+                        Shade = shade
+                    });
+                }
+            }
+            quads.Sort(delegate(ShadedQuad a, ShadedQuad b) { return a.Depth.CompareTo(b.Depth); });
+            for (int i = 0; i < quads.Count; i++)
+            {
+                ShadedQuad q = quads[i];
+                Color baseCol = ((SolidColorBrush)SpectrumPen(q.Height).Brush).Color;
+                byte rr = (byte)Math.Max(0, Math.Min(255, baseCol.R * q.Shade));
+                byte gg = (byte)Math.Max(0, Math.Min(255, baseCol.G * q.Shade));
+                byte bb = (byte)Math.Max(0, Math.Min(255, baseCol.B * q.Shade));
+                var fill = new SolidColorBrush(Color.FromArgb(228, rr, gg, bb));
+                fill.Freeze();
+                var geo = new StreamGeometry();
+                using (StreamGeometryContext sg = geo.Open())
+                {
+                    sg.BeginFigure(q.P0, true, true);
+                    sg.LineTo(q.P1, true, false);
+                    sg.LineTo(q.P2, true, false);
+                    sg.LineTo(q.P3, true, false);
+                }
+                geo.Freeze();
+                dc.DrawGeometry(fill, null, geo);
+            }
+        }
+
         protected override void OnRender(DrawingContext dc)
         {
             base.OnRender(dc);
-            dc.DrawRectangle(Background, null, new Rect(0, 0, ActualWidth, ActualHeight));
+            bool light = IsLightThemeActive();
+            dc.DrawRectangle(light ? LightBackground : Background, null, new Rect(0, 0, ActualWidth, ActualHeight));
             Rect plot = Plot();
             if (_geometry == null || plot.IsEmpty) return;
-            dc.DrawRectangle(PlotBackground, Border, plot);
+            dc.DrawRectangle(light ? LightPlotBackground : PlotBackground, Border, plot);
             double cx, cy, scale; MeshTransform(plot, out cx, out cy, out scale);
             dc.PushClip(new RectangleGeometry(plot));
+            if (_shadedSurface) DrawShadedQuads(dc, cx, cy, scale);
             for (int i = 0; i < _geometry.Count; i++)
             {
                 NativeMeshLine line = _geometry.LineAt(i);
                 if ((_directions == NativeMeshDirections.XRows && !line.AlongRows)
                     || (_directions == NativeMeshDirections.YColumns && line.AlongRows)) continue;
-                Pen pen = _spectrumColors ? SpectrumPen(line.MeanHeight) : (line.AlongRows ? RowPen : ColumnPen);
+                Pen pen = _shadedSurface ? ShadedEdgePen : (_spectrumColors ? SpectrumPen(line.MeanHeight) : (line.AlongRows ? RowPen : ColumnPen));
                 dc.DrawLine(pen,
                     new Point(cx + scale * line.X0, cy + scale * line.Y0),
                     new Point(cx + scale * line.X1, cy + scale * line.Y1));
@@ -243,8 +329,8 @@ namespace Enf.OcsFFT.Charting.Native
             if (_showAxes) DrawAxes(dc, plot);
             if (_spectrumColors && ActualWidth >= 180) DrawScale(dc, plot);
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-            var title = new FormattedText("ORTHOGRAPHIC WIREFRAME · X/Y/Z NORMALIZED", CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight, Typeface, 10.0, Text, dpi);
+            var title = new FormattedText(_shadedSurface ? "SHADED 3D SURFACE · X/Y/Z NORMALIZED" : "ORTHOGRAPHIC WIREFRAME · X/Y/Z NORMALIZED", CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, Typeface, 10.0, light ? LightText : Text, dpi);
             if (title.Width < plot.Width) dc.DrawText(title, new Point(plot.Left + 8, plot.Top + 6));
         }
 
@@ -423,16 +509,34 @@ namespace Enf.OcsFFT.Charting.Native
             if (_zoomDrag)
                 ok = NativeMeshView.TryZoom(_pressView, (_pressX - _pressPlot.Left) / _pressPlot.Width,
                     (_pressY - _pressPlot.Top) / _pressPlot.Height, dx, dy, out next);
-            else if (_rotateDrag) ok = NativeMeshView.TryRotate(_pressView, dx, dy, out next);
-            else ok = NativeMeshView.TryPan(_pressView, dx / _pressPlot.Width, dy / _pressPlot.Height, out next);
+            else if (_rotateDrag && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+                ok = NativeMeshView.TryRotate(_pressView, dx, dy, out next);
+            else
+                ok = NativeMeshView.TryPan(_pressView, dx / _pressPlot.Width, dy / _pressPlot.Height, out next);
             if (ok)
             {
-                // Pan/zoom reuse cached normalized geometry; only rotation rebuilds it.
-                NativeMeshProjection geometry = _rotateDrag && !_zoomDrag
+                bool rotated = _rotateDrag && !_zoomDrag && (Keyboard.Modifiers & ModifierKeys.Shift) == 0;
+                NativeMeshProjection geometry = rotated
                     ? NativeMeshProjection.Build(_mesh, next.Yaw, next.Pitch) : _geometry;
                 _view = next; _geometry = geometry; Publish();
             }
             return true;
+        }
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            Rect plot = Plot();
+            if (_mesh == null || plot.IsEmpty) return;
+            Point p = e.GetPosition(this);
+            double ax = Math.Max(0.0, Math.Min(1.0, (p.X - plot.Left) / plot.Width));
+            double ay = Math.Max(0.0, Math.Min(1.0, (p.Y - plot.Top) / plot.Height));
+            NativeMeshView next;
+            if (NativeMeshView.TryZoom(_view, ax, ay, e.Delta > 0 ? 55.0 : -55.0, 0.0, out next))
+            {
+                _view = next;
+                Publish();
+                e.Handled = true;
+            }
         }
         private void FinishGesture(MouseButtonEventArgs e, bool zoom)
         {

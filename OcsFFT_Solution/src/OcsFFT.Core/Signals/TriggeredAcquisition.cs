@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / TriggeredAcquisition.cs
 // ---------------------------------------------------------------------------
 // Triggered acquisition for the analog scope (Phase 4.2): stream all
@@ -215,6 +215,16 @@ namespace Enf.OcsFFT.Core.Signals
             int preTrigger, int postTrigger,
             int chunkSize, Func<bool> cancel)
         {
+            return CaptureMulti(sources, triggerChannel, level, edge,
+                preTrigger, postTrigger, chunkSize, cancel, false);
+        }
+
+        public static TriggeredCaptureResult CaptureMulti(
+            ISampleSource[] sources, int triggerChannel,
+            double level, TriggerEdge edge,
+            int preTrigger, int postTrigger,
+            int chunkSize, Func<bool> cancel, bool requireFullPreTrigger)
+        {
             if (sources == null) throw new ArgumentNullException("sources");
             if (sources.Length == 0) throw new ArgumentException("At least one source is required.");
             if (triggerChannel < 0 || triggerChannel >= sources.Length)
@@ -297,14 +307,33 @@ namespace Enf.OcsFFT.Core.Signals
 
                 // Find the first crossing inside this chunk. Index 0 needs
                 // the last sample of the PREVIOUS chunk (stream continuity).
+                long chunkStart = examined - triggerChunk.Length;
                 int local = -1;
-                if (hasPrev && EdgeTrigger.IsCrossing(prev, triggerChunk[0], level, edge))
+                if (requireFullPreTrigger && preTrigger > 0 && chunkStart < preTrigger)
                 {
-                    local = 0;
+                    int minLocal = (int)(preTrigger - chunkStart);
+                    if (minLocal < triggerChunk.Length)
+                    {
+                        if (minLocal > 0 && EdgeTrigger.IsCrossing(triggerChunk[minLocal - 1], triggerChunk[minLocal], level, edge))
+                        {
+                            local = minLocal;
+                        }
+                        else if (minLocal + 1 < triggerChunk.Length)
+                        {
+                            local = EdgeTrigger.Find(triggerChunk, minLocal + 1, level, edge);
+                        }
+                    }
                 }
                 else
                 {
-                    local = EdgeTrigger.Find(triggerChunk, 1, level, edge);
+                    if (hasPrev && EdgeTrigger.IsCrossing(prev, triggerChunk[0], level, edge))
+                    {
+                        local = 0;
+                    }
+                    else
+                    {
+                        local = EdgeTrigger.Find(triggerChunk, 1, level, edge);
+                    }
                 }
 
                 if (local < 0)
@@ -448,6 +477,15 @@ namespace Enf.OcsFFT.Core.Signals
             int preTrigger, int postTrigger,
             int chunkSize, Func<bool> cancel, int dataChannel)
         {
+            return CaptureMultiAdvanced(sources, triggerChannel, trigger, preTrigger,
+                postTrigger, chunkSize, cancel, dataChannel, false);
+        }
+
+        public static TriggeredCaptureResult CaptureMultiAdvanced(
+            ISampleSource[] sources, int triggerChannel, IStreamTrigger trigger,
+            int preTrigger, int postTrigger,
+            int chunkSize, Func<bool> cancel, int dataChannel, bool requireFullPreTrigger)
+        {
             if (sources == null) throw new ArgumentNullException("sources");
             if (trigger == null) throw new ArgumentNullException("trigger");
             if (sources.Length == 0) throw new ArgumentException("At least one source is required.");
@@ -548,13 +586,15 @@ namespace Enf.OcsFFT.Core.Signals
                     if (chunks[ch].Length > 0) tailRings[ch].Append(chunks[ch]);
                 }
 
-                // Feed paired data BEFORE the same-index clock sample. A
-                // single-input engine follows the unchanged path.
+                // Feed every sample from i = 0 so stateful/AC-coupled triggers warm up
+                // and track pulse state through the pre-trigger window, while only
+                // accepting fires at or after preTrigger when requireFullPreTrigger is set.
                 int local = -1;
                 for (int i = 0; i < triggerChunk.Length; i++)
                 {
                     if (paired != null) paired.SetData(chunks[pairedIndex][i]);
-                    if (trigger.Feed(examined + i, triggerChunk[i]) >= 0)
+                    if (trigger.Feed(examined + i, triggerChunk[i]) >= 0
+                        && (!requireFullPreTrigger || preTrigger <= 0 || examined + i >= preTrigger))
                     {
                         local = i;
                         break;

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTest.cs
 // ---------------------------------------------------------------------------
 // The in-app self-test runner. The core test suite lives inside the Core
@@ -238,6 +238,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The digital pattern output - 16-lane instrument (E4.7)", PatternOutTests.Run);
             RunCase("The filter formula language (R185)", FilterFormulaTests.Run);
             RunCase("Filter design - windowed FIR, RBJ biquads, b/a (R193)", FilterDesignTests.Run);
+            RunCase("DSP Lab - RC/RL/RLC HIL, Vivado Export & Verification, XFFT", DspLabTests.Run);
             RunCase("The output rack (R212/SL-1)", OutputRackTests.Run);
             RunCase("The speaker playback engine (R216/SL-2)", SpeakerPlaybackTests.Run);
             Area("Oscilloscope");
@@ -261,6 +262,8 @@ namespace Enf.OcsFFT.Core
             RunCase("The measurement suite - thresholds, histograms, logging (E4.7)", MeasurementSuiteTests.Run);
             RunCase("The S1 completion - rise/fall-time + delay-by-events (E4.7)", S1CompletionTests.Run);
             RunCase("The trigger proof pack - the reference waveform + the golden fire table (E4.7)", TriggerProofTests.Run);
+            RunCase("Trigger feasibility diagnostics (F6)", TriggerFeasibilityTests.Run);
+            RunCase("Parts Vault — electronics inventory, SI parser, resistor bands & BOM", PartsVaultTests.Run);
             RunCase("The trigger coupling - noise/HF reject (R180)", TriggerCouplingTests.Run);
             RunCase("The mask actions (R186)", MaskActionTests.Run);
             RunCase("The small debt ledger, closed - the mask log rides the session (R190)", DebtLedgerTests.Run);
@@ -457,6 +460,11 @@ namespace Enf.OcsFFT.Core
             RunCase("Oscilloscope/setup & hold trigger (R282at-B24)", SetupHoldTests.Run);
             RunCase("Education/lab template + grader (E4.4)", EducationTests.Run);
             RunCase("Education/lab report card (E4.4)", LabReportTests.Run);
+            RunCase("Lab Expansion/Phase A (LX-01..04, LX-07)", LabExpansionPhaseATests.Run);
+            RunCase("Lab Expansion/Phase B (LX-10..11)", LabExpansionPhaseBTests.Run);
+            RunCase("Lab Expansion/Phase C (LX-12, LX-13, LX-05)", LabExpansionPhaseCTests.Run);
+            RunCase("Lab Expansion/Phase D (LX-20..22)", LabExpansionPhaseDTests.Run);
+            RunCase("Lab Expansion/Phase E & F (LX-30, LX-06, LX-14)", LabExpansionPhaseEFTests.Run);
             RunCase("The dock layout store (R180)", DockLayoutTests.Run);
             RunCase("The multi-monitor containment math (R181)", ScreenMathTests.Run);
             RunCase("The engineering unit formatter (R198)", EngineeringFormatTests.Run);

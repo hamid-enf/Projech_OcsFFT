@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - App / Views / CanAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R142 (E4.3, the CAN pack UI): DBC load (the frame dictionary), one-frame
@@ -367,6 +367,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
+        private static readonly SolidColorBrush WarnBrush = MakeBrush(0x9A, 0x4B, 0x00);
         private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
 
         private static SolidColorBrush MakeBrush(byte r, byte g, byte b)
@@ -391,6 +392,21 @@ namespace Enf.OcsFFT.App.Views
             public string Raw { get; set; }
             public string Value { get; set; }
             public string Label { get; set; }
+        }
+
+        private void OnRunCanAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("CanAnalyzer", twin, fault, 500000.0, fault ? 0.35 : 0.03);
+            SetStatus("[AA3 ISO 11898-1 / J1939 Twin] " + audit, fault ? WarnBrush : PassBrush);
+        }
+
+        private void OnRunCanAb3Phy(object sender, RoutedEventArgs e)
+        {
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var res = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAB3Engine.RunDigitalLogicBusAndProbeAb3(fault, 1.0);
+            SetStatus("[AB3 CAN Physical Diff] " + res.Summary, fault ? WarnBrush : PassBrush);
         }
 
         private sealed class LogListRow

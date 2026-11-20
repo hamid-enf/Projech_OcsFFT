@@ -1,4 +1,4 @@
-﻿<!-- =====================================================================
+<!-- =====================================================================
      Enf.OcsFFT · App / Views / MixedSignalWindow.xaml
      ·····································································
      R167 / R177 / R179 / R180: UNIFIED MIXED-SIGNAL OSCILLOSCOPE (MSO) —
@@ -60,6 +60,11 @@
                                 <ComboBoxItem Content="20 kS/s" />
                                 <ComboBoxItem Content="10 kS/s" />
                             </ComboBox>
+                            <CheckBox x:Name="Aa3TwinCheck" Content="Twin" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+                            <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="5,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+                            <Button Content="Mixed Twin (AA3)" Height="24" Padding="8,0" Margin="6,0,0,0" Click="OnRunMsoAa3Twin"
+                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                            <Button Content="TTL/CMOS VTC + Hazard (AB3)" Height="24" Padding="8,0" Margin="5,0,0,0" Click="OnRunMsoAb3Logic" />
                         </StackPanel>
                     </Border>
 

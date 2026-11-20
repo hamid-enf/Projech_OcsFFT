@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / ScpiConsoleWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R116 (Epoch 2.4): the in-app SCPI console. A thin shell around the Core
@@ -12,6 +12,7 @@ using System;
 using System.Windows;
 using System.Windows.Input;
 using Enf.OcsFFT.Core.Automation;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -61,7 +62,15 @@ namespace Enf.OcsFFT.App.Views
             string response;
             try
             {
-                response = _engine.Execute(line);
+                if (OfflineVirtualTwinCheck != null && OfflineVirtualTwinCheck.IsChecked == true)
+                {
+                    bool fault = ScpiFaultModeCheck != null && ScpiFaultModeCheck.IsChecked == true;
+                    response = PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand(line, 3.3, 1000.0, fault);
+                }
+                else
+                {
+                    response = _engine.Execute(line);
+                }
             }
             catch (Exception ex)
             {
@@ -90,6 +99,17 @@ namespace Enf.OcsFFT.App.Views
         {
             History.AppendText(line + Environment.NewLine);
             History.ScrollToEnd();
+        }
+
+        private void OnExportOcsprojAc3(object sender, RoutedEventArgs e)
+        {
+            string spice = "* OcsFFT SCPI Bench\nR1 in out 1000\nC1 out 0 1e-6\n";
+            string proj = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAC3Engine.ExportOfflineUnifiedProjectOcsproj("SCPI_Session", spice, "Industry / Research", History.Text);
+            string outDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OcsFFT_Exports");
+            System.IO.Directory.CreateDirectory(outDir);
+            string path = System.IO.Path.Combine(outDir, "SCPI_Session.ocsproj");
+            System.IO.File.WriteAllText(path, proj, System.Text.Encoding.UTF8);
+            Append("[AC3 Offline Unified Project Exported] -> " + path);
         }
     }
 }

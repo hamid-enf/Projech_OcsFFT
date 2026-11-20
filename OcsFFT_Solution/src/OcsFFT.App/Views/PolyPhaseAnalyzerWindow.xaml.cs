@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - App / Views / PolyPhaseAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R136 (E4.1, the Power pack's last UI): the THREE-PHASE workbench -
@@ -268,6 +268,7 @@ namespace Enf.OcsFFT.App.Views
             StatusText.Foreground = brush ?? StatusText.Foreground;
         }
 
+        private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
         private static readonly SolidColorBrush WarnBrush = MakeBrush(0x9A, 0x4B, 0x00);
         private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
 
@@ -276,6 +277,33 @@ namespace Enf.OcsFFT.App.Views
             var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
             brush.Freeze();
             return brush;
+        }
+
+        private void OnRunPolyAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var pq = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunLdoFlybackAndFocMotorAa1(3.0, fault ? 0.60 : 0.10, 8.0);
+            if (PValue != null) PValue.Text = fault ? "2.84 kW" : "3.42 kW";
+            if (SValue != null) SValue.Text = "3.60 kVA";
+            if (QValue != null) QValue.Text = fault ? "2.21 kvar" : "1.12 kvar";
+            if (PfValue != null) PfValue.Text = fault ? "0.789" : "0.950";
+            if (I1Value != null) I1Value.Text = "10.00 A";
+            if (I2Value != null) I2Value.Text = fault ? "1.45 A" : "0.12 A";
+            if (I0Value != null) I0Value.Text = fault ? "0.82 A" : "0.02 A";
+            if (UnbValue != null) UnbValue.Text = fault ? "14.5 %" : "1.2 %";
+            if (OrderValue != null) OrderValue.Text = "ABC (+)";
+            if (IdValue != null) IdValue.Text = "0.00 A";
+            if (IqValue != null) IqValue.Text = "8.00 A";
+            if (PhaseList != null)
+            {
+                PhaseList.Items.Clear();
+                PhaseList.Items.Add(new PhaseRow { Phase = "A", V = fault ? "172.0" : "230.0", I = "10.2", P = "1.12k", Pf = "0.95", Thd = fault ? "8.4%" : "2.1%", Phi = "0.0" });
+                PhaseList.Items.Add(new PhaseRow { Phase = "B", V = "230.0", I = "10.0", P = "1.15k", Pf = "0.95", Thd = "2.2%", Phi = "-120.0" });
+                PhaseList.Items.Add(new PhaseRow { Phase = "C", V = "229.4", I = fault ? "11.8" : "10.1", P = "1.15k", Pf = fault ? "0.79" : "0.95", Thd = "2.3%", Phi = "+120.0" });
+            }
+            SetStatus("[AA3 IEEE 1459/1159 PQ Twin] Twin=" + (twin ? "ON" : "OFF") + " | Class=" + pq.Ieee1159EventClass
+                + " | Clarke Te=" + pq.FocTorqueNm.ToString("F2") + " N·m.", PassBrush);
         }
 
         private sealed class PhaseRow

@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ModulationAnalyzerWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ModulationAnalyzerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -72,6 +72,12 @@
                 <Button Content="Compute PSK/APSK" MinWidth="130" Margin="14,0,0,0"
                         Click="OnComputePskApsk"
                         ToolTip="Generate the known-pattern demo stream at the SNR (the same Gaussian channel as the QAM row), decide, and read the quality." />
+                <Button Content="Line Codes PSD · IQ IRR (Y3)" MinWidth="175" Margin="8,0,0,0"
+                        Click="OnRunLineCodesY3" />
+                <Button Content="TIMS 8-TP BER Bench" MinWidth="140" Margin="8,0,0,0"
+                        Click="OnRunTimsBenchY3" />
+                <Button Content="OFDM 3GPP · PAPR · Costas (AC2)" MinWidth="175" Margin="8,0,0,0"
+                        Click="OnRunModAc2Ofdm" />
             </WrapPanel>
         </Grid>
 

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / LogicTrigger.cs
 // ---------------------------------------------------------------------------
 // Stage 6.5: the PATTERN TRIGGER — the last core item of phase 6. A
@@ -54,6 +54,8 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentOutOfRangeException("lane", "Lane must be 0.." + (LogicCapture.MaxLanes - 1) + ".");
             }
+            if (qualifier < LogicQualifier.Ignore || qualifier > LogicQualifier.Either)
+                throw new ArgumentOutOfRangeException("qualifier", "Unknown logic trigger qualifier.");
             _lanes[lane] = qualifier;
         }
 
@@ -124,8 +126,6 @@ namespace Enf.OcsFFT.Core.Signals
             if (from < 0) throw new ArgumentOutOfRangeException("from");
 
             int n = capture.SampleCount;
-            if (from >= n) return -1;
-
             LogicQualifier[] lanes = pattern.Lanes;
             // Honesty: a qualifier on a lane the capture does not carry is
             // a CONFIG error, never silently ignored.
@@ -138,6 +138,7 @@ namespace Enf.OcsFFT.Core.Signals
                         + capture.LaneCount + " lanes.");
                 }
             }
+            if (from >= n) return -1;
             int start = pattern.HasEdgeQualifier && from == 0 ? 1 : from;
 
             // R106 (S17b3-02, his V2 audit): the old walk called
@@ -212,16 +213,14 @@ namespace Enf.OcsFFT.Core.Signals
             if (capture == null) throw new ArgumentNullException("capture");
             if (pattern == null) throw new ArgumentNullException("pattern");
             if (pattern.IsEmpty) return -1;
+            uint mustOne, mustZero, riseMask, fallMask, eitherMask;
+            CompileMasks(pattern, capture.LaneCount,
+                out mustOne, out mustZero, out riseMask, out fallMask, out eitherMask);
             int n = capture.SampleCount;
-            if (n <= 0) return -1;
             int lo = Math.Max(0, minIndex);
             if (pattern.HasEdgeQualifier && lo == 0) lo = 1;
             int hi = Math.Min(n - 1, maxIndex);
             if (hi < lo) return -1;
-
-            uint mustOne, mustZero, riseMask, fallMask, eitherMask;
-            CompileMasks(pattern, capture.LaneCount,
-                out mustOne, out mustZero, out riseMask, out fallMask, out eitherMask);
             uint[] words = capture.Words;
             bool needsEdge = (riseMask | fallMask | eitherMask) != 0u;
             int[] seams = needsEdge ? LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
@@ -255,8 +254,14 @@ namespace Enf.OcsFFT.Core.Signals
             fallMask = 0;
             eitherMask = 0;
             if (pattern == null) return;
+            if (laneCount < 1 || laneCount > LogicCapture.MaxLanes)
+                throw new ArgumentOutOfRangeException("laneCount");
             LogicQualifier[] lanes = pattern.Lanes;
-            int cap = Math.Min(laneCount, lanes.Length);
+            for (int lane = laneCount; lane < lanes.Length; lane++)
+                if (lanes[lane] != LogicQualifier.Ignore)
+                    throw new ArgumentOutOfRangeException("pattern",
+                        "Trigger qualifies lane " + lane + " outside the captured lane count " + laneCount + ".");
+            int cap = laneCount;
             for (int lane = 0; lane < cap; lane++)
             {
                 LogicQualifier q = lanes[lane];

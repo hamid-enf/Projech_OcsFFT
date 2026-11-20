@@ -1,0 +1,768 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.RoboticsLabWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
+        Title="Robotics Lab — 2D/3D Kinematics · 6-DOF D-H · Pick &amp; Place · VR Stereo HMD · 3D LiDAR · ISO/TS 15066"
+        Width="1380" Height="880" MinWidth="1060" MinHeight="700"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="True"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="6">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header Bar -->
+        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,6">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="0">
+                    <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox x:Name="RobTierCombo" Width="135" SelectedIndex="0" Margin="0,2,6,2"
+                                  SelectionChanged="OnRobTierChanged" ToolTip="Academic Tier Filter">
+                            <ComboBoxItem Content="Tier: All Levels" />
+                            <ComboBoxItem Content="Tier: K-12 / Line" />
+                            <ComboBoxItem Content="Tier: B.Sc. Drive/HW" />
+                            <ComboBoxItem Content="Tier: M.Sc. Force/SLAM" />
+                            <ComboBoxItem Content="Tier: ISO 15066/9283" />
+                        </ComboBox>
+                        <ToggleButton x:Name="RobTheoryDrawerBtn" Content="Theory (EN/FA)" Click="OnToggleRobTheoryDrawer"
+                                      Padding="9,5" Margin="0,2,6,2" />
+                        <Button x:Name="RobEstopBtn" Content="SIM PAUSE / STOP" Click="OnToggleEstop" Padding="14,5"
+                                Background="#B91C1C" Foreground="White" FontWeight="Bold" Margin="0,2,6,2"
+                                ToolTip="Non-safety-rated software simulation pause/stop (not hardware ISO 10218 E-Stop)" />
+                        <Button Content="Reset Pose" Click="OnResetAllPose" Padding="9,5" Margin="0,2,0,2" />
+                    </WrapPanel>
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="ROBOTICS 2D / 3D / VR-AR DIGITAL TWIN LAB" FontWeight="Bold" FontSize="13.5"
+                                   Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" Margin="0,2,8,2" />
+                        <TextBlock x:Name="RobHeaderStatus" Text=" · ISO 10218 / TS 15066 (Illustrative Sim) · UR5e / KUKA KR6 D-H · VR Stereo HMD &amp; 2D LiDAR (3D)"
+                                   FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,8,2" />
+                    </WrapPanel>
+                </DockPanel>
+                <WrapPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
+                    <TextBlock Text="Quick Robotics Studio:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}"
+                               VerticalAlignment="Center" Margin="0,2,8,2" />
+                    <Button Content="🦾 3D 6-DOF RNE" Click="OnQuickRne3dRob" Padding="8,3" Margin="0,2,5,2" FontSize="11"
+                            Background="{DynamicResource Brush.AccentSoft}" BorderBrush="{DynamicResource Brush.Accent}" FontWeight="SemiBold" />
+                    <Button Content="🗺 Draw-Walls SLAM" Click="OnQuickDrawSlamRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🔀 D* Lite &amp; Multi-Bot" Click="OnQuickDStarRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📷 Robot Vision" Click="OnQuickVisionRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="⚙ 4-Bar &amp; S-Curve" Click="OnQuickLinkageRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🚗 Line Arena (Play)" Click="OnQuickLineArenaRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🛡 4-Pt TCP &amp; ISO PLd" Click="OnQuickSafetyTcpRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🔢 8-Branch IK" Click="OnQuick8IkRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🏭 3D Workcell &amp; ISO9283" Click="OnQuickWorkcell3dRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🧭 C-Space &amp; Force" Click="OnQuickCSpaceRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📡 Swarm &amp; HC-SR04" Click="OnQuickSwarmSensorRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="⚡ Analog vs Digital Servo" Click="OnQuickAnalogServoRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="🌐 EN/FA" Click="OnToggleGlobalLangRob" Padding="7,3" Margin="0,2,5,2" FontSize="11" />
+                    <Button Content="📋 All 60 Modules" Click="OnQuickAllModulesRob" Padding="7,3" Margin="0,2,0,2" FontSize="11" />
+                </WrapPanel>
+            </Grid>
+        </Border>
+
+        <TabControl x:Name="RobMainTabs" Grid.Row="1" SelectionChanged="OnRobTabChanged">
+            <!-- TAB 1: 2D PLANAR MANIPULATOR + YOSHIKAWA ELLIPSOID + S-CURVE -->
+            <TabItem Header="1. 2D Planar Arm · Yoshikawa Ellipsoid &amp; S-Curve">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="340" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="2-Link Geometry &amp; Cartesian Target (Click Canvas)" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="140" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="L1 / L2 (m):" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="Rob2dL1Box" Text="0.34" Width="76" Margin="0,0,6,0" />
+                                            <TextBox x:Name="Rob2dL2Box" Text="0.28" Width="76" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Target X / Y (m):" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="Rob2dXBox" Text="0.36" Width="76" Margin="0,0,6,0" />
+                                            <TextBox x:Name="Rob2dYBox" Text="0.24" Width="76" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="S-Curve vMax / aMax:" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="Rob2dVmaxBox" Text="2.4" Width="76" Margin="0,0,6,0" />
+                                            <TextBox x:Name="Rob2dAmaxBox" Text="8.0" Width="76" />
+                                        </StackPanel>
+                                        <CheckBox Grid.Row="3" Grid.ColumnSpan="2" x:Name="Rob2dElbowUpCheck" Content="Elbow-Up IK Branch" IsChecked="True" Margin="0,4" />
+                                    </Grid>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Solve IK &amp; Ellipsoid" Click="OnSolve2dArm" Padding="10,5"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,4" />
+                                        <Button Content="Animate Trajectory" Click="OnAnimate2dArm" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="Grashof · 7-DOF · LCP · FOC (AD3)" Click="OnRunRobTab1Ad3MechDrive" Padding="9,5" Margin="0,0,6,4" />
+                                        <ComboBox x:Name="RobTopoCombo" SelectedIndex="1" Width="130" FontSize="11" Margin="0,0,4,4">
+                                            <ComboBoxItem Content="SCARA (RRPR)" />
+                                            <ComboBoxItem Content="6-DOF UR5e/PUMA" />
+                                            <ComboBoxItem Content="Delta 3-DOF" />
+                                            <ComboBoxItem Content="Stewart-Gough" />
+                                            <ComboBoxItem Content="7-DOF Redundant" />
+                                        </ComboBox>
+                                        <Button Content="Topology · Singularity (AE3)" Click="OnRunRobTab1Ae3Topo" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="Custom D-H + Payload I2t (AF3)" Click="OnRunRobTab1CustomDhAf3" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="Solve Arbitrary N-DOF D-H (AG3)" Click="OnRunRobTab1ArbitraryDhAg3" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="N-Link RNE Dynamics (AH3)" Click="OnRunRobTab1RneAh3" Padding="9,5" Margin="0,0,0,4" />
+                                    </WrapPanel>
+                                    <Grid Margin="0,4,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="42" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="a:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="1" x:Name="RobTab1DhABox" Text="0.42,0.38,0.18" FontFamily="Consolas" FontSize="10" Margin="0,0,4,0" />
+                                        <TextBlock Grid.Column="2" Text="α:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="3" x:Name="RobTab1DhAlphaBox" Text="90,0,0" FontFamily="Consolas" FontSize="10" Margin="0,0,4,0" />
+                                        <TextBlock Grid.Column="4" Text="d:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="5" x:Name="RobTab1DhDBox" Text="0.22,0,0" FontFamily="Consolas" FontSize="10" Margin="0,0,4,0" />
+                                        <TextBlock Grid.Column="6" Text="θ:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="7" x:Name="RobTab1DhThetaBox" Text="35,48,-25" FontFamily="Consolas" FontSize="10" Margin="0,0,4,0" />
+                                        <TextBlock Grid.Column="8" Text="Pay:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                                        <TextBox Grid.Column="9" x:Name="RobTab1PayloadBox" Text="5.5" FontFamily="Consolas" FontSize="10" />
+                                    </Grid>
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="Kinematics, Jacobian &amp; Yoshikawa Readout">
+                                <TextBox x:Name="Rob2dReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11" Height="270" VerticalScrollBarVisibility="Auto" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="1.35*" />
+                            <RowDefinition Height="6" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <Grid>
+                                <Canvas x:Name="Rob2dCanvas" Background="Transparent" MouseLeftButtonDown="OnRob2dCanvasClick" SizeChanged="OnRob2dCanvasResize" />
+                                <TextBlock Text="2D WORKSPACE · YOSHIKAWA MANIPULABILITY ELLIPSOID · CLICK TO SET TARGET"
+                                           FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Margin="8,6" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />
+                        <Border Grid.Row="3" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Text="S-CURVE JERK-LIMITED JOINT TRAJECTORY &amp; H-BRIDGE DRIVE / E-STOP CIRCUIT (AD3)"
+                                           FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="Rob2dTrajChart" Grid.Column="0" />
+                                    <controls:NativeCircuitCanvas x:Name="RobDriveCircuitCanvas" Grid.Column="1" Width="250" Margin="6,0,0,0" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 2: 3D 6-DOF ARTICULATED ARM (REALISTIC STUDIO 3D + PICK & PLACE + TORQUES) -->
+            <TabItem Header="2. 3D 6-DOF D-H Arm (Studio 3D · Pick &amp; Place · IK)">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="360" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="Robot Model, Gripper &amp; Visuals" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="115" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Robot Preset:" VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="RobModelPresetCombo" SelectedIndex="0" Margin="0,2"
+                                                  SelectionChanged="OnRobPresetChanged">
+                                            <ComboBoxItem Content="UR5e Collaborative (0.85m)" />
+                                            <ComboBoxItem Content="KUKA KR6 R900 Heavy (0.90m)" />
+                                            <ComboBoxItem Content="Compact Desktop Cobot (0.55m)" />
+                                        </ComboBox>
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Payload (kg):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="Rob3dPayloadBox" Text="1.5" Margin="0,2" />
+                                    </Grid>
+                                    <WrapPanel Margin="0,4,0,0">
+                                        <CheckBox x:Name="RobGripClosedCheck" Content="Gripper Closed" Margin="0,2,10,2"
+                                                  Checked="OnRobVisualToggle" Unchecked="OnRobVisualToggle" />
+                                        <CheckBox x:Name="RobShadowCheck" Content="Floor Shadows" IsChecked="True" Margin="0,2,10,2"
+                                                  Checked="OnRobVisualToggle" Unchecked="OnRobVisualToggle" />
+                                        <CheckBox x:Name="RobTrailCheck" Content="TCP Trail" IsChecked="True" Margin="0,2,10,2"
+                                                  Checked="OnRobVisualToggle" Unchecked="OnRobVisualToggle" />
+                                        <CheckBox x:Name="RobEnvelopeCheck" Content="Work Envelope" IsChecked="False" Margin="0,2,0,2"
+                                                  Checked="OnRobVisualToggle" Unchecked="OnRobVisualToggle" />
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Play Pick &amp; Place Cycle" Click="OnPlayPickPlace" Padding="10,5"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,2" />
+                                        <Button Content="Clear Trail" Click="OnClearTcpTrail" Padding="8,5" Margin="0,0,0,2" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="6-DOF Joint Angles (deg) — Standard D-H" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="95" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="46" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="J1 Base Yaw:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="0" Grid.Column="1" x:Name="RobJ1Slider" Minimum="-170" Maximum="170" Value="25" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="0" Grid.Column="2" x:Name="RobJ1Val" Text="25°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="J2 Shoulder:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="1" Grid.Column="1" x:Name="RobJ2Slider" Minimum="-120" Maximum="120" Value="-25" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="1" Grid.Column="2" x:Name="RobJ2Val" Text="-25°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="J3 Elbow:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="2" Grid.Column="1" x:Name="RobJ3Slider" Minimum="-140" Maximum="140" Value="65" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="2" Grid.Column="2" x:Name="RobJ3Val" Text="65°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="J4 Wrist 1:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="3" Grid.Column="1" x:Name="RobJ4Slider" Minimum="-170" Maximum="170" Value="-35" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="3" Grid.Column="2" x:Name="RobJ4Val" Text="-35°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="J5 Wrist 2:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="4" Grid.Column="1" x:Name="RobJ5Slider" Minimum="-170" Maximum="170" Value="45" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="4" Grid.Column="2" x:Name="RobJ5Val" Text="45°" FontFamily="Consolas" VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="J6 Flange:" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="5" Grid.Column="1" x:Name="RobJ6Slider" Minimum="-170" Maximum="170" Value="0" ValueChanged="OnRob6DofSliderChanged" />
+                                        <TextBlock Grid.Row="5" Grid.Column="2" x:Name="RobJ6Val" Text="0°" FontFamily="Consolas" VerticalAlignment="Center" />
+                                    </Grid>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="3D Cartesian Numerical IK (Radian-Scaled DLS)" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="115" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Target X (m):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="Rob3dIkXBox" Text="0.45" Margin="0,2" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Target Y (m):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="Rob3dIkYBox" Text="0.22" Margin="0,2" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Target Z (m):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="Rob3dIkZBox" Text="0.48" Margin="0,2" />
+                                    </Grid>
+                                    <WrapPanel Margin="0,6,0,0">
+                                    <Button Content="Solve 6-DOF IK" Click="OnSolve6DofIk" Padding="10,5" Margin="0,0,6,2"
+                                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                    <Button Content="3D Multi-Topo + URDF (AF0)" Click="OnRunRobTab2MultiTopo3dAf0" Padding="8,5" Margin="0,0,6,2" />
+                                    <Button Content="Import .urdf…" Click="OnRunRobTab2ImportUrdfAg0" Padding="8,5" Margin="0,0,6,2" />
+                                        <Button Content="Quintic Min-Jerk Move" Click="OnQuinticMoveToTarget" Padding="10,5" Margin="0,0,0,2" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="TCP Pose, Gravity Torques (N·m) &amp; Clearance">
+                                <TextBox x:Name="Rob3dReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11" Height="165" VerticalScrollBarVisibility="Auto" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Border Grid.Column="1" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <WrapPanel Grid.Row="0" Margin="0,0,0,4">
+                                <Button Content="3D Iso" Click="OnCam3dIso" Padding="8,2" Margin="0,0,4,2" />
+                                <Button Content="Top" Click="OnCam3dTop" Padding="8,2" Margin="0,0,4,2" />
+                                <Button Content="Front" Click="OnCam3dFront" Padding="8,2" Margin="0,0,4,2" />
+                                <Button Content="Side" Click="OnCam3dSide" Padding="8,2" Margin="0,0,8,2" />
+                                <TextBlock Text="Left-Drag: Orbit 360° · Wheel: Zoom · Metallic Cylinders + Floor Shadows + Parallel Gripper"
+                                           FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
+                            </WrapPanel>
+                            <Viewport3D x:Name="Rob3dViewport" Grid.Row="1"
+                                        MouseLeftButtonDown="OnRob3dMouseDown" MouseLeftButtonUp="OnRob3dMouseUp"
+                                        MouseMove="OnRob3dMouseMove" MouseWheel="OnRob3dWheel" />
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 3: VR STEREO HMD / AR SPATIAL TWIN · 2D LIDAR (3D VIEW) · ISO/TS 15066 SAFETY (SIM) -->
+            <TabItem Header="3. VR Stereo HMD · AR Spatial Twin · 2D LiDAR (3D View) · ISO/TS 15066 (Sim)">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="350" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="VR / AR Camera Mode &amp; Safety Cell" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="140" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="VR / AR View Mode:" VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="RobVrViewModeCombo" SelectedIndex="0" Margin="0,2"
+                                                  SelectionChanged="OnVrModeChanged">
+                                            <ComboBoxItem Content="3D Studio AR Digital Twin" />
+                                            <ComboBoxItem Content="VR Stereo HMD (Side-by-Side IPD)" />
+                                            <ComboBoxItem Content="Eye-in-Hand (Wrist Camera)" />
+                                        </ComboBox>
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Operator X / Y (m):" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="RobOpXBox" Text="0.58" Width="76" Margin="0,0,6,0" />
+                                            <TextBox x:Name="RobOpYBox" Text="-0.22" Width="76" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="TCP Speed (m/s):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="RobTcpSpeedBox" Text="0.85" Margin="0,2" />
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Payload Mass (kg):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="RobPayloadBox" Text="2.0" Margin="0,2" />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="2D LiDAR Rays:" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="4" Grid.Column="1" x:Name="RobLidarRaysBox" Text="90" Margin="0,2" />
+                                        <CheckBox Grid.Row="5" Grid.ColumnSpan="2" x:Name="RobArHudCheck" Content="AR Fiducials, 2D Planar Laser Beams &amp; VR Telemetry HUD" IsChecked="True" Margin="0,4"
+                                                  Checked="OnArHudToggled" Unchecked="OnArHudToggled" />
+                                    </Grid>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Update VR/AR Twin &amp; 2D LiDAR" Click="OnUpdateSpatialArena" Padding="10,5" Margin="0,0,6,4"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <Button Content="Zhang · IBVS · ESKF · ISO15066 (AD3)" Click="OnRunRobTab3Ad3VisionSafety" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="Zhang + Live IBVS Loop (AE3)" Click="OnRunRobTab3Ae3ZhangIbvs" Padding="9,5" Margin="0,0,6,4" />
+                                        <ComboBox x:Name="RobTab3BodyCombo" SelectedIndex="1" Width="98" FontSize="10.5" Margin="0,0,4,4">
+                                            <ComboBoxItem Content="Skull/Head" />
+                                            <ComboBoxItem Content="Chest" />
+                                            <ComboBoxItem Content="Hand/Finger" />
+                                            <ComboBoxItem Content="Thigh" />
+                                        </ComboBox>
+                                        <TextBox x:Name="RobTab3SpeedBox" Text="0.45" Width="38" FontSize="10.5" Margin="0,0,4,4" ToolTip="Robot Speed m/s" />
+                                        <TextBox x:Name="RobTab3ExpMsBox" Text="8.0" Width="34" FontSize="10.5" Margin="0,0,4,4" ToolTip="Exposure ms" />
+                                        <Button Content="Wrist IBVS + ISO15066 Body (AF3)" Click="OnRunRobTab3WristIsoAf3" Padding="9,5" Margin="0,0,6,4" />
+                                        <Button Content="Zhang SVD Calib (AH3)" Click="OnRunRobTab3ZhangSvdAh3" Padding="9,5" Margin="0,0,0,4" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="ISO/TS 15066 Safety &amp; AR Fiducial Telemetry">
+                                <TextBox x:Name="RobSpatialReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11" Height="270" VerticalScrollBarVisibility="Auto" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="1.45*" />
+                            <RowDefinition Height="6" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <Grid>
+                                <!-- Single Studio / Wrist Camera Viewport -->
+                                <Viewport3D x:Name="RobArViewport"
+                                            MouseLeftButtonDown="OnRobArMouseDown" MouseLeftButtonUp="OnRobArMouseUp"
+                                            MouseMove="OnRobArMouseMove" MouseWheel="OnRobArWheel" />
+                                <!-- Stereo Side-by-Side VR HMD Dual Viewports -->
+                                <Grid x:Name="RobVrStereoGrid" Visibility="Collapsed"
+                                      MouseLeftButtonDown="OnRobArMouseDown" MouseLeftButtonUp="OnRobArMouseUp"
+                                      MouseMove="OnRobArMouseMove" MouseWheel="OnRobArWheel">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="4" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" BorderBrush="#38BDF8" BorderThickness="1.5" CornerRadius="16" Margin="4">
+                                        <Grid>
+                                            <Viewport3D x:Name="RobVrLeftViewport" />
+                                            <TextBlock Text="VR LEFT EYE (-32mm IPD)" FontFamily="Consolas" FontSize="10" Foreground="#38BDF8" Margin="10,8" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Border>
+                                    <Border Grid.Column="2" BorderBrush="#38BDF8" BorderThickness="1.5" CornerRadius="16" Margin="4">
+                                        <Grid>
+                                            <Viewport3D x:Name="RobVrRightViewport" />
+                                            <TextBlock Text="VR RIGHT EYE (+32mm IPD)" FontFamily="Consolas" FontSize="10" Foreground="#38BDF8" Margin="10,8" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+                                <Border x:Name="RobArHudPanel" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="10"
+                                        Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1" CornerRadius="4" Padding="8,5" IsHitTestVisible="False">
+                                    <TextBlock x:Name="RobArHudText" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource Brush.Accent}"
+                                               Text="AR/VR SPATIAL HUD · Tag#101 · Tag#204 · Tag#308" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <Grid>
+                                <Canvas x:Name="RobLidarCanvas" SizeChanged="OnLidarCanvasResize" />
+                                <TextBlock Text="360° 2D LiDAR OCCUPANCY SCAN + ISO/TS 15066 SAFETY RINGS (GREEN SAFE · YELLOW SLOW · RED E-STOP)"
+                                           FontSize="10" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Margin="8,5" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 4: DIFFERENTIAL-DRIVE MOBILE ROBOT + ZIEGLER-NICHOLS PID TUNER -->
+            <TabItem Header="4. Mobile Robot (Coulter Pure-Pursuit) &amp; PID Tuner">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="340" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="Mobile Robot &amp; Servo PID Parameters" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Lookahead Ld (m):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="RobMobLookBox" Text="0.35" Margin="0,2" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Cruise Speed (m/s):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="RobMobSpeedBox" Text="0.75" Margin="0,2" />
+                                        <CheckBox Grid.Row="2" Grid.ColumnSpan="2" x:Name="RobMobObsCheck" Content="APF Obstacle Avoidance (3 Obstacles)"
+                                                  IsChecked="True" Margin="0,4" Checked="OnRunMobileAndPid" Unchecked="OnRunMobileAndPid" />
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="PID Kp / Ki / Kd:" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="RobPidKpBox" Text="18.0" Width="46" Margin="0,0,4,0" />
+                                            <TextBox x:Name="RobPidKiBox" Text="24.0" Width="46" Margin="0,0,4,0" />
+                                            <TextBox x:Name="RobPidKdBox" Text="2.8" Width="46" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Plant wn / zeta:" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="RobPlantWnBox" Text="6.0" Width="70" Margin="0,0,6,0" />
+                                            <TextBox x:Name="RobPlantZetaBox" Text="0.55" Width="70" />
+                                        </StackPanel>
+                                        <Button Grid.Row="5" Grid.ColumnSpan="2" Content="Auto-Tune PID (Ziegler-Nichols)" Click="OnAutoTunePid" Margin="0,5,0,0" Padding="8,4" />
+                                    </Grid>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Simulate Path + PID" Click="OnRunMobileAndPid" Padding="10,5"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" Margin="0,0,6,2" />
+                                        <Button Content="Export Path CSV..." Click="OnExportMobileCsv" Padding="8,5" Margin="0,0,6,2" />
+                                        <Button Content="Hybrid-A* · MPPI · SLAM · Swarm (AD3)" Click="OnRunRobTab4Ad3NavSwarm" Padding="8,5" Margin="0,0,6,2" />
+                                        <Button Content="Live Occupancy SLAM (AF0)" Click="OnRunRobTab4SlamStepAf0" Padding="8,5" Margin="0,0,6,2" />
+                                        <Button Content="SLAM Loop + UAV + Swarm CBF (AG3)" Click="OnRunRobTab4LiveSlamSwarmAg3" Padding="8,5" Margin="0,0,6,2" />
+                                        <Button Content="▶ Play SLAM + Ackermann Nav2 (AH3)" Click="OnRunRobTab4PlaySlamAckermannAh3" Padding="8,5" Margin="0,0,0,2" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="Pure-Pursuit &amp; Step-Response Metrics">
+                                <TextBox x:Name="RobMobReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11" Height="230" VerticalScrollBarVisibility="Auto" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="6" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="4">
+                            <Grid>
+                                <Canvas x:Name="RobMobCanvas" SizeChanged="OnMobCanvasResize" />
+                                <TextBlock Text="DIFFERENTIAL-DRIVE COULTER PURE-PURSUIT PATH TRACKING (DASHED = WAYPOINTS, CYAN = ROBOT PATH)"
+                                           FontSize="10" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Margin="8,5" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                        <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Text="CLOSED-LOOP SERVO PID &amp; INTERACTIVE COSTMAP / WRIST-CAM ARENA (AD3)"
+                                           FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                        <controls:DetachableHost x:Name="RobPidAndSlamHost" Grid.Column="0" HostId="RobPidAndSlamHost" WindowTitle="Mobile PID / SLAM / Ackermann Monitor" />
+                                    <controls:NativeRobotArenaCanvas x:Name="RobArenaCanvas" Grid.Column="1" Width="280" Margin="6,0,0,0" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 5: ADVANCED ROBOTICS (6-DOF POSE IK + DH, MOVEJ VS MOVEL, RNE DYNAMICS, A*/RRT*/EKF-SLAM, URDF/DELTA/UAV, GRADER) -->
+            <TabItem Header="5. Advanced Kinematics · RNE Dynamics · A*/RRT*/EKF-SLAM · Delta/UAV · Grader">
+                <Grid Margin="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="355" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                        <StackPanel>
+                            <GroupBox Header="Advanced Robotics &amp; Autonomous Module">
+                                <StackPanel>
+                                    <ComboBox x:Name="RobAdvTierCombo" SelectedIndex="0" SelectionChanged="OnRobAdvTierChanged" Margin="0,0,0,4">
+                                        <ComboBoxItem Content="Tier Lens: All Levels (Expert 54 Modules)" />
+                                        <ComboBoxItem Content="Tier Lens: K-12 / Associate" />
+                                        <ComboBoxItem Content="Tier Lens: B.Sc. (IEEE Core)" />
+                                        <ComboBoxItem Content="Tier Lens: M.Sc. (Dynamics/SLAM)" />
+                                        <ComboBoxItem Content="Tier Lens: Ph.D. &amp; Industry (ISO)" />
+                                    </ComboBox>
+                                    <TextBox x:Name="RobAdvSearchBox" ToolTip="Search 54 modules (e.g. SLAM, 6-DOF, D* Lite, Zhang, TCP, ISO)"
+                                             TextChanged="OnRobAdvSearchChanged" Margin="0,0,0,4" />
+                                    <ListBox x:Name="RobAdvCatalogList" Height="145" Margin="0,0,0,4" FontSize="11"
+                                             SelectionChanged="OnRobAdvCatalogSelected"
+                                             Background="{DynamicResource Brush.SurfaceAlt}"
+                                             BorderBrush="{DynamicResource Brush.Border}" />
+                                    <ComboBox x:Name="RobAdvModeCombo" SelectedIndex="49" SelectionChanged="OnRobAdvParamChanged" Margin="0,2">
+                                        <ComboBoxItem Content="1. Full 6-DOF Pose IK (X,Y,Z + RPY) &amp; D-H Matrix" />
+                                        <ComboBoxItem Content="2. MoveJ (Joint Quintic) vs MoveL (Cartesian SLERP)" />
+                                        <ComboBoxItem Content="3. RNE Dynamics: PID vs Computed Torque vs Adaptive vs ISO Impedance" />
+                                        <ComboBoxItem Content="4. A* Grid vs RRT* Path Planner &amp; EKF-SLAM (3σ Ellipses)" />
+                                        <ComboBoxItem Content="5. URDF XML Parser · 3-DOF Delta Parallel · 6-DOF Quadrotor" />
+                                        <ComboBoxItem Content="6. Robotics Monte Carlo Payload &amp; Guided Auto-Grader" />
+                                        <ComboBoxItem Content="7. Full URDF 3D SE(3) Chain Loader + URScript Export" />
+                                        <ComboBoxItem Content="8. Monte Carlo Localization (AMCL) &amp; Pose-Graph Loop-Closure SLAM" />
+                                        <ComboBoxItem Content="9. DWA Moving-Obstacle Planner &amp; Nonlinear iLQR Swing-Up" />
+                                        <ComboBoxItem Content="10. Eye-in-Hand Visual Servoing (IBVS) + Mystery Fault" />
+                                        <ComboBoxItem Content="11. 6-DOF Jacobian Statics (τ=J^T F), SVD Singularity &amp; Self-Collision" />
+                                        <ComboBoxItem Content="12. Full-State NMPC Obstacle Avoidance (Receding Horizon)" />
+                                        <ComboBoxItem Content="13. Bipedal ZMP / LIPM Walking Stability (IEEE RAS)" />
+                                        <ComboBoxItem Content="14. 3D Point-Cloud Arun-Horn ICP &amp; VIO Drift Fusion" />
+                                        <ComboBoxItem Content="15. ROS 2 rosbridge JSON + KUKA/ABB/FANUC + ISO/TS 15066" />
+                                        <ComboBoxItem Content="16. Coupled BLDC-FOC (Clarke/Park) + SVPWM Dead-Time &amp; Thermal Tj" />
+                                        <ComboBoxItem Content="17. Analog Servo Sensors (LVDT Demod · Resolver R/D · Load-Cell)" />
+                                        <ComboBoxItem Content="18. Electro-Hydraulic Servo-Valve + Soft Pneumatic PCC Arm" />
+                                        <ComboBoxItem Content="19. LuGre Stribeck Friction + Diploma IR Line-Follower Rover" />
+                                        <ComboBoxItem Content="20. Sim-to-Real Domain-Randomized RL + Live rosbridge JSON" />
+                                        <ComboBoxItem Content="21. [Diploma/B.Sc.] Hardware Analog Op-Amp PID (±12V Anti-Windup)" />
+                                        <ComboBoxItem Content="22. [B.Sc./M.Sc.] Hand-Eye Calibration (AX=XB) + EtherCAT CiA 402 Jitter" />
+                                        <ComboBoxItem Content="23. [M.Sc./Ph.D.] LCP Rigid-Body Grasp Force-Closure &amp; 6-DOF Stewart IK" />
+                                        <ComboBoxItem Content="24. [M.Sc./Ph.D.] RGB-D Depth Cloud + AprilTag 36h11 SE(3) Pose RMSE" />
+                                        <ComboBoxItem Content="25. [Industry] ISO/TS 15066 SSM Dynamic Separation &amp; Workcell Energy" />
+                                        <ComboBoxItem Content="26. [K-12] 8-Sensor IR Line-Follower PID &amp; S-Turn Track Arena" />
+                                        <ComboBoxItem Content="27. [B.Sc.] Ackermann vs Mecanum Drive &amp; Quaternion SLERP" />
+                                        <ComboBoxItem Content="28. [B.Sc.] H-Bridge 18A Motor Stall, Battery Sag &amp; Brownout" />
+                                        <ComboBoxItem Content="29. [B.Sc.] Thermocouple K-Type + Wheatstone Strain &amp; Hall Tachometer" />
+                                        <ComboBoxItem Content="30. [M.Sc.] Hybrid Position/Force Compliance Control (Raibert-Craig)" />
+                                        <ComboBoxItem Content="31. [ISO/TS 15066 &amp; ISO 9283] Effective Mass m_R &amp; Pose Repeatability" />
+                                        <ComboBoxItem Content="32. [S2 K-12] Interactive Line Arena + Arduino .ino &amp; IMU Allan/Madgwick" />
+                                        <ComboBoxItem Content="33. [S2 B.Sc.] Stepper 1/32 Microstepping &amp; 7-DOF DLS IK Obstacle Avoid" />
+                                        <ComboBoxItem Content="34. [S2 M.Sc.] AMCL Particle Filter LiDAR Raycast &amp; Pose-Graph SLAM" />
+                                        <ComboBoxItem Content="35. [S2 Ph.D./ISO] Quad SE(3) + ISO 13849-1 PLd + Wave Teleoperation" />
+                                        <ComboBoxItem Content="36. [T2 K-12/Assoc] Live Animated Line Arena + 8-IR + M/T Velocity" />
+                                        <ComboBoxItem Content="37. [T2 IEEE RAS] SLAM Costmap Inflation + LiDAR Navigation" />
+                                        <ComboBoxItem Content="38. [T2 IEC 61158] 4-20mA HART FSK + Analog Tach vs Digital Servo" />
+                                        <ComboBoxItem Content="39. [T2 ISO 9283/13849] 30-Cycle Repeatability + Safety PLd Audit" />
+                                        <ComboBoxItem Content="40. [U2 IEEE RAS] Parsed URDF XML Chain + 3D FK Sync" />
+                                        <ComboBoxItem Content="41. [U2 IEEE RAS] Interactive Draw-Walls SLAM + LiDAR Raycast" />
+                                        <ComboBoxItem Content="42. [U2 IEEE Std] Full Analog Lead-Lag + Class AB + Tach Servo vs ZOH" />
+                                        <ComboBoxItem Content="43. [V4 K-12] Pure Analog Braitenberg / LDR Bridge Rover (No MCU)" />
+                                        <ComboBoxItem Content="44. [V4 B.Sc.] MOSFET H-Bridge Dead-Time / Flyback + Quad X4" />
+                                        <ComboBoxItem Content="45. [V4 B.Sc.] Dynamic URDF Parser (&lt;origin&gt;/&lt;axis&gt;/&lt;limit&gt;) + 3D" />
+                                        <ComboBoxItem Content="46. [V4 M.Sc.] Real Grid A* on User Walls + Log-Odds SLAM" />
+                                        <ComboBoxItem Content="47. [V4 M.Sc.] Real-Time RK4 Arm Dynamics + External Wrench Push" />
+                                        <ComboBoxItem Content="48. [V4 Ph.D.] LCP Coulomb Friction Grasp + Wave-Variable Teleop" />
+                                        <ComboBoxItem Content="49. [V4 Industry] ISO/TS 15066 Safety Zones + KUKA KRL &amp; G02/G03" />
+                                        <ComboBoxItem Content="50. [W4 M.Sc.] Full 3D 6-DOF RNE Dynamics &amp; Computed Torque" />
+                                        <ComboBoxItem Content="51. [W4 B.Sc.] 4-Bar Grashof Mechanism + 6-Joint S-Curve / LSPB" />
+                                        <ComboBoxItem Content="52. [W4 M.Sc./PhD] Dynamic D* Lite Obstacle Replan + Multi-Robot" />
+                                        <ComboBoxItem Content="53. [W4 M.Sc.] Robot Vision Lab (Zhang Calib + Stereo + PBVS/IBVS)" />
+                                        <ComboBoxItem Content="54. [W4 Industry] 4-Pt TCP + ISO 13849-1 Cat.3 PLd + Workcell Audit" />
+                                        <ComboBoxItem Content="55. [X4 IEEE RAS] All 8-Branch 6R IK + Singularity &amp; Cond(J)" />
+                                        <ComboBoxItem Content="56. [X4 AGMA] Slider-Crank, 3-4-5 Cam-Follower &amp; Harmonic Drive" />
+                                        <ComboBoxItem Content="57. [X4 M.Sc.] Interactive TCP Compliance Drag, C-Space &amp; Cart-Pole" />
+                                        <ComboBoxItem Content="58. [X4 TVET/Swarm] ORCA Multi-Robot + HC-SR04 / Stepper / 4X Enc" />
+                                        <ComboBoxItem Content="59. [X4 ISO 9283] 3D Software Workcell + 30-Cycle Repeatability + KRL" />
+                                        <ComboBoxItem Content="60. [X4 Analog Twin] All-Analog Op-Amp/Tach vs Digital Servo + RDC" />
+                                    </ComboBox>
+                                    <Grid Margin="0,5,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="135" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock x:Name="RobAdvParam1Label" Grid.Row="0" Grid.Column="0" Text="Pose X / Y / Z (m):" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="RobAdvXBox" Text="0.42" Width="62" Margin="0,0,4,0" />
+                                            <TextBox x:Name="RobAdvYBox" Text="0.18" Width="62" Margin="0,0,4,0" />
+                                            <TextBox x:Name="RobAdvZBox" Text="0.34" Width="62" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="RobAdvParam2Label" Grid.Row="1" Grid.Column="0" Text="Roll / Pitch / Yaw (°):" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="RobAdvRollBox" Text="0" Width="62" Margin="0,0,4,0" />
+                                            <TextBox x:Name="RobAdvPitchBox" Text="90" Width="62" Margin="0,0,4,0" />
+                                            <TextBox x:Name="RobAdvYawBox" Text="15" Width="62" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="RobAdvParam3Label" Grid.Row="2" Grid.Column="0" Text="True Load (kg) / Stiff:" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                            <TextBox x:Name="RobAdvLoadBox" Text="3.5" Width="94" Margin="0,0,6,0" />
+                                            <TextBox x:Name="RobAdvStiffBox" Text="1200" Width="94" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="RobAdvParam4Label" Grid.Row="3" Grid.Column="0" Text="Odom Noise / Gust (N):" VerticalAlignment="Center" />
+                                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="RobAdvNoiseBox" Text="1.0" Margin="0,2" />
+                                    </Grid>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Run Advanced Robotics Module" Click="OnRunRobAdvModule" Padding="10,6" Margin="0,0,5,4"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <Button Content="Pin Ref" Click="OnPinRobAdvRef" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Clear Ref" Click="OnClearRobAdvRef" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Live HW Tap" Click="OnPullLiveHwTapRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Live EnfDevice" Click="OnPullLiveEnfDeviceRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="ROSBridge v2" Click="OnConnectRosBridgeRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Offline URDF/SLAM" Click="OnLoadOfflineDatasetRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Open .urdf" Click="OnOpenUrdfRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Export .ino" Click="OnExportInoRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Export .gcode" Click="OnExportGcodeRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Clear Walls" Click="OnClearWallsRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Export KRL" Click="OnExportKrlRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="HTML+SVG Report" Click="OnExportHtmlReportRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Guide FA/EN" Click="OnShowBilingualGuideRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Batch Grade" Click="OnOfflineBatchGradeRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Slotine-Li · ISO 9283 · Code (AD3)" Click="OnRunRobTab5Ad3IsoCodegen" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="30-Cycle ISO 9283 · ROS2 (AE3)" Click="OnRunRobTab5Ae3IsoRos2" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Offline ROS2 + URDF + Cert (AF3/AF4)" Click="OnRunRobTab5Ros2CertAf3" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Export ROS2 Workspace Folder…" Click="OnRunRobTab5ExportRos2FolderAg3" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Save Cert .html…" Click="OnRunRobTab5SaveCertAg0" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button Content="Pull CrossLab Bus" Click="OnPullCrossLabBusRob" Padding="8,6" Margin="0,0,5,4" />
+                                        <Button x:Name="RobAdvPlayBtn" Content="▶ Play Arena" Click="OnToggleRobArenaAnim" Padding="8,6" Margin="0,0,0,4" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+                            <GroupBox Header="D-H Table / URDF / IEEE-ISO Telemetry">
+                                <TextBox x:Name="RobAdvReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                         FontFamily="Consolas" FontSize="11" Height="320" VerticalScrollBarVisibility="Auto" />
+                            </GroupBox>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="6" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <controls:KpiSummaryBar x:Name="RobAdvKpiBar" Grid.Row="0" />
+                        <Border Grid.Row="1" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                <TextBlock x:Name="RobAdvTopTitle" Grid.Row="0" Text="TRAJECTORY / DYNAMICS / SLAM / QUADROTOR RESPONSE" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition x:Name="RobAdvSpatialCol" Width="290" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="RobAdvTopChart" Grid.Column="0" />
+                                    <controls:Native3DSceneViewport x:Name="RobAdv3dScene" Grid.Column="0" Visibility="Collapsed" />
+                                    <Border Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4">
+                                        <Canvas x:Name="RobAdvSpatialCanvas" ClipToBounds="True" Background="Transparent"
+                                                SizeChanged="OnRobAdvSpatialSizeChanged"
+                                                MouseLeftButtonDown="OnRobAdvSpatialMouseDown" />
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                        <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />
+                        <Border Grid.Row="3" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                <TextBlock x:Name="RobAdvBotTitle" Grid.Row="0" Text="JOINT VELOCITY / CONTACT FORCE / 3σ COVARIANCE / ATE" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="290" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:NativeLinePlot x:Name="RobAdvBotChart" Grid.Column="0" />
+                                    <controls:NativeMesh3DPlot x:Name="RobAdvMesh3d" Grid.Column="1" Margin="6,0,0,0" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <StackPanel Grid.Row="2">
+            <Border x:Name="RobTheoryDrawer" Visibility="Collapsed" Padding="10,8" Margin="0,4,0,2"
+                    Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1" CornerRadius="6">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
+                        <Button Content="فارسی / EN" Click="OnToggleRobTheoryLang" Padding="8,3" FontSize="11" Margin="0,0,5,0" />
+                        <Button Content="✕" Click="OnCloseRobTheoryDrawer" Padding="6,3" FontSize="11" />
+                    </StackPanel>
+                    <TextBlock x:Name="RobTheoryText" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource Brush.Text}"
+                               Text="ISO/IEEE Robotics Theory: Select any module or click فارسی/EN for bilingual (RTL/LTR) equations." />
+                </DockPanel>
+            </Border>
+            <TextBlock x:Name="RobFooterText" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="4,4,4,0"
+                       Text="Ready — Robotics 2D/3D/VR-AR Lab active." />
+        </StackPanel>
+    </Grid>
+</Window>

@@ -20,17 +20,40 @@ namespace Enf.OcsFFT.Core.Signals
         public const int MinRateHz = 1000;
         public const int StandardMinRateHz = 10000;
         public const int MaxRateHz = 10000000;
-        public const int MaxPerfRateHz = 20000000;
+        public const int MaxPerfRateHz = 48000000; // TIM4 240 MHz / 5 request ceiling, not validated throughput
+        public const int ExperimentalRateFloorHz = 24000000; // 24/30 are unverified; 40/48 have partial board reports
         public const int TimerClockHz = 240000000;
         public const int DefaultRateHz = 1000000;
         public const int MinDepth = 16;
-        public const int MaxDepth = 262144;
+        public const int MaxDepth = 262144; // protocol/finite board config, NOT host Live depth
+        public const int StreamedCaptureFloorSamples = 1000000; // opt-in depths at and above 1 M
+        public const int HostFreezeDefaultSamples = 5000000;
+        public const int HostFreezeMaximumSamples = 50000000;
+        /// <summary>UI host-record/trigger ladder; the STM32 single-shot buffer
+        /// stays 65,504. Larger host windows require continuous stream delivery.</summary>
+        public static readonly int[] RecordDepthPresets = new int[]
+        {
+            1000, 10000, 100000, 1000000, 5000000,
+            10000000, 20000000, 50000000
+        };
+
+        public static long HostBudgetForDepth(long chosenBytes, int selectedDepth)
+        {
+            return Math.Max(chosenBytes, (long)selectedDepth * sizeof(uint));
+        }
+
+        public static int HostFreezeLimitForDepth(int selectedDepth)
+        {
+            return Math.Max(HostFreezeDefaultSamples,
+                Math.Min(selectedDepth, HostFreezeMaximumSamples));
+        }
 
         /// <summary>R174.11 / R174.12: canonical preset ladder for the Logic
         /// Analyzer rate combo (index 0 = 1 MS/s default, index 3 = 10 MS/s
-        /// normal ceiling, index 4 = 20 MS/s Max-Performance ceiling). Every
-        /// preset in the standard 10 kS/s .. 20 MS/s bench range divides the
-        /// 240 MHz TIM4 clock with ZERO remainder.</summary>
+        /// normal ceiling, indices 4..7 = retained disabled 20/24/30/40
+        /// labels to preserve UI index mapping, index 8 = experimental
+        /// 48 MS/s Max-Perf request). TIM4 / 7 and / 4 are retired;
+        /// 48 MS/s throughput is not independently verified.</summary>
         public static readonly int[] PresetRatesHz = new int[]
         {
             1000000,
@@ -38,6 +61,10 @@ namespace Enf.OcsFFT.Core.Signals
             5000000,
             10000000,
             20000000,
+            24000000,
+            30000000,
+            40000000,
+            48000000,
             500000,
             200000,
             100000,
@@ -571,10 +598,10 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>Can the poll leg keep up, or is it a catch-up leg for
-        /// this configuration? For every rate the UI offers at any baud it
-        /// offers, the answer is no -- which is a fact about the transport,
-        /// not a defect, and is why `dropped` is reported rather than
-        /// prevented.</summary>
+        /// this configuration? This depends on baud, edge density and rate:
+        /// at 1 Mbaud a fully-toggling signal fits only the 1/10/20 kS/s
+        /// presets. Faster dense captures may report `dropped`; a quieter
+        /// signal can fit at a higher sample rate.</summary>
         public static bool PollKeepsUp(double rateHz, double samplesPerEdge,
             long baud)
         {
@@ -636,23 +663,38 @@ namespace Enf.OcsFFT.Core.Signals
             return rateHz >= MinRateHz && rateHz <= MaxRateHz;
         }
 
-        /// <summary>R174.12: mode-aware rate ceiling (10 MS/s normal, 20 MS/s when
+        /// <summary>R174.12: mode-aware rate ceiling (10 MS/s normal, TIM4 / 5 when
         /// competing DMA/SDRAM engines are hardware-quiesced via Max Performance).</summary>
         public static int CeilingForMode(bool maxPerf)
         {
             return maxPerf ? MaxPerfRateHz : MaxRateHz;
         }
 
-        public static bool AcceptRateMode(int rateHz, bool maxPerf)
+        /// <summary>Do not expose retired /7 via a custom dial that rounds to it.</summary>
+        public static bool IsRetiredTimerStep(int rateHz)
         {
-            return rateHz >= MinRateHz && rateHz <= CeilingForMode(maxPerf);
+            if (rateHz <= 0) return false;
+            int psc, arr;
+            SolveTimerRate(rateHz, out psc, out arr);
+            return psc == 0 && arr == 6;
         }
 
-        /// <summary>R174.12: standard H7 bench dial window (10 kS/s .. 10 MS/s normal,
-        /// 10 kS/s .. 20 MS/s in Max Performance).</summary>
+        public static bool AcceptRateMode(int rateHz, bool maxPerf)
+        {
+            // The only request above the normal ceiling currently enabled in
+            // Max-Perf is the explicit /5 step. Do not let custom dial values
+            // quantize into /5 (or /7), or silently run 20/24/30/40 in the
+            // hardware-quiesced state without their own acceptance evidence.
+            return rateHz >= MinRateHz
+                && (rateHz <= MaxRateHz || (maxPerf && rateHz == MaxPerfRateHz))
+                && !IsRetiredTimerStep(rateHz);
+        }
+
+        /// <summary>H7 bench dial: normal rates through 10 MS/s, plus exactly
+        /// 48 MS/s when Max Performance is enabled (experimental).</summary>
         public static bool AcceptStandardBoardRate(int rateHz, bool maxPerf)
         {
-            return rateHz >= StandardMinRateHz && rateHz <= CeilingForMode(maxPerf);
+            return rateHz >= StandardMinRateHz && AcceptRateMode(rateHz, maxPerf);
         }
 
         /// <summary>R174.12: exact STM32H743 TIM4 (240 MHz) integer-divisor solver,
@@ -685,6 +727,15 @@ namespace Enf.OcsFFT.Core.Signals
         {
             int psc, arr;
             return SolveTimerRate(requestedHz, out psc, out arr);
+        }
+
+        /// <summary>Bound high-rate LIVE re-decode to 5 ms of newest raw samples.
+        /// This never truncates the record or a frozen/Stop decode.</summary>
+        public static long LiveDecodeSpanForRate(long requestedSamples, int rateHz)
+        {
+            if (rateHz < 40000000 || requestedSamples <= 0) return requestedSamples;
+            long fiveMs = (long)rateHz / 200L;
+            return Math.Min(requestedSamples, Math.Max(2L, fiveMs));
         }
 
         public static bool AcceptDepth(int depth)
@@ -786,12 +837,11 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>How many back-to-back reads one pass of the poll loop
         /// should be willing to make.
         ///
-        /// A fixed four reads is 32 768 samples: a whole ring at 1 MS/s and
-        /// barely half a lap at 20 MS/s. Sizing it to the ring means a single
-        /// pass can always drain one lap, which is the only budget that keeps
-        /// up with a writer that laps. Clamped to [4, 64] -- never fewer than
-        /// the four it used to do, and never so many that one pass monopolises
-        /// the worker.</summary>
+        /// The ring/slice ratio is only a QUIET-signal budget: a dense
+        /// signal hits the 236-pair limit after as few as 236 samples per
+        /// read. Neither this budget nor a short sleep can overcome the
+        /// serial-link throughput ceiling (see MaxPollRateForBaud). Clamped
+        /// to [4, 64] to avoid monopolising the worker.</summary>
         public static int PollDrainReadsFor(int depth, int rateHz)
         {
             if (depth <= 0) return 4;
@@ -800,6 +850,16 @@ namespace Enf.OcsFFT.Core.Signals
             if (reads < 4L) reads = 4L;
             if (reads > 64L) reads = 64L;
             return (int)reads;
+        }
+
+        /// <summary>A full 236-pair reply can represent just 236 samples
+        /// on a toggling signal. A reply shorter than half a scan is NOT
+        /// proof that the poll ring is empty. Below 236 samples the reply
+        /// cannot have exhausted its pair budget; a later pass may still
+        /// find more as the DMA advances. No claim of real-time throughput.</summary>
+        public static bool PollReplyMayHaveBacklog(int expandedSamples)
+        {
+            return expandedSamples >= StreamReadMaxPairs;
         }
 
         /// <summary>Why a configuration would be refused, or empty when it is
@@ -813,11 +873,11 @@ namespace Enf.OcsFFT.Core.Signals
         public static string ExplainMode(int rateHz, int depth, ushort mask, ushort value, int pre,
             int groups, bool maxPerf)
         {
-            int ceiling = CeilingForMode(maxPerf);
             if (!AcceptRateMode(rateHz, maxPerf))
             {
-                return "the sample rate must be " + MinRateHz + ".." + ceiling + " Hz (asked "
-                    + rateHz + ")";
+                return "the sample rate must be " + MinRateHz + ".." + MaxRateHz
+                    + " Hz, or exactly " + MaxPerfRateHz + " Hz with Max-Perf"
+                    + (maxPerf ? "" : " enabled") + " (asked " + rateHz + ")";
             }
             if (!AcceptDepth(depth))
             {

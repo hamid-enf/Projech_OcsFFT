@@ -172,12 +172,12 @@ def main():
     app_kb = 460.42 - 262160 / 1024.0
     total13 = app_kb + 131088 / 1024.0 + 65536 / 1024.0
     total14 = app_kb + 262160 / 1024.0 + 131072 / 1024.0
-    check("E6 HIS MAP'S LAW: the default ceiling is 13 (his app %.1f K + "
-          "128.0 arena + 64.0 scratch = %.1f K of 512 fits; the 14 default "
-          "would have needed %.1f K - his map caught the misfit before his "
-          "build)" % (app_kb, total13, total14),
-          "#define ENF_FFT_MAX_LOG2 13u" in enf_h_text
-          and total13 < 512 and total14 > 512
+    dtcm_total = (4096 * 4 * 2) + (2049 * 8) + (2049 * 4) * 2 + (2 * 4096 * 4) + 64
+    check("E6 HIS MAP'S LAW (R718): default ceiling is 12 (4096-pt DTCM = %.1f K "
+          "<= 128 K DTCMRAM, freeing 192.1 K of RAM_D1; LOG2=13 %.1f K / LOG2=14 "
+          "%.1f K exceed DTCM)" % (dtcm_total / 1024.0, total13, total14),
+          "#define ENF_FFT_MAX_LOG2 12u" in enf_h_text
+          and dtcm_total < 131072 and total13 < 512 and total14 > 512
           and "204.40" in enf_h_text)
 
     runsh = src("firmware/enf/tests/run.sh")

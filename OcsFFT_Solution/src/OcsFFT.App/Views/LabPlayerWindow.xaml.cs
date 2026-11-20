@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - App / Views / LabPlayerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R145 (E4.4, the Education pack UI): the student workbench - load a lab
@@ -28,10 +28,18 @@ namespace Enf.OcsFFT.App.Views
         private bool _graded;
         private LabGrade _grade;
         private bool _examLocked;
+        private string _lastGateReason = "";
+        private SafetyConsentRecord _lastConsent;
 
         public LabPlayerWindow()
         {
             InitializeComponent();
+        }
+
+        private void OnOpenExpansionHub(object sender, RoutedEventArgs e)
+        {
+            var w = new LabExpansionHubWindow { Owner = this };
+            w.Show();
         }
 
         // ---- loading ------------------------------------------------------
@@ -64,10 +72,55 @@ namespace Enf.OcsFFT.App.Views
                 SetStatus("INVALID LAB - " + ex.Message, FailBrush);
                 return;
             }
+
+            // F-05/F-07: Evaluate safety consent BEFORE mutating _lab, _answers, or _examLocked.
+            string desc = lab.Description ?? "";
+            SafetyConsentRecord consent = null;
+            if (lab.SafetyProfile != null && lab.SafetyProfile.MandatoryWarnings != null && lab.SafetyProfile.MandatoryWarnings.Count > 0)
+            {
+                desc += "\nSAFETY (LX-07): " + string.Join(" | ", lab.SafetyProfile.MandatoryWarnings);
+                if (lab.SafetyProfile.RequiresExplicitConsent)
+                {
+                    var ans = MessageBox.Show(this,
+                        "Safety Confirmation Required for '" + lab.Name + "':\n\n"
+                        + string.Join("\n• ", lab.SafetyProfile.MandatoryWarnings)
+                        + "\n\nDo you confirm these safety checks before proceeding?",
+                        "Lab Safety Gate (LX-07)", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                    if (ans != MessageBoxResult.Yes)
+                    {
+                        _lab = null;
+                        _answers = null;
+                        _index = -1;
+                        _graded = false;
+                        _grade = null;
+                        _examLocked = false;
+                        _lastGateReason = "";
+                        _lastConsent = null;
+                        Title = "Lab Player — course mode";
+                        LabNameText.Text = "—";
+                        LabDescText.Text = "";
+                        StepList.Items.Clear();
+                        PromptText.Text = "Load a lab to begin.";
+                        SaveReportButton.IsEnabled = false;
+                        SetStatus("Safety consent declined — lab cancelled.", FailBrush);
+                        return;
+                    }
+                    consent = new SafetyConsentRecord
+                    {
+                        LabId = lab.Name ?? "",
+                        OperatorName = string.IsNullOrWhiteSpace(StudentNameBox.Text) ? "Student" : StudentNameBox.Text.Trim(),
+                        Accepted = true,
+                        CheckedItems = lab.SafetyProfile.MandatoryWarnings.Count,
+                        TimestampUtc = DateTime.UtcNow
+                    };
+                }
+            }
+
             _lab = lab;
             _answers = new LabAnswer[lab.Steps.Count];
             _graded = false;
             _grade = null;
+            _lastConsent = consent;
             // R147: exam mode — a SOFT lock against accidental closes until
             // the student submits (not a proctoring vault; documented).
             _examLocked = lab.Exam;
@@ -75,7 +128,35 @@ namespace Enf.OcsFFT.App.Views
                 ? "Lab Player — EXAM MODE (locked until you submit)"
                 : "Lab Player — course mode";
             LabNameText.Text = lab.Name;
-            LabDescText.Text = lab.Description;
+            string gateNote = "";
+            bool gated = false;
+            _lastGateReason = "";
+            bool hasCurrentModule = false;
+            Services.ScopeTapRunHeader hdr = Services.ScopeTapHub.Current;
+            if (hdr != null && hdr.Units != null)
+            {
+                for (int u = 0; u < hdr.Units.Length; u++)
+                {
+                    if (string.Equals(hdr.UnitOf(u), "A", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasCurrentModule = true;
+                        break;
+                    }
+                }
+            }
+            if (lab.Capabilities != null)
+            {
+                Enf.OcsFFT.Core.Devices.DeviceCapabilities caps =
+                    Services.ScopeTapHub.LiveBoard != null ? Services.ScopeTapHub.LiveBoard.Capabilities : null;
+                string gateReason;
+                if (!LabGating.Check(lab.Capabilities, caps, hasCurrentModule, null, out gateReason))
+                {
+                    gated = true;
+                    _lastGateReason = gateReason;
+                    gateNote = "  [LAB GATED (LX-04): " + gateReason + "]";
+                }
+            }
+            LabDescText.Text = desc;
             StepList.Items.Clear();
             for (int i = 0; i < lab.Steps.Count; i++)
             {
@@ -89,8 +170,8 @@ namespace Enf.OcsFFT.App.Views
             }
             SetStatus("Lab loaded - " + lab.Steps.Count + " step(s). Work through them, "
                 + "then Submit answers."
-                + (lab.Exam ? "  EXAM MODE: the window stays open until you submit."
-                            : ""), lab.Exam ? FailBrush : PassBrush);
+                + (lab.Exam ? "  EXAM MODE: the window stays open until you submit." : "")
+                + gateNote, (lab.Exam || gated) ? FailBrush : PassBrush);
             _index = -1;
             SelectStep(0);
         }
@@ -98,8 +179,8 @@ namespace Enf.OcsFFT.App.Views
         private static string ShortPrompt(string prompt)
         {
             if (prompt == null) return "";
-            return prompt.Length <= 48 ? prompt
-                : prompt.Substring(0, 48) + "…";
+            return prompt.Length <= 96 ? prompt
+                : prompt.Substring(0, 96) + "…";
         }
 
         // ---- step rendering -----------------------------------------------
@@ -345,8 +426,15 @@ namespace Enf.OcsFFT.App.Views
             string html;
             try
             {
+                var extras = (!string.IsNullOrWhiteSpace(_lastGateReason) || _lastConsent != null)
+                    ? new LabReportExtras
+                    {
+                        GateReason = _lastGateReason,
+                        SafetyConsent = _lastConsent
+                    }
+                    : null;
                 html = LabReport.BuildHtml(_lab, _grade, _answers,
-                    StudentNameBox.Text);
+                    StudentNameBox.Text, extras);
             }
             catch (Exception ex)
             {
@@ -413,6 +501,28 @@ namespace Enf.OcsFFT.App.Views
             var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
             brush.Freeze();
             return brush;
+        }
+
+        private void OnRunLabPlayerAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            var pkg = Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.CreateSignedExamPackage(
+                "IEEE-AA3-01", "DSP/RF", "IEEE Std 1241 / 181", 104, 11.45, "OcsFFT-Offline-Key");
+            bool verified = Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.VerifyExamPackage(pkg, "OcsFFT-Offline-Key");
+            if (LabNameText != null) LabNameText.Text = "IEEE 181/1241 Offline Lab Twin";
+            if (LabDescText != null) LabDescText.Text = "HMAC-SHA256 Verified=" + verified + " | FaultCode=" + pkg.HiddenFaultCode + " | " + pkg.PromptEn;
+            SetStatus("[AA3 Offline Lab Twin] Twin=" + (twin ? "ON" : "OFF") + " | Signed Exam HMAC Valid=" + verified + ".", PassBrush);
+        }
+
+        private void OnRunLabAb3Tier(object sender, RoutedEventArgs e)
+        {
+            string tier = "B.Sc.";
+            if (Ab3TierCombo != null && Ab3TierCombo.SelectedItem is ComboBoxItem cbi && cbi.Content != null)
+                tier = cbi.Content.ToString();
+            string summary = Enf.OcsFFT.Core.Signals.AnalogDigitalPhaseAB3Engine.BuildOfflineTieredCurriculumSummary(tier);
+            if (LabNameText != null) LabNameText.Text = "Offline Tiered Lab [" + tier + "]";
+            if (LabDescText != null) LabDescText.Text = summary.Replace("\r\n", "  |  ");
+            SetStatus("[AB3 Offline Tiered Curriculum] Loaded " + tier + " module.", PassBrush);
         }
 
         private sealed class StepRow

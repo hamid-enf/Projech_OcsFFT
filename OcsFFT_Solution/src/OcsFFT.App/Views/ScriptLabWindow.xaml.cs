@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / ScriptLabWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R178 (E3.7): the in-app script editor — the last open generation gap
@@ -362,5 +362,22 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 #endif
+
+        private void OnRunScriptAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            string r1 = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand("*IDN?", 3.3, 1000.0, !twin);
+            string r2 = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand("MEAS:FREQ?", 3.3, 1000.0, false);
+            string r3 = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand(":SYST:ERR?", 3.3, 1000.0, false);
+            if (ScriptBox != null)
+            {
+                ScriptBox.Text = "// IEEE 488.2 / SCPI Offline Benchmark Script (AA3)\r\n"
+                    + "app.Log(app.Scpi(\"*IDN?\"));\r\n"
+                    + "app.Log(app.Scpi(\"MEAS:FREQ?\"));\r\n"
+                    + "app.Log(app.Scpi(\":SYST:ERR?\"));\r\n";
+            }
+            if (OutputBox != null) OutputBox.Text = r1 + "\r\n" + r2 + "\r\n" + r3;
+            if (StatusText != null) StatusText.Text = "[AA3 IEEE 488.2 Script Twin] Offline=" + twin + " · 3 SCPI steps executed.";
+        }
     }
 }

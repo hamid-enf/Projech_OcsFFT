@@ -318,11 +318,11 @@ def win_laws(text):
         "pass_scope": re.search(
             r"var sliceBuffers = new SliceBuffers\(\);\s*\n\s*for \(int ji = 0;",
             body) is not None,
-        "threaded": "SliceCapture(capture, win.Start, win.End, buffers)" in body,
-        "sig": "SliceBuffers buffers)" in body,
+        "threaded": "SliceCapture(capture, win.Start, win.End, buffers, absoluteSeams)" in body,
+        "sig": "SliceBuffers buffers, int[] absoluteSeams)" in body,
         # a null cache still allocates, so other callers are unchanged
         "null_safe": "buffers != null" in body and "new uint[length]" in body,
-        "passed_in": "out windowsRun, out guardFrames, sliceBuffers);" in body,
+        "passed_in": "out windowsRun, out guardFrames, sliceBuffers, pass.AbsoluteSeams);" in body,
     }
 
 
@@ -344,8 +344,8 @@ for title, old, new, expect in [
     ("the second slot is dropped, so window/tail alternation thrashes",
      "private uint[] _older;", "", "two_slots"),
     ("SliceCapture stops taking the cache",
-     "SliceCapture(capture, win.Start, win.End, buffers)",
-     "SliceCapture(capture, win.Start, win.End, null)", "threaded"),
+     "SliceCapture(capture, win.Start, win.End, buffers, absoluteSeams)",
+     "SliceCapture(capture, win.Start, win.End, null, absoluteSeams)", "threaded"),
     ("the null-cache path is removed, breaking every other caller",
      "buffers != null", "false", "null_safe"),
 ]:

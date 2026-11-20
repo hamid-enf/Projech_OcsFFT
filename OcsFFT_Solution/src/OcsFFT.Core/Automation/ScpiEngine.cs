@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Automation / ScpiEngine.cs
 // ---------------------------------------------------------------------------
 // R116 (Epoch 2.4, SCPI v1): the platform as a scriptable instrument.
@@ -197,6 +197,13 @@ namespace Enf.OcsFFT.Core.Automation
         }
     }
 
+    /// <summary>LX-01: optional extension interface for instruments that
+    /// report per-channel engineering units ("V", "A", ...).</summary>
+    public interface IScpiUnitProvider
+    {
+        string GetChannelUnit(int channel1Based);
+    }
+
     /// <summary>The SCPI engine: registration table, mnemonic matching and
     /// the standard error queue around one IScpiInstrument.</summary>
     public sealed class ScpiEngine
@@ -256,15 +263,64 @@ namespace Enf.OcsFFT.Core.Automation
             get { return _errors.Count; }
         }
 
-        /// <summary>Execute one command line. Returns the response text for
+        /// <summary>Queue a transport-level SCPI error (e.g. -110 execution interrupted) so SYST:ERR? and *STB? reflect it.</summary>
+        public void QueueTransportError(int code, string message)
+        {
+            QueueError(code, message);
+        }
+
+        /// <summary>Execute one command line (supports IEEE 488.2 compound ';' chains). Returns the response text for
         /// queries, null for commands and rejected lines — errors are
         /// ALWAYS queued, never thrown.</summary>
         public string Execute(string line)
         {
-            ScpiCommand command;
+            if (line == null) return null;
+            string trimmed = line.Trim();
+            if (trimmed.Length == 0) return null;
+
+            string[] parts = trimmed.Split(';');
+            if (parts.Length == 1) return ExecuteSingle(parts[0], null);
+
+            var responses = new List<string>();
+            string[] lastPrefixNodes = null;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string part = parts[i].Trim();
+                if (part.Length == 0)
+                {
+                    QueueError(-102, "Syntax error: empty command segment in compound line.");
+                    continue;
+                }
+                ScpiCommand parsed;
+                string res = ExecuteSingle(part, lastPrefixNodes, out parsed);
+                if (res != null) responses.Add(res);
+                if (parsed != null && !parsed.IsCommon && parsed.Nodes != null && parsed.Nodes.Length > 1)
+                {
+                    lastPrefixNodes = new string[parsed.Nodes.Length - 1];
+                    Array.Copy(parsed.Nodes, 0, lastPrefixNodes, 0, parsed.Nodes.Length - 1);
+                }
+                else if (parsed != null && (parsed.IsCommon || part.StartsWith(":", StringComparison.Ordinal)))
+                {
+                    if (parsed.IsCommon) lastPrefixNodes = null;
+                }
+            }
+            return responses.Count > 0 ? string.Join(";", responses) : null;
+        }
+
+        private string ExecuteSingle(string line, string[] relativePrefix)
+        {
+            ScpiCommand ignored;
+            return ExecuteSingle(line, relativePrefix, out ignored);
+        }
+
+        private string ExecuteSingle(string line, string[] relativePrefix, out ScpiCommand command)
+        {
+            command = null;
+            string trimmed = line == null ? "" : line.Trim();
+            bool explicitRoot = trimmed.StartsWith(":", StringComparison.Ordinal) || trimmed.StartsWith("*", StringComparison.Ordinal);
             try
             {
-                command = ScpiParser.Parse(line);
+                command = ScpiParser.Parse(trimmed);
             }
             catch (ScpiException ex)
             {
@@ -273,35 +329,63 @@ namespace Enf.OcsFFT.Core.Automation
             }
             if (command == null) return null;   // blank line: no-op, no error
 
+            // IEEE 488.2 compound relative path: if segment has no leading ':' or '*',
+            // try matching as-is first (root), and if no registration matches, try prepending relativePrefix.
+            string res;
+            if (TryDispatch(command, out res)) return res;
+
+            if (!explicitRoot && !command.IsCommon && relativePrefix != null && relativePrefix.Length > 0)
+            {
+                var relNodes = new string[relativePrefix.Length + command.Nodes.Length];
+                Array.Copy(relativePrefix, 0, relNodes, 0, relativePrefix.Length);
+                Array.Copy(command.Nodes, 0, relNodes, relativePrefix.Length, command.Nodes.Length);
+                var relCmd = new ScpiCommand
+                {
+                    Nodes = relNodes,
+                    IsQuery = command.IsQuery,
+                    Params = command.Params,
+                    IsCommon = false
+                };
+                if (TryDispatch(relCmd, out res))
+                {
+                    command = relCmd;
+                    return res;
+                }
+            }
+
+            QueueError(-113, "Undefined header: " + line);
+            return null;
+        }
+
+        private bool TryDispatch(ScpiCommand command, out string result)
+        {
+            result = null;
             foreach (Registration registration in _registrations)
             {
                 if (!Matches(registration, command)) continue;
                 if (registration.IsQuery != command.IsQuery)
                 {
-                    // Same header, the OTHER form (catch #21): a sibling
-                    // registration with this query form may exist later in
-                    // the table (SRATe is registered before SRATe?) — keep
-                    // searching. Only when NO registration matches both the
-                    // nodes and the form is the header truly undefined.
                     continue;
                 }
                 try
                 {
-                    return registration.Handler(command);
+                    result = registration.Handler(command);
+                    return true;
                 }
                 catch (ScpiException ex)
                 {
                     QueueError(ex.Code, ex.Message);
-                    return null;
+                    result = null;
+                    return true;
                 }
                 catch (Exception ex)
                 {
                     QueueError(-200, "Execution error: " + ex.Message);
-                    return null;
+                    result = null;
+                    return true;
                 }
             }
-            QueueError(-113, "Undefined header: " + line);
-            return null;
+            return false;
         }
 
         // ------------------------------------------------------------------
@@ -358,11 +442,11 @@ namespace Enf.OcsFFT.Core.Automation
             {
                 RequireNoParams(c.Params);
                 // a LIVE summary (clears nothing): EAV (bit 2 -> 4) while
-                // the queue holds errors, ESB (bit 5 -> 16) while any event
+                // the queue holds errors, ESB (bit 5 -> 32) while any event
                 // bit stands.
                 int stb = 0;
                 if (_errors.Count > 0) stb |= 4;
-                if (_esr != 0) stb |= 16;
+                if (_esr != 0) stb |= 32;
                 return stb.ToString(CultureInfo.InvariantCulture);
             });
             Register("*RST", delegate(ScpiCommand c)
@@ -466,37 +550,92 @@ namespace Enf.OcsFFT.Core.Automation
                 int channel = RequireSuffixChannel(c, _instrument.ChannelCount);
                 return _instrument.IsChannelEnabled(channel) ? "1" : "0";
             });
+            Register("ACQuire:CHANnel#:UNIT?", delegate(ScpiCommand c)
+            {
+                RequireNoParams(c.Params);
+                int channel = RequireSuffixChannel(c, _instrument.ChannelCount);
+                var unitProvider = _instrument as IScpiUnitProvider;
+                string u = unitProvider != null ? unitProvider.GetChannelUnit(channel) : "V";
+                return Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(u);
+            });
+        }
+
+        private void EnsureChannelQuantity(int channel, string expectedUnit, string altHint)
+        {
+            var unitProvider = _instrument as IScpiUnitProvider;
+            if (unitProvider == null) return;
+            string actual = Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(unitProvider.GetChannelUnit(channel));
+            if (!string.Equals(actual, expectedUnit, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ScpiException(-222, "Channel " + channel + " unit is " + actual + "; use " + altHint + ".");
+            }
         }
 
         private void RegisterMeasure()
         {
             Register("MEASure:VOLTage:DC?", delegate(ScpiCommand c)
             {
-                return FormatNumber(_instrument.Measure(RequireChannelParam(c, _instrument.ChannelCount)).Mean);
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "V", "MEASure:CURRent:DC?");
+                return FormatNumber(_instrument.Measure(ch).Mean);
             });
             Register("MEASure:VOLTage:AC?", delegate(ScpiCommand c)
             {
-                ScpiMeasurement m = _instrument.Measure(RequireChannelParam(c, _instrument.ChannelCount));
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "V", "MEASure:CURRent:AC?");
+                ScpiMeasurement m = _instrument.Measure(ch);
                 double variance = m.Rms * m.Rms - m.Mean * m.Mean;
-                // R93 (S17a-06, his catch): a PURE DC input has variance
-                // EXACTLY 0 (its RMS IS its mean) — the old shape answered
-                // 9.91E+307 ("not measurable") for an honest 0 V, and a
-                // hair-negative rounding artifact read the same. The TRUE AC
-                // content of a constant is ZERO; only a positive variance
-                // keeps the sqrt.
                 return FormatNumber(variance <= 0 ? 0.0 : Math.Sqrt(variance));
             });
             Register("MEASure:VOLTage:MAXimum?", delegate(ScpiCommand c)
             {
-                return FormatNumber(_instrument.Measure(RequireChannelParam(c, _instrument.ChannelCount)).Max);
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "V", "MEASure:CURRent:MAXimum?");
+                return FormatNumber(_instrument.Measure(ch).Max);
             });
             Register("MEASure:VOLTage:MINimum?", delegate(ScpiCommand c)
             {
-                return FormatNumber(_instrument.Measure(RequireChannelParam(c, _instrument.ChannelCount)).Min);
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "V", "MEASure:CURRent:MINimum?");
+                return FormatNumber(_instrument.Measure(ch).Min);
             });
             Register("MEASure:VOLTage:PTPeak?", delegate(ScpiCommand c)
             {
-                return FormatNumber(_instrument.Measure(RequireChannelParam(c, _instrument.ChannelCount)).Vpp);
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "V", "MEASure:CURRent:PTPeak?");
+                return FormatNumber(_instrument.Measure(ch).Vpp);
+            });
+            Register("MEASure:CURRent:DC?", delegate(ScpiCommand c)
+            {
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "A", "MEASure:VOLTage:DC?");
+                return FormatNumber(_instrument.Measure(ch).Mean);
+            });
+            Register("MEASure:CURRent:AC?", delegate(ScpiCommand c)
+            {
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "A", "MEASure:VOLTage:AC?");
+                ScpiMeasurement m = _instrument.Measure(ch);
+                double variance = m.Rms * m.Rms - m.Mean * m.Mean;
+                return FormatNumber(variance <= 0 ? 0.0 : Math.Sqrt(variance));
+            });
+            Register("MEASure:CURRent:MAXimum?", delegate(ScpiCommand c)
+            {
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "A", "MEASure:VOLTage:MAXimum?");
+                return FormatNumber(_instrument.Measure(ch).Max);
+            });
+            Register("MEASure:CURRent:MINimum?", delegate(ScpiCommand c)
+            {
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "A", "MEASure:VOLTage:MINimum?");
+                return FormatNumber(_instrument.Measure(ch).Min);
+            });
+            Register("MEASure:CURRent:PTPeak?", delegate(ScpiCommand c)
+            {
+                int ch = RequireChannelParam(c, _instrument.ChannelCount);
+                EnsureChannelQuantity(ch, "A", "MEASure:VOLTage:PTPeak?");
+                return FormatNumber(_instrument.Measure(ch).Vpp);
             });
             Register("MEASure:FREQuency?", delegate(ScpiCommand c)
             {
@@ -671,10 +810,10 @@ namespace Enf.OcsFFT.Core.Automation
             return channel;
         }
 
-        /// <summary>SCPI NR3 number formatting (invariant; NaN = not measurable).</summary>
+        /// <summary>SCPI NR3 number formatting (invariant; NaN/Inf = not measurable).</summary>
         public static string FormatNumber(double value)
         {
-            if (double.IsNaN(value)) return NotMeasurable;
+            if (double.IsNaN(value) || double.IsInfinity(value)) return NotMeasurable;
             return value.ToString("R", CultureInfo.InvariantCulture);
         }
 

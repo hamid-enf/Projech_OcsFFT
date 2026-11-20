@@ -49,6 +49,273 @@ class LogicIntegration(unittest.TestCase):
         self.assertIn('Stop Live', button.get('ToolTip', ''))
         self.assertIn('8192', button.get('ToolTip', ''))
 
+    def test_board_route_is_explicit_and_page_does_not_repeat_warnings(self):
+        xaml = ET.parse(XAML).getroot(); x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
+        self.assertFalse(any(e.get(x + 'Name') == 'BoardSpiCaptureButton' for e in xaml.iter()))
+        self.assertFalse(any(e.get('Click') == 'OnOpenBoardDecodedOnly' for e in xaml.iter()))
+        source = next(e for e in xaml.iter() if e.get(x + 'Name') == 'DecodeSourceCombo')
+        labels = [e.get('Content', '') for e in source]
+        self.assertIn('Board · unavailable (all decoders)', labels)
+        self.assertNotIn('Board SPI · separate', labels)
+        self.assertIn('Rebuilt clock · not implemented', labels)
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        summary = code.split('private void RefreshPageSummary()', 1)[1].split('private void MapDemoPin(', 1)[0]
+        self.assertNotIn('string.Join(" \\u00b7 ", res.Warnings)', summary)
+        self.assertIn('res.Warnings.Count', summary)
+        self.assertIn('DecodeRouteNote.ToolTip = detail;', code)
+        col = next(e for e in xaml.iter() if e.get(x + 'Name') == 'DecodeColumn')
+        self.assertEqual('360', col.get('Width'))
+        self.assertIn('private double _decodeDockWidth = 360.0;', code)
+
+    def test_live_projection_cannot_be_invalidated_every_tick(self):
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
+        tick = code.split('private void OnLiveTick(', 1)[1].split('private void RefreshLiveQualitySnapshot(', 1)[0]
+        self.assertIn('if (LaneChart.IsLongProjectionInFlight) return;', tick)
+        self.assertLess(tick.index('ScheduleLiveAutoDecode();'), tick.index('if (LaneChart.IsLongProjectionInFlight) return;'))
+        self.assertLess(tick.index('if (LaneChart.IsLongProjectionInFlight) return;'), tick.index('_liveDirty = false;\n            long count;'))
+        self.assertIn('public bool IsLongProjectionInFlight { get { return _projecting; } }', native)
+        self.assertIn('if (generation != _generation)', native)  # never publish a stale frame
+        self.assertIn('if (_liveRunning && !_liveFollow)', code)
+        self.assertIn('state += " [view paused; End resumes]";', code)
+        self.assertNotIn('decode is NOT capped', code)
+
+    def test_48_rate_ceiling_and_deep_host_depths_are_distinct_from_board_dma(self):
+        root = ET.parse(XAML).getroot()
+        x = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
+        laws = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs').read_text()
+        app = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        fw = (ROOT / 'firmware/enf/enf.h').read_text()
+        self.assertIn('MaxPerfRateHz = 48000000;', laws)
+        self.assertIn('ENF_LOGIC_MAXPERF_RATE  48000000u', fw)
+        self.assertIn('PortHByteSamples = 65504;', laws)
+        self.assertIn('HostFreezeMaximumSamples = 50000000;', laws)
+        self.assertIn('return Math.Max(chosenBytes, (long)selectedDepth * sizeof(uint));', laws)
+        self.assertIn('_liveRecord = new LiveRecord(SelectedLiveBudgetBytes());', app)
+        self.assertIn('long FreezeMax = _liveFreezeLimitSamples;', app)
+        self.assertIn('Math.Min(depth, LogicLaws.BoardDepthCeiling(groups, caps))', app)
+        self.assertIn('CaptureTriggeredRecord(', app)
+        self.assertIn('CaptureDeepStreamRecord(rate, depth, groups, laneMask', app)
+        transport = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs').read_text()
+        stream = transport.split('public EnfLogicCapture CaptureDeepStreamRecord(', 1)[1].split('public EnfLogicCapture CaptureTriggeredRecord(', 1)[0]
+        self.assertLess(stream.index('new ushort[depth]'),
+                        stream.index('TryArmLogicStream(out refusal, out pushActive)'),
+                        'deep host buffer must be allocated before the board is armed')
+        for token in ('TryArmLogicStream(out refusal, out pushActive)',
+                      'new ushort[depth]', 'if (dropped != 0)',
+                      'stream rate changed mid-record', 'StopLogic();',
+                      'Incomplete record discarded.', 'DepthMax = boardDepth',
+                      'HostAssembled = true'):
+            self.assertIn(token, stream)
+        triggered = transport.split('public EnfLogicCapture CaptureTriggeredRecord(', 1)[1].split('public EnfLogicCapture ConfigureLogicLive(', 1)[0]
+        self.assertLess(triggered.index('var collector = new LogicTriggeredCollector('),
+                        triggered.index('TryArmLogicStream(out armRefusal, out pushActive)'),
+                        'high-rate trigger buffers must be reserved before ARM')
+        self.assertIn('!HostAssembled && DepthMax > 0 && RequestedDepth > DepthMax', transport)
+        self.assertIn('captured.HostAssembled', app)
+        self.assertIn('expandedWords = new uint[raw.Length]', app)
+        self.assertIn('LiveDecodeSpanForRate(RequestedLiveDecodeSpanSamples(), _liveRate)', app)
+        depth = next(e for e in root.iter() if e.get(x) == 'DepthCombo')
+        values = [e.get('Content') for e in depth if e.tag.endswith('ComboBoxItem')]
+        self.assertEqual(len(values), 8)
+        self.assertEqual(values[-3:], ['10,000,000 (host Live/trigger)',
+                                       '20,000,000 (host Live/trigger)',
+                                       '50,000,000 (host Live/trigger)'])
+        self.assertIn('ordinary finite untriggered Capture is limited', depth.get('ToolTip', ''))
+        for name in ('QuickRateCombo', 'RateCombo'):
+            combo = next(e for e in root.iter() if e.get(x) == name)
+            self.assertNotIn('60 MS/s (Experimental Max Perf)',
+                             [e.get('Content') for e in combo])
+        self.assertNotIn('1 MS/s cannot resolve a fast bus', app)
+
+    def test_raw_event_capture_is_wired_and_live_fails_closed(self):
+        root = ET.parse(XAML).getroot()
+        names = {e.get('{http://schemas.microsoft.com/winfx/2006/xaml}Name') for e in root.iter()}
+        self.assertTrue({'RawEventCheck', 'RawStartBox', 'RawEndBox'} <= names)
+        app = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        path = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.Custom.cs').read_text()
+        self.assertIn('board.CaptureRawEventRecord(', app)
+        self.assertIn('LogicEventSequence.Parse(RawStartBox.Text, lanes)', app)
+        self.assertIn('LogicEventSequence.Parse(RawEndBox.Text, lanes)', app)
+        self.assertIn('Live raw-event start/end is not implemented yet', app)
+        self.assertLess(path.index('new LogicEventCollector('), path.index('TryArmLogicStream('))
+        self.assertIn('if (collector.Interrupted)', path)
+        self.assertIn('if (collector.EndMissing)', path)
+        self.assertIn('RangeEndSampleIndex = collector.Complete ? collector.EndSampleIndex : -1', path)
+
+    def test_primary_la_chart_uses_native_projection_not_scichart(self):
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
+        self.assertIn('private readonly NativeLogicAnalyzerChart LaneChart;', code)
+        self.assertIn('LaneChart = new NativeLogicAnalyzerChart();', code)
+        self.assertNotIn('LaneChart = new DigitalLaneChart();', code)
+        self.assertIn('NativeLogicSlice.FromVisibleWords(', native)
+        self.assertIn('NativeLogicSlice.FromVisibleWordsEdgePreserving(', native)
+        self.assertIn('NativeLogicDensityProjection.Build(', native)
+        self.assertIn('Task.Run(() =>', native)
+        self.assertIn('if (generation != _generation)', native)
+        self.assertIn('if (trace.BreakBefore(j))', native)
+        self.assertIn('_t0 + bin.First / _rate', native)
+        self.assertIn('RaiseView(true)', native)
+        self.assertIn('RaiseView(false)', native)
+        self.assertIn('uint mask = _visible[_snapLane] ? 1u << _snapLane : 0u;', native)
+        self.assertIn('LaneChart.SelectedSnapLane = LaneCombo.SelectedIndex;', code)
+        self.assertIn('DecoderBandDensityProjection.Build(', native)
+        self.assertNotIn('SciChart', native.split('using System;', 1)[-1])
+        self.assertIn('public sealed class NativeLogicAnalyzerChart : FrameworkElement, IZoomableChart, IVerticalPanChart', native)
+        # Every LA call site must bind to the new control, rather than
+        # quietly dropping a method/event behind an empty compatibility shim.
+        sources = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views').glob('LogicAnalyzerWindow*.cs')
+        used = set().union(*(set(re.findall(r'\bLaneChart\.([A-Za-z_]\w*)', p.read_text(encoding='utf-8-sig')))
+                             for p in sources))
+        self.assertGreaterEqual(len(used), 35)
+        missing = sorted(name for name in used if not re.search(
+            r'public\s+[^;\n]+\b' + name + r'\b', native))
+        self.assertEqual([], missing)
+
+    def test_dense_decode_overlay_counts_errors_instead_of_uniformly_sampling(self):
+        xaml = ET.parse(XAML).getroot(); x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
+        self.assertTrue(any(e.get(x + 'Name') == 'DecodeChartDensityText' for e in xaml.iter()))
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        chart = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('LaneChart.BandViewRendered += delegate { UpdateChartDensityStatus(); };', code)
+        self.assertFalse((ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').exists())
+        self.assertFalse((ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.BoardDecode.cs').exists())
+        self.assertIn('if (beforeLimit > BandBoxBudget)', chart)
+        self.assertLess(chart.index('RenderBandDensity(gaps);'), chart.index('DecoderBandPolicy.Limit(lod, BandBoxBudget)'))
+        self.assertIn('density.ErrorStarts', chart)
+        self.assertIn('error starts (red)', code)
+
+    def test_lane_zoom_decoder_priority_and_editor_report(self):
+        native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
+        xaml = ET.parse(XAML).getroot(); x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
+        decoder = next(e for e in xaml.iter() if e.get(x + 'Name') == 'DecodeList')
+        columns = next(e for e in decoder.iter() if e.tag.endswith('GridView'))
+        headings = [e.get('Header') for e in columns]
+        self.assertEqual(['decoder · source', 'kind', 'decoded value / detail',
+                          'start (s)', 'dur (s)'], headings)
+        self.assertIn('Color[] LaneColors', native)
+        self.assertIn('LanePens[lane]', native)
+        self.assertIn('LaneHigh[lane]', native)
+        self.assertIn('LaneLow[lane]', native)
+        self.assertIn('_originalFrom-delta,_originalTo-delta', native)
+        self.assertIn('Math.Exp(Math.Max(-400, Math.Min(400, motion)) / 180.0)', native)
+        self.assertIn('Math.Abs(dx) >= Math.Abs(dy) ? dx : dy', native)
+        self.assertIn('SetViewWindow(from, from+span, false);\n                    RaiseView(false);', native)
+        self.assertIn('double margin = extent * .25;', native)
+        self.assertIn('SetLiveAvailableSpan(', native)
+        self.assertIn('private static readonly Brush RailAlternate', native)
+
+    def test_native_levels_and_hover_are_source_only_and_seam_bounded(self):
+        native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
+        self.assertIn('private void DrawSampleLevelLabels(', native)
+        self.assertIn('DrawSampleLevelLabels(dc, lane, y, h, plot);', native)
+        self.assertIn('DrawHoverRun(dc, rows, h, plot);', native)
+        self.assertIn('DrawHoverReadout(dc);', native)
+        self.assertIn('private void DrawHoverReadout(DrawingContext dc)', native)
+        self.assertIn('if (_hoverReadout != detail || _hoverPairComplete != pairComplete)', native)
+        self.assertIn('UpdateHoverReadout(_hoverLane, (int)Math.Floor(sourceAt));', native)
+        self.assertIn('UpdateHoverReadout(lane, index);', native)
+        self.assertIn('if (ToolTip != null) ToolTip = null;', native)
+        self.assertIn('Pair arrows below: schematic, not time-scaled.', native)
+        self.assertIn('double arrowHeight = _hoverPairComplete && width >= 210 ? 26 : 0;', native)
+        self.assertIn('if (run.EndIsEdge && run.NextEndIsEdge && run.NextEnd > run.End)', native)
+        self.assertIn('FormattedText zero = F("0", 10, LaneBrushes[lane]);', native)
+        self.assertIn('FormattedText one = F("1", 10, LaneBrushes[lane]);', native)
+        self.assertIn('FormattedText text = level == 0 ? zero : one;', native)
+        self.assertIn('_dragKind != 0 || _words == null || h < 24', native)
+        self.assertNotIn('_exact != null && _after - _first <= MaxLevelLabelSamples\n                        && TryLevelRun', native)
+        self.assertIn('_after - _first > MaxLevelLabelSamples', native)
+        self.assertIn('!IsSeam(end)', native)
+        self.assertIn('SegmentBounds(index, out segStart, out segEnd)', native)
+        self.assertIn('start > segStart && (_words[start - 1] & mask) != level', native)
+        self.assertIn('end < segEnd && (_words[end] & mask) != level', native)
+        self.assertIn('MaxHoverRunWalk = 65536', native)
+        self.assertIn('MaxAverageCycles = 64', native)
+        self.assertIn('if (b - a < 3) return;', native)
+        self.assertIn('TryAverageCycles(lane, run, out cycles, out highSum, out lowSum)', native)
+        self.assertIn('Duration((run.End - run.Start) / _rate)', native)
+        self.assertIn('mean sampled duty', native)
+        self.assertIn('Frequency(1 / period)', native)
+        self.assertIn('if (run.StartIsEdge && run.EndIsEdge)', native)
+        self.assertIn('sampled duty', native)
+        self.assertIn('not analog pulse duty or proof of every clock edge', native)
+        self.assertIn('No retained source sample at this time', native)
+        # The reported 41/83/167 ns at 24 MS/s and 50/100 ns at 20 MS/s
+        # match 1/2/4 source-sample intervals. These numbers cannot by
+        # themselves distinguish a skipped edge from a physical clock stall.
+        for rate_hz, samples, width_ns in ((24_000_000, 1, 41.667),
+                                           (24_000_000, 2, 83.333),
+                                           (24_000_000, 4, 166.667),
+                                           (20_000_000, 1, 50.0),
+                                           (20_000_000, 2, 100.0)):
+            self.assertAlmostEqual(samples * 1e9 / rate_hz, width_ns, delta=.001)
+        # A 20 MS/s sampler need not observe every half-cycle of an 11.5 MHz
+        # square clock even with ideal 50% duty and no network losses.
+        rate, cycles = 20_000_000, 19
+        for clock in (11_500_000, 12_000_000):
+            sampled = [int((i / rate * clock) % 1 < .5)
+                       for i in range(int(cycles * rate / clock) + 2)]
+            observed = sum(a != b for a, b in zip(sampled, sampled[1:]))
+            self.assertLess(observed, 2 * cycles)
+            self.assertLess(rate / clock, 2.0)
+
+    def test_live_zoom_follow_and_decode_pass_atomicity(self):
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        start = code.index('private string RunDecodersCore()')
+        finish = code.index('private void ApplyDecodePass(DecodePass pass)')
+        launcher = code[start:finish]
+        self.assertNotIn('DecodeList.Items.Clear();', launcher)
+        self.assertNotIn('_decodeRows.Clear();', launcher)
+        self.assertIn('if (_decodeInFlight)', launcher)
+        self.assertIn('pass.SessionVersion != _decodeSessionVersion', launcher)
+        self.assertIn('SnapshotDecoderConfig(inst.Config)', launcher)
+        apply = code[finish:code.index('private void UpdateChartDensityStatus()', finish)]
+        self.assertLess(apply.index('_decodeRows.Clear();'), apply.index('foreach (DecodePassJob job'))
+        self.assertIn('ElapsedMilliseconds - pass.StartedMs', apply)
+        self.assertIn('LaneChart.SetLiveAvailableSpan(Math.Min(count, LiveChartMaxTailSamples) / rate);', code)
+        self.assertIn('only ONE worker', code)
+        self.assertIn('Array.BinarySearch(absoluteSeams', code)
+        self.assertIn('long[] decodeSeams = DeepDecodePlanner.Widen(absoluteSeams);', code)
+        self.assertIn('sliceBuffers, pass.AbsoluteSeams)', code)
+        # Seam slicing excludes the first sample (no cross-window edge),
+        # includes every seam inside the window, excludes its far boundary.
+        import bisect
+        seams = [1, 42, 65536, 1048575, 1048576, 1500000, 1999999]
+        for start, end in [(0, 65536), (42, 1048576), (1048576, 2000000)]:
+            first = bisect.bisect_left(seams, start + 1)
+            local = [v - start for v in seams[first:] if v < end]
+            self.assertEqual([v - start for v in seams if start < v < end], local)
+        self.assertIn('RaiseView(false); // zoom must NEVER turn off Live follow',
+                      (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text())
+
+    def test_miso_only_board_spi_is_primary_data_not_fabricated_mosi(self):
+        plan = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/BoardSpiDecodePlan.cs').read_text()
+        core_tests = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('(!mosi.HasValue && !miso.HasValue)', plan)
+        self.assertIn('primaryIsMiso = !mosi.HasValue;', plan)
+        self.assertIn('DataLane = data, MisoLane = primaryIsMiso ? -1 : (miso ?? -1)', plan)
+        self.assertIn('primaryIsMiso && wireKind == HwFrameKind.Mosi', plan)
+        self.assertFalse((ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').exists())
+        self.assertFalse((ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.BoardDecode.cs').exists())
+        self.assertIn('LA board SPI three-wire MISO-only uses actual D1 data', core_tests)
+        self.assertIn('LA board SPI SCLK plus MOSI works without optional CS', core_tests)
+
+    def test_compact_lane_padding_preserves_data_coordinates(self):
+        chart = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('CompactHiddenLanes ? LaneStep * 0.75 : 0.0', chart)
+        self.assertIn('new DoubleRange(-LaneViewPadding, span + LaneViewPadding)', chart)
+        self.assertIn('ApplyLaneRange(-LaneViewPadding, span + LaneViewPadding)', chart)
+        self.assertEqual(2, chart.count('Math.Min(LaneViewSpan, ySpan * yFactor)'))
+        self.assertIn('if (_decoderGuideCanvas != null) _decoderGuideCanvas.Children.Clear();',
+                      chart.split('private void ScheduleBandLod()', 1)[1].split('private void RenderBandsForViewport()', 1)[0])
+        # The padding is a viewport margin only, not a changed time or
+        # per-lane level coordinate. Three 8-unit lanes: [-6, 30] fit.
+        field, pad = 3 * 8, 8 * .75
+        self.assertEqual((-6, 30), (-pad, field + pad))
+        self.assertIn('double baseY = LaneBaseY(band.Lane);', chart)
+        self.assertIn('X1 = band.StartSeconds', chart)
+
     def test_actual_codebehind_delegates_and_guards_catch_a_missing_handler(self):
         # The WPF partial is valid, but two existing lexical XAML guards
         # inspect only the paired .xaml.cs file. Keep the public wiring there
@@ -68,9 +335,15 @@ class LogicIntegration(unittest.TestCase):
                 data = data.replace(b'void OnOpenNativeLogicPreview(', b'void MissingNativeHandler(', 1)
             return data
         for guard in (checks.check_handlers, checks.check_xaml_handlers_resolve):
-            self.assertEqual([], guard(), guard.__name__)
+            # This probe is scoped to LA. The repository-wide lexical guard
+            # also reports unrelated partial-file handlers in DspLab, etc.;
+            # treating those pre-existing diagnostics as LA failures hid the
+            # one regression this test is meant to catch.
+            def la_issues():
+                return [item for item in guard() if 'LogicAnalyzerWindow.xaml' in item]
+            self.assertEqual([], la_issues(), guard.__name__)
             with patch.object(checks, 'read_text', side_effect=broken):
-                self.assertTrue(any('OnOpenNativeLogicPreview' in x for x in guard()))
+                self.assertTrue(any('OnOpenNativeLogicPreview' in x for x in la_issues()))
 
 
 if __name__ == '__main__':

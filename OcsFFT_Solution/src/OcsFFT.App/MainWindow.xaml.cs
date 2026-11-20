@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / MainWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Controller: wires services, panels, menus, shortcuts, profiles and the
@@ -76,6 +76,39 @@ namespace Enf.OcsFFT.App
             // R174.10: the max-performance LA holds instruments down; the
             // rail reads the same door.
             Workbench.Current.DisabledChanged += OnWorkbenchBusyChanged;
+            Services.DspLabBridge.OpenInstrumentHandler = delegate (string instrumentId)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate { ShowInstrument(instrumentId); }));
+            };
+            Services.DspLabBridge.FftHandoffHandler = delegate (Services.FftWaveHandoffPayload payload)
+            {
+                if (payload == null || payload.Primary == null || payload.Primary.Length == 0) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    string target = payload.TargetInstrumentId ?? WorkbenchInstruments.ArbEditor;
+                    ShowInstrument(target);
+                    Window win;
+                    if (!_instrumentWindows.TryGetValue(target, out win) || win == null) return;
+                    if (win is Views.ArbWaveEditorWindow)
+                    {
+                        ((Views.ArbWaveEditorWindow)win).LoadExternalDualWaveform(
+                            payload.Primary, payload.Secondary, payload.SampleRateHz, payload.Label);
+                    }
+                    else if (win is Views.SignalLabWindow)
+                    {
+                        var sl = (Views.SignalLabWindow)win;
+                        if (payload.Secondary != null && payload.Secondary.Length > 0)
+                            sl.LoadArbitraryPair(payload.Primary, payload.SampleRateHz, payload.Secondary, payload.SampleRateHz);
+                        else
+                            sl.LoadArbitraryTable(payload.Primary, payload.SampleRateHz);
+                    }
+                }));
+            };
+            Closed += delegate
+            {
+                Services.DspLabBridge.OpenInstrumentHandler = null;
+                Services.DspLabBridge.FftHandoffHandler = null;
+            };
 
             // R84 (stage 7.6): restore the saved touch mode (larger hit
             // targets) — its style dictionary merges AFTER the theme.
@@ -214,6 +247,12 @@ namespace Enf.OcsFFT.App
         {
             _configNotice = notice;
             BannerText.Text = notice;
+        }
+
+        public bool StopActiveRunOnFaultStorm()
+        {
+            Enf.OcsFFT.App.Views.OscilloscopeWindow scope = ActiveScopeWindow();
+            return scope != null && scope.StopIfRunningForFaultStorm();
         }
 
         private void ApplyWindowGeometry()
@@ -886,7 +925,12 @@ namespace Enf.OcsFFT.App
         private bool StartScpiServer()
         {
             if (_scpiServer != null && _scpiServer.IsRunning) return true;
-            _scpiServer = new Enf.OcsFFT.Core.Automation.ScpiTcpServer(ExecuteScpiOnOwner);
+            _scpiServer = new Enf.OcsFFT.Core.Automation.ScpiTcpServer(
+                ExecuteScpiOnOwner,
+                (code, msg) =>
+                {
+                    if (_scpiServerEngine != null) _scpiServerEngine.QueueTransportError(code, msg);
+                });
             return _scpiServer.Start(Enf.OcsFFT.Core.Automation.ScpiTcpServer.DefaultPort);
         }
 
@@ -1256,8 +1300,12 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.EyeJitterWindow();
                 case WorkbenchInstruments.FraBode:
                     return new Enf.OcsFFT.App.Views.FraAnalyzerWindow();
-                case WorkbenchInstruments.FilterDesigner:
-                    return new Enf.OcsFFT.App.Views.FilterDesignerWindow();
+                case WorkbenchInstruments.DspLab:
+                    return new Enf.OcsFFT.App.Views.DspLabWindow(profile);
+                case WorkbenchInstruments.RfLab:
+                    return new Enf.OcsFFT.App.Views.RfLabWindow();
+                case WorkbenchInstruments.PartsVault:
+                    return new Enf.OcsFFT.App.Views.PartsVaultWindow();
                 case WorkbenchInstruments.Correlation:
                     return new Enf.OcsFFT.App.Views.CorrelationWindow();
                 case WorkbenchInstruments.Modulation:
@@ -1285,7 +1333,9 @@ namespace Enf.OcsFFT.App
                 case WorkbenchInstruments.LabPlayer:
                     return new Enf.OcsFFT.App.Views.LabPlayerWindow();
                 case WorkbenchInstruments.AudioAnalyzer:
-                    return new Enf.OcsFFT.App.Views.AudioAnalyzerWindow();
+                    return new Enf.OcsFFT.App.Views.DspLabWindow(profile);
+                case WorkbenchInstruments.RoboticsLab:
+                    return new Enf.OcsFFT.App.Views.RoboticsLabWindow();
                 case WorkbenchInstruments.NativeChartLab:
                     return new Enf.OcsFFT.App.Views.NativeChartLabWindow();
                 default:
@@ -1528,6 +1578,42 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.LabPlayer);
         }
 
+        private Views.LabExpansionHubWindow _labExpansionHub;
+        private readonly Views.LabExpansionHubWindow[] _standaloneLabs = new Views.LabExpansionHubWindow[6];
+
+        private void OpenStandaloneLab(int tabIndex)
+        {
+            if (tabIndex < 0 || tabIndex >= _standaloneLabs.Length) return;
+            Views.LabExpansionHubWindow win = _standaloneLabs[tabIndex];
+            if (win == null || !win.IsLoaded)
+            {
+                win = new Views.LabExpansionHubWindow(tabIndex, true) { Owner = this };
+                int captured = tabIndex;
+                win.Closed += delegate { _standaloneLabs[captured] = null; };
+                _standaloneLabs[tabIndex] = win;
+            }
+            win.Show();
+            win.Activate();
+        }
+
+        private void OnOpenCurrentHealthLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(0); }
+        private void OnOpenRfFilterLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(1); }
+        private void OnOpenOfflineAiLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(2); }
+        private void OnOpenAssistantLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(3); }
+        private void OnOpenRoboticsLab(object sender, RoutedEventArgs e) { ShowInstrument(WorkbenchInstruments.RoboticsLab); }
+        private void OnOpenPipelineLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(5); }
+
+        private void OnLabExpansionHub(object sender, RoutedEventArgs e)
+        {
+            if (_labExpansionHub == null || !_labExpansionHub.IsLoaded)
+            {
+                _labExpansionHub = new Views.LabExpansionHubWindow { Owner = this };
+                _labExpansionHub.Closed += delegate { _labExpansionHub = null; };
+            }
+            _labExpansionHub.Show();
+            _labExpansionHub.Activate();
+        }
+
         private void OnNativeChartLab(object sender, RoutedEventArgs e)
         {
             ShowInstrument(WorkbenchInstruments.NativeChartLab);
@@ -1535,8 +1621,7 @@ namespace Enf.OcsFFT.App
 
         private void OnAudioAnalyzer(object sender, RoutedEventArgs e)
         {
-            // R149 (E4.5): the sound-meter workbench - octave bars, A/C/Z.
-            ShowInstrument(WorkbenchInstruments.AudioAnalyzer);
+            ShowInstrument(WorkbenchInstruments.DspLab);
         }
 
         private void OnCan(object sender, RoutedEventArgs e)
@@ -1606,12 +1691,19 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.FraBode);
         }
 
-        private void OnFilterDesigner(object sender, RoutedEventArgs e)
+        private void OnDspLab(object sender, RoutedEventArgs e)
         {
-            // R193 (batch 3 of the scan harvest, gap A6): the user FIR/IIR
-            // filter designer — windowed sinc + RBJ biquads, the response,
-            // and the math-formula wiring.
-            ShowInstrument(WorkbenchInstruments.FilterDesigner);
+            ShowInstrument(WorkbenchInstruments.DspLab);
+        }
+
+        private void OnRfLab(object sender, RoutedEventArgs e)
+        {
+            ShowInstrument(WorkbenchInstruments.RfLab);
+        }
+
+        private void OnPartsVault(object sender, RoutedEventArgs e)
+        {
+            ShowInstrument(WorkbenchInstruments.PartsVault);
         }
 
         private void OnCorrelation(object sender, RoutedEventArgs e)
@@ -1834,6 +1926,52 @@ namespace Enf.OcsFFT.App
                 e.Handled = true;
                 CommandPanel.StopAllAutoSend();
             }
+            else if (ctrl && !shift && e.Key == Key.K)
+            {
+                e.Handled = true;
+                OpenCommandPalette();
+            }
+        }
+
+        private void OnCommandPalette(object sender, RoutedEventArgs e)
+        {
+            OpenCommandPalette();
+        }
+
+        private void OpenCommandPalette()
+        {
+            var dlg = new Dialogs.CommandPaletteDialog { Owner = this };
+            if (dlg.ShowDialog() != true || string.IsNullOrEmpty(dlg.SelectedActionKey)) return;
+            string k = dlg.SelectedActionKey;
+            if (k == "dsp" || k.StartsWith("dsp:", StringComparison.Ordinal))
+            {
+                ShowInstrument(WorkbenchInstruments.DspLab);
+                Window win;
+                if (k.Length > 4 && _instrumentWindows.TryGetValue(WorkbenchInstruments.DspLab, out win) && win is Views.DspLabWindow)
+                    ((Views.DspLabWindow)win).SelectLabTabByQuery(k.Substring(4));
+            }
+            else if (k == "rf" || k.StartsWith("rf:", StringComparison.Ordinal))
+            {
+                ShowInstrument(WorkbenchInstruments.RfLab);
+                Window win;
+                if (k.Length > 3 && _instrumentWindows.TryGetValue(WorkbenchInstruments.RfLab, out win) && win is Views.RfLabWindow)
+                    ((Views.RfLabWindow)win).SelectLabTabByQuery(k.Substring(3));
+            }
+            else if (k == "parts" || k == "vault")
+            {
+                ShowInstrument(WorkbenchInstruments.PartsVault);
+            }
+            else if (k == "robotics" || k.StartsWith("robotics:", StringComparison.Ordinal))
+            {
+                ShowInstrument(WorkbenchInstruments.RoboticsLab);
+                Window win;
+                if (k.Length > 9 && _instrumentWindows.TryGetValue(WorkbenchInstruments.RoboticsLab, out win) && win is Views.RoboticsLabWindow)
+                    ((Views.RoboticsLabWindow)win).SelectLabTabByQuery(k.Substring(9));
+            }
+            else if (k == "scope") ShowInstrument(WorkbenchInstruments.Oscilloscope);
+            else if (k == "fft") ShowInstrument(WorkbenchInstruments.FftAnalyzer);
+            else if (k == "siglab") ShowInstrument(WorkbenchInstruments.SignalLab);
+            else if (k == "hub") OnLabExpansionHub(this, new RoutedEventArgs());
         }
     }
 }

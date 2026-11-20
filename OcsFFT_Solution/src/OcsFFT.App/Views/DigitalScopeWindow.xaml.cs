@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / DigitalScopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R148 (his order: «هر چی دیگه تستی و شبیه‌سازی هست حذف کن، اینو عملی
@@ -2263,6 +2263,16 @@ namespace Enf.OcsFFT.App.Views
                     LanesPanel.Margin = new Thickness(0, 10, 0, 0);
                     break;
             }
+        }
+
+        private void OnRunDsoAa3Twin(object sender, RoutedEventArgs e)
+        {
+            bool twin = Aa3TwinCheck != null && Aa3TwinCheck.IsChecked == true;
+            bool fault = Aa3FaultCheck != null && Aa3FaultCheck.IsChecked == true;
+            var pwm = Enf.OcsFFT.Core.Signals.DspPhaseAA1FrontierEngine.RunLdoFlybackAndFocMotorAa1(fault ? 4.5 : 2.0, fault ? 0.60 : 0.20, 8.0);
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("DigitalScope", twin, fault, 25000.0, pwm.FlybackCoreLossW);
+            if (HintText != null)
+                HintText.Text = "[AA3 IEEE 181/PWM Twin] Flyback Loss=" + pwm.FlybackCoreLossW.ToString("F2") + " W | FOC Te=" + pwm.FocTorqueNm.ToString("F2") + " N·m | " + audit;
         }
     }
 }

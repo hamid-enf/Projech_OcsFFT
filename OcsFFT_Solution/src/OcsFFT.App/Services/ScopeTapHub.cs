@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Services / ScopeTapHub.cs
 // ---------------------------------------------------------------------------
 // R257 (the live FFT/STFT law, ENF's ruling: «بخش‌های fft and stft رو هم از
@@ -133,6 +133,7 @@ namespace Enf.OcsFFT.App.Services
                 _written = 0;
                 _msoRingRunId = runId;
                 _msoEpochStart = 0;
+                _metadataBoundary = 0;
                 _msoLastSubscriptionEpoch = 0;
                 _msoLastFeedHeader = null;
                 _msoLastWindowId = null;
@@ -665,9 +666,20 @@ namespace Enf.OcsFFT.App.Services
             lock (_gate) { return _msoSnapshotVersion == snapshotVersion; }
         }
 
+        private long _metadataBoundary;
+
+        internal void MarkMetadataBoundary()
+        {
+            lock (_gate)
+            {
+                _metadataBoundary = _written;
+                unchecked { _measurementEpochVersion++; }
+            }
+        }
+
         private int SnapshotLatestLocked(double[] dest)
         {
-            return SnapshotLatestLocked(dest, 0);
+            return SnapshotLatestLocked(dest, _metadataBoundary);
         }
 
         private int SnapshotLatestLocked(double[] dest, long minimumStart)
@@ -819,6 +831,17 @@ namespace Enf.OcsFFT.App.Services
         /// incompatible bin meaning retires with it — the report's own
         /// acceptance).</summary>
         public readonly Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;
+        /// <summary>LX-01: Per-channel display engineering units ("V", "A", ...).</summary>
+        public readonly string[] Units;
+
+        public string UnitOf(int channel)
+        {
+            if (Units != null && channel >= 0 && channel < Units.Length)
+            {
+                return Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(Units[channel]);
+            }
+            return "V";
+        }
 
         // Internal MSO stamp changes on each meaningful metadata update,
         // even when an earlier value is later restored. It represents what
@@ -830,7 +853,7 @@ namespace Enf.OcsFFT.App.Services
         internal ScopeTapRunHeader(long runId, int channels, double sampleRateHz,
             string mode, bool running, int resolutionBits,
             Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance, object msoFeedEpoch = null,
-            ScopeTapProducer producer = null)
+            ScopeTapProducer producer = null, string[] units = null)
         {
             RunId = runId;
             Channels = channels;
@@ -841,6 +864,19 @@ namespace Enf.OcsFFT.App.Services
             Provenance = provenance ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default;
             MsoFeedEpoch = msoFeedEpoch ?? new object();
             Producer = producer;
+            if (units != null && units.Length > 0)
+            {
+                var copy = new string[units.Length];
+                for (int i = 0; i < units.Length; i++)
+                {
+                    copy[i] = Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(units[i]);
+                }
+                Units = copy;
+            }
+            else
+            {
+                Units = new[] { "V", "V", "V" };
+            }
         }
     }
 
@@ -1101,23 +1137,24 @@ namespace Enf.OcsFFT.App.Services
         // explicitly unguarded one. Real scope producers use the overload
         // returning a lease; unguarded updates/feeds/stops cannot mutate it.
         public static void RunStarted(int channels, double sampleRateHz, string mode,
-            int resolutionBits, AcquisitionProvenance provenance)
+            int resolutionBits, AcquisitionProvenance provenance, string[] units = null)
         {
             ScopeTapProducer ignored;
-            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, false, out ignored);
+            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, false, out ignored, units);
         }
 
         /// <summary>Start a lease-protected run; retain the returned producer
         /// on the worker or triggered callback that actually owns the data.</summary>
         public static void RunStarted(int channels, double sampleRateHz, string mode,
-            int resolutionBits, AcquisitionProvenance provenance, out ScopeTapProducer producer)
+            int resolutionBits, AcquisitionProvenance provenance, out ScopeTapProducer producer,
+            string[] units = null)
         {
-            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, true, out producer);
+            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, true, out producer, units);
         }
 
         private static void StartRun(int channels, double sampleRateHz, string mode,
             int resolutionBits, AcquisitionProvenance provenance, bool guarded,
-            out ScopeTapProducer producer)
+            out ScopeTapProducer producer, string[] units = null)
         {
             if (channels < 0) throw new ArgumentOutOfRangeException("channels");
             Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
@@ -1131,7 +1168,7 @@ namespace Enf.OcsFFT.App.Services
                 for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear(id);
                 Volatile.Write(ref _header,
                     new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits,
-                        (provenance ?? AcquisitionProvenance.Default).WithRunId(id), null, next));
+                        (provenance ?? AcquisitionProvenance.Default).WithRunId(id), null, next, units));
                 producer = next;
             }
         }
@@ -1167,8 +1204,53 @@ namespace Enf.OcsFFT.App.Services
                     ? now.MsoFeedEpoch : null;
                 if (guarded && epoch != null) return true;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch, now.Producer);
+                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch, now.Producer, now.Units);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+            return true;
+        }
+
+        /// <summary>LX-01: update per-channel display units ("V", "A", ...) on
+        /// the active run header atomically.</summary>
+        public static void SetChannelUnits(string[] units)
+        {
+            SetChannelUnitsCore(null, false, units);
+        }
+
+        public static bool TrySetChannelUnits(ScopeTapProducer producer, string[] units)
+        {
+            return SetChannelUnitsCore(producer, true, units);
+        }
+
+        private static bool SetChannelUnitsCore(ScopeTapProducer producer, bool guarded, string[] units)
+        {
+            bool changedAny = false;
+            bool[] changedMask = new bool[3];
+            ScopeTapRunHeader now, updated;
+            do
+            {
+                now = Volatile.Read(ref _header);
+                if (guarded ? producer == null || !object.ReferenceEquals(now.Producer, producer)
+                            : now.Producer != null) return false;
+                string[] nextUnits = new string[3];
+                changedAny = false;
+                for (int i = 0; i < 3; i++)
+                {
+                    string u = (units != null && i < units.Length)
+                        ? Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(units[i]) : "V";
+                    nextUnits[i] = u;
+                    changedMask[i] = !string.Equals(now.UnitOf(i), u, StringComparison.Ordinal);
+                    if (changedMask[i])
+                        changedAny = true;
+                }
+                if (!changedAny) return true;
+                var nextProvenance = now.Provenance.WithUnits(nextUnits);
+                updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, null, now.Producer, nextUnits);
+            } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+            for (int i = 0; i < Channels.Length && i < changedMask.Length; i++)
+            {
+                if (changedMask[i]) Channels[i].MarkMetadataBoundary();
+            }
             return true;
         }
 
@@ -1193,6 +1275,7 @@ namespace Enf.OcsFFT.App.Services
         private static bool SetStreamRateCore(ScopeTapProducer producer, bool guarded, double sampleRateHz)
         {
             Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            bool rateChanged = false;
             ScopeTapRunHeader now, updated;
             do
             {
@@ -1208,10 +1291,15 @@ namespace Enf.OcsFFT.App.Services
                 // R654 (F4): the rate really moved -> the epoch moves with
                 // it, before the header is published, so no consumer can
                 // read the new rate under the old epoch.
-                if (sampleRateHz != now.SampleRateHz) AdvanceRateEpoch();
+                rateChanged = sampleRateHz != now.SampleRateHz;
+                if (rateChanged) AdvanceRateEpoch();
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer);
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer, now.Units);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+            if (rateChanged)
+            {
+                for (int i = 0; i < Channels.Length; i++) Channels[i].MarkMetadataBoundary();
+            }
             return true;
         }
 
@@ -1257,7 +1345,7 @@ namespace Enf.OcsFFT.App.Services
                     ? now.MsoFeedEpoch : null;
                 if (guarded && epoch != null) return true;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer);
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer, now.Units);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             return true;
         }
@@ -1287,7 +1375,7 @@ namespace Enf.OcsFFT.App.Services
                 now = Volatile.Read(ref _header);
                 if (!CanMutate(now, producer, guarded)) return false;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch, now.Producer);
+                    now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch, now.Producer, now.Units);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             // Snapshot without waiting for channel locks. Logging can block
             // on I/O or the shared logger gate, so it also runs off the UI.
@@ -1525,20 +1613,36 @@ namespace Enf.OcsFFT.App.Services
         // confused. A stale report (the FFT stopped, an offline file) ages
         // out by its timestamp; only a LIVE run publishes.
 
-        private static long _spectrumPeakAt;
-        private static double _spectrumPeakHz;
-        private static int _spectrumPeakChannel = -1;
+        private const int MaxSpectrumPeakChannels = 8;
+        private static readonly long[] _spectrumPeakAtByCh = new long[MaxSpectrumPeakChannels];
+        private static readonly double[] _spectrumPeakHzByCh = new double[MaxSpectrumPeakChannels];
 
         /// <summary>The analyzer publishes its tone frequency (the
         /// lobe-fit/interpolated fundamental) for the tapped channel.</summary>
         public static void ReportSpectrumPeak(int channel, double fundamentalHz)
         {
-            if (channel < 0 || !(fundamentalHz > 0)) return;
-            _spectrumPeakChannel = channel;
-            _spectrumPeakHz = fundamentalHz;
+            if (channel < 0 || channel >= MaxSpectrumPeakChannels || !(fundamentalHz > 0)) return;
+            _spectrumPeakHzByCh[channel] = fundamentalHz;
             System.Threading.Interlocked.MemoryBarrier();
-            System.Threading.Interlocked.Exchange(ref _spectrumPeakAt,
+            System.Threading.Interlocked.Exchange(ref _spectrumPeakAtByCh[channel],
                 System.Diagnostics.Stopwatch.GetTimestamp());
+        }
+
+        /// <summary>Clear a channel's live FFT tone readout (or all channels when channel &lt; 0).</summary>
+        public static void ClearSpectrumPeak(int channel = -1)
+        {
+            if (channel < 0)
+            {
+                for (int i = 0; i < MaxSpectrumPeakChannels; i++)
+                {
+                    _spectrumPeakHzByCh[i] = 0.0;
+                    System.Threading.Interlocked.Exchange(ref _spectrumPeakAtByCh[i], 0L);
+                }
+                return;
+            }
+            if (channel >= MaxSpectrumPeakChannels) return;
+            _spectrumPeakHzByCh[channel] = 0.0;
+            System.Threading.Interlocked.Exchange(ref _spectrumPeakAtByCh[channel], 0L);
         }
 
         /// <summary>The analyzer's last LIVE tone for this channel, or 0
@@ -1546,12 +1650,13 @@ namespace Enf.OcsFFT.App.Services
         /// stopped, went offline, or is analysing another channel).</summary>
         public static double SpectrumPeakHz(int channel, double maxAgeSeconds)
         {
-            long at = System.Threading.Interlocked.Read(ref _spectrumPeakAt);
-            if (at == 0 || channel != _spectrumPeakChannel) return 0;
+            if (channel < 0 || channel >= MaxSpectrumPeakChannels) return 0;
+            long at = System.Threading.Interlocked.Read(ref _spectrumPeakAtByCh[channel]);
+            if (at == 0) return 0;
             double age = (System.Diagnostics.Stopwatch.GetTimestamp() - at)
                 / (double)System.Diagnostics.Stopwatch.Frequency;
             if (age < 0 || age > maxAgeSeconds) return 0;
-            return _spectrumPeakHz;
+            return _spectrumPeakHzByCh[channel];
         }
 
         // ---- R282s (his «یه هشداری داده بشه ... که الان ورودی جدید
@@ -1599,6 +1704,193 @@ namespace Enf.OcsFFT.App.Services
             exact = _awgLiveExact;
             seq = System.Threading.Interlocked.Read(ref _awgLiveSeq);
             return true;
+        }
+
+        /// <summary>LX-21/22: Live assistant command bus so user-approved
+        /// ProposedActions from LabExpansionHubWindow apply directly to an
+        /// open OscilloscopeWindow. Handlers return true when the action
+        /// was actually accepted and routed.</summary>
+        public static event Func<Enf.OcsFFT.Core.Assistant.ProposedAction, bool> AssistantActionRequested;
+
+        public static int DispatchAssistantAction(Enf.OcsFFT.Core.Assistant.ProposedAction action)
+        {
+            if (action == null || action.RejectedBySafety) return 0;
+            Func<Enf.OcsFFT.Core.Assistant.ProposedAction, bool> handler = AssistantActionRequested;
+            if (handler == null) return 0;
+            int delivered = 0;
+            Delegate[] list = handler.GetInvocationList();
+            for (int i = 0; i < list.Length; i++)
+            {
+                try
+                {
+                    if (((Func<Enf.OcsFFT.Core.Assistant.ProposedAction, bool>)list[i])(action))
+                        delivered++;
+                }
+                catch { }
+            }
+            return delivered;
+        }
+
+        // ==================================================================
+        // Integrated Scope Live FFT Configuration & Snapshot Bus
+        // ------------------------------------------------------------------
+        // Enables OscilloscopeWindow (dedicated right-dock FFT tab) and
+        // FftAnalyzerWindow to share one real-time FFT configuration,
+        // compute-without-render toggle, and per-channel (CH1 & CH2)
+        // live spectral metric snapshots with zero unnecessary UI overhead.
+        // ==================================================================
+
+        public sealed class LiveFftConfig
+        {
+            public bool Enabled;
+            public bool RenderCharts = false;
+            public bool ComputeCh1 = true;
+            public bool ComputeCh2 = true;
+            public Enf.OcsFFT.Core.Fft.WindowKind Window = Enf.OcsFFT.Core.Fft.WindowKind.Hann;
+            public int BlockSize = 4096;
+            public Enf.OcsFFT.Core.Fft.InterpolationMethod Interpolation =
+                Enf.OcsFFT.Core.Fft.InterpolationMethod.WindowMatched;
+            public bool RemoveDc;
+            public bool Detrend;
+            public double KaiserBeta = 8.6;
+            public double GaussianSigma = 0.5;
+            public int ActiveChannel;
+            public int SpanMode; // 0 = FitSignal, 1 = Full, 2 = Manual
+            public double SpanFromHz;
+            public double SpanToHz = 5000.0;
+            public long Version;
+            public string LastUpdatedBy = "";
+
+            public LiveFftConfig Clone()
+            {
+                return new LiveFftConfig
+                {
+                    Enabled = Enabled,
+                    RenderCharts = RenderCharts,
+                    ComputeCh1 = ComputeCh1,
+                    ComputeCh2 = ComputeCh2,
+                    Window = Window,
+                    BlockSize = BlockSize,
+                    Interpolation = Interpolation,
+                    RemoveDc = RemoveDc,
+                    Detrend = Detrend,
+                    KaiserBeta = KaiserBeta,
+                    GaussianSigma = GaussianSigma,
+                    ActiveChannel = ActiveChannel,
+                    SpanMode = SpanMode,
+                    SpanFromHz = SpanFromHz,
+                    SpanToHz = SpanToHz,
+                    Version = Version,
+                    LastUpdatedBy = LastUpdatedBy
+                };
+            }
+        }
+
+        public sealed class LiveFftChannelSnapshot
+        {
+            public int Channel;
+            public bool Valid;
+            public double SampleRateHz;
+            public int BlockLength;
+            public double BinWidthHz;
+            public Enf.OcsFFT.Core.Fft.WindowKind Window;
+            public double FundamentalHz;
+            public double FundamentalDb;
+            public double FundamentalAmplitudeV;
+            public double ThdPercent;
+            public double SnrDb;
+            public double SinadDb;
+            public double Enob;
+            public double SfdrDb;
+            public double NoiseFloorDb;
+            public double DcOffsetV;
+            public double RmsV;
+            public double[] SpectrumDb;
+            public long Sequence;
+            public long TimestampTicks;
+            public string StatusNote;
+        }
+
+        private static readonly object _liveFftGate = new object();
+        private static LiveFftConfig _liveFftConfig = new LiveFftConfig();
+        private static readonly LiveFftChannelSnapshot[] _liveFftSnapshots = new LiveFftChannelSnapshot[2];
+
+        public static event Action<LiveFftConfig> LiveFftConfigChanged;
+        public static event Action<int, LiveFftChannelSnapshot> LiveFftResultPublished;
+
+        public static LiveFftConfig GetLiveFftConfig()
+        {
+            lock (_liveFftGate)
+            {
+                return _liveFftConfig.Clone();
+            }
+        }
+
+        public static LiveFftConfig UpdateLiveFftConfig(
+            Func<LiveFftConfig, LiveFftConfig> updater, string source)
+        {
+            if (updater == null) return GetLiveFftConfig();
+            LiveFftConfig next;
+            lock (_liveFftGate)
+            {
+                LiveFftConfig copy = _liveFftConfig.Clone();
+                next = updater(copy) ?? copy;
+                next.Version = _liveFftConfig.Version + 1;
+                next.LastUpdatedBy = source ?? "";
+                _liveFftConfig = next.Clone();
+            }
+            Action<LiveFftConfig> handlers = LiveFftConfigChanged;
+            if (handlers != null)
+            {
+                Delegate[] list = handlers.GetInvocationList();
+                for (int i = 0; i < list.Length; i++)
+                {
+                    try { ((Action<LiveFftConfig>)list[i])(next.Clone()); }
+                    catch { }
+                }
+            }
+            return next;
+        }
+
+        public static void PublishLiveFftSnapshot(int channel, LiveFftChannelSnapshot snapshot)
+        {
+            if (channel < 0 || channel >= _liveFftSnapshots.Length || snapshot == null) return;
+            lock (_liveFftGate)
+            {
+                _liveFftSnapshots[channel] = snapshot;
+            }
+            if (snapshot.Valid && snapshot.FundamentalHz > 0)
+            {
+                ReportSpectrumPeak(channel, snapshot.FundamentalHz);
+            }
+            Action<int, LiveFftChannelSnapshot> handlers = LiveFftResultPublished;
+            if (handlers != null)
+            {
+                Delegate[] list = handlers.GetInvocationList();
+                for (int i = 0; i < list.Length; i++)
+                {
+                    try { ((Action<int, LiveFftChannelSnapshot>)list[i])(channel, snapshot); }
+                    catch { }
+                }
+            }
+        }
+
+        public static LiveFftChannelSnapshot GetLiveFftSnapshot(int channel)
+        {
+            if (channel < 0 || channel >= _liveFftSnapshots.Length) return null;
+            lock (_liveFftGate)
+            {
+                return _liveFftSnapshots[channel];
+            }
+        }
+
+        public static void ClearLiveFftSnapshots()
+        {
+            lock (_liveFftGate)
+            {
+                _liveFftSnapshots[0] = null;
+                _liveFftSnapshots[1] = null;
+            }
         }
     }
 }

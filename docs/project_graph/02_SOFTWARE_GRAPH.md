@@ -12,13 +12,13 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 77 | 82,652 | 48 | 86 |
-| OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,358 | 7 | 23 |
-| OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,378 | 0 | 102 |
-| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 391 | 171,738 | 0 | 1062 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 77 | 84,251 | 48 | 86 |
+| OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,366 | 7 | 23 |
+| OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,487 | 0 | 102 |
+| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 391 | 172,564 | 0 | 1063 |
 | OcsFFT.Core.Tests | Exe | net472 | 7.3 | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0, net472 | 7.3 | 4 | 825 | 0 | 12 |
-| OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,274 | 0 | 49 |
+| OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,485 | 0 | 49 |
 
 ## 2. Dependencies
 
@@ -48,7 +48,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 - project references: (none)
 - NuGet packages: System.Management 9.0.0
 - binary references: (none)
-- framework references: Microsoft.CSharp, System.Management, System.Numerics, System.Web.Extensions
+- framework references: Microsoft.CSharp, System.Management, System.Numerics, System.Security, System.Web.Extensions
 
 ### OcsFFT.Core.Tests
 
@@ -79,46 +79,46 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 5 | 2,569 | 5 |
+| (root) | 5 | 2,696 | 5 |
 | Controls | 1 | 237 | 1 |
-| Dialogs | 8 | 1,036 | 9 |
+| Dialogs | 8 | 1,037 | 9 |
 | SelfTest | 1 | 1,915 | 1 |
-| Services | 10 | 3,716 | 20 |
-| Views | 52 | 73,179 | 60 |
+| Services | 10 | 3,829 | 20 |
+| Views | 52 | 74,537 | 60 |
 
 ### OcsFFT.Charting
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
 | (root) | 2 | 503 | 2 |
-| Views | 14 | 15,855 | 21 |
+| Views | 14 | 15,863 | 21 |
 
 ### OcsFFT.Charting.Native
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 41 | 11,378 | 102 |
+| (root) | 41 | 11,487 | 102 |
 
 ### OcsFFT.Core
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 26 | 6,359 | 85 |
-| Audio | 8 | 2,429 | 18 |
-| Automation | 10 | 4,053 | 32 |
+| (root) | 26 | 6,370 | 85 |
+| Audio | 8 | 2,437 | 18 |
+| Automation | 10 | 4,197 | 33 |
 | Calibration | 1 | 748 | 5 |
 | Can | 3 | 674 | 8 |
 | Capture | 37 | 13,931 | 81 |
 | Channels | 1 | 124 | 1 |
 | Devices | 7 | 2,831 | 19 |
 | Diagnostics | 3 | 721 | 4 |
-| Education | 2 | 735 | 8 |
+| Education | 2 | 964 | 8 |
 | Fft | 28 | 9,931 | 81 |
 | Motion | 3 | 1,105 | 12 |
 | Motor | 2 | 447 | 7 |
 | Power | 9 | 2,101 | 27 |
-| SelfTest | 85 | 62,004 | 256 |
-| Signals | 153 | 60,618 | 392 |
+| SelfTest | 85 | 62,016 | 256 |
+| Signals | 153 | 61,040 | 392 |
 | Streams | 6 | 1,823 | 15 |
 | Ui | 6 | 935 | 11 |
 | Units | 1 | 169 | 1 |
@@ -139,7 +139,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 17 | 14,274 | 52 |
+| (root) | 17 | 14,485 | 52 |
 
 ## 4. The twenty largest source files
 
@@ -149,26 +149,26 @@ defects hid longest.
 
 | Lines | File | Assembly |
 |---:|---|---|
-| 45,774 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
-| 20,801 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
-| 11,652 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
-| 5,751 | OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs | OcsFFT.Charting |
-| 5,130 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
-| 4,695 | OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs | OcsFFT.App |
+| 45,779 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
+| 21,175 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
+| 11,705 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
+| 5,759 | OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs | OcsFFT.Charting |
+| 5,161 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
+| 4,930 | OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs | OcsFFT.App |
 | 4,610 | OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs | OcsFFT.Charting |
 | 4,123 | OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs | OcsFFT.Charting.Native |
 | 3,973 | OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoSignalPeeler.cs | OcsFFT.Core |
-| 3,893 | OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs | OcsFFT.App |
-| 3,866 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
-| 2,910 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
-| 2,640 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
-| 2,536 | OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | OcsFFT.App |
-| 2,478 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
-| 2,268 | OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | OcsFFT.App |
-| 2,095 | OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs | OcsFFT.App |
+| 3,926 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
+| 3,911 | OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs | OcsFFT.App |
+| 2,957 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
+| 2,698 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
+| 2,549 | OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | OcsFFT.App |
+| 2,506 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
+| 2,278 | OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | OcsFFT.App |
+| 2,105 | OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs | OcsFFT.App |
 | 1,998 | OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs | OcsFFT.Core |
 | 1,992 | OcsFFT_Solution/src/OcsFFT.Core/Signals/IeeePulseMetrics.cs | OcsFFT.Core |
-| 1,915 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |
+| 1,938 | OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs | OcsFFT.App |
 
 ## 5. Namespaces
 

@@ -1,0 +1,712 @@
+گزارش ممیزی ایستا — جریان ورودی Scope و خروجی DAC در DSP Lab
+محدوده: بررسی فقط‌خواندنی کدهای DSP Lab و مسیرهای متصل به ScopeTapHub و DAC؛ بدون تغییر سورس.
+محدودیت بررسی: این گزارش بر پایهٔ تحلیل کد است، نه اجرای زنده روی برد. در محیط حاضر dotnet نصب نیست؛ بنابراین Build و Self-Test اجرا نشدند و رفتار فیزیکی DAC، Scope و کابل‌کشی HIL تأیید نشده است.
+
+جمع‌بندی مدیریتی
+چند مسیر مستقل در DSP Lab به Scope یا DAC متصل‌اند؛ همهٔ تب‌ها یک مسیر واحد و یکپارچه ندارند:
+
+Analog Circuits / HIL: ارسال تحریک به DAC و تحلیل دادهٔ Scope برای پاسخ گذرا، Bode و برازش R/L/C.
+Swept-Sine Bode: ارسال تحریک‌های متوالی به DAC و اندازه‌گیری دو کاناله از Scope.
+Control HIL PID: خواندن Scope و به‌روزرسانی DAC در حلقهٔ کنترل.
+Audio Lab: دریافت دستی Scope به‌صورت mono/stereo و ارسال دادهٔ Audio به DAC.
+چند ابزار دیگر: از جمله Mixer و Package N، Scope را برای تحلیل می‌خوانند؛ این‌ها مسیر عمومی و تضمین‌شدهٔ Scope-to-DAC نیستند. بعضی خروجی‌های DSP Lab از طریق Bridge به Scope تحویل داده می‌شوند، نه مستقیماً به DAC.
+مهم‌ترین ریسک‌ها: هم‌ترازی زمانی ناکافی برای اندازه‌گیری دو کاناله، چند مسیر Scope که از snapshot محافظت‌شده استفاده نمی‌کنند، نبود مالکیت مشترک برای DAC، و گزارش نادرست موفقیت در یک مسیر ارسال HIL.
+
+یافته‌های با اولویت بالا
+1. جفت‌کردن کانال‌های Scope با برابر بودن تعداد نمونه‌ها، هم‌زمانی را ثابت نمی‌کند
+شدت: بالا — اعتبار نتایج اندازه‌گیری در معرض خطاست
+
+در HIL دوکاناله، نمونه‌های Vin و Vout جداگانه خوانده می‌شوند و سپس آخرین n نمونهٔ هر کانال کنار هم قرار می‌گیرند. کد فقط epIn == epOut را بررسی می‌کند و winIn، winOut، endIn و endOut را برای تأیید هم‌ترازی به کار نمی‌گیرد:
+
+DspLabWindow.xaml.cs:1057–1074
+مسیر Swept-Sine نیز انتهای دو کانال را مستقل می‌خواند و با برش انتهایی هم‌اندازه آن‌ها را جفت می‌کند: DspLabWindow.CompleteLab.cs:1022–1033
+دریافت stereo در Audio همین الگو را دارد: DspLabWindow.AudioLab.cs:618–645
+خود قرارداد ScopeTapHub هشدار می‌دهد که measurementEpoch یک نشانگر محلی همان کانال است و جای timestamp یا اثبات پیوستگی فیزیکی را نمی‌گیرد؛ همچنین کلید پنجرهٔ منطقی هم به‌تنهایی ساعت مشترک را اثبات نمی‌کند: ScopeTapHub.cs:542–570.
+
+اثر محتمل: اختلاف فاز یا تأخیر بین کانال‌ها، پنجره‌های triggered متفاوت یا offset در دریافت می‌تواند به Bode، coherence، transient و stereo نادرست منجر شود؛ با این حال رابط ممکن است نتیجه را معتبر نمایش دهد.
+
+راه‌حل پیشنهادی:
+
+برای هر snapshot، هویت Run، شناسهٔ پنجره، نرخ نمونه‌برداری، بازهٔ موقعیت نمونه و وضعیت gap را بررسی کنید.
+اگر Scope برای کانال‌ها timestamp یا شناسهٔ مشترک acquisition دارد، بر اساس آن جفت‌سازی کنید؛ صرفاً برش tail با طول برابر کافی نیست.
+اگر منشأ داده timestamp مشترک ندارد، نتیجه را صریحاً «هم‌ترازی تضمین‌نشده» علامت بزنید و از ادعای Bode/phase معتبر خودداری کنید.
+اعتبارسنجی را به همهٔ مسیرهای دوکاناله تعمیم دهید: HIL، Swept-Sine، Audio Stereo و I–V capture.
+2. در HIL دوکاناله، خطا در snapshot می‌تواند بی‌سروصدا به تحلیل تک‌کاناله تبدیل شود
+شدت: بالا — حالت انتخاب‌شده با حالتی که واقعاً تحلیل می‌شود یکی نیست
+
+در PollLiveScopeIntoCircuitLab، پس از انتخاب حالت دوکاناله، اگر خواندن یکی از کانال‌ها نامعتبر باشد یا epochها برابر نباشند، تابع به مسیر تک‌کاناله می‌افتد و فقط Vout را تحلیل می‌کند:
+
+بررسی دوکاناله: DspLabWindow.xaml.cs:1051–1082
+تحلیل تک‌کاناله پس از آن: DspLabWindow.xaml.cs:1084–1089
+این fallback، در همان مسیر، پیام مشخصی نمی‌دهد که نتیجهٔ جاری دیگر اندازه‌گیری دوکاناله نیست.
+
+اثر محتمل: کاربر تصور می‌کند Vin/Vout و Bode از دو کانال اندازه‌گیری شده‌اند، درحالی‌که برنامه به تحلیل پاسخ تک‌کاناله برگشته است. این مسئله در کنار یافتهٔ 1 می‌تواند خروجی ظاهراً قابل‌قبول اما نامعتبر بسازد.
+
+راه‌حل پیشنهادی: وقتی کاربر 2‑Ch انتخاب کرده است، اگر هر دو کانال snapshot معتبر و قابل‌جفت‌سازی ندارند، اندازه‌گیری را رد کنید، نتیجهٔ قبلی را stale کنید و وضعیت واضحی مانند «اندازه‌گیری دوکاناله قابل تأیید نیست» نشان دهید. fallback تک‌کاناله فقط با انتخاب صریح کاربر انجام شود.
+
+3. چند مسیر ورودی Scope از snapshot بدون اعتبارسنجی هویت Run استفاده می‌کنند
+شدت: بالا/متوسط — خطر دادهٔ کهنه یا نامتناسب با نرخ نمونه‌برداری
+
+در برخی مسیرها، ابتدا header جاری از ScopeTapHub.Current گرفته می‌شود، اما داده با SnapshotLatest خوانده می‌شود؛ این API دادهٔ تازه‌ترین tail را می‌دهد، ولی در فراخوانی موردنظر انتظار Run/header را به آن نمی‌دهند.
+
+نمونه‌های روشن:
+
+HIL: DspLabWindow.xaml.cs:1039–1049
+Vout با snapshot ساده خوانده می‌شود؛ همین نمونه‌ها در مسیر تک‌کاناله استفاده می‌شوند و در مسیر 2‑Chِ ناموفق هم می‌توانند مبنای fallback باشند.
+Mixer: DspLabWindow.AudioLab.cs:1695–1710 و 1746–1757
+Package N / Live Hardware Tap: DspLabWindow.CurriculumAndAdvanced.cs:50–64
+در مقابل، SnapshotLatestForMeasurement برای رد کردن mismatch هویت Run/header طراحی شده است (ScopeTapHub.cs:556–570).
+
+اثر محتمل: هنگام stop/start یا تغییر feed، دادهٔ باقی‌مانده ممکن است با header یا Sample Rate دیگری تفسیر شود. در Package N، callback حتی نمونه‌ها را برمی‌گرداند، اما Sample Rate را به‌عنوان دادهٔ همراه تحویل نمی‌دهد؛ نرخ فقط در متن source label ظاهر می‌شود (CurriculumAndAdvanced.cs:62–64).
+
+راه‌حل پیشنهادی: در هر ورودی اندازه‌گیری، از API محافظت‌شده با header مورد انتظار استفاده کنید؛ در mismatch، به‌جای مصرف tail قدیمی یا fallback خام، داده را رد کنید. برای مصرف‌کننده‌های تحلیلی، samples، Sample Rate، واحد و هویت Run باید به‌شکل یک payload واحد منتقل شوند.
+
+4. حلقهٔ PID تغییر یا شروع مجدد Run اسیلوسکوپ را در وضعیت داخلی خود تشخیص نمی‌دهد
+شدت: بالا — خروجی DAC ممکن است بر اساس دادهٔ جدید به‌روزرسانی نشود
+
+PID هنگام شروع _ctrlHilLastEndWritten را صفر می‌کند (DspLabWindow.CompleteLab.cs:1801–1806). در هر tick، فقط زمانی داده را تازه می‌داند که endWritten از مقدار قبلی بیشتر باشد (1847–1872). اما در طول اجرای PID، تغییر RunId یا reset شدن شمارندهٔ ring ردیابی نمی‌شود.
+
+اثر محتمل: اگر Scope متوقف و دوباره شروع شود و شمارنده به مقدار پایین‌تری برگردد، PID می‌تواند دادهٔ جدید را تا زمان عبور شمارنده از مقدار قبلی نادیده بگیرد. حلقه همچنان فعال است و DAC می‌تواند آخرین مقدار را نگه دارد.
+
+راه‌حل پیشنهادی: Run ID، Sample Rate و epoch مورد استفاده در شروع PID را نگه دارید و در هر tick کنترل کنید. با تغییر Run یا mismatch هویت، PID را متوقف کنید یا با reset صریح state و پیام قابل‌فهم مجدداً راه‌اندازی کنید. در وضعیت stale، خروجی امن مشخص و قابل‌تنظیم داشته باشید؛ به نگه‌داشتن بی‌اطلاع مقدار قبلی تکیه نکنید.
+
+5. توقف DAC در Analog HIL به کانال انتخاب‌شدهٔ فعلی وابسته است، نه لزوماً کانالی که فعال شده
+شدت: بالا/متوسط — ممکن است خروجی فیزیکی متوقف نشود
+
+ارسال، کانال انتخاب‌شده هنگام شروع را در dacCh ثبت می‌کند، اما Stop کانال را دوباره از ComboBox می‌خواند:
+
+انتخاب کانال برای Send: DspLabWindow.xaml.cs:917–920
+انتخاب کانال برای Stop: 986–997
+همچنین Send و Stop از عملیات مشترک/قفل سریال‌شدهٔ قابل‌مشاهده در این مسیر استفاده نمی‌کنند. در نتیجه تغییر انتخاب DAC یا هم‌زمانی ارسال و توقف، وضعیت نهایی را دشوارتر برای تضمین می‌کند.
+
+اثر محتمل: کاربر DAC1 را روشن کند، انتخاب را به DAC2 تغییر دهد و Stop بزند؛ کد DAC2 را متوقف می‌کند و ممکن است DAC1 فعال بماند. اگر فرمان upload هم‌زمان با Stop در حال اجرا باشد، ترتیب مؤثر فرمان‌ها نیز باید تضمین شود.
+
+راه‌حل پیشنهادی: کانال فعال را پس از ارسال موفق نگه دارید و Stop را روی همان کانال انجام دهید. ارسال/توقف هر کانال را زیر یک هماهنگ‌کنندهٔ مشترک انجام دهید تا فرمان Stop پس از تکمیل یا لغو قطعی upload اجرا شود.
+
+یافته‌های مهم دیگر
+6. Analog HIL وضعیت «RUNNING» را حتی در صورت ACK ناقص نشان می‌دهد
+شدت: متوسط
+
+در ارسال HIL، ok از برابری تعداد Echo دریافتی و تعداد نقاط محاسبه می‌شود؛ اما متن verdict مستقل از نتیجه، RUNNING می‌گوید:
+
+DspLabWindow.xaml.cs:960–964
+در Audio Lab، برعکس، مسیر ACK ناقص پیام ACK mismatch می‌دهد (DspLabWindow.AudioLab.cs:880–886).
+
+اثر: رابط می‌تواند اجرای DAC را موفق نشان دهد، درحالی‌که Echo ناقص بوده است.
+
+راه‌حل پیشنهادی: پیام موفقیت فقط در صورت ACK کامل نمایش داده شود. در غیر این صورت، کانال را «وضعیت نامعلوم/ارسال ناقص» اعلام و امکان بررسی یا Stop ایمن ارائه کنید.
+
+7. Swept-Sine ورودی‌ها را به‌قدر کافی اعتبارسنجی نمی‌کند و خطاها را می‌تواند به‌صورت تکمیل موفق پنهان کند
+شدت: متوسط
+
+انتخاب Vout و Vin از ComboBox گرفته می‌شود، اما پیش از دسترسی به ScopeTapHub.Channels[...]، معتبر بودن تعداد کانال‌ها یا متفاوت‌بودن Vin و Vout کنترل نمی‌شود: DspLabWindow.CompleteLab.cs:955–962, 1007–1025.
+انتخاب یک کانال به‌عنوان Vin و Vout می‌تواند مقایسهٔ سیگنال با خودش و نتیجهٔ ظاهری نزدیک به بهرهٔ واحد بسازد.
+ACK خروجی SetDacWaveform در این مسیر ارزیابی نمی‌شود: 1010.
+اگر طرح یک نقطه رد شود، حلقه آن نقطه را رد کرده و ادامه می‌دهد؛ در پایان ممکن است پیام «complete» با تعداد نقاط کمتر از 12 نشان داده شود: 999–1000, 1037–1038.
+راه‌حل پیشنهادی: پیش از شروع، وجود دو کانال Scope، انتخاب دو کانال متفاوت، پشتیبانی DAC و وضعیت Run را بررسی کنید. ACK هر تحریک باید موفق باشد؛ در غیر این صورت آزمایش متوقف شود. تعداد نقاط ناموفق و دلیل رد هرکدام باید در گزارش نهایی مشخص باشد.
+
+8. Mixer می‌تواند Scope را بدون تشخیص واضح، با دادهٔ آزمایشی جایگزین کند
+شدت: متوسط
+
+در RunDigitalMixerLab، اگر منبع CH1/CH2 از Scope انتخاب شده اما دادهٔ کافی دریافت نشود، کد موج تست 2.2 kHz می‌سازد و ادامه می‌دهد: DspLabWindow.AudioLab.cs:1746–1757.
+
+اثر: کاربر ممکن است تصور کند Mixer روی دادهٔ واقعی Scope کار کرده، درحالی‌که ورودی عملاً synthetic بوده است.
+
+راه‌حل پیشنهادی: در منبع Scope، دادهٔ ناکافی باید خطا/حالت idle مشخص تولید کند. استفاده از موج مصنوعی باید فقط با انتخاب صریح منبع تست انجام شود و وضعیت منبع در خلاصهٔ نتیجه ثبت شود.
+
+9. Audio DAC نمونه‌های زیاد را با boxcar ساده کاهش می‌دهد
+شدت: متوسط/کم — وابسته به نرخ و محتوای ورودی
+
+برای کوچک‌کردن داده به حداکثر 4096 نقطه، کد میانگین هر bin را محاسبه و آن را anti-alias boxcar می‌نامد: DspLabWindow.AudioLab.cs:819–837.
+
+میانگین‌گیری binها به‌تنهایی، به‌ویژه برای کاهش نرخ بالا، تضمین فیلترِ ضد alias با تضعیف مناسب در باند توقف نیست.
+
+اثر: مؤلفه‌های بالاتر از Nyquist نرخ مؤثر DAC ممکن است با تضعیف ناکافی باقی بمانند و در خروجی alias شوند. این ریسک برای Scope با نرخ بالا یا سیگنال‌های غیرمحدود به باند صوتی مهم‌تر است.
+
+راه‌حل پیشنهادی: قبل از decimation فیلتر low-pass با باند توقف و مشخصات معلوم به‌کار رود؛ نرخ مؤثر پس از decimation در UI و گزارش ثبت شود و در صورت نامعتبر بودن باند، ارسال رد شود.
+
+نکات مثبت مشاهده‌شده
+DspLabBridge دادهٔ ورودی را از نظر finite بودن نمونه‌ها، Sample Rate و طول برابر I/Q اعتبارسنجی می‌کند و برای نگه‌داری/تحویل clone می‌سازد (DspLabBridge.cs).
+مسیر دریافت Scope در Audio Lab از SnapshotLatestForMeasurement استفاده می‌کند و حالت stereo در صورت عدم تطابق epoch به mono تنزل می‌کند، نه اینکه زوج نامعتبر را بی‌قید مصرف کند (DspLabWindow.AudioLab.cs:618–652).
+PID ورودی‌ها و بازهٔ پارامترها را هنگام راه‌اندازی بررسی می‌کند؛ کانال DAC را با قابلیت سخت‌افزار مقایسه می‌کند و مقدار خروجی را به بازهٔ 0..Vref محدود می‌کند (DspLabWindow.CompleteLab.cs:1773–1798, 1895–1903).
+Audio DAC برای Echo ناقص پیام جداگانه دارد و خروجی کلیپ‌شده را گزارش می‌کند (DspLabWindow.AudioLab.cs:843–847, 880–886).
+این نکات مثبت، نقص‌های هم‌ترازی چندکاناله و هماهنگی بین عملیات مستقل DAC را برطرف نمی‌کنند.
+
+اولویت پیشنهادی رسیدگی
+اول: یکسان‌سازی سیاست snapshot محافظت‌شده و رد دادهٔ Scope نامعتبر؛ حذف fallback خام در HIL.
+دوم: تعریف قرارداد هم‌ترازی دوکاناله و اصلاح HIL، Swept-Sine و Audio Stereo؛ در نبود timestamp مشترک، نتیجه را نامطمئن علامت‌گذاری کنید.
+سوم: اصلاح کنترل Run ID و رفتار stale در HIL PID.
+چهارم: هماهنگ‌کردن مالکیت و Stop کانال‌های DAC؛ اصلاح پیام ACK در Analog HIL.
+پنجم: اعتبارسنجی ورودی Swept-Sine، گزارش تعداد نقاط واقعی و جلوگیری از fallback مصنوعی Mixer بدون اطلاع کاربر.
+ششم: ارزیابی کیفیت decimation مسیر Audio DAC با تست‌های سیگنال چندفرکانسی و بررسی alias.
+
+
+# گزارش دیباگ جریان داده — بخش RF Lab
+### ENF OcsFFT · `Views/RfLabWindow.xaml(.cs)` + `RfLabWindow.Advanced.cs`
+**مسیر بررسی‌شده:** ورودی داده (Oscilloscope / ScopeTapHub → RF Lab) و خروجی داده (RF Lab → Board DAC)
+**نقش:** فقط بازرسی (Read-Only) — هیچ فایلی از سورس تغییر نکرده است.
+**مبنای بررسی:** commit `ae3b55f` — «R702: guard invalid DSP results…»
+
+---
+
+## ۰. خلاصه مدیریتی (Executive Summary)
+
+بخش RF Lab از نظر «محاسبات آفلاین» (Tabs 1..8، ۷۲ ماژول) سالم و حتی بالغ است، اما **دو مسیر داده‌ی واقعیِ سخت‌افزاری آن — یعنی همان دو چیزی که این بخش را از یک شبیه‌ساز جدا می‌کند — معیوب‌اند:**
+
+| مسیر | وضعیت واقعی | ریشه |
+|---|---|---|
+| **ورودی: Scope → RF Lab** | **در حالت عادی مرده است.** تا وقتی پنجره‌ی دیگری (FFT / Spectrogram / Measurement Suite) یک `Tap` نگه ندارد، حلقه‌های `ScopeTapHub` هیچ داده‌ای نمی‌گیرند؛ دکمه‌ی «Scope I/Q» همیشه پیام «Need >= 64 samples» می‌دهد. | RF Lab هیچ‌وقت `ScopeTapHub.Subscribe()` صدا نمی‌زند (۰ مورد در کل فایل) در حالی که اسکوپ فقط با `HasSubscribers` فید می‌کند. |
+| **خروجی: RF Lab → DAC1** | **عدد می‌دهد، ولی عدد غلط و با برچسب «درست».** با پارامترهای پیش‌فرضِ خودِ کد (`S=4096`, `target=1000 Hz`) frequencueی که واقعاً روی پین می‌نشیند `993.1144 Hz` است (**−۶۸۸۵ ppm**)، `fs = 4.07 MS/s` (چهار برابر سقف ۱ Msps)، و `DacClock` این را **`Path="exact"`** اعلام می‌کند. RF Lab هم کل این هشدارها را دور می‌ریزد. | باگ در `DacClock.SolveCore` (خط ۲۵۶) + نادیده‌گرفتن فیلدهای صادق پلنر در RF Lab. |
+
+**۱۴ یافته** در سه دسته ثبت شده است: **۴ مورد Critical**، **۵ مورد Major**، **۵ مورد Minor/Quality**.
+
+سه باگ بحرانی که مستقیماً «جریان داده» را خراب می‌کنند:
+
+1. **`BLOCK-1`** — مسیر ورودی زنده بدون `Tap` کار نمی‌کند (ورودی عملاً وجود ندارد).
+2. **`BLOCK-2`** — در `OnPullScopeIq` وقتی دو کانال طول متفاوت دارند، **I و Q نسبت به هم جابه‌جا (time-misaligned) می‌شوند** — یعنی حتی وقتی داده هست، جفتِ I/Q ساختگی است.
+3. **`BLOCK-3`** — `DacClock` خطای فرکانس را تا **۴۰۹۶ برابر** کمتر از واقعیت گزارش می‌کند و «exact» اعلام می‌کند؛ این باگ فقط مخصوص RF Lab نیست و **کل خروجی‌های DAC برنامه** (Signal Lab، ArbWave، DspLab، HardwareSweep، Scope) را آلوده می‌کند.
+
+---
+
+## ۱. نقشه‌ی جریان داده (آن‌چنان‌که در کد هست)
+
+### ۱.۱ مسیر ورودی
+
+```
+Board (ADC) ──► OscilloscopeWindow
+                  ├─ _chanCfg[ch].Process(chunk)          ← فرانت‌اند کانال (coupling/probe/scale/offset/BW/invert)
+                  ├─ AcquireMode (Peak/HighRes/Average/Env) ← نرخ خروجی را عوض می‌کند (SetStreamRate)
+                  └─ if (ScopeTapHub.HasSubscribers)       ← ★ دروازه‌ی اصلی
+                        ScopeTapHub.TryFeedObservedChunk(...)  (rolling)   [OscilloscopeWindow.xaml.cs:12472-12478]
+                        ScopeTapHub.TryFeedObservedTriggeredWindow(...) (AUTO)      [:4759]
+                        ScopeTapHub.TryFeedObservedTriggeredWindow(...) (TRIGGERED) [:6900]
+
+ScopeTapHub ──► Ring (per channel, 524288 نمونه, DeepRing)
+                  └─ SnapshotLatest(dest)   ← ★ تنها APIای که RF Lab استفاده می‌کند
+
+RF Lab
+  Tab5 «Scope I/Q (CH1+CH2)»  ─► OnPullScopeIq()      [RfLabWindow.xaml.cs:914]
+  Tab8 «Live HW Tap»          ─► OnPullLiveHwTapRf()  [RfLabWindow.Advanced.cs:117]
+```
+
+### ۱.۲ مسیر خروجی
+
+```
+RF Lab
+  Tab5 «Send I -> DAC1» ─► OnSendRfDac()                       [RfLabWindow.xaml.cs:962]
+        BasebandWaveI × 0.55 + 1.65 V  →  DacClock.EncodeCodes(vref=3.3)
+        DacClock.Solve(240 MHz, 1000 Hz, pts, K=1)  →  PSC/ARR
+        BoardSession.Device ?? EnsureOpen(link)
+        board.SetDacWaveform(0, codes, clk.Psc, clk.Arr, 1000.0)   ← bufferMode = -1 (پیش‌فرض: «چیزی نگو»)
+        (هیچ SetDacStop، هیچ SetDacSync، هیچ کالیبراسیون، هیچ گزارش پلنر)
+```
+
+### ۱.۳ چیزهایی که RF Lab **نمی‌خواند** (و باید بخواند)
+
+از هدر `ScopeTapRunHeader`: `Running`، `Channels`، `ResolutionBits`، `Units[]`، `Provenance.Signature` و `ScopeTapHub.FrontEndOf(ch)` — **هیچ‌کدام خوانده نمی‌شوند**، به‌جز `SampleRateHz`.
+از `DacClockPlan`: `Path`، `ErrorHz`، `ErrorPpm`، `RateAboveSpec`، `ZohDroopDb`، `ZohGain`، `FirstImageHz`، `FirstImageDb`، `MaxInSpecFoutHz` — **هیچ‌کدام خوانده نمی‌شوند**.
+
+یعنی RF Lab دقیقاً همان لایه‌ای است که بقیه‌ی کدبیس برای «صداقت اندازه‌گیری» ساخته، و خودش آن را دور می‌ریزد.
+
+---
+
+## ۲. جدول یافته‌ها
+
+| # | شناسه | عنوان | شدت | فایل:خط |
+|---|---|---|---|---|
+| ۱ | `RF-IN-01` | ورودی زنده بدون `Tap` هیچ داده‌ای ندارد | **Critical** | `RfLabWindow.xaml.cs:914`، `ScopeTapHub.cs:981` |
+| ۲ | `RF-IN-02` | جابه‌جایی زمانی I و Q وقتی طول دو کانال فرق دارد | **Critical** | `RfLabWindow.xaml.cs:924-926` |
+| ۳ | `RF-DAC-01` | `DacClock` «exact» را تا ۴۰۹۶× اشتباه اعلام می‌کند | **Critical** | `DacClock.cs:256-258` |
+| ۴ | `RF-IN-03` | تفسیر نمونه‌ی خام ADC به‌عنوان سمبل (بدون همگام‌سازی) | **Critical** | `RfLabWindow.xaml.cs:936` |
+| ۵ | `RF-IN-04` | نبودِ گارد هویت/دوره‌ی اجرا (mixing دو run/دو window) | Major | `RfLabWindow.xaml.cs:916-926` |
+| ۶ | `RF-IN-05` | حذف‌نکردن DC پیش از نرمال‌سازی (بایاس ۱٫۶۵ V برد) | Major | `RfLabWindow.xaml.cs:931-934` |
+| ۷ | `RF-DAC-02` | نرخ نمونه‌ی سیگنال در نتیجه وجود ندارد → WAV با 48 kHz جعلی | Major | `RfLabWindow.xaml.cs:958`، `RfLabEngine.cs:156` |
+| ۸ | `RF-DAC-03` | بایپس کامل کالیبراسیون/ظرفیت برد و `bufferMode` | Major | `RfLabWindow.xaml.cs:969, 987` |
+| ۹ | `RF-DAC-04` | `target=1000 Hz` ثابت برای یک جدول baseband — فرکانس بی‌معنا | Major | `RfLabWindow.xaml.cs:974` |
+| ۱۰ | `RF-OUT-01` | نمودار پایین Tab5 بعد از Pull زنده خالی ولی با تیتر «طیف» | Major | `RfLabWindow.xaml.cs:883-911` |
+| ۱۱ | `RF-DAC-05` | نبود «Stop DAC» و نبود `SetDacStop` → پین بعد از بستن پنجره می‌نوازد | Major | کل فایل (۰ مورد) |
+| ۱۲ | `RF-ADV-01` | `Live HW Tap` مقدار `_lastRfX/_lastRfY` را ست نمی‌کند → گزارش/FFT داده‌ی قبلی را می‌گیرند | Minor | `RfLabWindow.Advanced.cs:126-140` |
+| ۱۳ | `RF-STATE-01` | `BasebandWaveI` دو معنای متفاوت دارد (سمبل vs waveform) | Minor | `xaml.cs:942` vs `RfLabEngine.cs:1039` |
+| ۱۴ | `RF-QUAL-01` | نبود لاگ، نبود خودآزمون، `ParseD` بی‌صدا | Minor | کل فایل (۰ فراخوانی `Log`) |
+
+---
+
+## ۳. یافته‌های تفصیلی
+
+### 🔴 RF-IN-01 — مسیر ورودی زنده بدون `Tap` عملاً وجود ندارد
+
+**شاهد (کد):**
+
+`ScopeTapHub.cs:12` قرارداد را صریح نوشته است:
+> *«the scope feeds ONLY when a window holds a Tap (HasSubscribers) — with no takers the hot path pays one volatile bool read, nothing else»*
+
+و در فید واقعی (`OscilloscopeWindow.xaml.cs:12472`):
+```csharp
+if (ScopeTapHub.HasSubscribers)
+{
+    ScopeTapHub.TryFeedObservedChunk(tapContext.Producer, ch, chunk, observedFrontEnd, tapSubscriptionEpoch);
+}
+```
+همین شرط در AUTO (`:4759`) و TRIGGERED (`:6839, 6896`) هم هست.
+
+اما `RfLabWindow.xaml.cs` و `RfLabWindow.Advanced.cs` **هیچ‌جا** `ScopeTapHub.Subscribe()` را صدا نمی‌زنند. دارندگان `Tap` در کل برنامه فقط این‌ها هستند:
+```
+DspLabWindow · FftAnalyzerWindow:1083 · LabExpansionHubWindow:168
+MeasurementSuiteWindow:210 · MixedSignalWindow:193
+OscilloscopeWindow.LiveFft:189 · SpectrogramWindow:752
+```
+→ **RF Lab در این لیست نیست.**
+
+**اثر عملی:** کاربر RF Lab را باز می‌کند، از خود RF Lab دکمه‌ی «Oscilloscope» را می‌زند، اسکوپ را Start می‌کند، برمی‌گردد و «Scope I/Q» می‌زند → `SnapshotLatest` روی حلقه‌ی خالی `0` برمی‌گرداند → پیام:
+> `Need >= 64 samples on both Scope CH1 & CH2 for I/Q constellation.`
+
+کاربر فکر می‌کند مشکل کابل/کانال است، در حالی که داده اصلاً *کپی نشده*. اگر تصادفاً پنجره‌ی FFT Analyzer هم باز باشد و live mode روشن باشد، همه‌چیز «کار می‌کند» — و همین، تشخیص را غیرقابل‌پیش‌بینی می‌کند.
+
+**راه‌حل (پیشنهادی):**
+```csharp
+// RfLabWindow.xaml.cs — field
+private ScopeTapHub.Tap _scopeTap;
+
+// ctor (بعد از InitializeComponent)
+_scopeTap = ScopeTapHub.Subscribe();   // RF Lab خودش صاحب ورودی است
+
+// Closed
+Closed += delegate
+{
+    if (_scopeTap != null) { _scopeTap.Dispose(); _scopeTap = null; }
+    ...
+};
+```
+اگر نگه‌داشتن دائمی `Tap` به‌دلیل هزینه‌ی memcpy در هر فید مطلوب نیست، حداقل **Subscribing تنبل** انجام شود: در `OnPullScopeIq` اگر `_scopeTap == null` باشد اول `Subscribe()` سپس یک پیام صریح: «مشترک شد — تا فید بعدی اسکوپ (≈۱ چرخه) صبر کنید و دوباره بزنید.» و `Tap` تا بستن پنجره نگه داشته شود. گزینه‌ی سوم: یک `ScopeTapHub.SubscribeOnDemand()` با timeout که در صورت نبود داده، فید را فعال کند.
+
+---
+
+### 🔴 RF-IN-02 — وقتی طول دو کانال برابر نیست، I و Q جابه‌جا می‌شوند
+
+**شاهد (کد):**
+```csharp
+var bI = new double[4096];
+var bQ = new double[4096];
+int nI = ScopeTapHub.Channels[0].SnapshotLatest(bI);   // :924
+int nQ = ScopeTapHub.Channels.Length > 1 ? ScopeTapHub.Channels[1].SnapshotLatest(bQ) : 0;  // :925
+int n  = Math.Min(nI, nQ);                             // :926
+...
+for (int i = 0; i < n; i++) rms += bI[i] * bI[i] + bQ[i] * bQ[i];   // :932
+for (int i = 0; i < n; i++) { rxI[i] = bI[i] / rms; rxQ[i] = bQ[i] / rms; }  // :934
+```
+
+`SnapshotLatest` قراردادش این است (توضیح خودش، `ScopeTapHub.cs:506-515`): **«newest min(count, held) samples into dest»** و در `SnapshotLatestLocked` (`:685-697`) همیشه از `dest[0]` می‌نویسد:
+```csharp
+long want = dest.Length < tail ? dest.Length : tail;
+if (want <= 0) return 0;
+return _ring.CopyTail(dest, 0, (int)want);
+```
+
+پس اگر `nI = 4096` و `nQ = 1000` باشد:
+- `bI[0..1000)` = **قدیمی‌ترین ۱۰۰۰ نمونه از آخرین ۴۰۹۶ نمونه‌ی CH1**
+- `bQ[0..1000)` = **جدیدترین ۱۰۰۰ نمونه‌ی CH2**
+
+→ اختلاف زمانی ≈ ۳۰۹۶ نمونه. سپس این دو آرایه به هم چسبانده می‌شوند و «جفت I/Q» نام می‌گیرند.
+
+این حالت تصادفی نیست: در Triggered، پنجره‌ی هر کانال طول یکسان ندارد؛ در HighRes کانال‌ها می‌توانند یک نمونه اختلاف داشته باشند؛ و در `.Average`/`.Envelope`bufferها مستقل‌اند. یعنی در عمل همیشه محتمل است.
+
+**اثر:** کانستلیشن یک **منحنی/ابرم از جفت‌های نادرست** است و EVM/MER حاصل عددی است که هیچ معنای فیزیکی ندارد.
+
+**راه‌حل:**
+```csharp
+int n = Math.Min(nI, nQ);
+if (n < 64) { ...; return; }
+// هر دو آرایه را به «انتها» تراز کن
+int offI = nI - n, offQ = nQ - n;
+for (int i = 0; i < n; i++)
+{
+    double i1 = bI[offI + i], q1 = bQ[offQ + i];
+    ...
+}
+```
+(بهتر: استفاده از API تراز‌شده‌ی `SnapshotLatestForMeasurement` — بنگرید `RF-IN-04`.)
+
+---
+
+### 🔴 RF-DAC-01 — `DacClock` طبقه‌بندی «exact» را تا ۴۰۹۶ برابر سهل‌گیرانه انجام می‌دهد
+
+**شاهد (کد):** `OcsFFT.Core/Signals/DacClock.cs:256`
+```csharp
+double exactStepHz = bestFs / bestD;   // comment: "one ARR count of Fout"
+plan.Path = Math.Abs(bestF - targetHz) <= Math.Max(exactStepHz * 0.5, 1e-9)
+    ? "exact" : "approx";
+```
+
+**ریاضیات درست:** با `f = K·Fs/S` و `Fs = TIMxCLK/d`:
+```
+∂f/∂d = −K·TIMxCLK/(S·d²) = −f/d
+```
+یعنی گامِ یک واحد تغییر تقسیم‌کننده در فرکانس خروجی `f/d` است — **نه** `Fs/d`. کد `Fs/d` می‌گذارد که `S/K` برابر بزرگ‌تر است (برای `S=4096, K=1` یعنی **۴۰۹۶×**).
+
+**اثبات عددی (شبیه‌سازی مستقل روی همان الگوریتم، `TIMxCLK = 240 MHz`):**
+
+| S | K | target (Hz) | d = (PSC+1)(ARR+1) | Fs واقعی | Fout واقعی | خطا | تلورانس کد | верdict کد | verdict صحیح |
+|---|---|---|---|---|---|---|---|---|---|
+| 4096 | 1 | **1000** | 59 → PSC 0 / ARR 58 | 4 067 796.6 | **993.1144** | **−6885.6 ppm** | 68 945 Hz | **exact** ❌ | approx |
+| 4096 | 1 | 1019 | 58 | 4 137 931.0 | 1010.2371 | −8599.5 ppm | 35 671 Hz | **exact** ❌ | approx |
+| 4096 | 1 | 737 | 80 | 3 000 000.0 | 732.4219 | −6211.8 ppm | 18 750 Hz | **exact** ❌ | approx |
+| 2048 | 1 | 1000 | 117 | 2 051 282.1 | 1001.6026 | +1602.6 ppm | — | exact ❌ | approx |
+| 4096 | 3 | 1000 | 176 | 1 387 043.5 | 998.7571 | −1242.9 ppm | — | exact ❌ | approx |
+| 65535 | 1 | 1000 | 263 | 912 547.5 | 915.5413 | −84 458.7 ppm | — | exact ❌ | approx |
+| **1000** | **1** | **1000** | **240** (14/15) | **1 000 000.0** | **1000.0000** | **0** | — | exact ✅ | exact |
+
+در یک جست‌وجوی فراگیر (`S ∈ {16…4096}`, `K ∈ {1,2,3,7}`, `target ∈ 600…1400 Hz`) **۱۸۶ حالت** پیدا شد که کد `exact` می‌گوید و ریاضیات درست `approx` می‌گوید.
+
+**شاهد قاطع:** خودِ mirror این ماژول قانون درست را دارد — `tools/mirrors/mirror_r230.py:114`:
+```python
+plan.update({"path": "exact" if abs(f - target) <= 1e-9 * target else "approx", ...
+```
+یعنی **C# از قرارداد mirror خودش عقب افتاده** و هیچ‌کس متوجه نشده، چون mirror این تابع C# را صدا نمی‌زند بلکه نسخه‌ی پایتونی خودش را تست می‌کند.
+
+**دامنه‌ی اثر:** `DacClock.Solve` مصرف‌کننده‌های متعددی دارد — `SignalLabWindow`، `ArbWaveEditorWindow:1815`، `DspLabWindow.AudioLab:837`، `DspLabWindow.CompleteLab:998`، `HardwareSweepRunner:137`، `OscilloscopeWindow:22889` و همین RF Lab. ArbWave رشته‌ی `" EXACT"` را در **لاگ** می‌نویسد و در UI «K/loop» را نشان می‌دهد → ادعای «exact» به دفتر آزمایشگاه هم می‌رود.
+
+**راه‌حل:**
+```csharp
+// DacClock.SolveCore — گام واقعی یک واحد ARR در Fout:
+double exactStepHz = bestD > 0 ? Math.Abs(bestF) / bestD : 0.0;
+// آستانه: نصفِ یک LSB + یک کفِ نسبی (نه مطلق) تا اعداد بزرگ هم منصفانه باشند
+double toleranceHz = Math.Max(exactStepHz * 0.5, Math.Abs(targetHz) * 1e-12);
+plan.Path = Math.Abs(bestF - targetHz) <= toleranceHz ? "exact" : "approx";
+```
+و اضافه‌کردن یک تست به `SelfTestCases` که برای هر `S,K` نتیجه‌ی C# را با `mirror_r230.solve` مقایسه کند (وگرنه همین دوباره از mirror جدا می‌شود).
+
+---
+
+### 🔴 RF-IN-03 — نمونه‌ی خام ADC به‌عنوان «سمبل» تفسیر می‌شود
+
+**شاهد (کد):** `RfLabWindow.xaml.cs:936`
+```csharp
+ModulationResult mr = ModulationMath.Analyze(rxI, rxQ, 4, null);
+```
+ورودی `rxI/rxQ` همان **نمونه‌های خام/پردازش‌شده‌ی ADC** با نرخ `hdr.SampleRateHz` است (مثلاً ۱ MS/s). اما `ModulationMath.Analyze` قراردادش را در هدر خودش نوشته:
+> *«no equalization, no carrier/clock recovery, no coding — feed a BASEBAND symbol stream (one I/Q pair per symbol)»*
+
+یعنی ورودی باید **یک نمونه به ازای هر سمبل** باشد. اینجا هر نمونه‌ی ADC یک سمبل فرض می‌شود:
+- اگر سیگنال QPSK با ۱ kSps باشد و ADC با ۱ MS/s نمونه بگیرد، هر سمبل ≈ ۱۰۰۰ نمونه دارد → کانستلیشن عمدتاً **مسیرهای گذار** بین سمبل‌ها است، نه خود سمبل‌ها.
+- تصمیم «نزدیک‌ترین نقطه» روی این نقاط می‌افتد و **EVM درصدی** تولید می‌شود که به‌طور سیستماتیک غلط است (نه نویزی — قابل پیش‌بینی غلط).
+- هیچ بازنمونه‌برداری، هیچ فیلتر منطبق (RRC)، هیچ بازیابی تایمینگ، و هیچ ورودی «Samples per Symbol» در UI وجود ندارد.
+
+**راه‌حل (حداقلی و صادقانه، بدون بازنویسی DSP):**
+1. یک فیلد `Samples/Symbol` به همراه نرخ سمبل در Tab5 اضافه شود.
+2. اگر `hdr.SampleRateHz / symbolRate` عدد صحیح `sps ≥ 1` نبود → **امتناع صریح**: «نرخ اسکوپ با نرخ سمبل هم‌خوان نیست؛ کانستلیشن قابل محاسبه نیست».
+3. اگر بود → `rxI[k] = mean(bI[k*sps .. (k+1)*sps))` (یا نمونه‌برداری در مرکز سمبل) و بعد `Analyze`.
+4. تا وقتی این پیاده نشده، برچسب `"Scope CH1/CH2 (QPSK fit)"` و اعداد EVM/MER باید به «`sample cloud — not symbol-synchronized`» تغییر کند و EVM/MER نمایش داده **نشود**.
+
+---
+
+### 🟠 RF-IN-04 — نبودِ گارد هویت اجرا / پنجره‌ی تریگر
+
+`OnPullScopeIq` هدر را **یک بار** می‌خواند و سپس دو Snapshot جدا می‌گیرد، بدون هیچ بررسی afterward. API امن برای همین کار وجود دارد و پنجره‌ی Measurement Suite دقیقاً از آن استفاده می‌کند:
+
+```csharp
+// MeasurementSuiteWindow.xaml.cs:350 — الگوی صحیح
+int got = reference.SnapshotLatestForMeasurement(buf, header,
+    out referenceEnd, out referenceWindow, out referenceVersion);
+if (got != buf.Length || referenceEnd != _measurementTapEnd
+    || (string.Equals(header.Mode, "triggered", ...) && !ReferenceEquals(referenceWindow, _measurementTapWindow))
+    || !ReferenceEquals(header, ScopeTapHub.Current)
+    || _measurementTapSubscription != ScopeTapHub.MsoSubscriptionEpoch) return null;
+```
+
+و RF Lab این را ندارد. پیامدها:
+1. **TOCTOU:** اگر بین خواندن `hdr` و گرفتن snapshot یک run جدید Start شود، نرخ هدر با داده نمی‌خواند → محور زمان/فرکانس غلط، بدون هیچ هشداری.
+2. **Triggered mode:** دو کانال ممکن است از **دو رخداد تریگر متفاوت** باشند (`_msoLastWindowId` متفاوت) → I و Q از دو capture جدا. هیچ گاردی نیست.
+3. **Stale data:** `RunStopped` صراحتاً حلقه‌ها را نگه می‌دارد (`ScopeTapHub.cs:23`) — پس بعد از Stop، دکمه همچنان «Live Scope I/Q» می‌نویسد در حالی که داده ممکن است ۱۰ دقیقه قبل باشد.
+
+**راه‌حل:** جایگزینی `SnapshotLatest` با `SnapshotLatestForMeasurement` برای هر دو کانال با همان `expected`، مقایسه‌ی `windowId` دو کانال در حالت triggered، بررسی `ReferenceEquals(hdr, ScopeTapHub.Current)` بعد از کپی، و اگر `hdr.Running == false` برچسب «Last capture (Run #n, stopped)» بجای «Live».
+
+---
+
+### 🟠 RF-IN-05 — DC حذف نمی‌شود؛ بایاس ۱٫۶۵ ولتی برد، EVM را می‌بلعد
+
+```csharp
+double rms = 0.0;
+for (int i = 0; i < n; i++) rms += bI[i] * bI[i] + bQ[i] * bQ[i];   // :932
+rms = Math.Sqrt(rms / n + 1e-18);
+```
+میانگین (DC) هر کانال کم نمی‌شود. توجه کنید که **خودِ همین فایل** برای درایو DAC از بایاس میان‌ریل استفاده می‌کند:
+```csharp
+for (int i = 0; i < pts; i++) volts[i] = 1.65 + 0.55 * _modRes.BasebandWaveI[i];   // :971
+```
+یعنی سناریوی طبیعی «DAC1 را به CH1 لوپ کن و Pull کن» **بایاس ۱٫۶۵ ولت** را وارد زنجیره می‌کند. با کانال DC-coupled (پیش‌فرض)، `rxI/rxQ` حول نقطه‌ای دور از مبدأ می‌نشیند؛ نرمال‌سازی RMS آن را کوچک می‌کند ولی مبدأ جابه‌جا می‌ماند → تصمیم‌گیری «نزدیک‌ترین نقطه» به گوشه‌ی کانستلیشن می‌چسبد و EVM بی‌معنا می‌شود.
+
+**راه‌حل:** قبل از نرمال‌سازی، DC-block صریح + اعلام آن در `Summary`:
+```csharp
+double dcI = 0, dcQ = 0;
+for (int i = 0; i < n; i++) { dcI += bI[offI + i]; dcQ += bQ[offQ + i]; }
+dcI /= n; dcQ /= n;
+// rxI[i] = (bI[offI+i] - dcI) / rms; (همان rms از نمونه‌های DC-removed محاسبه شود)
+```
+و در `Summary` بنویسید: `DC removed: I=+1.648 V, Q=-0.012 V`. و اگر `ScopeTapHub.FrontEndOf(ch)` نشان داد coupling = AC است، این مرحله را انجام ندهید (وگرنه دوبار DC حذف می‌شود).
+
+---
+
+### 🟠 RF-DAC-02 — نرخ نمونه‌ی سیگنال در نتیجه وجود ندارد: WAV با 48 kHz جعلی
+
+`RfIqChainResult` (`RfLabEngine.cs:156-179`) هیچ فیلد نرخی ندارد. اما:
+- مسیر شبیه‌سازی: `BasebandWaveI = shapedI` که در `RfLabEngine.cs:866, 980` با `sps = 8` ساخته شده، یعنی نرخ واقعی = `symbolRateHz × 8` (پیش‌فرض ۸ MS/s).
+- مسیر Pull زنده: `BasebandWaveI = rxI` که نرخش `hdr.SampleRateHz` است.
+
+با این حال، export همیشه:
+```csharp
+WavFile.Write(dlg.FileName, new[] { _modRes.BasebandWaveI, _modRes.BasebandWaveQ },
+              48000.0, WavDepth.Float32);   // :958  ← 48000 برای هر دو مسیر
+```
+→ یک baseband هشت‌مگاهرتزی به‌عنوان WAV 48 kHz ذخیره می‌شود: **۱۶۶ برابر کشیده در زمان**، یعنی فرکانس‌ها همه غلط. همین نرخ جعلی به DAC هم منتقل می‌شود (`RF-DAC-04`).
+
+**راه‌حل:**
+```csharp
+// RfIqChainResult
+public double SampleRateHz;      // نرخ واقعی BasebandWaveI/Q
+
+// RfLabEngine.SimulateRfIqChain
+SampleRateHz = symbolRateHz * sps,
+
+// OnPullScopeIq
+SampleRateHz = hdr.SampleRateHz,
+
+// OnExportIqWav
+WavFile.Write(dlg.FileName, new[]{...}, _modRes.SampleRateHz, WavDepth.Float32);
+```
+و در `Summary` هم نرخ درج شود: `@ 8.000 MS/s`.
+
+---
+
+### 🟠 RF-DAC-03 — خروجی DAC کل زیرساخت کالیبراسیون/ظرفیت برد را دور می‌زند
+
+پنج انحراف نسبت به مسیر استاندارد (`SignalLabWindow.xaml.cs:4490-4530`، `ArbWaveEditorWindow.xaml.cs:1805-1825`):
+
+| مورد | RF Lab | مسیر استاندارد |
+|---|---|---|
+| Vref | `double vref = 3.3;` (hard-code، `:969`) | `BoardSession.ActiveCalibration.EffectiveVrefVolts` |
+| تریما DAC | هیچ | `CalTable.CompensateDacTable` / `DacChannelCal.GainTrim/OffsetVolts` |
+| `bufferMode` | `-1` («چیزی نگو») | `BoardDacBufferMode()` صریح (R700b) |
+| ظرفیت برد | بررسی نمی‌شود | `SignalLabDacPlanner.IsHardwareChannelSupported(caps, ch)` |
+| SYNC دو کانال | ندارد | `board.SetDacSync()` |
+
+`EnfDevice.cs:1533-1538` صریحاً هشدار می‌دهد که چرا `bufferMode` باید در همان فریم config برود:
+> *«a flash that predates the tag ignores it instead of refusing a separate call and stranding the upload — which is exactly how the pin got stuck on its 50/100 Hz bring-up tones on his bench.»*
+
+RF Lab همان مسیر دور‌زده‌شده را طی می‌کند.
+
+**اثر:** دامنه‌ی ولتاژ واقعی روی پین با آنچه کالیبراسیون می‌گوید فرق دارد؛ روی فلش قدیمی رفتار بافر نامعلوم است؛ و اگر برد DAC نداشته باشد، خطا فقط در رشته‌ی «RF DAC upload skipped: …» ظاهر می‌شود (که «برد رد کرد» و «پورت تنظیم نشده» را یکی می‌کند).
+
+**راه‌حل:** استفاده از `SignalLabDacPlanner.PlanWithMath(...)` یا حداقل:
+```csharp
+CalTable cal = BoardSession.ActiveCalibration;
+double vref = cal.EffectiveVrefVolts;
+double[] compensated = cal.CompensateDacTable(0, volts);
+ushort[] codes = DacClock.EncodeCodes(compensated, vref, out clipped);
+if (!SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, 0)) throw ...
+EnfDacEcho echo = board.SetDacWaveform(0, codes, clk.Psc, clk.Arr, clk.Fout, bufferMode);
+```
+
+---
+
+### 🟠 RF-DAC-04 — `target = 1000 Hz` ثابت برای یک جدول baseband: فرکانس اساساً بی‌معنا
+
+```csharp
+DacClock.DacClockPlan clk = DacClock.Solve(SignalLabDacPlanner.DefaultTimclkHz, 1000.0, pts, 1);
+```
+`DacClock.Solve(timclk, targetHz, loopLength, cycles)` معنی‌اش این است: «جدولِ `loopLength` نمونه‌ای را طوری بپخش که `cycles` سیکل کامل در `targetHz` تولید شود.» ورودی‌های اینجا یک **جدول baseband مدوله‌شده** است، نه یک موج سینوسی با فرکانس ۱ kHz. پس:
+
+- هیچ فرکانس هدفی وجود ندارد که ۱۰۰۰ باشد؛ عدد دلبخواه است.
+- نتیجه‌اش: `Fout = 993.1144 Hz` ⇒ جدول ۴۰۹۶ نمونه‌ای هر ۱٫۰۰۷ میلی‌ثانیه یک‌بار تکرار می‌شود، با `fs = 4.07 MS/s`. یعنی baseband با ضریب نرخ غلط (`4.07 MS/s` بجای `8 MS/s` مورد انتظار مسیر شبیه‌سازی، یا بجای `SampleRateHz` مسیر زنده) پخش می‌شود.
+- نرخ ۴٫۰۷ MS/s **چهار برابر** سقف مشخص‌شده‌ی DAC (۱ Msps, AN4566) است و پلنر این را در `RateAboveSpec = true` و `MaxInSpecFoutHz` گزارش می‌کند — RF Lab هیچ‌کدام را چاپ نمی‌کند.
+
+**راه‌حل:** نرخ پخش باید از خود سیگنال بیاید، نه از یک ثابت:
+```csharp
+double fsTarget = _modRes.SampleRateHz;          // از RF-DAC-02
+int pts         = _modRes.BasebandWaveI.Length;  // جدول = کل رکورد
+// سیکل‌های کامل در جدول: سیگنال baseband دوره‌ای نیست، پس K=1 و loop rate = fs/S
+DacClock.DacClockPlan clk = DacClock.Solve(
+    SignalLabDacPlanner.DefaultTimclkHz, fsTarget / pts, pts, 1);
+```
+و سپس **همه‌ی** فیلدهای پلنر در خط وضعیت گزارش شوند:
+```csharp
+msg = string.Format(CultureInfo.InvariantCulture,
+    "DAC1 {0}/{1} pts · fs={2:F3} MS/s · f_loop={3:F2} Hz · {4} ({5:+0.0;-0.0} ppm) · ZOH {6:F2} dB · 1st Image {7:F2} MHz {8:F1} dB{9}",
+    echo.Received, echo.Points, clk.Fs/1e6, clk.Fout, clk.Path, clk.ErrorPpm,
+    clk.ZohDroopDb, clk.FirstImageHz/1e6, clk.FirstImageDb,
+    clk.RateAboveSpec ? "  [!] fs ABOVE the DAC's 1 Msps spec" : "");
+```
+
+---
+
+### 🟠 RF-OUT-01 — پس از Pull زنده، پنل پایین Tab5 خالی است ولی تیترش «طیف» است
+
+`OnPullScopeIq` یک `RfIqChainResult` می‌سازد که **`SpecFreqHz`، `SpecDbmHz`، `CcdfXDb`، `CcdfProb` را مقدار نمی‌دهد** (پیش‌فرض `new double[0]`). اما `RenderModPlotsAndMetrics` → `RenderModBottomChart` بدون هیچ گاردی:
+```csharp
+RfModSpecChart.ClearAll();                                   // :886  ← صفحه را پاک می‌کند
+RfModSpecChart.SetParametricData(1, _modRes.SpecFreqHz, _modRes.SpecDbmHz);   // :892  ← آرایه‌ی خالی
+```
+و تیتر `RfModBotTitle` روی «IF / BASEBAND PSD (■ Spectrum dBm/Hz ■ Illustrative Spectral Mask)» باقی می‌ماند. اگر کاربر «CCDF» را انتخاب کرده باشد، همان اتفاق با `CcdfXDb/CcdfProb` رخ می‌دهد.
+
+**اثر:** کاربر داده‌ی زنده گرفته، کانستلیشن را می‌بیند، ولی پنل طیف **سیاه** است و تیتر می‌گوید طیف. این مستقیماً باعث می‌شود کاربر نتیجه بگیرد سیگنال مشکل دارد. (و در حالت CCDF که `_modRes` زنده هیچ CCDF ندارد، هیچ پیامی هم داده نمی‌شود.)
+
+**راه‌حل:** در مسیر زنده، PSD واقعی را از خود داده حساب کنید (چون نرخ در دست است):
+```csharp
+// بعد از ساخت _modRes در OnPullScopeIq
+int nFft = 1 << (int)Math.Floor(Math.Log(Math.Min(n, 4096), 2));
+// پنجره‌ی Hann + FftEngine.Forward روی I+jQ، شیفت به [-fs/2,+fs/2)، PSD = |X|²/(Σw²·fs)
+_modRes.SpecFreqHz = ...; _modRes.SpecDbmHz = ...;
+```
+یا اگر عمداً محاسبه نمی‌شود، حداقل `RfModBotTitle.Text = "طیف برای capture زنده محاسبه نشده — نرخ سمبل نامعلوم است"` و رسم نکنید.
+
+---
+
+### 🟠 RF-DAC-05 — «Stop DAC» وجود ندارد
+
+در کل دو فایل RF Lab **هیچ** فراخوانی `SetDacStop` نیست (grep: ۰ مورد)، در حالی که:
+- `SignalLabWindow:4576`، `ArbWaveEditorWindow:1974`، `DspLabWindow.*`، `HardwareSweepRunner:202` همه `SetDacStop` دارند؛
+- تنها توقف خودکار، blind-STOP در `App.OnExit` است (`BoardSession.cs:32`).
+
+**اثر روی میز کار:** کاربر «Send I → DAC1» می‌زند، سپس تب را عوض می‌کند یا پنجره را می‌بندد — پین PA4 **همچنان می‌نوازد** تا برنامه بسته شود. برای یک آزمایشگاه RF این یک hazard واقعی است (تزریق پیوسته به DUT/PA).
+
+**راه‌حل:** دکمه‌ی «■ Stop DAC1» در کنار Send + توقف در `Closed`:
+```csharp
+private void OnStopRfDac(object sender, RoutedEventArgs e) { /* ThreadPool: board.SetDacStop(0) */ }
+
+// Closed
+Closed += delegate
+{
+    EnfDevice dev = BoardSession.Device;
+    if (dev != null) ThreadPool.QueueUserWorkItem(delegate { try { dev.SetDacStop(0); } catch { } });
+    ...
+};
+```
+
+---
+
+### 🟡 RF-ADV-01 — `Live HW Tap` داده‌ی زنده را رسم می‌کند ولی state گزارش را ست نمی‌کند
+
+`RfLabWindow.Advanced.cs:126-140`:
+```csharp
+var xs = new double[n]; var ys = new double[n];
+for (int i = 0; i < n; i++) { xs[i] = i / hdr.SampleRateHz * 1e6; ys[i] = buf[i]; }
+RfAdvTopChart.ClearAll();
+RfAdvTopChart.SetParametricData(0, xs, ys);
+RfAdvReadoutBox.Text = "... Live ScopeTapHub RF Capture ...";
+```
+اما `_lastRfX` / `_lastRfY` — که تنها منبع داده برای دو خروجی دیگر هستند — **ست نمی‌شوند**:
+
+| مصرف‌کننده | از چه چیزی می‌خواند | نتیجه |
+|---|---|---|
+| `OnExportHtmlReportRf:241` | `_lastRfX, _lastRfY` | گزارش HTML **داده‌ی ماژول قبلی** را می‌سازد، نه داده‌ی زنده‌ای که روی صفحه است |
+| `OnSendToFftRf:283` | `_lastRfY` | به FFT «Published N RF samples» می‌گوید ولی بردار قبلی را می‌فرستد |
+| `OnPinRfAdvRef` | اسلات ۰ چارت | این درست است |
+
+همچنین `RfAdvTopChart` تیتر/محور خود را نگه می‌دارد؛ اگر قبلاً یک ماژول Smith اجرا شده باشد محور «Re(Γ)/Im(Γ)» می‌ماند (`:1226`) در حالی که داده «زمان (µs)» است.
+
+**راه‌حل:**
+```csharp
+_lastRfX = xs; _lastRfY = ys;
+RfAdvTopTitle.Text = "LIVE SCOPE TAP — CH1";
+RfAdvTopChart.SetAxisStyle("Time (µs)", "Volts", AxisTickStyle.Plain, AxisTickStyle.Plain);
+```
+و در حالت `hdr.Mode == "triggered"`، محور زمان را خط‌چین/«window index» کنید (چون حلقه پنجره‌های تریگر پشت‌سرهم را می‌چسباند و زمان پیوسته نیست).
+
+---
+
+### 🟡 RF-STATE-01 — `BasebandWaveI` دو معنای متفاوت دارد
+
+| مسیر | مقدار `BasebandWaveI` | نرخ | واحد |
+|---|---|---|---|
+| `RunRfModSim` (آفلاین) | `shapedI` — waveform بازنمونه‌برداری‌شده با RRC و sps=8 (`RfLabEngine.cs:1039`) | `symbolRate×8` | ولت بی‌بعد |
+| `OnPullScopeIq` (زنده) | `rxI` — **یک نمونه به ازای هر سمبل ADC** (`xaml.cs:942`) | `hdr.SampleRateHz` | ولت روی ترمینال |
+
+یک فیلد، دو دامنه‌ی متفاوت. مصرف‌کننده‌ها (Export WAV، Send DAC، `_modRes.BasebandWaveQ`) نمی‌توانند تشخیص دهند کدام‌اند. این ریشه‌ی مشترک `RF-DAC-02` و بخشی از `RF-DAC-04` است.
+
+**راه‌حل:** یک فیلد provenance:
+```csharp
+public enum RfIqSourceKind { Simulation, LiveScopePull }
+public RfIqSourceKind Source;
+public string SourceDetail;    // "Scope run #1234, rolling, 1.000 MS/s, DC-coupled, 10x probe"
+```
+همچنین `OnExportIqWav` (که در نبود داده **بی‌صدا** `RunRfModSim()` اجرا می‌کند، `:954`) باید بگوید «داده‌ی زنده موجود نبود؛ یک شبیه‌سازی ساخته شد — ادامه؟».
+
+---
+
+### 🟡 RF-QUAL-01 — کیفیت/نگهداشت
+
+1. **صفر فراخوانی `Log`** در `RfLabWindow.xaml.cs` و `.Advanced.cs` (grep: ۰)، در حالی که `ArbWaveEditorWindow` ۱۰ و `SignalLabWindow` ۲ فراخوانی DAC دارد. یعنی یک آپلود DAC از RF Lab **در فایل لاگ دیده نمی‌شود** — برای post-mortem روی میز کار بی‌فایده است.
+2. **صفر خودآزمون.** `SelfTestCases` و `NativeChartingTests` هیچ اشاره‌ای به RF Lab ندارند. باگ `RF-DAC-01` نیز دقیقاً به این دلیل زنده مانده.
+3. **`ParseD` بی‌صدا fallback می‌کند** (`:1320-1328`): متن نامعتبر در `RfModRateBox`/`RfModSnrBox`/... بی‌صدا به مقدار پیش‌فرض تبدیل می‌شود و نتیجه با پارامتری ساخته می‌شود که کاربر تایپ نکرده. برای یک آزمایشگاه اندازه‌گیری باید حداقل یک نشانگر زرد/پیام «مقدار نامعتبر — پیش‌فرض X استفاده شد» باشد.
+4. **`_dacBusy` هیچ بازخورد UI ندارد** (`:964`): کلیک دوم بی‌صدا نادیده گرفته می‌شود. دکمه باید در طول ارسال disable شود و متنش به «Sending…» تغییر کند.
+5. **قفل حلقه در UI thread:** `SnapshotLatest` قفل کانال را در طول یک `memcpy` ۳۲ کیلوبایتی نگه می‌دارد (خودِ `ScopeTapHub.cs:91-107` هشدار می‌دهد). `OnPullScopeIq` دو بار پشت‌سرهم این کار را روی UI thread می‌کند. برای ۴۰۹۶ نمونه قابل قبول است، ولی اگر کسی بافر را بزرگ‌تر کند به UI-jank تبدیل می‌شود. حداقل `buf` را از یک pool بگیرید و اندازه را از UI قابل تنظیم نکنید.
+
+---
+
+## ۴. چیزهایی که درست است (برای انصاف)
+
+- **۱۱۹ handler دکمه و ۱۰۰٪ رخدادهای `SelectionChanged` موجود در XAML، پیاده‌سازی دارند** (بررسی خودکار انجام شد: ۰ مورد گم‌شده). هیچ دکمه‌ی مرده‌ای در UI نیست.
+- **همه‌ی ۷۲ ماژول Tab8 یک شاخه دارند** و `else` نهایی به‌درستی mode 71 را می‌گیرد → هیچ مسیر `null` در `RunRfAdvModule` نیست.
+- **مسیر آفلاین Tab5 (`SimulateRfIqChain`) از نظر زنجیره‌ی DSP درست چیده شده:** RRC → Saleh AM/AM/AM-PM → نرمال‌سازی → CFO/PN/IQ-imbalance → AWGN → lock پایلوت → `ModulationMath.Analyze` با labelهای مرجع (پس BER معنا دارد). `EVM` و `MER` در `ModulationMath` (R666/SL-15) هر دو بر `sumRef2` تقسیم می‌شوند — سازگار و استاندارد.
+- **`OBW`/`ACPR`/`PAPR` از `SpectrumMetrics`** با `psdLinear` و `freqShifted` صحیح فراخوانی می‌شوند؛ `AcprDb` باند مجاور را به‌درستی با `max(pLower,pUpper)` می‌گیرد.
+- **`ScopeTapHub` خودش یک design بالغ است** (run header immutable، گارد epoch، `LateFeedsRefused`، `LockMeter`, `NoteGap`). مشکل در **مصرف‌کننده** است نه در hub.
+- **`BoardSession` درست طراحی شده** (مالکیت device با app، نه با scope run) و RF Lab هم `EnsureOpen` را روی thread pool صدا می‌زند، نه روی render tick — مطابق قرارداد.
+- **`DacClock.EncodeCodes`** NaN/±Inf را می‌شمارد و clamp می‌کند (R78) — درست.
+
+---
+
+## ۵. برنامه‌ی رفع به ترتیب اولویت
+
+### فاز ۱ — حرکات بحرانی (۱–۲ روز)
+| # | کار | فایل | تست پذیرش |
+|---|---|---|---|
+| 1 | `ScopeTapHub.Subscribe()` در RF Lab + Dispose در `Closed` | `RfLabWindow.xaml.cs:60-72` | بازکردن فقط RF Lab + Start اسکوپ → «Scope I/Q» داده می‌آورد |
+| 2 | تراز انتهای دو کانال (`nI-n`, `nQ-n`) | `:926-934` | دستکاری طول یکی از حلقه‌ها → هیچ شیفت زمانی نباشد |
+| 3 | اصلاح `exactStepHz = bestF / bestD` | `DacClock.cs:256` | `S=4096,target=1000` → `Path == "approx"` و `ErrorPpm ≈ -6886` |
+| 4 | افزودن تست تطابق `DacClock.Solve` با `mirror_r230.solve` | `SelfTestCases.cs` | برای `S∈{16,100,1000,2048,4096}`, `target∈{60,997,1000,48000}` یکسان باشند |
+
+### فاز ۲ — صحت داده (۲–۳ روز)
+| # | کار | فایل |
+|---|---|---|
+| 5 | `SampleRateHz` در `RfIqChainResult` + استفاده در WAV/DAC/Summary | `RfLabEngine.cs:156`, `xaml.cs:958` |
+| 6 | DC-block قبل از نرمال‌سازی + گزارش DC در Summary | `xaml.cs:931` |
+| 7 | `SnapshotLatestForMeasurement` + مقایسه windowId + بررسی `Running` | `xaml.cs:916-926` |
+| 8 | ورودی Samples/Symbol + امتناع صریح وقتی نرخ هم‌خوان نیست | `xaml.cs:936` + XAML Tab5 |
+| 9 | استفاده از `EffectiveVrefVolts` + `CompensateDacTable` + `bufferMode` + بررسی ظرفیت | `xaml.cs:969-987` |
+| 10 | نرخ پخش DAC از `SampleRateHz` سیگنال، نه ۱۰۰۰ Hz ثابت | `xaml.cs:974` |
+
+### فاز ۳ — صداقت گزارش و ایمنی (۱–۲ روز)
+| # | کار |
+|---|---|
+| 11 | چاپ `Path/ErrorPpm/RateAboveSpec/ZohDroopDb/FirstImageHz` در خط وضعیت DAC |
+| 12 | دکمه «■ Stop DAC» + `SetDacStop(0)` در `Closed` |
+| 13 | PSD واقعی برای capture زنده (یا پیام صریح «محاسبه نشد») |
+| 14 | `_lastRfX/_lastRfY` + تیتر/محور درست در `OnPullLiveHwTapRf` |
+| 15 | `Source`/`SourceDetail` در نتیجه + برچسب «Last capture» برای run متوقف |
+| 16 | `Log.Info` برای هر آپلود DAC و هر Pull زنده |
+| 17 | هشدار UI برای `ParseD` fallback و `_dacBusy` |
+
+---
+
+## ۶. چک‌لیست پذیرش نهایی (روی میز کار)
+
+1. فقط پنجره‌ی RF Lab باز باشد، اسکوپ Start، دکمه‌ی «Scope I/Q» → کانستلیشن ظاهر شود. (`RF-IN-01`)
+2. CH2 را در اسکوپ خاموش کنید → پیام «CH2 فعال نیست»، نه «کمتر از ۶۴ نمونه». (`RF-IN-01`)
+3. یک تُن ۱ kHz با ژنراتور به CH1 بدهید، CH2 را به خروجی DAC وصل کنید → جفت I/Q باید یک دایره/خط پایدار باشد، نه ابر. (`RF-IN-02`)
+4. اسکوپ را Stop کنید و دوباره Pull بزنید → باید «Last capture (stopped)» بنویسد، نه «Live». (`RF-IN-04`)
+5. DAC1 را با ۱۰۰۰ Hz فرمان دهید → باید `993.11 Hz` و `-6886 ppm` و `[!] fs above 1 Msps` را نشان دهد، **نه** «exact». (`RF-DAC-01`, `RF-OUT-01`, #11)
+6. WAV خروجی را با Audacity باز کنید → نرخ باید `8.000 MHz` (یا `hdr.SampleRateHz`) باشد و تُن در فرکانس درست. (`RF-DAC-02`)
+7. پنجره را ببندید → پین DAC باید ساکت شود (اسکوپ/چند‌متر). (`RF-DAC-05`)
+8. «HTML+SVG Report» و «Open in FFT» بعد از یک `Live HW Tap` → باید همان بردار زنده را بفرستند. (`RF-ADV-01`)
+
+---
+
+## ۷. جمع‌بندی
+
+- **جریان ورودی داده:** بلوک سازنده‌ی آن (`ScopeTapHub`) سالم و دقیق است، اما RF Lab در آن **مشترک نمی‌شود**، **ترازِ زمانی دو کانال را حفظ نمی‌کند**، **DC را حذف نمی‌کند** و **داده‌ی نمونه‌ی ADC را بی‌مقدمه به تحلیل سمبل می‌دهد**. یعنی از چهار حلقه‌ی ورودی، چهار حلقه معیوب‌اند.
+- **جریان خروجی داده:** RF Lab یک مسیر DAC موازی و جدا از مسیر بالغِ Signal Lab/ArbWave ساخته است که کالیبراسیون، ظرفیت برد، `bufferMode`، توقف و گزارش صادقانه‌ی پلنر را دور می‌زند؛ و روی آن، باگ `exactStepHz` در `DacClock` ادعای «دقت صفر» را به همه‌ی خروجی‌های DAC برنامه تحمیل می‌کند.
+- **بزرگ‌ترین ریسک:** نه یک عدد غلط، بلکه **اعتماد به عدد غلط** — چون پلنر و hub هر دو فیلدهای «بی‌صداقتی» را محاسبه و عرضه می‌کنند، و RF Lab آن‌ها را نمایش نمی‌دهد. اصلاح فاز ۱ + موارد #11 و #15 بیشترین ارزش را با کمترین ریسک دارد.
+
+> هیچ فایلی از سورس تغییر نکرد. این گزارش تنها خروجی این بررسی است.
+
+
+

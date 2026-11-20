@@ -76,11 +76,13 @@ extern "C" {
 #define ENF_CMD_LOGIC_BLOCK  0x1F
 /* R174.12: [enable u8] hardware Max-Performance mode — stops competing ADC,
  * DAC/AWG, boot TestTones (DMA1), and PWM/Pattern (DMA2 + SDRAM) engines so
- * the Logic Analyzer owns DMA2 + SDRAM exclusively up to 20 MS/s. */
+ * the Logic Analyzer owns DMA2 + SDRAM for a 48 MS/s request (board throughput unverified). */
 #define ENF_CMD_LOGIC_MAXPERF 0x20
 /* R185: continuous circular-DMA Logic Analyzer Live streaming:
  *   LOGIC_STREAM_ARM  (0x21) start TIM4 + DMA2 in DMA_CIRCULAR mode -> echo
- *   LOGIC_STREAM_READ (0x22) [pairs u16] -> [dropped u32] (+ LogicBlock when samples > 0)
+ *   LOGIC_STREAM_READ (0x22) [max RLE pairs u16] -> [dropped u32]
+ *       (+ LogicBlock when samples > 0; current firmware chooses masked
+ *        RLE or packed per block, older firmware may send RLE only)
  * Never stops TIM4 between frames; eliminates the 65,504-sample single-shot gap. */
 #define ENF_CMD_LOGIC_STREAM_ARM  0x21
 #define ENF_CMD_LOGIC_STREAM_READ 0x22
@@ -95,6 +97,7 @@ extern "C" {
 #define ENF_CMD_DECODE_CAPS   0x24   /* -> [protoMask u16][slots u8][ver u8] */
 #define ENF_CMD_DECODE_CONFIG 0x25   /* <- N x 22-byte slot records */
 #define ENF_CMD_DECODE_READ   0x26   /* -> the R606 decode reply envelope */
+#define ENF_CMD_DECODE_STATS  0x29   /* -> [index u64][raw gap samples u32][pending frame drops u32] */
 
 /* The decode wire version this flash speaks. The host reads it from
  * CAPS and may refuse a mismatch; bump it only when a record layout or
@@ -261,6 +264,7 @@ typedef struct {
 #define ENF_ENC_FEAT_CONTINUATION 0x0001u  /* honours the 0x1B flags byte */
 #define ENF_ENC_FEAT_HELD_START   0x0002u  /* R189 hold_start + 0x23 release */
 #define ENF_ENC_FEAT_FINITE_REPEAT 0x0004u /* R189 DMA_NORMAL burst count */
+#define ENF_ENC_FEAT_SHARED_TIM1  0x0008u /* held TIM1 CH1/CH2N/CH3N share counter via DMAMUX */
 
 /* R681: byte 1 of a 0x1B payload was a hard-zero "reserved" pad that
  * the parser REJECTED when non-zero, so the host may only send these
@@ -466,6 +470,7 @@ typedef struct {
  * device's truth; 0 = nothing was playing, an honest no-op). */
 #define ENF_TAG_DAC_SYNC       0x36  /* req u8: 1 = sync all running channels */
 #define ENF_TAG_DAC_E_SYNCED   0x37  /* echo u8: bitmask of channels the last SYNC restarted */
+#define ENF_TAG_DAC_BUFFER     0x61  /* u8: 0 = Buffer OFF (MODE=010), 1 = Buffer ON (MODE=000), 2 = Auto */
 
 /* ---- R148: the PWM outputs (his «اول بریم روی بخش خروجی ها») ----------
  * SET_PWM is DAC-shaped by law: the HOST solves the integers (the C#
@@ -568,6 +573,7 @@ typedef struct {
 #define ENF_TAG_LA_PIN_NAMES   0x46  /* char[]: R183 NUL-separated LA pin labels ("PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15") */
 #define ENF_TAG_LA_GROUPS      0x47  /* u8: R183 board-supported capture group mask (ENF_BOARD_LA_GROUPS = 0x01 on STM32H743 Port H) */
 #define ENF_TAG_VREF_MEAS_UV   0x48  /* u32: R184 factory-trimmed VREFINT (0x1FF1E860) measured VDDA in uV */
+#define ENF_TAG_LINK_BUDGET_BPS 0x49 /* u32: active transport link budget in bytes/s */
 /* GET_INFO packed RAW descriptor: [wire version=1][width flags: 10/12/14].
  * This tag is outside all currently defined ENF TLV tags. */
 #define ENF_TAG_PACKED_RAW_CAPS 0x60
@@ -683,7 +689,16 @@ typedef struct {
  * Any future "we are out of memory" belongs to RAM_D1 or to the wire
  * (see A-FW-05), and a plan that proposes to buy headroom by trimming
  * these pools is solving a problem this firmware does not have. */
-#define ENF_SDRAM_TENANTS_BYTES  (393216u + 262144u + 98304u + 65536u + 16384u)
+/* R718: LA hot buffers left SDRAM (la_pool 96 KiB -> RAM_D2_LA / RAM_D1;
+ * la_rle_word + la_rle_run 256 KiB -> RAM_D1).
+ * R719: pat_buf (64 KiB) moved from 120 MHz 16-bit SDRAM into 240 MHz AXI
+ * SRAM (RAM_D1 .dma_buffer_d1) so 3-wire 4 MHz pattern DMA2 streams (e.g.
+ * 1 MS/s SPI SCLK+MOSI+CS) never starve CS on FMC row-miss contention.
+ * AWG high-rate fix: awg_dma_buf (16 KiB) also moved from SDRAM into
+ * RAM_D1 (.dma_buffer_d1) so >=1 MS/s DAC DMA1_Stream2/3 never hit FMC
+ * SDRAM row-miss underrun (DAC_SR_DMAUDR1/2).
+ * Remaining SDRAM tenant: adc_stage (393,216 B = 384 KiB). */
+#define ENF_SDRAM_TENANTS_BYTES  393216u
 #define ENF_SDRAM_FREE_BYTES     (ENF_SDRAM_BYTES - ENF_SDRAM_TENANTS_BYTES)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
 
@@ -816,6 +831,32 @@ typedef struct {
 #  define ENF_SECTION_DTCM  /* no placement language: stays in .bss */
 #endif
 
+/* R718: RAM_D3 (64 KiB @ 0x38000000) and upper RAM_D2 (144 KiB @ 0x30024000).
+ *   - .ram_d3: CPU-only / cold command scan buffers (48 KiB) moved out of RAM_D1.
+ *   - .ram_d2_la: DMA2-written LA record pool (96 KiB) placed ABOVE the reserved
+ *     0x30000000..0x30023FFF region (ETH descriptors, 0x30006000 lwIP heap,
+ *     0x3000C000..0x30023FFF ENF_ADC_RING_PTR1..3). Never shares .dma_buffer.
+ * R719: RAM_D1 (512 KiB @ 0x24000000, zero-wait-state 240 MHz AXI SRAM):
+ *   - .dma_buffer_d1: 3-wire/multi-wire pattern DMA2 pool (64 KiB pat_buf),
+ *     eliminating FMC SDRAM row-miss starvation on DMA2_Stream2 (CS) at >=1 MS/s SPI.
+ *   All fall back safely into RAM_D1 .bss if their .ld section is absent. */
+#if defined(__GNUC__) || defined(__clang__)
+#  define ENF_SECTION_RAM_D3     __attribute__((section(".ram_d3"), aligned(32)))
+#  define ENF_SECTION_RAM_D2_LA  __attribute__((section(".ram_d2_la"), aligned(32)))
+#  define ENF_SECTION_RAM_D1     __attribute__((section(".dma_buffer_d1"), aligned(32)))
+#else
+#  define ENF_SECTION_RAM_D3
+#  define ENF_SECTION_RAM_D2_LA
+#  define ENF_SECTION_RAM_D1
+#endif
+
+#define ENF_RAM_D1_BASE           0x24000000u
+#define ENF_RAM_D1_BYTES          (512u * 1024u) /* 0x24000000..0x2407FFFF: 512 KiB AXI SRAM */
+#define ENF_RAM_D2_BASE           0x30000000u
+#define ENF_RAM_D2_RESERVED_BYTES (144u * 1024u) /* 0x30000000..0x30023FFF: ETH + lwIP + ADC rings */
+#define ENF_RAM_D2_LA_BASE        0x30024000u
+#define ENF_RAM_D2_LA_BYTES       (144u * 1024u) /* 0x30024000..0x30047FFF: 144 KiB free D2 window */
+
 #ifndef ENF_DECODE_IN_ITCM
 #  define ENF_DECODE_IN_ITCM 0
 #endif
@@ -851,6 +892,18 @@ typedef struct {
     (((uintptr_t)(p) >= (uintptr_t)ENF_SDRAM_BASE) && \
      ((uintptr_t)(p) - (uintptr_t)ENF_SDRAM_BASE < (uintptr_t)ENF_SDRAM_BYTES))
 
+#define ENF_IN_RAM_D1(p) \
+    (((uintptr_t)(p) >= (uintptr_t)ENF_RAM_D1_BASE) && \
+     ((uintptr_t)(p) - (uintptr_t)ENF_RAM_D1_BASE < (uintptr_t)ENF_RAM_D1_BYTES))
+
+#define ENF_IN_RAM_D2_RESERVED(p) \
+    (((uintptr_t)(p) >= (uintptr_t)ENF_RAM_D2_BASE) && \
+     ((uintptr_t)(p) - (uintptr_t)ENF_RAM_D2_BASE < (uintptr_t)ENF_RAM_D2_RESERVED_BYTES))
+
+#define ENF_IN_RAM_D2_LA(p) \
+    (((uintptr_t)(p) >= (uintptr_t)ENF_RAM_D2_LA_BASE) && \
+     ((uintptr_t)(p) - (uintptr_t)ENF_RAM_D2_LA_BASE < (uintptr_t)ENF_RAM_D2_LA_BYTES))
+
 #define ENF_STATS_PERIOD_US  100000u     /* STATS chunk cadence */
 
 /* ---- the port: ENF passes handles; the library stays portable ---------- */
@@ -868,7 +921,7 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
 #define ENF_LOGIC_MIN_RATE      1000u     /* 1 kS/s (wire floor) */
 #define ENF_LOGIC_STD_MIN_RATE  10000u    /* 10 kS/s: standard STM32H7 bench dial floor */
 #define ENF_LOGIC_MAX_RATE      10000000u /* 10 MS/s: normal concurrent ceiling (TIM4 / 24) */
-#define ENF_LOGIC_MAXPERF_RATE  20000000u /* 20 MS/s: optimal STM32H7 ceiling in Max-Perf mode (TIM4 / 12) */
+#define ENF_LOGIC_MAXPERF_RATE  48000000u /* TIM4 / 5 request ceiling; sustained DMA/link throughput unverified */
 #define ENF_LOGIC_TIM_CLK_HZ    240000000u /* 240 MHz APB1 TIM4 kernel clock on STM32H743 */
 #define ENF_LOGIC_BLOCK_HEADER  17u       /* seq(2) flags(1) first(4) samples(4)
                                            * rate(4) pairs(2) */
@@ -915,9 +968,10 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
  * throughput ceiling rises with the hardware instead of being pinned
  * to a constant chosen when the rates were lower.
  *
- * 2 ms is ~1/8 of the 16 ms a 60 Hz host expects and comfortably
- * inside the 13.05 ms raw-ring slack at 5 MS/s, so a full slice can
- * never by itself cost a span. */
+ * 2 ms is ~1/8 of the 16 ms a 60 Hz host expects and fits the
+ * 13.05 ms raw-ring slack at 5 MS/s. At 48 MS/s the guarded ring
+ * laps in ~1.36 ms: this budget is NOT a lossless-Live guarantee.
+ * Inspect dropped/seams and poll latency on the board. */
 #define ENF_LOGIC_POLL_SLICE_US   2000u
 #define ENF_LOGIC_POLL_MAX_BLOCKS 64u
 #define ENF_LOGIC_BLOCK_SCAN_MAX  8192u   /* R179: scan up to 8192 raw DMA words
@@ -1033,6 +1087,13 @@ uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
                               uint32_t rate, uint16_t lane_mask,
                               const uint16_t *words,
                               uint8_t *out, uint16_t cap);
+
+/* Zero-scratch RLE-to-packed encoder for streaming poll path. */
+uint16_t ENF_LogicPackedBlockFromRle(uint16_t seq, uint32_t first, uint32_t samples,
+                                     uint32_t rate, uint16_t lane_mask,
+                                     const uint16_t *idx, const uint16_t *wrd,
+                                     uint16_t pairs,
+                                     uint8_t *out, uint16_t cap);
 
 /* ===================================================================== *
  * R604 - HARDWARE DECODE (his idea 1)
@@ -1377,6 +1438,7 @@ typedef struct {
 } ENF_DecodeCtx;
 
 void     ENF_DecodeReset(ENF_DecodeCtx *ctx);
+void     ENF_DecodeNotifyGap(ENF_DecodeCtx *ctx, uint32_t dropped_samples);
 uint8_t  ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg);
 /* Feed ONE sample word. Emits at most one frame per slot into `out`;
  * returns how many frames were written. */
@@ -1629,12 +1691,21 @@ typedef struct ENF_AdcStartFault {
  * header to every datagram. At 3 channels of RAW it is 2.1%, which is
  * the difference between fitting a rate and dropping it. */
 #define ENF_LINK_BUDGET_BPS   10000000u   /* 80 Mbit/s of 100BASE-TX, /8 */
+#define ENF_ACQ_MODE0_CAP_HZ  24000000u   /* config ladder ceiling (240M/10); START checks real ADC/link */
 
 uint32_t ENF_StreamGridPerDatagram(uint8_t nch, uint8_t transfer, uint16_t k);
 uint64_t ENF_StreamWireBytes(uint8_t nch, uint8_t transfer, uint16_t k,
                              uint64_t grid);
 uint64_t ENF_StreamAggregateBps(uint8_t nch, uint8_t transfer, uint16_t k,
                                 uint32_t rate_hz);
+uint32_t ENF_StreamGridPerDatagramEx(uint8_t nch, uint8_t transfer, uint16_t k,
+                                     uint8_t resolution);
+uint64_t ENF_StreamWireBytesEx(uint8_t nch, uint8_t transfer, uint16_t k,
+                               uint8_t resolution, uint64_t grid);
+uint64_t ENF_StreamAggregateBpsEx(uint8_t nch, uint8_t transfer, uint16_t k,
+                                  uint8_t resolution, uint32_t rate_hz);
+uint64_t ENF_StreamPackedAggregateBps(uint8_t nch, uint8_t bits,
+                                      uint32_t rate_hz);
 
 typedef struct ENF_Port {
     void *ctx;
@@ -1891,6 +1962,27 @@ typedef struct ENF_Port {
      * Optional: NULL means the port cannot quiesce, and the stop path
      * behaves exactly as it did before. Appended LAST (the R118 law). */
     void     (*logic_quiesce)(void *ctx);
+    /* Channel-selective ADC arming mask (bits 0..2 = CH1..CH3).
+     * Optional: when non-NULL, ENF_Ctl sets the active channel mask
+     * immediately before engine_start so unchecked channels and CH3 (off
+     * by default) are never calibrated, armed, or DMA-polled. Appended
+     * LAST (the R118 law). */
+    void     (*engine_set_channels)(void *ctx, uint8_t channel_mask);
+    /* Optional block fast-path for RAW 8-bit and 16-bit streaming: packs
+     * `count` contiguous samples starting at grid index `n_from` for
+     * channel `ch` directly into `dst` (i8 for 8-bit, LE i16 for 16-bit).
+     * Avoids per-sample indirect calls on high-rate memory transfers.
+     * Appended LAST (the R118 law). */
+    void     (*engine_sample_raw_block)(uint8_t ch, uint64_t n_from,
+                                        uint32_t count, uint8_t resolution,
+                                        uint8_t *dst);
+    /* Optional DAC output buffer control: 0 = OFF/bypass (MODE=010),
+     * 1 = ON/buffered (MODE=000), 2 = Auto (ON <= 1 MS/s, OFF > 1 MS/s).
+     * Appended LAST (the R118 law). */
+    void     (*dac_set_buffer)(void *ctx, uint8_t channel, uint8_t buffer_mode);
+    /* Opt-in only on ports which fan one TIM1_UP event to distinct CCR DMA
+     * streams and arm an entire held group atomically. Appended LAST. */
+    uint8_t pwm_pattern_shared_tim1;
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 
@@ -2036,6 +2128,7 @@ typedef struct {
 typedef struct {
     uint8_t  configured;   /* a config frame armed the receiver */
     uint8_t  running;      /* the port applied the table */
+    uint8_t  buffer_mode;  /* 0=OFF (MODE=010), 1=ON (MODE=000), 2=Auto */
     uint16_t points;       /* N, the table length */
     uint16_t psc, arr;     /* the host's clock plan */
     uint32_t target_mhz;   /* mHz, informational (the integers rule) */
@@ -2144,6 +2237,7 @@ typedef struct enf_device {
      * to a question nobody asked any more. 0 means "never admitted". */
     uint32_t   decode_armed_rate_hz;
     uint32_t   decode_dropped;
+    uint32_t   decode_gap_samples;
     int8_t     logic_refusal;      /* R171.2: the port's raw code of the last refusal */
     uint8_t    logic_triggered;
     uint32_t   logic_written;
@@ -2194,6 +2288,10 @@ typedef struct enf_device {
     uint64_t   pack_pos;               /* R243k: packing cursor (held tail) */
     uint64_t   fft_last_cursor;         /* per-device, reset for every START */
     uint64_t   t0_us, last_stats_us;
+    /* B2: session-scoped ADC poll-gap & stage-backlog telemetry. */
+    uint64_t   adc_poll_last_us;
+    uint32_t   adc_poll_gap_max_us;
+    uint32_t   adc_stage_high_water;
     uint8_t    overflow_evented;
     uint8_t    eos_pending;
 
@@ -2296,8 +2394,12 @@ typedef struct enf_device {
  * default is 13 (8192) now: arena 128.0 + scratch 64.0 + his app 204.4
  * = 396.4 KB (77%, ~116 KB free). A LOG2=14 override remains for
  * builds whose other .bss stays under ~128 KB. */
+/* R718: N=4096 ceiling by default so the entire FFT arena + CMSIS 2N scratch +
+ * state (~96.1 KiB) fits inside 128 KiB DTCMRAM, freeing 192.1 KiB of RAM_D1
+ * for the Logic Analyzer RLE queues. Override with -DENF_FFT_MAX_LOG2=13u
+ * (and -DENF_FFT_ARENA_NO_DTCM) only when DTCM is not used. */
 #ifndef ENF_FFT_MAX_LOG2
-#define ENF_FFT_MAX_LOG2 13u          /* 8192-point ceiling by default (his map's law) */
+#define ENF_FFT_MAX_LOG2 12u          /* 4096-point DTCM ceiling (R718) */
 #endif
 #define ENF_FFT_MAX_N   (1u << ENF_FFT_MAX_LOG2)
 
@@ -2355,6 +2457,10 @@ void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version);
 /* Call from the main loop (never IRQ context): drains the command plane,
  * then services the session (pattern source + STATS cadence). */
 void ENF_Poll(ENF_Device *dev);
+
+/* B2: session-scoped ADC poll-gap (us) and unread backlog high-water mark (samples). */
+uint32_t ENF_AdcPollGapMaxUs(const ENF_Device *dev);
+uint32_t ENF_AdcStageHighWater(const ENF_Device *dev);
 
 /* Feed command bytes directly (host tests; the device path is via the
  * port's uart_rx inside ENF_Poll). */

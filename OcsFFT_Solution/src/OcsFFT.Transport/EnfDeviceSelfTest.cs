@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfDeviceSelfTest.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the ENF device backend, end-to-end against a
@@ -93,11 +93,111 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        internal static void CheckB3LinkBudgetAndStartFault()
+        {
+            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(3600000.0, 1, EnfProtocol.TmRaw, 1, 16, false, 10000000L),
+                "B3 link budget: 1 ch x 3.6 MS/s 16-bit RAW fits 10 MB/s Ethernet wire budget");
+            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(6000000.0, 1, EnfProtocol.TmRaw, 1, 8, false, 10000000L),
+                "B3 link budget: 1 ch x 6.0 MS/s 8-bit RAW fits 10 MB/s Ethernet wire budget");
+            SelfTest.Check(!EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmRaw, 1),
+                "B3 link budget: 3 ch x 2 MS/s 16-bit RAW exceeds 10 MB/s Ethernet wire budget");
+            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmMinmax, 4),
+                "B3 link budget: 3 ch x 2 MS/s MINMAX/4 fits 10 MB/s Ethernet wire budget");
+
+            byte[] v2Link = new byte[20];
+            v2Link[0] = (byte)'A'; v2Link[1] = (byte)'S'; v2Link[2] = 2; v2Link[3] = 0x8D;
+            v2Link[5] = 16; v2Link[6] = 0xFF;
+            string msg = EnfDevice.FormatStartFault(v2Link);
+            SelfTest.Check(msg.Contains("100 Mbit Ethernet link budget") && msg.Contains("16-bit"),
+                "B3 START fault v2: 0x8D decodes link-budget refusal explicitly", msg);
+
+            using (var fake = new FakeEnfBoard())
+            using (var dev = new EnfDevice(fake, fake.Source, null))
+            {
+                dev.Open();
+                byte[] pl1, pl2;
+                byte seq1, seq2;
+                // A fake board with no reported MCU revision must obey the
+                // conservative 18 MHz / (1.5 + 4.5) = 3 MS/s SAR ceiling.
+                var req1 = new AcquisitionRequest { SampleRateHz = 3000000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
+                req1.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req1);
+                bool mask1Ok = fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out pl1, out seq1)
+                    && pl1 != null && pl1.Length >= 3 && pl1[0] == 0x10 && pl1[2] == 0x01;
+
+                var req2Fail = new AcquisitionRequest { SampleRateHz = 6000000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
+                req2Fail.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req2Fail.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                bool dual6mRefused = false;
+                try { dev.Configure(req2Fail); }
+                catch (ArgumentException) { dual6mRefused = true; }
+
+                var req2Ok = new AcquisitionRequest { SampleRateHz = 3000000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
+                req2Ok.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req2Ok.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                dev.Configure(req2Ok);
+                bool mask2Ok = fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out pl2, out seq2)
+                    && pl2 != null && pl2.Length >= 3 && pl2[0] == 0x10 && pl2[2] == 0x03;
+
+                var req3Minmax = new AcquisitionRequest { SampleRateHz = 1500000, ResolutionBits = 16, SampleTimeCyclesX10 = 15 };
+                req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+                dev.Configure(req3Minmax, EnfProtocol.TmMinmax, 4);
+
+                SelfTest.Check(mask1Ok && dual6mRefused && mask2Ok,
+                    "Unknown-revision ADC ceiling: 1 or 2 ch @ 3 MS/s 8b pass; 2 ch @ 6 MS/s 8b refused before arming");
+            }
+
+            // Future 480 Mbps USB / external ADC board: GET_INFO TagLinkBudgetBps (0x49)
+            // lifts the wire budget to 40 MB/s and non-STM32 board ID unlocks > 6 MS/s up to 24 MS/s.
+            using (var fakeUsb = new FakeEnfBoard { BoardId = "FPGA-USB2", BoardModel = "Future USB2 ADC", LinkBudgetBps = 40000000u })
+            using (var devUsb = new EnfDevice(fakeUsb, fakeUsb.Source, null))
+            {
+                devUsb.Open();
+                var reqFast = new AcquisitionRequest { SampleRateHz = 16000000, ResolutionBits = 16, SampleTimeCyclesX10 = 15 };
+                reqFast.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                devUsb.Configure(reqFast);
+                SelfTest.Check(devUsb.Capabilities.LinkBudgetBytesPerSecond == 40000000L
+                    && devUsb.Capabilities.MaxSampleRateHz == 24000000.0
+                    && devUsb.State == DeviceState.Armed,
+                    "Future 480 Mbps USB / external ADC scaling: TagLinkBudgetBps=40 MB/s permits 1 ch @ 16 MS/s 16-bit");
+            }
+        }
+
+        internal static void CheckB1StartupBuffering()
+        {
+            var fake = new FakeEnfBoard();
+            using (EnfDevice dev = new EnfDevice(fake, fake.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req);
+                var frames = new List<DeviceFrame>();
+                dev.DataAvailable += delegate(object s, DeviceDataEventArgs e) { lock (frames) frames.Add(e.Frame); };
+                fake.BeforeStartAck = delegate
+                {
+                    fake.PushData(MultiChannelDatagram(0, I16Data(new short[] { 100, 200, 300, 400 })));
+                };
+                dev.Start();
+                WaitFor(delegate { lock (frames) return frames.Count >= 1; }, 5000);
+                SelfTest.Check(dev.StartupBufferedDatagrams >= 1
+                    && frames.Count == 1
+                    && frames[0].Channels[0].Analog.Length == 4
+                    && dev.DseqGaps == 0,
+                    "B1 startup buffering: early dseq=0 datagram before START ACK is buffered and replayed cleanly");
+                dev.Stop();
+            }
+        }
+
         public static void Run()
         {
             SelfTest.Section("Transport/ENF device (R248)");
             LogicTriggerTransportTests.Run();
             CheckLaProfileDescriptors();
+            CheckB3LinkBudgetAndStartFault();
+            CheckB1StartupBuffering();
 
             var gridParser = new EnfStreamParser();
             gridParser.ConfigureLegacyGrid(1, 3);
@@ -149,8 +249,10 @@ namespace Enf.OcsFFT.Transport
                     && device.Capabilities.Channels[1].Id == "CH2"
                     && device.Capabilities.Channels[2].Id == "CH3"
                     && device.Capabilities.Channels[1].Profile.Unit == "V"
-                    && device.Capabilities.Channels[2].Name.Contains("ADC3")
-                    && device.Capabilities.MaxSampleRateHz == 2000000.0
+                    && device.Capabilities.Channels[0].Name.Contains("ADC3")
+                    && device.Capabilities.Channels[2].Name.Contains("ADC1")
+                    && device.Capabilities.MaxSampleRateHz == 6000000.0
+                    && device.Capabilities.LinkBudgetBytesPerSecond == 10000000L
                     && device.Capabilities.DacChannelCount == 2
                     && device.Capabilities.DacPinNames.Count == 2
                     && device.Capabilities.DacPinNames[0] == "PA4"
@@ -160,10 +262,10 @@ namespace Enf.OcsFFT.Transport
                     && device.Capabilities.LaPinNames[0] == "PH8"
                     && device.Capabilities.LaPinNames[2] == "PH11"
                     && device.Capabilities.LaSupportedGroups == 0x01,
-                    "capabilities from GET_INFO (fw p1f, model, CH1/CH2/CH3, 2.0 MHz cap, 2x DAC PA4/PA5, 7x Port H LA)");
+                    "capabilities from GET_INFO (fw p1f, model, CH1=PF7/ADC3, CH2=PA6/ADC2, CH3=PA3/ADC1, 6.0 MHz silicon cap, 10 MB/s link budget)");
                 SelfTest.Check(device.Capabilities.Channels[0].MinRateHz == 3663.0
-                    && device.Capabilities.Channels[2].MaxRateHz == 2000000.0,
-                    "the honest rate window in the caps (3663 Hz ARR floor .. 2.0 MS/s kernel ceiling)");
+                    && device.Capabilities.Channels[2].MaxRateHz == 6000000.0,
+                    "the honest rate window in the caps (3663 Hz ARR floor .. 6.0 MS/s 8-bit 1.5c ceiling)");
                 SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) >= 1,
                     "open sent the blind STOP first (the leftover-session law)");
                 List<byte> openSequence = fake.CommandSequence();
@@ -551,10 +653,11 @@ namespace Enf.OcsFFT.Transport
                 device.Stop();
             }
 
-            // ---- R64 (S2-05): the sample-time ceiling is Configure's own
-            //      law now (the UI check was the only guard — a direct
-            //      Configure could ask 1 MS/s at 810.5 cycles; the silicon
-            //      ceiling is 36e6 / 819 = 43,956 Hz). ----------------------
+            // ---- R64 (S2-05): Configure enforces the conversion ceiling.
+            //      An unreported revision is conservatively 18 MHz, so
+            //      at 810.5+8.5 cycles the ceiling is 18e6/819=21,978 Hz.
+            //      Rev Y is 36 MHz / 819 = 43,956 Hz, but a fake board must
+            //      not assume that faster revision before it is reported.
             var fakeCeiling = new FakeEnfBoard();
             using (EnfDevice deviceCeiling = new EnfDevice(fakeCeiling, fakeCeiling.Source, null))
             {
@@ -570,17 +673,16 @@ namespace Enf.OcsFFT.Transport
                 {
                     ceilingWhy = ex.Message;
                 }
-                SelfTest.Check(ceilingWhy != null && ceilingWhy.Contains("43956"),
-                    "R64 the sample-time ceiling: 1 MS/s at 810.5 cycles is refused by CONFIGURE "
-                    + "itself (the silicon ceiling 43,956 Hz, by name — the pacing timer must never "
-                    + "demand a conversion while the previous one still runs)",
+                SelfTest.Check(ceilingWhy != null && ceilingWhy.Contains("21978"),
+                    "R64 unknown-revision sample-time ceiling: 1 MS/s at 810.5 cycles is refused by CONFIGURE "
+                    + "(18 MHz / 819 = 21,978 Hz; no optimistic Rev Y assumption)",
                     ceilingWhy ?? "no refusal");
-                var requestCeilOk = new AcquisitionRequest { SampleRateHz = 40000, SampleTimeCyclesX10 = 8105 };
+                var requestCeilOk = new AcquisitionRequest { SampleRateHz = 20000, SampleTimeCyclesX10 = 8105 };
                 requestCeilOk.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 deviceCeiling.Configure(requestCeilOk);
                 SelfTest.Check(deviceCeiling.State == DeviceState.Armed,
-                    "R64 the sample-time ceiling: 40 kS/s at 810.5 cycles still arms (below the "
-                    + "43,956 Hz rung ceiling — the legal range is untouched)");
+                    "R64 unknown-revision sample-time ceiling: 20 kS/s at 810.5 cycles still arms "
+                    + "(below the conservative 21,978 Hz rung ceiling)");
                 deviceCeiling.Close();
             }
 
@@ -656,34 +758,31 @@ namespace Enf.OcsFFT.Transport
                 why = "";
                 try
                 {
-                    var request = new AcquisitionRequest { SampleRateHz = 2500000 };
+                    var request = new AcquisitionRequest { SampleRateHz = 6500000, ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
                     request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                     device.Configure(request);
                 }
                 catch (ArgumentException ex) { refused = true; why = ex.Message; }
-                SelfTest.Check(refused && why.Contains("2000000"),
-                    "above the kernel ceiling: refused locally (2.0 MS/s)",
+                SelfTest.Check(refused && why.Contains("6000000"),
+                    "above the physical silicon ceiling: refused locally (6.0 MS/s @ 8-bit 1.5c)",
                     why);
                 SelfTest.Check(device.State == DeviceState.Idle
                     && fakeWindow.CommandCount(EnfProtocol.CmdSetAcqConfig) == 0,
                     "the refusals never touched the wire (no SET_ACQ_CONFIG sent)");
             }
 
-            // ---- R251r: the sender ceiling — the pre-flight refusal's law
-            //      (rate x channels > 2.0M samples/s: the board's own finals
-            //      dropped 2.9M then 6.9M at the source at 3 x 1 MS/s, while
-            //      2 x 1 MS/s and 3 x 500 kS/s shipped produced = sent) ----
+            // ---- Real wire-budget gate (10 MB/s on 100 Mbps Ethernet) ----
             SelfTest.Check(
                 EnfStreamLimits.TotalStreamRateFits(500000.0, 3)
                 && EnfStreamLimits.TotalStreamRateFits(1000000.0, 2)
                 && EnfStreamLimits.TotalStreamRateFits(2000000.0, 1)
                 && EnfStreamLimits.TotalStreamRateFits(100000.0, 4)
-                && !EnfStreamLimits.TotalStreamRateFits(1000000.0, 3)
-                && !EnfStreamLimits.TotalStreamRateFits(500000.0, 5)
+                && EnfStreamLimits.TotalStreamRateFits(1000000.0, 3)
+                && !EnfStreamLimits.TotalStreamRateFits(2000000.0, 3)
                 && !EnfStreamLimits.TotalStreamRateFits(1000000.0, 0)
                 && !EnfStreamLimits.TotalStreamRateFits(0.0, 2)
-                && EnfStreamLimits.MaxTotalStreamSamplesPerSecond == 2.0e6,
-                "the sender ceiling: the board's proven boundary — 3 x 500k, 2 x 1M, 1 x 2M and 4 x 100k all FIT (<= 2.0M stream samples/s), 3 x 1M and 5 x 500k are REFUSED (the board dropped 2.9M then 6.9M at the source at 3 x 1M — its own finals), and degenerate asks (no channels, no rate) are refused, never thrown");
+                && EnfStreamLimits.MaxLinkBudgetBytesPerSecond == 10000000L,
+                "wire budget gate: 3 x 500k, 2 x 1M, 1 x 2M, 3 x 1M all FIT 10 MB/s; 3 x 2M (12 MB/s) and degenerate asks are REFUSED");
 
             // ---- R280: the hardware-FFT parity plane. SET_FFT_CONFIG is
             //      the one command LEGAL WHILE STREAMING, and the 0xFC
@@ -1713,13 +1812,32 @@ namespace Enf.OcsFFT.Transport
                     bool hostStopped = (devCal.State == DeviceState.Idle);
                     bool dacQuiesced = !fakeCal.DacIsRunning(0);
                     EnfDevice.EnfLogicEcho echo20M = devCal.SetLogic(20000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    EnfDevice.EnfLogicEcho echo24M = devCal.SetLogic(24000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    EnfDevice.EnfLogicEcho echo30M = devCal.SetLogic(30000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    bool retired34Refused = false;
+                    try { devCal.SetLogic(34285714, 65504, 0, 0, 0, LogicLaws.GroupH); }
+                    catch (ArgumentException) { retired34Refused = true; }
+                    EnfDevice.EnfLogicEcho echo40M = devCal.SetLogic(40000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    EnfDevice.EnfLogicEcho echo48M = devCal.SetLogic(48000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    bool retired60Refused = false;
+                    try { devCal.SetLogic(60000000, 65504, 0, 0, 0, LogicLaws.GroupH); }
+                    catch (ArgumentException) { retired60Refused = true; }
+                    bool above60Refused = false;
+                    try { devCal.SetLogic(60000001, 65504, 0, 0, 0, LogicLaws.GroupH); }
+                    catch (ArgumentException) { above60Refused = true; }
                     bool mpDisabled = devCal.SetLogicMaxPerf(false);
                     bool dacRestored = fakeCal.DacIsRunning(0);
                     SelfTest.Check(refusedBeforeMaxPerf && mpEnabled
                         && hostStopped && dacQuiesced
                         && echo20M.RateHz == 20000000 && echo20M.Depth == 65504 && echo20M.Groups == LogicLaws.GroupH
-                        && mpDisabled && !devCal.IsLogicMaxPerfActive && dacRestored,
-                        "R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit");
+                        && echo24M.RateHz == 24000000 && echo24M.Depth == 65504 && echo24M.Groups == LogicLaws.GroupH
+                        && echo30M.RateHz == 30000000 && echo30M.Depth == 65504 && echo30M.Groups == LogicLaws.GroupH
+                        && retired34Refused
+                        && echo40M.RateHz == 40000000 && echo40M.Depth == 65504 && echo40M.Groups == LogicLaws.GroupH
+                        && echo48M.RateHz == 48000000 && echo48M.Depth == 65504 && echo48M.Groups == LogicLaws.GroupH
+                        && retired60Refused
+                        && above60Refused && mpDisabled && !devCal.IsLogicMaxPerfActive && dacRestored,
+                        "R187: Max-Perf retains 20/24/30 MS/s, requests TIM4 / 5 Port H; /4 retired, refuses above ceiling and restores DAC on exit");
                 }
             }
         }
@@ -1874,6 +1992,7 @@ namespace Enf.OcsFFT.Transport
         // not claim to implement a future board's acquisition engine.
         public string BoardId = "ENF-H743";
         public string BoardModel = "EWB-NANO-FULL V6";
+        public uint LinkBudgetBps = 10000000u;
         public byte LogicCount = 7;
         public byte LogicGroups = 0x01;
         // Mirrors the device's sticky TLV semantics, not its acquisition engine.
@@ -1882,6 +2001,13 @@ namespace Enf.OcsFFT.Transport
         // Scripted logic replies used by LogicTriggerTransportTests. They
         // exercise the real command/response parser, not physical hardware.
         public byte LogicStreamArmStatus = EnfProtocol.StBadCmd;
+        public bool DecodeSupported;
+        public bool DecodeStatsSupported;
+        public bool DecodeArmed;
+        public ulong DecodeIndex;
+        public uint DecodeRawGapSamples;
+        public uint DecodePendingFrameDrops;
+        public readonly Queue<HwDecodeFrame> DecodeFrameQueue = new Queue<HwDecodeFrame>();
         // R681: the 0x27 encoder-caps answer. EncoderCapsSupported = false
         // makes this board a pre-R681 flash, which must stay a LEGAL answer.
         public bool EncoderCapsSupported = true;
@@ -1892,6 +2018,9 @@ namespace Enf.OcsFFT.Transport
             | EnfProtocol.EncoderFeatureFiniteRepeat;
         public int EncoderCapsQueries;
         public bool LogicStreamPushMode;
+        // Fake a current flash choosing one-bit packed for a busy block.
+        // The same fixture exercises poll and autonomous push expansion.
+        public bool LogicStreamPackedMode;
         public ushort LogicStreamPushFirstSeq;
         public readonly Queue<KeyValuePair<uint, ushort[]>> LogicStreamSlices =
             new Queue<KeyValuePair<uint, ushort[]>>();
@@ -1935,6 +2064,7 @@ namespace Enf.OcsFFT.Transport
         public bool PwmEchoLies;      // the echo reports a wrong CCR
         public bool PatternBadCmd;    // R151: a pre-R151 flash: 0x1A -> ST_BAD_CMD
         public bool PatternSumLies;   // R151: the echo's content sum is off by one
+        public Action BeforeStartAck; // B1: optional hook run right before START ACK
         private sealed class FakePwmOutput
         {
             public bool Running;
@@ -1951,7 +2081,7 @@ namespace Enf.OcsFFT.Transport
             17, 1, 0x17, 0x1B,  5, 1, 0x7A, 0x14
         };
         private static readonly byte[] FakePwmPinNames =
-            Encoding.ASCII.GetBytes("PA3\0PA6\0PF7");
+            Encoding.ASCII.GetBytes("PF7\0PA6\0PA3");
         // R151: the fake's pattern core state (mini enf_pwm.c)
         private sealed class FakePattern
         {
@@ -2081,7 +2211,8 @@ namespace Enf.OcsFFT.Transport
                         EnfProtocol.Tlv(EnfProtocol.TagLaPinNames,
                             Encoding.ASCII.GetBytes(LogicPinNames)),
                         EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { LogicGroups }),
-                        EnfProtocol.TlvU32(EnfProtocol.TagVrefMeasUv, 3284000u)));
+                        EnfProtocol.TlvU32(EnfProtocol.TagVrefMeasUv, 3284000u),
+                        EnfProtocol.TlvU32(EnfProtocol.TagLinkBudgetBps, LinkBudgetBps)));
                     break;
                 case EnfProtocol.CmdSetPwm:
                     HandleSetPwm(cmd, seq, payload);
@@ -2135,6 +2266,7 @@ namespace Enf.OcsFFT.Transport
                     break;
                 }
                 case EnfProtocol.CmdStart:
+                    if (BeforeStartAck != null) BeforeStartAck();
                     Respond(cmd, seq, EnfProtocol.StOk, new byte[] { 1 });
                     lock (_gate) _dseq = 0;
                     break;
@@ -2306,9 +2438,49 @@ namespace Enf.OcsFFT.Transport
                     Respond(cmd, seq, EnfProtocol.StOk, BuildDacEcho(ch));
                     break;
                 }
+                case EnfProtocol.CmdDecodeCaps:
+                    Respond(cmd, seq, DecodeSupported ? EnfProtocol.StOk : EnfProtocol.StBadCmd,
+                        DecodeSupported ? new byte[] { 0xFE, 0x07, 4, EnfProtocol.DecodeWireVersion } : new byte[0]);
+                    break;
+                case EnfProtocol.CmdDecodeConfig:
+                    DecodeArmed = DecodeSupported && payload.Length > 0;
+                    Respond(cmd, seq, DecodeSupported ? EnfProtocol.StOk : EnfProtocol.StBadCmd, new byte[0]);
+                    break;
+                case EnfProtocol.CmdDecodeStats:
+                {
+                    if (!DecodeStatsSupported || !DecodeArmed)
+                    {
+                        Respond(cmd, seq, DecodeStatsSupported ? EnfProtocol.StOrder : EnfProtocol.StBadCmd, new byte[0]);
+                        break;
+                    }
+                    var data = new byte[16];
+                    for (int i = 0; i < 8; i++) data[i] = (byte)(DecodeIndex >> (8 * i));
+                    byte[] gaps = EnfTestBytes.U32(DecodeRawGapSamples);
+                    byte[] pending = EnfTestBytes.U32(DecodePendingFrameDrops);
+                    Buffer.BlockCopy(gaps, 0, data, 8, 4);
+                    Buffer.BlockCopy(pending, 0, data, 12, 4);
+                    Respond(cmd, seq, EnfProtocol.StOk, data);
+                    break;
+                }
+                case EnfProtocol.CmdDecodeRead:
+                {
+                    if (!DecodeSupported || !DecodeArmed)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]);
+                        break;
+                    }
+                    var frames = new List<HwDecodeFrame>();
+                    int cap = payload.Length >= 2 ? payload[0] | (payload[1] << 8) : 48;
+                    while (frames.Count < cap && DecodeFrameQueue.Count > 0)
+                        frames.Add(DecodeFrameQueue.Dequeue());
+                    Respond(cmd, seq, EnfProtocol.StOk, HwFrameCodec.EncodeReply(frames, DecodePendingFrameDrops));
+                    DecodePendingFrameDrops = 0;
+                    break;
+                }
                 case EnfProtocol.CmdLogicStreamArm:
                 {
-                    bool push = LogicStreamPushMode && LogicStreamArmStatus == EnfProtocol.StOk;
+                    bool push = payload.Length > 0 && payload[0] != 0
+                        && LogicStreamPushMode && LogicStreamArmStatus == EnfProtocol.StOk;
                     Respond(cmd, seq, LogicStreamArmStatus,
                         push ? EnfProtocol.TlvU8(EnfProtocol.TagLogicPush, 1) : new byte[0]);
                     if (push)
@@ -2321,7 +2493,9 @@ namespace Enf.OcsFFT.Transport
                             first += slice.Key;
                             byte[] ev = EnfTestBytes.Concat(
                                 new byte[] { EnfProtocol.EvLogicStream, (byte)pushSeq, (byte)(pushSeq >> 8) },
-                                EnfTestBytes.U32(slice.Key), FakeLogicBlock(slice.Value, first, false));
+                                EnfTestBytes.U32(slice.Key), LogicStreamPackedMode
+                                    ? FakePackedLogicBlock(slice.Value, first)
+                                    : FakeLogicBlock(slice.Value, first, false));
                             Source.Raise(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
                                 EnfProtocol.Chunk(EnfProtocol.ChEvent, ev)));
                             first += (uint)(slice.Value == null ? 0 : slice.Value.Length);
@@ -2332,11 +2506,15 @@ namespace Enf.OcsFFT.Transport
                 }
                 case EnfProtocol.CmdLogicStreamRead:
                 {
+                    if (DecodeArmed)
+                    { Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]); break; }
                     KeyValuePair<uint, ushort[]> slice = LogicStreamSlices.Count > 0
                         ? LogicStreamSlices.Dequeue()
                         : new KeyValuePair<uint, ushort[]>(0, new ushort[0]);
                     Respond(cmd, seq, EnfProtocol.StOk, EnfTestBytes.Concat(
-                        EnfTestBytes.U32(slice.Key), FakeLogicBlock(slice.Value, 0, false)));
+                        EnfTestBytes.U32(slice.Key), LogicStreamPackedMode
+                            ? FakePackedLogicBlock(slice.Value, 0)
+                            : FakeLogicBlock(slice.Value, 0, false)));
                     break;
                 }
                 case EnfProtocol.CmdLogicArm:
@@ -2444,6 +2622,21 @@ namespace Enf.OcsFFT.Transport
         // Tiny test fixtures use one valid RLE pair per sample. Poll-mode
         // empty replies carry only the dropped-count prefix; finite reads
         // instead need a valid zero-pair block to mark the end of a record.
+        private static byte[] FakePackedLogicBlock(ushort[] words, uint first)
+        {
+            if (words == null || words.Length == 0) return new byte[0];
+            byte[] bytes = new byte[LogicBlock.PackedHeaderBytes + (words.Length + 7) / 8];
+            bytes[2] = LogicBlock.FlagPacked;
+            Buffer.BlockCopy(EnfTestBytes.U32(first), 0, bytes, 3, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32((uint)words.Length), 0, bytes, 7, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(1000000), 0, bytes, 11, 4);
+            bytes[17] = 0x01; // D0 only, one bit/sample
+            bytes[19] = 0x01;
+            for (int i = 0; i < words.Length; i++)
+                if ((words[i] & 1u) != 0) bytes[20 + i / 8] |= (byte)(1 << (i % 8));
+            return bytes;
+        }
+
         private static byte[] FakeLogicBlock(ushort[] words, uint first, bool emptyHeader)
         {
             if (words == null) words = new ushort[0];

@@ -123,7 +123,7 @@ def law_a_plan():
     # board's 4096; the H7 plan panel keeps its own NdtrMax horizon)
     code = src("OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs")
     check("A4: the SEND path caps the cut at the board's 4096 and pre-refuses",
-          "CutToFirstReturn(table, 16, 4096, out fr)" in code
+          "ResolveHardwareLoop(table, 4096, out fr, out lutNote)" in code
           and "the board's table is 16..4096 (the R282m wire)" in code)
 
 
@@ -145,12 +145,12 @@ def law_b_ghost():
     # B2 the wrap point is GONE from the render (the true N samples)
     code = src("OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs")
     check("B2: the trace draws exactly N samples (no appended start point)",
-          "chart.SetLineData(0, effective, ch.Fs" in code
+          "SetLineData(0, effective, ch.Fs" in code
           and "drawn[effective.Length] = effective[0]" not in code)
     # B3 the ghost rides line 1, dimmed and dashed, one loop to the right
     check("B3: the ghost = line 1, dashed, at t0 = N/fs",
-          "chart.SetLineData(1, ghost, ch.Fs," in code
-          and "SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.0, new double[] { 2, 3 })" in code
+          "SetLineData(1, ghost, ch.Fs," in code
+          and "SetLineStroke(1, 0x6E, 0x76, 0x8C, 1.1, new double[] { 2, 3 })" in code
           and "effective.Length / ch.Fs" in code)
 
 
@@ -175,7 +175,7 @@ def law_c_sources():
           "echo.Points" in code and "echo.Received" in code
           and "the board's own echo" in code)
     check("C5: the header labels the authoring fs and carries the PIN's numbers",
-          "authoring fs " in code and "PIN: not planned" in code
+          " smp · fs " in code and "PIN: " in code
           and "public string PinNote;" in code)
     check("C6: the report names the REAL engines and the pin's scaling",
           "TIM7 paces DAC A/PA4, TIM2 paces DAC B/PA5" in code

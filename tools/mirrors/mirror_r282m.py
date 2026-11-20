@@ -181,30 +181,33 @@ def select(timclk, target, qfloor, minp, maxp):
     cap = max(16, maxp)
     if minp > cap:
         return ("EMPTY", None, None)
-    for p in (0, 1):
-        lo = floor if p == 0 else 16
-        hi = cap if p == 0 else min(cap, floor - 1)
-        if hi < lo:
-            continue
-        rng = range(lo, hi + 1) if p == 0 else range(hi, lo - 1, -1)
-        best = None
-        bestn = None
-        for n in rng:
-            if n * target > 1e6:
+    for regime_limit in (1e6, 24e6):
+        if regime_limit > 1e6 and 16 * target > regime_limit:
+            break
+        for p in (0, 1):
+            lo = floor if p == 0 else 16
+            hi = cap if p == 0 else min(cap, floor - 1)
+            if hi < lo:
                 continue
-            plan = solve(timclk, target, n, 1)
-            if plan is None:
-                continue
-            if best is None:
-                best, bestn = plan, n
-                continue
-            better = (plan[0] == "exact" and best[0] != "exact") or (
-                plan[0] == "approx" and best[0] == "approx"
-                and abs(plan[5]) < abs(best[5]) - 1e-12)
-            if better:
-                best, bestn = plan, n
-        if best is not None:
-            return (p, bestn, best)
+            rng = range(lo, hi + 1) if p == 0 else range(hi, lo - 1, -1)
+            best = None
+            bestn = None
+            for n in rng:
+                if n * target > regime_limit:
+                    continue
+                plan = solve(timclk, target, n, 1)
+                if plan is None:
+                    continue
+                if best is None:
+                    best, bestn = plan, n
+                    continue
+                better = (plan[0] == "exact" and best[0] != "exact") or (
+                    plan[0] == "approx" and best[0] == "approx"
+                    and abs(plan[5]) < abs(best[5]) - 1e-12)
+                if better:
+                    best, bestn = plan, n
+            if best is not None:
+                return (p, bestn, best)
     return (None, None, None)
 
 
@@ -240,10 +243,14 @@ def law_b_planner():
           and plan[1] == 0 and plan[2] == 3252
           and abs(plan[5] - 0.000689592) < 1e-9)
 
-    # B6 the refusal: 100 kHz needs N<=10 (below the 16-point engine floor)
+    # B6 high-speed mode: 100 kHz succeeds with N=75 (fs=7.5 MS/s <= 24 MS/s),
+    # while 2 MHz is refused above the 24 MS/s hardware ceiling (1.5 MHz max @ N=16)
     p, n, plan = select(240e6, 100000.0, 64, 16, 4096)
-    check("B6: 100 kHz REFUSED — the 1 Msps wall caps N at 10 < 16 (the 15.6 kHz cycle ceiling)",
-          p is None and n is None)
+    check("B6a: 100 kHz succeeds in unbuffered high-speed mode (N=75, fs=7.5 MS/s, exact)",
+          p == 0 and n == 75 and plan[0] == "exact")
+    p2, n2, plan2 = select(240e6, 2000000.0, 64, 16, 4096)
+    check("B6b: 2 MHz REFUSED — above the 24 MS/s hardware DMA/DAC ceiling (1.5 MHz @ N=16)",
+          p2 is None and n2 is None)
 
     # B7 the inverted window refusal
     p, n, plan = select(240e6, 1000.0, 64, 4096, 64)

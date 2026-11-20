@@ -76,6 +76,11 @@ namespace Enf.OcsFFT.Charting.Native
         public double LevelAt(int row, int column) { return _levels[row, column]; }
 
         public NativeHeatmap(double[] timeEdges, double[] frequencyEdges, double[,] levels)
+            : this(timeEdges, frequencyEdges, levels, false)
+        {
+        }
+
+        public NativeHeatmap(double[] timeEdges, double[] frequencyEdges, double[,] levels, bool allowSignedY)
         {
             if (timeEdges == null) throw new ArgumentNullException("timeEdges");
             if (frequencyEdges == null) throw new ArgumentNullException("frequencyEdges");
@@ -86,7 +91,7 @@ namespace Enf.OcsFFT.Charting.Native
                 throw new ArgumentException("Heatmap dimensions exceed 128 time by 129 frequency cells or do not match edges.");
             var times = (double[])timeEdges.Clone(); var frequencies = (double[])frequencyEdges.Clone();
             var data = (double[,])levels.Clone();
-            ValidateEdges(times, false); ValidateEdges(frequencies, true);
+            ValidateEdges(times, false); ValidateEdges(frequencies, !allowSignedY);
             for (int row = 0; row < data.GetLength(0); row++)
                 for (int col = 0; col < data.GetLength(1); col++)
                     if (double.IsInfinity(data[row, col]) || (!double.IsNaN(data[row, col]) && !NativeTrace.IsBounded(data[row, col])))
