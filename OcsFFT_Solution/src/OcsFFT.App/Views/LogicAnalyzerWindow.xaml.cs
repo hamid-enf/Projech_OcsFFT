@@ -534,7 +534,7 @@ namespace Enf.OcsFFT.App.Views
         /// boundary) — R117: handed to the plain LaneHost grid (the
         /// detach host left the analyzer on his order) — every existing
         /// LaneChart reference keeps resolving to this same instance.</summary>
-        private readonly DigitalLaneChart LaneChart;
+        private readonly NativeLogicAnalyzerChart LaneChart;
 
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
@@ -546,7 +546,7 @@ namespace Enf.OcsFFT.App.Views
                 BoardPortBox.Text = _displayedPort;
             }
             // R181: build the lane chart FIRST, then hand it to the host.
-            LaneChart = new DigitalLaneChart();
+            LaneChart = new NativeLogicAnalyzerChart();
             LaneChart.CompactHiddenLanes = true; // R189: collapse hidden lanes so active channels fill the chart
             // R117 (his order: remove the detach): the lane chart
             // lives in its dock grid again — no DetachableHost in the
@@ -6392,12 +6392,11 @@ namespace Enf.OcsFFT.App.Views
             MarkerText.Text = "A @ " + aText + " · B @ " + bText
                 + " · Δt = " + deltaText + " · 1/Δt = " + rateText
                 + (LaneChart.LastEmitWasPooled
-                    ? " · TRACE IS AN ENVELOPE (" + LaneChart.LastEmitPooledLanes.ToString(
+                    ? " · COUNTED EDGE DENSITY (" + LaneChart.LastEmitPooledLanes.ToString(
                           CultureInfo.InvariantCulture)
-                        + " lane" + (LaneChart.LastEmitPooledLanes == 1 ? "" : "s")
-                        + " pooled): a mixed block means both levels occurred there, not one"
-                        + " transition — these readings snap to EXACT edges, the drawn line does"
-                        + " not resolve them. Zoom in to separate them."
+                        + " lanes): cells count observed transitions and seams; no continuous"
+                        + " digital waveform or exact edge location is implied. Marker readings"
+                        + " still snap to source edges. Zoom for exact steps."
                     : string.Empty);
         }
 
@@ -8511,7 +8510,6 @@ namespace Enf.OcsFFT.App.Views
         private string DescribeBandBudgetR714()
         {
             int drawn = LaneChart.BandsDrawn;
-            int offered = LaneChart.BandsOffered;
             if (LaneChart.BandDensityActive)
                 return "  \u00b7  density: "
                     + LaneChart.BandDensityStarts.ToString("N0", CultureInfo.InvariantCulture)
@@ -8520,16 +8518,7 @@ namespace Enf.OcsFFT.App.Views
                     + " error starts; red wins); not continuous word boxes or exact bit times. "
                     + "Zoom or inspect the full row table."
                     + (LaneChart.BandDensityGapRefusals > 0 ? " Gap-crossing bands excluded." : "");
-            if (!LaneChart.BandsSubsampled || drawn <= 0 || offered <= drawn)
-            {
-                return string.Empty;
-            }
-            return "  \u00b7  \u26a0 chart "
-                + drawn.ToString("N0", CultureInfo.InvariantCulture) + "/"
-                + offered.ToString("N0", CultureInfo.InvariantCulture)
-                + " bands (" + DigitalLaneChart.BandBoxBudgetPublic.ToString(
-                    CultureInfo.InvariantCulture)
-                + "-box uniform sample; errors may be hidden). Zoom or use the full row table.";
+            return string.Empty;
         }
 
         /// <summary>R707: the standing hint a pass prefixes itself to.

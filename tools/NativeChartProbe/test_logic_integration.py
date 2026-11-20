@@ -69,6 +69,32 @@ class LogicIntegration(unittest.TestCase):
         self.assertEqual('360', col.get('Width'))
         self.assertIn('private double _decodeDockWidth = 360.0;', code)
 
+    def test_primary_la_chart_uses_native_projection_not_scichart(self):
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
+        self.assertIn('private readonly NativeLogicAnalyzerChart LaneChart;', code)
+        self.assertIn('LaneChart = new NativeLogicAnalyzerChart();', code)
+        self.assertNotIn('LaneChart = new DigitalLaneChart();', code)
+        self.assertIn('NativeLogicSlice.FromVisibleWords(', native)
+        self.assertIn('NativeLogicSlice.FromVisibleWordsEdgePreserving(', native)
+        self.assertIn('NativeLogicDensityProjection.Build(', native)
+        self.assertIn('if (trace.BreakBefore(j))', native)
+        self.assertIn('_t0 + bin.First / _rate', native)
+        self.assertIn('RaiseView(true)', native)
+        self.assertIn('RaiseView(false)', native)
+        self.assertIn('DecoderBandDensityProjection.Build(', native)
+        self.assertNotIn('SciChart', native.split('using System;', 1)[-1])
+        self.assertIn('public sealed class NativeLogicAnalyzerChart : FrameworkElement, IZoomableChart, IVerticalPanChart', native)
+        # Every LA call site must bind to the new control, rather than
+        # quietly dropping a method/event behind an empty compatibility shim.
+        sources = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views').glob('LogicAnalyzerWindow*.cs')
+        used = set().union(*(set(re.findall(r'\bLaneChart\.([A-Za-z_]\w*)', p.read_text(encoding='utf-8-sig')))
+                             for p in sources))
+        self.assertGreaterEqual(len(used), 35)
+        missing = sorted(name for name in used if not re.search(
+            r'public\s+[^;\n]+\b' + name + r'\b', native))
+        self.assertEqual([], missing)
+
     def test_dense_decode_overlay_counts_errors_instead_of_uniformly_sampling(self):
         xaml = ET.parse(XAML).getroot(); x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
         self.assertTrue(any(e.get(x + 'Name') == 'DecodeChartDensityText' for e in xaml.iter()))

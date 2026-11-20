@@ -16,8 +16,12 @@ for assertion in ('DecoderBandPolicy.ShowBand(', 'DecoderBandPolicy.CrossesGap('
                   'if (_starts[idx]++ == 0) OccupiedCells++',
                   'band.StartSeconds < viewMin || band.StartSeconds > viewMax'):
     assert assertion in policy, assertion
-assert 'if (beforeLimit > BandBoxBudget)' in chart
-assert chart.index('if (beforeLimit > BandBoxBudget)') < chart.index('DecoderBandPolicy.Limit(lod, BandBoxBudget)')
+native = (root / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
+window = (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs').read_text(encoding='utf-8-sig')
+assert 'LaneChart = new NativeLogicAnalyzerChart();' in window
+assert 'BandDensityActive = offered > MaxBoxes;' in native
+assert 'DecoderBandDensityProjection.Build(_bands' in native
+assert 'if (beforeLimit > BandBoxBudget)' in chart  # legacy renderer remains for other callers
 assert 'RenderBandDensity(gaps);' in chart
 assert 'NotifyBandViewRendered();' in chart
 assert 'LaneChart.BandViewRendered += delegate { UpdateChartDensityStatus(); };' in ui

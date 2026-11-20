@@ -1,0 +1,522 @@
+// Logic Analyzer's primary renderer. No SciChart surface, series, axis or annotation.
+// Geometry is projected by Charting.Native from retained source words; a dense
+// interval is explicitly counted density, never a fabricated step waveform.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using Enf.OcsFFT.Charting.Native;
+
+namespace Enf.OcsFFT.Charting.Views
+{
+    public sealed class NativeLogicAnalyzerChart : FrameworkElement, IZoomableChart, IVerticalPanChart
+    {
+        public const int LaneCount = 16;
+        private const int MaxBoxes = 240;
+        private static readonly Brush Back = BrushOf(17, 22, 30);
+        private static readonly Brush Rail = BrushOf(28, 30, 38);
+        private static readonly Brush Text = BrushOf(213, 219, 225);
+        private static readonly Brush Dim = BrushOf(138, 153, 171);
+        private static readonly Brush Wave = BrushOf(66, 209, 218);
+        private static readonly Brush High = BrushOf(49, 125, 153);
+        private static readonly Brush Low = BrushOf(34, 47, 66);
+        private static readonly Brush Mixed = BrushOf(190, 135, 55);
+        private static readonly Brush Error = BrushOf(224, 83, 79);
+        private static readonly Brush Grid = BrushOf(52, 63, 80);
+        private static readonly Brush MarkerA = BrushOf(249, 184, 62);
+        private static readonly Brush MarkerB = BrushOf(89, 207, 232);
+        private static readonly Brush Glass = new SolidColorBrush(Color.FromArgb(36, 116, 194, 243));
+        private static readonly Pen WavePen = PenOf(Wave, 1.5);
+        private static readonly Pen GridPen = PenOf(Grid, 1);
+        private static readonly Pen SeamPen = PenOf(MarkerA, 1);
+        private static readonly Pen ErrorPen = PenOf(Error, 1);
+        private static readonly Typeface Font = new Typeface("Segoe UI");
+        private readonly bool[] _visible = new bool[LaneCount];
+        private readonly string[] _names = new string[LaneCount];
+        private readonly string[] _badges = new string[LaneCount];
+        private readonly string[] _ports = new string[LaneCount];
+        private readonly string[] _portTips = new string[LaneCount];
+        private readonly Brush[] _portBrushes = new Brush[LaneCount];
+        private readonly List<DecoderGuideOptions> _options = new List<DecoderGuideOptions>();
+        private readonly List<MeasureSpan> _regions = new List<MeasureSpan>();
+        private readonly double?[] _markers = new double?[2];
+        private uint[] _words;
+        private double _rate, _t0, _from, _to, _liveFrom, _liveTo;
+        private int _segmentLength, _segmentOffset;
+        private int[] _seams;
+        private uint _laneMask;
+        private double _railWidth = 96;
+        private bool _hasView, _livePending, _gridOn = true, _valuesOn = true, _wordsOn = true;
+        private bool _compact = true;
+        private IList<LaneBand> _bands;
+        private NativeDigitalSnapshot _exact;
+        private NativeLogicDensity _density;
+        private bool _projectionDirty = true, _statusQueued;
+        private int _first, _after;
+        private double _projectWidth;
+        private int _dragKind, _dragIndex = -1; // 1 marker, 2 region move, 3/4 region edge, 5 pan, 6 zoom
+        private double _pressX, _pressTime, _originalStart, _originalEnd, _originalFrom, _originalTo;
+        private int _laneScroll;
+        private string _triggerLabel;
+        private double? _trigger;
+        private sealed class MeasureSpan { public double A, B; }
+
+        public NativeLogicAnalyzerChart()
+        {
+            for (int i = 0; i < LaneCount; i++) { _visible[i] = true; _names[i] = "D" + i.ToString(CultureInfo.InvariantCulture); }
+            Focusable = true; ClipToBounds = true; SnapsToDevicePixels = true;
+            MinHeight = 140;
+            Cursor = Cursors.Cross;
+            SizeChanged += delegate { InvalidateProjection(); };
+        }
+        private static Brush BrushOf(byte r, byte g, byte b)
+        { var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush; }
+        private static Pen PenOf(Brush brush, double width)
+        { var pen = new Pen(brush, width); pen.Freeze(); return pen; }
+        private static bool Finite(double x) { return !double.IsNaN(x) && !double.IsInfinity(x); }
+        private Rect Plot { get { return new Rect(_railWidth + 9, 28,
+            Math.Max(0, ActualWidth - _railWidth - 23), Math.Max(0, ActualHeight - 66)); } }
+        private double X(double t) { Rect r = Plot; return r.Left + (t - _from) / (_to - _from) * r.Width; }
+        private double T(double x) { Rect r = Plot; return _from + (x - r.Left) / r.Width * (_to - _from); }
+        private double Last { get { return _t0 + (_words == null || _rate <= 0 ? 0 : (_words.Length - 1) / _rate); } }
+        private void InvalidateProjection() { _projectionDirty = true; InvalidateVisual(); }
+        private int[] Rows()
+        {
+            var result = new List<int>();
+            for (int i = 0; i < LaneCount; i++) if (_visible[i] || !_compact) result.Add(i);
+            return result.ToArray();
+        }
+        private uint Mask()
+        {
+            uint mask = 0;
+            for (int i = 0; i < LaneCount; i++) if (_visible[i]) mask |= 1u << i;
+            return mask;
+        }
+        public bool CompactHiddenLanes { get { return _compact; } set { _compact = value; _laneScroll = 0; InvalidateProjection(); } }
+        public void SetLaneRailWidth(double width) { if (Finite(width) && width >= 96 && width <= 300) { _railWidth = width; InvalidateProjection(); } }
+        public void SetLaneName(int lane, string name) { if (lane >= 0 && lane < LaneCount) { _names[lane] = string.IsNullOrWhiteSpace(name) ? "D" + lane : name; InvalidateVisual(); } }
+        public string LaneDisplayName(int lane) { return lane < 0 || lane >= LaneCount ? "D" + lane : _names[lane]; }
+        public string LaneNameOf(int lane) { return lane < 0 || lane >= LaneCount || _names[lane] == "D" + lane ? null : _names[lane]; }
+        public void SetLanePortGroup(int lane, string group, string badge, Color color, string tip)
+        { if (lane >= 0 && lane < LaneCount) { _ports[lane] = badge; _portTips[lane] = tip;
+            var brush = new SolidColorBrush(color); brush.Freeze(); _portBrushes[lane] = brush;
+            InvalidateVisual(); } }
+        public void SetLaneBadge(int lane, string badge) { if (lane >= 0 && lane < LaneCount) { _badges[lane] = badge; InvalidateVisual(); } }
+        public void ClearLaneBadges() { Array.Clear(_badges, 0, _badges.Length); InvalidateVisual(); }
+        public void SetVisibleLanes(bool[] map)
+        { for (int i = 0; i < LaneCount; i++) _visible[i] = map == null || i >= map.Length || map[i]; _laneScroll = 0; InvalidateProjection(); }
+        public void SetTimeAxisTitle(string title) { InvalidateVisual(); }
+        public void SetCaptureSegments(int length, int offset) { SetCaptureSegments(length, offset, null); }
+        public void SetCaptureSegments(int length, int offset, int[] starts)
+        { _segmentLength = Math.Max(0, length); _segmentOffset = offset;
+          _seams = starts == null ? null : (int[])starts.Clone();
+          if (_seams != null) Array.Sort(_seams);
+          InvalidateProjection(); }
+        public void PrepareLiveViewport(double from, double to)
+        { if (Finite(from) && Finite(to) && to > from) { _livePending = true; _liveFrom = from; _liveTo = to; } }
+        public void ShowCapture(uint[] words, double rate) { ShowCapture(words, rate, 0); }
+        public void ShowCapture(uint[] words, double rate, double t0)
+        {
+            if (words == null || words.Length < 2 || !Finite(rate) || rate <= 0 || !Finite(t0))
+            { ClearAll(); return; }
+            bool replace = _words == null;
+            _words = words; _rate = rate; _t0 = t0;
+            if (_livePending) { _livePending = false; SetViewWindow(_liveFrom, _liveTo, false); }
+            else if (replace || !_hasView) SetViewWindow(t0, Last, false);
+            else SetViewWindow(_from, _to, false);
+            InvalidateProjection();
+        }
+        public void ClearAll()
+        {
+            _words = null; _rate = 0; _hasView = false; _livePending = false;
+            _seams = null; _segmentLength = 0; _segmentOffset = 0;
+            _exact = null; _density = null; _trigger = null;
+            RemoveTimeMarkers(); ClearMeasureRegions(); ClearDecoderBands(); ClearLaneBadges();
+            InvalidateProjection();
+        }
+        public bool TryGetViewWindow(out double from, out double to)
+        { from = _from; to = _to; return _hasView && to > from; }
+        public void SetViewWindow(double from, double to) { SetViewWindow(from, to, true); }
+        public void SetViewWindow(double from, double to, bool announce)
+        {
+            if (!Finite(from) || !Finite(to) || to <= from) return;
+            if (_words != null)
+            {
+                double extent = Math.Max(1.0 / _rate, Last - _t0);
+                double span = Math.Min(extent, Math.Max(1.0 / _rate, to - from));
+                from = Math.Max(_t0, Math.Min(from, Last - span)); to = from + span;
+            }
+            if (_hasView && Math.Abs(_from - from) < 1e-14 && Math.Abs(_to - to) < 1e-14) return;
+            _from = from; _to = to; _hasView = true;
+            InvalidateProjection();
+            if (announce) RaiseView(true);
+        }
+        private void RaiseView(bool pan)
+        { LastUserViewChangeWasPan = pan; EventHandler handler = UserViewChanged; if (handler != null) handler(this, EventArgs.Empty); }
+        public bool LastUserViewChangeWasPan { get; private set; }
+        public event EventHandler UserViewChanged;
+        public void ZoomIn() { Zoom(0.8); }
+        public void ZoomOut() { Zoom(1.25); }
+        private void Zoom(double factor)
+        { if (!_hasView) return; double c = (_from + _to) / 2, s = (_to - _from) * factor;
+          SetViewWindow(c - s / 2, c + s / 2, false); RaiseView(false); }
+        public void ZoomExtents() { if (_words == null) return; SetViewWindow(_t0, Last, false); RaiseView(false); }
+        public void PanX(double fraction) { if (_hasView && Finite(fraction)) { double d = (_to - _from) * fraction; SetViewWindow(_from + d, _to + d, false); RaiseView(true); } }
+        public void JumpStart() { if (_hasView) { SetViewWindow(_t0, _t0 + (_to - _from), false); RaiseView(true); } }
+        public void JumpEnd() { if (_hasView && _words != null) { SetViewWindow(Last - (_to - _from), Last, false); RaiseView(true); } }
+        public void PanY(double fraction)
+        { int count = Rows().Length; if (count <= 3) return;
+          _laneScroll = Math.Max(0, Math.Min(count - 3, _laneScroll + (fraction > 0 ? -1 : 1))); InvalidateVisual(); }
+        public event Action<int, double> TimeMarkerMoved;
+        public void AddTimeMarker(int slot, double time)
+        { if (slot >= 0 && slot < 2 && Finite(time)) { _markers[slot] = time; InvalidateVisual(); } }
+        public double? TimeMarkerPosition(int slot) { return slot >= 0 && slot < 2 ? _markers[slot] : null; }
+        public void RemoveTimeMarkers() { _markers[0] = _markers[1] = null; InvalidateVisual(); }
+        public void SetTriggerMarker(double? time, string label = "T")
+        { _trigger = time.HasValue && Finite(time.Value) ? time : null; _triggerLabel = label ?? "T"; InvalidateVisual(); }
+        public void ClearTriggerMarker() { _trigger = null; InvalidateVisual(); }
+        public event Action MeasureRegionChanged;
+        public int AddMeasureRegion(double a, double b)
+        { if (!Finite(a) || !Finite(b)) return -1; _regions.Add(new MeasureSpan { A = Math.Min(a,b), B = Math.Max(a,b) }); InvalidateVisual(); return _regions.Count - 1; }
+        public bool TryGetMeasureRegion(int id, out double a, out double b)
+        { a = b = 0; if (id < 0 || id >= _regions.Count || _regions[id] == null) return false;
+          a = _regions[id].A; b = _regions[id].B; return true; }
+        public void RemoveMeasureRegion(int id)
+        { if (id >= 0 && id < _regions.Count) { _regions[id] = null; InvalidateVisual(); } }
+        public void ClearMeasureRegions() { _regions.Clear(); InvalidateVisual(); }
+        public void SetDecoderGuideOptions(bool grid, bool values, bool words)
+        { _gridOn = grid; _valuesOn = values; _wordsOn = words; InvalidateVisual(); }
+        public void SetDecoderInstanceGuideOptions(IList<DecoderGuideOptions> options)
+        { _options.Clear(); if (options != null) foreach (var item in options)
+          _options.Add(item == null ? null : new DecoderGuideOptions(item.WordSpans, item.BitGrid, item.BitValues)); InvalidateVisual(); }
+        public void SetDecoderBands(IList<LaneBand> bands) { _bands = bands; BandsOffered = bands == null ? 0 : bands.Count; InvalidateVisual(); }
+        public void ClearDecoderBands()
+        { _bands = null; BandsOffered = 0; BandsDrawn = BandDensityStarts = BandDensityErrors = BandDensityGapRefusals = 0;
+          BandDensityActive = false; InvalidateVisual(); QueueStatus(); }
+        public int BandsOffered { get; private set; }
+        public int BandsDrawn { get; private set; }
+        public bool BandsSubsampled { get { return false; } }
+        public bool BandDensityActive { get; private set; }
+        public int BandDensityStarts { get; private set; }
+        public int BandDensityErrors { get; private set; }
+        public int BandDensityGapRefusals { get; private set; }
+        public event EventHandler BandViewRendered;
+        public event Action<int, double> DecoderBandClicked;
+        private void QueueStatus()
+        { if (_statusQueued) return; _statusQueued = true;
+          Dispatcher.BeginInvoke(new Action(delegate { _statusQueued = false;
+              EventHandler handler = BandViewRendered; if (handler != null) handler(this, EventArgs.Empty); })); }
+        public bool LastEmitWasPooled { get { return _density != null; } }
+        public int LastEmitPooledLanes { get { return _density == null ? 0 : Rows().Length; } }
+        private bool IsSeam(int i)
+        { if (i <= 0) return false;
+          if (_seams != null) return Array.BinarySearch(_seams, i) >= 0;
+          return _segmentLength > 1 && ((long)i + _segmentOffset) % _segmentLength == 0; }
+        private void Project()
+        {
+            Rect plot = Plot;
+            if (!_projectionDirty && _projectWidth == plot.Width) return;
+            _projectionDirty = false; _projectWidth = plot.Width;
+            _exact = null; _density = null; _first = _after = 0;
+            if (_words == null || !_hasView || plot.Width < 2 || _rate <= 0) return;
+            _laneMask = Mask();
+            if (_laneMask == 0) return;
+            _first = Math.Max(0, Math.Min(_words.Length - 1, (int)Math.Ceiling((_from - _t0) * _rate - 1e-8)));
+            _after = Math.Max(_first + 1, Math.Min(_words.Length, (int)Math.Floor((_to - _t0) * _rate + 1e-8) + 1));
+            if (_after - _first < 2) return;
+            // Exact native trace retains every observed edge and both sides of
+            // each seam. Long QUIET views also stay exact via the native
+            // edge-retaining projection. When even those anchors exceed the
+            // bounded trace, count ALL transitions in dense native bins.
+            try
+            {
+                _exact = _after - _first <= NativeTrace.MaxSamples
+                    ? NativeLogicSlice.FromVisibleWords(_words, _rate, LaneCount,
+                        _laneMask, _segmentLength, _segmentOffset, _seams, _from, _to, _t0)
+                    : NativeLogicSlice.FromVisibleWordsEdgePreserving(_words, _rate, LaneCount,
+                        _laneMask, _segmentLength, _segmentOffset, _seams, _from, _to, _t0);
+            }
+            catch (ArgumentException) { _exact = null; }
+            if (_exact == null)
+                _density = NativeLogicDensityProjection.Build(_words, _first, _after - _first,
+                    LaneCount, _laneMask, _segmentLength, _segmentOffset, _seams,
+                    Math.Min(_after - _first, Math.Min(NativeLogicDensityProjection.MaxBins,
+                        Math.Max(1, (int)plot.Width))));
+        }
+        private int[] VisibleRows()
+        { int[] rows = Rows(); if (rows.Length <= 3 || _laneScroll == 0) return rows;
+          int count = Math.Min(rows.Length - _laneScroll, Math.Max(3, rows.Length - _laneScroll));
+          var output = new int[count]; Array.Copy(rows, _laneScroll, output, 0, count); return output; }
+        private FormattedText F(string text, double size, Brush brush)
+        { return new FormattedText(text ?? "", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            Font, size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip); }
+        private string Tick(double seconds)
+        { double span = _to - _from; double scale = span < 1e-6 ? 1e9 : span < 1e-3 ? 1e6 : span < 1 ? 1e3 : 1;
+          return (seconds * scale).ToString("0.###", CultureInfo.InvariantCulture)
+              + (scale == 1e9 ? " ns" : scale == 1e6 ? " µs" : scale == 1e3 ? " ms" : " s"); }
+        protected override void OnRender(DrawingContext dc)
+        {
+            base.OnRender(dc);
+            dc.DrawRectangle(Back, null, new Rect(0, 0, ActualWidth, ActualHeight));
+            dc.DrawRectangle(Rail, null, new Rect(0, 0, _railWidth, ActualHeight));
+            Rect plot = Plot;
+            if (plot.Width < 2 || plot.Height < 2 || !_hasView) return;
+            dc.PushClip(new RectangleGeometry(plot));
+            for (int i = 0; i <= 8; i++)
+            { double x = plot.Left + plot.Width * i / 8.0;
+              dc.DrawLine(GridPen, new Point(x, plot.Top), new Point(x, plot.Bottom)); }
+            Project();
+            int[] rows = VisibleRows();
+            NativeLogicDensity visualDensity = _density == null ? null
+                : NativeLogicDensityProjection.CollapseForDisplay(_density, Math.Max(1, (int)plot.Width));
+            double h = rows.Length == 0 ? 0 : plot.Height / rows.Length;
+            for (int row = 0; row < rows.Length; row++)
+            {
+                int lane = rows[row]; double y = plot.Top + row * h;
+                dc.DrawLine(GridPen, new Point(plot.Left, y + h), new Point(plot.Right, y + h));
+                if (!_visible[lane] || _words == null) continue;
+                if (_exact != null)
+                {
+                    int index = -1;
+                    for (int j = 0; j < _exact.Document.Count; j++)
+                        if (_exact.Document.SeriesAt(j).Name == "D" + lane) { index = j; break; }
+                    if (index < 0) continue;
+                    NativeTrace trace = _exact.Document.SeriesAt(index).Trace;
+                    for (int j = 1; j < trace.Count; j++)
+                    {
+                        double x0 = X(trace.XAt(j-1)), x1 = X(trace.XAt(j));
+                        double y0 = y + (trace.YAt(j-1) > 0 ? h * .25 : h * .76);
+                        double y1 = y + (trace.YAt(j) > 0 ? h * .25 : h * .76);
+                        if (trace.BreakBefore(j))
+                        { dc.DrawLine(SeamPen, new Point(x1, y + 2), new Point(x1, y + h - 2)); continue; }
+                        dc.DrawLine(WavePen, new Point(x0, y0), new Point(x1, y0));
+                        if (y0 != y1) dc.DrawLine(WavePen, new Point(x1, y0), new Point(x1, y1));
+                    }
+                }
+                else if (visualDensity != null)
+                {
+                    for (int b = 0; b < visualDensity.BinCount; b++)
+                    {
+                        NativeLogicDensityBin bin = visualDensity.BinAt(b);
+                        double a = X(_t0 + bin.First / _rate);
+                        double z = X(_t0 + bin.After / _rate);
+                        if (z <= a) z = a + 1;
+                        Brush brush = bin.SeamCount != 0 ? Mixed
+                            : bin.EdgesForLane(lane) != 0 ? Mixed
+                            : (bin.FirstLevel & (1u << lane)) != 0 ? High : Low;
+                        dc.DrawRectangle(brush, bin.SeamCount != 0 ? SeamPen : null,
+                            new Rect(a, y + h * .19, Math.Max(1, z - a), Math.Max(1, h * .62)));
+                    }
+                }
+            }
+            DrawBands(dc, rows, plot);
+            foreach (MeasureSpan region in _regions) if (region != null && region.B >= _from && region.A <= _to)
+                dc.DrawRectangle(Glass, GridPen, new Rect(X(region.A), plot.Top,
+                    Math.Max(1, X(region.B) - X(region.A)), plot.Height));
+            for (int i = 0; i < 2; i++) if (_markers[i].HasValue)
+                dc.DrawLine(PenOf(i == 0 ? MarkerA : MarkerB, 1.5),
+                    new Point(X(_markers[i].Value), plot.Top), new Point(X(_markers[i].Value), plot.Bottom));
+            if (_trigger.HasValue)
+            { dc.DrawLine(SeamPen, new Point(X(_trigger.Value), plot.Top), new Point(X(_trigger.Value), plot.Bottom));
+              dc.DrawText(F(_triggerLabel, 10, MarkerA), new Point(X(_trigger.Value) + 2, plot.Top + 2)); }
+            dc.Pop();
+            dc.PushClip(new RectangleGeometry(new Rect(0, plot.Top, _railWidth, plot.Height)));
+            for (int row = 0; row < rows.Length; row++)
+            { int lane = rows[row]; double y = plot.Top + row * h;
+              dc.DrawText(F(_names[lane], 10.5, _visible[lane] ? Text : Dim), new Point(5, y + Math.Max(1, h * .2)));
+              if (!string.IsNullOrEmpty(_ports[lane])) dc.DrawText(F(_ports[lane], 9,
+                  _portBrushes[lane] ?? Dim), new Point(5, y + Math.Max(15, h * .55)));
+              if (!string.IsNullOrEmpty(_badges[lane])) dc.DrawText(F(_badges[lane], 9, MarkerB), new Point(_railWidth - 30, y + 2)); }
+            dc.Pop();
+            for (int i = 0; i <= 8; i++) dc.DrawText(F(Tick(_from + (_to - _from) * i / 8), 10, Dim),
+                new Point(plot.Left + plot.Width * i / 8.0 - 8, plot.Bottom + 4));
+            dc.DrawText(F(_words == null ? "NO CAPTURE" : _density != null
+                ? "COUNTED EDGE DENSITY · mixed cells are NOT levels or bit times · zoom for exact edges"
+                : _exact != null ? "EXACT SOURCE EDGES · seam lines break continuity"
+                : "Fewer than two visible samples · zoom out for source evidence",
+                10, _density != null ? MarkerA : Dim),
+                new Point(plot.Left, 5));
+        }
+        private void DrawBands(DrawingContext dc, int[] rows, Rect plot)
+        {
+            int offered = 0;
+            if (_bands != null) foreach (LaneBand band in _bands)
+                if (Accept(band, rows) && band.EndSeconds >= _from && band.StartSeconds <= _to) offered++;
+            int oldDraw = BandsDrawn, oldStarts = BandDensityStarts, oldErrors = BandDensityErrors;
+            int oldGaps = BandDensityGapRefusals;
+            bool oldDense = BandDensityActive;
+            BandDensityActive = offered > MaxBoxes;
+            BandDensityStarts = BandDensityErrors = BandDensityGapRefusals = BandsDrawn = 0;
+            if (_bands != null && rows.Length != 0)
+            {
+                double[] gaps = GapTimes();
+                double h = plot.Height / rows.Length;
+                if (BandDensityActive)
+                {
+                    var map = new bool[LaneCount]; foreach (int lane in rows) map[lane] = _visible[lane];
+                    var bins = DecoderBandDensityProjection.Build(_bands, _options, _gridOn,
+                        _valuesOn, _wordsOn, LaneCount, map, _from, _to,
+                        Math.Max(1, Math.Min((int)plot.Width, MaxBoxes / rows.Length)), gaps);
+                    BandDensityStarts = bins.TotalStarts; BandDensityErrors = bins.ErrorStarts;
+                    BandDensityGapRefusals = bins.ExcludedCrossingGaps; BandsDrawn = bins.OccupiedCells;
+                    for (int row = 0; row < rows.Length; row++) for (int b = 0; b < bins.BinCount; b++)
+                    { int lane = rows[row], n = bins.Starts(lane, b); if (n == 0) continue;
+                      double x0 = plot.Left + plot.Width * b / bins.BinCount;
+                      double x1 = plot.Left + plot.Width * (b+1) / bins.BinCount;
+                      dc.DrawRectangle(bins.Errors(lane,b) > 0 ? Error : MarkerB, null,
+                        new Rect(x0, plot.Top + row*h + h*.05, Math.Max(1,x1-x0-1), Math.Max(1,h*.1))); }
+                }
+                else
+                {
+                    var tracks = new Dictionary<int, List<int>>();
+                    foreach (LaneBand band in _bands)
+                    {
+                        if (!Accept(band, rows) || DecoderBandPolicy.CrossesGap(
+                            band.StartSeconds, band.EndSeconds, gaps)) continue;
+                        List<int> ids;
+                        if (!tracks.TryGetValue(band.Lane, out ids))
+                        { ids = new List<int>(); tracks.Add(band.Lane, ids); }
+                        if (!ids.Contains(band.Track)) ids.Add(band.Track);
+                    }
+                    foreach (List<int> ids in tracks.Values) ids.Sort();
+                    foreach (LaneBand band in _bands)
+                    {
+                    if (!Accept(band, rows) || band.EndSeconds < _from || band.StartSeconds > _to
+                        || DecoderBandPolicy.CrossesGap(band.StartSeconds, band.EndSeconds, gaps)) continue;
+                    int row = Array.IndexOf(rows, band.Lane);
+                    List<int> ids = tracks[band.Lane];
+                    int track = ids.IndexOf(band.Track);
+                    double bandHeight = Math.Max(2, h * .19 / Math.Max(1, ids.Count));
+                    double y = plot.Top + row * h + h * .03 + track * bandHeight;
+                    double x0 = Math.Max(plot.Left, X(band.StartSeconds));
+                    double x1 = Math.Min(plot.Right, X(band.EndSeconds));
+                    if (x1 <= x0) x1 = x0 + 1;
+                    dc.DrawRectangle(band.IsError ? Error : band.IsBitCell ? MarkerB : High,
+                        band.IsError ? ErrorPen : null,
+                        new Rect(x0, y, Math.Max(1,x1-x0), bandHeight));
+                    if (x1-x0 > 40 && bandHeight >= 10 && !string.IsNullOrEmpty(band.Label))
+                        dc.DrawText(F(band.Label, 9, Text), new Point(x0+3,y));
+                    if (band.IsBitCell && _gridOn && x0 >= plot.Left && x0 <= plot.Right)
+                        dc.DrawLine(GridPen, new Point(x0, y), new Point(x0, y+h*.34));
+                    BandsDrawn++;
+                    }
+                }
+            }
+            if (oldDraw != BandsDrawn || oldStarts != BandDensityStarts || oldErrors != BandDensityErrors
+                || oldGaps != BandDensityGapRefusals || oldDense != BandDensityActive) QueueStatus();
+        }
+        private double[] GapTimes()
+        {
+            if (_words == null || _rate <= 0) return new double[0];
+            var times = new List<double>();
+            if (_seams != null)
+            {
+                foreach (int s in _seams)
+                    if (s > 0 && s < _words.Length) times.Add(_t0 + s / _rate);
+            }
+            else if (_segmentLength > 1)
+            {
+                int offset = ((_segmentOffset % _segmentLength) + _segmentLength) % _segmentLength;
+                for (long s = _segmentLength - offset; s < _words.Length; s += _segmentLength)
+                    if (s > 0) times.Add(_t0 + s / _rate);
+            }
+            times.Sort(); return times.ToArray();
+        }
+        private bool Accept(LaneBand band, int[] rows)
+        { return band != null && band.Lane >= 0 && band.Lane < LaneCount
+            && _visible[band.Lane] && Array.IndexOf(rows, band.Lane) >= 0
+            && Finite(band.StartSeconds) && Finite(band.EndSeconds)
+            && band.EndSeconds >= band.StartSeconds && DecoderBandPolicy.ShowBand(band,
+                _options, _gridOn, _valuesOn, _wordsOn); }
+        private double Snap(double time)
+        {
+            if (_words == null || _rate <= 0 || Plot.Width < 1) return time;
+            int center = Math.Max(1, Math.Min(_words.Length - 1, (int)Math.Round((time-_t0)*_rate)));
+            int radius = Math.Min(30000, Math.Max(1, (int)(8 * (_to-_from)/Plot.Width * _rate)));
+            int best = -1, distance = radius+1;
+            uint mask = Mask();
+            for (int i = Math.Max(1,center-radius); i <= Math.Min(_words.Length-1,center+radius); i++)
+            { if (IsSeam(i) || ((_words[i-1]^_words[i]) & mask) == 0) continue;
+              int d = Math.Abs(i-center); if (d < distance) { distance = d; best = i; } }
+            return best >= 0 ? _t0 + best / _rate : time;
+        }
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        { base.OnMouseWheel(e); if (!_hasView) return;
+          double x = e.GetPosition(this).X, t = T(x), factor = e.Delta > 0 ? .8 : 1.25;
+          SetViewWindow(t - (t-_from)*factor, t + (_to-t)*factor, false); RaiseView(false); e.Handled = true; }
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonDown(e); Rect plot = Plot; Point p = e.GetPosition(this);
+            if (!_hasView || !plot.Contains(p)) return;
+            Focus(); _pressX = p.X; _pressTime = T(p.X); _originalFrom = _from; _originalTo = _to;
+            _dragKind = 5; _dragIndex = -1;
+            for (int i = 0; i < 2; i++) if (_markers[i].HasValue && Math.Abs(X(_markers[i].Value)-p.X) < 7)
+            { _dragKind = 1; _dragIndex = i; break; }
+            if (_dragKind == 5) for (int i = _regions.Count-1; i >= 0; i--)
+            { MeasureSpan r = _regions[i]; if (r == null) continue;
+              if (Math.Abs(X(r.A)-p.X) < 7) { _dragKind=3; _dragIndex=i; break; }
+              if (Math.Abs(X(r.B)-p.X) < 7) { _dragKind=4; _dragIndex=i; break; }
+              if (p.X >= X(r.A) && p.X <= X(r.B)) { _dragKind=2; _dragIndex=i; break; } }
+            if (_dragKind >= 2 && _dragKind <= 4)
+            { _originalStart = _regions[_dragIndex].A; _originalEnd = _regions[_dragIndex].B; }
+            CaptureMouse(); e.Handled = true;
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_dragKind == 0 || !IsMouseCaptured)
+            {
+                Point at = e.GetPosition(this);
+                int[] lanes = VisibleRows(); Rect plot = Plot;
+                if (_words != null && _hasView && plot.Contains(at) && lanes.Length > 0)
+                {
+                    int row = Math.Min(lanes.Length - 1, (int)((at.Y - plot.Top) / plot.Height * lanes.Length));
+                    int lane = lanes[row];
+                    int index = Math.Max(0, Math.Min(_words.Length - 1, (int)Math.Round((T(at.X) - _t0) * _rate)));
+                    string detail = "D" + lane + " · sample " + index.ToString("N0", CultureInfo.InvariantCulture)
+                        + " · " + ((_words[index] >> lane) & 1u) + " · " + Tick(_t0 + index / _rate)
+                        + (_density != null ? " · overview is counted density, not an exact edge at this pixel" : "")
+                        + (IsSeam(index) ? " · seam; continuity unknown" : "")
+                        + (string.IsNullOrEmpty(_portTips[lane]) ? "" : " · " + _portTips[lane]);
+                    if (!Equals(ToolTip, detail)) ToolTip = detail;
+                }
+                return;
+            }
+            double t = T(e.GetPosition(this).X), d = t - _pressTime;
+            if (_dragKind == 1) { _markers[_dragIndex] = Snap(t); InvalidateVisual();
+                Action<int,double> handler=TimeMarkerMoved; if (handler!=null) handler(_dragIndex,_markers[_dragIndex].Value); }
+            else if (_dragKind >= 2 && _dragKind <= 4)
+            { var r=_regions[_dragIndex]; if (_dragKind==2) { r.A=_originalStart+d; r.B=_originalEnd+d; }
+              else if (_dragKind==3) r.A=Math.Min(_originalEnd,t);
+              else r.B=Math.Max(_originalStart,t); InvalidateVisual(); }
+            else if (_dragKind==5 && Math.Abs(e.GetPosition(this).X-_pressX)>2)
+            { SetViewWindow(_originalFrom-d,_originalTo-d,false); RaiseView(true); }
+            e.Handled=true;
+        }
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonUp(e); if (_dragKind==0) return;
+            double x=e.GetPosition(this).X;
+            if (_dragKind>=2 && _dragKind<=4)
+            { Action handler=MeasureRegionChanged; if (handler!=null) handler(); }
+            else if (_dragKind==5 && Math.Abs(x-_pressX)<3 && _bands!=null && !BandDensityActive)
+            { double t=T(x); int[] rows=VisibleRows(); int row=(int)((e.GetPosition(this).Y-Plot.Top)/(Plot.Height/Math.Max(1,rows.Length)));
+              if (row>=0 && row<rows.Length) foreach (LaneBand band in _bands)
+                if (Accept(band,rows) && band.Lane==rows[row] && band.StartSeconds<=t && t<=band.EndSeconds)
+                { Action<int,double> handler=DecoderBandClicked; if (handler!=null) handler(band.Lane,band.StartSeconds); break; } }
+            _dragKind=0; _dragIndex=-1; ReleaseMouseCapture(); e.Handled=true;
+        }
+        protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+        { base.OnMouseRightButtonDown(e); if (!_hasView || !Plot.Contains(e.GetPosition(this))) return;
+          _dragKind=6; _pressX=e.GetPosition(this).X; CaptureMouse(); e.Handled=true; }
+        protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+        { base.OnMouseRightButtonUp(e); if (_dragKind!=6) return;
+          double x=e.GetPosition(this).X;
+          if (Math.Abs(x-_pressX)>10) { double a=T(Math.Min(x,_pressX)), b=T(Math.Max(x,_pressX)); SetViewWindow(a,b,false); RaiseView(false); }
+          _dragKind=0; ReleaseMouseCapture(); e.Handled=true; }
+        protected override void OnMouseDown(MouseButtonEventArgs e)
+        { base.OnMouseDown(e); if (e.ClickCount==2 && _words!=null) { ZoomExtents(); e.Handled=true; } }
+    }
+}

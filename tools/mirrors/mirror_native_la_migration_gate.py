@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LA native-render gate: no silent substitution before high-density/overlay parity.
+"""LA primary-native route gate: exact source steps or counted density.
 
 Structural checks are not a Windows render benchmark. The .NET probe and
 App self-tests hold the actual time/seam behavior when a compiler is present.
@@ -51,8 +51,15 @@ assert 'NativeLogicSlice.FromVisibleWords(_words' in overview  # per-bin exact d
 assert 'bin.SeamCount > 0 ? Seam : null' in overview
 assert 'NativeLogicDensityProjection.CollapseForDisplay(' in overview
 assert 'LA subpixel aggregation preserves ALL transition and seam evidence' in probe
-# It would be dishonest to claim full LA migration while dense records can
-# still exceed this ceiling and the LA overlay/gesture API is incomplete.
-assert 'LaneChart = new DigitalLaneChart();' in window
-assert 'LaneChart = new NativeDigitalLaneChart();' not in window
-print('native LA gate: shifted time, seam/edge-retaining LOD, dense refusal and no premature swap PASS')
+main = (root / 'OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text(encoding='utf-8-sig')
+assert 'LaneChart = new NativeLogicAnalyzerChart();' in window
+assert 'LaneChart = new DigitalLaneChart();' not in window
+assert 'NativeLogicSlice.FromVisibleWords(_words' in main
+assert 'NativeLogicDensityProjection.Build(_words' in main
+assert 'if (trace.BreakBefore(j))' in main
+assert 'DecoderBandDensityProjection.Build(_bands' in main
+assert 'public event Action<int, double> DecoderBandClicked;' in main
+assert 'public event Action MeasureRegionChanged;' in main
+assert 'public event EventHandler UserViewChanged;' in main
+assert 'SciChart' not in main.split('using System;', 1)[-1]
+print('native LA gate: primary route uses source-exact native steps or counted density; overlays and gestures wired (source-only, not WPF) PASS')

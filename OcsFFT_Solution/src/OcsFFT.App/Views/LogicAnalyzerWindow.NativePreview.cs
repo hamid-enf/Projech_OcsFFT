@@ -1,5 +1,5 @@
 // Optional, read-only native copy of the filtered finite LA chart view.
-// It never changes the SciChart, the source capture, filters or decoders.
+// It never changes the primary LA native chart, the source capture, filters or decoders.
 using System;
 using System.Globalization;
 using System.Windows;
