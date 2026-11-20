@@ -2204,6 +2204,21 @@ int main(void)
         port->logic_stop(NULL);
         (void)port->logic_maxperf(NULL, 0u);
 
+        /* 40 MS/s uses the same gated circular DMA path; this only proves
+         * simulated register configuration, not sustained silicon throughput. */
+        reset_stubs();
+        check("experimental TIM4 / 6 Live requires Max-Perf",
+              port->logic_stream_start(NULL, 40000000u, 128u, ENF_LOGIC_GROUP_H)
+                  == ENF_LOGIC_ERR_CONFIG);
+        (void)port->logic_maxperf(NULL, 1u);
+        check("experimental TIM4 / 6 Live arms ARR=5 and FIFO",
+              port->logic_stream_start(NULL, 40000000u, 128u, ENF_LOGIC_GROUP_H) == 0
+              && stub_tim4.ARR == 5u && stub_tim4.PSC == 0u
+              && stub_last_dma != NULL && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
+              && stub_last_dma->Init.MemBurst == DMA_MBURST_INC4);
+        port->logic_stop(NULL);
+        (void)port->logic_maxperf(NULL, 0u);
+
         /* R694 (LA audit M-3): the other half of that hold-back.
          *
          * The case above is correct behaviour -- while the DMA is running
@@ -2599,8 +2614,11 @@ int main(void)
         check("experimental TIM4 / 7 returns the rounded integer Hz and ARR=6",
               ENF_LogicSolveTimerRate(ENF_TIM_CLK, 34285714u, &psc, &arr)
                   == 34285714u && psc == 0u && arr == 6u);
+        check("experimental 40 MS/s is an exact TIM4 divisor (240/6)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 40000000u, &psc, &arr)
+                  == 40000000u && psc == 0u && arr == 5u);
         {
-            int normal, maxp24, maxp30, maxp34, over34, timer_exact;
+            int normal, maxp24, maxp30, maxp34, maxp40, over40, timer_exact;
             port->logic_stop(NULL);
             (void)port->logic_maxperf(NULL, 0u);
             normal = port->logic_start(NULL, 30000000u, 1024u, 0u, 0u, 0u,
@@ -2616,13 +2634,17 @@ int main(void)
                                        ENF_LOGIC_GROUP_H);
             timer_exact = stub_tim4.ARR == 6u && stub_tim4.PSC == 0u;
             port->logic_stop(NULL);
-            over34 = port->logic_start(NULL, 34285715u, 1024u, 0u, 0u, 0u,
+            maxp40 = port->logic_start(NULL, 40000000u, 65504u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            timer_exact = timer_exact && stub_tim4.ARR == 5u && stub_tim4.PSC == 0u;
+            port->logic_stop(NULL);
+            over40 = port->logic_start(NULL, 40000001u, 1024u, 0u, 0u, 0u,
                                        ENF_LOGIC_GROUP_H);
             port->logic_stop(NULL);
             (void)port->logic_maxperf(NULL, 0u);
-            check("experimental TIM4 / 7 requires Max-Perf; 24/30 retained; above ceiling refused",
+            check("experimental TIM4 / 6 requires Max-Perf; 24/30/TIM4 / 7 retained; above ceiling refused",
                   normal == ENF_LOGIC_ERR_CONFIG && maxp24 == 0 && maxp30 == 0
-                  && maxp34 == 0 && timer_exact && over34 == ENF_LOGIC_ERR_CONFIG);
+                  && maxp34 == 0 && maxp40 == 0 && timer_exact && over40 == ENF_LOGIC_ERR_CONFIG);
         }
         {
             int normal, maxp;

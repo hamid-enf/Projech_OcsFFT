@@ -29,28 +29,32 @@ def field(text, name):
 clk = define(fw, 'ENF_LOGIC_TIM_CLK_HZ')
 cap = define(fw, 'ENF_LOGIC_MAXPERF_RATE')
 assert clk == field(core, 'TimerClockHz') == 240_000_000
-assert cap == field(core, 'MaxPerfRateHz') == 34_285_714
-assert clk // 7 == cap and clk % 7 == 2  # wire Hz rounds 240 MHz / 7
-assert '20000000,\n            24000000,\n            30000000,\n            34285714,' in core
+assert cap == field(core, 'MaxPerfRateHz') == 40_000_000
+assert clk // 6 == cap and clk % 6 == 0  # exact 240 MHz / 6
+assert '20000000,\n            24000000,\n            30000000,\n            34285714,\n            40000000,' in core
 assert 'Content="20 MS/s (Max Perf)"' in xaml.read_text()
 assert xaml.read_text().count('Content="24 MS/s (Experimental Max Perf)"') == 2
 assert xaml.read_text().count('Content="30 MS/s (Experimental Max Perf)"') == 2
 assert xaml.read_text().count('Content="34.286 MS/s (Experimental Max Perf)"') == 2
+assert xaml.read_text().count('Content="40 MS/s (Experimental Max Perf)"') == 2
 assert '_captureRate = hwMaxPerf ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;' in ui
 assert 'SetRateComboIndexSilently(LogicLaws.ExactPresetIndex(wanted));' in ui
 assert 'OnRateChanged(sender, e);' in ui
 assert '24000000u' in (root / 'firmware/enf/tests/test_host.c').read_text()
 assert '30000000u' in (root / 'firmware/enf/tests/test_host.c').read_text()
 assert '34285714u' in (root / 'firmware/enf/tests/test_host.c').read_text()
+assert '40000000u' in (root / 'firmware/enf/tests/test_host.c').read_text()
 assert 'arr == 9u' in (root / 'firmware/enf/tests/stubs/test_port_stub.c').read_text()
 assert 'arr == 7u' in (root / 'firmware/enf/tests/stubs/test_port_stub.c').read_text()
 assert 'arr == 6u' in (root / 'firmware/enf/tests/stubs/test_port_stub.c').read_text()
+assert 'arr == 5u' in (root / 'firmware/enf/tests/stubs/test_port_stub.c').read_text()
 # Feasible TIM4 periods are NOT proof that the DMA/host/link can keep up.
 for ticks, expected_one, expected_three in ((12, 2.5, 7.5),
                                              (10, 3.0, 9.0),
                                              (9, 10 / 3, 10.0),
                                              (8, 3.75, 11.25),
-                                             (7, 30 / 7, 90 / 7)):
+                                             (7, 30 / 7, 90 / 7),
+                                             (6, 5.0, 15.0)):
 
     rate = clk / ticks
     assert abs(rate / 8e6 - expected_one) < 1e-9
@@ -107,14 +111,15 @@ assert 'try { board.SetLogic(_liveRate' not in ui
 r = ET.parse(xaml).getroot()
 x = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
 # The two rate selectors index directly into PresetRatesHz. Their order must
-# match the Core array, not merely contain a matching-looking TIM4 / 7 label.
+# match the Core array, not merely contain a matching-looking TIM4 / 6 label.
 preset_body = core.split('PresetRatesHz = new int[]', 1)[1].split('{', 1)[1].split('}', 1)[0]
 preset_rates = [int(v) for v in re.findall(r'\b\d+\b', preset_body)]
-assert len(preset_rates) == 15 and preset_rates[7] == cap
+assert len(preset_rates) == 16 and preset_rates[7] == 34_285_714 and preset_rates[8] == cap
 for name in ('QuickRateCombo', 'RateCombo'):
     selector = next(e for e in r.iter() if e.get(x) == name)
     items = [e.get('Content') for e in selector if e.tag.endswith('ComboBoxItem')]
     assert len(items) == len(preset_rates) and items[7] == '34.286 MS/s (Experimental Max Perf)'
+    assert items[8] == '40 MS/s (Experimental Max Perf)'
     assert items[6] == '30 MS/s (Experimental Max Perf)' and items[-1] == '1 kS/s'
 card = next(e for e in r.iter() if e.get(x) == 'DecodePanel')
 dock = next(e for e in card if e.tag.endswith('DockPanel'))
@@ -122,4 +127,4 @@ assert any(e.get(x) == 'DecodeSourceCombo' for e in dock[0].iter())
 assert any(e.get(x) == 'DecodeExecutionText' for e in dock[0].iter())
 assert not any(e.get(x) == 'DecodeExecutionText' for e in dock[1].iter())
 print('LA route/rate: clock/caps, payload arithmetic, push/poll, host execution and sticky source card PASS')
-print('TIM4 / 7 (~34.286 MS/s) is an experimental timer request, not a board DMA/link throughput result.')
+print('TIM4 / 6 (40 MS/s) is an experimental timer request, not a board DMA/link throughput result.')

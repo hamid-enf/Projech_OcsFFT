@@ -1815,9 +1815,10 @@ namespace Enf.OcsFFT.Transport
                     EnfDevice.EnfLogicEcho echo24M = devCal.SetLogic(24000000, 65504, 0, 0, 0, LogicLaws.GroupH);
                     EnfDevice.EnfLogicEcho echo30M = devCal.SetLogic(30000000, 65504, 0, 0, 0, LogicLaws.GroupH);
                     EnfDevice.EnfLogicEcho echo34M = devCal.SetLogic(34285714, 65504, 0, 0, 0, LogicLaws.GroupH);
-                    bool above34Refused = false;
-                    try { devCal.SetLogic(34285715, 65504, 0, 0, 0, LogicLaws.GroupH); }
-                    catch (ArgumentException) { above34Refused = true; }
+                    EnfDevice.EnfLogicEcho echo40M = devCal.SetLogic(40000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    bool above40Refused = false;
+                    try { devCal.SetLogic(40000001, 65504, 0, 0, 0, LogicLaws.GroupH); }
+                    catch (ArgumentException) { above40Refused = true; }
                     bool mpDisabled = devCal.SetLogicMaxPerf(false);
                     bool dacRestored = fakeCal.DacIsRunning(0);
                     SelfTest.Check(refusedBeforeMaxPerf && mpEnabled
@@ -1826,8 +1827,9 @@ namespace Enf.OcsFFT.Transport
                         && echo24M.RateHz == 24000000 && echo24M.Depth == 65504 && echo24M.Groups == LogicLaws.GroupH
                         && echo30M.RateHz == 30000000 && echo30M.Depth == 65504 && echo30M.Groups == LogicLaws.GroupH
                         && echo34M.RateHz == 34285714 && echo34M.Depth == 65504 && echo34M.Groups == LogicLaws.GroupH
-                        && above34Refused && mpDisabled && !devCal.IsLogicMaxPerfActive && dacRestored,
-                        "R187: Max-Perf retains 20/24/30 MS/s, requests experimental TIM4 / 7 Port H, refuses above ceiling and restores DAC on exit");
+                        && echo40M.RateHz == 40000000 && echo40M.Depth == 65504 && echo40M.Groups == LogicLaws.GroupH
+                        && above40Refused && mpDisabled && !devCal.IsLogicMaxPerfActive && dacRestored,
+                        "R187: Max-Perf retains 20/24/30 MS/s, requests experimental TIM4 / 6 Port H, refuses above ceiling and restores DAC on exit");
                 }
             }
         }

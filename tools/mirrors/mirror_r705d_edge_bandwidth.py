@@ -296,8 +296,8 @@ for name in ("StreamBytesPerSecond", "MaxRateForLink", "StreamFitsLink"):
           "%s throws nothing -- it answers a question, it does not refuse "
           "a capture" % name)
 check(const_of(src, "MaxRateHz") == 10000000
-      and const_of(src, "MaxPerfRateHz") == 34285714,
-      "normal 10 MS/s and experimental Max-Perf TIM4 / 7 have explicit bounds; "
+      and const_of(src, "MaxPerfRateHz") == 40000000,
+      "normal 10 MS/s and experimental Max-Perf TIM4 / 6 have explicit bounds; "
       "the M-5 guidance does not prove board capacity")
 
 # ---------------------------------------------------------------- G

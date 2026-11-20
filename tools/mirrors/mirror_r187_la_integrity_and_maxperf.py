@@ -75,10 +75,11 @@ def main():
     st_cs = read_utf8("OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs")
     assert "EnfProtocol.StreamHeader(0, 1, 99)" not in st_cs, "flags=1 without timestamp still present"
     assert "EnfProtocol.StreamHeader(0, 0, 100)" in st_cs, "fixed StreamHeader(0, 0, 100) missing"
-    assert "R187: Max-Perf retains 20/24/30 MS/s, requests experimental TIM4 / 7 Port H, refuses above ceiling and restores DAC on exit" in st_cs
+    assert "R187: Max-Perf retains 20/24/30 MS/s, requests experimental TIM4 / 6 Port H, refuses above ceiling and restores DAC on exit" in st_cs
     assert "echo30M.RateHz == 30000000" in st_cs
     assert "echo34M.RateHz == 34285714" in st_cs
-    print("  ok   [1/8] EnfDeviceSelfTest R186a fixed (flags=0, dseq=100) + 20/24/30/TIM4÷7 & DAC self-tests")
+    assert "echo40M.RateHz == 40000000" in st_cs
+    print("  ok   [1/8] EnfDeviceSelfTest R186a fixed (flags=0, dseq=100) + 20/24/30/TIM4÷7/40 & DAC self-tests")
     passed += 1
 
     # 2. Double-Buffer DMA NDTR==0 bank-wrap mathematical continuity proof

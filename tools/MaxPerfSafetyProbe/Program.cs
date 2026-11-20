@@ -130,10 +130,12 @@ internal static class MaxPerfTest
             var echo24=d.SetLogic(24000000,64,0,0,0);
             var echo30=d.SetLogic(30000000,64,0,0,0);
             var experimentalEcho=d.SetLogic(34285714,64,0,0,0);
+            var echo40=d.SetLogic(40000000,64,0,0,0);
             bool encodedOn=onEcho.MaxPerf && onEcho.RateHz==20000000
                 && echo24.MaxPerf && echo24.RateHz==24000000
                 && echo30.MaxPerf && echo30.RateHz==30000000
-                && experimentalEcho.MaxPerf && experimentalEcho.RateHz==34285714;
+                && experimentalEcho.MaxPerf && experimentalEcho.RateHz==34285714
+                && echo40.MaxPerf && echo40.RateHz==40000000;
             d.Configure(Request()); int before=b.StartCommands; bool refused=Fails(() => d.Start());
             bool noStart=b.StartCommands==before;
             if (d.State==DeviceState.Streaming) { d.Stop(); d.Configure(Request()); }

@@ -35,7 +35,8 @@ uint32_t ENF_LogicMaxDepth(void)
 }
 
 /* The rate the port can actually clock: the timer ladder's floor and the
- * DMA/GPIO ceiling. A request outside it is REFUSED (ENF_ST_PARAM), never
+ * configured experimental timer ceiling (not a measured DMA/GPIO limit).
+ * A request outside it is REFUSED (ENF_ST_PARAM), never
  * rounded euphemistically — the analyzer shows the refusal. */
 uint8_t ENF_LogicCheckRate(uint32_t rate_hz)
 {
@@ -46,9 +47,9 @@ uint8_t ENF_LogicCheckRate(uint32_t rate_hz)
 }
 
 /* R174.12: mode-aware rate ceiling — 10 MS/s in normal concurrent mode, up to
- * experimental TIM4 / 7 (~34.286 MS/s) when competing DMA/SDRAM engines (ADC, DAC/TestTones,
+ * experimental TIM4 / 6 (40 MS/s) when competing DMA/SDRAM engines (ADC, DAC/TestTones,
  * PWM Pattern) have been hardware-quiesced via Max-Performance mode.
- * The divider is exactly 7 (reported integer rate 34,285,714 Hz); sustained
+ * The divider is exactly 6 (reported integer rate 40,000,000 Hz); sustained
  * board capture is not verified here. */
 uint8_t ENF_LogicCheckRateMode(uint32_t rate_hz, uint8_t maxperf)
 {

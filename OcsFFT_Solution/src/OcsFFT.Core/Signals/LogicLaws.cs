@@ -20,8 +20,8 @@ namespace Enf.OcsFFT.Core.Signals
         public const int MinRateHz = 1000;
         public const int StandardMinRateHz = 10000;
         public const int MaxRateHz = 10000000;
-        public const int MaxPerfRateHz = 34285714; // rounded report of TIM4 240 MHz / 7
-        public const int ExperimentalRateFloorHz = 24000000; // 24/30/TIM4÷7 are unverified
+        public const int MaxPerfRateHz = 40000000; // exact TIM4 240 MHz / 6
+        public const int ExperimentalRateFloorHz = 24000000; // 24/30/TIM4÷7/40 are unverified
         public const int TimerClockHz = 240000000;
         public const int DefaultRateHz = 1000000;
         public const int MinDepth = 16;
@@ -30,9 +30,9 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>R174.11 / R174.12: canonical preset ladder for the Logic
         /// Analyzer rate combo (index 0 = 1 MS/s default, index 3 = 10 MS/s
         /// normal ceiling, index 4 = 20 MS/s, index 5 = 24 MS/s,
-        /// index 6 = 30 MS/s, index 7 = experimental TIM4 / 7 Max-Performance ceiling).
-        /// TIM4 / 7 is exactly 34,285,714.285... Hz; the protocol carries
-        /// integer Hz rounded to 34,285,714. No silicon throughput is implied.</summary>
+        /// index 6 = 30 MS/s, index 7 = TIM4 / 7, index 8 = experimental
+        /// TIM4 / 6 Max-Performance ceiling). TIM4 / 6 is exactly 40 MS/s;
+        /// TIM4 / 7 reports rounded integer Hz 34,285,714. No silicon throughput is implied.</summary>
         public static readonly int[] PresetRatesHz = new int[]
         {
             1000000,
@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.Core.Signals
             24000000,
             30000000,
             34285714,
+            40000000,
             500000,
             200000,
             100000,
@@ -641,7 +642,7 @@ namespace Enf.OcsFFT.Core.Signals
             return rateHz >= MinRateHz && rateHz <= MaxRateHz;
         }
 
-        /// <summary>R174.12: mode-aware rate ceiling (10 MS/s normal, experimental TIM4 / 7 when
+        /// <summary>R174.12: mode-aware rate ceiling (10 MS/s normal, experimental TIM4 / 6 when
         /// competing DMA/SDRAM engines are hardware-quiesced via Max Performance).</summary>
         public static int CeilingForMode(bool maxPerf)
         {
@@ -654,7 +655,7 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>R174.12: standard H7 bench dial window (10 kS/s .. 10 MS/s normal,
-        /// 10 kS/s .. rounded 34.286 MS/s in Max Performance).</summary>
+        /// 10 kS/s .. 40 MS/s in Max Performance).</summary>
         public static bool AcceptStandardBoardRate(int rateHz, bool maxPerf)
         {
             return rateHz >= StandardMinRateHz && rateHz <= CeilingForMode(maxPerf);
