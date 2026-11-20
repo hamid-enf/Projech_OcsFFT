@@ -918,7 +918,9 @@ namespace Enf.OcsFFT.Core.Signals
             // Macro repeat interval or multi-segment queue: pace passes cleanly via PassTemplateSegments + Stopwatch!
             plan.SingleAtomicDmaBuffer = false;
             plan.PacedRepeat = true;
-            plan.TailRepeatWaitSeconds = repeatGapSec;
+            // Use the clamped boundary gap (final command Post Delay / protocol minimum),
+            // not the original UI value. Otherwise Max/0 silently drops that silence.
+            plan.TailRepeatWaitSeconds = plan.RepeatIntervalSeconds;
             for (int i = 0; i < passSegments.Count; i++)
             {
                 plan.Segments.Add(passSegments[i]);
