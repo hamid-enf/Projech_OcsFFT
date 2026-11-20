@@ -58,6 +58,12 @@ assert '_device.ReadDecodeStats()' in board_ui
 assert 'Action<string> _onStartupFallback' in board_ui
 assert 'released && verdict != null && !enteredLoop && !_cancel' in board_ui
 assert 'BoardSpiDecodePlan.TryCreate(' in board_entry
+spi_plan = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/BoardSpiDecodePlan.cs').read_text(encoding='utf-8-sig')
+assert 'primaryIsMiso = !mosi.HasValue;' in spi_plan
+assert 'DataLane = data, MisoLane = primaryIsMiso ? -1 : (miso ?? -1)' in spi_plan
+assert 'primaryIsMiso && wireKind == HwFrameKind.Mosi' in spi_plan
+assert 'BoardSpiDecodePlan.DisplayKind(frame.Kind, _primaryIsMiso)' in board_ui
+assert 'out primaryIsMiso, out refusal' in board_entry
 assert 'new BoardDecodedOnlyWindow(' in board_entry
 assert 'StartLive();' in board_entry  # startup refusal re-arms an exclusive HOST raw run
 assert 'if (_boardDecodedOnlyWindow != null)' in ui  # raw reader cannot steal it

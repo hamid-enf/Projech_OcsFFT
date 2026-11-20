@@ -556,7 +556,7 @@
                             <Button x:Name="BoardSpiCaptureButton" Content="Capture BOARD SPI decoded-only…" Visibility="Collapsed"
                                     HorizontalAlignment="Left" Margin="0,5,0,0" Padding="8,2" MinHeight="26"
                                     Click="OnOpenBoardDecodedOnly"
-                                    ToolTip="Starts a NEW, exclusive board SPI capture with decoded frames only, in a separate window. Requires SCLK + MOSI mapped and enabled (MISO-only cannot be represented by this board slot), BOARD selected, connected compatible firmware and a stopped raw capture. It does not re-decode the raw record in this chart." />
+                                    ToolTip="Starts a NEW, exclusive board SPI capture with decoded frames only, in a separate window. Requires SCLK and at least one enabled data pin (MOSI or MISO); CS is optional. Select BOARD, connect compatible firmware and stop the raw capture. It does not re-decode the raw record in this chart." />
                             <TextBlock x:Name="DecodeExecutionText" Margin="0,6,0,0" FontSize="12"
                                        FontWeight="SemiBold" Foreground="#FF34D399" TextWrapping="Wrap"
                                        Text="ACTUAL: HOST · stored/raw capture · PC decode" />

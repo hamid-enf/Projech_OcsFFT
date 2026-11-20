@@ -69,6 +69,21 @@ class LogicIntegration(unittest.TestCase):
         self.assertEqual('360', col.get('Width'))
         self.assertIn('private double _decodeDockWidth = 360.0;', code)
 
+    def test_miso_only_board_spi_is_primary_data_not_fabricated_mosi(self):
+        plan = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/BoardSpiDecodePlan.cs').read_text()
+        entry = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.BoardDecode.cs').read_text()
+        window = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').read_text()
+        core_tests = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('(!mosi.HasValue && !miso.HasValue)', plan)
+        self.assertIn('primaryIsMiso = !mosi.HasValue;', plan)
+        self.assertIn('DataLane = data, MisoLane = primaryIsMiso ? -1 : (miso ?? -1)', plan)
+        self.assertIn('primaryIsMiso && wireKind == HwFrameKind.Mosi', plan)
+        self.assertIn('out primaryIsMiso, out refusal', entry)
+        self.assertIn('mask, lanes, primaryIsMiso, delegate {', entry)
+        self.assertIn('BoardSpiDecodePlan.DisplayKind(frame.Kind, _primaryIsMiso)', window)
+        self.assertIn('LA board SPI three-wire MISO-only uses actual D1 data', core_tests)
+        self.assertIn('LA board SPI SCLK plus MOSI works without optional CS', core_tests)
+
     def test_compact_lane_padding_preserves_data_coordinates(self):
         chart = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs').read_text(encoding='utf-8-sig')
         self.assertIn('CompactHiddenLanes ? LaneStep * 0.75 : 0.0', chart)

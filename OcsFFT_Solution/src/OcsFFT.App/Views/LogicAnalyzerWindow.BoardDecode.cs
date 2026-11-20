@@ -45,8 +45,9 @@ namespace Enf.OcsFFT.App.Views
             int lanes = LogicLaws.CaptureLaneExtent(board.Capabilities, groups);
             ushort mask = ActiveLaneMask16();
             string refusal;
+            bool primaryIsMiso;
             HwDecodeConfig cfg = BoardSpiDecodePlan.TryCreate(
-                _instances[_selectedInstance].Config, lanes, mask, out refusal);
+                _instances[_selectedInstance].Config, lanes, mask, out primaryIsMiso, out refusal);
             if (cfg == null)
             { HintText.Text = "BOARD SPI refusal → HOST remains available: " + refusal; return; }
             int rate = (int)Math.Round(Fs);
@@ -57,7 +58,7 @@ namespace Enf.OcsFFT.App.Views
                 { HintText.Text = "BOARD SPI refused: MAXPERF not confirmed. " + note; return; }
             }
             var view = new BoardDecodedOnlyWindow(board, cfg, rate, SelectedDepth(), groups,
-                mask, lanes, delegate {
+                mask, lanes, primaryIsMiso, delegate {
                     _boardDecodedOnlyWindow = null;
                     UpdateDecodeRouteCard();
                     HintText.Text = "Decoded-only board session released. The main LA chart/rows remain HOST raw-capture results.";

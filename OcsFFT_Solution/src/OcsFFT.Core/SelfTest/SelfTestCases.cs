@@ -10778,6 +10778,42 @@ namespace Enf.OcsFFT.Core
                 0x0003, out spiBoardRefusal) == null && spiBoardRefusal.Contains("not enabled"),
                 "LA board SPI refuses a CS lane absent from the acquired mask");
 
+            // A three-wire SCLK/CS/DATA observation may be MISO-only or
+            // MOSI-only. The firmware's primary data input has no direction
+            // electrical meaning; the host must preserve the selected role
+            // when it displays the board's genuine decoded frame.
+            var misoBoardEditor = new DecoderConfig();
+            misoBoardEditor.MapPin(SpiDecoder.SclkPin, 0);
+            misoBoardEditor.MapPin(SpiDecoder.MisoPin, 1);
+            misoBoardEditor.MapPin(SpiDecoder.CsPin, 2);
+            bool misoPrimary;
+            HwDecodeConfig misoSlot = BoardSpiDecodePlan.TryCreate(misoBoardEditor,
+                7, 0x0007, out misoPrimary, out spiBoardRefusal);
+            SelfTest.Check(misoSlot != null && misoPrimary && spiBoardRefusal.Length == 0
+                && misoSlot.ClockLane == 0 && misoSlot.DataLane == 1
+                && misoSlot.MisoLane == -1 && misoSlot.CsLane == 2
+                && BoardSpiDecodePlan.DisplayKind(HwFrameKind.Mosi, misoPrimary) == HwFrameKind.Miso
+                && BoardSpiDecodePlan.DisplayKind(HwFrameKind.Data, misoPrimary) == HwFrameKind.Data,
+                "LA board SPI three-wire MISO-only uses actual D1 data and displays its true role");
+            SelfTest.Check(BoardSpiDecodePlan.TryCreate(misoBoardEditor, 7, 0x0003,
+                out misoPrimary, out spiBoardRefusal) == null && spiBoardRefusal.Contains("not enabled"),
+                "LA board SPI MISO-only still enforces the CS capture mask");
+            var twoWireEditor = new DecoderConfig();
+            twoWireEditor.MapPin(SpiDecoder.SclkPin, 0);
+            twoWireEditor.MapPin(SpiDecoder.MosiPin, 1);
+            HwDecodeConfig twoWire = BoardSpiDecodePlan.TryCreate(twoWireEditor, 7, 0x0003,
+                out misoPrimary, out spiBoardRefusal);
+            SelfTest.Check(twoWire != null && !misoPrimary && twoWire.CsLane == -1
+                && twoWire.DataLane == 1 && spiBoardRefusal.Length == 0
+                && BoardSpiDecodePlan.DisplayKind(HwFrameKind.Mosi, misoPrimary) == HwFrameKind.Mosi,
+                "LA board SPI SCLK plus MOSI works without optional CS and never relabels MOSI");
+            var noDataEditor = new DecoderConfig();
+            noDataEditor.MapPin(SpiDecoder.SclkPin, 0);
+            noDataEditor.MapPin(SpiDecoder.CsPin, 2);
+            SelfTest.Check(BoardSpiDecodePlan.TryCreate(noDataEditor, 7, 0x0007,
+                out misoPrimary, out spiBoardRefusal) == null && spiBoardRefusal.Contains("at least one data pin"),
+                "LA board SPI refuses SCLK plus CS without any observed data pin");
+
             var longRun = new ushort[131100];
             for (int i = 131073; i < longRun.Length; i++) longRun[i] = 1;
             int prefixCount;

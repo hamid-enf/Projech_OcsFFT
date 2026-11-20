@@ -18,6 +18,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly HwDecodeConfig _slot;
         private readonly int _rate, _depth, _groups, _lanes;
         private readonly ushort _mask;
+        private readonly bool _primaryIsMiso;
         private readonly Action _onFinished;
         private readonly Action<string> _onStartupFallback;
         private readonly TextBlock _status;
@@ -28,13 +29,13 @@ namespace Enf.OcsFFT.App.Views
         private long _frames, _frameDrops, _rawGaps, _uiOmitted, _pendingFrameDrops;
 
         public BoardDecodedOnlyWindow(EnfDevice device, HwDecodeConfig slot, int rate,
-            int depth, int groups, ushort mask, int lanes, Action onFinished,
-            Action<string> onStartupFallback)
+            int depth, int groups, ushort mask, int lanes, bool primaryIsMiso,
+            Action onFinished, Action<string> onStartupFallback)
         {
             _device = device ?? throw new ArgumentNullException("device");
             _slot = slot ?? throw new ArgumentNullException("slot");
             _rate = rate; _depth = depth; _groups = groups; _mask = mask;
-            _lanes = lanes; _onFinished = onFinished;
+            _lanes = lanes; _primaryIsMiso = primaryIsMiso; _onFinished = onFinished;
             _onStartupFallback = onStartupFallback;
             Title = "ENF LA · BOARD decoded-only SPI (no raw lanes)";
             Width = 950; Height = 540; MinWidth = 540; MinHeight = 350;
@@ -42,9 +43,12 @@ namespace Enf.OcsFFT.App.Views
             var root = new DockPanel { Margin = new Thickness(14) };
             Content = root;
             var banner = new TextBlock {
-                Text = "NEW BOARD SPI capture · decoded frames only (no raw chart or measured clock). "
+                Text = "NEW BOARD SPI capture · " + (primaryIsMiso ? "MISO" : "MOSI")
+                     + " primary data · decoded frames only (no raw chart or measured clock). "
                      + "The main chart still shows the previous HOST record. Stop may leave an unknown tail.",
-                ToolTip = "Exclusive non-push DMA reader. Time = board sample index / applied sample rate. "
+                ToolTip = "Exclusive non-push DMA reader. MISO-only uses the SPI primary data input; "
+                    + "its wire frame kind is MOSI, but the displayed kind is MISO from the explicit pin map. "
+                    + "Time = board sample index / applied sample rate. "
                     + "This is not a re-decode of the previous raw record: compare only against a separately "
                     + "verified identical reference. No reconstructed physical level is available. "
                     + "An undrained stop tail is not proof of a complete capture. On refusal the main LA stays HOST.",
@@ -159,10 +163,15 @@ namespace Enf.OcsFFT.App.Views
                                 foreach (HwDecodeFrame frame in copy)
                                 {
                                     _frames++;
-                                    AddRow((frame.StartSample / (double)sampleRate).ToString("0.#########", CultureInfo.InvariantCulture)
-                                        + " s · sample " + frame.StartSample.ToString(CultureInfo.InvariantCulture)
-                                        + " · " + frame.KindLabel() + " · 0x" + frame.Value.ToString("X", CultureInfo.InvariantCulture)
-                                        + " · " + frame.DescribeFlags());
+                                    // Only the semantic label changes for a
+                                    // MISO-only slot; values, flags, indices and
+                                    // source remain the board's actual reply.
+                                    HwDecodeFrame shown = frame;
+                                    shown.Kind = BoardSpiDecodePlan.DisplayKind(frame.Kind, _primaryIsMiso);
+                                    AddRow((shown.StartSample / (double)sampleRate).ToString("0.#########", CultureInfo.InvariantCulture)
+                                        + " s · sample " + shown.StartSample.ToString(CultureInfo.InvariantCulture)
+                                        + " · " + shown.KindLabel() + " · 0x" + shown.Value.ToString("X", CultureInfo.InvariantCulture)
+                                        + " · " + shown.DescribeFlags());
                                 }
                                 _status.Text = "BOARD · " + _frames.ToString("N0", CultureInfo.InvariantCulture)
                                     + " frames · " + _frameDrops.ToString("N0", CultureInfo.InvariantCulture)

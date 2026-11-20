@@ -11,18 +11,30 @@ namespace Enf.OcsFFT.Core.Signals
         public static HwDecodeConfig TryCreate(DecoderConfig editor, int boardLanes,
             ushort enabledMask, out string refusal)
         {
+            bool primaryIsMiso;
+            return TryCreate(editor, boardLanes, enabledMask, out primaryIsMiso, out refusal);
+        }
+
+        /// <summary>The board's SPI slot has one mandatory primary data
+        /// lane and an optional second data lane. Its wire calls the primary
+        /// MOSI even when the only observed wire is MISO. Keep that role
+        /// explicit so the UI can display the actual selected pin, without
+        /// pretending the board transmitted a different frame kind.</summary>
+        public static HwDecodeConfig TryCreate(DecoderConfig editor, int boardLanes,
+            ushort enabledMask, out bool primaryIsMiso, out string refusal)
+        {
+            primaryIsMiso = false;
             refusal = string.Empty;
             if (editor == null) { refusal = "SPI editor is missing"; return null; }
             int? clock = editor.LaneOf(SpiDecoder.SclkPin);
             int? mosi = editor.LaneOf(SpiDecoder.MosiPin);
             int? miso = editor.LaneOf(SpiDecoder.MisoPin);
             int? cs = editor.LaneOf(SpiDecoder.CsPin);
-            // The current board wire uses DataLane for MOSI. MISO-only is
-            // NOT interchangeable: assigning MISO to DataLane would label
-            // incoming bits as MOSI. Keep it on the host for now.
-            if (!clock.HasValue || !mosi.HasValue)
-            { refusal = "board SPI needs both SCLK and MOSI mapped; MISO-only stays on HOST"; return null; }
-            int[] pins = { clock.Value, mosi.Value, miso ?? -1, cs ?? -1 };
+            if (!clock.HasValue || (!mosi.HasValue && !miso.HasValue))
+            { refusal = "board SPI needs SCLK and at least one data pin (MOSI or MISO); CS is optional"; return null; }
+            primaryIsMiso = !mosi.HasValue;
+            int data = mosi ?? miso.Value;
+            int[] pins = { clock.Value, mosi ?? -1, miso ?? -1, cs ?? -1 };
             int used = 0;
             foreach (int lane in pins)
             {
@@ -47,11 +59,23 @@ namespace Enf.OcsFFT.Core.Signals
             { refusal = "board SPI supports CPOL/CPHA 0/1, msb/lsb, CS low/high and 1..16 bits; other settings stay on HOST"; return null; }
             var plan = new HwDecodeConfig {
                 Protocol = HwProtocol.Spi, Slot = 0, ClockLane = clock.Value,
-                DataLane = mosi.Value, MisoLane = miso ?? -1, CsLane = cs ?? -1,
+                DataLane = data, MisoLane = primaryIsMiso ? -1 : (miso ?? -1),
+                CsLane = cs ?? -1,
                 Bits = bits, ClockIdleHigh = cpol == "1", SampleOnSecondEdge = cpha == "1",
                 MsbFirst = order == "msb", CsActiveHigh = polarity == "high" };
             refusal = plan.Refusal(boardLanes);
             return refusal.Length == 0 ? plan : null;
+        }
+
+        /// <summary>Only a MISO-only plan aliases the board's primary
+        /// data lane. Its numeric bits are decoded on the board, but that
+        /// slot reports the primary frame kind as MOSI on the wire. Map
+        /// the kind at the UI boundary using the user's verified pin map;
+        /// do not relabel values from a dual-wire or MOSI-only capture.</summary>
+        public static HwFrameKind DisplayKind(HwFrameKind wireKind, bool primaryIsMiso)
+        {
+            return primaryIsMiso && wireKind == HwFrameKind.Mosi
+                ? HwFrameKind.Miso : wireKind;
         }
     }
 }
