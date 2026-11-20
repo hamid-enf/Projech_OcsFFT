@@ -20,16 +20,27 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Brush Rail = BrushOf(28, 30, 38);
         private static readonly Brush Text = BrushOf(213, 219, 225);
         private static readonly Brush Dim = BrushOf(138, 153, 171);
-        private static readonly Brush Wave = BrushOf(66, 209, 218);
-        private static readonly Brush High = BrushOf(49, 125, 153);
-        private static readonly Brush Low = BrushOf(34, 47, 66);
+        // Pin identity is colour, not a generic cyan trace repeated on every row.
+        // Use the SAME lane colour for source-exact steps and dense cells.
+        private static readonly Color[] LaneColors = {
+            Color.FromRgb(72, 216, 229), Color.FromRgb(247, 185, 80),
+            Color.FromRgb(169, 145, 250), Color.FromRgb(104, 215, 151),
+            Color.FromRgb(249, 132, 172), Color.FromRgb(97, 174, 244),
+            Color.FromRgb(225, 217, 102), Color.FromRgb(238, 144, 102),
+            Color.FromRgb(111, 218, 196), Color.FromRgb(218, 156, 228),
+            Color.FromRgb(156, 197, 94), Color.FromRgb(246, 149, 142),
+            Color.FromRgb(119, 191, 235), Color.FromRgb(201, 178, 117),
+            Color.FromRgb(162, 199, 244), Color.FromRgb(245, 182, 205) };
+        private static readonly Brush[] LaneBrushes = MakeLaneBrushes();
+        private static readonly Pen[] LanePens = MakeLanePens();
+        private static readonly Brush[] LaneHigh = MakeLaneShades(105);
+        private static readonly Brush[] LaneLow = MakeLaneShades(42);
         private static readonly Brush Mixed = BrushOf(190, 135, 55);
         private static readonly Brush Error = BrushOf(224, 83, 79);
         private static readonly Brush Grid = BrushOf(52, 63, 80);
         private static readonly Brush MarkerA = BrushOf(249, 184, 62);
         private static readonly Brush MarkerB = BrushOf(89, 207, 232);
         private static readonly Brush Glass = new SolidColorBrush(Color.FromArgb(36, 116, 194, 243));
-        private static readonly Pen WavePen = PenOf(Wave, 1.5);
         private static readonly Pen GridPen = PenOf(Grid, 1);
         private static readonly Pen SeamPen = PenOf(MarkerA, 1);
         private static readonly Pen ErrorPen = PenOf(Error, 1);
@@ -60,7 +71,7 @@ namespace Enf.OcsFFT.Charting.Views
         private double _projectWidth;
         private string _projectionError;
         private int _dragKind, _dragIndex = -1; // 1 marker, 2 region move, 3/4 region edge, 5 pan, 6 zoom
-        private double _pressX, _pressTime, _originalStart, _originalEnd, _originalFrom, _originalTo;
+        private double _pressX, _pressY, _pressTime, _originalStart, _originalEnd, _originalFrom, _originalTo;
         private int _laneScroll, _snapLane;
         /// <summary>Marker drags snap only to observed edges on this selected lane.</summary>
         public int SelectedSnapLane
@@ -75,12 +86,26 @@ namespace Enf.OcsFFT.Charting.Views
             Focusable = true; ClipToBounds = true; SnapsToDevicePixels = true;
             MinHeight = 140;
             Cursor = Cursors.Cross;
+            ToolTip = "Wheel: zoom at pointer · right-drag ↑↓: zoom · right-drag ←→: pan · left-drag: pan · double-click: fit";
             SizeChanged += delegate { InvalidateProjection(); };
         }
         private static Brush BrushOf(byte r, byte g, byte b)
         { var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush; }
         private static Pen PenOf(Brush brush, double width)
         { var pen = new Pen(brush, width); pen.Freeze(); return pen; }
+        private static Brush[] MakeLaneBrushes()
+        { var brushes = new Brush[LaneCount];
+          for (int i=0; i<brushes.Length; i++) { var brush = new SolidColorBrush(LaneColors[i]); brush.Freeze(); brushes[i]=brush; }
+          return brushes; }
+        private static Pen[] MakeLanePens()
+        { var pens = new Pen[LaneCount];
+          for (int i=0; i<pens.Length; i++) pens[i]=PenOf(LaneBrushes[i], 1.6);
+          return pens; }
+        private static Brush[] MakeLaneShades(byte opacity)
+        { var brushes = new Brush[LaneCount];
+          for (int i=0; i<brushes.Length; i++) { Color c=LaneColors[i];
+            var brush=new SolidColorBrush(Color.FromArgb(opacity,c.R,c.G,c.B)); brush.Freeze(); brushes[i]=brush; }
+          return brushes; }
         private static bool Finite(double x) { return !double.IsNaN(x) && !double.IsInfinity(x); }
         private Rect Plot { get { return new Rect(_railWidth + 9, 28,
             Math.Max(0, ActualWidth - _railWidth - 23), Math.Max(0, ActualHeight - 66)); } }
@@ -152,8 +177,12 @@ namespace Enf.OcsFFT.Charting.Views
             if (_words != null)
             {
                 double extent = Math.Max(1.0 / _rate, Last - _t0);
-                double span = Math.Min(extent, Math.Max(1.0 / _rate, to - from));
-                from = Math.Max(_t0, Math.Min(from, Last - span)); to = from + span;
+                // A bounded *blank* margin makes Zoom Out meaningful even
+                // immediately after Fit. There are no made-up samples in it.
+                double margin = extent * .25;
+                double span = Math.Min(extent + 2 * margin, Math.Max(1.0 / _rate, to - from));
+                from = Math.Max(_t0 - margin, Math.Min(from, Last + margin - span));
+                to = from + span;
             }
             if (_hasView && Math.Abs(_from - from) < 1e-14 && Math.Abs(_to - to) < 1e-14) return;
             _from = from; _to = to; _hasView = true;
@@ -333,8 +362,8 @@ namespace Enf.OcsFFT.Charting.Views
                         double y1 = y + (trace.YAt(j) > 0 ? h * .25 : h * .76);
                         if (trace.BreakBefore(j))
                         { dc.DrawLine(SeamPen, new Point(x1, y + 2), new Point(x1, y + h - 2)); continue; }
-                        dc.DrawLine(WavePen, new Point(x0, y0), new Point(x1, y0));
-                        if (y0 != y1) dc.DrawLine(WavePen, new Point(x1, y0), new Point(x1, y1));
+                        dc.DrawLine(LanePens[lane], new Point(x0, y0), new Point(x1, y0));
+                        if (y0 != y1) dc.DrawLine(LanePens[lane], new Point(x1, y0), new Point(x1, y1));
                     }
                 }
                 else if (visualDensity != null)
@@ -346,8 +375,8 @@ namespace Enf.OcsFFT.Charting.Views
                         double z = X(_t0 + bin.After / _rate);
                         if (z <= a) z = a + 1;
                         Brush brush = bin.SeamCount != 0 ? Mixed
-                            : bin.EdgesForLane(lane) != 0 ? Mixed
-                            : (bin.FirstLevel & (1u << lane)) != 0 ? High : Low;
+                            : bin.EdgesForLane(lane) != 0 ? LaneBrushes[lane]
+                            : (bin.FirstLevel & (1u << lane)) != 0 ? LaneHigh[lane] : LaneLow[lane];
                         dc.DrawRectangle(brush, bin.SeamCount != 0 ? SeamPen : null,
                             new Rect(a, y + h * .19, Math.Max(1, z - a), Math.Max(1, h * .62)));
                     }
@@ -367,10 +396,14 @@ namespace Enf.OcsFFT.Charting.Views
             dc.PushClip(new RectangleGeometry(new Rect(0, plot.Top, _railWidth, plot.Height)));
             for (int row = 0; row < rows.Length; row++)
             { int lane = rows[row]; double y = plot.Top + row * h;
-              dc.DrawText(F(_names[lane], 10.5, _visible[lane] ? Text : Dim), new Point(5, y + Math.Max(1, h * .2)));
+              dc.DrawRectangle(LaneBrushes[lane], null, new Rect(5, y+h*.19, 5, Math.Max(8,h*.5)));
+              FormattedText name = F(_names[lane], 11, _visible[lane] ? Text : Dim);
+              name.MaxTextWidth = Math.Max(18, _railWidth - 42);
+              name.Trimming = TextTrimming.CharacterEllipsis;
+              dc.DrawText(name, new Point(17, y + Math.Max(1, h * .19)));
               if (!string.IsNullOrEmpty(_ports[lane])) dc.DrawText(F(_ports[lane], 9,
-                  _portBrushes[lane] ?? Dim), new Point(5, y + Math.Max(15, h * .55)));
-              if (!string.IsNullOrEmpty(_badges[lane])) dc.DrawText(F(_badges[lane], 9, MarkerB), new Point(_railWidth - 30, y + 2)); }
+                  _portBrushes[lane] ?? Dim), new Point(17, y + Math.Max(15, h * .55)));
+              if (!string.IsNullOrEmpty(_badges[lane])) dc.DrawText(F(_badges[lane], 9, MarkerB), new Point(_railWidth - 29, y + Math.Max(15,h*.55))); }
             dc.Pop();
             for (int i = 0; i <= 8; i++) dc.DrawText(F(Tick(_from + (_to - _from) * i / 8), 10, Dim),
                 new Point(plot.Left + plot.Width * i / 8.0 - 8, plot.Bottom + 4));
@@ -519,16 +552,24 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 Point at = e.GetPosition(this);
                 int[] lanes = VisibleRows(); Rect plot = Plot;
-                if (_words != null && _hasView && plot.Contains(at) && lanes.Length > 0)
+                if (_words != null && _hasView && at.Y >= plot.Top && at.Y <= plot.Bottom && lanes.Length > 0)
                 {
                     int row = Math.Min(lanes.Length - 1, (int)((at.Y - plot.Top) / plot.Height * lanes.Length));
                     int lane = lanes[row];
+                    if (at.X < plot.Left)
+                    {
+                        ToolTip = _names[lane] + " · " + (_ports[lane] ?? "") + "\n"
+                            + (_portTips[lane] ?? "") + "\nTrace colour identifies D" + lane;
+                        return;
+                    }
+                    if (at.X > plot.Right) return;
                     int index = Math.Max(0, Math.Min(_words.Length - 1, (int)Math.Round((T(at.X) - _t0) * _rate)));
                     string detail = "D" + lane + " · sample " + index.ToString("N0", CultureInfo.InvariantCulture)
                         + " · " + ((_words[index] >> lane) & 1u) + " · " + Tick(_t0 + index / _rate)
                         + (_density != null ? " · overview is counted density, not an exact edge at this pixel" : "")
                         + (IsSeam(index) ? " · seam; continuity unknown" : "")
-                        + (string.IsNullOrEmpty(_portTips[lane]) ? "" : " · " + _portTips[lane]);
+                        + (string.IsNullOrEmpty(_portTips[lane]) ? "" : " · " + _portTips[lane])
+                        + "\nWheel / right-drag ↑↓ zoom · right-drag ←→ pan · double-click fit";
                     if (!Equals(ToolTip, detail)) ToolTip = detail;
                 }
                 return;
@@ -541,7 +582,31 @@ namespace Enf.OcsFFT.Charting.Views
               else if (_dragKind==3) r.A=Math.Min(_originalEnd,t);
               else r.B=Math.Max(_originalStart,t); InvalidateVisual(); }
             else if (_dragKind==5 && Math.Abs(e.GetPosition(this).X-_pressX)>2)
-            { SetViewWindow(_originalFrom-d,_originalTo-d,false); RaiseView(true); }
+            {
+                // Pixel displacement is relative to the initial viewport;
+                // T() uses the CURRENT viewport and would otherwise compound
+                // displacement on every move event (a pan that accelerates).
+                double delta = (e.GetPosition(this).X-_pressX) / Plot.Width * (_originalTo-_originalFrom);
+                SetViewWindow(_originalFrom-delta,_originalTo-delta,false); RaiseView(true);
+            }
+            else if (_dragKind==6)
+            {
+                Point pos = e.GetPosition(this);
+                double dx=pos.X-_pressX, dy=pos.Y-_pressY;
+                if (Math.Abs(dx)>2 || Math.Abs(dy)>2)
+                {
+                    // The same anchor is used for every move, not the
+                    // previous (already zoomed) viewport: no drift/ratchet.
+                    double originalSpan = _originalTo-_originalFrom;
+                    double factor = Math.Exp(Math.Max(-400, Math.Min(400, dy)) / 180.0);
+                    double span = originalSpan * factor;
+                    double anchor = Math.Max(0, Math.Min(1, (_pressX-Plot.Left)/Plot.Width));
+                    double from = _originalFrom + anchor*originalSpan
+                        - anchor*span - dx/Plot.Width*span;
+                    SetViewWindow(from, from+span, false);
+                    RaiseView(Math.Abs(dx)>Math.Abs(dy));
+                }
+            }
             e.Handled=true;
         }
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
@@ -564,11 +629,10 @@ namespace Enf.OcsFFT.Charting.Views
         }
         protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
         { base.OnMouseRightButtonDown(e); if (!_hasView || !Plot.Contains(e.GetPosition(this))) return;
-          _dragKind=6; _pressX=e.GetPosition(this).X; CaptureMouse(); e.Handled=true; }
+          Point pos=e.GetPosition(this); _dragKind=6; _pressX=pos.X; _pressY=pos.Y;
+          _originalFrom=_from; _originalTo=_to; CaptureMouse(); e.Handled=true; }
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
         { base.OnMouseRightButtonUp(e); if (_dragKind!=6) return;
-          double x=e.GetPosition(this).X;
-          if (Math.Abs(x-_pressX)>10) { double a=T(Math.Min(x,_pressX)), b=T(Math.Max(x,_pressX)); SetViewWindow(a,b,false); RaiseView(false); }
           _dragKind=0; ReleaseMouseCapture(); e.Handled=true; }
     }
 }

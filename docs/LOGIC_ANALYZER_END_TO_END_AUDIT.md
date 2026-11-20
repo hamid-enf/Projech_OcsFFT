@@ -1,5 +1,7 @@
 # Logic Analyzer end-to-end audit (software pass)
 
+> Current route update: the independent SPI-only BOARD decoded-only UI/window described below was removed after a user-reported hang. Those passages document the **previous** prototype, not a currently accessible capture path. All main-chart decoder rows remain HOST; BOARD is unavailable for every decoder. Firmware/transport decode plumbing was retained for future protocol-neutral work. No Windows or board acceptance test has run after this change.
+
 Status: **software audit in progress; not validated on the STM32H743 board.** Keep this separate from the encoder PB1/CS investigation and from the board serial-port lifecycle. Do not use a plausible chart or a synthetic encoder preview as proof of physical pin timing.
 
 ## Path traced

@@ -50,23 +50,13 @@ assert read_case.index('if (dev->logic_push_mode != 0u)') < read_case.index('log
 assert 'public string ConfigureDecode(' in transport
 assert 'public EnfDecodeBatch ReadDecodeFrames(' in transport
 assert 'ConfigureDecode(' not in ui and 'ReadDecodeFrames(' not in ui  # main chart stays HOST
-board_ui = (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').read_text(encoding='utf-8-sig')
-board_entry = (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.BoardDecode.cs').read_text(encoding='utf-8-sig')
-assert 'TryArmLogicDecodeOnly(out refusal)' in board_ui
-assert '_device.ReadDecodeFrames(48)' in board_ui
-assert '_device.ReadDecodeStats()' in board_ui
-assert 'Action<string> _onStartupFallback' in board_ui
-assert 'released && verdict != null && !enteredLoop && !_cancel' in board_ui
-assert 'BoardSpiDecodePlan.TryCreate(' in board_entry
+# The frozen SPI-only popup is removed, not hidden behind Advanced.
+assert not (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').exists()
+assert not (root / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.BoardDecode.cs').exists()
+assert '_boardDecodedOnlyWindow' not in ui and 'OnOpenBoardDecodedOnly' not in ui
 spi_plan = (root / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/BoardSpiDecodePlan.cs').read_text(encoding='utf-8-sig')
-assert 'primaryIsMiso = !mosi.HasValue;' in spi_plan
+assert 'primaryIsMiso = !mosi.HasValue;' in spi_plan  # retained core contract for future generic offload
 assert 'DataLane = data, MisoLane = primaryIsMiso ? -1 : (miso ?? -1)' in spi_plan
-assert 'primaryIsMiso && wireKind == HwFrameKind.Mosi' in spi_plan
-assert 'BoardSpiDecodePlan.DisplayKind(frame.Kind, _primaryIsMiso)' in board_ui
-assert 'out primaryIsMiso, out refusal' in board_entry
-assert 'new BoardDecodedOnlyWindow(' in board_entry
-assert 'StartLive();' in board_entry  # startup refusal re-arms an exclusive HOST raw run
-assert 'if (_boardDecodedOnlyWindow != null)' in ui  # raw reader cannot steal it
 assert 'case ENF_CMD_DECODE_STATS:' in ctl
 assert '#define ENF_CMD_DECODE_STATS  0x29' in fw
 protocol = (root / 'OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs').read_text(encoding='utf-8-sig')

@@ -51,14 +51,12 @@ class LogicIntegration(unittest.TestCase):
 
     def test_board_route_is_explicit_and_page_does_not_repeat_warnings(self):
         xaml = ET.parse(XAML).getroot(); x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
-        button = next((e for e in xaml.iter() if e.get(x + 'Name') == 'BoardSpiCaptureButton'), None)
-        self.assertIsNotNone(button)
-        self.assertEqual('OnOpenBoardDecodedOnly', button.get('Click'))
-        self.assertIn('NEW', button.get('ToolTip', ''))
-        self.assertEqual('Collapsed', button.get('Visibility'))
+        self.assertFalse(any(e.get(x + 'Name') == 'BoardSpiCaptureButton' for e in xaml.iter()))
+        self.assertFalse(any(e.get('Click') == 'OnOpenBoardDecodedOnly' for e in xaml.iter()))
         source = next(e for e in xaml.iter() if e.get(x + 'Name') == 'DecodeSourceCombo')
         labels = [e.get('Content', '') for e in source]
-        self.assertIn('Board SPI · separate', labels)
+        self.assertIn('Board · unavailable (all decoders)', labels)
+        self.assertNotIn('Board SPI · separate', labels)
         self.assertIn('Rebuilt clock · not implemented', labels)
         code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
         summary = code.split('private void RefreshPageSummary()', 1)[1].split('private void MapDemoPin(', 1)[0]
@@ -105,25 +103,45 @@ class LogicIntegration(unittest.TestCase):
         code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
         chart = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs').read_text(encoding='utf-8-sig')
         self.assertIn('LaneChart.BandViewRendered += delegate { UpdateChartDensityStatus(); };', code)
-        board = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').read_text(encoding='utf-8-sig')
-        self.assertIn('max 48 frames/scan; excess lost and reported later', board)
+        self.assertFalse((ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').exists())
+        self.assertFalse((ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.BoardDecode.cs').exists())
         self.assertIn('if (beforeLimit > BandBoxBudget)', chart)
         self.assertLess(chart.index('RenderBandDensity(gaps);'), chart.index('DecoderBandPolicy.Limit(lod, BandBoxBudget)'))
         self.assertIn('density.ErrorStarts', chart)
         self.assertIn('error starts (red)', code)
 
+    def test_lane_zoom_decoder_priority_and_editor_report(self):
+        native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
+        xaml = ET.parse(XAML).getroot(); x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
+        decoder = next(e for e in xaml.iter() if e.get(x + 'Name') == 'DecodeList')
+        columns = next(e for e in decoder.iter() if e.tag.endswith('GridView'))
+        headings = [e.get('Header') for e in columns]
+        self.assertEqual(['decoder · source', 'kind', 'decoded value / detail',
+                          'start (s)', 'dur (s)'], headings)
+        self.assertIn('Color[] LaneColors', native)
+        self.assertIn('LanePens[lane]', native)
+        self.assertIn('LaneHigh[lane]', native)
+        self.assertIn('LaneLow[lane]', native)
+        self.assertIn('_originalFrom-delta,_originalTo-delta', native)
+        self.assertIn('Math.Exp(Math.Max(-400, Math.Min(400, dy)) / 180.0)', native)
+        self.assertIn('double margin = extent * .25;', native)
+        editor = ET.parse(ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml').getroot()
+        self.assertTrue(any(e.get(x + 'Name') == 'ProgramDetailsText' for e in editor.iter()))
+        self.assertEqual('False', next(e for e in editor.iter()
+                                       if e.get(x + 'Name') == 'ScopeChart').get('IsOverviewVisible'))
+        editor_code = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs').read_text()
+        self.assertIn('ProgramDetailsText.Text = HintText.Text;', editor_code)
+        self.assertIn('actual pin frequency needs a measurement.', editor_code)
+
     def test_miso_only_board_spi_is_primary_data_not_fabricated_mosi(self):
         plan = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/BoardSpiDecodePlan.cs').read_text()
-        entry = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.BoardDecode.cs').read_text()
-        window = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').read_text()
         core_tests = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs').read_text(encoding='utf-8-sig')
         self.assertIn('(!mosi.HasValue && !miso.HasValue)', plan)
         self.assertIn('primaryIsMiso = !mosi.HasValue;', plan)
         self.assertIn('DataLane = data, MisoLane = primaryIsMiso ? -1 : (miso ?? -1)', plan)
         self.assertIn('primaryIsMiso && wireKind == HwFrameKind.Mosi', plan)
-        self.assertIn('out primaryIsMiso, out refusal', entry)
-        self.assertIn('mask, lanes, primaryIsMiso, delegate {', entry)
-        self.assertIn('BoardSpiDecodePlan.DisplayKind(frame.Kind, _primaryIsMiso)', window)
+        self.assertFalse((ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/BoardDecodedOnlyWindow.cs').exists())
+        self.assertFalse((ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.BoardDecode.cs').exists())
         self.assertIn('LA board SPI three-wire MISO-only uses actual D1 data', core_tests)
         self.assertIn('LA board SPI SCLK plus MOSI works without optional CS', core_tests)
 

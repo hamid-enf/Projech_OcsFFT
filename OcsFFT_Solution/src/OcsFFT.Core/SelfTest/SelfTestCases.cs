@@ -1394,6 +1394,20 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(dc997.Path == "approx" && Math.Abs(dc997.Fout - 997.032641) <= 1e-4
                 && Math.Abs(dc997.ErrorHz - 0.032641) <= 1e-4 && dc997.ErrorPpm > 32 && dc997.ErrorPpm < 33.5,
                 "H7 clock truth: 997 Hz has NO integer divider (d = 5000.03) — the best divider's error is reported honestly (997.032641 Hz, +32.7 ppm), never bent data");
+            // Bench separation: the ADC sample-clock label cannot enter this
+            // DAC timer law. 200 kHz is exact at S=16 (d=75), independent
+            // of whether a separate 16-bit ADC can actually sustain 2 MS/s.
+            DacClock.DacClockPlan bench200 = DacClock.Solve(240000000.0, 200000.0, 16, 1);
+            DacClock.DacClockPlan bench350 = DacClock.Solve(240000000.0, 350000.0, 16, 1);
+            DacClock.DacClockPlan bench350Multi = DacClock.Solve(240000000.0, 350000.0, 200, 7);
+            SelfTest.Check(bench200.Path == "exact" && bench200.Psc == 4 && bench200.Arr == 14
+                && Math.Abs(bench200.Fs - 3200000.0) < 1e-6 && bench200.Fout == 200000.0
+                && bench350.Path == "approx" && bench350.Psc >= 0
+                && (bench350.Psc + 1) * (bench350.Arr + 1) == 43
+                && Math.Abs(bench350.ErrorPpm + 3322.259136) < 0.01
+                && bench350Multi.Path == "exact" && bench350Multi.Fout == 350000.0
+                && bench350Multi.Fs == 10000000.0,
+                "DAC vs ADC: 200 kHz at S=16 is exact (d=75, fs=3.2 MS/s); 350 kHz at S=16 is -0.3322% (d=43), but a REAL 7-cycle/200-point table reaches 350 kHz exactly at d=24, fs=10 MS/s. These are timer predictions, not measured pin/ADC rates");
             DacClock.DacClockPlan dc200 = DacClock.Solve(200000000.0, 1000.0, 288, 6);
             SelfTest.Check(dc200.Path == "approx" && Math.Abs(dc200.ErrorPpm) < 200,
                 "H7 clock truth: the clock CONFIG matters — TIMxCLK = 200 MHz (the 400 MHz core) cannot hit 1 kHz exactly with this loop; the honest granularity is reported");

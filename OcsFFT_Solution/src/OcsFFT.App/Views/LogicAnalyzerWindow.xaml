@@ -379,8 +379,6 @@
                         <Button x:Name="NativeLogicPreviewButton" Content="Native snapshot" MinHeight="28" Padding="8,2" Margin="0,0,5,0"
                                 Click="OnOpenNativeLogicPreview"
                                 ToolTip="Read-only native comparison of the visible filtered record. Exact traces retain every edge and seam up to 8192 points; dense spans show an ambiguous edge/seam overview with clickable exact detail. Stop Live first; the product chart is unchanged." />
-                        <Button Content="BOARD decoded-only SPI…" MinHeight="28" Padding="8,2" Margin="0,0,5,0" Click="OnOpenBoardDecodedOnly"
-                                ToolTip="Exclusive non-push board SPI session. Requires Source=BOARD and current firmware with integrity counters. Results are separate from the HOST raw chart; stop raw Live/capture first." />
                         <Button Content="Offline UART/SI (Z3)" MinHeight="28" Padding="8,2" Margin="0,0,5,0" Click="OnRunOfflineSiProtocolZ3" />
                         <Button Content="I2C PullUp · FSM 101 (AC3)" MinHeight="28" Padding="8,2" Click="OnRunLogicAc3I2cFsm" />
                     </WrapPanel>
@@ -542,26 +540,22 @@
                 <DockPanel LastChildFill="True">
                     <!-- Sticky execution verdict. The settings and results scroll,
                          but the requested/actual route does not disappear. -->
-                    <Border DockPanel.Dock="Top" Margin="0,3,0,5" Padding="9,7" CornerRadius="6"
+                    <Border DockPanel.Dock="Top" Margin="0,2,0,3" Padding="7,4" CornerRadius="5"
                             Background="#FF16272D" BorderBrush="#FF347B8A" BorderThickness="1">
                         <StackPanel>
-                            <TextBlock Text="ACQUISITION  /  DECODE ROUTE" FontSize="10" FontWeight="Bold"
-                                       Foreground="#FF7DD3FC" Margin="0,0,0,5" />
+                            <TextBlock Text="DECODE SOURCE" FontSize="10" FontWeight="Bold"
+                                       Foreground="#FF7DD3FC" Margin="0,0,0,3" />
                             <WrapPanel>
-                                <TextBlock Text="Request" Width="68" VerticalAlignment="Center" FontSize="11" />
-                                <ComboBox x:Name="DecodeSourceCombo" MinWidth="205" SelectedIndex="0"
+                                <TextBlock Text="Request" Width="56" VerticalAlignment="Center" FontSize="10" />
+                                <ComboBox x:Name="DecodeSourceCombo" MinWidth="174" SelectedIndex="0"
                                           SelectionChanged="OnDecodeSourceChanged"
-                                          ToolTip="The main chart always decodes raw lanes on this PC. BOARD SPI requires the separate capture button below; changing this selector does not change acquisition. Rebuilt clock is not implemented.">
+                                          ToolTip="All current LA rows come from the HOST raw capture. BOARD is a protocol-neutral future route and is not active here; no separate decoded-only session is offered. Rebuilt clock is not implemented.">
                                     <ComboBoxItem Content="Host · raw chart" />
-                                    <ComboBoxItem Content="Board SPI · separate" />
+                                    <ComboBoxItem Content="Board · unavailable (all decoders)" />
                                     <ComboBoxItem Content="Rebuilt clock · not implemented" />
                                 </ComboBox>
                             </WrapPanel>
-                            <Button x:Name="BoardSpiCaptureButton" Content="Capture BOARD SPI decoded-only…" Visibility="Collapsed"
-                                    HorizontalAlignment="Left" Margin="0,5,0,0" Padding="8,2" MinHeight="26"
-                                    Click="OnOpenBoardDecodedOnly"
-                                    ToolTip="Starts a NEW, exclusive board SPI capture with decoded frames only, in a separate window. Requires SCLK and at least one enabled data pin (MOSI or MISO); CS is optional. Select BOARD, connect compatible firmware and stop the raw capture. It does not re-decode the raw record in this chart." />
-                            <TextBlock x:Name="DecodeExecutionText" Margin="0,6,0,0" FontSize="12"
+                            <TextBlock x:Name="DecodeExecutionText" Margin="0,3,0,0" FontSize="10.5"
                                        FontWeight="SemiBold" Foreground="#FF34D399" TextWrapping="Wrap"
                                        Text="ACTUAL: HOST · stored/raw capture · PC decode" />
                             <TextBlock x:Name="DecodeRouteNote" Margin="0,3,0,0" FontSize="10.5"
@@ -1053,16 +1047,16 @@
                               SelectionChanged="OnDecodeRowSelected">
                         <ListView.View>
                             <GridView>
+                                <GridViewColumn Header="decoder · source" Width="150"
+                                                DisplayMemberBinding="{Binding Source}" />
+                                <GridViewColumn Header="kind" Width="64"
+                                                DisplayMemberBinding="{Binding Kind}" />
+                                <GridViewColumn Header="decoded value / detail" Width="360"
+                                                DisplayMemberBinding="{Binding Text}" />
                                 <GridViewColumn Header="start (s)" Width="80"
                                                 DisplayMemberBinding="{Binding Start}" />
                                 <GridViewColumn Header="dur (s)" Width="70"
                                                 DisplayMemberBinding="{Binding Dur}" />
-                                <GridViewColumn Header="kind" Width="64"
-                                                DisplayMemberBinding="{Binding Kind}" />
-                                <GridViewColumn Header="decoder · executed on" Width="154"
-                                                DisplayMemberBinding="{Binding Source}" />
-                                <GridViewColumn Header="text" Width="360"
-                                                DisplayMemberBinding="{Binding Text}" />
                             </GridView>
                         </ListView.View>
                     </ListView>

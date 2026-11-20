@@ -624,7 +624,6 @@ namespace Enf.OcsFFT.App.Views
             }
 
             Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested += OnCrossWindowNavigate;
-            Closing += OnAnalyzerClosingBoardDecode; // never orphan the exclusive DMA reader
             Closed += OnAnalyzerClosed;   // R159: the last capture survives the window
             RestoreLastSession();         // R159: and comes back on the next open
 
@@ -2693,8 +2692,6 @@ namespace Enf.OcsFFT.App.Views
         private bool TryApplyHardwareMaxPerf(bool enable, out string hwNote)
         {
             hwNote = string.Empty;
-            if (_boardDecodedOnlyWindow != null)
-            { hwNote = " [decoded-only capture owns the board; stop it before changing MAXPERF]"; return false; }
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null)
             {
@@ -3605,8 +3602,6 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCapture(object sender, RoutedEventArgs e)
         {
-            if (_boardDecodedOnlyWindow != null)
-            { HintText.Text = "Raw capture refused: BOARD decoded-only owns the DMA reader; stop and close its window first."; return; }
             if (_boardCaptureBusy)
             {
                 _boardCaptureCancel = true;
@@ -4072,7 +4067,6 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnBoardMonitorTick(object sender, EventArgs e)
         {
-            if (_boardDecodedOnlyWindow != null) return; // one exclusive board command owner
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board != _displayedBoard && !_liveBoardOpening && !_boardCaptureBusy && !_liveRunning)
             {
@@ -4112,8 +4106,6 @@ namespace Enf.OcsFFT.App.Views
         /// it no longer needs anybody else to open it first.</summary>
         private void OnConnectBoard(object sender, RoutedEventArgs e)
         {
-            if (_boardDecodedOnlyWindow != null)
-            { HintText.Text = "Board connection is reserved by decoded-only capture; stop it before reconnecting."; return; }
             if (Enf.OcsFFT.App.Services.BoardSession.UsableDevice != null)
             {
                 RefreshBoardState();
@@ -4283,8 +4275,6 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnToggleLive(object sender, RoutedEventArgs e)
         {
-            if (_boardDecodedOnlyWindow != null)
-            { HintText.Text = "Raw Live refused: BOARD decoded-only owns the DMA reader; stop and close its window first."; return; }
             if (_liveRunning)
             {
                 StopLive(true);
@@ -4311,8 +4301,6 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartLive()
         {
-            if (_boardDecodedOnlyWindow != null)
-            { HintText.Text = "Live refused: decoded-only board session owns the reader."; return; }
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null) return;
             if (_offlineCaptureLaneCount != 0)
@@ -7244,23 +7232,15 @@ namespace Enf.OcsFFT.App.Views
         {
             if (DecodeExecutionText == null || DecodeRouteNote == null || _decodeDecision == null)
                 return;
-            DecodeExecutionText.Text = _boardDecodedOnlyWindow != null
-                ? "MAIN CHART: HOST raw · separate BOARD decoded-only SPI window active (no raw waveform)"
-                : _liveRunning
-                    ? (_liveWirePath == 0
-                        ? "ACTUAL: HOST · arming raw capture · PC decode"
-                        : "ACTUAL: HOST · raw lanes streamed · PC decode")
-                    : "ACTUAL: HOST · stored/raw capture · PC decode";
-            // The selector is a request, NOT a routing switch. Make the one
-            // real board action discoverable without making the status card
-            // a scrolling explanation of the transport on every decode.
-            if (BoardSpiCaptureButton != null)
-                BoardSpiCaptureButton.Visibility = _decodeSourceRequested == (int)DecodeSource.Board
-                    ? Visibility.Visible : Visibility.Collapsed;
-            string route = _boardDecodedOnlyWindow != null
-                ? "BOARD SPI: separate decoded-only capture. Main chart/rows stay HOST."
-                : _decodeSourceRequested == (int)DecodeSource.Board
-                    ? "Main chart is HOST. Use the button above for a NEW BOARD SPI capture (no raw waveform)."
+            DecodeExecutionText.Text = _liveRunning
+                ? (_liveWirePath == 0
+                    ? "ACTUAL: HOST · arming raw capture · PC decode"
+                    : "ACTUAL: HOST · raw lanes streamed · PC decode")
+                : "ACTUAL: HOST · stored/raw capture · PC decode";
+            // This is a protocol-neutral request, never a routing switch.
+            // The frozen SPI-only popup was removed; no phantom BOARD rows.
+            string route = _decodeSourceRequested == (int)DecodeSource.Board
+                ? "BOARD is unavailable for all decoders; the current chart and rows stay HOST."
                 : _decodeSourceRequested == (int)DecodeSource.BoardRebuiltClock
                     ? "Rebuilt clock is not implemented; main chart stays HOST."
                     : "Raw lanes → PC decoder. No board decode in this chart.";
@@ -11679,10 +11659,6 @@ namespace Enf.OcsFFT.App.Views
         private void OnOpenNativeLogicPreview(object sender, RoutedEventArgs e)
         {
             OnNativeLogicPreview(sender, e);
-        }
-        private void OnOpenBoardDecodedOnly(object sender, RoutedEventArgs e)
-        {
-            OpenBoardDecodedOnly(sender, e);
         }
 
         // ------------------------------------------------------------------
