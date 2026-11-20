@@ -76,12 +76,13 @@ namespace Enf.OcsFFT.Core.Rf
                 double s21 = 1.0 / Math.Sqrt(1.0 + 0.10 * t3 * t3);
                 res.EdgeCoupledS21Db[i] = 20.0 * Math.Log10(Math.Max(1e-5, s21));
 
-                // IEEE Std 287/370 mmWave TRL Thru-Reflect-Line de-embedded fixture loss
-                res.TrlCalibratedS21Db[i] = res.EdgeCoupledS21Db[i] - 0.018 * f;
+                // No Thru/Reflect/Line complex data: this is NOT TRL.
+                // Keep the field unavailable rather than forge a calibration.
+                res.TrlCalibratedS21Db[i] = double.NaN;
             }
 
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AH2 IEEE 287 TRL + Edge-Coupled BPF @ {0:F1}GHz] Gap1={1:F2}mm, Gap2={2:F2}mm | Lambda/4={3:F2}mm.",
+                "[AH2 educational Edge-Coupled BPF @ {0:F1}GHz; TRL N/A — no measured standards] Gap1={1:F2}mm, Gap2={2:F2}mm | Lambda/4={3:F2}mm.",
                 f0, res.SectionGapMm[0], res.SectionGapMm[1], c0 / (4.0 * f0 * Math.Sqrt(er)));
             return res;
         }
@@ -108,11 +109,24 @@ namespace Enf.OcsFFT.Core.Rf
                 res.SnrDbAxis[i] = snrDb;
                 double snrLin = Math.Pow(10.0, snrDb / 10.0);
                 res.SisoCapacityBpsHz[i] = Math.Log(1.0 + snrLin) / Math.Log(2.0);
+                // Hypothetical eigenchannels, NOT SVD of a measured H.
+                // Bisection solves sum max(0, mu-1/(rho*lambda_i)) = 1.
+                double lo = 0.0, hi = 1.0 + 1.0 / (snrLin * 0.7);
+                for (int it = 0; it < 60; it++)
+                {
+                    double mu = 0.5 * (lo + hi), power = 0.0;
+                    for (int k = 0; k < m; k++)
+                    {
+                        double eig = 1.6 - 0.9 * k / (double)(m - 1);
+                        power += Math.Max(0.0, mu - 1.0 / (snrLin * eig));
+                    }
+                    if (power > 1.0) hi = mu; else lo = mu;
+                }
                 double capSum = 0.0;
                 for (int k = 0; k < m; k++)
                 {
-                    double eig = 1.6 - 0.9 * (k / (double)Math.Max(1, m - 1));
-                    double pAlloc = Math.Max(0.1, (1.0 / m) + 0.05 * (eig - 1.0));
+                    double eig = 1.6 - 0.9 * k / (double)(m - 1);
+                    double pAlloc = Math.Max(0.0, 0.5 * (lo + hi) - 1.0 / (snrLin * eig));
                     capSum += Math.Log(1.0 + snrLin * pAlloc * eig) / Math.Log(2.0);
                 }
                 res.MimoCapacityBpsHz[i] = capSum;

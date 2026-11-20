@@ -654,7 +654,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 SParameterSet net = TouchstoneParser.Parse(RfTouchstoneBox.Text ?? "");
-                if (net.Ports < 2) { RfSparamReadoutBox.Text = "2-Port Touchstone data required for ABCD fixture de-embedding."; return; }
+                if (net.Ports != 2) { RfSparamReadoutBox.Text = "Exactly 2 ports required; .s4p cannot be de-embedded by this 2-port ABCD path."; return; }
                 int nf = net.FreqHz.Length;
                 var fixS = new Complex[nf, 2, 2];
                 for (int i = 0; i < nf; i++)
@@ -669,6 +669,8 @@ namespace Enf.OcsFFT.App.Views
                 DeembedSweepResult de = Deembedding.RemoveFixturesSweep(net, fix, fix);
                 double[] ilRaw = RfMetrics.InsertionLossDb(net, 1, 0);
                 double[] ilDut = RfMetrics.InsertionLossDb(de.Dut, 1, 0);
+                for (int i = 0; i < nf; i++)
+                    if (de.ValidMask == null || !de.ValidMask[i]) ilDut[i] = double.NaN;
 
                 var sb = new StringBuilder();
                 sb.AppendLine("=== 2-Port ABCD Fixture De-Embedding (Core.Rf.Deembedding) ===");
@@ -690,12 +692,19 @@ namespace Enf.OcsFFT.App.Views
                 RfSparamReadoutBox.Text = sb.ToString();
 
                 RfSparamChart.ClearAll();
-                RfSparamChartTitle.Text = "ABCD DE-EMBEDDING: ■ Measured IL (dB)  ■ De-Embedded DUT IL (dB)";
+                RfSparamChartTitle.Text = "ABCD DEMO (assumed fixtures): measured IL / valid-only estimated DUT; not calibrated DUT data";
                 RfSparamChart.SetAxisStyle("Frequency (Hz)", "Insertion Loss (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
                 RfSparamChart.SetParametricData(0, net.FreqHz, ilRaw);
-                RfSparamChart.SetParametricData(2, net.FreqHz, ilDut);
+                var validHz = new List<double>(); var validIl = new List<double>();
+                for (int i = 0; i < nf; i++)
+                    if (de.ValidMask != null && de.ValidMask[i])
+                    { validHz.Add(net.FreqHz[i]); validIl.Add(ilDut[i]); }
+                // Never bridge a failed bin: points are markers only in the
+                // textual readout. No DUT line from synthetic fixtures.
+                if (validHz.Count > 1 && de.FailedIndices.Length == 0)
+                    RfSparamChart.SetParametricData(2, validHz.ToArray(), validIl.ToArray());
                 RfSparamChart.ZoomExtents();
-                AnnounceRf("Tab 3 2-Port ABCD Fixture De-Embedding completed");
+                AnnounceRf("2-port ABCD educational demo (assumed fixtures); not a measured DUT calibration");
             }
             catch (Exception ex) { RfSparamReadoutBox.Text = "De-embed error: " + ex.Message; }
         }

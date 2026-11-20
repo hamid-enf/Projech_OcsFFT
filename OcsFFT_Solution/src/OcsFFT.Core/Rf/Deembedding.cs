@@ -120,10 +120,10 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     failed.Add(f);
                     reasons[f] = "Out of fixture coverage (extrapolation disallowed)";
-                    outS[f, 0, 0] = measNorm.S[f, 0, 0];
-                    outS[f, 1, 0] = measNorm.S[f, 1, 0];
-                    outS[f, 0, 1] = measNorm.S[f, 0, 1];
-                    outS[f, 1, 1] = measNorm.S[f, 1, 1];
+                    outS[f, 0, 0] = new Complex(double.NaN, double.NaN);
+                    outS[f, 1, 0] = new Complex(double.NaN, double.NaN);
+                    outS[f, 0, 1] = new Complex(double.NaN, double.NaN);
+                    outS[f, 1, 1] = new Complex(double.NaN, double.NaN);
                     continue;
                 }
 
@@ -135,10 +135,10 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     failed.Add(f);
                     reasons[f] = "Singular S21 (< 1e-18)";
-                    outS[f, 0, 0] = mMat[0, 0];
-                    outS[f, 1, 0] = mMat[1, 0];
-                    outS[f, 0, 1] = mMat[0, 1];
-                    outS[f, 1, 1] = mMat[1, 1];
+                    outS[f, 0, 0] = new Complex(double.NaN, double.NaN);
+                    outS[f, 1, 0] = new Complex(double.NaN, double.NaN);
+                    outS[f, 0, 1] = new Complex(double.NaN, double.NaN);
+                    outS[f, 1, 1] = new Complex(double.NaN, double.NaN);
                     continue;
                 }
                 try
@@ -157,10 +157,10 @@ namespace Enf.OcsFFT.Core.Rf
                 {
                     failed.Add(f);
                     reasons[f] = ex.Message;
-                    outS[f, 0, 0] = mMat[0, 0];
-                    outS[f, 1, 0] = mMat[1, 0];
-                    outS[f, 0, 1] = mMat[0, 1];
-                    outS[f, 1, 1] = mMat[1, 1];
+                    outS[f, 0, 0] = new Complex(double.NaN, double.NaN);
+                    outS[f, 1, 0] = new Complex(double.NaN, double.NaN);
+                    outS[f, 0, 1] = new Complex(double.NaN, double.NaN);
+                    outS[f, 1, 1] = new Complex(double.NaN, double.NaN);
                 }
             }
 

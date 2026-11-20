@@ -58,7 +58,7 @@ namespace Enf.OcsFFT.Core.Rf
                 "1/4 OPEN Standard Measured (S11 Reflection Phase Cal)",
                 "2/4 SHORT Standard Measured (180-deg Phase Reference)",
                 "3/4 LOAD 50-Ohm Measured (Directivity Error Term e00)",
-                "4/4 THRU + IEEE 370 De-Embed Applied (Full 12-Term SOLT)"
+                "4/4 THRU (educational attenuation sketch; NOT SOLT or de-embedding)"
             };
 
             int n = (userTouchstone != null && userTouchstone.FreqHz.Length >= 3) ? userTouchstone.FreqHz.Length : 48;
@@ -83,11 +83,13 @@ namespace Enf.OcsFFT.Core.Rf
                     : (-1.4 - 0.18 * fGhz - 1.5 * Math.Cos(0.9 * fGhz));
                 res.RawS21Db[i] = rawDb;
                 double fixErr = -0.10 * fGhz - 1.2 * Math.Cos(0.9 * fGhz);
-                res.CalibratedS21Db[i] = rawDb - calGain * fixErr;
+                // No independent OPEN/SHORT/LOAD/THRU complex standards:
+                // never return a fabricated 'calibrated DUT' value.
+                res.CalibratedS21Db[i] = double.NaN;
             }
 
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AG2 IEEE 287/370 VNA SOLT Wizard] {0} | Pts={1}.",
+                "[AG2 educational fixture illustration, NOT a 12-term SOLT calibration] {0} | Pts={1}; calibrated output N/A (missing standards).",
                 res.StepDescription, n);
             return res;
         }
@@ -248,6 +250,8 @@ namespace Enf.OcsFFT.Core.Rf
                         map[r, d] += 24.0 * Math.Exp(-(Math.Pow((r - rBin) / 1.3, 2) + Math.Pow((d - dBin) / 1.3, 2)));
             }
 
+            // Fixed global threshold, NOT CA-CFAR: no local training or
+            // guard cells, hence Pfa is a heuristic knob, not a measured rate.
             double thr = 10.0 + 2.0 * Math.Log10(1.0 / Math.Max(1e-7, pfaTarget));
             int det = 0;
             for (int r = 0; r < 24; r++)
@@ -260,7 +264,7 @@ namespace Enf.OcsFFT.Core.Rf
                 DetectionsCount = det,
                 ThresholdDb = thr,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "[AG2 IEEE 686 User Targets 2D Range-Doppler CFAR] Targets={0} | Detections>{1:F1}dB={2}.",
+                    "[AG2 synthetic range-Doppler, FIXED GLOBAL threshold (not CA-CFAR / not measured Pfa)] Targets={0} | Detections>{1:F1}dB={2}.",
                     targets.Count, thr, det)
             };
         }

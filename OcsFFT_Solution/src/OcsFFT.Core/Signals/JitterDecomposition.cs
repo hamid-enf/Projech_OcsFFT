@@ -59,6 +59,75 @@ namespace Enf.OcsFFT.Core.Signals
     /// <summary>The spectral jitter decomposition.</summary>
     public static class JitterDecomposition
     {
+        /// <summary>For irregular transitions, fit the measured TIE against
+        /// the IDEAL timestamps of those transitions. A uniform FFT of only
+        /// changed bits would falsely double the periodic frequency.</summary>
+        public static JitterSplit AnalyzeTimed(double[] tieSeconds, double[] idealTimesSeconds,
+            double bitRateHz)
+        {
+            if (tieSeconds == null || idealTimesSeconds == null
+                || tieSeconds.Length != idealTimesSeconds.Length || tieSeconds.Length < 16
+                || !(bitRateHz > 0) || double.IsNaN(bitRateHz) || double.IsInfinity(bitRateHz))
+                throw new ArgumentException("Timed jitter requires >=16 matched edges and finite bit rate.");
+            int n = tieSeconds.Length;
+            double mean = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (double.IsNaN(tieSeconds[i]) || double.IsInfinity(tieSeconds[i])
+                    || double.IsNaN(idealTimesSeconds[i]) || double.IsInfinity(idealTimesSeconds[i])
+                    || (i > 0 && idealTimesSeconds[i] <= idealTimesSeconds[i-1]))
+                    throw new ArgumentException("Timed edges must be finite and strictly increasing.");
+                mean += tieSeconds[i];
+            }
+            mean /= n;
+            double duration = idealTimesSeconds[n-1] - idealTimesSeconds[0];
+            if (!(duration > 0)) throw new ArgumentException("Zero timestamp span.");
+            // Candidate grid is set by elapsed time, not by the number of
+            // transitions. Intercept is removed from both basis vectors.
+            double bestPower = -1, bestF = double.NaN, bestA = 0, bestB = 0;
+            int candidates = (int)Math.Floor(0.48 * bitRateHz * duration * 8);
+            for (int bin = 8; bin <= candidates; bin++)
+            {
+                double f = bin / (8.0 * duration);
+                double mc = 0, ms = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    double phi = 2 * Math.PI * f * (idealTimesSeconds[i] - idealTimesSeconds[0]);
+                    mc += Math.Cos(phi); ms += Math.Sin(phi);
+                }
+                mc /= n; ms /= n;
+                double cc = 0, ss = 0, cs = 0, yc = 0, ys = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    double phi = 2 * Math.PI * f * (idealTimesSeconds[i] - idealTimesSeconds[0]);
+                    double c = Math.Cos(phi) - mc, q = Math.Sin(phi) - ms;
+                    cc += c*c; ss += q*q; cs += c*q;
+                    yc += (tieSeconds[i]-mean)*c; ys += (tieSeconds[i]-mean)*q;
+                }
+                double det = cc*ss - cs*cs;
+                if (det <= 1e-12) continue;
+                double a = (yc*ss - ys*cs)/det, b = (ys*cc - yc*cs)/det;
+                double explained = a*yc + b*ys;
+                if (explained > bestPower)
+                { bestPower = explained; bestF = f; bestA = a; bestB = b; }
+            }
+            double total = 0, residual = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double x = tieSeconds[i] - mean;
+                double phi = 2*Math.PI*bestF*(idealTimesSeconds[i]-idealTimesSeconds[0]);
+                double r = x - (bestA*Math.Cos(phi)+bestB*Math.Sin(phi));
+                total += x*x; residual += r*r;
+            }
+            return new JitterSplit
+            {
+                PjFrequencyHz = bestF,
+                PjRmsSeconds = Math.Sqrt((bestA*bestA+bestB*bestB)/2),
+                RjSeconds = Math.Sqrt(residual/n), TjRmsSeconds = Math.Sqrt(total/n),
+                SpurBin = -1 // irregular timestamps: no FFT bin
+            };
+        }
+
         /// <summary>Split a TIE series into RJ (residual) and PJ (the
         /// strongest spectral line), with the total.</summary>
         public static JitterSplit Analyze(double[] tieSeconds,

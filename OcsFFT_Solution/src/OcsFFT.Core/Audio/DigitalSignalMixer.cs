@@ -331,7 +331,7 @@ namespace Enf.OcsFFT.Core.Audio
             double rms = Math.Sqrt(0.5 * (sumSqL + sumSqR) / maxLen);
             double peakDb = 20.0 * Math.Log10(Math.Max(1e-9, peakOut));
             double rmsDb = 20.0 * Math.Log10(Math.Max(1e-9, rms));
-            double corr = (sumSqL > 1e-18 && sumSqR > 1e-18) ? (sumLR / Math.Sqrt(sumSqL * sumSqR)) : 1.0;
+            double corr = (sumSqL > 1e-18 && sumSqR > 1e-18) ? (sumLR / Math.Sqrt(sumSqL * sumSqR)) : double.NaN;
 
             int nFft = 4096;
             while (nFft > maxLen && nFft > 256) nFft >>= 1;

@@ -831,8 +831,8 @@ namespace Enf.OcsFFT.Core.Audio
             }
             for (int i = 0; i < nSweep; i++)
             {
-                double tRev = (nSweep - 1 - i) / sampleRateHz;
-                inv[i] = x[nSweep - 1 - i] * Math.Exp(-tRev / l);
+                double tInv = i / sampleRateHz;
+                inv[i] = x[nSweep - 1 - i] * Math.Exp(-tInv / l);
             }
 
             // Pass through weakly-nonlinear DUT + simple 2-tap room reflection decay
@@ -916,9 +916,9 @@ namespace Enf.OcsFFT.Core.Audio
                 H3PeakDbc = h3Peak,
                 RoomMetrics = room,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Farina ESS ({0:F0} Hz..{1:F0} Hz, {2:F2}s) | H2 @ {3:F3}s = {4:F1} dBc | H3 @ {5:F3}s = {6:F1} dBc | C80={7:F1} dB",
+                    "Farina ESS ({0:F0} Hz..{1:F0} Hz, {2:F2}s) | H2 @ {3:F3}s = {4:F1} dBc | H3 @ {5:F3}s = {6:F1} dBc | C80={7} dB",
                     fStartHz, fEndHz, sweepSec, h2Offset, h2Peak, h3Offset, h3Peak,
-                    double.IsNaN(room.C80Db) ? 0.0 : room.C80Db)
+                    double.IsNaN(room.C80Db) ? "N/A" : room.C80Db.ToString("F1", CultureInfo.InvariantCulture))
             };
         }
 

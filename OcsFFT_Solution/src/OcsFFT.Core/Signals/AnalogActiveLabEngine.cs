@@ -691,14 +691,18 @@ namespace Enf.OcsFFT.Core.Signals
 
             Complex c1 = new Complex(re1 * 2.0 / len, im1 * 2.0 / len);
             Complex c2 = new Complex(re2 * 2.0 / len, im2 * 2.0 / len);
-            Complex h = c1.Magnitude > 1e-12 ? (c2 / c1) : Complex.Zero;
+            // No driven reference is not a -140 dB DUT. Propagate an
+            // undefined result so plotting and fitting cannot treat it as a point.
+            bool hasReference = c1.Magnitude > 1e-12;
+            Complex h = hasReference ? c2 / c1 : new Complex(double.NaN, double.NaN);
             double mag = h.Magnitude;
-            double magDb = 20.0 * Math.Log10(Math.Max(1e-7, mag));
-            double phaseDeg = h.Phase * 180.0 / Math.PI;
+            double magDb = hasReference && mag > 0 ? 20.0 * Math.Log10(mag) : double.NaN;
+            double phaseDeg = hasReference ? h.Phase * 180.0 / Math.PI : double.NaN;
 
             double pTone2 = 0.5 * (c2.Magnitude * c2.Magnitude) * len;
             double pNoise2 = Math.Max(1e-15, pTot2 - pTone2);
-            double snrDb = 10.0 * Math.Log10(Math.Max(1e-12, pTone2 / pNoise2));
+            double snrDb = hasReference && pTone2 > 0.0
+                ? 10.0 * Math.Log10(pTone2 / pNoise2) : double.NaN;
 
             return new SweptSinePoint
             {

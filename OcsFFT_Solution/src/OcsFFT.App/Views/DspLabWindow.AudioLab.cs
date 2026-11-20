@@ -392,6 +392,63 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex) { GlobalHintText.Text = "Mic .cal load failed: " + ex.Message; }
         }
 
+        // Common 9A/9G CSV contract: one numeric amplitude per row, or
+        // timestamp seconds + amplitude. Never interpret the time column
+        // as a waveform. A timestamped file supplies its own clock.
+        private static double[] ReadAudioCsv(string text, double fallbackFs, out double fs)
+        {
+            fs = fallbackFs;
+
+            var samples = new List<double>();
+            var times = new List<double>();
+            bool? stamped = null;
+            string[] rows = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                string row = rows[i].Trim();
+                if (row.Length == 0 || row.StartsWith("#")) continue;
+                string[] cols = row.Split(new[] { ',', ';', '\t' }, StringSplitOptions.None);
+                double amplitude;
+                if (cols.Length != 1 && cols.Length != 2)
+                    throw new FormatException("CSV line " + (i + 1) + ": expected amplitude or time,amplitude.");
+                if (!double.TryParse(cols[cols.Length-1].Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out amplitude))
+                {
+                    if (samples.Count == 0 && row.IndexOf("amplitude", StringComparison.OrdinalIgnoreCase) >= 0)
+                        continue; // optional named header
+                    throw new FormatException("CSV line " + (i + 1) + ": invalid amplitude.");
+                }
+                if (double.IsNaN(amplitude) || double.IsInfinity(amplitude))
+                    throw new FormatException("CSV line " + (i + 1) + ": non-finite amplitude.");
+                bool hasTime = cols.Length == 2;
+                if (stamped.HasValue && stamped.Value != hasTime)
+                    throw new FormatException("CSV cannot mix timestamped and single-column rows.");
+                stamped = hasTime;
+                if (hasTime)
+                {
+                    double t;
+                    if (!double.TryParse(cols[0].Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out t) || double.IsInfinity(t) || double.IsNaN(t)
+                        || (times.Count > 0 && t <= times[times.Count - 1]))
+                        throw new FormatException("CSV line " + (i + 1) + ": timestamp must increase in seconds.");
+                    times.Add(t);
+                }
+                samples.Add(amplitude);
+            }
+            if (samples.Count < 64) throw new FormatException("CSV needs at least 64 real samples for audio FFT/ANC.");
+            if (stamped != true && (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)))
+                throw new FormatException("CSV without timestamps needs a finite positive Fs.");
+            if (stamped == true)
+            {
+                double dt = (times[times.Count-1]-times[0])/(times.Count-1);
+                for (int i = 1; i < times.Count; i++)
+                    if (Math.Abs((times[i]-times[i-1])/dt - 1.0) > 0.001)
+                        throw new FormatException("CSV has nonuniform timestamps (>0.1%); resampling is required.");
+                fs = 1.0/dt;
+            }
+            return samples.ToArray();
+        }
+
         private void OnLoadAudioWav(object sender, RoutedEventArgs e)
         {
             var dlg = new OpenFileDialog
@@ -417,26 +474,16 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (ext == ".csv")
                 {
-                    var vals = new List<double>();
-                    foreach (string line in File.ReadAllLines(dlg.FileName))
-                    {
-                        string t = line.Trim();
-                        if (string.IsNullOrEmpty(t) || t.StartsWith("#")) continue;
-                        string[] parts = t.Split(',');
-                        double v;
-                        string tok = parts.Length >= 2 ? parts[parts.Length - 1].Trim() : parts[0].Trim();
-                        if (double.TryParse(tok, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v))
-                            vals.Add(v);
-                    }
-                    if (vals.Count < 16) throw new InvalidOperationException("CSV needs at least 16 numeric samples.");
-                    _audBufL = vals.ToArray();
-                    _audBufIsVolts = true;
-                    _audBufR = null;
-                    double fs;
-                    if (!double.TryParse(AudFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs) || fs <= 0) fs = 48000.0;
-                    _audBufFs = fs;
+                    double configuredFs;
+                    double.TryParse(AudFsBox.Text.Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out configuredFs);
+                    double csvFs;
+                    double[] samples = ReadAudioCsv(File.ReadAllText(dlg.FileName), configuredFs, out csvFs);
+                    _audBufL = samples; _audBufR = null;
+                    _audBufFs = csvFs; _audBufIsVolts = true;
                     if (AudSrcStatusText != null)
-                        AudSrcStatusText.Text = "CSV: " + IOPath.GetFileName(dlg.FileName) + " (" + _audBufL.Length + " smp @ " + _audBufFs.ToString("F0", CultureInfo.InvariantCulture) + " Hz)";
+                        AudSrcStatusText.Text = "CSV: " + IOPath.GetFileName(dlg.FileName)
+                            + " (" + samples.Length + " smp @ " + csvFs.ToString("F0", CultureInfo.InvariantCulture) + " Hz)";
                 }
                 else
                 {
@@ -1745,6 +1792,12 @@ namespace Enf.OcsFFT.App.Views
             double[] ch2R = null;
             if ((ch2Src == 1 || ch2Src == 2) && ScopeTapHub.Current != null)
             {
+                double scopeFs = ScopeTapHub.Current.SampleRateHz;
+                if (!(scopeFs > 0) || Math.Abs(scopeFs - fs) > fs * 1e-6)
+                {
+                    GlobalHintText.Text = "Mixer: Scope Fs differs from master audio Fs. Resample with anti-aliasing or use a matching source; no result produced.";
+                    _mixLastResult = null; return;
+                }
                 int sCh = ch2Src == 2 ? 1 : 0;
                 var tmp = new double[len];
                 int got = ScopeTapHub.Channels[sCh].SnapshotLatest(tmp);
@@ -1754,16 +1807,34 @@ namespace Enf.OcsFFT.App.Views
                     Array.Copy(tmp, trimmed, got);
                     ch2L = RemoveDcOnly(trimmed);
                 }
-                else ch2L = DigitalSignalMixer.GenerateTestWave(MixerWaveShape.Sine, 2200.0, 4400.0, 0.5, fs, len, 101);
+                else
+                {
+                    GlobalHintText.Text = "Mixer: selected Scope CH has fewer than 64 samples; no synthetic replacement.";
+                    _mixLastResult = null; return;
+                }
             }
             else if (ch2Src == 3 && _mixCh2WavL != null && _mixCh2WavL.Length >= 64)
             {
                 ch2L = _mixCh2WavL;
                 ch2R = _mixCh2WavR;
             }
+            else if (ch2Src == 1 || ch2Src == 2 || ch2Src == 3)
+            {
+                GlobalHintText.Text = "Mixer: selected external CH2 source has no usable samples; not a demo tone.";
+                _mixLastResult = null; return;
+            }
             else
             {
                 ch2L = DigitalSignalMixer.GenerateTestWave(MixerWaveShape.Sine, 2200.0, 4400.0, 0.45, fs, len, 101);
+            }
+
+            if (ch2Src == 3 && _mixCh2WavL != null && Math.Abs(_mixCh2Fs - fs) > 0.01)
+            {
+                GlobalHintText.Text = "Mixer CH2 Fs=" + _mixCh2Fs.ToString("F0", CultureInfo.InvariantCulture)
+                    + " differs from master Fs=" + fs.ToString("F0", CultureInfo.InvariantCulture)
+                    + ": resample with anti-aliasing before mix; no false pitch result produced.";
+                _mixLastResult = null;
+                return;
             }
 
             // CH3: Digital Waveform Generator
@@ -2030,34 +2101,15 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    var vals = new List<double>();
-                    string[] lines = File.ReadAllLines(dlg.FileName);
-                    foreach (string line in lines)
-                    {
-                        string[] parts = line.Split(new[] { ',', ';', '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                        for (int p = 0; p < parts.Length; p++)
-                        {
-                            double v;
-                            if (double.TryParse(parts[p], NumberStyles.Float, CultureInfo.InvariantCulture, out v)
-                                && !double.IsNaN(v) && !double.IsInfinity(v))
-                            {
-                                vals.Add(v);
-                                break; // take first numeric column or primary sample
-                            }
-                        }
-                    }
-                    if (vals.Count >= 64)
-                    {
-                        double maxAbs = 1e-9;
-                        for (int i = 0; i < vals.Count; i++) maxAbs = Math.Max(maxAbs, Math.Abs(vals[i]));
-                        var arr = new double[vals.Count];
-                        double scale = maxAbs > 1.0 ? (0.9 / maxAbs) : 1.0;
-                        for (int i = 0; i < vals.Count; i++) arr[i] = vals[i] * scale;
-                        _ancCustomL = arr;
-                        _ancCustomR = null;
-                        _ancCustomFs = _audBufFs > 100 ? _audBufFs : 48000.0;
-                        _ancCustomLabel = IOPath.GetFileName(dlg.FileName) + " (" + arr.Length + " samples CSV/TXT)";
-                    }
+                    double configuredFs;
+                    double.TryParse(AudFsBox.Text.Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out configuredFs);
+                    double csvFs;
+                    double[] parsed = ReadAudioCsv(File.ReadAllText(dlg.FileName), configuredFs, out csvFs);
+                    _ancCustomL = parsed; _ancCustomR = null;
+                    _ancCustomFs = csvFs;
+                    _ancCustomLabel = IOPath.GetFileName(dlg.FileName) + " (" + parsed.Length
+                        + " real samples @ " + csvFs.ToString("F0", CultureInfo.InvariantCulture) + " Hz)";
                 }
                 if (AudAncSourceLabel != null) AudAncSourceLabel.Text = "Source: " + _ancCustomLabel;
                 RunAncLab();

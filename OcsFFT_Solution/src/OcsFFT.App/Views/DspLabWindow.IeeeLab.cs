@@ -58,16 +58,32 @@ namespace Enf.OcsFFT.App.Views
             AnnounceSim("Tab 10A IEEE 1241/1057 ADC & 4-Param Fit simulated");
         }
 
+        private static bool IeeeFinite(TextBox box, out double value)
+        {
+            value = 0;
+            return box != null && double.TryParse(box.Text.Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value)
+                && !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static bool IeeeInteger(TextBox box, out int value)
+        {
+            value = 0;
+            return box != null && int.TryParse(box.Text.Trim(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out value);
+        }
+
         private void RunIeee1241Lab()
         {
             if (Ieee1241TopChart == null) return;
             int bits = 10;
             double fs = 1000000.0, fin = 113456.0, inlAmp = 1.2, jitPs = 35.0;
-            int.TryParse(IeeeAdcBitsBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out bits);
-            double.TryParse(IeeeAdcFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs);
-            double.TryParse(IeeeAdcFinBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fin);
-            double.TryParse(IeeeInlAmpBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out inlAmp);
-            double.TryParse(IeeeAperturePsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out jitPs);
+            if (!IeeeInteger(IeeeAdcBitsBox, out bits) || bits < 6 || bits > 12
+                || !IeeeFinite(IeeeAdcFsBox, out fs) || fs < 1000
+                || !IeeeFinite(IeeeAdcFinBox, out fin) || fin <= 0 || fin >= fs * 0.48
+                || !IeeeFinite(IeeeInlAmpBox, out inlAmp) || Math.Abs(inlAmp) > 10
+                || !IeeeFinite(IeeeAperturePsBox, out jitPs) || jitPs < 0)
+            { Ieee1241ReadoutBox.Text = "Invalid ADC parameters (6..12 bits, Fs≥1000, 0<Fin<0.48Fs, finite INL ±10 LSB, jitter≥0). Previous result kept."; return; }
             bool coherent = IeeeCoherentCheck != null && IeeeCoherentCheck.IsChecked == true;
 
             _ieee1241Result = IeeeDspStandardsEngine.AnalyzeIeee1241Adc(bits, fs, fin, coherent, inlAmp, jitPs);
@@ -141,8 +157,9 @@ namespace Enf.OcsFFT.App.Views
         {
             if (Ieee754TopChart == null) return;
             double r = 0.985, w0 = 0.08;
-            double.TryParse(Ieee754PoleRBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out r);
-            double.TryParse(Ieee754FreqBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out w0);
+            if (!IeeeFinite(Ieee754PoleRBox, out r) || r < 0.75 || r > 0.992
+                || !IeeeFinite(Ieee754FreqBox, out w0) || w0 < 0.03 || w0 > 0.45)
+            { Ieee754ReadoutBox.Text = "Invalid FP parameters: finite pole radius 0.75..0.992 and normalized frequency 0.03..0.45. Previous result kept."; return; }
 
             _ieee754Result = IeeeDspStandardsEngine.AnalyzeIeee754AndFixedPoint(r, w0);
 
@@ -183,11 +200,12 @@ namespace Enf.OcsFFT.App.Views
             if (IeeeSpecTopChart == null) return;
             double fs = 8000.0, f1 = 1000.0, f2 = 1028.0, snrDb = 18.0;
             int arOrder = 16;
-            double.TryParse(IeeeSpecFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs);
-            double.TryParse(IeeeSpecF1Box.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out f1);
-            double.TryParse(IeeeSpecF2Box.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out f2);
-            int.TryParse(IeeeSpecOrderBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out arOrder);
-            double.TryParse(IeeeSpecSnrBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out snrDb);
+            if (!IeeeFinite(IeeeSpecFsBox, out fs) || fs <= 0 || fs > 192000
+                || !IeeeFinite(IeeeSpecF1Box, out f1) || f1 <= 0 || f1 >= 0.5 * fs
+                || !IeeeFinite(IeeeSpecF2Box, out f2) || f2 <= 0 || f2 >= 0.5 * fs
+                || !IeeeInteger(IeeeSpecOrderBox, out arOrder) || arOrder < 1 || arOrder > 128
+                || !IeeeFinite(IeeeSpecSnrBox, out snrDb) || snrDb < -100 || snrDb > 160)
+            { IeeeSpecReadoutBox.Text = "Invalid spectral input: positive Fs, two tones <Nyquist, AR order 1..128 and finite SNR. Previous result kept."; return; }
 
             _ieeeSpecResult = IeeeDspStandardsEngine.AnalyzeSpectralEstimation(fs, f1, f2, arOrder, snrDb);
 
@@ -255,9 +273,10 @@ namespace Enf.OcsFFT.App.Views
         {
             if (IeeeCwtHeatmapChart == null) return;
             double fs = 12000.0, echoMs = 7.5, snrDb = 10.0;
-            double.TryParse(IeeeTfFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs);
-            double.TryParse(IeeeTfEchoBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out echoMs);
-            double.TryParse(IeeeTfSnrBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out snrDb);
+            if (!IeeeFinite(IeeeTfFsBox, out fs) || fs < 2000 || fs > 192000
+                || !IeeeFinite(IeeeTfEchoBox, out echoMs) || echoMs < 1 || echoMs > 25
+                || !IeeeFinite(IeeeTfSnrBox, out snrDb) || snrDb < -100 || snrDb > 160)
+            { IeeeTfReadoutBox.Text = "Invalid time/frequency input; previous result kept."; return; }
 
             _ieeeTfResult = IeeeDspStandardsEngine.AnalyzeTimeFreqHilbertCoherence(fs, echoMs, snrDb);
 
@@ -283,7 +302,7 @@ namespace Enf.OcsFFT.App.Views
             IeeeDspStandardsEngine.RunWaveletDenoise(_ieeeTfResult.Signal, 4, out wThresh, out wGainDb);
             double[] goertzel = IeeeDspStandardsEngine.AnalyzeGoertzelBank(_ieeeTfResult.Signal, fs, new[] { 697.0, 1209.0, 1800.0, 3200.0 });
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "IEEE Donoho-Johnstone Wavelet Denoise: VisuShrink λ={0:F4}, SNR Gain={1:+0.00;-0.00;0.00} dB", wThresh, wGainDb));
+                "Haar VisuShrink λ={0:F4}, SNR gain=N/A (no known clean reference); metric={1}", wThresh, "not evaluated"));
             if (goertzel.Length >= 4)
                 sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "IEEE Goertzel Precision Bank [697/1209/1800/3200 Hz]: {0:F1} / {1:F1} / {2:F1} / {3:F1} dB",
@@ -346,10 +365,11 @@ namespace Enf.OcsFFT.App.Views
         {
             if (Ieee181TopChart == null) return;
             double mbps = 100.0, rjPs = 18.0, pjPs = 35.0, ovPct = 12.0;
-            double.TryParse(IeeeEyeMbpsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out mbps);
-            double.TryParse(IeeeEyeRjBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out rjPs);
-            double.TryParse(IeeeEyePjBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out pjPs);
-            double.TryParse(IeeeEyeOvBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out ovPct);
+            if (!IeeeFinite(IeeeEyeMbpsBox, out mbps) || mbps < 1 || mbps > 1000
+                || !IeeeFinite(IeeeEyeRjBox, out rjPs) || rjPs < 0
+                || !IeeeFinite(IeeeEyePjBox, out pjPs) || pjPs < 0
+                || !IeeeFinite(IeeeEyeOvBox, out ovPct) || ovPct < 0 || ovPct > 100)
+            { Ieee181ReadoutBox.Text = "Invalid eye input (1..1000 Mb/s, nonnegative jitter/overshoot); previous result kept."; return; }
 
             _ieee181Result = IeeeDspStandardsEngine.AnalyzePulseEyeAndAdaptive(mbps, rjPs, pjPs, ovPct);
 

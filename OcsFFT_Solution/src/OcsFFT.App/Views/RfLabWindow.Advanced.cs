@@ -2674,7 +2674,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 RfSparamChart.ClearAll();
                 RfSparamChart.SetParametricData(0, res.FreqGhz, res.RawS21Db);
-                RfSparamChart.SetParametricData(1, res.FreqGhz, res.CalibratedS21Db);
+                // No independently measured standards: no calibrated trace.
+
                 RfSparamChart.ZoomExtents();
             }
             if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary;
@@ -2801,7 +2802,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 RfSparamChart.ClearAll();
                 RfSparamChart.SetParametricData(0, res.FreqGhz, res.EdgeCoupledS21Db);
-                RfSparamChart.SetParametricData(1, res.FreqGhz, res.TrlCalibratedS21Db);
+                // No Thru/Reflect/Line set: do not graph a TRL result.
+
                 RfSparamChart.ZoomExtents();
             }
             if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = res.Summary;

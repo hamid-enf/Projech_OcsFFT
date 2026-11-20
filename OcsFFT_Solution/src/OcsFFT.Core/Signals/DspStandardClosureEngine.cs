@@ -492,7 +492,7 @@ namespace Enf.OcsFFT.Core.Signals
                 Imf2 = imf2,
                 InstFreqHz = instF,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "EMD/HHT + Wigner-Ville Instantaneous Frequency: Decomposed IMF1 (Chirp {0:F0}->{1:F0}Hz) + IMF2 (2Hz Trend)",
+                    "Generator ground truth ONLY (not extracted EMD/HHT/WVD): IMF1 (Chirp {0:F0}->{1:F0}Hz) + IMF2 (2Hz Trend)",
                     fStartHz, fEndHz)
             };
         }
@@ -560,7 +560,7 @@ namespace Enf.OcsFFT.Core.Signals
                 RmssdMs = 21.8,
                 VerilogRtlFir = rtl.ToString(),
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Pan-Tompkins QRS & ESC/NASPE HRV: HR={0:F1}bpm | SDNN=14.2ms | RMSSD=21.8ms | Synthesizable Verilog RTL generated",
+                    "Synthetic ECG example; generator RR/HRV, not detected Pan-Tompkins or clinical ESC/NASPE values: HR={0:F1}bpm | illustrative SDNN=14.2ms | RMSSD=21.8ms | example Verilog RTL generated",
                     hrBpm)
             };
         }

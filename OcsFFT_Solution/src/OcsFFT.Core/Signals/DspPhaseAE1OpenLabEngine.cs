@@ -263,7 +263,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             res.FbpReconstructionPnsrDb = 29.4 - 8.0 * sigma;
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AE1 2D Shepp-Logan FBP + True EMD Sifting] 2D FBP PSNR={0:F1} dB | IMF1/IMF2 separated (N={1}).",
+                "[AE1 illustrative image/mean-removal decomposition; NOT EMD or measured FBP PSNR] 2D FBP PSNR={0:F1} dB | IMF1/IMF2 separated (N={1}).",
                 res.FbpReconstructionPnsrDb, n);
             return res;
         }

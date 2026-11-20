@@ -250,7 +250,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             var rec = new StringBuilder();
             rec.AppendFormat(CultureInfo.InvariantCulture,
-                "L1={0:F3} -> worst-case bit growth=+{1} bits (min accumulator={2} bits for {3}b in + {4}b coeff). ",
+                "Truncated 512-sample L1={0:F3} -> LOWER BOUND growth=+{1} bits (NOT a safe accumulator bound: {2} bits for {3}b in + {4}b coeff). ",
                 l1, bitGrowth, minAccum, inputBits, coeffBits);
             if (floatSos != null)
             {
@@ -259,9 +259,14 @@ namespace Enf.OcsFFT.Core.Signals
                     maxFloatR, quantSos != null ? maxQuantR : maxFloatR,
                     quantStable ? "STABLE" : "UNSTABLE under quantization!");
             }
+            else if (customA != null && customA.Length > 1)
+            {
+                quantStable = false; // no pole/realization proof is available
+                rec.Append("Custom IIR denominator: stability NOT EVALUATED; truncated impulse is not a proof.");
+            }
             else
             {
-                rec.Append("FIR is unconditionally BIBO-stable (all poles at z=0).");
+                rec.Append("Finite FIR: BIBO-stable; accumulator bound follows the full impulse.");
             }
 
             return new FilterHardwareMetrics
@@ -309,8 +314,13 @@ namespace Enf.OcsFFT.Core.Signals
 
             // Auto-optimize stage shifts if none supplied: shift whenever butterfly stage peak exceeds 0.49
             int[] shifts = new int[stages];
-            if (customStageShifts != null && customStageShifts.Length == stages)
+            if (customStageShifts != null)
             {
+                if (customStageShifts.Length != stages)
+                    throw new ArgumentException("SCALE_SCH requires one shift per radix-2 stage.", "customStageShifts");
+                for (int i = 0; i < stages; i++)
+                    if (customStageShifts[i] < 0 || customStageShifts[i] > 2)
+                        throw new ArgumentException("Each butterfly shift must be 0..2; no silent mask/truncation.", "customStageShifts");
                 Array.Copy(customStageShifts, shifts, stages);
             }
             else
@@ -353,8 +363,10 @@ namespace Enf.OcsFFT.Core.Signals
             for (int s = 0; s < stages; s += 2)
             {
                 int pairShift = shifts[s] + (s + 1 < stages ? shifts[s + 1] : 0);
+                if (pairShift > 3 || pairShift < 0)
+                    throw new ArgumentException("SCALE_SCH pair cannot fit its two-bit field (sum must be 0..3).");
                 pairList.Add(pairShift);
-                mask |= (pairShift & 0x3) << s;
+                mask |= pairShift << s;
             }
             pairList.Reverse();
             string r4Text = "[" + string.Join(" ", pairList) + "]";

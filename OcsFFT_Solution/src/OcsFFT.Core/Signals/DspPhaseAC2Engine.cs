@@ -279,7 +279,7 @@ namespace Enf.OcsFFT.Core.Signals
             res.SarInlBeforeLsb = 1.85;
             res.SarInlAfterCalLsb = 0.28;
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AC2 IEEE 2414 Dual-Dirac & SCD] RJ={0:F2}ps, DJ={1:F1}ps -> TJ(1e-12)={2:F1}ps | Cyclo SCD Peak@alpha=1.0 | SAR C-2C Cal INL: {3:F2}->{4:F2} LSB.",
+                "[AC2 illustrative curves (SCD/INL not measured), Dual-Dirac extrapolation] RJ={0:F2}ps, DJ={1:F1}ps -> TJ(1e-12)={2:F1}ps | Cyclo SCD Peak@alpha=1.0 | SAR C-2C Cal INL: {3:F2}->{4:F2} LSB.",
                 rj, dj, res.TjAt1e12Ps, res.SarInlBeforeLsb, res.SarInlAfterCalLsb);
             return res;
         }

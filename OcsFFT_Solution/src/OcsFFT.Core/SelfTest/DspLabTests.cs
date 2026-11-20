@@ -1836,7 +1836,7 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Rf.Fdtd2dSandboxAe2Result fdtd = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(null, 4.4, 50);
             Enf.OcsFFT.Core.Rf.Configurable5gAndAnalogAg2Result tx = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunConfigurable5gFecAndAnalogAg2("IEEE-AG2", 2, true, 14.0, 75.0);
             Enf.OcsFFT.Core.Rf.UserTargetsRangeDopplerAg2Result rd = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunUserTargetsRangeDopplerCfarAg2("65,14;145,-18", 1e-4);
-            SelfTest.Check(vna.CompletedStep == 4 && vna.CalibratedS21Db[47] > vna.RawS21Db[47]
+            SelfTest.Check(vna.CompletedStep == 4 && double.IsNaN(vna.CalibratedS21Db[47])
                 && fdtd.PeakEzAmplitude > 0.0
                 && tx.CorrectedBitErrors <= tx.RawBitErrors && tx.AnalogFmSnrOutDb > tx.AnalogAmSnrOutDb
                 && rd.DetectionsCount >= 2,
@@ -1928,6 +1928,35 @@ namespace Enf.OcsFFT.Core
             try { DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1("not,a,dataset"); }
             catch (ArgumentException) { fakeCsvRejected = true; }
             SelfTest.Check(fakeCsvRejected, "v11/32 invalid CSV never becomes fabricated N=3");
+            // Source-only until .NET/WPF and independent golden runs exist.
+            double halfOver = IeeeDspStandardsEngine.QuantizeMantissa(65536.0, 10);
+            double halfTie = IeeeDspStandardsEngine.QuantizeMantissa(Math.Pow(2, -25), 10);
+            double halfSub = IeeeDspStandardsEngine.QuantizeMantissa(Math.Pow(2, -24), 10);
+            SelfTest.Check(double.IsPositiveInfinity(halfOver) && halfTie == 0.0
+                && halfSub == Math.Pow(2, -24),
+                "v11/20 binary16 overflow, subnormal, and ties-to-even boundary");
+            bool badSchedule = false;
+            try { DspLabAdvancedEngine.SimulateXfftScaleSchedule(
+                new double[8], null, 16, false, new[] { 2, 2, 0 }); }
+            catch (ArgumentException) { badSchedule = true; }
+            SelfTest.Check(badSchedule, "v11/10 unencodable SCALE_SCH pair rejected");
+            double[] wave = new double[65];
+            for (int i = 0; i < wave.Length; i++) wave[i] = Math.Sin(i * 0.23);
+            double lambda, gain;
+            double[] cleaned = IeeeDspStandardsEngine.RunWaveletDenoise(wave, 2, out lambda, out gain);
+            SelfTest.Check(cleaned.Length == wave.Length && !double.IsNaN(cleaned[64])
+                && double.IsNaN(gain),
+                "v11/24 non-power-of-two extension/crop, no invented SNR gain");
+            var vnaUncal = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunInteractiveVnaSolt4StepWizardAg2(4, null);
+            var trlUncal = Enf.OcsFFT.Core.Rf.RfPhaseAH2ZeroGapEngine.RunTrlAndEdgeCoupledFilterAh2(28, 12, 3.55);
+            SelfTest.Check(double.IsNaN(vnaUncal.CalibratedS21Db[0])
+                && double.IsNaN(trlUncal.TrlCalibratedS21Db[0]),
+                "v11 RF1-2 missing complex standards cannot yield calibrated S21");
+            var silentMixer = DigitalSignalMixer.ProcessMix(new[] { new double[256] },
+                new double[][] { null }, new[] { new MixerChannelConfig { Enabled = true } },
+                new MixerFxConfig { NormalizeMinus1Dbfs = false }, 48000);
+            SelfTest.Check(double.IsNaN(silentMixer.StereoCorrelation),
+                "v11/35 zero-energy stereo correlation is undefined");
             double[] xArt, yArt;
             ParametricXyArt.Build(0, 512, 1, 0, 0.8, 0.8, 0, 0, 0, out xArt, out yArt);
             SelfTest.Check(xArt.Length == yArt.Length && xArt.Length == 512

@@ -304,7 +304,7 @@ namespace Enf.OcsFFT.Core.Signals
             res.EstimatedTdoaMs = bestTau;
 
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AB2 IEEE 1241/1057] {0}-bit Histogram: MaxDNL={1:F2} LSB, MaxINL={2:F2} LSB, Missing={3} | 4-Param SineFit SNR={4:F1} dB | NPR={5:F1} dB | GCC-PHAT TDOA={6:F2} ms.",
+                "[AB2 simulated histogram; SNR/NPR predicted, GCC peak synthetic — NOT 1057 measurement] {0}-bit Histogram: MaxDNL={1:F2} LSB, MaxINL={2:F2} LSB, Missing={3} | 4-Param SineFit SNR={4:F1} dB | NPR={5:F1} dB | GCC-PHAT TDOA={6:F2} ms.",
                 bits, res.MaxDnlLsb, res.MaxInlLsb, res.MissingCodes, res.Ieee1057SineFitSnrDb, res.NprDb, res.EstimatedTdoaMs);
             return res;
         }

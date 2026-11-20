@@ -45,13 +45,17 @@ criteria. An unbuilt C# patch is not a measured result. Do not label this versio
   misleading clamp ratings and MCP4922 bit depth corrected. **Do not build
   these schematics.** See `ANALOG_DIGITAL_FRONTEND_R701.md` for the blockers.
 
-## Still open (do not mark report resolved)
+## Follow-up disposition (2026-11-16)
 
-DSP 4–7, 10, 16, 20–22, 24, 26–27, 29–31, 35–36, 38 and the remaining parts
-of rows above; RF 1–3 and 6–7; independent golden tests and WPF/Windows,
-firmware/board validation. `dotnet` is not available in this sandbox. The DAC
-"ACK but no pin waveform after ADC Run" cannot be diagnosed from the two
-screenshots alone; capture the host `ARB dac ch=` verdict plus the board's
-`DBG awg: ch... START` (N/PSC/ARR/NDTR/DOR/BUF) and `DBG awg: ... STOP`
-lines, with PA4/PA5 probe readings before and after Run. An ACK is not a
-physical measurement of the pin.
+The complete **46-item** accounting and remaining acceptance gates are in
+[`AGENT_REPORT_V11_DISPOSITION.md`](AGENT_REPORT_V11_DISPOSITION.md). This
+progress document describes the *earlier* patch; the follow-up adds invalid
+lock-in/ABCD masking, genuine exponent-limited half/bfloat quantization,
+Farina inverse weighting, CSV provenance guards, timed jitter fitting, RF
+calibration refusal and labels for other synthetic educational results.
+Technical compliance is **not** closed: independent golden tests, WPF/Windows,
+firmware/board measurements and safe circuit review remain. `dotnet` is not
+available in this sandbox. The DAC "ACK but no pin waveform after ADC Run"
+cannot be diagnosed from two screenshots: obtain host `ARB dac ch=` verdict,
+firmware `DBG awg: ... START/STOP` with N/PSC/ARR/NDTR/DOR/BUF, and PA4/PA5
+measurements before/after Run. An ACK is not a pin measurement.

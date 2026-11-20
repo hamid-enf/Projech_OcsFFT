@@ -304,7 +304,7 @@ namespace Enf.OcsFFT.Core.Signals
                 EnobBefore = enobBefore,
                 EnobAfter = enobAfter,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "IEEE Std 1241-2010 ADC Cal (Jitter={0:F1}ps): ENOB {1:F2} -> {2:F2} bits via INL LUT",
+                    "Educational synthetic ADC curves (NOT measured IEEE 1241/LUT validation): assumed jitter={0:F1}ps; illustrative ENOB {1:F2} -> {2:F2} bits",
                     jitterPs, enobBefore, enobAfter)
             };
         }

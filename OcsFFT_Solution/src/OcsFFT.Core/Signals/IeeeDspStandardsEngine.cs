@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Numerics;
 using Enf.OcsFFT.Core.Features;
 using Enf.OcsFFT.Core.Fft;
 
@@ -518,7 +519,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             // 2. Welch PSD (via Core WelchPsd on matching 512-pt grid!) + Chi-Square 95% Confidence Bounds
             WelchPsdResult welch = WelchPsd.Analyze(x, fsHz, fftN, fftN / 2, WindowKind.Hann, true);
-            // Chi-square dof ~ 1.85 * Averages for 50% overlap Hann; Wilson-Hilferty approx for exact positive chi2 quantiles
+            // Approximate CI only: heuristic DOF for Hann/50% overlap, Wilson-Hilferty quantiles; no confidence coverage guarantee for tones/DC.
             double dof = Math.Max(2.0, 1.85 * welch.Averages);
             double whA = 2.0 / (9.0 * dof);
             double z975 = 1.959964;
@@ -539,7 +540,7 @@ namespace Enf.OcsFFT.Core.Signals
                 ciHigh[k] = wDb + ciHighOffsetDb;
             }
 
-            // 3. Thomson Multitaper (Slepian DPSS, one-sided PSD) with NW = 3.0, K = 4 tapers on 512 samples
+            // 3. Approximate orthogonal multitaper (NOT Slepian eigenvectors), one-sided PSD
             double[][] tapers = BuildSlepianTapers(fftN, 3.0, 4);
             var mtAccum = new double[nFreq];
             for (int tIdx = 0; tIdx < tapers.Length; tIdx++)
@@ -584,7 +585,7 @@ namespace Enf.OcsFFT.Core.Signals
             // Fine-grid MUSIC peak extraction (1 Hz resolution around passband) so closely-spaced tones don't merge on coarse FFT bins
             double fineMin = Math.Max(10.0, tone1Hz * 0.5);
             double fineMax = fsHz * 0.42;
-            int nFine = Math.Max(400, (int)Math.Round(fineMax - fineMin) + 1);
+            int nFine = Math.Min(4096, Math.Max(400, (int)Math.Round(fineMax - fineMin) + 1));
             var fineFreq = new double[nFine];
             for (int i = 0; i < nFine; i++) fineFreq[i] = fineMin + (fineMax - fineMin) * i / (nFine - 1);
             double[] fineMusicDb = ComputeMusicPseudospectrum(x, 0, 512, mSub, nSignals, fineFreq, fsHz);
@@ -611,7 +612,7 @@ namespace Enf.OcsFFT.Core.Signals
                 BurgPeak1Hz = bp1,
                 BurgPeak2Hz = bp2,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Spectral Est (fs={0:F0} Hz, dF_FFT={1:F1} Hz): Tones={2:F1}&{3:F1} Hz | MUSIC Peaks={4:F1}&{5:F1} Hz | Burg AR({6})={7:F1}&{8:F1} Hz | Multitaper K=4 DPSS",
+                    "Spectral Est (fs={0:F0} Hz, dF_FFT={1:F1} Hz): Tones={2:F1}&{3:F1} Hz | MUSIC Peaks={4:F1}&{5:F1} Hz | Burg AR({6})={7:F1}&{8:F1} Hz | approx orthogonal multitaper K=4 (not DPSS); Welch CI approximate under stationary-noise assumptions",
                     fsHz, fsHz / fftN, tone1Hz, tone2Hz, mp1, mp2, arOrder, bp1, bp2)
             };
         }
@@ -807,6 +808,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             var pulseTrain = new double[nTotal];
             var tieList = new List<double>();
+            var idealCrossings = new List<double>();
             var rng = new Random(181);
             double rjSec = Math.Max(0.5, rjPs) * 1e-12;
             double pjSec = Math.Max(0.0, pjPs) * 1e-12;
@@ -878,8 +880,12 @@ namespace Enf.OcsFFT.Core.Signals
                     double frac = Math.Abs(b - a) > 1e-12 ? (-a / (b - a)) : 0.5;
                     double tCross = (i - 1 + frac) / fsHz - idealMidOffset;
                     long kIdeal = (long)Math.Round(tCross / uiSec);
-                    if (kIdeal >= 1 && kIdeal < nUi)
+                    if (kIdeal >= 1 && kIdeal < nUi
+                        && (idealCrossings.Count == 0 || kIdeal * uiSec > idealCrossings[idealCrossings.Count-1]))
+                    {
                         tieList.Add(tCross - kIdeal * uiSec);
+                        idealCrossings.Add(kIdeal * uiSec);
+                    }
                 }
             }
 
@@ -888,7 +894,8 @@ namespace Enf.OcsFFT.Core.Signals
 
             // 2. Core JitterDecomposition (RJ / PJ / TJ)
             double[] tieArr = tieList.ToArray();
-            JitterSplit jSplit = JitterDecomposition.Analyze(tieArr, 1.0 / uiSec);
+            JitterSplit jSplit = JitterDecomposition.AnalyzeTimed(
+                tieArr, idealCrossings.ToArray(), 1.0 / uiSec);
             double tj1e12 = 14.069 * jSplit.RjSeconds + 2.828 * jSplit.PjRmsSeconds;
 
             // 3. Eye Diagram (4 representative 2-UI traces) + Bathtub BER
@@ -1052,7 +1059,7 @@ namespace Enf.OcsFFT.Core.Signals
                 KalmanRmseGainDb = kalGainDb,
                 FarrowDelayErrSamples = farrowErr,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "IEEE 181: Vbase={0:F2}V, Vtop={1:F2}V, Tr={2:F1}ns, Overshoot={3:F1}% | Jitter: RJ={4:F1}ps, PJ={5:F1}ps, TJ@1e-12={6:F1}ps | RLS Final={7:F1}dB vs NLMS={8:F1}dB | Kalman Gain=+{9:F1}dB | Farrow Err={10:F4} smp",
+                    "IEEE 181: Vbase={0:F2}V, Vtop={1:F2}V, Tr={2:F1}ns, Overshoot={3:F1}% | Jitter: RJ={4:F1}ps, PJ={5:F1}ps, TJ@1e-12={6:F1}ps | RLS Final={7:F1}dB vs NLMS={8:F1}dB | Kalman Gain=+{9:F1}dB | Farrow phase-delay error={10:F4} smp (amplitude ripple not included)",
                     pRep.Vbase, pRep.Vtop, pRep.MeanRiseSeconds * 1e9, pRep.OvershootPosPercent,
                     jSplit.RjSeconds * 1e12, jSplit.PjRmsSeconds * 1e12, tj1e12 * 1e12,
                     rlsMse[nAd - 1], nlmsMse[nAd - 1], kalGainDb, farrowErr)
@@ -1075,14 +1082,35 @@ namespace Enf.OcsFFT.Core.Signals
             return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
         }
 
-        private static double QuantizeMantissa(double val, int mantissaBits)
+        // Round-to-nearest, ties-to-even to the actual exponent-limited
+        // binary16 / bfloat16 value set. No intermediate double-format
+        // pseudo-subnormals: for half the smallest quantum is 2^-24;
+        // BF16 has eight exponent bits and a 2^-133 subnormal quantum.
+        internal static double QuantizeMantissa(double val, int mantissaBits)
         {
-            if (val == 0.0 || double.IsNaN(val) || double.IsInfinity(val)) return val;
+            if (mantissaBits != 10 && mantissaBits != 7)
+                throw new ArgumentOutOfRangeException("mantissaBits");
+            if (double.IsNaN(val) || double.IsInfinity(val) || val == 0.0) return val;
+            bool negative = BitConverter.DoubleToInt64Bits(val) < 0;
             double abs = Math.Abs(val);
-            int exp = (int)Math.Floor(Math.Log(abs, 2.0));
-            double scale = Math.Pow(2.0, exp - mantissaBits);
-            double q = Math.Round(val / scale) * scale;
-            return q;
+            int bias = mantissaBits == 10 ? 15 : 127;
+            int emin = 1 - bias, emax = bias;
+            double minNormal = Math.Pow(2.0, emin);
+            double quantum = Math.Pow(2.0, emin - mantissaBits);
+            double maximum = (2.0 - Math.Pow(2.0, -mantissaBits)) * Math.Pow(2.0, emax);
+            double result;
+            if (abs < minNormal)
+            {
+                result = Math.Round(abs / quantum, MidpointRounding.ToEven) * quantum;
+            }
+            else
+            {
+                int exp = (int)Math.Floor(Math.Log(abs, 2.0));
+                double step = Math.Pow(2.0, Math.Min(emax, exp) - mantissaBits);
+                result = Math.Round(abs / step, MidpointRounding.ToEven) * step;
+                if (result > maximum) result = double.PositiveInfinity;
+            }
+            return negative ? -result : result; // preserves negative zero
         }
 
         private static double QuantizeQ15(double val)
@@ -1405,8 +1433,8 @@ namespace Enf.OcsFFT.Core.Signals
                     peaks.Add(new KeyValuePair<double, double>(specDb[i], freq[i]));
             }
             peaks.Sort(delegate(KeyValuePair<double, double> a, KeyValuePair<double, double> b) { return b.Key.CompareTo(a.Key); });
-            p1Hz = peaks.Count > 0 ? peaks[0].Value : 0.0;
-            p2Hz = peaks.Count > 1 ? peaks[1].Value : p1Hz;
+            p1Hz = peaks.Count > 0 ? peaks[0].Value : double.NaN;
+            p2Hz = peaks.Count > 1 ? peaks[1].Value : double.NaN;
             if (p2Hz < p1Hz) { double tmp = p1Hz; p1Hz = p2Hz; p2Hz = tmp; }
         }
 
@@ -1467,26 +1495,19 @@ namespace Enf.OcsFFT.Core.Signals
             // 4-tap Lagrange/Farrow cubic interpolator evaluated around x[n] = sin(2*pi*f*n)
             // Shift so y[n] ~ sin(2*pi*f*(n - 1 - mu))
             double w = 2.0 * Math.PI * normFreq;
-            double maxErr = 0.0;
-            for (int n = 10; n < 80; n++)
-            {
-                double x0 = Math.Sin(w * (n + 1));
-                double x1 = Math.Sin(w * n);
-                double x2 = Math.Sin(w * (n - 1));
-                double x3 = Math.Sin(w * (n - 2));
-                // Farrow polynomials in mu in [0,1] for delay (1 + mu) relative to x[n+1]:
-                // Evaluate Lagrange cubic at t = 1 + mu over knots {0, 1, 2, 3} -> {x[n+1], x[n], x[n-1], x[n-2]}
-                double t = 1.0 + mu;
-                double c0 = -(t - 1.0) * (t - 2.0) * (t - 3.0) / 6.0;
-                double c1 = t * (t - 2.0) * (t - 3.0) / 2.0;
-                double c2 = -t * (t - 1.0) * (t - 3.0) / 2.0;
-                double c3 = t * (t - 1.0) * (t - 2.0) / 6.0;
-                double y = c0 * x0 + c1 * x1 + c2 * x2 + c3 * x3;
-                double yIdeal = Math.Sin(w * (n - mu));
-                double ampErr = Math.Abs(y - yIdeal);
-                double smpErr = ampErr / Math.Max(1e-6, w);
-                if (smpErr > maxErr) maxErr = smpErr;
-            }
+            // Frequency response H of the interpolator relative to x[n].
+            // Phase error (not samplewise amplitude error / omega) has units
+            // of delay samples. Amplitude ripple needs its own metric.
+            double t = 1.0 + mu;
+            double c0 = -(t - 1.0) * (t - 2.0) * (t - 3.0) / 6.0;
+            double c1 = t * (t - 2.0) * (t - 3.0) / 2.0;
+            double c2 = -t * (t - 1.0) * (t - 3.0) / 2.0;
+            double c3 = t * (t - 1.0) * (t - 2.0) / 6.0;
+            Complex h = c0 * Complex.FromPolarCoordinates(1.0, w) + c1
+                + c2 * Complex.FromPolarCoordinates(1.0, -w)
+                + c3 * Complex.FromPolarCoordinates(1.0, -2.0*w);
+            double maxErr = (h * Complex.FromPolarCoordinates(1.0, w * mu)).Phase / w;
+            maxErr = Math.Abs(maxErr);
             return maxErr;
         }
 
@@ -1498,16 +1519,16 @@ namespace Enf.OcsFFT.Core.Signals
             if (signal == null || signal.Length < 16)
             {
                 threshold = 0.0;
-                snrGainDb = 0.0;
+                snrGainDb = double.NaN;
                 return signal ?? new double[0];
             }
             int nPow2 = 1;
-            while (nPow2 * 2 <= signal.Length) nPow2 <<= 1;
+            while (nPow2 < signal.Length) nPow2 <<= 1; // periodic extension, crop after inverse
             if (nPow2 < 16) nPow2 = 16;
 
             int maxLv = Math.Max(1, Math.Min(levels, (int)Math.Log(nPow2, 2) - 2));
             var work = new double[nPow2];
-            Array.Copy(signal, work, Math.Min(nPow2, signal.Length));
+            for (int i = 0; i < nPow2; i++) work[i] = signal[i % signal.Length];
 
             double invSq2 = 1.0 / Math.Sqrt(2.0);
             int len = nPow2;
@@ -1559,15 +1580,17 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             double inVar = 0.0, diffVar = 0.0;
-            for (int i = 0; i < nPow2; i++)
+            for (int i = 0; i < signal.Length; i++)
             {
                 inVar += signal[i] * signal[i];
                 double r = signal[i] - work[i];
                 diffVar += r * r;
             }
-            snrGainDb = 10.0 * Math.Log10(Math.Max(1e-12, inVar) / Math.Max(1e-12, inVar - 0.5 * diffVar));
+            // A real user record has no known clean signal. Removed energy
+            // cannot prove noise removal; report N/A instead of fake SNR gain.
+            snrGainDb = double.NaN;
             var result = (double[])signal.Clone();
-            Array.Copy(work, result, nPow2);
+            Array.Copy(work, result, signal.Length);
             return result;
         }
 

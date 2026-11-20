@@ -1051,8 +1051,13 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _sweptSineBusy = false;
                     HilSweptSineBtn.IsEnabled = true;
+                    // No-reference bins are not zero-gain DUT measurements.
+                    int skipped = pts.RemoveAll(p => double.IsNaN(p.MagDb)
+                        || double.IsInfinity(p.MagDb) || double.IsNaN(p.PhaseDeg)
+                        || double.IsInfinity(p.PhaseDeg));
                     _sweptSinePoints = pts;
-                    HilStatusText.Text = statusMsg;
+                    HilStatusText.Text = statusMsg + (skipped > 0
+                        ? " | " + skipped + " no-reference bin(s) excluded" : "");
                     if (pts.Count >= 2)
                     {
                         var fArr = new double[pts.Count];
