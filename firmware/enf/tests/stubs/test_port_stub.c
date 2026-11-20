@@ -1169,7 +1169,6 @@ int main(void)
         check("awg: the tones REFUSE while the AWG owns the streams",
               ENF_DAC_TestTones() == -1);
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
-        (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 1);
 
         /* 7) R122 (his bench: the FIRST send broke the OTHER channel —
          * "only the first time; the second send is fine"): the boot
@@ -1185,8 +1184,13 @@ int main(void)
               stub_tim2.PSC == 0u && stub_tim2.ARR == 11999u &&
               stub_dma1_stream3.NDTR == 200u &&
               (stub_tim7.CR1 & TIM_CR1_CEN) == 0u);
+        (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 1);
+        check("r122: explicit STOP also parks a boot tone with no AWG upload",
+              stub_dac1.CR == 0u &&
+              (stub_tim2.CR1 & TIM_CR1_CEN) == 0u &&
+              (stub_dma1_stream3.CR & DMA_SxCR_EN) == 0u);
         ENF_DAC_TestTones_Stop();
-        check("r122: TestTones_Stop retires the survivor + its pacer (CR 0, TIM2 CEN clear)",
+        check("r122: TestTones_Stop remains idempotent after explicit stop",
               stub_dac1.CR == 0u &&
               (stub_tim2.CR1 & TIM_CR1_CEN) == 0u);
 

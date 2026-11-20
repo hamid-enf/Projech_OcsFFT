@@ -252,16 +252,16 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
      * "ownership unknown" back into "ownership known". See
      * ENF_OutputQuiesceRecover below; it runs at the end of this frame. */
     if (have_enable && enable == 0u && !have_points) {
-        if (c->running || dev->output_quiesce_fault != 0u) {
-            /* On an output fault a failed apply may have partially armed the
-             * port even though running is false. STOP is best-effort. */
-            if (dev->port->dac_stop == NULL ||
-                dev->port->dac_stop(dev->port->ctx, channel) != 0) {
-                dev->output_quiesce_fault = 1u;
-                return ENF_ST_PARAM;
-            }
-            c->running = 0;
+        /* Always pass an explicit STOP to the port. The protocol's running
+         * flag only tracks uploaded tables: the boot TestTones can still be
+         * driving PA4/PA5 while c->running == 0. A successful no-op ACK
+         * without calling the port used to leave that physical output on. */
+        if (dev->port->dac_stop == NULL ||
+            dev->port->dac_stop(dev->port->ctx, channel) != 0) {
+            dev->output_quiesce_fault = 1u;
+            return ENF_ST_PARAM;
         }
+        c->running = 0;
         /* R670 (A-FW-07): an explicit STOP that succeeds is the host
          * asking for quiescence and getting it. If every other output
          * is stoppable too, the unknown is over -- so try. A failure

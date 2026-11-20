@@ -7129,6 +7129,19 @@ int main(void)
         uint16_t echo_ref_len, ck_ref;
         uint16_t n2, i;
 
+        /* A boot tone is outside the protocol's running flag. Even before
+         * any upload, STOP must reach the physical port, not merely ACK. */
+        {
+            uint8_t stop_boot[6] = { 0x2A, 0x01, 0x00, 0x29, 0x01, 0x00 };
+            int stops_before = mock_dac_stop_calls;
+            feed_cmd(ENF_CMD_SET_DAC, 39, stop_boot, sizeof(stop_boot));
+            check("awg: stop before any upload reaches the port (boot tone)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.dac.ch[0].running == 0u
+                  && mock_dac_stop_calls == stops_before + 1);
+            mock_dac_stop_calls = 0;
+        }
+
         /* 1) the CONFIG frame arms ch 1: N=64 PSC=23 ARR=124, received=0 */
         n2 = 0;
         cfg[n2++] = 0x2A; cfg[n2++] = 0x01; cfg[n2++] = 0x01;   /* ch 1 (PA5) */
@@ -7246,9 +7259,9 @@ int main(void)
                   && dev.dac.ch[1].running == 0u
                   && mock_dac_stop_calls == 1);
             feed_cmd(ENF_CMD_SET_DAC, 49, stop, 6);
-            check("awg: a second stop is a legal no-op",
+            check("awg: a second stop is legal and still reaches the port",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
-                  && mock_dac_stop_calls == 1);
+                  && mock_dac_stop_calls == 2);
             /* re-config while STOPPED re-arms (received=0, table intact) */
             n2 = 0;
             cfg[n2++] = 0x2A; cfg[n2++] = 0x01; cfg[n2++] = 0x01;

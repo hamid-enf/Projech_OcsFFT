@@ -122,6 +122,7 @@ namespace Enf.OcsFFT.App.Views
         // ---- Scope subscription & HIL DAC command generation ----
         private readonly ScopeTapHub.Tap _scopeTap;
         private int _hilDacCmdGen;
+        private int _hilActiveDacMask; // successful uploads, independent of current selection
 
         // ---- Signal Lab Bridge cache ----
         private DspLabStimulusPayload _bridgePayload;
@@ -958,9 +959,11 @@ namespace Enf.OcsFFT.App.Views
                     else
                     {
                         EnfDacEcho echo = board.SetDacWaveform(dacCh, plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
-                        ok = echo.Received == echo.Points;
-                        verdict = "DAC" + (dacCh + 1) + (dacCh == 0 ? " (PA4)" : " (PA5)")
-                            + " RUNNING @ " + FormatSiHz(plan.ClockPlan.Fout) + " (" + plan.Summary + ")";
+                        ok = echo.Received == echo.Points && echo.Running;
+                        verdict = ok
+                            ? "DAC" + (dacCh + 1) + " firmware RUNNING ACK @ "
+                                + FormatSiHz(plan.ClockPlan.Fout) + " (pin NOT measured; " + plan.Summary + ")"
+                            : "DAC upload: incomplete/not-running echo; output not verified.";
                     }
                 }
                 catch (Exception ex)
@@ -976,7 +979,11 @@ namespace Enf.OcsFFT.App.Views
                             _hilDacBusy = false;
                             HilSendDacBtn.IsEnabled = true;
                             HilStatusText.Text = verdict;
-                            if (ok) ScopeTapHub.ReportAwgLive(dacCh, plan.ClockPlan.Fout, plan.ClockPlan.Path == "exact");
+                            if (ok)
+                            {
+                                _hilActiveDacMask |= 1 << dacCh;
+                                ScopeTapHub.ReportAwgLive(dacCh, plan.ClockPlan.Fout, plan.ClockPlan.Path == "exact");
+                            }
                         }
                     }));
                 }
@@ -987,19 +994,41 @@ namespace Enf.OcsFFT.App.Views
         {
             EnfDevice board = BoardSession.Device;
             if (board == null) { HilStatusText.Text = "Board not connected."; return; }
-            int dacCh = HilDacPinCombo != null ? HilDacPinCombo.SelectedIndex : 0;
+            if (_hilDacBusy)
+            {
+                HilStatusText.Text = "DAC command in flight; wait for its ACK before stopping (STOP must not be overtaken by upload).";
+                return;
+            }
+            int selected = HilDacPinCombo != null ? HilDacPinCombo.SelectedIndex : 0;
+            int mask = _hilActiveDacMask != 0 ? _hilActiveDacMask : 1 << selected;
             int cmdGen = Interlocked.Increment(ref _hilDacCmdGen);
-            _hilDacBusy = false;
-            HilSendDacBtn.IsEnabled = true;
+            _hilDacBusy = true;
+            HilSendDacBtn.IsEnabled = false;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string msg;
-                try { board.SetDacStop(dacCh); msg = "DAC" + (dacCh + 1) + " stopped."; }
+                int stopped = 0;
+                try
+                {
+                    for (int ch = 0; ch < 2; ch++)
+                    {
+                        if ((mask & (1 << ch)) == 0) continue;
+                        board.SetDacStop(ch);
+                        stopped |= 1 << ch;
+                    }
+                    msg = "STOP ACK for " + (mask == 3 ? "PA4 + PA5" : mask == 1 ? "PA4" : "PA5")
+                        + " (pin voltage not measured).";
+                }
                 catch (Exception ex) { msg = "DAC stop failed: " + ex.Message; }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (Interlocked.CompareExchange(ref _hilDacCmdGen, 0, 0) == cmdGen)
+                    {
+                        _hilActiveDacMask &= ~stopped;
+                        _hilDacBusy = false;
+                        HilSendDacBtn.IsEnabled = true;
                         HilStatusText.Text = msg;
+                    }
                 }));
             });
         }
@@ -1048,8 +1077,18 @@ namespace Enf.OcsFFT.App.Views
             _hilLastVoutSlice = voutSlice;
             _hilLastSampleRateHz = hdr.SampleRateHz;
 
-            bool twoCh = HilModeCombo != null && HilModeCombo.SelectedIndex == 1 && hdr.Channels >= 2 && vinCh != voutCh;
-            if (twoCh)
+            bool requestedTwoCh = HilModeCombo != null && HilModeCombo.SelectedIndex == 1;
+            if (requestedTwoCh && (hdr.Channels < 2 || vinCh == voutCh))
+            {
+                _hilLastVinSlice = _hilLastVoutSlice = null;
+                _lastMeasuredCmp = null;
+                _lastMeasuredBode = null;
+                HilStatusText.Text = "2-Ch HIL refused: enable two distinct Scope channels; no one-channel fallback.";
+                RenderCircuitCharts();
+                RenderCircuitMetrics();
+                return;
+            }
+            if (requestedTwoCh)
             {
                 if (_hilVinBuf == null || _hilVinBuf.Length != want) _hilVinBuf = new double[want];
                 long endIn, verIn, epIn, endOut, verOut, epOut;
@@ -1058,7 +1097,11 @@ namespace Enf.OcsFFT.App.Views
                     _hilVinBuf, hdr, out endIn, out winIn, out verIn, out epIn);
                 int gotOut2 = ScopeTapHub.Channels[voutCh].SnapshotLatestForMeasurement(
                     _hilScopeBuf, hdr, out endOut, out winOut, out verOut, out epOut);
-                if (gotIn >= 32 && gotOut2 >= 32 && epIn == epOut)
+                if (gotIn >= 32 && gotOut2 >= 32 && endIn == endOut
+                    && epIn == epOut && Equals(winIn, winOut)
+                    && ReferenceEquals(hdr, ScopeTapHub.Current)
+                    && ScopeTapHub.Channels[vinCh].IsMsoSnapshotCurrent(verIn)
+                    && ScopeTapHub.Channels[voutCh].IsMsoSnapshotCurrent(verOut))
                 {
                     int n = Math.Min(gotIn, gotOut2);
                     var vinSlice = new double[n];
@@ -1074,11 +1117,19 @@ namespace Enf.OcsFFT.App.Views
                         try { _lastMeasuredBode = CircuitLabEngine.ComputeMeasuredBode(vinSlice, voutMatched, hdr.SampleRateHz, Math.Min(1024, n)); }
                         catch (Exception) { _lastMeasuredBode = null; }
                     }
-                    HilStatusText.Text = _lastMeasuredCmp.StatusMessage;
+                    HilStatusText.Text = _lastMeasuredCmp.StatusMessage
+                        + " (software-aligned only; physical channel synchrony unverified)";
                     RenderCircuitCharts();
                     RenderCircuitMetrics();
                     return;
                 }
+                _hilLastVinSlice = _hilLastVoutSlice = null;
+                _lastMeasuredCmp = null;
+                _lastMeasuredBode = null;
+                HilStatusText.Text = "2-Ch HIL refused: run/feed positions or window differ; no one-channel fallback.";
+                RenderCircuitCharts();
+                RenderCircuitMetrics();
+                return;
             }
 
             _hilLastVinSlice = null;

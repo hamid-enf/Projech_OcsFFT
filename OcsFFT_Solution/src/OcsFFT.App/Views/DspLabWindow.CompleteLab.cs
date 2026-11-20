@@ -83,6 +83,8 @@ namespace Enf.OcsFFT.App.Views
         private long _ctrlHilDacGen;
         private readonly object _ctrlHilGate = new object();
         private long _ctrlHilLastEndWritten;
+        private long _ctrlHilRunId;
+        private double _ctrlHilRunRateHz;
         private DateTime _ctrlHilLastSampleUtc;
         private double _ctrlHilFixedVref = 3.3;
         private DacClock.DacClockPlan _ctrlHilClockPlan;
@@ -1808,6 +1810,8 @@ namespace Enf.OcsFFT.App.Views
             _ctrlHilActiveDacCh = reqDacCh;
             _ctrlHilLastSentCode = -1;
             _ctrlHilLastEndWritten = 0;
+            _ctrlHilRunId = hdr.RunId;
+            _ctrlHilRunRateHz = hdr.SampleRateHz;
             _ctrlHilLastSampleUtc = DateTime.UtcNow;
             _ctrlHilPid = new PidController
             {
@@ -1850,9 +1854,14 @@ namespace Enf.OcsFFT.App.Views
             if (!_ctrlHilRunning || _ctrlHilDacBusy) return;
             EnfDevice board = BoardSession.Device;
             ScopeTapRunHeader hdr = ScopeTapHub.Current;
-            if (board == null || hdr == null || hdr.RunId <= 0 || hdr.SampleRateHz <= 0.0)
+            if (board == null || hdr == null || !hdr.Running || hdr.RunId <= 0 || hdr.SampleRateHz <= 0.0
+                || hdr.RunId != _ctrlHilRunId || hdr.SampleRateHz != _ctrlHilRunRateHz)
             {
-                StopControlHilPid();
+                // An old _ctrlHilLastEndWritten can exceed the new run's
+                // cursor indefinitely; do not keep the previous DAC code.
+                StopControlHilPid(); // serialized STOP after any in-flight update
+                if (CtrlHilStatusText != null)
+                    CtrlHilStatusText.Text = "HIL PID stopped: Scope run/rate changed or capture ended; DAC STOP queued.";
                 return;
             }
 
@@ -1995,7 +2004,7 @@ namespace Enf.OcsFFT.App.Views
                     string msg;
                     lock (_ctrlHilGate)
                     {
-                        try { board.SetDacStop(dacCh); msg = "HIL PID: Stopped (DAC" + (dacCh + 1) + " confirmed off)."; }
+                        try { board.SetDacStop(dacCh); msg = "HIL PID: DAC" + (dacCh + 1) + " STOP ACK (pin voltage not measured)."; }
                         catch (Exception ex) { msg = "HIL PID: Stop FAILED (DAC state UNKNOWN): " + ex.Message; }
                     }
                     Dispatcher.BeginInvoke(new Action(delegate

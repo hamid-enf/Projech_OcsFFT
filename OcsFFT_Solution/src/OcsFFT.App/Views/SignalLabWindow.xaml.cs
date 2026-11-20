@@ -4394,6 +4394,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             byte mode = BoardDacBufferMode();
+            string bufferLabel = BoardDacBufferLabel(); // WPF control: UI thread only
             System.Threading.Tasks.Task.Run(delegate
             {
                 string verdict;
@@ -4402,14 +4403,14 @@ namespace Enf.OcsFFT.App.Views
                     bool a = board.TrySetDacBuffer(0, mode);
                     bool b = board.TrySetDacBuffer(1, mode);
                     verdict = (a && b)
-                        ? "DAC output " + BoardDacBufferLabel()
-                            + " on PA4 and PA5 (running channels switched path; table, pace and phase kept)."
-                        : "DAC output " + BoardDacBufferLabel()
+                        ? "DAC output " + bufferLabel
+                            + " on PA4 and PA5 (firmware ACK; pin not measured)."
+                        : "DAC output " + bufferLabel
                             + " is set for the next upload (this flash does not take the live switch).";
                 }
                 catch (Exception ex)
                 {
-                    verdict = "DAC output " + BoardDacBufferLabel() + " NOT applied — "
+                    verdict = "DAC output " + bufferLabel + " NOT applied — "
                         + ex.Message;
                 }
                 Dispatcher.BeginInvoke(new Action(delegate { BoardDacStatusText.Text = verdict; }));
@@ -4482,6 +4483,10 @@ namespace Enf.OcsFFT.App.Views
             EnfBoardSettings link = app != null && app.Config != null
                 ? app.Config.EnfBoard : new EnfBoardSettings();
 
+            // Capture WPF state on the dispatcher. Reading the checkbox (or
+            // its label helper) from the worker throws before any upload.
+            byte bufferMode = BoardDacBufferMode();
+            string bufferLabel = BoardDacBufferLabel();
             _boardDacBusy = true;
             SetBoardDacButtonsEnabled(false);
             BoardDacStatusText.Text = "Uploading to STM32H743 DAC (" + link.Port + ")\u2026";
@@ -4511,24 +4516,24 @@ namespace Enf.OcsFFT.App.Views
                     {
                         Enf.OcsFFT.Transport.EnfDacEcho e1 = board.SetDacWaveform(
                             0, plan1.Codes, plan1.ClockPlan.Psc, plan1.ClockPlan.Arr, plan1.TargetLoopHz,
-                            BoardDacBufferMode());   // R700b: the switch rides the config frame
+                            bufferMode);   // R700b: the switch rides the config frame
                         ok1 = e1.Received == e1.Points;
-                        parts.Add("PA4 RUNNING (" + plan1.Summary + ")");
+                        parts.Add("PA4 RUNNING per firmware (" + plan1.Summary + ")");
                     }
                     if (plan2 != null)
                     {
                         Enf.OcsFFT.Transport.EnfDacEcho e2 = board.SetDacWaveform(
                             1, plan2.Codes, plan2.ClockPlan.Psc, plan2.ClockPlan.Arr, plan2.TargetLoopHz,
-                            BoardDacBufferMode());   // R700b: the switch rides the config frame
+                            bufferMode);   // R700b: the switch rides the config frame
                         ok2 = e2.Received == e2.Points;
-                        parts.Add("PA5 RUNNING (" + plan2.Summary + ")");
+                        parts.Add("PA5 RUNNING per firmware (" + plan2.Summary + ")");
                     }
                     if (plan1 != null && plan2 != null)
                     {
                         int syncMask = board.SetDacSync();
                         parts.Add("SYNC mask=" + syncMask + " (phase-aligned @ sample 0)");
                     }
-                    verdict = "Board DAC (" + BoardDacBufferLabel() + "): "
+                    verdict = "Board DAC ACK (" + bufferLabel + "; PA4/PA5 voltage NOT measured): "
                         + string.Join("  |  ", parts.ToArray());
                 }
                 catch (Exception ex)

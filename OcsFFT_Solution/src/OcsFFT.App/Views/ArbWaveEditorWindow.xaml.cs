@@ -1774,6 +1774,10 @@ namespace Enf.OcsFFT.App.Views
                     + SignalLabDacPlanner.SupportedDacChannels(board.Capabilities) + " hardware DAC channel(s).";
                 return;
             }
+            // WPF controls belong to the dispatcher. Snapshot the buffer
+            // checkbox before dispatch: reading it in the worker throws a
+            // cross-thread exception BEFORE SET_DAC is ever put on the wire.
+            byte bufferMode = DacBufferMode();
             _dacUploadBusy = true;
             SetDacButtonsEnabled(false);
             BoardOutText.Text = "Board: uploading channel " + label + " — "
@@ -1814,9 +1818,9 @@ namespace Enf.OcsFFT.App.Views
                     // upload never happened (his "the DAC stopped reacting").
                     Enf.OcsFFT.Transport.EnfDacEcho echo = board.SetDacWaveform(
                         channelB ? 1 : 0, codes, plan.Psc, plan.Arr, target,
-                        DacBufferMode());
-                    verdict = "Board: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
-                        + " RUNNING — the board's own echo: N=" + echo.Points
+                        bufferMode);
+                    verdict = "Board ACK: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
+                        + " RUNNING per firmware (pin voltage NOT measured) — echo: N=" + echo.Points
                         + " PSC=" + echo.Psc + " ARR=" + echo.Arr
                         + " stored " + echo.Received + "/" + echo.Points
                         + " · " + pinNote
@@ -1835,12 +1839,12 @@ namespace Enf.OcsFFT.App.Views
                             ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
                                 + " samples CLIPPED (the pin saturates at 0/Vref — lower the scale/offset)"
                             : " — nothing clipped")
-                        + " · " + (DacBufferMode() == 0
+                        + " · " + (bufferMode == 0
                             ? "buffer OFF (MODE=010, R_DAC ~13k)"
                             : "buffer ON (MODE=000)")
                         + (plan.RateAboveSpec
                             ? " — [!] fs " + EngineeringFormat.Format(plan.Fs, "Hz")
-                                + (DacBufferMode() == 0
+                                + (bufferMode == 0
                                     ? " above 1 Msps on the unbuffered path: use a high-Z load"
                                     : " is above the DAC's 1 Msps buffered spec — untick \"DAC output buffer ON\" for the unbuffered path")
                             : "");
@@ -1851,11 +1855,10 @@ namespace Enf.OcsFFT.App.Views
                         + (ex.Message.IndexOf("bad command", StringComparison.OrdinalIgnoreCase) >= 0
                             ? " → the flash predates R282m (reflash the board)."
                             : "")
-                        // R282aa: a refusal never stops the channel — the pin
-                        // keeps playing the PREVIOUS program, which is exactly
-                        // how a refused retune reads as «a wildly-off weak
-                        // signal» on the bench
-                        + " — the channel keeps its PREVIOUS program (a refusal never stops it).";
+                        // Preflight refusal may preserve the old program;
+                        // config/data-stage refusal may have stopped it.
+                        // Never infer the pin's state from this exception.
+                        + " — output state unknown; check board log and PA4/PA5.";
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -1972,8 +1975,8 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     board.SetDacStop(channelB ? 1 : 0);
-                    verdict = "Board: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
-                        + " parked — the pin rests, the table stays on the board (Send arms it again).";
+                    verdict = "Board ACK: DAC " + label + (channelB ? " (PA5)" : " (PA4)")
+                        + " STOP accepted (pin voltage not measured; older firmware may leave boot tones playing).";
                 }
                 catch (Exception ex)
                 {

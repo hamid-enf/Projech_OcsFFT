@@ -46,6 +46,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _paramsExpanded = true;
         private bool _refExpanded = true;
         private volatile bool _dacBusy;
+        private ScopeTapHub.Tap _scopeIqTap;
 
         private TransmissionLineResult _txRes;
         private ImpedanceMatchResult _matchRes;
@@ -65,6 +66,7 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
             Closed += delegate
             {
+                if (_scopeIqTap != null) { _scopeIqTap.Dispose(); _scopeIqTap = null; }
                 if (_fdtdAnimTimerAh0 != null) _fdtdAnimTimerAh0.Stop();
                 if (_rfAdvSearchTimer != null) _rfAdvSearchTimer.Stop();
             };
@@ -923,24 +925,48 @@ namespace Enf.OcsFFT.App.Views
         private void OnPullScopeIq(object sender, RoutedEventArgs e)
         {
             ScopeTapRunHeader hdr = ScopeTapHub.Current;
-            if (hdr == null)
+            if (hdr == null || !hdr.Running || hdr.Channels < 2 || ScopeTapHub.Channels.Length < 2)
             {
-                RfHintText.Text = "Oscilloscope stream idle — start Oscilloscope capture to pull CH1(I) + CH2(Q).";
+                RfHintText.Text = "Start a two-channel Oscilloscope capture before pulling CH1(I) + CH2(Q).";
+                return;
+            }
+            // The scope copies only while someone owns a Tap. Subscribe on
+            // demand and wait for a NEW feed, never consume a stale ring.
+            if (_scopeIqTap == null)
+            {
+                _scopeIqTap = ScopeTapHub.Subscribe();
+                RfHintText.Text = "RF Scope tap armed. Wait for the next CH1+CH2 feed, then pull again.";
                 return;
             }
             var bI = new double[4096];
             var bQ = new double[4096];
-            int nI = ScopeTapHub.Channels[0].SnapshotLatest(bI);
-            int nQ = ScopeTapHub.Channels.Length > 1 ? ScopeTapHub.Channels[1].SnapshotLatest(bQ) : 0;
+            long endI, endQ, verI, verQ;
+            object windowI, windowQ;
+            int nI = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(
+                bI, hdr, out endI, out windowI, out verI);
+            int nQ = ScopeTapHub.Channels[1].SnapshotLatestForMeasurement(
+                bQ, hdr, out endQ, out windowQ, out verQ);
             int n = Math.Min(nI, nQ);
-            if (n < 64) { RfHintText.Text = "Need >= 64 samples on both Scope CH1 & CH2 for I/Q constellation."; return; }
-
+            // Equal feed positions and window keys are software evidence,
+            // not proof that independent ADC channels share a physical time
+            // origin. Refuse the constellation rather than invent I/Q pairs
+            // across unequal tails, changed runs or interleaving feeds.
+            if (n < 64 || endI != endQ || !Equals(windowI, windowQ)
+                || !ReferenceEquals(hdr, ScopeTapHub.Current)
+                || !ScopeTapHub.Channels[0].IsMsoSnapshotCurrent(verI)
+                || !ScopeTapHub.Channels[1].IsMsoSnapshotCurrent(verQ))
+            {
+                RfHintText.Text = "No coherent CH1/CH2 software snapshot yet (run/feed/window differs or <64 samples); retry after the next paired feed.";
+                return;
+            }
             var rxI = new double[n];
             var rxQ = new double[n];
             double rms = 0.0;
-            for (int i = 0; i < n; i++) rms += bI[i] * bI[i] + bQ[i] * bQ[i];
+            int offI = nI - n, offQ = nQ - n;
+            for (int i = 0; i < n; i++)
+                rms += bI[offI + i] * bI[offI + i] + bQ[offQ + i] * bQ[offQ + i];
             rms = Math.Sqrt(rms / n + 1e-18);
-            for (int i = 0; i < n; i++) { rxI[i] = bI[i] / rms; rxQ[i] = bQ[i] / rms; }
+            for (int i = 0; i < n; i++) { rxI[i] = bI[offI + i] / rms; rxQ[i] = bQ[offQ + i] / rms; }
 
             ModulationResult mr = ModulationMath.Analyze(rxI, rxQ, 4, null);
             _modRes = new RfIqChainResult
@@ -951,7 +977,7 @@ namespace Enf.OcsFFT.App.Views
                 BasebandWaveI = rxI, BasebandWaveQ = rxQ,
                 EvmPercent = mr.EvmPercent, EvmDb = mr.EvmDb, MerDb = mr.MerDb, Ber = mr.Ber,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Live Scope I/Q ({0} pts @ {1:F0} Hz) | EVM = {2:F2}% ({3:F2} dB) | MER = {4:F2} dB",
+                    "Scope I/Q software-paired only (physical synchrony unverified; {0} pts @ {1:F0} Hz) | fitted EVM = {2:F2}% ({3:F2} dB) | MER = {4:F2} dB",
                     n, hdr.SampleRateHz, mr.EvmPercent, mr.EvmDb, mr.MerDb)
             };
             RenderModPlotsAndMetrics();
@@ -993,8 +1019,13 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
-                    EnfDacEcho echo = board.SetDacWaveform(0, codes, clk.Psc, clk.Arr, 1000.0);
-                    msg = "RF I-Channel -> DAC1 RUNNING (" + echo.Received + " pts, clipped=" + clipped + ")";
+                    if (!SignalLabDacPlanner.IsHardwareChannelSupported(board.Capabilities, 0))
+                        throw new InvalidOperationException("Connected board has no PA4 hardware DAC.");
+                    EnfDacEcho echo = board.SetDacWaveform(0, codes, clk.Psc, clk.Arr, 1000.0, 1);
+                    msg = "RF I -> PA4: firmware RUNNING ACK (pin NOT measured; "
+                        + echo.Received + " pts, clipped=" + clipped + ", PSC=" + echo.Psc
+                        + ", ARR=" + echo.Arr + ", f=" + clk.Fout.ToString("G9", CultureInfo.InvariantCulture)
+                        + " Hz, " + clk.Path + ", buffer ON). The IQ table is looped; discontinuities can create spurs.";
                 }
                 catch (Exception ex) { msg = "RF DAC upload skipped: " + ex.Message; }
                 Dispatcher.BeginInvoke(new Action(delegate

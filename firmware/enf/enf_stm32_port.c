@@ -2922,7 +2922,15 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
 int port_dac_stop(void *ctx, uint8_t channel)
 {
     (void)ctx;
-    if (channel >= 2u || !awg_on[channel]) {
+    if (channel >= 2u) {
+        return -1;
+    }
+    /* Explicit STOP also parks the boot reference tone on this pin. The
+     * protocol cannot infer tone ownership from its uploaded-table state. */
+    if (tones_on[channel]) {
+        tones_retire_channel(channel, -1);
+    }
+    if (!awg_on[channel]) {
         return 0;                            /* idempotent */
     }
     (void)HAL_TIM_Base_Stop(awg_htim[channel]);   /* pacing off first */
