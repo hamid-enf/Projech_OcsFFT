@@ -14,6 +14,7 @@
 
 using System;
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 
 namespace Enf.OcsFFT.Core.Rf
