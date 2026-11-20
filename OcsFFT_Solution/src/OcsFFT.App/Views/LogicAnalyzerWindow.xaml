@@ -475,9 +475,9 @@
                 <!-- R171.1 (his verdict: «پنل رو که می‌بندم چارت کشیده نمی‌شه»):
                  the dock width is a NAME now, so closing the panel sets the
                  column to 0 and the chart takes every pixel — a hidden panel
-                 on an Auto/Auto-oversized column left a 430 px hole. The
+                 on an Auto/Auto-oversized column left the dock-width hole. The
                  MinWidth is lifted while closed and restored on open. -->
-            <ColumnDefinition x:Name="DecodeColumn" Width="430" MinWidth="300" MaxWidth="640" />
+            <ColumnDefinition x:Name="DecodeColumn" Width="360" MinWidth="300" MaxWidth="640" />
             </Grid.ColumnDefinitions>
             <Grid Grid.Column="0">
                 <Grid.RowDefinitions>
@@ -547,12 +547,16 @@
                                 <TextBlock Text="Request" Width="68" VerticalAlignment="Center" FontSize="11" />
                                 <ComboBox x:Name="DecodeSourceCombo" MinWidth="205" SelectedIndex="0"
                                           SelectionChanged="OnDecodeSourceChanged"
-                                          ToolTip="Actual execution is shown immediately below. This window currently streams raw lanes and decodes on the host; board decode and rebuilt clock are not connected to its acquisition path.">
-                                    <ComboBoxItem Content="Host · raw lanes" />
-                                    <ComboBoxItem Content="Board · unavailable" />
-                                    <ComboBoxItem Content="Rebuilt clock · unavailable" />
+                                          ToolTip="The main chart always decodes raw lanes on this PC. BOARD SPI requires the separate capture button below; changing this selector does not change acquisition. Rebuilt clock is not implemented.">
+                                    <ComboBoxItem Content="Host · raw chart" />
+                                    <ComboBoxItem Content="Board SPI · separate" />
+                                    <ComboBoxItem Content="Rebuilt clock · not implemented" />
                                 </ComboBox>
                             </WrapPanel>
+                            <Button x:Name="BoardSpiCaptureButton" Content="Capture BOARD SPI decoded-only…" Visibility="Collapsed"
+                                    HorizontalAlignment="Left" Margin="0,5,0,0" Padding="8,2" MinHeight="26"
+                                    Click="OnOpenBoardDecodedOnly"
+                                    ToolTip="Starts a NEW, exclusive board SPI capture with decoded frames only, in a separate window. Requires SCLK + MOSI mapped and enabled (MISO-only cannot be represented by this board slot), BOARD selected, connected compatible firmware and a stopped raw capture. It does not re-decode the raw record in this chart." />
                             <TextBlock x:Name="DecodeExecutionText" Margin="0,6,0,0" FontSize="12"
                                        FontWeight="SemiBold" Foreground="#FF34D399" TextWrapping="Wrap"
                                        Text="ACTUAL: HOST · stored/raw capture · PC decode" />

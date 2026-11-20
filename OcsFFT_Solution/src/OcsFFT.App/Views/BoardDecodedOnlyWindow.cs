@@ -42,12 +42,12 @@ namespace Enf.OcsFFT.App.Views
             var root = new DockPanel { Margin = new Thickness(14) };
             Content = root;
             var banner = new TextBlock {
-                Text = "BOARD decoded-only · one SPI engine / non-push DMA reader. "
-                     + "No raw waveform, measured clock or reconstructed physical level is available. "
-                     + "Time = board absolute sample index / applied rate. This is a NEW capture, "
-                     + "not a re-decode of the previous raw record; compare only against a separately "
-                     + "captured identical reference. Stopping may leave an undrained DMA tail; "
-                     + "the row count is NOT a lossless-completeness claim. Any refusal leaves the main LA on HOST.",
+                Text = "NEW BOARD SPI capture · decoded frames only (no raw chart or measured clock). "
+                     + "The main chart still shows the previous HOST record. Stop may leave an unknown tail.",
+                ToolTip = "Exclusive non-push DMA reader. Time = board sample index / applied sample rate. "
+                    + "This is not a re-decode of the previous raw record: compare only against a separately "
+                    + "verified identical reference. No reconstructed physical level is available. "
+                    + "An undrained stop tail is not proof of a complete capture. On refusal the main LA stays HOST.",
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
             DockPanel.SetDock(banner, Dock.Top); root.Children.Add(banner);
             _stop = new Button { Content = "Stop decoded-only capture", MinHeight = 30,

@@ -555,6 +555,13 @@ namespace Enf.OcsFFT.Charting.Views
             return Math.Max(LanePitchMin, sum);
         }
 
+        // Spare space belongs to the viewport, NOT the data geometry:
+        // time-anchored decoder bands, rails and markers still use exact
+        // signal coordinates. Compact LA views with three active channels
+        // must be able to zoom out without cutting the bottom channel off.
+        private double LaneViewPadding { get { return CompactHiddenLanes ? LaneStep * 0.75 : 0.0; } }
+        private double LaneViewSpan { get { return LaneFieldSpan() + 2.0 * LaneViewPadding; } }
+
         private double LaneAmpOf(int lane)
         {
             return EffectiveLanePitch(lane) * 0.5;
@@ -594,7 +601,7 @@ namespace Enf.OcsFFT.Charting.Views
             var axis = (NumericAxis)Chart.YAxis;
             if (axis != null)
             {
-                axis.VisibleRangeLimit = new DoubleRange(0, span);
+                axis.VisibleRangeLimit = new DoubleRange(-LaneViewPadding, span + LaneViewPadding);
                 if (axis.VisibleRange != null)
                 {
                     ApplyLaneRange(Convert.ToDouble(axis.VisibleRange.Min),
@@ -2479,8 +2486,8 @@ namespace Enf.OcsFFT.Charting.Views
                 var yAxis = Chart != null ? Chart.YAxis as NumericAxis : null;
                 if (yAxis != null)
                 {
-                    yAxis.VisibleRangeLimit = new DoubleRange(0, span);
-                    ApplyLaneRange(0.0, span);
+                    yAxis.VisibleRangeLimit = new DoubleRange(-LaneViewPadding, span + LaneViewPadding);
+                    ApplyLaneRange(-LaneViewPadding, span + LaneViewPadding);
                 }
             }
         }
@@ -2574,6 +2581,11 @@ namespace Enf.OcsFFT.Charting.Views
             if (_bandLodPending)
             {
                 _bandLodQueued = true;   // coalesce bursts into one trailing pass
+                // Pixel-space guide lines are NOT SciChart annotations. If
+                // the range moves while LOD is queued, they still carry old
+                // pixels; hiding until the next coordinate-aware redraw is
+                // safer than leaving a grid detached from the signal.
+                if (_decoderGuideCanvas != null) _decoderGuideCanvas.Children.Clear();
                 return;
             }
             _bandLodPending = true;
@@ -3022,7 +3034,7 @@ namespace Enf.OcsFFT.Charting.Views
             if (ySpan > 0)
             {
                 double yFactor = Math.Exp(cxDy / 250.0);
-                double newYSpan = Math.Max(LanePitchMin, Math.Min(LaneFieldSpan(), ySpan * yFactor));
+                double newYSpan = Math.Max(LanePitchMin, Math.Min(LaneViewSpan, ySpan * yFactor));
                 double anchorYFrac = (_laneZoomAnchorY - _lanePanGrabMin) / ySpan;
                 double newYMin = _laneZoomAnchorY - anchorYFrac * newYSpan;
                 ApplyLaneRange(newYMin, newYMin + newYSpan);
@@ -3109,7 +3121,7 @@ namespace Enf.OcsFFT.Charting.Views
                 double newXMin = _ctrlZoomAnchorSec - anchorFrac * newXSpan;
                 double ySpan = _ctrlZoomYMax - _ctrlZoomYMin;
                 double yFactor = Math.Exp(cxDy / 260.0);
-                double newYSpan = Math.Max(LanePitchMin, Math.Min(LaneFieldSpan(), ySpan * yFactor));
+                double newYSpan = Math.Max(LanePitchMin, Math.Min(LaneViewSpan, ySpan * yFactor));
                 double anchorYFrac = ySpan > 0 ? (_ctrlZoomAnchorY - _ctrlZoomYMin) / ySpan : 0.5;
                 double newYMin = _ctrlZoomAnchorY - anchorYFrac * newYSpan;
                 PushXRange(newXMin, newXMin + newXSpan);
@@ -3583,22 +3595,24 @@ namespace Enf.OcsFFT.Charting.Views
                            max + fractionOfHeight * (max - min));
         }
 
-        /// <summary>Clamp the lane window onto the rail (span preserved;
-        /// a span wider than the whole field shows the whole field).</summary>
+        /// <summary>Clamp the viewport to the lane field plus a little
+        /// breathing room in compact LA mode. Never shift actual sample,
+        /// band, marker or rail coordinates to obtain that padding.</summary>
         private void ApplyLaneRange(double min, double max)
         {
-            double rail = LaneFieldSpan();   // D-4: the sum of the pitches
+            double bottom = -LaneViewPadding;
+            double top = LaneFieldSpan() + LaneViewPadding;
             double span = max - min;
             var axis = (NumericAxis)Chart.YAxis;
             if (axis == null || !(span > 0)) return;
-            if (span >= rail)
+            if (span >= top - bottom)
             {
                 axis.AutoRange = AutoRange.Never;
-                axis.VisibleRange = new DoubleRange(0, rail);
+                axis.VisibleRange = new DoubleRange(bottom, top);
                 return;
             }
-            if (min < 0) { max -= min; min = 0; }
-            if (max > rail) { min -= max - rail; max = rail; }
+            if (min < bottom) { max += bottom - min; min = bottom; }
+            if (max > top) { min -= max - top; max = top; }
             axis.AutoRange = AutoRange.Never;
             axis.VisibleRange = new DoubleRange(min, max);
         }

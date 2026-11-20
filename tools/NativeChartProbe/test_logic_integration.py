@@ -49,6 +49,41 @@ class LogicIntegration(unittest.TestCase):
         self.assertIn('Stop Live', button.get('ToolTip', ''))
         self.assertIn('8192', button.get('ToolTip', ''))
 
+    def test_board_route_is_explicit_and_page_does_not_repeat_warnings(self):
+        xaml = ET.parse(XAML).getroot(); x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
+        button = next((e for e in xaml.iter() if e.get(x + 'Name') == 'BoardSpiCaptureButton'), None)
+        self.assertIsNotNone(button)
+        self.assertEqual('OnOpenBoardDecodedOnly', button.get('Click'))
+        self.assertIn('NEW', button.get('ToolTip', ''))
+        self.assertEqual('Collapsed', button.get('Visibility'))
+        source = next(e for e in xaml.iter() if e.get(x + 'Name') == 'DecodeSourceCombo')
+        labels = [e.get('Content', '') for e in source]
+        self.assertIn('Board SPI · separate', labels)
+        self.assertIn('Rebuilt clock · not implemented', labels)
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        summary = code.split('private void RefreshPageSummary()', 1)[1].split('private void MapDemoPin(', 1)[0]
+        self.assertNotIn('string.Join(" \\u00b7 ", res.Warnings)', summary)
+        self.assertIn('res.Warnings.Count', summary)
+        self.assertIn('DecodeRouteNote.ToolTip = detail;', code)
+        col = next(e for e in xaml.iter() if e.get(x + 'Name') == 'DecodeColumn')
+        self.assertEqual('360', col.get('Width'))
+        self.assertIn('private double _decodeDockWidth = 360.0;', code)
+
+    def test_compact_lane_padding_preserves_data_coordinates(self):
+        chart = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('CompactHiddenLanes ? LaneStep * 0.75 : 0.0', chart)
+        self.assertIn('new DoubleRange(-LaneViewPadding, span + LaneViewPadding)', chart)
+        self.assertIn('ApplyLaneRange(-LaneViewPadding, span + LaneViewPadding)', chart)
+        self.assertEqual(2, chart.count('Math.Min(LaneViewSpan, ySpan * yFactor)'))
+        self.assertIn('if (_decoderGuideCanvas != null) _decoderGuideCanvas.Children.Clear();',
+                      chart.split('private void ScheduleBandLod()', 1)[1].split('private void RenderBandsForViewport()', 1)[0])
+        # The padding is a viewport margin only, not a changed time or
+        # per-lane level coordinate. Three 8-unit lanes: [-6, 30] fit.
+        field, pad = 3 * 8, 8 * .75
+        self.assertEqual((-6, 30), (-pad, field + pad))
+        self.assertIn('double baseY = LaneBaseY(band.Lane);', chart)
+        self.assertIn('X1 = band.StartSeconds', chart)
+
     def test_actual_codebehind_delegates_and_guards_catch_a_missing_handler(self):
         # The WPF partial is valid, but two existing lexical XAML guards
         # inspect only the paired .xaml.cs file. Keep the public wiring there

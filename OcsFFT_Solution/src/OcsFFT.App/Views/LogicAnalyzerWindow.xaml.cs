@@ -262,8 +262,9 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>R171.1: the decoder dock's width while it is OPEN (the
         /// column is set to 0 when the panel is closed, so the chart takes the
-        /// space — his verdict). 430 px is the dock's shipped default.</summary>
-        private double _decodeDockWidth = 430.0;
+        /// space — his verdict). The 360 px default leaves more chart room;
+        /// the splitter still permits a wider decoder workbench.</summary>
+        private double _decodeDockWidth = 360.0;
 
         private LogicCapture _capture;
         private readonly IDecoder[] _decoders =
@@ -7248,27 +7249,33 @@ namespace Enf.OcsFFT.App.Views
                         ? "ACTUAL: HOST · arming raw capture · PC decode"
                         : "ACTUAL: HOST · raw lanes streamed · PC decode")
                     : "ACTUAL: HOST · stored/raw capture · PC decode";
-            string route = _decodeDecision.FellBack
-                ? "Requested " + DecodeSourceArbiter.LabelOf(_decodeDecision.Requested)
-                  + " → HOST fallback: " + _decodeDecision.Reason
-                : "Requested host → HOST active.";
-            if (_boardDecodedOnlyWindow != null)
-                route += " Separate BOARD SPI capture is active in its own no-raw result window; "
-                    + "these MAIN-chart rows remain HOST from the prior raw record.";
-            int lanes = DigitalWireBudget.LaneBits(ActiveLaneMask16());
-            string leg = _liveRunning ? "Live" : "Last live run";
-            if (_liveWirePath == 1)
-                route += " " + leg + " push: " + lanes + " requested lane(s), RLE/bit-packed per block when supported.";
-            else if (_liveWirePath == 2)
-                route += " " + leg + " poll: " + lanes + " requested lane(s), "
-                    + (_livePackedPollObserved
-                        ? "bit-packed reply observed; encoding chosen per block."
-                        : "no packed reply observed; RLE or packed depends on firmware and block.");
-            else if (_liveWirePath == 3)
-                route += " " + leg + ": legacy finite bursts (gaps between bursts).";
-            else
-                route += " No live wire mode armed yet.";
+            // The selector is a request, NOT a routing switch. Make the one
+            // real board action discoverable without making the status card
+            // a scrolling explanation of the transport on every decode.
+            if (BoardSpiCaptureButton != null)
+                BoardSpiCaptureButton.Visibility = _decodeSourceRequested == (int)DecodeSource.Board
+                    ? Visibility.Visible : Visibility.Collapsed;
+            string route = _boardDecodedOnlyWindow != null
+                ? "BOARD SPI: separate decoded-only capture. Main chart/rows stay HOST."
+                : _decodeSourceRequested == (int)DecodeSource.Board
+                    ? "Main chart is HOST. Use the button above for a NEW BOARD SPI capture (no raw waveform)."
+                : _decodeSourceRequested == (int)DecodeSource.BoardRebuiltClock
+                    ? "Rebuilt clock is not implemented; main chart stays HOST."
+                    : "Raw lanes → PC decoder. No board decode in this chart.";
             DecodeRouteNote.Text = route;
+            // Keep the full refusal and observed wire path on demand, not
+            // permanently wrapped into the narrow dock. No diagnostics lost.
+            string detail = _decodeDecision.FellBack
+                ? "Request fell back: " + _decodeDecision.Reason : "HOST active.";
+            int lanes = DigitalWireBudget.LaneBits(ActiveLaneMask16());
+            if (_liveWirePath == 1)
+                detail += " Last raw Live push: " + lanes + " lane(s); encoding chosen per block (RLE/packed where supported).";
+            else if (_liveWirePath == 2)
+                detail += " Last raw Live poll: " + lanes + " lane(s); packed reply "
+                    + (_livePackedPollObserved ? "observed." : "not observed (firmware dependent). ");
+            else if (_liveWirePath == 3)
+                detail += " Last raw run: finite bursts with gaps between bursts.";
+            DecodeRouteNote.ToolTip = detail;
         }
 
         /// <summary>R655 (B-5/B15): how much raw lane data this side still
@@ -8431,19 +8438,29 @@ namespace Enf.OcsFFT.App.Views
                     ? " · " + offLaneSkips.ToString(CultureInfo.InvariantCulture)
                       + " skipped (its pins are switched off on the Lanes page)"
                     : "")
-                + " · " + summary.ToString()
-                + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows total"
+                + (failCount > 0 ? " · " + summary.ToString() : " · ")
+                + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows"
                 + (liveSnapshot
-                    ? " · Live latest contiguous " + decodeCapture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                    ? " · Live " + decodeCapture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
                       + " samples at " + FormatRate((int)decodeCapture.SampleRateHz)
                     : "")
-                + " (one band colour per instance; errors stay red)"
                 + DescribeBandBudgetR714()
-                + DescribeDecodeSweep(pass)
+                + (pass.Plan != null && pass.Plan.TotalWindows > 1
+                    ? " · sweep " + pass.Plan.Count.ToString(CultureInfo.InvariantCulture)
+                      + "/" + pass.Plan.TotalWindows.ToString(CultureInfo.InvariantCulture)
+                      + (pass.Plan.UncoveredSamples > 0
+                          ? " · " + pass.Plan.UncoveredSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples pending" : " · complete")
+                    : "")
                 + (noteCount > 0
                     ? "  \u00b7  \u26a0 " + noteCount.ToString(CultureInfo.InvariantCulture)
                       + (noteCount == 1 ? " note" : " notes") + " \u2014 button at right"
                     : "");
+            // Full sweep/provenance details remain accessible on demand;
+            // the always-visible line is one answer, not a paragraph.
+            HintText.ToolTip = "Most recent decode pass: " + summary.ToString() + DescribeDecodeSweep(pass)
+                + " · Decoder diagnostics: " + noteCount.ToString(CultureInfo.InvariantCulture)
+                + " (open Notes for full caveats).";
             // R666 (A-PC-03): the pass that just landed owns the hint. The
             // callers used to print the return value; an answer that
             // arrives later has to print itself.
@@ -8492,18 +8509,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 return string.Empty;
             }
-            return "  \u00b7  (!) chart shows "
-                + drawn.ToString("N0", CultureInfo.InvariantCulture) + " of "
+            return "  \u00b7  \u26a0 chart "
+                + drawn.ToString("N0", CultureInfo.InvariantCulture) + "/"
                 + offered.ToString("N0", CultureInfo.InvariantCulture)
-                + " bands — past " + DigitalLaneChart.BandBoxBudgetPublic.ToString(
+                + " bands (" + DigitalLaneChart.BandBoxBudgetPublic.ToString(
                     CultureInfo.InvariantCulture)
-                + " boxes the chart keeps every (n/"
-                + DigitalLaneChart.BandBoxBudgetPublic.ToString(CultureInfo.InvariantCulture)
-                + ")th band and drops the rest, so what you see is a UNIFORM"
-                + " SAMPLE, not a summary: an error band is as likely to be"
-                + " dropped as any other. Zoom in to resolve them, or read the"
-                + " row table, which holds all "
-                + offered.ToString("N0", CultureInfo.InvariantCulture) + ".";
+                + "-box uniform sample; errors may be hidden). Zoom or use the full row table.";
         }
 
         /// <summary>R707: the standing hint a pass prefixes itself to.
@@ -9365,7 +9376,12 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (res.Warnings != null && res.Warnings.Count > 0)
                 {
-                    sb.Append(" \u00b7 (!) ").Append(string.Join(" \u00b7 ", res.Warnings));
+                    // Warnings are already retained, deduplicated and
+                    // scrollable in the explicit notes drawer. Do not repeat
+                    // the entire SPI dissertation in this narrow page header.
+                    sb.Append(" \u00b7 \u26a0 ")
+                        .Append(res.Warnings.Count.ToString(CultureInfo.InvariantCulture))
+                        .Append(" diagnostics (open Notes above)");
                 }
             }
             PageSummaryText.Text = sb.ToString();
@@ -11691,7 +11707,7 @@ namespace Enf.OcsFFT.App.Views
             if (DecodePanel == null) return;
             bool open = DecodePanel.Visibility != Visibility.Visible;
             // R171.1 (his verdict: «پنل رو که می‌بندم، چارت کشیده نمی‌شه»): the
-            // column kept its 430 px while the panel was collapsed, so the
+            // column kept its dock width while the panel was collapsed, so the
             // chart never took the space. The width is now REMEMBERED and the
             // column goes to ZERO on close (and its MinWidth with it — a
             // MinWidth of 300 would hold the hole open).
