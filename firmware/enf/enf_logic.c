@@ -47,14 +47,17 @@ uint8_t ENF_LogicCheckRate(uint32_t rate_hz)
 }
 
 /* R174.12: mode-aware rate ceiling — 10 MS/s in normal concurrent mode, up to
- * experimental TIM4 / 6 (40 MS/s) when competing DMA/SDRAM engines (ADC, DAC/TestTones,
+ * experimental TIM4 / 5 (48 MS/s) when competing DMA/SDRAM engines (ADC, DAC/TestTones,
  * PWM Pattern) have been hardware-quiesced via Max-Performance mode.
- * The divider is exactly 6 (reported integer rate 40,000,000 Hz); sustained
+ * The divider is exactly 5 (reported integer rate 48,000,000 Hz); sustained
  * board capture is not verified here. */
 uint8_t ENF_LogicCheckRateMode(uint32_t rate_hz, uint8_t maxperf)
 {
     uint32_t ceiling = (maxperf != 0u) ? ENF_LOGIC_MAXPERF_RATE : ENF_LOGIC_MAX_RATE;
-    if (rate_hz < ENF_LOGIC_MIN_RATE || rate_hz > ceiling) {
+    if (rate_hz < ENF_LOGIC_MIN_RATE || rate_hz > ceiling
+        || ENF_LogicSolveTimerRate(ENF_LOGIC_TIM_CLK_HZ, rate_hz, NULL, NULL) == 34285714u) {
+        /* Retire TIM4 / 7 after the board report: never silently quantize a
+         * nearby custom request to the same removed divider. */
         return ENF_ST_PARAM;
     }
     return ENF_ST_OK;

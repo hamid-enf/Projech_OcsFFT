@@ -3798,6 +3798,13 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     if (depth < 16u || depth > ceiling) {
         return ENF_LOGIC_ERR_CONFIG;
     }
+    /* Resolve/refuse before disarming any existing DMA capture. A direct
+     * port caller must not turn retired /7 into a destructive failed arm. */
+    solved_rate = ENF_LogicSolveTimerRate(ENF_TIM_CLK, rate_hz, &psc, &arr);
+    if (solved_rate == 0u || (psc == 0u && arr == 6u)
+        || arr == 0u || arr > 65535u) {
+        return ENF_LOGIC_ERR_CONFIG;
+    }
     if (la_timer_busy()) {
         return ENF_LOGIC_ERR_TIMER_OWNED;    /* TIM4 is a PWM output right now */
     }
@@ -3807,15 +3814,6 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     la_circular_mode = 0u;
     if (la_pick_streams() < ((groups & ENF_LOGIC_GROUP_D) != 0u ? 2 : 1)) {
         return ENF_LOGIC_ERR_STREAM_BUSY;   /* patterns own every DMA2 stream */
-    }
-
-    /* R174.12: exact TIM4 integer-divisor clock law (ENF_TIM_CLK = 240 MHz) */
-    solved_rate = ENF_LogicSolveTimerRate(ENF_TIM_CLK, rate_hz, &psc, &arr);
-    if (solved_rate == 0u) {
-        return ENF_LOGIC_ERR_CONFIG;
-    }
-    if (arr == 0u || arr > 65535u) {
-        return ENF_LOGIC_ERR_CONFIG;
     }
 
     __HAL_RCC_TIM4_CLK_ENABLE();

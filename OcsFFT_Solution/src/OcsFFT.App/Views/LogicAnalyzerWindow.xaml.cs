@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _maxPerfGuard = false;
         // R174.12: Oscilloscope-style dual rate sliders (Decade + Mantissa) +
         // STM32H743 ceiling gate (sliders move freely; board runs are blocked
-        // whenever the dial sits above 10 MS/s normal / 40 MS/s experimental Max-Perf).
+        // whenever the dial sits above 10 MS/s normal / 48 MS/s experimental Max-Perf).
         private bool _rateDialGuard = false;
         private bool _rateOverCeiling = false;
         private double _dialRequestedRate = 1000000.0;
@@ -577,7 +577,7 @@ namespace Enf.OcsFFT.App.Views
             if (RateRangeText != null)
             {
                 RateRangeText.Text = FormatRate(LogicLaws.MinRateHz) + " .. "
-                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..40 MS/s experimental Max-Perf)";
+                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..48 MS/s experimental Max-Perf)";
             }
             if (RateBox != null)
             {
@@ -2516,6 +2516,12 @@ namespace Enf.OcsFFT.App.Views
             int psc, arr;
             int exactHz = LogicLaws.SolveTimerRate((int)Math.Round(requestedHz), out psc, out arr);
             int div = (psc + 1) * (arr + 1);
+            if (psc == 0 && arr == 6)
+            {
+                RateDialVerdict.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+                RateDialVerdict.Text = "TIM4 / 7 retired — run blocked";
+                return;
+            }
             RateDialVerdict.Foreground = (TryFindResource("Brush.TextDim") as System.Windows.Media.Brush)
                 ?? new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xA5));
             if (Math.Abs(exactHz - requestedHz) < 0.5)
@@ -2560,8 +2566,16 @@ namespace Enf.OcsFFT.App.Views
                     + " exceeds the configured STM32H743 rate limit (" + FormatRate(ceiling)
                     + ") \u2014 board Capture and \u25cf Live are blocked until lowered"
                     + (!IsMaxPerfActive() && dialHz <= LogicLaws.MaxPerfRateHz
-                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 40 MS/s experimental)."
+                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 48 MS/s experimental)."
                         : ".");
+                return;
+            }
+            if (LogicLaws.IsRetiredTimerStep((int)dialHz))
+            {
+                _rateOverCeiling = true;
+                UpdateRateDialVerdict(dialHz, false);
+                HintText.Text = "TIM4 / 7 (~34.286 MS/s) is retired after the board test; "
+                    + "board Capture and Live are blocked at this divider. Select 30 or 40 MS/s.";
                 return;
             }
             _rateOverCeiling = false;
@@ -2603,7 +2617,7 @@ namespace Enf.OcsFFT.App.Views
             bool maxPerf = IsMaxPerfActive();
             if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
-                // Selecting 20, 24, 30, 34.286 or 40 MS/s first quiesces the board.
+                // Selecting 20, 24, 30, 40 or 48 MS/s first quiesces the board.
                 // The toggle defaults to the experimental maximum: restore the
                 // selected preset after the quiesce ACK so 20 stays 20.
                 if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true) && MaxPerfCheck != null)
@@ -2665,7 +2679,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (wanted >= 1000.0)
                 {
-                    HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
+                    HintText.Text = LogicLaws.IsRetiredTimerStep((int)Math.Round(wanted))
+                        ? "TIM4 / 7 retired after the board test; Capture and Live blocked. Use 30 or 40 MS/s."
+                        : "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
                         + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(ceiling)
                         + ") \u2014 the capture keeps " + FormatRate(_captureRate) + " until the box holds a rate inside it.";
                 }
@@ -3162,7 +3178,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (40 MS/s experimental)."
+                        ? " or tick Max-performance LA (48 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return null;
             }
@@ -3356,7 +3372,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (40 MS/s experimental)."
+                        ? " or tick Max-performance LA (48 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return;
             }
@@ -6621,6 +6637,11 @@ namespace Enf.OcsFFT.App.Views
         /// restricted here: its depth is already the depth he asked for.</summary>
         private long LiveDecodeSpanSamples()
         {
+            return LogicLaws.LiveDecodeSpanForRate(RequestedLiveDecodeSpanSamples(), _liveRate);
+        }
+
+        private long RequestedLiveDecodeSpanSamples()
+        {
             int index = DecodeSpanCombo != null ? DecodeSpanCombo.SelectedIndex : 2;
             switch (index)
             {
@@ -7091,7 +7112,11 @@ namespace Enf.OcsFFT.App.Views
                 // row answers "widen the decode span". Name the binding
                 // constraint instead, and only advise widening when widening
                 // is what would actually help.
+                long selectedSpan = RequestedLiveDecodeSpanSamples();
                 long askedSpan = LiveDecodeSpanSamples();
+                if (selectedSpan > askedSpan)
+                    text += " · high-rate Live: newest 5 ms (" + askedSpan.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples) per pass; Stop decodes the frozen capture (up to 5 M newest samples)";
                 if (askedSpan > int.MaxValue) askedSpan = int.MaxValue;
                 long window = LiveRecord.WindowCap((int)askedSpan, newestRun);
                 if (window > held) window = held;
@@ -7107,7 +7132,7 @@ namespace Enf.OcsFFT.App.Views
                         + " asked for \u2014 a seam ends it, and no decoder may read"
                         + " across one, so a wider span cannot reach past it";
                 }
-                if (held > plan.TotalSamples && !runBinds)
+                if (held > plan.TotalSamples && !runBinds && selectedSpan <= askedSpan)
                 {
                     text += " \u00b7 live record holds "
                         + held.ToString("N0", CultureInfo.InvariantCulture)
@@ -7406,8 +7431,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R604: the honest bandwidth line (his «۲۰ مگاسمپل …
-        /// الکیه»). The Max-Perf sheet advertises experimental 40 MS/s; sixteen raw
-        /// lane-words at that rate are ~80 MB/s against a link that carries
+        /// الکیه»). The Max-Perf sheet advertises experimental 48 MS/s; sixteen raw
+        /// lane-words at that rate are ~96 MB/s against a link that carries
         /// about 10. This does the arithmetic for the lanes he actually
         /// enabled, names the encoding that wins, and says whether it fits —
         /// in the same sentence as the number, never in a manual.</summary>

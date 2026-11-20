@@ -8383,18 +8383,27 @@ int main(void)
              * This tests protocol acceptance, NOT sustainable DMA/link rate. */
             hi[2] = 0x92u; hi[3] = 0x28u; hi[4] = 0x0Bu; hi[5] = 0x02u;
             feed_cmd(ENF_CMD_SET_LOGIC, 197, hi, k);
-            check("logic: experimental TIM4 / 7 accepted in Max-Perf mode",
-                  dg_store[dg_count - 1][17] == ENF_ST_OK
-                  && dev.logic.rate_hz == 34285714u);
+            check("logic: retired TIM4 / 7 refused even in Max-Perf mode",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            /* A nearby custom request quantizing to /7 is refused too. */
+            hi[2] = 0x80u; hi[3] = 0x35u; hi[4] = 0x0Eu; hi[5] = 0x02u; /* 34,485,632 */
+            feed_cmd(ENF_CMD_SET_LOGIC, 201, hi, k);
+            check("logic: nearby request mapping to retired /7 refused",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
             /* TIM4 / 6 is exact 40,000,000 Hz = 0x02625A00. Protocol only. */
             hi[2] = 0x00u; hi[3] = 0x5Au; hi[4] = 0x62u; hi[5] = 0x02u;
             feed_cmd(ENF_CMD_SET_LOGIC, 198, hi, k);
             check("logic: experimental 40 MS/s accepted in Max-Perf mode",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.rate_hz == 40000000u);
-            hi[2] = 0x01u; /* 40,000,001 exceeds the request ceiling */
+            /* TIM4 / 5 = 48 MS/s = 0x02DC6C00, unverified on board. */
+            hi[2] = 0x00u; hi[3] = 0x6Cu; hi[4] = 0xDCu; hi[5] = 0x02u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 200, hi, k);
+            check("logic: experimental 48 MS/s accepted in Max-Perf mode",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK && dev.logic.rate_hz == 48000000u);
+            hi[2] = 0x01u; /* 48,000,001 exceeds the request ceiling */
             feed_cmd(ENF_CMD_SET_LOGIC, 199, hi, k);
-            check("logic: above experimental 40 MS/s request refused",
+            check("logic: above experimental 48 MS/s request refused",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 193, &mp_off, 1u);
             check("logic: LOGIC_MAXPERF(0) drops rate back to safe 1 MS/s window",
@@ -8403,7 +8412,7 @@ int main(void)
                   && dev.logic.rate_hz == 1000000u);
             hi[2] = 0x00u;
             feed_cmd(ENF_CMD_SET_LOGIC, 196, hi, k);
-            check("logic: experimental 40 MS/s requires Max-Perf",
+            check("logic: experimental 48 MS/s requires Max-Perf",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
         }
 

@@ -152,7 +152,7 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>R174.12 / R187: toggle hardware Max-Performance mode on the STM32H7
         /// (quiesces ADC streaming, DAC/AWG, boot 20 kHz TestTones, and PWM
-        /// Pattern DMA2 transfers, unlocking experimental TIM4 / 6 (40 MS/s). Synchronizes host _state
+        /// Pattern DMA2 transfers, unlocking experimental TIM4 / 5 (48 MS/s). Synchronizes host _state
         /// via Stop() before enabling, and re-applies any active host DAC/AWG
         /// waveforms via ReapplyActiveDacCalibration() upon disabling.</summary>
         public bool SetLogicMaxPerf(bool enable)
