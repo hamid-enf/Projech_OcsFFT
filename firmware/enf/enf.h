@@ -261,6 +261,7 @@ typedef struct {
 #define ENF_ENC_FEAT_CONTINUATION 0x0001u  /* honours the 0x1B flags byte */
 #define ENF_ENC_FEAT_HELD_START   0x0002u  /* R189 hold_start + 0x23 release */
 #define ENF_ENC_FEAT_FINITE_REPEAT 0x0004u /* R189 DMA_NORMAL burst count */
+#define ENF_ENC_FEAT_SHARED_TIM1  0x0008u /* held TIM1 CH1/CH2N/CH3N share counter via DMAMUX */
 
 /* R681: byte 1 of a 0x1B payload was a hard-zero "reserved" pad that
  * the parser REJECTED when non-zero, so the host may only send these
@@ -1975,6 +1976,9 @@ typedef struct ENF_Port {
      * 1 = ON/buffered (MODE=000), 2 = Auto (ON <= 1 MS/s, OFF > 1 MS/s).
      * Appended LAST (the R118 law). */
     void     (*dac_set_buffer)(void *ctx, uint8_t channel, uint8_t buffer_mode);
+    /* Opt-in only on ports which fan one TIM1_UP event to distinct CCR DMA
+     * streams and arm an entire held group atomically. Appended LAST. */
+    uint8_t pwm_pattern_shared_tim1;
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

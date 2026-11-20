@@ -1637,8 +1637,9 @@ static int pwm_bdtr(TIM_HandleTypeDef *h, uint8_t dtg)
     return (HAL_TIMEx_ConfigBreakDeadTime(h, &bdtr) == HAL_OK) ? 0 : -1;
 }
 
-static int pwm_engine_apply(uint8_t output, uint16_t psc, uint32_t arr,
-                            uint32_t ccr, uint8_t dtg, uint8_t invert)
+static int pwm_engine_apply_mode(uint8_t output, uint16_t psc, uint32_t arr,
+                                 uint32_t ccr, uint8_t dtg, uint8_t invert,
+                                 uint8_t start_counter)
 {
     const PwmHw *hw = &pwm_hw[output];
     const ENF_PwmBoardEntry *be = &ENF_PWM_BOARD[output];
@@ -1719,12 +1720,18 @@ static int pwm_engine_apply(uint8_t output, uint16_t psc, uint32_t arr,
     if (t->advanced) {
         hw->tim->BDTR |= TIM_BDTR_MOE;
     }
-    hw->tim->CR1 |= TIM_CR1_CEN;
+    if (start_counter) hw->tim->CR1 |= TIM_CR1_CEN;
     t->run_mask = (uint8_t)(t->run_mask | (uint8_t)(1u << output));
     if (output == 7u) {
         pwm_on = 1;
     }
     return 0;
+}
+
+static int pwm_engine_apply(uint8_t output, uint16_t psc, uint32_t arr,
+                            uint32_t ccr, uint8_t dtg, uint8_t invert)
+{
+    return pwm_engine_apply_mode(output, psc, arr, ccr, dtg, invert, 1u);
 }
 
 static int pwm_engine_stop(uint8_t output)
@@ -1752,7 +1759,12 @@ static int pwm_engine_stop(uint8_t output)
     return 0;
 }
 
+/* A finished DMA_NORMAL keeps the idle CCR driven. This is NOT static
+ * PWM ownership; it may be re-armed by the next paced protocol segment. */
+static uint8_t pat_idle_mask;
+
 static void pat_halt_channel(uint8_t tim_slot, uint32_t channel);
+static uint8_t pat_has_sibling(uint8_t tim_slot, uint32_t channel);
 
 static int port_pwm_apply(void *ctx, uint8_t output, uint16_t psc,
                           uint32_t arr, uint32_t ccr, uint8_t dtg,
@@ -1764,7 +1776,12 @@ static int port_pwm_apply(void *ctx, uint8_t output, uint16_t psc,
     }
     /* R151 defensive interlock (the core halts by law; the legacy
      * ENF_PWM_Setup shim lands here without the protocol) */
+    /* A static retune of the shared counter must not corrupt live DMA
+     * patterns on sibling channels. */
+    if (pat_has_sibling(pwm_hw[output].tim_slot, pwm_hw[output].channel))
+        return -1;
     pat_halt_channel(pwm_hw[output].tim_slot, pwm_hw[output].channel);
+    pat_idle_mask &= (uint8_t)~(1u << output);
     return pwm_engine_apply(output, psc, arr, ccr, dtg, invert);
 }
 
@@ -1777,10 +1794,11 @@ static int port_pwm_stop(void *ctx, uint8_t output)
     return pwm_engine_stop(output);
 }
 /* ---- R151: the pattern engine (SET_PWM_PATTERN) ------------------------
- * Per docs/PWM_PATTERN_DESIGN.md: one DMA2 stream per patterned TIMER
- * (its single update request), a circular ROTATE-BY-TWO word buffer
- * (active=T0, preload=T1, DMA feeds T2..T0 cyclically — the pin emits
- * the table exactly, forever, with zero CPU). Requests per the
+ * One DMA2 stream per patterned COMPARE CHANNEL; multiple DMAMUX channels
+ * may select the same timer update request (TIM1 CH1/CH2/CH3). A circular
+ * ROTATE-BY-TWO word buffer holds active=T0, preload=T1 and DMA feeds
+ * T2..T0 cyclically. The group is held until all CCRs are primed; no CPU
+ * runs during steady-state playback. Requests per the
  * shipped HAL header: TIM1_UP 15, TIM5_UP 59, TIM16_UP 110,
  * TIM17_UP 112. TIM12 has no DMA request in silicon (the core
  * refuses its output by the flag law; this code never sees it).
@@ -1798,6 +1816,9 @@ typedef struct {
     uint8_t  output_idx;   /* R189: descriptor output index (0..7) */
     uint8_t  finite_mode;  /* R189: 1 when DMA_NORMAL burst (1x / Nx) */
     uint8_t  held;         /* R189: 1 while timer counter held at CNT=0 */
+    uint16_t psc;          /* reject incompatible shared-counter plans */
+    uint32_t arr;
+    uint32_t first_ccr, second_ccr; /* re-prime ALL shared channels at release */
 } PatSlot;
 
 static PatSlot pat_slots[PAT_POOL];
@@ -1820,19 +1841,14 @@ ENF_STATIC_ASSERT(sizeof(pat_buf) == ENF_PAT_POOL_BYTES,
 static DMA_Stream_TypeDef *const pat_streams[PAT_POOL] = {
     DMA2_Stream0, DMA2_Stream1, DMA2_Stream2, DMA2_Stream3
 };
-static int8_t pat_by_tim[PWM_SLOT_COUNT];
 static uint8_t pat_inited;
 
 static void pat_ensure_init(void)
 {
-    int i;
     if (pat_inited) {
         return;
     }
     pat_inited = 1;
-    for (i = 0; i < PWM_SLOT_COUNT; i++) {
-        pat_by_tim[i] = -1;
-    }
     /* DMA2's clock only: H743 has NO DMAMUX clock-enable bit (the mux
      * rides the DMA controllers' clock domain — Cube's MX_DMA_Init
      * never enables one either; his bench link error proved the point,
@@ -1851,41 +1867,59 @@ static uint32_t pat_request_for(uint8_t tim_slot)
     }
 }
 
-/* halt the pattern on one timer slot (stream off, request off) */
+/* A DMAMUX update request may feed several DMA2 streams. Each stream
+ * owns ONE compare register; the timer counter and update event are shared.
+ * No update request is enabled until ALL held channels have been re-primed. */
+static int8_t pat_find_output(uint8_t output)
+{
+    int8_t i;
+    for (i = 0; i < PAT_POOL; i++) {
+        if (pat_slots[i].used && pat_slots[i].output_idx == output) return i;
+    }
+    return -1;
+}
+
 static void pat_halt_slot(int8_t idx)
 {
     PatSlot *s;
-    if (idx < 0 || idx >= PAT_POOL) {
-        return;
-    }
+    int i, siblings = 0;
+    if (idx < 0 || idx >= PAT_POOL) return;
     s = &pat_slots[idx];
-    if (!s->used) {
-        return;
-    }
-    /* the timer comes from the slot's own record */
-    {
-        uint8_t o;
-        for (o = 0; o < ENF_PWM_OUTPUT_COUNT; o++) {
-            if (pwm_hw[o].tim_slot == s->tim_slot) {
-                pwm_hw[o].tim->DIER &= ~TIM_DIER_UDE;
-                break;
-            }
-        }
-    }
+    if (!s->used) return;
     (void)HAL_DMA_Abort(&s->hdma);
     s->used = 0;
-    if (pat_by_tim[s->tim_slot] == idx) {
-        pat_by_tim[s->tim_slot] = -1;
+    for (i = 0; i < PAT_POOL; i++) {
+        if (pat_slots[i].used && pat_slots[i].tim_slot == s->tim_slot)
+            siblings++;
     }
+    if (!siblings) pwm_hw[s->output_idx].tim->DIER &= ~TIM_DIER_UDE;
+}
+
+static uint8_t pat_has_sibling(uint8_t tim_slot, uint32_t channel)
+{
+    int i;
+    for (i = 0; i < PAT_POOL; i++)
+        if (pat_slots[i].used && pat_slots[i].tim_slot == tim_slot
+            && pat_slots[i].channel != channel) return 1u;
+    return 0u;
 }
 
 static void pat_halt_channel(uint8_t tim_slot, uint32_t channel)
 {
-    int8_t idx;
+    int8_t i;
     pat_ensure_init();
-    idx = pat_by_tim[tim_slot];
-    if (idx >= 0 && pat_slots[idx].used && pat_slots[idx].channel == channel) {
-        pat_halt_slot(idx);
+    for (i = 0; i < PAT_POOL; i++) {
+        if (pat_slots[i].used && pat_slots[i].tim_slot == tim_slot
+            && pat_slots[i].channel == channel) {
+            uint8_t old_output = pat_slots[i].output_idx;
+            pat_halt_slot(i);
+            pat_idle_mask &= (uint8_t)~(1u << old_output);
+            /* TIM17 CH1/CH1N are distinct pins but ONE CCR: last
+             * owner wins and the previous pin must be disabled. */
+            if (pwm_hw[old_output].tim_slot == tim_slot
+                && pwm_hw[old_output].channel == channel)
+                (void)pwm_engine_stop(old_output);
+        }
     }
 }
 
@@ -1915,12 +1949,21 @@ static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
             const DMA_Stream_TypeDef *st =
                 (const DMA_Stream_TypeDef *)pat_slots[i].hdma.Instance;
             if (st == NULL || st->NDTR == 0u) {
+                pat_idle_mask |= (uint8_t)(1u << pat_slots[i].output_idx);
                 pat_halt_slot((int8_t)i);
             }
         }
     }
+    /* One point needs no DMA. Never retune an active shared timer. */
+    if (points == 1u && hold_start == 0u) {
+        for (i = 0; i < PAT_POOL; i++)
+            if (pat_slots[i].used && pat_slots[i].tim_slot == hw->tim_slot
+                && pat_slots[i].channel != hw->channel)
+                return -1;
+    }
     /* one driver per channel: any pattern on THIS channel dies first */
     pat_halt_channel(hw->tim_slot, hw->channel);
+    pat_idle_mask &= (uint8_t)~(1u << output);
     if (points == 1u && hold_start == 0u) {
         /* a 1-word pattern IS a static duty — no DMA claimed */
         return pwm_engine_apply(output, psc, arr, table[0], dtg, invert);
@@ -1932,10 +1975,27 @@ static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
             && ((uint32_t)repeat_count * (uint32_t)points) > ((uint32_t)ENF_PAT_MAX_POINTS + 1u)) {
         return -1;
     }
-    /* the timer has ONE update request: a pattern on a sister channel
-     * of this timer yields to the new one (last wins, like PSC/ARR) */
-    if (pat_by_tim[hw->tim_slot] >= 0) {
-        pat_halt_slot(pat_by_tim[hw->tim_slot]);
+    /* A held group cannot take over a static PWM sibling: retuning its
+     * shared counter would silently change that output's frequency. */
+    if (hold_start) {
+        uint8_t o;
+        for (o = 0; o < ENF_PWM_OUTPUT_COUNT; o++) {
+            if (o != output && pwm_hw[o].tim_slot == hw->tim_slot
+                && (pwm_tim[hw->tim_slot].run_mask & (uint8_t)(1u << o))
+                && pat_find_output(o) < 0
+                && !(pat_idle_mask & (uint8_t)(1u << o)))
+                return -1;
+        }
+    }
+    /* Shared TIM1 channels are allowed only as held patterns with exactly
+     * matching PSC/ARR; never reconfigure an actively ticking sibling. */
+    for (i = 0; i < PAT_POOL; i++) {
+        PatSlot *other = &pat_slots[i];
+        if (other->used && other->tim_slot == hw->tim_slot) {
+            if (!hold_start || !other->held || other->psc != psc
+                || other->arr != arr || other->channel == hw->channel)
+                return -1;
+        }
     }
     for (i = 0; i < PAT_POOL; i++) {
         /* R171.2: a slot whose stream a RUNNING capture holds is not free —
@@ -1952,7 +2012,8 @@ static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
     }
     s = &pat_slots[idx];
     /* the static law first: clocks, pin, init, BDTR, CCR=T0, driven */
-    if (pwm_engine_apply(output, psc, arr, table[0], dtg, invert) != 0) {
+    if (pwm_engine_apply_mode(output, psc, arr, table[0], dtg, invert,
+                              (uint8_t)(hold_start == 0u)) != 0) {
         return -1;
     }
     if (hold_start != 0u) {
@@ -1969,7 +2030,8 @@ static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
         s->finite_mode = (repeat_count > 0u) ? 1u : 0u;
         s->held = (hold_start != 0u) ? 1u : 0u;
         s->used = 1u;
-        pat_by_tim[hw->tim_slot] = idx;
+        s->psc = psc; s->arr = arr;
+        s->first_ccr = table[0]; s->second_ccr = table[0];
         return 0;
     }
     chIdx = (hw->channel >> 2) & 0x3u;
@@ -2037,15 +2099,15 @@ static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
     s->finite_mode = (repeat_count > 0u) ? 1u : 0u;
     s->held = (hold_start != 0u) ? 1u : 0u;
     s->used = 1;
-    pat_by_tim[hw->tim_slot] = idx;
+    s->psc = psc; s->arr = arr;
+    s->first_ccr = table[0]; s->second_ccr = table[1];
     if (HAL_DMA_Start(&s->hdma, (uint32_t)(uintptr_t)pat_buf[idx],
                       (uint32_t)(uintptr_t)ccr_reg, dma_words) != HAL_OK) {
         s->used = 0;
         s->held = 0;
-        pat_by_tim[hw->tim_slot] = -1;
         return -1;
     }
-    hw->tim->DIER |= TIM_DIER_UDE;
+    if (!hold_start) hw->tim->DIER |= TIM_DIER_UDE;
     return 0;
 }
 
@@ -2061,50 +2123,68 @@ static int port_pwm_pattern_apply(void *ctx, uint8_t output,
 static uint8_t port_pwm_pattern_sync_start(void *ctx, uint8_t output_mask)
 {
     TIM_TypeDef *tims[PAT_POOL];
-    uint8_t tim_count = 0u;
-    uint8_t started_mask = 0u;
+    uint8_t tim_count = 0u, started_mask = 0u;
     uint32_t i, k;
     (void)ctx;
     pat_ensure_init();
+    /* Refuse a partial group BEFORE starting any wire. The same timer has
+     * one UDE: leaving an unselected held sibling armed is unsafe. */
     for (i = 0; i < PAT_POOL; i++) {
         PatSlot *s = &pat_slots[i];
-        if (!s->used || !s->held || s->output_idx >= ENF_PWM_OUTPUT_COUNT) {
-            continue;
-        }
-        if ((output_mask & (uint8_t)(1u << s->output_idx)) == 0u) {
-            continue;
-        }
-        {
-            TIM_TypeDef *t = pwm_hw[s->output_idx].tim;
-            uint8_t seen = 0u;
-            for (k = 0; k < tim_count; k++) {
-                if (tims[k] == t) {
-                    seen = 1u;
-                    break;
-                }
+        if (!s->used) continue;
+        if (s->held && (output_mask & (uint8_t)(1u << s->output_idx))) {
+            for (k = 0; k < PAT_POOL; k++) {
+                if (pat_slots[k].used && pat_slots[k].tim_slot == s->tim_slot
+                    && (!pat_slots[k].held || !(output_mask & (uint8_t)(1u << pat_slots[k].output_idx))))
+                    return 0u;
             }
-            if (!seen && tim_count < PAT_POOL) {
-                t->CR1 &= ~TIM_CR1_CEN;
-                t->CNT = 0u;
-                t->SR &= ~TIM_SR_UIF;
-                tims[tim_count++] = t;
-            }
-            s->held = 0u;
-            started_mask |= (uint8_t)(1u << s->output_idx);
         }
+    }
+    for (i = 0; i < PAT_POOL; i++) {
+        PatSlot *s = &pat_slots[i];
+        TIM_TypeDef *t;
+        uint32_t ch;
+        volatile uint32_t *ccr;
+        if (!s->used || !s->held || !(output_mask & (uint8_t)(1u << s->output_idx))) continue;
+        t = pwm_hw[s->output_idx].tim;
+        ch = (s->channel >> 2) & 0x3u;
+        ccr = (volatile uint32_t *)(&t->CCR1) + ch;
+        t->DIER &= ~TIM_DIER_UDE;
+        *ccr = s->first_ccr;
+        for (k = 0; k < tim_count && tims[k] != t; k++) { }
+        if (k == tim_count) tims[tim_count++] = t;
+        started_mask |= (uint8_t)(1u << s->output_idx);
+    }
+    /* One software UG latches the initial compare for EVERY channel of a
+     * timer. The next write preloads every channel's second compare. */
+    for (k = 0; k < tim_count; k++) {
+        tims[k]->CR1 &= ~TIM_CR1_CEN;
+        tims[k]->CNT = 0u;
+        tims[k]->EGR = TIM_EGR_UG;
+        tims[k]->SR &= ~TIM_SR_UIF;
+    }
+    for (i = 0; i < PAT_POOL; i++) {
+        PatSlot *s = &pat_slots[i];
+        TIM_TypeDef *t;
+        uint32_t ch;
+        if (!(started_mask & (uint8_t)(1u << s->output_idx)) || !s->used) continue;
+        t = pwm_hw[s->output_idx].tim;
+        ch = (s->channel >> 2) & 0x3u;
+        *((volatile uint32_t *)(&t->CCR1) + ch) = s->second_ccr;
+        s->held = 0u;
+    }
+    for (k = 0; k < tim_count; k++) {
+        tims[k]->CNT = 0u;
+        tims[k]->SR &= ~TIM_SR_UIF;
+        tims[k]->DIER |= TIM_DIER_UDE;
     }
     __DSB();
-    /* back-to-back register writes: starts 2-wire/3-wire timers within a
-     * handful of 480 MHz core cycles (< 10 ns inter-wire phase skew). */
-    for (k = 0; k < tim_count; k++) {
-        tims[k]->CR1 |= TIM_CR1_CEN;
-    }
+    for (k = 0; k < tim_count; k++) tims[k]->CR1 |= TIM_CR1_CEN;
     return started_mask;
 }
 
 static uint8_t port_pwm_pattern_is_running(void *ctx, uint8_t output)
 {
-    const PwmHw *hw;
     int8_t idx;
     PatSlot *s;
     const DMA_Stream_TypeDef *st;
@@ -2113,8 +2193,7 @@ static uint8_t port_pwm_pattern_is_running(void *ctx, uint8_t output)
         return 0u;
     }
     pat_ensure_init();
-    hw = &pwm_hw[output];
-    idx = pat_by_tim[hw->tim_slot];
+    idx = pat_find_output(output);
     if (idx < 0 || idx >= PAT_POOL) {
         return 0u;
     }
@@ -2132,13 +2211,8 @@ static uint8_t port_pwm_pattern_is_running(void *ctx, uint8_t output)
     if (st == NULL || st->NDTR == 0u) {
         /* DMA_NORMAL burst completed; pin already holds idle_ccr — release
          * the DMA2 stream back to the pool without parking the idle level. */
-        hw->tim->DIER &= ~TIM_DIER_UDE;
-        (void)HAL_DMA_Abort(&s->hdma);
-        s->used = 0u;
-        s->finite_mode = 0u;
-        if (pat_by_tim[hw->tim_slot] == idx) {
-            pat_by_tim[hw->tim_slot] = -1;
-        }
+        pat_idle_mask |= (uint8_t)(1u << output);
+        pat_halt_slot(idx); /* other channels may still own this timer's UDE */
         return 0u;
     }
     return 1u;
@@ -2156,9 +2230,8 @@ static int port_pwm_pattern_stop(void *ctx, uint8_t output)
     /* halts whatever pattern this output's TIMER carries, then the
      * normal park law for THIS output (its sibling keeps its own
      * driven/parked state — the CCER law) */
-    if (pat_by_tim[hw->tim_slot] >= 0) {
-        pat_halt_slot(pat_by_tim[hw->tim_slot]);
-    }
+    pat_halt_channel(hw->tim_slot, hw->channel);
+    pat_idle_mask &= (uint8_t)~(1u << output);
     return pwm_engine_stop(output);
 }
 
@@ -5317,7 +5390,8 @@ static const ENF_Port stm32_port = {
     port_logic_quiesce,           /* R694: deliver the held-back tail (M-3) */
     port_engine_set_channels,     /* channel-selective ADC arming mask */
     port_engine_sample_raw_block, /* fast linear RAW 8/16-bit block packer */
-    port_dac_set_buffer           /* explicit DAC output buffer ON/OFF/Auto */
+    port_dac_set_buffer,          /* explicit DAC output buffer ON/OFF/Auto */
+    1u                           /* shared TIM1 CH1/CH2N/CH3N held group */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

@@ -44996,6 +44996,15 @@ steps:
                 string r193ComplementaryConflict = ProtocolEncoderEngine.ValidatePinAssignment(
                     EncoderProtocolKind.I2c, new[] { 5, 6 }, new[] { 17, 17 },
                     new[] { true, true });
+                string sharedTim1Spi = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.Spi, new[] { 0, 1, 2 }, new[] { 1, 1, 1 },
+                    new[] { true, true, true }, true, new[] { 1, 2, 3 });
+                string oldTim1Spi = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.Spi, new[] { 0, 1, 2 }, new[] { 1, 1, 1 },
+                    new[] { true, true, true }, false, new[] { 1, 2, 3 });
+                string aliasedTim17 = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.I2c, new[] { 5, 6 }, new[] { 17, 17 },
+                    new[] { true, true }, true, new[] { 1, 1 });
                 string r193NoUde = ProtocolEncoderEngine.ValidatePinAssignment(
                     EncoderProtocolKind.I2c, new[] { 1, 3 }, new[] { 1, 12 },
                     new[] { true, false });
@@ -45016,7 +45025,9 @@ steps:
                     && r193Board[5].PinName == "PB9" && r193Board[5].Timer == 17
                     && r193Board[6].PinName == "PB7" && r193Board[6].IsNegative
                     && r193NegativePinError.Length == 0 && r193ThreeWireError.Length == 0
-                    && r193ComplementaryConflict.IndexOf("one timer has one update-DMA channel", StringComparison.Ordinal) >= 0
+                    && r193ComplementaryConflict.IndexOf("requires separate timers", StringComparison.Ordinal) >= 0
+                    && sharedTim1Spi.Length == 0 && oldTim1Spi.Length != 0
+                    && aliasedTim17.Length != 0
                     && r193NoUde.IndexOf("no hardware update-DMA request", StringComparison.Ordinal) >= 0
                     && r193ThreeWirePlan.Outputs.Length == 3
                     && r193ThreeWirePlan.Outputs[0] == 1 && r193ThreeWirePlan.Outputs[1] == 4
@@ -45052,6 +45063,25 @@ steps:
                         }
                     }
                 }
+
+                // Shared TIM1 path: all three SPI roles use separate CCRs on
+                // the same timer, including CH2N/CH3N. This is a synthetic
+                // plan/decode test; hardware skew still requires pin traces.
+                CompiledProtocolPlan sharedSpi1M = ProtocolEncoderEngine.CompileWithTiming(
+                    EncoderProtocolKind.Spi,
+                    new[] { new ProtocolQueueCommand { Payload = "9F A5", PostGapTicks = 8 } },
+                    1000000.0, 0, 0, 0, EncoderRepeatMode.ContinuousLoop, 1,
+                    new[] { 0, 1, 2 }, new[] { 1, 1, 1 },
+                    new[] { true, true, true }, false, 240000000.0,
+                    0.0, EncoderTimeUnit.Milliseconds, true, new[] { 1, 2, 3 });
+                var sharedSpiDecoded = ProtocolEncoderEngine.VerifyDecodeRoundTrip(sharedSpi1M, 0, 0, 0);
+                SelfTest.Check(sharedSpi1M.Clock.Fout > 3900000.0
+                    && sharedSpi1M.Segments.Count == 1
+                    && sharedSpi1M.Segments[0].HardwareRepeatCount == 0
+                    && sharedSpi1M.Segments[0].RoleDuties.Length == 3
+                    && sharedSpi1M.Segments[0].RoleDuties[0].Length == sharedSpi1M.Segments[0].RoleDuties[2].Length
+                    && sharedSpiDecoded != null && sharedSpiDecoded.Error == null,
+                    "Encoder: 1 MHz SPI continuous TIM1 CH1/CH2N/CH3N shares one clock and synthetic decode");
 
                 // R189b: 64-command queue + sub-table repeat gap (baked 1-table DMA) + macro per-command & Hz repeat pacing
                 var r189Queue64 = new List<ProtocolQueueCommand>(64);

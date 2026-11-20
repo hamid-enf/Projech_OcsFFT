@@ -1220,6 +1220,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         feats = (uint16_t)(ENF_ENC_FEAT_CONTINUATION
                          | ENF_ENC_FEAT_HELD_START
                          | ENF_ENC_FEAT_FINITE_REPEAT);
+        if (dev->port != NULL && dev->port->pwm_pattern_shared_tim1)
+            feats = (uint16_t)(feats | ENF_ENC_FEAT_SHARED_TIM1);
         b[o + 0] = (uint8_t)ENF_ENC_WIRE_VERSION;
         b[o + 1] = (uint8_t)(ENF_PAT_MAX_POINTS & 0xFFu);
         b[o + 2] = (uint8_t)((ENF_PAT_MAX_POINTS >> 8) & 0xFFu);

@@ -323,7 +323,8 @@ static ENF_Port mock_port = {
     NULL,                         /* R694: optional quiesce (M-3) */
     NULL,                         /* channel-selective ADC mask hook */
     NULL,                         /* fast RAW block packer */
-    NULL                          /* DAC output buffer hook */
+    NULL,                         /* DAC output buffer hook */
+    0u                            /* no shared TIM1 on the mock port */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -7759,8 +7760,8 @@ int main(void)
             feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 110, one1,
                      (uint16_t)sizeof(one1));
         }
-        check("pattern: the timer yield is echoed (CH1 off, CH2N on)",
-              dev.pwm.pat[0].running == 0u && dev.pwm.pat[1].running == 1u);
+        check("pattern: distinct TIM1 compare channels retain independent portable state",
+              dev.pwm.pat[0].running == 1u && dev.pwm.pat[1].running == 1u);
         n2 = 0;
         f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x01;
         f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x00;
@@ -7844,10 +7845,24 @@ int main(void)
                   (ec_ft & ENF_ENC_FEAT_CONTINUATION) != 0u
                   && (ec_ft & ENF_ENC_FEAT_HELD_START) != 0u
                   && (ec_ft & ENF_ENC_FEAT_FINITE_REPEAT) != 0u
+                  && (ec_ft & ENF_ENC_FEAT_SHARED_TIM1) == 0u
                   && (ec_ft & (uint16_t)~(ENF_ENC_FEAT_CONTINUATION
                                         | ENF_ENC_FEAT_HELD_START
-                                        | ENF_ENC_FEAT_FINITE_REPEAT)) == 0u);
+                                        | ENF_ENC_FEAT_FINITE_REPEAT
+                                        | ENF_ENC_FEAT_SHARED_TIM1)) == 0u);
 
+            {
+                ENF_Port opt_in = mock_port;
+                const ENF_Port *original = dev.port;
+                opt_in.pwm_pattern_shared_tim1 = 1u;
+                dev.port = &opt_in;
+                feed_cmd(ENF_CMD_ENCODER_CAPS, 99, NULL, 0u);
+                ec_ft = (uint16_t)((uint16_t)dev.resp_body[5]
+                       | ((uint16_t)dev.resp_body[6] << 8));
+                check("encoder caps advertise shared TIM1 only when port opts in",
+                      (ec_ft & ENF_ENC_FEAT_SHARED_TIM1) != 0u);
+                dev.port = original;
+            }
             feed_cmd(ENF_CMD_ENCODER_CAPS, 98, ec_body, 2u);
             check("r681: a caps question with arguments is refused",
                   dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
@@ -8041,7 +8056,8 @@ int main(void)
                 NULL,        /* R694: + logic_quiesce */
                 NULL,        /* + engine_set_channels */
                 NULL,        /* + engine_sample_raw_block */
-                NULL         /* + dac_set_buffer */
+                NULL,        /* + dac_set_buffer */
+                0u           /* + shared TIM1 capability */
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8206,7 +8222,8 @@ int main(void)
                 NULL,        /* R694: + logic_quiesce */
                 NULL,        /* + engine_set_channels */
                 NULL,        /* + engine_sample_raw_block */
-                NULL         /* + dac_set_buffer */
+                NULL,        /* + dac_set_buffer */
+                0u           /* + shared TIM1 capability */
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8237,7 +8254,8 @@ int main(void)
                 NULL,        /* R694: + logic_quiesce */
                 NULL,        /* + engine_set_channels */
                 NULL,        /* + engine_sample_raw_block */
-                NULL         /* + dac_set_buffer */
+                NULL,        /* + dac_set_buffer */
+                0u           /* + shared TIM1 capability */
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;

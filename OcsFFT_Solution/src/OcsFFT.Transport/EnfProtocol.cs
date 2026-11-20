@@ -281,6 +281,7 @@ namespace Enf.OcsFFT.Transport
         public const int EncoderFeatureContinuation = 0x0001; // honours the 0x1B flags byte
         public const int EncoderFeatureHeldStart = 0x0002;    // 0x23 synchronous release
         public const int EncoderFeatureFiniteRepeat = 0x0004; // DMA_NORMAL burst
+        public const int EncoderFeatureSharedTim1 = 0x0008; // TIM1 CH1/2N/3N, separate CCR DMA streams, one counter
 
         // R681 continuation: byte 1 of a 0x1B chunk payload was a hard
         // zero "reserved" pad. A reader that has only ever seen 0 there
@@ -2284,6 +2285,10 @@ namespace Enf.OcsFFT.Transport
         public bool SupportsFiniteRepeat
         {
             get { return (Features & EnfProtocol.EncoderFeatureFiniteRepeat) != 0; }
+        }
+        public bool SupportsSharedTim1
+        {
+            get { return Negotiated && (Features & EnfProtocol.EncoderFeatureSharedTim1) != 0; }
         }
 
         /// <summary>The pre-R681 contract, stated rather than assumed.

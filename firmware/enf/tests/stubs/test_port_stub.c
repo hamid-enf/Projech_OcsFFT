@@ -2337,6 +2337,85 @@ int main(void)
         }
     }
 
+    /* Same TIM1 counter, three independent CCRs/DMA streams. This is a
+     * register/DMAMUX stub, NOT a pin timing measurement at 4 MHz. */
+    reset_stubs();
+    {
+        uint32_t a[8] = { 0u, 0u, 0u, 60u, 60u, 0u, 0u, 0u };
+        uint32_t b[8] = { 60u, 60u, 0u, 0u, 60u, 60u, 60u, 60u };
+        uint32_t c[8] = { 0u, 0u, 60u, 60u, 60u, 60u, 0u, 0u };
+        uint8_t mask = (uint8_t)((1u << 0) | (1u << 1) | (1u << 2));
+        int x = port->pwm_pattern_apply_ex(NULL, 0u, a, 8u, 0u, 59u, 0u, 0u, 0u, 1u);
+        int y = port->pwm_pattern_apply_ex(NULL, 1u, b, 8u, 0u, 59u, 0u, 0u, 0u, 1u);
+        int z = port->pwm_pattern_apply_ex(NULL, 2u, c, 8u, 0u, 59u, 0u, 0u, 0u, 1u);
+        uint8_t pre = (uint8_t)(((TIM1->CR1 & TIM_CR1_CEN) == 0u)
+            && ((TIM1->DIER & TIM_DIER_UDE) == 0u));
+        uint8_t partial = port->pwm_pattern_sync_start(NULL, 1u);
+        uint8_t started = port->pwm_pattern_sync_start(NULL, mask);
+        check("encoder TIM1 3-wire: held group uses one counter and three TIM1_UP DMA streams",
+              port->pwm_pattern_shared_tim1 == 1u
+              && x == 0 && y == 0 && z == 0 && pre && partial == 0u
+              && started == mask && (TIM1->CR1 & TIM_CR1_CEN) != 0u
+              && (TIM1->DIER & TIM_DIER_UDE) != 0u
+              && stub_dma_req[8] == DMA_REQUEST_TIM1_UP
+              && stub_dma_req[9] == DMA_REQUEST_TIM1_UP
+              && stub_dma_req[10] == DMA_REQUEST_TIM1_UP
+              && stub_dma_mode[8] == DMA_CIRCULAR
+              && stub_dma_mode[9] == DMA_CIRCULAR
+              && stub_dma_mode[10] == DMA_CIRCULAR
+              && stub_dma_dst[8] != stub_dma_dst[9]
+              && stub_dma_dst[9] != stub_dma_dst[10]
+              && port->pwm_pattern_is_running(NULL, 0u)
+              && port->pwm_pattern_is_running(NULL, 1u)
+              && port->pwm_pattern_is_running(NULL, 2u));
+        (void)port->pwm_pattern_stop(NULL, 2u);
+        check("encoder TIM1: stop CS leaves SCLK/MOSI DMA and counter running",
+              !port->pwm_pattern_is_running(NULL, 2u)
+              && port->pwm_pattern_is_running(NULL, 0u)
+              && port->pwm_pattern_is_running(NULL, 1u)
+              && (TIM1->CR1 & TIM_CR1_CEN) != 0u
+              && (TIM1->DIER & TIM_DIER_UDE) != 0u);
+        (void)port->pwm_pattern_stop(NULL, 0u);
+        (void)port->pwm_pattern_stop(NULL, 1u);
+        check("encoder TIM1: last stop disables UDE and counter",
+              (TIM1->DIER & TIM_DIER_UDE) == 0u
+              && (TIM1->CR1 & TIM_CR1_CEN) == 0u);
+    }
+    reset_stubs();
+    {
+        uint32_t p[4] = { 0u, 60u, 0u, 0u };
+        int i, first = 1, second = 1;
+        uint8_t mask = (uint8_t)((1u << 0) | (1u << 1) | (1u << 2));
+        for (i = 0; i < 3; i++)
+            first &= port->pwm_pattern_apply_ex(NULL, (uint8_t)i, p, 4u,
+                                                 0u, 59u, 0u, 0u, 1u, 1u) == 0;
+        first &= port->pwm_pattern_sync_start(NULL, mask) == mask;
+        stub_dma2_stream0.NDTR = 0u;
+        stub_dma2_stream1.NDTR = 0u;
+        stub_dma2_stream2.NDTR = 0u;
+        for (i = 0; i < 3; i++)
+            first &= !port->pwm_pattern_is_running(NULL, (uint8_t)i);
+        /* DMA finished, not explicitly stopped: its idle outputs still
+         * hold their driven levels, but are not static PWM siblings. */
+        for (i = 0; i < 3; i++)
+            second &= port->pwm_pattern_apply_ex(NULL, (uint8_t)i, p, 4u,
+                                                  0u, 59u, 0u, 0u, 1u, 1u) == 0;
+        second &= port->pwm_pattern_sync_start(NULL, mask) == mask;
+        check("encoder TIM1: paced finite burst can re-arm all wires after idle hold",
+              first && second && (TIM1->CR1 & TIM_CR1_CEN) != 0u);
+        for (i = 0; i < 3; i++) (void)port->pwm_pattern_stop(NULL, (uint8_t)i);
+    }
+    reset_stubs();
+    {
+        uint32_t p[4] = { 0u, 60u, 0u, 0u };
+        int first = port->pwm_pattern_apply_ex(NULL, 5u, p, 4u, 0u, 59u, 0u, 0u, 0u, 1u);
+        int alias = port->pwm_pattern_apply_ex(NULL, 6u, p, 4u, 0u, 59u, 0u, 0u, 0u, 1u);
+        (void)port->pwm_pattern_stop(NULL, 5u);
+        check("encoder TIM17 CH1/CH1N: alias takes over and parks old pin",
+              first == 0 && alias == 0
+              && (TIM17->CCER & TIM_CCER_CC1E) == 0u);
+    }
+
     /* ================= R671: the ten-row firmware round ================= */
 
     /* ---- B08: the arm that fails AFTER the DMA is already running ------
