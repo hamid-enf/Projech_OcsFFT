@@ -1065,10 +1065,18 @@ namespace Enf.OcsFFT.App.Views
                 if (wLen >= 32 && wLen <= 16384) want = wLen;
             }
             if (_hilScopeBuf == null || _hilScopeBuf.Length != want) _hilScopeBuf = new double[want];
-            int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatest(_hilScopeBuf);
-            if (gotOut < 32)
+            long voutEnd;
+            int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatestForMeasurement(
+                _hilScopeBuf, hdr, out voutEnd);
+            if (gotOut < 32 || voutEnd <= 0 || !ReferenceEquals(hdr, ScopeTapHub.Current))
             {
-                HilStatusText.Text = "Scope running — waiting for CH" + (voutCh + 1) + " samples (" + gotOut + ")…";
+                _hilLastVinSlice = _hilLastVoutSlice = null;
+                _lastMeasuredCmp = null;
+                _lastMeasuredBode = null;
+                HilStatusText.Text = "Scope CH" + (voutCh + 1)
+                    + " has no valid current-run samples; measurement stale (no fallback).";
+                RenderCircuitCharts();
+                RenderCircuitMetrics();
                 return;
             }
 

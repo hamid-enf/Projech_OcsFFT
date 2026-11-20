@@ -652,21 +652,23 @@ namespace Enf.OcsFFT.App.Views
         private void PullScopeIntoAudio(int chIndex, bool stereo)
         {
             ScopeTapRunHeader hdr = ScopeTapHub.Current;
-            if (hdr == null)
+            if (hdr == null || !hdr.Running || !(hdr.SampleRateHz > 0)
+                || chIndex < 0 || chIndex >= ScopeTapHub.Channels.Length
+                || (stereo && (hdr.Channels < 2 || ScopeTapHub.Channels.Length < 2)))
             {
-                if (AudSrcStatusText != null) AudSrcStatusText.Text = "Oscilloscope stream idle — run Oscilloscope capture first.";
-                GlobalHintText.Text = "No live Oscilloscope run detected. Open Oscilloscope and start capture to feed Audio Lab.";
+                if (AudSrcStatusText != null) AudSrcStatusText.Text = "Audio Scope pull refused: running channels and real sample clock required.";
                 return;
             }
-            double fs = hdr.SampleRateHz > 0 ? hdr.SampleRateHz : 48000.0;
+            double fs = hdr.SampleRateHz;
             var buf1 = new double[32768];
             long end1, ver1, ep1;
             object win1;
             int n1 = ScopeTapHub.Channels[stereo ? 0 : chIndex].SnapshotLatestForMeasurement(
                 buf1, hdr, out end1, out win1, out ver1, out ep1);
-            if (n1 < 64)
+            if (n1 < 64 || !ReferenceEquals(hdr, ScopeTapHub.Current)
+                || !ScopeTapHub.Channels[stereo ? 0 : chIndex].IsMsoSnapshotCurrent(ver1))
             {
-                if (AudSrcStatusText != null) AudSrcStatusText.Text = "Oscilloscope CH" + (chIndex + 1) + " has < 64 samples.";
+                if (AudSrcStatusText != null) AudSrcStatusText.Text = "Audio Scope pull refused: no valid current-run samples.";
                 return;
             }
             var left = new double[n1];
@@ -680,7 +682,10 @@ namespace Enf.OcsFFT.App.Views
                 object win2;
                 int n2 = ScopeTapHub.Channels[1].SnapshotLatestForMeasurement(
                     buf2, hdr, out end2, out win2, out ver2, out ep2);
-                if (n2 >= 64 && ep1 == ep2)
+                if (n2 >= 64 && ep1 == ep2 && end1 == end2
+                    && Equals(win1, win2) && ReferenceEquals(hdr, ScopeTapHub.Current)
+                    && ScopeTapHub.Channels[0].IsMsoSnapshotCurrent(ver1)
+                    && ScopeTapHub.Channels[1].IsMsoSnapshotCurrent(ver2))
                 {
                     int nMin = Math.Min(n1, n2);
                     var right = new double[nMin];
@@ -695,9 +700,10 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    _audBufR = null;
-                    if (n2 >= 64 && ep1 != ep2 && AudSrcStatusText != null)
-                        AudSrcStatusText.Text = "Warning: CH1/CH2 epoch mismatch; using CH1 mono only.";
+                    _audBufL = _audBufR = null;
+                    if (AudSrcStatusText != null)
+                        AudSrcStatusText.Text = "Stereo refused: CH1/CH2 software windows, position or epoch differ; no mono fallback. Physical synchrony also unverified.";
+                    return;
                 }
             }
             else _audBufR = null;
@@ -1740,20 +1746,27 @@ namespace Enf.OcsFFT.App.Views
         private void OnPullMixerCh2Scope(object sender, RoutedEventArgs e)
         {
             ScopeTapRunHeader hdr = ScopeTapHub.Current;
-            if (hdr == null)
+            if (hdr == null || !hdr.Running || !(hdr.SampleRateHz > 0))
             {
                 GlobalHintText.Text = "Oscilloscope stream idle — start Oscilloscope capture first.";
                 return;
             }
             int ch = (MixCh2SrcCombo != null && MixCh2SrcCombo.SelectedIndex == 2) ? 1 : 0;
+            if (ch >= hdr.Channels || ch >= ScopeTapHub.Channels.Length)
+            {
+                GlobalHintText.Text = "Mixer: selected Scope channel is not active.";
+                return;
+            }
             var buf = new double[32768];
-            int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
-            if (got < 64) { GlobalHintText.Text = "Scope CH" + (ch + 1) + " has < 64 samples."; return; }
+            long end;
+            int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, hdr, out end);
+            if (got < 64 || end <= 0 || !ReferenceEquals(hdr, ScopeTapHub.Current))
+            { GlobalHintText.Text = "Mixer: no valid current-run CH" + (ch + 1) + " snapshot."; return; }
             var raw = new double[got];
             Array.Copy(buf, raw, got);
             _mixCh2WavL = RemoveDcOnly(raw);
             _mixCh2WavR = null;
-            _mixCh2Fs = hdr.SampleRateHz > 0 ? hdr.SampleRateHz : 48000.0;
+            _mixCh2Fs = hdr.SampleRateHz;
             if (MixCh2SrcCombo != null) MixCh2SrcCombo.SelectedIndex = ch + 1;
             RunDigitalMixerLab();
             AnnounceSim("Captured Scope CH" + (ch + 1) + " into Mixer CH2");
@@ -1790,18 +1803,26 @@ namespace Enf.OcsFFT.App.Views
             int ch2Src = MixCh2SrcCombo != null ? MixCh2SrcCombo.SelectedIndex : 0;
             double[] ch2L;
             double[] ch2R = null;
-            if ((ch2Src == 1 || ch2Src == 2) && ScopeTapHub.Current != null)
+            if (ch2Src == 1 || ch2Src == 2)
             {
-                double scopeFs = ScopeTapHub.Current.SampleRateHz;
+                ScopeTapRunHeader mixHdr = ScopeTapHub.Current;
+                int sCh = ch2Src == 2 ? 1 : 0;
+                if (mixHdr == null || !mixHdr.Running || sCh >= mixHdr.Channels
+                    || sCh >= ScopeTapHub.Channels.Length)
+                {
+                    GlobalHintText.Text = "Mixer: selected Scope channel is not running; no synthetic replacement.";
+                    _mixLastResult = null; return;
+                }
+                double scopeFs = mixHdr.SampleRateHz;
                 if (!(scopeFs > 0) || Math.Abs(scopeFs - fs) > fs * 1e-6)
                 {
                     GlobalHintText.Text = "Mixer: Scope Fs differs from master audio Fs. Resample with anti-aliasing or use a matching source; no result produced.";
                     _mixLastResult = null; return;
                 }
-                int sCh = ch2Src == 2 ? 1 : 0;
                 var tmp = new double[len];
-                int got = ScopeTapHub.Channels[sCh].SnapshotLatest(tmp);
-                if (got >= 64)
+                long end;
+                int got = ScopeTapHub.Channels[sCh].SnapshotLatestForMeasurement(tmp, mixHdr, out end);
+                if (got >= 64 && end > 0 && ReferenceEquals(mixHdr, ScopeTapHub.Current))
                 {
                     var trimmed = new double[got];
                     Array.Copy(tmp, trimmed, got);

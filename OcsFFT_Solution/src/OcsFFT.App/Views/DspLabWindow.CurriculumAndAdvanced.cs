@@ -52,11 +52,13 @@ namespace Enf.OcsFFT.App.Views
             OnlineLabGatewayEngine.LiveHardwareTapProvider = delegate
             {
                 ScopeTapRunHeader hdr = ScopeTapHub.Current;
-                if (hdr == null || hdr.SampleRateHz <= 0.0 || ScopeTapHub.Channels.Length == 0)
+                if (hdr == null || !hdr.Running || hdr.Channels == 0
+                    || hdr.SampleRateHz <= 0.0 || ScopeTapHub.Channels.Length == 0)
                     return null;
                 var buf = new double[1024];
-                int n = ScopeTapHub.Channels[0].SnapshotLatest(buf);
-                if (n <= 0) return null;
+                long end;
+                int n = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(buf, hdr, out end);
+                if (n <= 0 || end <= 0 || !ReferenceEquals(hdr, ScopeTapHub.Current)) return null;
                 var copy = new double[n];
                 Array.Copy(buf, copy, n);
                 OnlineLabGatewayEngine.LiveHardwareTapSource = string.Format(CultureInfo.InvariantCulture,
