@@ -130,6 +130,34 @@ class LogicIntegration(unittest.TestCase):
         self.assertIn('SetLiveAvailableSpan(', native)
         self.assertIn('private static readonly Brush RailAlternate', native)
 
+    def test_native_levels_and_hover_are_source_only_and_seam_bounded(self):
+        native = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs').read_text()
+        self.assertIn('private void DrawSampleLevelLabels(', native)
+        self.assertIn('DrawSampleLevelLabels(dc, lane, y, h, plot);', native)
+        self.assertIn('DrawHoverRun(dc, rows, h, plot);', native)
+        self.assertIn('FormattedText zero = F("0", 10, LaneBrushes[lane]);', native)
+        self.assertIn('FormattedText one = F("1", 10, LaneBrushes[lane]);', native)
+        self.assertIn('FormattedText text = level == 0 ? zero : one;', native)
+        self.assertIn('_exact == null || _words == null || h < 24', native)
+        self.assertIn('_after - _first > MaxLevelLabelSamples', native)
+        self.assertIn('!IsSeam(end)', native)
+        self.assertIn('SegmentBounds(index, out segStart, out segEnd)', native)
+        self.assertIn('start > segStart && (_words[start - 1] & mask) != level', native)
+        self.assertIn('end < segEnd && (_words[end] & mask) != level', native)
+        self.assertIn('MaxHoverRunWalk = 4096', native)
+        self.assertIn('sampled duty', native)
+        self.assertIn('NOT physical pulse duty or proof of every clock edge', native)
+        self.assertIn('No retained source sample at this time', native)
+        # A 20 MS/s sampler need not observe every half-cycle of an 11.5 MHz
+        # square clock even with ideal 50% duty and no network losses.
+        rate, cycles = 20_000_000, 19
+        for clock in (11_500_000, 12_000_000):
+            sampled = [int((i / rate * clock) % 1 < .5)
+                       for i in range(int(cycles * rate / clock) + 2)]
+            observed = sum(a != b for a, b in zip(sampled, sampled[1:]))
+            self.assertLess(observed, 2 * cycles)
+            self.assertLess(rate / clock, 2.0)
+
     def test_live_zoom_follow_and_decode_pass_atomicity(self):
         code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
         start = code.index('private string RunDecodersCore()')

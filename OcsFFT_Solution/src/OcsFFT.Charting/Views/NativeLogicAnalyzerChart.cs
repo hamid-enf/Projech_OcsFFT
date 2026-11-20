@@ -16,6 +16,10 @@ namespace Enf.OcsFFT.Charting.Views
     {
         public const int LaneCount = 16;
         private const int MaxBoxes = 240;
+        // At wider views a label per sample is misleading (density is not a
+        // sequence of known individual levels) and expensive to repaint.
+        private const int MaxLevelLabelSamples = 256;
+        private const int MaxHoverRunWalk = 4096;
         private static readonly Brush Back = BrushOf(17, 22, 30);
         private static readonly Brush Rail = BrushOf(28, 30, 38);
         private static readonly Brush RailAlternate = BrushOf(33, 39, 50);
@@ -74,6 +78,13 @@ namespace Enf.OcsFFT.Charting.Views
         private int _dragKind, _dragIndex = -1; // 1 marker, 2 region move, 3/4 region edge, 5 pan, 6 zoom
         private double _pressX, _pressY, _pressTime, _originalStart, _originalEnd, _originalFrom, _originalTo;
         private int _laneScroll, _snapLane;
+        private int _hoverLane = -1;
+        private double _hoverX;
+        private sealed class LevelRun
+        {
+            public int Start, End, NextEnd, Level;
+            public bool StartIsEdge, EndIsEdge, NextEndIsEdge;
+        }
         /// <summary>Marker drags snap only to observed edges on this selected lane.</summary>
         public int SelectedSnapLane
         { get { return _snapLane; } set { if (value >= 0 && value < LaneCount) _snapLane = value; } }
@@ -177,6 +188,7 @@ namespace Enf.OcsFFT.Charting.Views
         public void ClearAll()
         {
             _words = null; _rate = 0; _hasView = false; _livePending = false; _liveAvailableSpan = 0;
+            _hoverLane = -1;
             _seams = null; _segmentLength = 0; _segmentOffset = 0;
             _exact = null; _density = null; _trigger = null;
             RemoveTimeMarkers(); ClearMeasureRegions(); ClearDecoderBands(); ClearLaneBadges();
@@ -266,6 +278,65 @@ namespace Enf.OcsFFT.Charting.Views
         { if (i <= 0) return false;
           if (_seams != null) return Array.BinarySearch(_seams, i) >= 0;
           return _segmentLength > 1 && ((long)i + _segmentOffset) % _segmentLength == 0; }
+
+        // Read ONLY retained source samples, never interpolated traces or
+        // counted density. An explicit empty seam array means contiguous;
+        // otherwise a hardware burst boundary is a hard wall for a run.
+        private void SegmentBounds(int sample, out int start, out int end)
+        {
+            start = 0; end = _words.Length;
+            if (_seams != null)
+            {
+                int lo = 0, hi = _seams.Length;
+                while (lo < hi)
+                {
+                    int mid = lo + (hi - lo) / 2;
+                    if (_seams[mid] <= sample) lo = mid + 1;
+                    else hi = mid;
+                }
+                if (lo > 0) start = Math.Max(0, Math.Min(sample, _seams[lo - 1]));
+                if (lo < _seams.Length) end = Math.Max(sample + 1,
+                    Math.Min(_words.Length, _seams[lo]));
+            }
+            else if (_segmentLength > 1)
+            {
+                int offset = ((_segmentOffset % _segmentLength) + _segmentLength) % _segmentLength;
+                long first = (((long)sample + offset) / _segmentLength) * _segmentLength - offset;
+                start = (int)Math.Max(0L, first);
+                end = (int)Math.Min(_words.Length, first + _segmentLength);
+            }
+        }
+
+        private bool TryLevelRun(int lane, int index, out LevelRun run)
+        {
+            run = null;
+            if (_words == null || lane < 0 || lane >= LaneCount || index < 0 || index >= _words.Length)
+                return false;
+            int segStart, segEnd;
+            SegmentBounds(index, out segStart, out segEnd);
+            uint mask = 1u << lane;
+            int start = index, end = index + 1;
+            uint level = _words[index] & mask;
+            int lower = Math.Max(segStart, index - MaxHoverRunWalk);
+            int upper = (int)Math.Min((long)segEnd, (long)index + MaxHoverRunWalk + 1L);
+            while (start > lower && (_words[start - 1] & mask) == level) start--;
+            while (end < upper && (_words[end] & mask) == level) end++;
+            bool startEdge = start > segStart && (_words[start - 1] & mask) != level;
+            bool endEdge = end < segEnd && (_words[end] & mask) != level;
+            int nextEnd = end;
+            bool nextEdge = false;
+            if (endEdge && end < upper)
+            {
+                uint next = _words[end] & mask;
+                while (nextEnd < upper && (_words[nextEnd] & mask) == next) nextEnd++;
+                nextEdge = nextEnd < segEnd && (_words[nextEnd] & mask) != next;
+            }
+            run = new LevelRun { Start = start, End = end, NextEnd = nextEnd,
+                Level = level == 0 ? 0 : 1, StartIsEdge = startEdge,
+                EndIsEdge = endEdge, NextEndIsEdge = nextEdge };
+            return true;
+        }
+
         private void Project()
         {
             Rect plot = Plot;
@@ -343,6 +414,83 @@ namespace Enf.OcsFFT.Charting.Views
         { double span = _to - _from; double scale = span < 1e-6 ? 1e9 : span < 1e-3 ? 1e6 : span < 1 ? 1e3 : 1;
           return (seconds * scale).ToString("0.###", CultureInfo.InvariantCulture)
               + (scale == 1e9 ? " ns" : scale == 1e6 ? " µs" : scale == 1e3 ? " ms" : " s"); }
+        // Labels are source levels, not decoder guesses. Only show them when
+        // individual samples have enough pixels; density bins can contain
+        // both levels and must NEVER receive a fabricated 0/1 label.
+        private void DrawSampleLevelLabels(DrawingContext dc, int lane, double y, double h, Rect plot)
+        {
+            if (_exact == null || _words == null || h < 24 || _after - _first > MaxLevelLabelSamples)
+                return;
+            uint mask = 1u << lane;
+            // Two glyphs per lane/render, not one FormattedText allocation
+            // per pulse on a 20 MS/s Live chart.
+            FormattedText zero = F("0", 10, LaneBrushes[lane]);
+            FormattedText one = F("1", 10, LaneBrushes[lane]);
+            for (int start = _first; start < _after;)
+            {
+                int level = (_words[start] & mask) == 0 ? 0 : 1;
+                int end = start + 1;
+                while (end < _after && !IsSeam(end)
+                    && (((_words[end] & mask) == 0 ? 0 : 1) == level)) end++;
+                // Never imply continuity through a seam or beyond the last
+                // retained sample. A partial viewport run is still a KNOWN
+                // level, but its physical duration is not known.
+                int lastKnown = (end < _words.Length && !IsSeam(end)) ? end : end - 1;
+                double a = Math.Max(plot.Left, X(_t0 + start / _rate));
+                double b = Math.Min(plot.Right, X(_t0 + lastKnown / _rate));
+                if (b - a >= 16)
+                {
+                    FormattedText text = level == 0 ? zero : one;
+                    double ty = y + (level == 0 ? Math.Min(h * .53, h - 12) : h * .3);
+                    dc.DrawText(text, new Point((a + b - text.Width) * .5, ty));
+                }
+                start = end;
+            }
+        }
+
+        // Cursor arrows are a LOCAL view of the two observed adjacent runs;
+        // the hint below explicitly refuses to call this an analog duty
+        // measurement. We never walk through a segment seam or scan a whole
+        // retained capture during a mouse move.
+        private void DrawHoverRun(DrawingContext dc, int[] rows, double h, Rect plot)
+        {
+            if (_hoverLane < 0 || _dragKind != 0 || _exact == null || _words == null
+                || _after - _first > MaxLevelLabelSamples || h < 24
+                || _hoverX < plot.Left || _hoverX > plot.Right) return;
+            int row = Array.IndexOf(rows, _hoverLane);
+            if (row < 0 || !_visible[_hoverLane]) return;
+            double sourceAt = (T(_hoverX) - _t0) * _rate;
+            if (!Finite(sourceAt) || sourceAt < 0 || sourceAt > _words.Length - 1) return;
+            int sample = (int)Math.Floor(sourceAt);
+            LevelRun run;
+            if (!TryLevelRun(_hoverLane, sample, out run)) return;
+            DrawHoverSpan(dc, run.Start, run.End, run.EndIsEdge,
+                run.StartIsEdge && run.EndIsEdge, run.Level, _hoverLane,
+                plot.Top + row * h, h, plot);
+            if (run.NextEnd > run.End)
+                DrawHoverSpan(dc, run.End, run.NextEnd, run.NextEndIsEdge,
+                    run.EndIsEdge && run.NextEndIsEdge, 1 - run.Level,
+                    _hoverLane, plot.Top + row * h, h, plot);
+        }
+
+        private void DrawHoverSpan(DrawingContext dc, int start, int end, bool hasEdge,
+            bool complete, int level, int lane, double y, double h, Rect plot)
+        {
+            int right = hasEdge ? end : end - 1;
+            double a = Math.Max(plot.Left, X(_t0 + start / _rate));
+            double b = Math.Min(plot.Right, X(_t0 + right / _rate));
+            if (b - a < 30) return;
+            double cy = y + h * (level == 1 ? .41 : .66);
+            dc.DrawLine(LanePens[lane], new Point(a + 3, cy), new Point(b - 3, cy));
+            dc.DrawLine(LanePens[lane], new Point(a + 3, cy - 3), new Point(a + 3, cy + 3));
+            dc.DrawLine(LanePens[lane], new Point(b - 3, cy - 3), new Point(b - 3, cy + 3));
+            string span = (complete ? "" : "≥ ") + (right - start).ToString(
+                CultureInfo.InvariantCulture) + " smp";
+            FormattedText text = F((level == 1 ? "1: " : "0: ") + span, 10, LaneBrushes[lane]);
+            if (b - a >= text.Width + 8 && h >= 32)
+                dc.DrawText(text, new Point((a + b - text.Width) * .5, cy + 2));
+        }
+
         protected override void OnRender(DrawingContext dc)
         {
             base.OnRender(dc);
@@ -397,8 +545,10 @@ namespace Enf.OcsFFT.Charting.Views
                             new Rect(a, y + h * .19, Math.Max(1, z - a), Math.Max(1, h * .62)));
                     }
                 }
+                DrawSampleLevelLabels(dc, lane, y, h, plot);
             }
             DrawBands(dc, rows, plot);
+            DrawHoverRun(dc, rows, h, plot);
             foreach (MeasureSpan region in _regions) if (region != null && region.B >= _from && region.A <= _to)
                 dc.DrawRectangle(Glass, GridPen, new Rect(X(region.A), plot.Top,
                     Math.Max(1, X(region.B) - X(region.A)), plot.Height));
@@ -564,6 +714,7 @@ namespace Enf.OcsFFT.Charting.Views
             base.OnMouseLeftButtonDown(e); Rect plot = Plot; Point p = e.GetPosition(this);
             if (!_hasView || !plot.Contains(p)) return;
             if (e.ClickCount == 2) { ZoomExtents(); e.Handled = true; return; }
+            ClearHover();
             Focus(); _pressX = p.X; _pressTime = T(p.X); _originalFrom = _from; _originalTo = _to;
             _dragKind = 5; _dragIndex = -1;
             for (int i = 0; i < 2; i++) if (_markers[i].HasValue && Math.Abs(X(_markers[i].Value)-p.X) < 7)
@@ -577,6 +728,10 @@ namespace Enf.OcsFFT.Charting.Views
             { _originalStart = _regions[_dragIndex].A; _originalEnd = _regions[_dragIndex].B; }
             CaptureMouse(); e.Handled = true;
         }
+        private void ClearHover()
+        { if (_hoverLane >= 0) { _hoverLane = -1; InvalidateVisual(); } }
+        protected override void OnMouseLeave(MouseEventArgs e)
+        { base.OnMouseLeave(e); ClearHover(); }
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -590,22 +745,50 @@ namespace Enf.OcsFFT.Charting.Views
                     int lane = lanes[row];
                     if (at.X < plot.Left)
                     {
+                        ClearHover();
                         ToolTip = _names[lane] + " · " + (_ports[lane] ?? "") + "\n"
                             + (_portTips[lane] ?? "") + "\nTrace colour identifies D" + lane;
                         return;
                     }
-                    if (at.X > plot.Right) return;
-                    int index = Math.Max(0, Math.Min(_words.Length - 1, (int)Math.Round((T(at.X) - _t0) * _rate)));
-                    string detail = "D" + lane + " · sample " + index.ToString("N0", CultureInfo.InvariantCulture)
+                    if (at.X > plot.Right) { ClearHover(); return; }
+                    if (_hoverLane != lane || Math.Abs(_hoverX - at.X) > 1)
+                    { _hoverLane = lane; _hoverX = at.X; InvalidateVisual(); }
+                    double sourceAt = (T(at.X) - _t0) * _rate;
+                    if (!Finite(sourceAt) || sourceAt < 0 || sourceAt > _words.Length - 1)
+                    {
+                        ClearHover();
+                        ToolTip = "No retained source sample at this time; Live may be showing a short tail.";
+                        return;
+                    }
+                    int index = (int)Math.Floor(sourceAt);
+                    string detail = "D" + lane + " · source sample " + index.ToString("N0", CultureInfo.InvariantCulture)
                         + " · " + ((_words[index] >> lane) & 1u) + " · " + Tick(_t0 + index / _rate)
-                        + (_density != null ? " · overview is counted density, not an exact edge at this pixel" : "")
+                        + (_density != null ? " · density can mix levels at one pixel; zoom for exact 0/1" : "")
                         + (IsSeam(index) ? " · seam; continuity unknown" : "")
-                        + (string.IsNullOrEmpty(_portTips[lane]) ? "" : " · " + _portTips[lane])
-                        + "\nWheel / right-drag ↑↓←→ zoom · left-drag pan · double-click fit";
+                        + (string.IsNullOrEmpty(_portTips[lane]) ? "" : " · " + _portTips[lane]);
+                    LevelRun run;
+                    if (_exact != null && _after - _first <= MaxLevelLabelSamples
+                        && TryLevelRun(lane, index, out run))
+                    {
+                        bool complete = run.StartIsEdge && run.EndIsEdge && run.NextEndIsEdge;
+                        if (complete && run.NextEnd > run.End)
+                        {
+                            int high = run.Level == 1 ? run.End - run.Start : run.NextEnd - run.End;
+                            int low = run.Level == 0 ? run.End - run.Start : run.NextEnd - run.End;
+                            detail += "\nObserved T1 " + high + " samples · T0 " + low
+                                + " samples · sampled duty " + (100.0 * high / (high + low)).ToString(
+                                    "0.#", CultureInfo.InvariantCulture) + "%";
+                        }
+                        else detail += "\nRun is cut by a seam, capture edge, or bounded search; no complete cycle measured.";
+                        detail += " · discrete sample widths, NOT physical pulse duty or proof of every clock edge.";
+                    }
+                    detail += "\nWheel / right-drag ↑↓←→ zoom · left-drag pan · double-click fit";
                     if (!Equals(ToolTip, detail)) ToolTip = detail;
                 }
+                else ClearHover();
                 return;
             }
+            ClearHover();
             double t = T(e.GetPosition(this).X), d = t - _pressTime;
             if (_dragKind == 1) { _markers[_dragIndex] = Snap(t); InvalidateVisual();
                 Action<int,double> handler=TimeMarkerMoved; if (handler!=null) handler(_dragIndex,_markers[_dragIndex].Value); }
@@ -663,7 +846,7 @@ namespace Enf.OcsFFT.Charting.Views
         }
         protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
         { base.OnMouseRightButtonDown(e); if (!_hasView || !Plot.Contains(e.GetPosition(this))) return;
-          Point pos=e.GetPosition(this); _dragKind=6; _pressX=pos.X; _pressY=pos.Y;
+          ClearHover(); Point pos=e.GetPosition(this); _dragKind=6; _pressX=pos.X; _pressY=pos.Y;
           _originalFrom=_from; _originalTo=_to; CaptureMouse(); e.Handled=true; }
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
         { base.OnMouseRightButtonUp(e); if (_dragKind!=6) return;
