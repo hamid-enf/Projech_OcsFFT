@@ -688,6 +688,7 @@ namespace Enf.OcsFFT.Core.Signals
             var cur = new List<uint>();
             AppendRepeat(cur, idleWord, leadTicks);
             double intraMacroSec = 0.0;
+            int lastTrailTicks = 0; // idle already present after the final command
 
             for (int c = 0; c < commandTelemetry.Count; c++)
             {
@@ -799,6 +800,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     int minTrail = Math.Min(Math.Max(2, minPostTicks > 16 ? 8 : minPostTicks), Math.Max(1, MaxDmaPoints - cur.Count));
                     AppendRepeat(cur, idleWord, minTrail);
+                    lastTrailTicks = minTrail;
                 }
             }
 
@@ -834,14 +836,19 @@ namespace Enf.OcsFFT.Core.Signals
                     repeatGapSec = UnitToSeconds(repeatIntervalValue, repeatIntervalUnit, clk.Fout);
                 }
             }
-            plan.RepeatIntervalSeconds = repeatGapSec;
-
             long repeatGapTicks = (long)Math.Round(repeatGapSec * clk.Fout);
-            // Ensure Modbus / LIN / CAN circular loops also respect minimum inter-frame silence at wrap boundary
-            if (repeatMode != EncoderRepeatMode.SingleShot && passSegments.Count == 1 && repeatGapTicks < minPostTicks)
+            if (repeatMode != EncoderRepeatMode.SingleShot)
             {
-                repeatGapTicks = minPostTicks;
+                // Every loop boundary (including a multi-segment/host-paced
+                // pass) must honor the final command's own Post Delay and the
+                // protocol minimum. The last hardware segment already has
+                // lastTrailTicks idle cells; only the remaining silence is
+                // inserted between passes. Do not report an unclamped rate.
+                long lastRequested = commandGapTicksExact[commandGapTicksExact.Count - 1];
+                long needed = Math.Max((long)minPostTicks, lastRequested) - lastTrailTicks;
+                if (needed > repeatGapTicks) repeatGapTicks = needed;
             }
+            plan.RepeatIntervalSeconds = repeatGapTicks / clk.Fout;
 
             for (int i = 0; i < passSegments.Count; i++)
             {

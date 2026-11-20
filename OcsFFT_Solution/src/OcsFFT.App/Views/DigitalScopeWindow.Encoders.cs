@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / DigitalScopeWindow.Encoders.cs (partial)
 // ---------------------------------------------------------------------------
 // R189 / R189b / R190 — Hardware Timer + DMA Protocol Encoder Studio,
@@ -355,7 +355,7 @@ namespace Enf.OcsFFT.App.Views
             repInputGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
             repInputGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
 
-            _encRepeatIntervalBox = new TextBox { Text = "10", FontFamily = new FontFamily("Consolas"), FontSize = 11, Padding = new Thickness(4, 2, 4, 2) };
+            _encRepeatIntervalBox = new TextBox { Text = "0", FontFamily = new FontFamily("Consolas"), FontSize = 11, Padding = new Thickness(4, 2, 4, 2) };
             _encRepeatIntervalBox.TextChanged += delegate { ScheduleEncoderLivePreview(); };
             Grid.SetColumn(_encRepeatIntervalBox, 0);
             repInputGrid.Children.Add(_encRepeatIntervalBox);
@@ -1489,7 +1489,8 @@ namespace Enf.OcsFFT.App.Views
                 string engineTag = plan.SingleAtomicDmaBuffer && !plan.PacedRepeat
                     ? "1-table DMA plan"
                     : (plan.PacedRepeat
-                        ? ("HW DMA + Pacer (" + plan.EffectiveRepeatRateHz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz)")
+                        ? ("Host-paced DMA (nominal <= " + plan.EffectiveRepeatRateHz.ToString("0.##", CultureInfo.InvariantCulture)
+                            + " Hz; upload latency not included)")
                         : (plan.Segments.Count.ToString(CultureInfo.InvariantCulture) + "-Seg HW DMA"));
                 bool decOk = decoded != null
                     && string.IsNullOrEmpty(decoded.Error)
@@ -1818,13 +1819,21 @@ namespace Enf.OcsFFT.App.Views
                         bool infinite = (plan.RepeatMode == EncoderRepeatMode.ContinuousLoop);
                         int maxPasses = infinite ? int.MaxValue : Math.Max(1, plan.RequestedRepeatCount);
                         Stopwatch uiTick = Stopwatch.StartNew();
+                        long firstPassStart = 0;
+                        long lastPassStart = 0;
+                        double maxUploadMs = 0.0;
 
                         for (int pass = 0; (infinite || pass < maxPasses) && !_encoderCancel; pass++)
                         {
+                            lastPassStart = Stopwatch.GetTimestamp();
+                            if (firstPassStart == 0) firstPassStart = lastPassStart;
                             for (int s = 0; s < plan.PassTemplateSegments.Count && !_encoderCancel; s++)
                             {
                                 ProtocolBurstSegment seg = plan.PassTemplateSegments[s];
+                                Stopwatch uploadWatch = Stopwatch.StartNew();
                                 syncUsed = FireHardwareBurstSegment(board, plan, seg);
+                                uploadWatch.Stop();
+                                maxUploadMs = Math.Max(maxUploadMs, uploadWatch.Elapsed.TotalMilliseconds);
                                 double wireSec = (seg.Points * Math.Max(1, seg.HardwareRepeatCount)) / Math.Max(1.0, plan.Clock.Fout);
                                 bool hasMoreInPass = (s + 1 < plan.PassTemplateSegments.Count);
                                 bool hasNextPass = infinite || (pass + 1 < maxPasses);
@@ -1842,16 +1851,28 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 uiTick.Restart();
                                 long snap = completedPasses;
-                                double hz = plan.EffectiveRepeatRateHz;
+                                double nominalHz = plan.EffectiveRepeatRateHz;
+                                double seconds = (lastPassStart - firstPassStart)
+                                    / (double)Stopwatch.Frequency;
+                                double dispatchedHz = snap > 1 && seconds > 0.0
+                                    ? (snap - 1) / seconds : 0.0;
+                                double uploadMs = maxUploadMs;
                                 Dispatcher.BeginInvoke(new Action(delegate
                                 {
                                     if (_encoderRunning && !_encoderCancel)
                                     {
-                                        _encVerdictText.Text = "\u25cf Paced Hardware DMA TX active \u2014 Pass #"
+                                        _encVerdictText.Text = "\u25cf Host-paced DMA TX \u2014 Pass #"
                                             + snap.ToString("N0", CultureInfo.InvariantCulture)
                                             + (infinite ? " (\u221e)" : (" / " + maxPasses.ToString("N0", CultureInfo.InvariantCulture)))
-                                            + " \u00b7 ~" + hz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz ("
-                                            + FormatDurationEngineering(plan.RepeatIntervalSeconds) + " idle gap)";
+                                            + " \u00b7 nominal <= " + nominalHz.ToString("0.##", CultureInfo.InvariantCulture)
+                                            + " Hz; host dispatch " + (dispatchedHz > 0.0
+                                                ? dispatchedHz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz"
+                                                : "measuring")
+                                            + "; slowest upload " + uploadMs.ToString("0.##", CultureInfo.InvariantCulture)
+                                            + " ms (not a pin measurement)"
+                                            + (dispatchedHz > 0.0 && nominalHz > 0.0
+                                                && dispatchedHz < nominalHz * 0.95
+                                                ? " \u26a0 target repeat rate not met" : "");
                                     }
                                 }));
                             }
@@ -1902,11 +1923,13 @@ namespace Enf.OcsFFT.App.Views
                         && plan.Segments[0].HardwareRepeatCount == 0;
                     _encoderRunning = _encoderContinuousArmed;
                     _encRunBtn.Content = _encoderContinuousArmed ? "\u25a0 Stop TX" : "\u25b6 Run TX";
-                    string modeText = plan.RepeatMode == EncoderRepeatMode.ContinuousLoop
-                        ? "Continuous DMA loop requested and upload acknowledged"
-                        : (plan.RepeatMode == EncoderRepeatMode.SingleShot
-                            ? "Single-shot DMA requested and upload acknowledged"
-                            : (plan.RequestedRepeatCount + "x finite DMA repeat requested and upload acknowledged"));
+                    string modeText = plan.PacedRepeat
+                        ? (plan.RequestedRepeatCount + "x host-paced DMA sequence dispatched")
+                        : (plan.RepeatMode == EncoderRepeatMode.ContinuousLoop
+                            ? "Continuous DMA loop requested and upload acknowledged"
+                            : (plan.RepeatMode == EncoderRepeatMode.SingleShot
+                                ? "Single-shot DMA requested and upload acknowledged"
+                                : (plan.RequestedRepeatCount + "x finite DMA repeat requested and upload acknowledged")));
                     _encVerdictText.Text = "\u2713 " + modeText
                         + (_encoderContinuousArmed ? " (running until Stop; pin not measured)" : "")
                         + (plan.Outputs.Length > 1 && syncUsed

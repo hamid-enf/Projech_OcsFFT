@@ -1998,18 +1998,35 @@ static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
         }
     }
     for (i = 0; i < PAT_POOL; i++) {
-        /* R171.2: a slot whose stream a RUNNING capture holds is not free —
-         * taking it would leave the pattern armed with no transfer at all. */
-        if (!pat_slots[i].used
-            && (la_running == 0u
-                || (pat_streams[i] != la_stream_h && pat_streams[i] != la_stream_d))) {
-            idx = (int8_t)i;
-            break;
+        /* Try ALL four candidates before touching the pin. A different
+         * peripheral may own a DMA2 stream even when LA is not running;
+         * HAL_DMA_Init can also refuse a stale-enabled stream. Never call
+         * DeInit on an enabled stream belonging to somebody else. */
+        if (pat_slots[i].used || (pat_streams[i]->CR & DMA_SxCR_EN) != 0u
+            || (la_running != 0u
+                && (pat_streams[i] == la_stream_h || pat_streams[i] == la_stream_d)))
+            continue;
+        s = &pat_slots[i];
+        if (points > 1u) {
+            memset(&s->hdma, 0, sizeof(s->hdma));
+            s->hdma.Instance = pat_streams[i];
+            (void)HAL_DMA_DeInit(&s->hdma);
+            if ((pat_streams[i]->CR & DMA_SxCR_EN) != 0u) continue;
+            s->hdma.Init.Request = pat_request_for(hw->tim_slot);
+            s->hdma.Init.Direction = DMA_MEMORY_TO_PERIPH;
+            s->hdma.Init.PeriphInc = DMA_PINC_DISABLE;
+            s->hdma.Init.MemInc = DMA_MINC_ENABLE;
+            s->hdma.Init.PeriphDataAlignment = DMA_PDATAALIGN_WORD;
+            s->hdma.Init.MemDataAlignment = DMA_MDATAALIGN_WORD;
+            s->hdma.Init.Mode = (repeat_count == 0u) ? DMA_CIRCULAR : DMA_NORMAL;
+            s->hdma.Init.Priority = DMA_PRIORITY_HIGH;
+            s->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+            if (HAL_DMA_Init(&s->hdma) != HAL_OK) continue;
         }
+        idx = (int8_t)i;
+        break;
     }
-    if (idx < 0) {
-        return -1;                      /* all four engines busy */
-    }
+    if (idx < 0) return -1; /* all four streams genuinely unavailable */
     s = &pat_slots[idx];
     /* the static law first: clocks, pin, init, BDTR, CCR=T0, driven */
     if (pwm_engine_apply_mode(output, psc, arr, table[0], dtg, invert,
@@ -2078,21 +2095,6 @@ static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
     }
     SCB_CleanDCache_by_Addr((uint32_t *)pat_buf[idx],
                             (int32_t)(dma_words * 4u));
-    memset(&s->hdma, 0, sizeof(s->hdma));
-    s->hdma.Instance = pat_streams[idx];
-    (void)HAL_DMA_DeInit(&s->hdma);
-    s->hdma.Init.Request = pat_request_for(hw->tim_slot);
-    s->hdma.Init.Direction = DMA_MEMORY_TO_PERIPH;
-    s->hdma.Init.PeriphInc = DMA_PINC_DISABLE;
-    s->hdma.Init.MemInc = DMA_MINC_ENABLE;
-    s->hdma.Init.PeriphDataAlignment = DMA_PDATAALIGN_WORD;
-    s->hdma.Init.MemDataAlignment = DMA_MDATAALIGN_WORD;
-    s->hdma.Init.Mode = (repeat_count == 0u) ? DMA_CIRCULAR : DMA_NORMAL;
-    s->hdma.Init.Priority = DMA_PRIORITY_HIGH;
-    s->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
-    if (HAL_DMA_Init(&s->hdma) != HAL_OK) {
-        return -1;
-    }
     s->tim_slot = hw->tim_slot;
     s->channel = hw->channel;
     s->output_idx = output;

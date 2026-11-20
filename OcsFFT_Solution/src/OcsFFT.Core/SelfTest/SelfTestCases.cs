@@ -45125,6 +45125,32 @@ steps:
                     EncoderRepeatMode.ContinuousLoop, 1, new[] { 0, 1 }, new[] { 1, 16 }, new[] { true, true },
                     true, 240000000.0, 10.0, EncoderTimeUnit.RateHz);
 
+                var fastUartCommand = new[] { new ProtocolQueueCommand { Payload = "text:HELLO", PostGapTicks = 4 } };
+                CompiledProtocolPlan maxUart1M = ProtocolEncoderEngine.CompileWithTiming(
+                    EncoderProtocolKind.Uart, fastUartCommand, 1000000.0, 0, 0, 0,
+                    EncoderRepeatMode.ContinuousLoop, 1, new[] { 7 }, new[] { 5 },
+                    new[] { true }, true, 240000000.0, 0.0, EncoderTimeUnit.Milliseconds);
+                CompiledProtocolPlan gapUart1M = ProtocolEncoderEngine.CompileWithTiming(
+                    EncoderProtocolKind.Uart, fastUartCommand, 1000000.0, 0, 0, 0,
+                    EncoderRepeatMode.ContinuousLoop, 1, new[] { 7 }, new[] { 5 },
+                    new[] { true }, true, 240000000.0, 10.0, EncoderTimeUnit.Milliseconds);
+                SelfTest.Check(!maxUart1M.PacedRepeat && maxUart1M.Segments.Count == 1
+                    && maxUart1M.Segments[0].HardwareRepeatCount == 0
+                    && gapUart1M.PacedRepeat && gapUart1M.TailRepeatWaitSeconds >= 0.01,
+                    "Encoder: fast UART Max runs circular DMA; 10ms idle gap requires honest host pacing");
+
+                CompiledProtocolPlan pacedBoundary = ProtocolEncoderEngine.CompileWithTiming(
+                    EncoderProtocolKind.I2c, r189bTimedQueue, 100000.0, 0, 0, 0,
+                    EncoderRepeatMode.ContinuousLoop, 1, new[] { 0, 1 }, new[] { 1, 16 },
+                    new[] { true, true }, false, 240000000.0, 0.0,
+                    EncoderTimeUnit.Milliseconds);
+                SelfTest.Check(pacedBoundary.PacedRepeat
+                    && pacedBoundary.PassTemplateSegments.Count > 1
+                    && pacedBoundary.TailRepeatWaitSeconds >= 0.0002
+                    && Math.Abs(pacedBoundary.TailRepeatWaitSeconds
+                        - pacedBoundary.RepeatIntervalSeconds) < 1e-8,
+                    "Encoder: host-paced Max repeat honors final command's 250 us post delay");
+
                 // R190: 600-char oversized single UART command -> auto-sliced <=4096 DMA segments + full 600-byte preview & decode
                 var r190LongUartQ = new List<ProtocolQueueCommand>
                 {

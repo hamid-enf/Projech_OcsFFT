@@ -1002,6 +1002,45 @@ int main(void)
               && port->pwm_pattern_stop(NULL, 8u) == -1);
     }
 
+    /* A stale/foreign DMA2 stream is not grounds to lose a working
+     * encoder. Try the next free stream BEFORE altering its timer pin. */
+    reset_stubs();
+    {
+        static const uint32_t wave[4] = { 0u, 60u, 0u, 0u };
+        int rc;
+        stub_dma2_stream0.CR = 0u;
+        stub_dma2_stream1.CR = 0u;
+        stub_dma_init_refuse[8] = 1; /* Stream0 refuses HAL_DMA_Init */
+        rc = port->pwm_pattern_apply(NULL, 4u, wave, 4u, 0u, 59u, 0u, 0u);
+        check("encoder DMA: failed Stream0 init falls back to free Stream1",
+              rc == 0 && stub_dma_started[8] == 0
+              && stub_dma_started[9] == 1
+              && stub_dma_req[9] == DMA_REQUEST_TIM16_UP);
+        (void)port->pwm_pattern_stop(NULL, 4u);
+        stub_dma_init_refuse[8] = 0;
+        stub_dma2_stream0.CR = DMA_SxCR_EN; /* another peripheral owns it */
+        rc = port->pwm_pattern_apply(NULL, 5u, wave, 4u, 0u, 59u, 0u, 0u);
+        check("encoder DMA: foreign enabled Stream0 is not DeInit'ed or stolen",
+              rc == 0 && stub_dma2_stream0.CR == DMA_SxCR_EN
+              && stub_dma_started[9] == 2);
+        (void)port->pwm_pattern_stop(NULL, 5u);
+        stub_dma2_stream1.CR = DMA_SxCR_EN;
+        stub_dma2_stream2.CR = DMA_SxCR_EN;
+        stub_dma2_stream3.CR = DMA_SxCR_EN;
+        {
+            uint32_t old_ccer = TIM16->CCER;
+            uint32_t old_cr1 = TIM16->CR1;
+            check("encoder DMA: all streams busy refuses before changing the output",
+                  port->pwm_pattern_apply(NULL, 4u, wave, 4u, 0u, 59u, 0u, 0u) != 0
+                  && TIM16->CCER == old_ccer && TIM16->CR1 == old_cr1
+                  && stub_dma2_stream0.CR == DMA_SxCR_EN);
+        }
+        stub_dma2_stream0.CR = 0u;
+        stub_dma2_stream1.CR = 0u;
+        stub_dma2_stream2.CR = 0u;
+        stub_dma2_stream3.CR = 0u;
+    }
+
     /* == 10. the AWG engine (R282m — the host's plan on real registers) =====
      *
      * THE ARITHMETIC THIS SECTION PINS (his calculation order):
