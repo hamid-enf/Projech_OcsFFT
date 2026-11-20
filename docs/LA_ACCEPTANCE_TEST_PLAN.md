@@ -8,6 +8,7 @@ This is a test plan, **not a passing test report**. There is no `dotnet` or STM3
 - `python3 tools/NativeChartProbe/test_logic_integration.py`: LA-scoped 7/7 (the repository-wide handler scan still has unrelated partial-file diagnostics).
 - `python3 tools/mirrors/mirror_native_la_migration_gate.py`, `python3 tools/mirrors/mirror_la_route_and_rate.py`, `python3 tools/mirrors/mirror_r606_decode_transport.py`, `python3 tools/mirrors/mirror_r655_decode_source_and_views.py`: source-backed contracts, not execution of WPF.
 - `python3 tools/test_la_rate_evidence_gate.py`: synthetic input-validation tests only, never hardware measurements.
+- Historical `mirror_r714_reported_budget.py` still has an unrelated pre-existing 65,536-default assertion failure; it also describes the *old* uniform-sampling renderer. `mirror_r709_audit_adjudication.py` relies on line-number anchors and has 25 outdated failures. Neither old historical mirror is passing evidence for the current density view; use `mirror_la_band_density.py` and the C# self-test on Windows instead.
 
 ## Windows build and visual parity (not executed here)
 
