@@ -43676,7 +43676,7 @@ steps:
                     && LogicLaws.TriggerStart(5, 2) == 3 && LogicLaws.TriggerStart(1, 2) == 0
                     && LogicLaws.Explain(1000000, 1024, 0x03, 0x01, 64).Length == 0
                     && LogicLaws.Explain(999, 1024, 0, 0, 0).Length > 0,
-                    "R160: the four laws refuse by name (rate 1k..10M, depth 16..262144, pre < depth, value inside mask)");
+                    "R160: the four laws refuse by name (normal rate 1k..40M, depth 16..262144, pre < depth, value inside mask)");
                 byte[] logicConfig = LogicBlock.BuildConfig(1000000, 4096, 0x03, 0x01, 64);
                 // R170: FIVE TLVs since R161 — the four of R160 plus the
                 // capture-groups tag 0x56 (3 bytes), so 22 + 3 = 25.
@@ -43685,51 +43685,55 @@ steps:
                     && logicConfig[22] == 0x56,
                     "R160: SET_LOGIC frames the firmware's TLVs in tag order (four + the R161 groups tag)",
                     "len=" + logicConfig.Length.ToString(CultureInfo.InvariantCulture));
-                bool mp20RefusedOff = false;
-                try { LogicBlock.BuildConfig(20000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
-                catch (ArgumentException) { mp20RefusedOff = true; }
-                bool mp20RefusedOn = false;
-                try { LogicBlock.BuildConfig(20000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
-                catch (ArgumentException) { mp20RefusedOn = true; }
-                SelfTest.Check(mp20RefusedOff && mp20RefusedOn,
-                    "LogicBlock.BuildConfig refuses 20 MS/s in both modes; only exact 48 MS/s may run above 10 MS/s");
-                bool mp24RefusedOff = false, mp30RefusedOff = false, retired34Refused = false, mp40RefusedOff = false, mp48RefusedOff = false, mp60RefusedOff = false, mp60RefusedOn = false, above60Refused = false;
-                try { LogicBlock.BuildConfig(24000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
-                catch (ArgumentException) { mp24RefusedOff = true; }
-                try { LogicBlock.BuildConfig(30000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
-                catch (ArgumentException) { mp30RefusedOff = true; }
+                // The four normal presets need no Max-Perf TLV. An explicit
+                // Max-Perf request may still carry the TLV at these rates,
+                // but selecting them never requires hardware quiescence.
+                int[] normalRates = { 20000000, 24000000, 30000000, 40000000 };
+                bool normalPresetsValid = true, optionalMaxPerfValid = true;
+                foreach (int requested in normalRates)
+                {
+                    byte[] normal = LogicBlock.BuildConfig(requested, 65504, 0, 0, 0, LogicLaws.GroupH, false);
+                    byte[] withMaxPerf = LogicBlock.BuildConfig(requested, 65504, 0, 0, 0, LogicLaws.GroupH, true);
+                    normalPresetsValid &= normal.Length == 25 && normal[0] == 0x50
+                        && normal[22] == 0x56 && normal[24] == LogicLaws.GroupH
+                        && normal[2] == (byte)requested && normal[3] == (byte)(requested >> 8)
+                        && normal[4] == (byte)(requested >> 16) && normal[5] == (byte)(requested >> 24);
+                    optionalMaxPerfValid &= withMaxPerf.Length == 28
+                        && withMaxPerf[25] == 0x58 && withMaxPerf[26] == 1 && withMaxPerf[27] == 1;
+                }
+                SelfTest.Check(normalPresetsValid && optionalMaxPerfValid,
+                    "LogicBlock.BuildConfig accepts 20/24/30/40 MS/s without a Max-Perf TLV; explicit mode is optional at those rates");
+
+                bool retired34RefusedOff = false, retired34RefusedOn = false;
+                bool nearby7RefusedOff = false, nearby7RefusedOn = false;
+                bool mp48RefusedOff = false, mp48NearbyRefusedOn = false, mp48AboveRefusedOn = false;
+                bool mp60RefusedOff = false, mp60RefusedOn = false;
                 try { LogicBlock.BuildConfig(34285714, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
-                catch (ArgumentException) { retired34Refused = true; }
-                try { LogicBlock.BuildConfig(40000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
-                catch (ArgumentException) { mp40RefusedOff = true; }
-                try { LogicBlock.BuildConfig(48000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
-                catch (ArgumentException) { mp48RefusedOff = true; }
-                try { LogicBlock.BuildConfig(60000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
-                catch (ArgumentException) { mp60RefusedOff = true; }
-                try { LogicBlock.BuildConfig(60000001, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
-                catch (ArgumentException) { above60Refused = true; }
-                bool mp24RefusedOn = false;
-                try { LogicBlock.BuildConfig(24000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
-                catch (ArgumentException) { mp24RefusedOn = true; }
-                bool mp30RefusedOn = false;
-                try { LogicBlock.BuildConfig(30000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
-                catch (ArgumentException) { mp30RefusedOn = true; }
-                bool retired34RefusedOn = false;
+                catch (ArgumentException) { retired34RefusedOff = true; }
                 try { LogicBlock.BuildConfig(34285714, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
                 catch (ArgumentException) { retired34RefusedOn = true; }
-                bool mp40RefusedOn = false;
-                try { LogicBlock.BuildConfig(40000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
-                catch (ArgumentException) { mp40RefusedOn = true; }
-                byte[] mp48Config = LogicBlock.BuildConfig(48000000, 65504, 0, 0, 0, LogicLaws.GroupH, true);
+                try { LogicBlock.BuildConfig(34485632, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { nearby7RefusedOff = true; }
+                try { LogicBlock.BuildConfig(34485632, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { nearby7RefusedOn = true; }
+                try { LogicBlock.BuildConfig(48000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { mp48RefusedOff = true; }
+                try { LogicBlock.BuildConfig(47999999, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { mp48NearbyRefusedOn = true; }
+                try { LogicBlock.BuildConfig(48000001, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
+                catch (ArgumentException) { mp48AboveRefusedOn = true; }
+                try { LogicBlock.BuildConfig(60000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { mp60RefusedOff = true; }
                 try { LogicBlock.BuildConfig(60000000, 65504, 0, 0, 0, LogicLaws.GroupH, true); }
                 catch (ArgumentException) { mp60RefusedOn = true; }
-                SelfTest.Check(mp24RefusedOff && mp30RefusedOff && retired34Refused && retired34RefusedOn
-                    && mp40RefusedOff && mp48RefusedOff && mp60RefusedOff && mp60RefusedOn && above60Refused
-                    && mp24RefusedOn && mp30RefusedOn && mp40RefusedOn
+                byte[] mp48Config = LogicBlock.BuildConfig(48000000, 65504, 0, 0, 0, LogicLaws.GroupH, true);
+                SelfTest.Check(retired34RefusedOff && retired34RefusedOn && nearby7RefusedOff && nearby7RefusedOn
+                    && mp48RefusedOff && mp48NearbyRefusedOn && mp48AboveRefusedOn
+                    && mp60RefusedOff && mp60RefusedOn
                     && mp48Config.Length == 28 && mp48Config[2] == 0x00
                     && mp48Config[3] == 0x6C && mp48Config[4] == 0xDC && mp48Config[5] == 0x02
-                    && mp48Config[25] == 0x58 && mp48Config[27] == 1,
-                    "Only 48 MS/s Max-Perf TLV valid above 10 MS/s; 20/24/30/40/60 and /7 refused");
+                    && mp48Config[25] == 0x58 && mp48Config[26] == 1 && mp48Config[27] == 1,
+                    "Only exact 48 MS/s requires Max-Perf; /7 (including nearby requests), /4, and nonexact 48M are refused");
 
                 // ---- R170: the live ring + the settle law -----------------
                 // His bench report: depth 10,000 at 1 MS/s failed with

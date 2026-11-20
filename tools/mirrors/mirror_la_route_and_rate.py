@@ -33,6 +33,12 @@ assert cap == field(core, 'MaxPerfRateHz') == 48_000_000
 assert define(fw, 'ENF_LOGIC_MAX_RATE') == field(core, 'MaxRateHz') == 40_000_000
 assert clk // 5 == cap and clk % 5 == 0  # exact 240 MHz / 5
 assert '20000000,\n            24000000,\n            30000000,\n            40000000,\n            48000000,' in core
+selftest = (root / 'OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs').read_text(encoding='utf-8-sig')
+assert 'LogicBlock.BuildConfig refuses 20 MS/s in both modes' not in selftest
+assert 'Only 48 MS/s Max-Perf TLV valid above 10 MS/s' not in selftest
+assert 'int[] normalRates = { 20000000, 24000000, 30000000, 40000000 };' in selftest
+assert 'normal.Length == 25' in selftest and 'withMaxPerf.Length == 28' in selftest
+assert 'mp48RefusedOff && mp48NearbyRefusedOn && mp48AboveRefusedOn' in selftest
 for rate in (20, 24, 30, 40):
     assert xaml.read_text().count(f'Content="{rate} MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput."') == 2
 assert xaml.read_text().count('Content="34.286 MS/s (Experimental Max Perf)"') == 0
