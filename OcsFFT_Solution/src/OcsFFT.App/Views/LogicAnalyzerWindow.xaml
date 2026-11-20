@@ -17,7 +17,7 @@
 
         <!-- ======================= Capture + Global Quick Command Strip (R180) ======================= -->
         <!-- R69 / R180: CapturePanel opens COLLAPSED so the digital chart owns maximum vertical space,
-             while Capture, ● Live / ■ Stop, ⏭ End, ⤢ Fit, Sample Rate, Port SRAM optimizer, and ⚡ 24M Max-Perf
+             while Capture, ● Live / ■ Stop, ⏭ End, ⤢ Fit, Sample Rate, Port SRAM optimizer, and ⚡ 30M Max-Perf
              remain permanently one click away in this compact top strip. -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
             <Grid.ColumnDefinitions>
@@ -45,13 +45,14 @@
 
                 <TextBlock Text="Rate" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextDim}" FontSize="11" />
                 <ComboBox x:Name="QuickRateCombo" Width="134" SelectedIndex="0" VerticalAlignment="Center"
-                          ToolTip="Quick sample-rate preset (synchronized with the Capture deck). Selecting 24 MS/s automatically activates Max-Performance hardware quiesce.">
+                          ToolTip="Quick sample-rate preset (synchronized with the Capture deck). Selecting 20, 24 or 30 MS/s automatically activates Max-Performance hardware quiesce.">
                     <ComboBoxItem Content="1 MS/s" />
                     <ComboBoxItem Content="2 MS/s" />
                     <ComboBoxItem Content="5 MS/s" />
                     <ComboBoxItem Content="10 MS/s" />
                     <ComboBoxItem Content="20 MS/s (Max Perf)" />
                     <ComboBoxItem Content="24 MS/s (Experimental Max Perf)" />
+                    <ComboBoxItem Content="30 MS/s (Experimental Max Perf)" />
                     <ComboBoxItem Content="500 kS/s" />
                     <ComboBoxItem Content="200 kS/s" />
                     <ComboBoxItem Content="100 kS/s" />
@@ -61,10 +62,10 @@
                     <ComboBoxItem Content="1 kS/s" />
                 </ComboBox>
 
-                <CheckBox x:Name="QuickMaxPerfCheck" Content="&#9889; 24M Max-Perf (experimental)" VerticalAlignment="Center" Margin="8,0,0,0"
+                <CheckBox x:Name="QuickMaxPerfCheck" Content="&#9889; 30M Max-Perf (experimental)" VerticalAlignment="Center" Margin="8,0,0,0"
                           FontWeight="SemiBold"
                           Checked="OnQuickMaxPerfChanged" Unchecked="OnQuickMaxPerfChanged"
-                          ToolTip="Hardware + software Max-Performance LA mode: quiesces competing ADC/DAC/PWM DMA engines on STM32H743 to unlock experimental 24 MS/s capture (board throughput unverified)." />
+                          ToolTip="Hardware + software Max-Performance LA mode: quiesces competing ADC/DAC/PWM DMA engines on STM32H743 to unlock experimental 30 MS/s capture (board throughput unverified)." />
 
                 <TextBlock x:Name="QuickLiveStatusText" VerticalAlignment="Center" Margin="10,0,6,0"
                            FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
@@ -235,9 +236,9 @@
                          the DAC, CAN-out) — the rail shows them held, and their captures
                          are refused by name while it is ticked. A section that does not
                          touch the board is never touched. -->
-                    <CheckBox x:Name="MaxPerfCheck" Content="Max-performance LA (24 MS/s experimental · HW+SW quiesce)" VerticalAlignment="Center"
+                    <CheckBox x:Name="MaxPerfCheck" Content="Max-performance LA (30 MS/s experimental · HW+SW quiesce)" VerticalAlignment="Center"
                               Margin="12,0,0,0" Checked="OnMaxPerfChecked" Unchecked="OnMaxPerfUnchecked"
-                              ToolTip="Dedicated high-speed Logic Analyzer mode: holds down Oscilloscope (ADC), Digital Output (PWM/Pattern), and Arbitrary Waveform Generator (DAC) in software AND sends CmdLogicMaxPerf (0x20) to quiesce ADC streaming, DAC/AWG, boot 20 kHz TestTones (DMA1), and PWM Pattern DMA2 transfers in silicon — unlocking the experimental 24 MS/s STM32H743 ceiling (board throughput unverified) (TIM4 240 MHz / 10)." />
+                              ToolTip="Dedicated high-speed Logic Analyzer mode: holds down Oscilloscope (ADC), Digital Output (PWM/Pattern), and Arbitrary Waveform Generator (DAC) in software AND sends CmdLogicMaxPerf (0x20) to quiesce ADC streaming, DAC/AWG, boot 20 kHz TestTones (DMA1), and PWM Pattern DMA2 transfers in silicon — unlocking the experimental 30 MS/s STM32H743 ceiling (board throughput unverified) (TIM4 240 MHz / 8)." />
 
                 </WrapPanel>
 
@@ -293,7 +294,7 @@
                      (RateDecadeSlider 10^4..10^7 + RateMantissaSlider x1.0..x9.9), backed by the
                      exact 240 MHz TIM4 integer-divisor clock law. Sliders move freely without
                      snapping back, while board capture/Live strictly refuses execution above the
-                     experimental STM32H743 Max-Perf ceiling (10 MS/s normal, 24 MS/s in Max-Performance). -->
+                     experimental STM32H743 Max-Perf ceiling (10 MS/s normal, 30 MS/s in Max-Performance). -->
                 <Grid Grid.Row="3" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -307,13 +308,14 @@
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <!-- R174.11: SelectionChanged wired in constructor AFTER InitializeComponent -->
                         <ComboBox x:Name="RateCombo" MinWidth="112" SelectedIndex="0"
-                                  ToolTip="Standard exact divisors of the 240 MHz TIM4 clock (10 kS/s .. 10 MS/s normal, up to 24 MS/s in Max-Performance mode).">
+                                  ToolTip="Standard exact divisors of the 240 MHz TIM4 clock (10 kS/s .. 10 MS/s normal, up to 30 MS/s in Max-Performance mode).">
                             <ComboBoxItem Content="1 MS/s" />
                             <ComboBoxItem Content="2 MS/s" />
                             <ComboBoxItem Content="5 MS/s" />
                             <ComboBoxItem Content="10 MS/s" />
                             <ComboBoxItem Content="20 MS/s (Max Perf)" />
                             <ComboBoxItem Content="24 MS/s (Experimental Max Perf)" />
+                            <ComboBoxItem Content="30 MS/s (Experimental Max Perf)" />
                             <ComboBoxItem Content="500 kS/s" />
                             <ComboBoxItem Content="200 kS/s" />
                             <ComboBoxItem Content="100 kS/s" />
@@ -338,7 +340,7 @@
                             Minimum="1.0" Maximum="9.9" Value="1.0"
                             TickFrequency="0.1" IsSnapToTickEnabled="True" SmallChange="0.1" LargeChange="1.0"
                             VerticalAlignment="Center"
-                            ToolTip="Fine multiplier (x1.0 .. x9.9 in 0.1 steps). Moves freely across the decade; if dialed above the STM32H7 Max-Perf experimental ceiling (10 MS/s normal / 24 MS/s Max-Perf), board capture is blocked until lowered." />
+                            ToolTip="Fine multiplier (x1.0 .. x9.9 in 0.1 steps). Moves freely across the decade; if dialed above the STM32H7 Max-Perf experimental ceiling (10 MS/s normal / 30 MS/s Max-Perf), board capture is blocked until lowered." />
                     <TextBlock Grid.Column="4" x:Name="RateDialVerdict" Margin="10,0,0,0" VerticalAlignment="Center"
                                FontFamily="Consolas" FontSize="10"
                                Foreground="{DynamicResource Brush.TextDim}" Text="TIM4 exact: 1.000 MHz (÷240)" />

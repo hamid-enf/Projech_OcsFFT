@@ -8373,18 +8373,24 @@ int main(void)
             check("logic: experimental 24 MS/s accepted in Max-Perf mode",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.rate_hz == 24000000u);
-            hi[2] = 0x01u; /* 24,000,001 exceeds the experimental ceiling */
+            /* 30,000,000 = 0x01C9C380, exact TIM4 / 8. Protocol only. */
+            hi[2] = 0x80u; hi[3] = 0xC3u; hi[4] = 0xC9u; hi[5] = 0x01u;
             feed_cmd(ENF_CMD_SET_LOGIC, 195, hi, k);
-            check("logic: above experimental 24 MS/s rejected",
+            check("logic: experimental 30 MS/s accepted in Max-Perf mode",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.rate_hz == 30000000u);
+            hi[2] = 0x81u; /* 30,000,001 exceeds the experimental ceiling */
+            feed_cmd(ENF_CMD_SET_LOGIC, 197, hi, k);
+            check("logic: above experimental 30 MS/s rejected",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 193, &mp_off, 1u);
             check("logic: LOGIC_MAXPERF(0) drops rate back to safe 1 MS/s window",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.maxperf == 0u
                   && dev.logic.rate_hz == 1000000u);
-            hi[2] = 0x00u;
+            hi[2] = 0x80u;
             feed_cmd(ENF_CMD_SET_LOGIC, 196, hi, k);
-            check("logic: experimental 24 MS/s requires Max-Perf",
+            check("logic: experimental 30 MS/s requires Max-Perf",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
         }
 
