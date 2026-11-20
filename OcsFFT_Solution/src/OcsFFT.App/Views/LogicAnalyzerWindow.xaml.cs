@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _maxPerfGuard = false;
         // R174.12: Oscilloscope-style dual rate sliders (Decade + Mantissa) +
         // STM32H743 ceiling gate (sliders move freely; board runs are blocked
-        // whenever the dial sits above 10 MS/s normal / 30 MS/s experimental Max-Perf).
+        // whenever the dial sits above 10 MS/s normal / 34.286 MS/s experimental Max-Perf).
         private bool _rateDialGuard = false;
         private bool _rateOverCeiling = false;
         private double _dialRequestedRate = 1000000.0;
@@ -577,7 +577,7 @@ namespace Enf.OcsFFT.App.Views
             if (RateRangeText != null)
             {
                 RateRangeText.Text = FormatRate(LogicLaws.MinRateHz) + " .. "
-                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..30 MS/s experimental Max-Perf)";
+                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..34.286 MS/s experimental Max-Perf)";
             }
             if (RateBox != null)
             {
@@ -2560,7 +2560,7 @@ namespace Enf.OcsFFT.App.Views
                     + " exceeds the configured STM32H743 rate limit (" + FormatRate(ceiling)
                     + ") \u2014 board Capture and \u25cf Live are blocked until lowered"
                     + (!IsMaxPerfActive() && dialHz <= LogicLaws.MaxPerfRateHz
-                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 30 MS/s experimental)."
+                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 34.286 MS/s experimental)."
                         : ".");
                 return;
             }
@@ -2579,7 +2579,7 @@ namespace Enf.OcsFFT.App.Views
             OnRateChangedLaneWidths();
             ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
-                + (_captureRate >= LogicLaws.MaxPerfRateHz
+                + (_captureRate >= LogicLaws.ExperimentalRateFloorHz
                     ? " (experimental: board sampling and link throughput unverified)" : "")
                 + (Math.Abs(exactHz - dialHz) >= 1.0
                     ? " (quantized from dial " + FormatRate(dialHz) + " to exact 240 MHz TIM4 divisor)"
@@ -2603,7 +2603,7 @@ namespace Enf.OcsFFT.App.Views
             bool maxPerf = IsMaxPerfActive();
             if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
-                // Selecting 20, 24 or 30 MS/s first quiesces the board.
+                // Selecting 20, 24, 30 or 34.286 MS/s first quiesces the board.
                 // The toggle defaults to the experimental maximum: restore the
                 // selected preset after the quiesce ACK so 20 stays 20.
                 if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true) && MaxPerfCheck != null)
@@ -2642,7 +2642,7 @@ namespace Enf.OcsFFT.App.Views
             OnRateChangedLaneWidths();
             ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
-                + (_captureRate >= LogicLaws.MaxPerfRateHz
+                + (_captureRate >= LogicLaws.ExperimentalRateFloorHz
                     ? " (experimental: board sampling and link throughput unverified)" : "")
                 + " \u2014 the depth combo's duration and every decoder option follow it.";
             HintText.Text += _liveRateChangeNote;   // R619 defect #10
@@ -2682,6 +2682,8 @@ namespace Enf.OcsFFT.App.Views
             OnRateChangedLaneWidths();
             ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
+                + (_captureRate >= LogicLaws.ExperimentalRateFloorHz
+                    ? " (experimental: board sampling and link throughput unverified)" : "")
                 + (Math.Abs(exactHz - wanted) >= 1.0
                     ? " (TIM4 exact 240 MHz divisor for typed " + FormatRate(wanted) + ")"
                     : "")
@@ -3160,7 +3162,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (30 MS/s experimental)."
+                        ? " or tick Max-performance LA (34.286 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return null;
             }
@@ -3354,7 +3356,7 @@ namespace Enf.OcsFFT.App.Views
                     + " is outside the standard STM32H743 board window ("
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
                     + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
-                        ? " or tick Max-performance LA (30 MS/s experimental)."
+                        ? " or tick Max-performance LA (34.286 MS/s experimental)."
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return;
             }
@@ -7404,8 +7406,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R604: the honest bandwidth line (his «۲۰ مگاسمپل …
-        /// الکیه»). The Max-Perf sheet advertises experimental 30 MS/s; sixteen raw
-        /// lane-words at that rate are 60 MB/s against a link that carries
+        /// الکیه»). The Max-Perf sheet advertises experimental 34.286 MS/s; sixteen raw
+        /// lane-words at that rate are ~68.6 MB/s against a link that carries
         /// about 10. This does the arithmetic for the lanes he actually
         /// enabled, names the encoding that wins, and says whether it fits —
         /// in the same sentence as the number, never in a manual.</summary>

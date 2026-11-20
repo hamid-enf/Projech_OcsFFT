@@ -27,6 +27,19 @@ class RateGateContract(unittest.TestCase):
     def test_synthetic_shape_only(self):
         self.assertEqual(validate(synthetic_report()), [])
 
+    def test_new_divider_seven_is_reviewable_but_above_cap_is_not(self):
+        report = synthetic_report()
+        report["timer_divisor"] = 7
+        rate = TIMER_HZ / 7
+        for row in report["scenarios"]:
+            row["actual_rate_hz"] = rate
+            row["expected_samples"] = row["received_samples"] = int(rate * row["duration_s"])
+        report["scenarios"][1]["expected_edges"] = int(rate * .1)
+        report["scenarios"][1]["received_edges"] = int(rate * .1)
+        self.assertEqual(validate(report), [])  # synthetic shape, NOT board approval
+        report["timer_divisor"] = 6
+        self.assertTrue(validate(report))
+
     def test_missing_workload_and_separate_width(self):
         report = synthetic_report()
         report["scenarios"][2]["name"] = "quiet"

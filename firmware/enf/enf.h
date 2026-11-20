@@ -76,7 +76,7 @@ extern "C" {
 #define ENF_CMD_LOGIC_BLOCK  0x1F
 /* R174.12: [enable u8] hardware Max-Performance mode — stops competing ADC,
  * DAC/AWG, boot TestTones (DMA1), and PWM/Pattern (DMA2 + SDRAM) engines so
- * the Logic Analyzer owns DMA2 + SDRAM for an experimental 30 MS/s request (board throughput unverified). */
+ * the Logic Analyzer owns DMA2 + SDRAM for an experimental 34.286 MS/s request (board throughput unverified). */
 #define ENF_CMD_LOGIC_MAXPERF 0x20
 /* R185: continuous circular-DMA Logic Analyzer Live streaming:
  *   LOGIC_STREAM_ARM  (0x21) start TIM4 + DMA2 in DMA_CIRCULAR mode -> echo
@@ -921,7 +921,7 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
 #define ENF_LOGIC_MIN_RATE      1000u     /* 1 kS/s (wire floor) */
 #define ENF_LOGIC_STD_MIN_RATE  10000u    /* 10 kS/s: standard STM32H7 bench dial floor */
 #define ENF_LOGIC_MAX_RATE      10000000u /* 10 MS/s: normal concurrent ceiling (TIM4 / 24) */
-#define ENF_LOGIC_MAXPERF_RATE  30000000u /* experimental 30 MS/s (TIM4 / 8); DMA/link unverified */
+#define ENF_LOGIC_MAXPERF_RATE  34285714u /* experimental TIM4 / 7 (~34.286 MS/s, rounded Hz); DMA/link unverified */
 #define ENF_LOGIC_TIM_CLK_HZ    240000000u /* 240 MHz APB1 TIM4 kernel clock on STM32H743 */
 #define ENF_LOGIC_BLOCK_HEADER  17u       /* seq(2) flags(1) first(4) samples(4)
                                            * rate(4) pairs(2) */

@@ -8379,18 +8379,25 @@ int main(void)
             check("logic: experimental 30 MS/s accepted in Max-Perf mode",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.rate_hz == 30000000u);
-            hi[2] = 0x81u; /* 30,000,001 exceeds the experimental ceiling */
+            /* TIM4 / 7 = 34,285,714.285... Hz; integer wire echo is 34,285,714.
+             * This tests protocol acceptance, NOT sustainable DMA/link rate. */
+            hi[2] = 0x92u; hi[3] = 0x28u; hi[4] = 0x0Bu; hi[5] = 0x02u;
             feed_cmd(ENF_CMD_SET_LOGIC, 197, hi, k);
-            check("logic: above experimental 30 MS/s rejected",
+            check("logic: experimental TIM4 / 7 accepted in Max-Perf mode",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.rate_hz == 34285714u);
+            hi[2] = 0x93u; /* 34,285,715 is above the request ceiling */
+            feed_cmd(ENF_CMD_SET_LOGIC, 198, hi, k);
+            check("logic: above experimental TIM4 / 7 request refused",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 193, &mp_off, 1u);
             check("logic: LOGIC_MAXPERF(0) drops rate back to safe 1 MS/s window",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.maxperf == 0u
                   && dev.logic.rate_hz == 1000000u);
-            hi[2] = 0x80u;
+            hi[2] = 0x92u;
             feed_cmd(ENF_CMD_SET_LOGIC, 196, hi, k);
-            check("logic: experimental 30 MS/s requires Max-Perf",
+            check("logic: experimental TIM4 / 7 requires Max-Perf",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
         }
 
