@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -24,14 +25,16 @@ namespace Enf.OcsFFT.App.Views
         private DispatcherTimer _scopeLogTimer;
         private bool _logFinalizing;
         private bool _logClosePending;
+        private CancellationTokenSource _logExportCancellation;
 
         private void OnScopeLoggerWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             if (_scopeLog == null && !_logFinalizing) return;
-            e.Cancel = true; // keep the process alive while the writer and exports finish
+            e.Cancel = true; // keep the process alive until the native file is sealed
             _logClosePending = true;
             if (_scopeLog != null) StopScopeLogger();
-            LogStatus.Text = "Closing after session flush / export completes. Please wait; the window stays responsive.";
+            if (_logExportCancellation != null) _logExportCancellation.Cancel();
+            LogStatus.Text = "Sealing native session and cancelling external exports before close; keep the .enflog file.";
         }
 
         private void InitializeScopeLogger()
@@ -71,7 +74,15 @@ namespace Enf.OcsFFT.App.Views
         private void OnLogToggle(object sender, RoutedEventArgs e)
         {
             if (_scopeLog != null) { StopScopeLogger(); return; }
-            if (_logFinalizing) return;
+            if (_logFinalizing)
+            {
+                if (_logExportCancellation != null)
+                {
+                    _logExportCancellation.Cancel();
+                    LogStatus.Text = "Cancelling exports; sealing/preserving the native .enflog…";
+                }
+                return;
+            }
             if (ModeCombo.SelectedIndex != 0) { LogStatus.Text = "Rolling mode is required for a continuous session."; return; }
             bool selected = false;
             for (int ch = 0; ch < 2; ch++)
@@ -158,40 +169,87 @@ namespace Enf.OcsFFT.App.Views
             bool native = LogNative.IsChecked == true, csv = LogCsv.IsChecked == true;
             bool excel = LogExcel.IsChecked == true, mat = LogMat.IsChecked == true;
             _logFinalizing = true;
-            LogToggle.IsEnabled = false;
-            LogStatus.Text = "Finalizing session on background worker; exports may take a long time…";
+            var cancellation = new CancellationTokenSource();
+            _logExportCancellation = cancellation;
+            LogToggle.Content = "Cancel exports";
+            LogToggle.IsEnabled = true; // STOP is complete; cancel is safe while the native writer seals
+            LogStatus.Text = "Capture stopped. Sealing the native session; Cancel exports preserves .enflog.";
             Task.Run(() =>
             {
+                string message;
                 try
                 {
                     session.Complete();
                     string path = session.Path;
                     string stem = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path), System.IO.Path.GetFileNameWithoutExtension(path));
                     string outputs = native ? path : "";
-                    if (csv) { ScopeSessionExport.CsvFile(path, stem + ".csv"); outputs += " · CSV " + stem + ".csv"; }
+                    string warning = null;
+                    bool keepNative = native;
+                    cancellation.Token.ThrowIfCancellationRequested();
                     if (excel)
                     {
-                        int parts = ScopeSessionExport.ExcelFiles(path, stem + ".xlsx");
-                        outputs += " · XLSX " + stem + ".xlsx (" + parts + " file(s))";
+                        try
+                        {
+                            SetScopeLogProgress("Excel preflight (at most 1,000,000 rows / 4 workbooks)…");
+                            int parts = ScopeSessionExport.ExcelFiles(path, stem + ".xlsx", cancellation.Token,
+                                (done, total) => SetScopeLogProgress("Excel " + done.ToString("N0", CultureInfo.InvariantCulture)
+                                    + " / " + total.ToString("N0", CultureInfo.InvariantCulture)
+                                    + " rows · Cancel exports keeps .enflog"));
+                            outputs += " · XLSX " + stem + ".xlsx (" + parts + " file(s))";
+                        }
+                        catch (ScopeSessionExcelLimitException ex)
+                        {
+                            keepNative = true;
+                            warning = "XLSX SKIPPED: " + ex.Message;
+                            SetScopeLogProgress(warning);
+                        }
                     }
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (csv)
+                    {
+                        SetScopeLogProgress("Writing CSV · Cancel exports keeps .enflog…");
+                        ScopeSessionExport.CsvFile(path, stem + ".csv", cancellation.Token);
+                        outputs += " · CSV " + stem + ".csv";
+                    }
+                    cancellation.Token.ThrowIfCancellationRequested();
                     if (mat)
                     {
-                        int parts = ScopeSessionExport.MatFiles(path, stem + ".mat");
+                        SetScopeLogProgress("Writing MAT · Cancel exports keeps .enflog…");
+                        int parts = ScopeSessionExport.MatFiles(path, stem + ".mat", cancellation.Token);
                         outputs += " · MAT " + stem + ".mat (" + parts + " file(s) + manifest)";
                     }
-                    long lost = session.RefusedValues;
-                    long written = session.WrittenValues;
-                    if (!native) File.Delete(path); // only after ALL selected exports succeed
-                    Dispatcher.BeginInvoke(new Action(() => FinishScopeLogUi("Saved " + written.ToString("N0", CultureInfo.InvariantCulture)
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    long lost = session.RefusedValues, written = session.WrittenValues;
+                    if (!keepNative) File.Delete(path); // only after all selected exports succeeded
+                    message = "Stopped. Saved " + written.ToString("N0", CultureInfo.InvariantCulture)
                         + " values; " + lost.ToString("N0", CultureInfo.InvariantCulture)
-                        + " refused (gap-marked). " + outputs)));
+                        + " refused (gap-marked). " + outputs
+                        + (warning == null ? "" : " · " + warning + " Native: " + path);
+                }
+                catch (OperationCanceledException)
+                {
+                    message = "Capture stopped; exports cancelled. Native session retained: " + session.Path;
                 }
                 catch (Exception ex)
                 {
-                    Dispatcher.BeginInvoke(new Action(() => FinishScopeLogUi("Export/finalize failed: " + ex.Message
-                        + ". Keep the .enflog source for recovery: " + session.Path)));
+                    message = "Export/finalize failed: " + ex.Message
+                        + ". Keep the .enflog source for recovery: " + session.Path;
                 }
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (ReferenceEquals(_logExportCancellation, cancellation)) _logExportCancellation = null;
+                    cancellation.Dispose();
+                    FinishScopeLogUi(message);
+                }));
             });
+        }
+        private void SetScopeLogProgress(string message)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_logFinalizing && LogStatus != null && _logExportCancellation != null
+                    && !_logExportCancellation.IsCancellationRequested) LogStatus.Text = message;
+            }));
         }
         private void FinishScopeLogUi(string message)
         {
@@ -365,12 +423,18 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ScopeSessionInspection original = ScopeSessionFormat.Recover(from, to);
                     string stem = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(to), System.IO.Path.GetFileNameWithoutExtension(to));
+                    string warning = null;
+                    if (excel)
+                    {
+                        try { ScopeSessionExport.ExcelFiles(to, stem + ".xlsx"); }
+                        catch (ScopeSessionExcelLimitException ex) { warning = "XLSX SKIPPED: " + ex.Message; }
+                    }
                     if (csv) ScopeSessionExport.CsvFile(to, stem + ".csv");
-                    if (excel) ScopeSessionExport.ExcelFiles(to, stem + ".xlsx");
                     if (mat) ScopeSessionExport.MatFiles(to, stem + ".mat");
                     Dispatcher.BeginInvoke(new Action(() => FinishScopeLogUi("Recovered " + original.Records
                         + " checksum-verified frames to " + to + ". Unknown tail NOT reconstructed. "
-                        + (original.Warning ?? "") + (csv || excel || mat ? " · selected external exports created" : ""))));
+                        + (original.Warning ?? "") + (warning == null ? "" : " · " + warning)
+                        + (csv || mat || excel && warning == null ? " · completed selected external exports" : ""))));
                 }
                 catch (Exception ex)
                 {

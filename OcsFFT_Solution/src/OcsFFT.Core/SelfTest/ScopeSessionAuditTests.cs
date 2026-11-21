@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Xml;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
@@ -18,7 +19,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.Section("Scope logger audit: real files / recovery / dual channels / FFT");
             string dir = Path.Combine(Path.GetTempPath(), "enf-log-audit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
-            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); }
+            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); ExcelSafety(dir); }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }
         // Unlike the hand-crafted corruption fixture, this exercises the actual
@@ -257,6 +258,71 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(protectedDestination && File.ReadAllText(existing) == "DO NOT OVERWRITE"
                 && Directory.GetFiles(crashDir, "*.partial-*").Length == 0,
                 "audit: recovery never replaces existing output or leaves failed temporary files");
+        }
+        private static void ExcelSafety(string dir)
+        {
+            // A short high-rate run can produce hundreds of 250k-row workbooks;
+            // reject it before creating even the first output. No row is discarded.
+            string huge = Path.Combine(dir, "too-many-rows.enflog");
+            double[] block = new double[ScopeSessionFormat.MaxValues];
+            using (var writer = new ScopeSessionWriter(huge))
+                for (int i = 0; i < 16; i++)
+                    if (!writer.TryAdd(ScopeLogKind.Waveform, 0, block,
+                        (long)i * block.Length, 2000000, "V", "acquired", 1))
+                        throw new Exception("Excel safety test fixture unexpectedly hit writer backpressure");
+            string blocked = Path.Combine(dir, "blocked.xlsx");
+            bool limited = false;
+            try { ScopeSessionExport.ExcelFiles(huge, blocked); }
+            catch (ScopeSessionExcelLimitException) { limited = true; }
+            SelfTest.Check(limited && !File.Exists(blocked)
+                && Directory.GetFiles(dir, "blocked*.xlsx*").Length == 0
+                && ScopeSessionFormat.Inspect(huge).Complete,
+                "audit: >1M Excel rows refused before any workbook; full native source retained");
+
+            string small = Path.Combine(dir, "split-rows.enflog");
+            using (var writer = new ScopeSessionWriter(small))
+            {
+                for (int i = 0; i < 4; i++)
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, block,
+                        (long)i * block.Length, 2000000, "V", "acquired", 1);
+            }
+            string output = Path.Combine(dir, "split-rows.xlsx");
+            int parts = ScopeSessionExport.ExcelFiles(small, output);
+            string second = Path.Combine(dir, "split-rows-part0002.xlsx");
+            SelfTest.Check(parts == 2 && File.Exists(output) && File.Exists(second)
+                && WorkbookRows(output) == 250001 && WorkbookRows(second) == 12145
+                && Directory.GetFiles(dir, "*.partial-*").Length == 0,
+                "audit: 262,144 rows split into two readable 250,000/12,144-row workbooks, no staging files");
+            using (var cancelled = new CancellationTokenSource())
+            {
+                bool aborted = false;
+                string target = Path.Combine(dir, "cancelled.xlsx");
+                try { ScopeSessionExport.ExcelFiles(small, target, cancelled.Token,
+                    (done, total) => cancelled.Cancel()); }
+                catch (OperationCanceledException) { aborted = true; }
+                SelfTest.Check(aborted && !File.Exists(target)
+                    && !File.Exists(Path.Combine(dir, "cancelled-part0002.xlsx"))
+                    && Directory.GetFiles(dir, "*.partial-*").Length == 0,
+                    "audit: cancelling a running Excel export cleans its partial books and preserves native data");
+                bool csvCancelled = false, matCancelled = false;
+                string csv = Path.Combine(dir, "cancelled.csv"), mat = Path.Combine(dir, "cancelled.mat");
+                try { ScopeSessionExport.CsvFile(small, csv, cancelled.Token); }
+                catch (OperationCanceledException) { csvCancelled = true; }
+                try { ScopeSessionExport.MatFiles(small, mat, cancelled.Token); }
+                catch (OperationCanceledException) { matCancelled = true; }
+                SelfTest.Check(csvCancelled && matCancelled && !File.Exists(csv) && !File.Exists(mat)
+                    && !File.Exists(Path.Combine(dir, "cancelled-manifest.csv"))
+                    && Directory.GetFiles(dir, "*.partial-*").Length == 0,
+                    "audit: cancelling CSV/MAT creates no published partial outputs");
+            }
+        }
+        private static int WorkbookRows(string path)
+        {
+            int rows = 0;
+            using (var zip = ZipFile.OpenRead(path))
+            using (var sheet = XmlReader.Create(zip.GetEntry("xl/worksheets/sheet1.xml").Open()))
+                while (sheet.Read()) if (sheet.NodeType == XmlNodeType.Element && sheet.LocalName == "row") rows++;
+            return rows; // includes the header row
         }
         private static void LegacyRead(string dir)
         {

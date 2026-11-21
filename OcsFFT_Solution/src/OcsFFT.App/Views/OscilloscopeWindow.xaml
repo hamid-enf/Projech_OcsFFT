@@ -1808,7 +1808,7 @@
                                             <CheckBox x:Name="LogExcel" Content="Excel XLSX" Margin="0,0,12,4"/>
                                             <CheckBox x:Name="LogMat" Content="MATLAB MAT" Margin="0,0,0,4"/>
                                         </WrapPanel>
-                                        <TextBlock Text="Native frames are written first; CSV/XLSX/MAT are converted after Stop, outside acquisition. XLSX splits at 250,000 rows/file; MAT splits near 1 GiB/file with a metadata manifest. Disk speed/space can cause marked loss."
+                                        <TextBlock Text="Native frames are written first; conversions run after Stop and can be cancelled while keeping .enflog. XLSX splits at 250,000 rows/file, with an automatic safety limit of 1,000,000 rows (4 files); larger Excel jobs are skipped, never truncated, and native data retained. MAT splits near 1 GiB/file. Disk speed/space can cause marked loss."
                                                    FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"/>
                                     </StackPanel>
                                 </GroupBox>
