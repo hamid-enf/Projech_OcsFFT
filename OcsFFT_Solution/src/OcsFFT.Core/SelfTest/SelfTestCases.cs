@@ -46819,6 +46819,42 @@ steps:
                 SelfTest.Check(session.Snapshot.GapCount == 0,
                     "v14 new LA-03: reset removes old gap ownership");
 
+                var seamStore = new LogicEdgeStore();
+                uint[] seamRaw = { 0u, 1u, 1u, 1u, 8u, 8u, 9u, 9u, 0u };
+                SelfTest.Check(seamStore.AppendSegmented(seamRaw, new[] { 4, 8 }) == 2
+                    && seamStore.EdgeCount == 2 && seamStore.LaneEdges(0) == 2
+                    && seamStore.LaneEdges(3) == 0
+                    && seamStore.ReadEdges().Select(edge => edge.Sample).SequenceEqual(new long[] { 1, 6 })
+                    && seamStore.Reconstruct(0, seamRaw.Length).SequenceEqual(seamRaw)
+                    && seamStore.Reconstruct(4, 5).SequenceEqual(seamRaw.Skip(4))
+                    && seamStore.MinRunSamples == 0,
+                    "v14 LA-05: compressed edge store rebases at seams without invented edges or lost words");
+                bool invalidSeamRefused = false;
+                try { seamStore.AppendSegmented(new uint[] { 1, 0, 1 }, new[] { 2, 2 }); }
+                catch (ArgumentException) { invalidSeamRefused = true; }
+                SelfTest.Check(invalidSeamRefused && seamStore.Samples == seamRaw.Length,
+                    "v14 LA-05: invalid seam list is refused before any append changes the store");
+                seamStore.Reset();
+                SelfTest.Check(seamStore.Samples == 0 && seamStore.EdgeCount == 0
+                    && !seamStore.ReadEdges().Any(), "v14 LA-05: reset clears seam checkpoints");
+                bool seamOracle = true;
+                var seamRandom = new Random(11405);
+                for (int trial = 0; trial < 32 && seamOracle; trial++)
+                {
+                    var raw = new uint[64];
+                    for (int i = 0; i < raw.Length; i++)
+                        raw[i] = i == 0 || i % 11 == 0 || seamRandom.Next(4) == 0
+                            ? (uint)seamRandom.Next(16) : raw[i - 1];
+                    var store = new LogicEdgeStore();
+                    store.AppendSegmented(raw, new[] { 13, 31, 49 });
+                    int observed = 0;
+                    for (int i = 1; i < raw.Length; i++)
+                        if (i != 13 && i != 31 && i != 49 && raw[i] != raw[i - 1]) observed++;
+                    seamOracle &= store.EdgeCount == observed && store.ReadEdges().Count() == observed
+                        && store.Reconstruct(0, raw.Length).SequenceEqual(raw);
+                }
+                SelfTest.Check(seamOracle,
+                    "v14 LA-05: 32 seeded multi-segment edge counts and exact reconstruction agree with raw oracle");
                 uint[] seamWords = new uint[20];
                 for (int i = 9; i < 10; i++) seamWords[i] = 15u;
                 var seamSpikes = LogicSpikeCensus.Analyze(seamWords,

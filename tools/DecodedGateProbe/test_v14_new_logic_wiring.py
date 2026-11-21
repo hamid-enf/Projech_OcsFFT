@@ -10,6 +10,22 @@ XAML = APP / 'LogicAnalyzerWindow.xaml'
 
 
 class NewLogicWiring(unittest.TestCase):
+    def test_seam_aware_store_and_worker_bounded_merge(self):
+        capture = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs').read_text(encoding='utf-8-sig')
+        census = UI[UI.index('private string BuildEdgeStoreCensusR682d('):
+                    UI.index('private void ScheduleEdgeStoreCensusR705m(')]
+        self.assertIn('_edgeStore.AppendSegmented(words, seams)', census)
+        self.assertNotIn('edge-store estimate unavailable across DMA seams', census)
+        self.assertIn('foreach (LogicEdge edge in ReadTransitions())', capture)
+        self.assertIn('_seamSamples[nextSeam]', capture)
+        merge = UI[UI.index('private DecoderResult DecodePlanned('):
+                   UI.index('private static DecoderResult OffsetDecoderResult(')]
+        for token in ('DecoderDisplayOrder.SortChronologically(part)',
+                      'merged.Rows.Count >= mergedRowsCap',
+                      'merged.BitAnnotations.Count >= mergedGuidesCap',
+                      'omittedRows.ToString('):
+            self.assertIn(token, merge)
+
     def test_skip_keeps_bus_ownership_through_window_merge_and_live_offset(self):
         self.assertEqual(UI.count('OwnedLaneMask = row.OwnedLaneMask'), 2)
         mask = UI[UI.index('foreach (DecoderRow row in result.Rows)', UI.index('private void ApplyDecodePass(')):

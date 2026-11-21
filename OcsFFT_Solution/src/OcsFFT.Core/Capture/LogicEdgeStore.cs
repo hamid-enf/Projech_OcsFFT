@@ -77,6 +77,12 @@ namespace Enf.OcsFFT.Core.Capture
         private uint _lastWord;
         private bool _started;
         private long _lastEdgeSample;
+        // A DMA seam is a new observed base state, NOT a transition. Keep
+        // these sparse checkpoints so reconstruction stays lossless without
+        // counting a fabricated edge or a run across unobserved time.
+        private readonly List<long> _seamSamples = new List<long>();
+        private readonly List<uint> _seamWords = new List<uint>();
+        private bool _firstEdgeInSegment;
 
         private readonly long[] _laneEdges = new long[32];
         private long _minRun = long.MaxValue;
@@ -192,6 +198,35 @@ namespace Enf.OcsFFT.Core.Capture
 
         // ---- writing -------------------------------------------------------
 
+        /// <summary>Append one capture without inventing edges across its
+        /// sorted segment starts. A seam changes the observed base word but
+        /// does not count as an edge; ReadEdges and Reconstruct retain it.</summary>
+        public long AppendSegmented(uint[] words, int[] segmentStarts)
+        {
+            if (words == null) throw new ArgumentNullException("words");
+            if (segmentStarts == null || segmentStarts.Length == 0)
+                return Append(words, 0, words.Length);
+            int previous = 0;
+            foreach (int seam in segmentStarts)
+            {
+                if (seam <= previous || seam >= words.Length)
+                    throw new ArgumentException("Segment starts must be unique, increasing and inside the capture");
+                previous = seam;
+            }
+            long added = 0;
+            int from = 0;
+            foreach (int seam in segmentStarts)
+            {
+                added += Append(words, from, seam - from);
+                _seamSamples.Add(_samples);
+                _seamWords.Add(words[seam]);
+                _lastWord = words[seam];
+                _firstEdgeInSegment = true;
+                from = seam;
+            }
+            return added + Append(words, from, words.Length - from);
+        }
+
         /// <summary>Append raw acquisition words. The caller keeps the
         /// array — this reads it and copies nothing but the transitions.
         /// Returns the number of edges this call added.</summary>
@@ -230,11 +265,12 @@ namespace Enf.OcsFFT.Core.Capture
                 // of the capture, so it is a lower bound on a run, not a
                 // run. Counting it would understate MinRunSamples, which is
                 // the one statistic a decodability check leans on.
-                if (_edges > 0)
+                if (_edges > 0 && !_firstEdgeInSegment)
                 {
                     if (run < _minRun) _minRun = run;
                     if (run > _maxRun) _maxRun = run;
                 }
+                _firstEdgeInSegment = false;
                 // R688 (LA audit M8): walk the lanes that CHANGED, not all
                 // 32. This loop ran 32 times per edge no matter how many
                 // lanes moved, and on a real bus almost every edge moves
@@ -335,18 +371,27 @@ namespace Enf.OcsFFT.Core.Capture
 
         // ---- reading -------------------------------------------------------
 
-        /// <summary>Walk every stored edge in time order. Lossless: the
-        /// words this yields, replayed from <see cref="FirstWord"/>,
-        /// reproduce the appended stream exactly.</summary>
+        /// <summary>Walk measured edges in sample order. DMA seam base
+        /// states are NOT edges and are not yielded; use Reconstruct when
+        /// exact words across discontinuities are required.</summary>
         public IEnumerable<LogicEdge> ReadEdges()
         {
+            foreach (LogicEdge transition in ReadTransitions())
+                if (transition.ChangedMask != 0) yield return transition;
+        }
+
+        // Merge the compressed real edges with the sparse seam base states.
+        // Seam markers are used ONLY for reconstruction and never appear in
+        // edge totals, the pyramid or the hardware FIFO.
+        private IEnumerable<LogicEdge> ReadTransitions()
+        {
             uint word = FirstWord;
-            long sample = 0;
-            long emitted = 0;
+            long sample = 0, emitted = 0;
+            int nextSeam = 0;
             for (int p = 0; p <= _pages.Count; p++)
             {
                 byte[] page = p < _pages.Count ? _pages[p] : _page;
-                if (page == null) yield break;
+                if (page == null) break;
                 int limit = p < _pages.Count ? _pageLengths[p] : _at;
                 int at = 0;
                 while (at < limit && emitted < _edges)
@@ -355,15 +400,20 @@ namespace Enf.OcsFFT.Core.Capture
                     at = ReadVarint(page, at, out delta);
                     at = ReadVarint(page, at, out mask);
                     sample += (long)delta;
+                    while (nextSeam < _seamSamples.Count && _seamSamples[nextSeam] <= sample)
+                    {
+                        word = _seamWords[nextSeam];
+                        yield return new LogicEdge { Sample = _seamSamples[nextSeam++], Word = word };
+                    }
                     word ^= (uint)mask;
                     emitted++;
-                    yield return new LogicEdge
-                    {
-                        Sample = sample,
-                        ChangedMask = (uint)mask,
-                        Word = word
-                    };
+                    yield return new LogicEdge { Sample = sample, ChangedMask = (uint)mask, Word = word };
                 }
+            }
+            while (nextSeam < _seamSamples.Count)
+            {
+                word = _seamWords[nextSeam];
+                yield return new LogicEdge { Sample = _seamSamples[nextSeam++], Word = word };
             }
         }
 
@@ -377,7 +427,7 @@ namespace Enf.OcsFFT.Core.Capture
             var output = new uint[count];
             uint word = FirstWord;
             long cursor = 0;
-            foreach (LogicEdge edge in ReadEdges())
+            foreach (LogicEdge edge in ReadTransitions())
             {
                 if (edge.Sample >= from + count) break;
                 for (long s = Math.Max(cursor, from); s < edge.Sample && s < from + count; s++)
@@ -418,6 +468,7 @@ namespace Enf.OcsFFT.Core.Capture
             _started = false;
             _lastWord = 0;
             _lastEdgeSample = 0;
+            _seamSamples.Clear(); _seamWords.Clear(); _firstEdgeInSegment = false;
             FirstWord = 0;
             _minRun = long.MaxValue;
             _maxRun = 0;

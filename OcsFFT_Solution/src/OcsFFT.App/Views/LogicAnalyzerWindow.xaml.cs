@@ -1054,15 +1054,14 @@ namespace Enf.OcsFFT.App.Views
         private string BuildEdgeStoreCensusR682d(uint[] words)
         {
             if (words == null || words.Length < 2) return string.Empty;
-            // This store has no discontinuity marker. Decline the derived
-            // statistic instead of counting a DMA seam as sixteen edges.
-            if (LogicFilter.BuildSeamIndexArray(words.Length, _rawSegmentLength,
-                    _rawSegmentOffset, _rawSegmentStarts).Length > 0)
-                return " · edge-store estimate unavailable across DMA seams";
+            // Rebase the compressed store at each DMA seam. A change between
+            // bursts is unknown time, never a measured edge or short pulse.
+            int[] seams = LogicFilter.BuildSeamIndexArray(words.Length, _rawSegmentLength,
+                _rawSegmentOffset, _rawSegmentStarts);
             try
             {
                 _edgeStore.Reset();
-                _edgeStore.Append(words, 0, words.Length);
+                _edgeStore.AppendSegmented(words, seams);
                 // R696 (LA storage audit M2): counts only. The pyramid's
                 // high/low masks are read by RenderLane, High and Low, and
                 // none of the three has a caller in the product -- the
@@ -1143,15 +1142,10 @@ namespace Enf.OcsFFT.App.Views
                     if (unoffered > 0) fifo.CountRefused(unoffered);
                 }
 
-                // LogicFilter.EdgesOfAll is SEAM-aware; the store walks the
-                // array end to end. Across a burst seam the two are counting
-                // different things ON PURPOSE, so the cross-check runs on a
-                // seamless record only. Comparing them over bursts would
-                // manufacture a disagreement and teach the reader to ignore
-                // this line.
+                // Both the filter and compressed store now exclude DMA
+                // seams; lane totals can be cross-checked on segmented input.
                 string agreement = string.Empty;
-                if (_rawSegmentStarts == null && _rawSegmentLength == 0
-                    && _lastLaneEdgeCounts != null)
+                if (_lastLaneEdgeCounts != null)
                 {
                     int disagreed = -1;
                     for (int lane = 0; lane < _lastLaneEdgeCounts.Length && lane < 32; lane++)
@@ -7084,6 +7078,14 @@ namespace Enf.OcsFFT.App.Views
             windowsRun = 0;
             double rate = capture.SampleRateHz > 0.0 ? capture.SampleRateHz : 1.0;
             var merged = new DecoderResult();
+            // Clamp accumulated display rows on the WORKER, not after the
+            // entire frozen sweep has grown without bound. Individual decode
+            // windows still run in full so measured/count warnings remain
+            // honest; only retained table/overlay evidence is bounded.
+            const int mergedRowsCap = 16384;
+            const int mergedGuidesCap = 32768;
+            long omittedRows = 0, omittedAnnotations = 0, omittedBits = 0;
+            long firstOmittedSample = long.MaxValue;
             // Counts summed across windows, keyed by the warning's invariant
             // text. A counted warning RESERVES its slot in Warnings the first
             // time it is seen and the running total is written back into that
@@ -7152,6 +7154,10 @@ namespace Enf.OcsFFT.App.Views
                     if (merged.Error == null) merged.Error = part.Error;
                     break; // all later windows have the same invalid config
                 }
+                // A dual-lane decoder can append lane A then lane B. Sort
+                // each bounded window before the accumulating cap so the
+                // retained prefix really is chronological across both lanes.
+                DecoderDisplayOrder.SortChronologically(part);
                 // R625: a warning that reports a COUNT is not idempotent under
                 // string equality. Decoding one capture in several planner
                 // windows made "SPI D1: 2 sampling edge(s) share a sample
@@ -7235,6 +7241,8 @@ namespace Enf.OcsFFT.App.Views
                     if (!win.Owns(startSample)) continue;
                     long endSample = win.Start + (long)Math.Floor(row.EndSeconds * rate + 0.5);
                     if (plan.Guard > 0L && endSample - startSample >= plan.Guard) guardLengthFrames++;
+                    if (merged.Rows.Count >= mergedRowsCap)
+                    { omittedRows++; firstOmittedSample = Math.Min(firstOmittedSample, startSample); continue; }
                     merged.Rows.Add(new DecoderRow(row.StartSeconds + shift,
                         row.EndSeconds + shift, row.Kind, row.Text, row.Lane, row.Stream,
                         row.TransactionStartSeconds.HasValue
@@ -7246,6 +7254,8 @@ namespace Enf.OcsFFT.App.Views
                     DecoderAnnotation a = part.Annotations[i];
                     long startSample = win.Start + (long)Math.Floor(a.StartSeconds * rate + 0.5);
                     if (!win.Owns(startSample)) continue;
+                    if (startSample >= firstOmittedSample || merged.Annotations.Count >= mergedGuidesCap)
+                    { omittedAnnotations++; continue; }
                     merged.Annotations.Add(new DecoderAnnotation(a.StartSeconds + shift,
                         a.EndSeconds + shift, a.Lane, a.Label, a.Track));
                 }
@@ -7254,6 +7264,8 @@ namespace Enf.OcsFFT.App.Views
                     DecoderAnnotation a = part.BitAnnotations[i];
                     long startSample = win.Start + (long)Math.Floor(a.StartSeconds * rate + 0.5);
                     if (!win.Owns(startSample)) continue;
+                    if (startSample >= firstOmittedSample || merged.BitAnnotations.Count >= mergedGuidesCap)
+                    { omittedBits++; continue; }
                     merged.BitAnnotations.Add(new DecoderAnnotation(a.StartSeconds + shift,
                         a.EndSeconds + shift, a.Lane, a.Label, a.Track));
                 }
@@ -7309,6 +7321,15 @@ namespace Enf.OcsFFT.App.Views
                     + " samples). A frame longer than the guard cannot be completed "
                     + "inside one window — raise the guard or lower the sample rate.");
             }
+            if (omittedRows + omittedAnnotations + omittedBits > 0)
+                merged.Warnings.Add("Decode sweep retained only the earliest "
+                    + mergedRowsCap.ToString(CultureInfo.InvariantCulture) + " rows and "
+                    + mergedGuidesCap.ToString(CultureInfo.InvariantCulture)
+                    + " annotations of each type. Omitted "
+                    + omittedRows.ToString("N0", CultureInfo.InvariantCulture) + " row(s), "
+                    + omittedAnnotations.ToString("N0", CultureInfo.InvariantCulture) + " word guide(s), "
+                    + omittedBits.ToString("N0", CultureInfo.InvariantCulture)
+                    + " bit guide(s) across windows. They are NOT in table/export; choose a smaller interval.");
             DeclareBitCellCoverage(merged, decoder);
             return merged;
         }
