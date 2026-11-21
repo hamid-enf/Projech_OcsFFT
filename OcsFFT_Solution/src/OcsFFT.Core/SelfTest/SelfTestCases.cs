@@ -44441,7 +44441,10 @@ steps:
                 displayResult.Annotations.Add(new DecoderAnnotation(0.002, 0.003, 0, "0x41"));
                 displayResult.Annotations.Add(new DecoderAnnotation(0.003, 0.004, 0, "0x43"));
                 displayResult.BitAnnotations.Add(new DecoderAnnotation(0.0015, 0.0017, 0, "1"));
-                SelfTest.Check(ignoredBytes.Apply(displayResult) == 2
+                var guideOnly = new DecoderResult();
+                guideOnly.Annotations.Add(new DecoderAnnotation(0.010, 0.011, 0, "0x41"));
+                bool guideHidden = ignoredBytes.Apply(guideOnly) == 0 && guideOnly.Annotations.Count == 0;
+                SelfTest.Check(guideHidden && ignoredBytes.Apply(displayResult) == 2
                     && displayResult.Rows.Count == 1 && displayResult.Rows[0].Text == "0x43 'C'"
                     && displayResult.Annotations.Count == 1 && displayResult.Annotations[0].Label == "0x43"
                     && displayResult.BitAnnotations.Count == 0

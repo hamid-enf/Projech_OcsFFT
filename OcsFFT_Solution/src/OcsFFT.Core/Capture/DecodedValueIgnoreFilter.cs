@@ -65,7 +65,14 @@ namespace Enf.OcsFFT.Core.Capture
             var hidden = new List<DecoderRow>();
             foreach (DecoderRow row in result.Rows)
                 if (row != null && Matches(row.Text, row.StartSeconds, row.EndSeconds)) hidden.Add(row);
-            if (hidden.Count == 0) return 0;
+            if (hidden.Count == 0)
+            {
+                // Some decoders emit an explicit numeric guide without a
+                // corresponding row. Do not leak that value onto the chart.
+                result.Annotations.RemoveAll(a => a != null && Matches(a.Label, a.StartSeconds, a.EndSeconds));
+                result.BitAnnotations.RemoveAll(a => a != null && Matches(a.Label, a.StartSeconds, a.EndSeconds));
+                return 0;
+            }
             // Fast path for common byte/bit labels, and a per-lane interval
             // lookup for bit cells that contain only "0" or "1".
             var spans = new Dictionary<int, RowIndex>();
