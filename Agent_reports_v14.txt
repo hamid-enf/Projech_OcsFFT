@@ -1,0 +1,619 @@
+# ممیزی مستقل Logic Analyzer — گزارش مرحله‌ای قابل تحویل
+
+**وضعیت: ممیزی هنوز کامل نشده است؛ این سند گواهی سلامت یا گزارش پوشش صددرصدی نیست.**
+
+- مبنا: commit `a3998ece8a1cf62b5d10e74ad7c74404a68a4b5a`، شاخه `arena/5f0364f7-projech-ocsfft`.
+- دامنه: نرم‌افزار Logic Analyzer؛ Capture، Live، Record، Trigger، Decode، Display، Display Filter و جریان دادهٔ ورودی. هیچ آزمون یا تغییر سخت‌افزاری انجام نشده است.
+- محدودیت صریح: هیچ فایل سورس تغییر نکرده است. این سند تنها خروجی جدید ممیزی است.
+- محیط فاقد dotnet/Mono/MSBuild است. برنامهٔ WPF و تست‌های اجرایی C# اجرا نشده‌اند. ابزارهای Python موجود اجرا شده‌اند؛ مدل‌های کوچک Python جای اجرای محصول را نمی‌گیرند.
+- «تأیید در سورس» یعنی مسیر علت و معلول در کد قابل نشان دادن است، نه این‌که رفتار روی Windows اندازه‌گیری شده باشد. ادعای اطمینان ۱۰۰٪ دربارهٔ کل نرم‌افزار، با این شواهد قابل دفاع نیست.
+
+تمام مسیرهای زیر نسبت به `OcsFFT_Solution/src/` هستند. شماره‌خط‌ها مربوط به مبنای بالا هستند.
+
+## خلاصهٔ اولویت‌ها
+
+| شناسه | موضوع | اولویت پیشنهادی | وضعیت شواهد |
+|---|---|---|---|
+| LA-01 | پاک‌شدن قید «Start پیدا نشده» هنگام Stop | P1 | زنجیرهٔ قطعیِ تغییر state در سورس |
+| LA-02 | رشد نامحدود matcher با FrameGroupهای متفاوت | P1 | ساختار داده و پیچیدگی تأیید شده |
+| LA-03 | انتظار همگام UI در اسکن finite و پایان Live gate | P1 | بلوکه‌کردن dispatcher تأیید شده؛ مدت اندازه‌گیری نشده |
+| LA-04 | حذف فریم معتبر انتهایی UART از اسکن گیت | P1 | شرط حذف و قرارداد UART تأیید شده |
+| LA-05 | ناسازگاری تبدیل پایان فریم به EndExclusiveSample | P2 | خطای یک نمونه برای انتهای نیمه‌باز UART؛ قرارداد همهٔ decoderها یکسان نیست |
+| LA-06 | از بین بردن کپچر قبلی پیش از موفقیت Capture گیت | P1 | تخصیص null پیش از acquisition و مسیر failure تأیید شده |
+| LA-07 | تعداد نامحدود decoder instance هنگام بازکردن session | P2 | ورودی فایل به حلقهٔ UI بدون سقف می‌رود |
+
+P1 یعنی اصلاح زودهنگام به دلیل صحت داده، دسترس‌پذیری UI یا از دست رفتن دسترسی به کپچر؛ P2 یعنی نقص مهم با شرایط محدودتر. این رتبه‌بندی ادعای اندازه‌گیری شدت روی دستگاه واقعی نیست.
+
+## LA-01 — بعد از Stop بدون Start، محدودیت نمایش نتایج پاک می‌شود
+
+**محل:**
+- `OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs:633–645`، `FinishDecodedGate`.
+- `OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:4128–4132`، ابتدای `PublishCapture`.
+- `OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs:403–412`، `RestrictDecodedResultToGate`.
+
+**علت:** مسیر Stop بدون match، `_displayGateFromSeconds` را به `PositiveInfinity` می‌گذارد تا هیچ نتیجهٔ decode نمایش داده نشود. سپس `_gateStart = null` می‌کند و `PublishCapture` را صدا می‌زند. در یک اجرای معمول Live، `_finiteGateArmed` هم false است. ابتدای PublishCapture با شرط `_gateStart == null && !_finiteGateArmed` همان مرز را null می‌کند؛ `_displayIgnore` نیز reset می‌شود. در نتیجه محدودیت، قبل از زمان‌بندی decode پاک شده است.
+
+**اثر:** raw waveform باید باقی بماند، اما نتایج decode که باید تا یافتن Start مخفی باشند می‌توانند دوباره منتشر شوند؛ Skipهای انتخاب‌شده هم ممکن است از بین بروند. پیام «No decoded Start» با نمایش نتایج ungated ناسازگار می‌شود.
+
+**بازتولید پیشنهادی:** یک جریان قابل decode فراهم کنید، Start را مقداری قرار دهید که وجود ندارد، Live را متوقف کنید و decode پس از Stop را کامل کنید. raw باید قابل مشاهده، ولی rows/annotations/bit guides باید خالی باشند. همین تست را با Skip فعال تکرار کنید.
+
+**اصلاح:** سیاست نمایش را ورودی صریح PublishCapture کنید یا reset پیش‌فرض را از انتشار gated جدا کنید. تفاوت «هیچ Start پیدا نشد» و «matcher شکست خورد، decode آزاد برای عیب‌یابی» باید حفظ شود. تنظیم مجدد Infinity *پس از* PublishCapture به‌تنهایی کافی نیست، چون decode ممکن است همان موقع زمان‌بندی شده باشد.
+
+**شاهد مستقل محدود:** مدل Python از همین ترتیب assignmentها، Infinity را به None تبدیل کرد. این اجرای WPF نیست.
+
+## LA-02 — نگه‌داری نامحدود گروه‌های فریم و جست‌وجوی درجه‌دو
+
+**محل:**
+- `OcsFFT.Core/Capture/DecodedIntervalGate.cs:24–25, 57–59, 68–85`.
+- تولید هویت فریم: `OcsFFT.Core/Capture/DecodeEvents.cs:110–113`.
+- نمونهٔ مصرف‌کنندهٔ واقعی: `OcsFFT.Core/Signals/Decoders/SpiDecoder.cs:747, 883–884`.
+
+**علت:** Feed برای هر رویداد تمام `_runs` را خطی جست‌وجو می‌کند. هر FrameGroup جدید یک Run جدید می‌سازد. تعداد eventهای *هر Run* محدود است، ولی تعداد Runها محدود نیست. پاک‌کردن این فهرست فقط در Gap انجام می‌شود. در SPI، CS assertionهای متوالی، TransactionStartSeconds متفاوت و در نتیجه FrameGroup متفاوت دارند. این تراکنش‌ها شکاف acquisition نیستند و Gap را الزاماً فراخوانی نمی‌کنند.
+
+**اثر:** در جریان پیوسته‌ای که Start پیدا نمی‌شود یا End مدت زیادی رخ نمی‌دهد، matcher تاریخچهٔ تراکنش‌های تمام‌شده را نگه می‌دارد. برای N گروهِ تک‌رویدادی متفاوت، تعداد مقایسه‌های جست‌وجو دقیقاً `N*(N-1)/2` می‌شود؛ برای ۱۰۰٬۰۰۰ گروه حدود ۵ میلیارد مقایسه، علاوه بر هزینهٔ سایر پردازش‌ها. این عدد شمارش عملیات است، نه زمان اندازه‌گیری‌شده. پیامد محتمل، عقب‌ماندن scanner و سپس eviction ورودی از Live ring است.
+
+**اصلاح:** state را به stream فعال `(source,lane)` و frame جاری محدود کنید؛ هنگام تغییر قطعی frame، تاریخچهٔ frame قبلی را حذف کنید. چند stream بین‌هم‌تنیده را جدا نگه دارید. استفاده از Dictionary به‌تنهایی زمان lookup را بهتر می‌کند، ولی memory leak منطقی را حل نمی‌کند؛ سیاست پایان عمر frame لازم است.
+
+**تست لازم:** حداقل ۱۰۰٬۰۰۰ تراکنش SPI متفاوت بدون match، بدون acquisition gap؛ اندازهٔ state باید محدود بماند، زمان با N تقریباً خطی رشد کند، و pattern مجاز داخل یک frame همچنان درست match شود. pattern نباید از دو CS frame مختلف ساخته شود.
+
+## LA-03 — Task.Run بلافاصله با انتظار همگام، UI را آزاد نمی‌کند
+
+**محل:** `OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs:460–482, 551–584, 598`.
+
+**علت:** مسیر finite gate داخل حلقه، `Task.Run(...).GetAwaiter().GetResult()` می‌زند. این مسیر از handler کپچر یا callback dispatcher وارد می‌شود. DrainStoppedGate هم در مسیر Stop همین کار را می‌کند. FinishDecodedGate نیز `pending.Wait(10000)` دارد.
+
+**اثر:** کار decoder روی pool اجرا می‌شود، اما thread رابط کاربر منتظر می‌ماند. در تمام اسکن finite یا تخلیهٔ backlog، repaint، Cancel و سایر رویدادهای همان dispatcher پردازش نمی‌شوند. timeout ده‌ثانیه‌ای فقط انتظار pending را محدود می‌کند؛ کل حلقهٔ DrainStoppedGate سقف مشابه ندارد.
+
+**اصلاح:** lifecycle صریح asynchronous برای Capture/Stopping تعریف کنید، snapshot/config را یک بار latch کنید و نتیجه را با generation/session guard منتشر کنید. Cancel باید token واقعی اسکن را متوقف کند؛ thread-affine UI باید فقط در dispatcher تغییر کند. برای پایان Live، state «در حال نهایی‌سازی» از «متوقف شد» جدا باشد.
+
+**تست لازم:** decoder مصنوعیِ کند و چند batch؛ heartbeat UI باید ادامه داشته باشد، Cancel قابل اجرا باشد، و نتیجهٔ run لغوشده نباید به run بعدی برسد.
+
+**نکته:** `GetResult` روی taskی که قبلاً IsCompleted بررسی شده، یا `task.Result` داخل continuation تکمیل‌شده، به‌خودی‌خود همین باگ نیست. آن‌ها را فقط با جست‌وجوی متنی با این مورد یکی نکنید.
+
+## LA-04 — حذف خاموش فریم معتبر در انتهای capture/پنجره
+
+**محل:** `OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs:337–344`، `DecodeGateBatch`.
+
+**علت:** هر event با `EndSeconds * rate >= from + words.Length` حذف می‌شود. برای UART، پایان فریم می‌تواند به‌طور معتبر روی مرز نیمه‌باز انتهای capture قرار بگیرد. `UartBytes.ExtractCore` پس از مشاهدهٔ مرکز stop، فریم را می‌پذیرد و frameEnd را حداکثر تا segmentEnd می‌برد. `UartDecoder` همین EndSample را به EndSeconds تبدیل می‌کند. بنابراین برابر بودن پایان با مرز، دلیل ناقص‌بودن فریم نیست.
+
+**مثال:** capture بیست‌نمونه‌ای در ۱۰۰۰ Hz، فریم معتبر با EndSeconds برابر ۰٫۰۲۰؛ شرط `20 >= 20` آن را حذف می‌کند. اگر همین فریم Start یا End باشد، گیت آن را نمی‌بیند، با این‌که decoder معمولی آن را معتبر اعلام کرده است.
+
+**اثر:** تفاوت بین decode معمولی و gate، به‌ویژه در آخرین batch finite و آخرین drain پس از Stop. scanner مالکیت بازه را جلو می‌برد و event حذف‌شده لزوماً دوباره بررسی نمی‌شود.
+
+**اصلاح:** کامل‌بودن فریم را از metadata صریح decoder بگیرید، نه صرفاً از مساوی‌بودن زمان پایان با مرز. برای پنجرهٔ میانی، فریم‌های واقعاً وابسته به look-ahead باید pending بمانند و بعداً دوباره ارزیابی شوند. تغییر کورکورانهٔ `>=` به `>` بدون مشخص‌کردن semantics تمام decoderها کافی نیست.
+
+**تست لازم:** UART کامل دقیقاً در انتهای record، UART کامل با آخرین مرکز stop داخل record و انتهای اسمی بیرون، UART واقعاً ناقص، و frame مشابه در مرز دو batch. مقایسهٔ gate با decode یکپارچه ضروری است.
+
+## LA-05 — EndExclusiveSample یک نمونه اضافه برای UART نیمه‌باز دارد
+
+**محل:** `OcsFFT.Core/Capture/DecodedIntervalGate.cs:121–122`.
+
+فرمول فعلی:
+
+```text
+max(StartSample + 1, ceil(EndSeconds * rate - 1e-7) + 1)
+```
+
+برای UART که EndSeconds مرز انتهای فریم است، ceil خودش مرز نیمه‌بازِ آخر را می‌دهد. `+1` یک نمونهٔ بیرون interval وارد Record می‌کند. در مختصات پایان ۱۴، خروجی ۱۵ است؛ در پایان ۱۴٫۲۵، خروجی ۱۶ به جای ۱۵ است.
+
+**اثر:** interval ذخیره‌شده/overlay یک نمونه بیش از UART مورد نظر است. اگر فریم انتهایی تا آخر record برسد، مقدار حاصل حتی می‌تواند از raw.Length بیشتر شود و مسیر finite با «interval outside capture» رد شود؛ LA-04 در بعضی همین شرایط زودتر فریم را حذف می‌کند و این عیب دوم را می‌پوشاند.
+
+**قید مهم:** SPI در بعضی مسیرها زمان آخرین edge مشاهده‌شده را به عنوان EndSeconds می‌دهد، نه مرز نیمه‌باز پس از آخرین sample. بنابراین حذف سراسری +1 بدون بررسی قراردادها ممکن است SPI را خراب کند. ایراد اصلی، استفاده از یک conversion برای دو معناست.
+
+**اصلاح:** قرارداد مشترکِ end-exclusive sample range برای DecoderRow/DecodeEvents تعریف کنید یا نوع پایان را صریح حمل کنید؛ سپس تبدیل به Record را فقط یک بار انجام دهید. goldenهای موجود که ۱۵ را انتظار دارند باید با قرارداد واقعی بررسی شوند، نه صرفاً به‌عنوان دلیل صحت پذیرفته شوند.
+
+**تست لازم:** UART و SPI جداگانه، پایان صحیح و کسری، پایان برابر با طول record، و round-trip interval ذخیره‌شده. تعداد نمونه و آخرین نمونهٔ فایل باید بررسی شود، نه فقط عدد EndExclusiveSample.
+
+## LA-06 — finite decoded gate کپچر قبلی را پیشاپیش پاک می‌کند
+
+**محل:**
+- `OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:3783–3810`، شاخهٔ `_finiteGateArmed` در OnCapture.
+- مسیر cancel/error در callback `StartAsyncBoardCapture`، حدود `3576–3610`.
+- `OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs:532–539`، catch انتشار finite gate.
+
+**علت:** با فعال‌بودن gate، پیش از موفقیت acquisition، `_capture = null` و chart/table پاک می‌شوند. اگر اتصال/ARM/دریافت شکست بخورد یا کاربر Cancel کند، مسیر بازگشت کپچر قبلی را restore نمی‌کند؛ با این حال بعضی پیام‌ها می‌گویند «previous capture preserved/untouched».
+
+**اثر:** دسترسی معمول کاربر به کپچر قبلی از بین می‌رود، هرچند ممکن است آرایهٔ raw قدیمی هنوز جایی در حافظه باقی مانده باشد. این را نباید «پاک‌شدن قطعی تمام bytes از حافظه» توصیف کرد؛ مشکل، حذف سند فعال و نمایش آن است.
+
+**اصلاح:** acquisition جدید را transactional کنید. سند قبلی و نمایش آن تا موفقیت نتیجه حفظ شوند؛ برای نمایش انتظار، overlay/state جداگانه بسازید. اگر clearing عمدی است، حداقل سند قبلی را برای restore نگه دارید و پیام حفظ‌شدن را فقط وقتی درست است نمایش دهید.
+
+**تست لازم:** یک capture A بارگذاری کنید؛ gate را فعال کنید؛ Capture B را cancel کنید یا transport fake را به exception ببرید. A باید قابل decode/export بماند. همین تست را برای gate decoder failure هم اجرا کنید.
+
+## LA-07 — session کوچک می‌تواند UI را وارد حلقهٔ بسیار بزرگ کند
+
+**محل:**
+- `OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:10463–10502`، ApplySessionConfig.
+- `OcsFFT.Core/Capture/LaSessionFile.cs`، خواندن opaque Config.
+
+**علت:** `instance.count` از فایل خوانده می‌شود و سقف معقولی ندارد. مقدار مثبت مثل ۲٬۱۴۷٬۴۸۳٬۶۴۷ وارد حلقهٔ dispatcher می‌شود. حتی اگر هیچ کلید instance واقعی وجود نداشته باشد، برای هر index، prefix ساخته و dictionary جست‌وجو می‌شود. سقف ۸ MiB header این مسئله را رفع نمی‌کند؛ مقدار count فقط چند بایت است. checksum فعلی مربوط به payload است و validation این count را پوشش نمی‌دهد.
+
+**اثر:** بازکردن session خراب/دستکاری‌شده، مصرف CPU و عدم پاسخ‌گویی طولانی. برای اثبات این نقص نیازی به فایل عظیم نیست. این گزارش ادعای اجرای کد دلخواه یا دسترسی خارج از برنامه ندارد.
+
+**اصلاح:** حداکثر instance را مطابق ظرفیت UI تعیین و پیش از هر تغییر state بررسی کنید. ترجیحاً instanceهای موجود و معتبر را از کلیدها استخراج کنید؛ count نامعتبر را با خطای واضح رد کنید. config را ابتدا به مدل موقت validate و سپس اعمال کنید تا شکست، session قبلی را نیمه‌خراب نکند.
+
+**تست لازم:** countهای منفی، صفر، سقف+۱ و int.MaxValue؛ زمان ردشدن باید محدود باشد، UI فعال بماند، و سند قبلی حفظ شود.
+
+## ریسک‌های مهم که هنوز نباید به عنوان باگ اجراییِ بازتولیدشده اعلام شوند
+
+### R-01 — StopLive بعد از Join ناموفق
+
+`LogicAnalyzerWindow.xaml.cs:5792–5837` نتیجهٔ Join را نگه می‌دارد و به‌درستی flush/drain را در صورت زنده‌بودن worker انجام نمی‌دهد. اما بعد از آن `_liveRunning=false` و مسیر publish/FinishDecodedGate ادامه دارد. worker می‌تواند بعداً در `DrainLiveIngest(false)` روی LiveRecord کار کند. snapshot کلمات زیر lock گرفته می‌شود، ولی `SegmentGapsFor(words.Length)` بعداً بیرون همان snapshot lock خوانده می‌شود. امکان ناسازگاری metadata با کلمات باید با worker مسدودشده، release کنترل‌شده و ring کوچک تست شود. guard موجود در StartLive برای شروع Live دوم کافی است، اما مجوز Capture/بازکردن session/تغییر rate هم باید در حالت Stopping بازبینی شود.
+
+راه‌حل پیشنهادی: مالکیت acquisition تا خروج قطعی worker آزاد نشود؛ snapshot کلمات، seams، gaps، rate و origin یک عملیات اتمیک باشد. از این یادداشت، ادعای race بازتولیدشده برداشت نشود.
+
+### R-02 — callback کپچر پس از بسته‌شدن پنجره
+
+`StartAsyncBoardCapture` callback dispatcher را بدون guard `_analyzerClosed` ثبت می‌کند. OnAnalyzerClosed فلگ cancel می‌زند، ولی callback همچنان کنترل‌های پنجرهٔ بسته را تغییر می‌دهد و progress timer را آنجا متوقف می‌کند. این به‌تنهایی اثبات crash نیست؛ بسته‌شدن Window لزوماً Dispatcher را خاموش نمی‌کند. بررسی خروج کامل Application و callback پس از shutdown لازم است. timer باید در lifecycle close متوقف شود و انتشار UI بعد از close لغو گردد.
+
+### R-03 — تغییر rate در triggered stream
+
+`EnfDevice.Logic.cs:1205` هر chunkRate مثبت را جایگزین actualRate می‌کند، در حالی که `LogicTriggeredCollector` نمونه‌های پیشین را نگه می‌دارد و خروجی یک rate واحد دارد. در مسیر DeepStream مشابه، تغییر rate صریحاً رد می‌شود. اگر پاسخ ورودی با rate متفاوت وارد شود، triggered capture باید fail یا segment/rate metadata صحیح ایجاد کند؛ صرف overwrite کردن rate کافی نیست. نیاز به fake transport برای اثبات دسترسی به این حالت وجود دارد؛ هیچ ادعایی دربارهٔ رفتار سخت‌افزار نمی‌شود.
+
+### R-04 — خطای STOP بلعیده‌شده
+
+`EnfDevice.Logic.cs:1239–1242` و پایان streaming Live در `LogicAnalyzerWindow.xaml.cs:4979–4982` خطای StopLogic را نادیده می‌گیرند. در مقابل DeepStreamRecord موفقیت STOP را لازم می‌داند. باید بین «دادهٔ دریافت‌شده معتبر است» و «توقف acquisition تأیید شد» فرق گذاشت. پیشنهاد: دادهٔ واقعی حفظ شود، اما state توقف نامعلوم گزارش و عملیات بعدی تا تعیین مالکیت کنترل شود. نیازمند fault injection نرم‌افزاری است.
+
+## آزمون‌های انجام‌شده و معنای واقعی آن‌ها
+
+| آزمون | نتیجه | محدودیت |
+|---|---|---|
+| `tools/DecodedGateProbe/test_live_wiring.py` | ۵ از ۵ پاس | بررسی سورس/XAML؛ اجرای matcher/UI نیست |
+| `tools/NativeChartProbe/test_logic_integration.py` | ۱۶ از ۱۶ پاس | integration assertions عمدتاً متنی؛ رندر WPF اجرا نشده |
+| `tools/NativeChartProbe/test_frozen_decoder_guides.py` | ۵ پاس، ۲ شکست | دو assertion قدیمی با ساختار فعلی هماهنگ نیستند |
+| مدل Python ترتیب reset نمایش | مرز Infinity به None تبدیل شد | مدل assignmentها، نه اجرای C# |
+| مدل Python تبدیل end | +۱ برای مختصات ۱۴، ۱۴٫۲۵ و ۲۰ دیده شد | صحت قرارداد decoderها باید جدا تست شود |
+| مدل Python شرط انتهای فریم | پایان برابر مرز حذف شد | شرط حسابیِ سورس، نه اجرای decoder |
+| شمارش مقایسه‌های Run | رشد درجه‌دو | تحلیل عملیات، نه benchmark زمان |
+| build و self-test C# / WPF | اجرا نشده | toolchain موجود نیست |
+
+دو شکست FrozenDecoderGuides:
+1. انتظار رشتهٔ قدیمی شرط `_liveDirty` بدون شاخهٔ Skip فعال؛ کد جدید عمداً قبل از Start برای ساختن mask اسکن می‌کند.
+2. انتظار الگوی قدیمی `DecodedGateRetention.FirstVisible(...)` و wiring مرتبط با سیاست قبلی نمایش؛ مسیر فعلی تمام raw chart را نگه می‌دارد و interval فایل را جدا می‌سازد.
+
+این دو شکست، شواهد نیاز به به‌روزرسانی تست‌اند، نه به‌تنهایی اثبات خرابی محصول. مهم‌تر این‌که پاس‌شدن تست متنی LA-01 را کشف نکرده است. تست رفتاری باید مسیر چندمتدی را اجرا کند.
+
+## مواردی که نباید اشتباهاً به عنوان نقص گزارش شوند
+
+- `PositiveInfinity` برای مخفی‌کردن نتایج قبل از Start، convention عمدی است؛ مشکل LA-01 پاک‌شدن آن در PublishCapture است.
+- `.Result` در continuation تکمیل‌شدهٔ chart و GetResult بعد از IsCompleted، بدون شاهد بیشتر deadlock نیست.
+- guard فعلی جلوگیری از شروع Live دوم تا خروج worker وجود دارد؛ گزارش «دو producer بدون هیچ guard» دربارهٔ این نسخه غلط است.
+- `SourceCombo` پیش‌فرض روی board capture است؛ دموها sourceهای صریح جدا دارند. این نسخه به‌صورت پیش‌فرض دادهٔ ساختگی را جای ورودی واقعی نمی‌گذارد.
+- seam-aware filtering، edge extraction و trigger search در مسیرهای بررسی‌شده وجود دارند؛ نبودن عمومیِ مدیریت gaps ادعای درستی نیست.
+- `DigitalLaneChart` renderer اصلی این پنجره نیست؛ XAML فعلی از `NativeLogicAnalyzerChart` استفاده می‌کند. باگ renderer قدیمی را بدون اثبات call path نباید به پنجرهٔ فعلی نسبت داد.
+- TriggerCombo/AdvancedTrigger/EdgeTrigger/SetupHoldTrigger در partialهای فعلی پنجره reference مستقیم ندارند؛ بررسی موتورهای اسکوپ به‌جای trigger واقعی LA، پوشش این پنجره محسوب نمی‌شود.
+- DeepRecorder/RecorderWritePump در partialهای فعلی LA reference مستقیم ندارند؛ Record انتخابی این UI در مسیر بررسی‌شده SaveGateInterval → LaSessionFile است. یافتهٔ recorder اسکوپ را نباید به این Record نسبت داد.
+
+## پوشش واقعی و کار باقی‌مانده
+
+سطح اولیهٔ مرتبط حدود ۱۱۶ فایل و ۵۸٬۳۹۷ خط برآورد شد؛ این عدد **فهرست دامنه است، نه تعداد خطوطی که صحت آن‌ها تأیید شده است**.
+
+بررسی عمیق انجام‌شده: lifecycle و مسیرهای اصلی Capture/Live/Stop، scheduler و انتشار decode، LogicTrigger/LogicTriggeredCollector، LogicFilter، LiveRecord/LiveIngestBuffer، بخش decoded gate، session save/load، renderer اصلی NativeLogicAnalyzerChart، و بخش‌های مرتبط ورودی transport. UART byte engine و مسیرهای مرتبط SPI/DecodeEvents نیز برای یافته‌های بالا دنبال شدند.
+
+هنوز نمی‌توان ممیزی را کامل اعلام کرد: بررسی خط‌به‌خط تمام decoderهای پروتکل، همهٔ helperهای renderer/FrozenGuides و exporterها، کل parser/transport ورودی و مسیرهای concurrency، به‌علاوه اجرای build و تست رفتاری Windows باقی مانده است. برخی فایل‌ها فقط فهرست‌برداری یا جست‌وجوی هدفمند شده‌اند.
+
+### ترتیب پیشنهادی ادامه/اصلاح توسط عامل مبدا
+
+1. ابتدا regression رفتاری برای LA-01، LA-04، LA-05 و LA-06 بسازید؛ سپس اصلاح کنید.
+2. bounded-state matcher را همراه fixture چند stream و چند frame برای LA-02 پیاده کنید.
+3. lifecycle async/cancel گیت را بدون شکستن generation guard طراحی کنید.
+4. session validation و transactional apply را اضافه کنید.
+5. fault injection برای Join timeout، STOP failure، rate-change و close-in-flight اجرا کنید.
+6. تست‌های متنی قدیمی را با قرارداد فعلی هماهنگ کنید، ولی آن‌ها را جایگزین behavioral tests نکنید.
+7. پس از اصلاح، raw words، sample origin، seams/gaps، decoded events و interval export را در یک fixture یکسان مقایسه کنید.
+
+**نتیجهٔ فعلی:** این نسخه چند نقص مشخص و قابل اقدام در decoded gate و lifecycle دارد؛ اما این سند نه اعلام پایان ممیزی است و نه تضمین نبودن نقص در بخش‌های هنوز بررسی‌نشده. هیچ اصلاحی روی سورس اعمال نشده است.
+
+
+
+
+
+گزارش ممیزی فنی خط‌به‌خط (Senior Audit Report)
+محدوده: پنجره LogicAnalyzerWindow، زیرسیستم دیکدرها (OcsFFT.Core/Signals/Decoders, Capture)، پایپ‌لاین اجرا/جستجو/گیت/فیلتر و رندرینگ چارت (OcsFFT.Charting) — صرفاً نرم‌افزار (ورودی تا نمایش و کنترل، بدون ورود به سخت‌افزار).
+وضعیت ممیزی: کاملاً Read-Only (git status پاک، هیچ تغییری در سورس اعمال نشده است).
+توضیح: تمام باگ‌های زیر به‌صورت ۱۰۰٪ با خواندن مستقیم کد و ردیابی مسیر اجرا تأیید شده‌اند و هر مورد شامل مسیر دقیق فایل، شماره خط، علت ریشه‌ای و راه‌حل دقیق اجرایی برای تحویل به ایجنت سازنده است.
+
+بخش ۱ — باگ‌های بحرانی (CRITICAL) — شکست قطعی پروتکل، فریز برنامه یا کرش
+C-1. CanFdWireDecoder: بیت خیالی r1 در فریم Extended (FEFF) باعث رد شدن ۱۰۰٪ فریم‌های CAN FD 29-bit می‌شود
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/CanFdWireDecoder.cs:480-500 (به‌خصوص خطوط 492-495)
+علت ریشه‌ای: طبق استاندارد ISO 11898-1:2015، در فریم Extended CAN FD (FEFF) ترتیب بیت‌ها پس از ID_B(18) برابر است با: RRS(0) → FDF(1) → res(0) → BRS → ESI → DLC(4). بیت FDF جایگزین r1 در CAN کلاسیک شده است. اما کد در خط 493 یک بیت اضافی r1 می‌خواند:
+csharp
+
+Take(..., 1, "arbitration"); // RRS
+Take(..., 1, "arbitration"); // r1  <-- اشتباه: این در واقع خود FDF است!
+int fdf = TakeInt(..., 1, "control"); // در واقع بیت res (=0) را می‌خواند!
+در نتیجه fdf همیشه 0 (بیت res) خوانده شده و هر فریم Extended CAN FD واقعی با خطای "the FDF bit is dominant - a classic CAN frame" رد می‌شود.
+راه‌حل دقیق: حذف کامل فراخوانی Take(..., 1, "arbitration"); // r1 در بلوک if (isExt) و همچنین بررسی srr == 1 در حالت Extended (در صورت لزوم Form Error).
+C-2. I2cBytes: پیمایش 
+O
+(
+N
+2
+)
+O(N 
+2
+ ) بدون گارد در هر سمپل — فریز کامل برنامه روی باس I²C و SMBus بیکار
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/I2cBytes.cs:124-132 و 176-188
+علت ریشه‌ای: در حلقه اصلی نمونه‌ها (for (int i = 1; i < n; i++))، حلقه عقب‌گرد highRun (بررسی تعداد سمپل‌های HIGH بودن SCL قبل از i) و حلقه جلو‌گرد clockStops در هر سمپل بدون بررسی وقوع لبه روی SDA اجرا می‌شوند، در حالی که نتایج آن‌ها فقط زمانی استفاده می‌شوند که sclBothHigh && (sdaFalls || sdaRises) برقرار باشد!
+روی یک کپچر ۱ مگاسمپل یا بیشتر که خط SCL بیکار و HIGH است (حالت عادی باس I²C/SMBus در idle)، highRun برای هر سمپل کل بخش قبل را می‌گردد و پیچیدگی به 
+O
+(
+N
+2
+)
+O(N 
+2
+ ) (حدود 
+5
+×
+10
+11
+5×10 
+11
+  عملیات) رسیده و هم I2cDecoder و هم SmbusDecoder را عملاً قفل می‌کند.
+راه‌حل دقیق:
+محاسبه highRun و clockStops را دقیقاً داخل شرط if (sclBothHigh && (sdaFalls || sdaRises)) منتقل کنید، یا highRun را به‌صورت افزایشی در 
+O
+(
+1
+)
+O(1) (highRun = (scl == 1 && !isSeam) ? highRun + 1 : 0) نگه دارید.
+C-3. LinDecoder: شکست کامل حالت پیش‌فرض baud="auto" برای نرخ‌های ۱۹۲۰۰ و ۲۰۰۰۰ باود
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/LinDecoder.cs:126 و 197-199
+علت ریشه‌ای: در حالت پیش‌فرض baud="auto"، تابع FindDominantRuns حداقل طول بریک را با BaudFallback (9600) حساب می‌کند (10 * fs / 9600 ≈ 1041 µs). در نرخ استاندارد LIN یعنی 19200 یا 20000 باود، بریک استاندارد ۱۳ بیتی فقط 650–677 µs طول دارد و توسط FindDominantRuns فیلتر و حذف می‌شود. نتیجه: LinDecoder با تنظیم پیش‌فرض خودش روی فریم‌های واقعی LIN 19.2k/20k صفر ردیف برمی‌گرداند!
+راه‌حل دقیق: در حالت baud="auto"، آستانه کشف کاندیدای بریک باید بر اساس بیشینه باود استاندارد LIN (20000 باود، مثلاً 9 * fs / 20000) باشد و سپس بعد از اندازه‌گیری دقیق spb از فیلد Sync (0x55)، طول واقعی بریک را با شرط >= 10 * spb (یا >= 11 * spb) اعتبارسنجی کنید.
+C-4. NecIrDecoder + BuildNecIrDemo: رد شدن ۱۰۰٪ فریم‌های Repeat واقعی NEC به دلیل تناقض در Trailing Burst 560µs
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/NecIrDecoder.cs:175-184 و OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11389-11393
+علت ریشه‌ای: یک فریم Repeat واقعی NEC همیشه شامل 9 ms LOW + 2.25 ms HIGH + 562.5 µs LOW (trailing burst) است. در NecIrDecoder.cs:175-184، کد چک می‌کند bool afterShort = (i + 2 < runs.Count && runs[i+2] ~ 560us). در فریم Repeat واقعی، afterShort مقدار true می‌گیرد و چون inFspace (فضای 4.5ms) false است، شرط Repeat (!afterShort) رد شده و فریم واقعی با خطای "bad leader space 2.25 ms" خراب اعلام می‌شود!
+دلیل پنهان ماندن این باگ این بوده که BuildNecIrDemo در AppendNecRepeat (LogicAnalyzerWindow.xaml.cs:11389) فراموش کرده پالس پایانی 560 µs را تولید کند و 2250 با 8000 idle ادغام شده است!
+راه‌حل دقیق:
+در NecIrDecoder.cs:175-184: حالت space حدود 2.25 ms (در محدوده RepeatSpaceSeconds ± tol) را با وجود afterShort (پالس پایانی 560 µs، به شرطی که پس از آن داده ۳۲ بیتی نباشد بلکه idle/فاصله بلند یا انتهای کپچر باشد) به‌عنوان nec-repeat بپذیرید و i را از روی پالس 560 µs عبور دهید (و endSample را انتهای همان پالس پایانی قرار دهید).
+در LogicAnalyzerWindow.xaml.cs:11389 (AppendNecRepeat): خط AppendNecLevels(levels, 0, 560); را اضافه کنید تا دمو نیز مطابق استاندارد واقعی NEC باشد.
+C-5. ManchesterDecoder: عدم قفل فاز روی لبه‌های واقعی (انحراف پس از ~۲۵ بیت) + کرش ArgumentOutOfRangeException روی زمان شروع منفی
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/ManchesterDecoder.cs:241-244, 291 و OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodeEvents.cs:231
+علت ریشه‌ای:
+از دست رفتن قفل کلاک (Clock Drift): در خط 244، به جای هم‌زمان‌سازی مجدد روی لبه میانی مشاهده‌شده (nextMid = i + spb)، صرفاً nextMid += spb; جمع بسته می‌شود! حتی ۱٪ اختلاف فرکانس بین فرستنده و نرخ تنظیمی باعث می‌شود پس از حدود ۲۵ بیت (۳ بایت) پنجره جستجو از لبه واقعی خارج شده و فریم بشکند.
+زمان منفی و کرش EventDatabase: در EmitBurst (خط 291)، startSeconds = (mids[k] - spb / 2.0) / fs می‌تواند منفی شود (وقتی اولین لبه میانی در mids[0] < spb / 2 رخ دهد). سپس DecodeEvents.AddTo آن را به UnifiedCapture.AddSpanEvent می‌دهد که برای TimeSeconds < 0 استثنا پرتاب کرده و کل بازسازی Timeline/EventDatabase را می‌شکند.
+راه‌حل دقیق:
+در حلقه استخراج بیت، هنگام یافتن لبه میانی در اندیس i، مقدار nextMid = i + spb; قرار گیرد (با حفظ گارد seam).
+در EmitBurst، startSeconds را به Math.Max(0.0, (mids[k] - spb * 0.5) / fs) (و endSeconds را به Math.Min(capture.SampleCount / fs, ...)) کلمپ کنید.
+C-6. LogicAnalyzerWindow: باگ بحرانی اشتراک BaudBox و کلیدهای متفاوت "baud" و "bitrate" — تخریب خودکار تنظیمات CAN و Manchester هنگام جابجایی بین تب‌ها
+محل دقیق: OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:9376-9437 (ApplyOptionsToPanels)، 6670-6725 (OnDecoderChanged) و 9062-9195 (BuildPanelConfig)
+علت ریشه‌ای: ۶ دیکدر (UART, Modbus RTU, Modbus ASCII, LIN, CAN, Manchester) همگی از BaudBox مشترک استفاده می‌کنند. اما:
+UART / Modbus / LIN کلید "baud" را در DecoderConfig ذخیره می‌کنند.
+CanWireDecoder و ManchesterDecoder کلید "bitrate" را ذخیره می‌کنند!
+در ApplyOptionsToPanels (خط 9379):
+csharp
+
+BaudBox.Text = config.Option(UartDecoder.BaudOption, BaudBox.Text);
+فقط کلید "baud" خوانده می‌شود! بنابراین هنگام کلیک روی تب یک دیکدر CAN (مثلاً 500000) یا Manchester (100000) پس از دیدن یک تب UART (9600)، مقدار "9600" در BaudBox باقی می‌ماند؛ سپس به محض جابجایی تب یا فشردن Decode، HarvestEditor() مقدار "9600" را روی کلید "bitrate" دیکدر CAN/Manchester بازنویسی کرده و تنظیم کاربر را نابود می‌کند! همین باگ در RestoreLastSession() نیز مانع بازیابی بیت‌ریت CAN/Manchester می‌شود.
+راه‌حل دقیق:
+ApplyOptionsToPanels(DecoderConfig config, int decoderIndex) باید بر اساس نوع دیکدر انتخابی، برای CanWireDecoder کلید CanWireDecoder.BitrateOption (پیش‌فرض "125000" یا "500000")، برای ManchesterDecoder کلید ManchesterDecoder.BitrateOption (پیش‌فرض "100000")، برای LinDecoder کلید LinDecoder.BaudOption (پیش‌فرض "auto"), و برای UART/Modbus کلید UartDecoder.BaudOption (پیش‌فرض "9600") را بخواند.
+هنگام تغییر نوع دیکدر در OnDecoderChanged (وقتی کاربر یک تب را از UART به CAN/LIN/Manchester تغییر می‌دهد)، قبل از HarvestEditorByIndex(newIndex) باید پیش‌فرض‌های منطقی نوع جدید در پنل بارگذاری شوند تا نرخ 9600 روی CAN/LIN/Manchester کپی نشود.
+بخش ۲ — باگ‌های با شدت بالا (HIGH) — خطاهای پروتکلی، نادیده گرفتن Seam، نشت حافظه/کندی و شکست ابزارها
+H-1. CanWireDecoder: باگ بیتِ استافینگ در انتهای CRC-15 (~۶.۲۵٪ فریم‌های معتبر رد می‌شوند) + نادیده گرفتن Seam و مصرف حافظه شدید در BuildBits
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/CanWireDecoder.cs:170-205, 256-307, 352-375
+علت ریشه‌ای:
+Stuff bit پس از بیت ۱۵ام CRC: در ISO 11898-1، اگر ۵ بیت آخر فیلد ۱۵-بیتی CRC همسان باشند (00000 یا 11111)، فرستنده یک stuff bit قبل از CRC Delimiter تزریق می‌کند. اما Destuffer.Take فقط قبل از خواندن بیت بعدی Run == 5 را چک می‌کند؛ بعد از خواندن بیت ۱۵ام CRC، خط 367 مستقیماً destuffer.StopStuffing() و سپس TakeRaw(1, "CRC delimiter") را صدا می‌زند و stuff bit را به‌جای CRC Delimiter می‌خواند! برای 11111 خطای کاذب CRC delimiter must be recessive و برای 00000 خطای کاذب NO ACK رخ می‌دهد.
+عبور از Seamها و مصرف حافظه در BuildBits: تابع BuildBits مرزهای SeamRuns را حذف و دو سمت گپ را به هم می‌چسباند، و برای هر بیت بیکار (idle) یک آبجکت/استراکت CanBit می‌سازد (در ۱۰ مگاسمپل بیکار می‌تواند صدها مگابایت حافظه مصرف کند و حتی در محاسبه int سرریز شود).
+سازگاری DLC > 8: در CAN 2.0B کلاسیک، مقادیر DLC 9..15 مجازند و معادل 8 بایت داده تفسیر می‌شوند؛ کد فعلی آن‌ها را Form Error می‌دهد.
+راه‌حل دقیق:
+پیش از StopStuffing()، اگر destuffer.Run == 5 است، یک stuff bit را مصرف و اعتبارسنجی کنید (باید مکمل destuffer.Last باشد).
+BuildBits را به پیمایش سگمنت‌به‌سگمنت با SeamRuns.SeamsOf و بدون ساخت بیت برای ران‌های بلندِ بیکار (idle > 11 bit) بازنویسی کنید.
+(اختیاری/توصیه‌شده) برای dlc > 8 در CAN کلاسیک، payloadLen = Math.Min(dlc, 8) با نمایش DLC 9 (8 bytes) و هشدار سازگاری.
+H-2. CanFdWireDecoder: نادیده گرفتن SeamEnded در Feed.Pull + پرش از روی فریم معتبر بعدی توسط Resync
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/CanFdWireDecoder.cs:222-260, 356-367, 411-427
+علت ریشه‌ای:
+Feed.Pull فیلد SeamEnded ران‌ها را بررسی نمی‌کند و هنگام عبور از گپ کپچر، سگمنت‌های مجزا را به هم می‌دوزد.
+پس از یک فریم معتبر، Resync با شرط سخت >= 7 * spb دنبال EOF می‌گردد؛ در حالی که اگر آخرین ران به دلیل گرد کردن 6.99 * spb باشد یا بلافاصله فریم بعدی پس از IFS شروع شود، Resync فریم معتبر بعدی را جا می‌اندازد.
+راه‌حل دقیق: در Feed.Pull با رسیدن به run.SeamEnded هنگام عبور به ران بعدی، IncompleteException("capture gap") پرتاب کنید و Resync را پس از فریم معتبر روی سگمنت جدید یا از index خروجی ParseFrame ادامه دهید.
+H-3. DmxDecoder: کد مرده در failedSlot == 0 (خطای Start Code مخفی می‌شود) + نمونه‌برداری از روی Seam
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/DmxDecoder.cs:136-211, 246
+علت ریشه‌ای:
+اگر Start Code (اسلات ۰) خطای Stop-bit داشته باشد، byteValues.Count == 0 می‌ماند. خط 206 (if (byteValues.Count == 0) continue;) قبل از رسیدن به بررسی if (failedSlot == 0) اجرا شده و خطا را کاملاً می‌بلعد!
+در BuildRuns و SampleBit، فیلد SeamEnded برای MAB و اسلات‌ها بررسی نمی‌شود و SampleBit می‌تواند از روی مرز گپ سمپل بخواند.
+راه‌حل دقیق:
+شرط if (byteValues.Count == 0 && failedSlot < 0) continue; را اصلاح کنید تا failedSlot == 0 واقعاً ردیف خطا تولید کند.
+هنگام پیمایش MAB و اسلات‌ها، اگر سمپل هدف از مرز segEnd سگمنت جاری عبور کرد، فریم را متوقف و به‌عنوان truncated/seam-cut ثبت کنید.
+H-4. UartBytes (تأثیرگذار روی UART, Modbus RTU, Modbus ASCII): از دست دادن بایت‌های پشت‌سرهم تحت دریفت کلاک + باگ شمارش هشدار پنجره‌ای + رای‌گیری Start Bit
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/UartBytes.cs:310, 370-377, 465-483, 508
+علت ریشه‌ای:
+خط 370: پس از اتمام یک بایت، جستجوی لبه نزولی بایت بعدی از resume = (int)Math.Floor(frameEnd) (یعنی پایان کامل 10 * spb) شروع می‌شود. در دنیای واقعی اگر فرستنده حتی ۰.۵٪ سریع‌تر باشد، لبه Start بایت بعدی در 9.95 * spb (داخل نیمه دوم Stop bit) می‌افتد و این کد آن را از دست می‌دهد! در استاندارد UART باید جستجو از حدود میانه آخرین Stop bit (frameEnd - 0.4 * spb) مجاز باشد.
+AddFrameDropWarning (خط 465-483): مقدار FirstStartSample (که اندیس محلی یک پنجره است) را داخل آرایه Counts در AddCountedWarning گذاشته است؛ هنگام ادغام چند پنجره در DecodePlanned، CountedWarning.Plus این دو اندیس سمپل را با هم جمع می‌زند و یک شماره سمپل کاملاً جعلی چاپ می‌کند!
+خط 310: بررسی صحت Start bit به جای اکثریت‌سنجی (MajoritySample) تک‌سمپل می‌خواند، در حالی که دیتا و استاپ اکثریت‌سنجی می‌شوند.
+خط 508: AddBitAnnotations حتی وقتی items.Count == 0 است، DeclareInferredBitCells را صدا می‌زند (اعلان نادرست راهنمای بیت بدون هیچ بایتی).
+راه‌حل دقیق:
+resume را پس از خواندن Stop bit روی (int)Math.Ceiling(stopCenterSample + 1) (بعد از میانه Stop bit) تنظیم کنید تا هم Stop bit خوانده شود و هم بایت پشت‌سرهم با دریفت مثبت از دست نرود.
+FirstStartSample را از آرایه جمع‌پذیر CountedWarning.Counts حذف کنید (فقط تعداد فریم‌های افتاده جمع‌پذیر است).
+برای Start bit نیز از همان متد MajoritySample استفاده کنید و در AddBitAnnotations اگر items.Count == 0 بود زود برگردید.
+H-5. ParallelBusDecoder: عدم چک همپوشانی clk با خطوط دیتا + دور زدن RowCap در شاخه‌های Seam/Enable + سکوت در سقف omittedGuides
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/ParallelBusDecoder.cs:117-122, 186, 207, 233-249
+علت ریشه‌ای:
+همپوشانی en با d0..d0+width-1 چک می‌شود، اما همپوشانی clk با d0..d0+width-1 اصلاً بررسی نمی‌شود.
+هنگام خروج از سگمنت (seam) یا غیرفعال شدن en (خطوط 186 و 207)، ردیفِ بسته شدن بدون چک کردن RowCap اضافه می‌شود (ممکن است از سقف تجاوز کند بدون آنکه capped = true شود).
+در خطوط 233-249: به محض رسیدن BitAnnotations.Count >= MaxAnnotations، حلقه متوقف یا دیگر omittedGuides را افزایش نمی‌دهد و هشدار حذف گایدها بی‌صدا از قلم می‌افتد.
+راه‌حل دقیق:
+چک if (clk >= d0 && clk < d0 + width) را به بخش اعتبارسنجی پین‌ها اضافه کنید.
+تمام نقاط درج ردیف را از یک helper واحد TryAddRow(...) عبور دهید که RowCap و پرچم capped را یکنواخت اعمال کند.
+omittedGuides را برای هر بیت/لبه حذف‌شده پس از پر شدن سقف بشمارید و هشدار را در پایان emit کنید.
+H-6. SmbusDecoder: ۴ باگ منطقی در PEC، نبود STOP، نادیده گرفتن NACK و تراکنش خالی
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SmbusDecoder.cs:177, 195-210, 222, 231-244, 253, 387
+علت ریشه‌ای:
+پوست‌کنی اشتباه PEC (خط 253): بررسی PEC روی totalPayload >= 1 است نه lastSegment.Data.Count >= 2؛ اگر سگمنت پس از Repeated-START خالی باشد، آخرین بایت سگمنت قبلی یا بایت آدرس اشتباهاً به عنوان PEC جدا می‌شود.
+تراکنش بدون STOP (خط 222): اگر قبل از START بعدی، STOP نباشد، endSeconds تا انتهای کل کپچر (captureEnd) کشیده شده و روی تمام تراکنش‌های بعدی می‌افتد.
+نادیده گرفتن Acked: فیلد I2cItem.Acked هیچ‌جا بررسی نمی‌شود؛ یک تراکنش کاملاً NACK‌شده به‌عنوان تراکنش معتبر SMBus گزارش می‌شود!
+START+STOP خالی (خط 177): یک START و STOP خالی باعث چاپ ردیف جعلی "Unrecognized 0x00 · 0 bytes · general call" می‌شود.
+همچنین در Block Write/Read بایت‌های payload در متن ردیف نمایش داده نمی‌شوند.
+راه‌حل دقیق:
+تراکنش‌های بدون آدرس را با نوع واضح (empty START/STOP) یا بدون ساخت آدرس جعلی 0x00 مدیریت کنید.
+پایان تراکنش بدون STOP را به زمان شروع START بعدی (یا پایان آخرین آیتم همین تراکنش) محدود کنید، نه captureEnd.
+وضعیت NACK را روی آدرس و دیتا ثبت و در متن ردیف و به شکل Annotation "ERR" نمایش دهید.
+PEC را فقط وقتی lastSegment.Data.Count >= 1 (و پس از فرمان/دیتای معتبر) از انتهای lastSegment.Data جدا کنید و در Block Write/Read بایت‌های payload را چاپ کنید.
+H-7. ModbusDecoder: خطر StackOverflowException در JudgeRtu + عدم اعمال RestrictCountsTo و فیلتر Framing Error در ModbusAsciiDecoder
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/ModbusDecoder.cs:318, 376, 441
+علت ریشه‌ای:
+JudgeRtu برای جریان پیوسته بزرگ‌تر از ۲۵۶ بایت به‌صورت بازگشتی خودش را صدا می‌زند؛ روی یک استریم نویزی پیوسته با ده‌ها هزار بایت بدون سکوت 3.5t می‌تواند StackOverflowException بدهد.
+ModbusAsciiDecoder.Decode فیلد RestrictCountsTo را روی UartBytes اعمال نمی‌کند (در دیکد چندپنجره‌ای هشدارها دوبار شمرده می‌شوند) و بایت‌های دارای !item.StopHigh (خطای فریم UART) را از بافر ASCII حذف یا خطا اعلام نمی‌کند.
+کدهای Exception در Modbus (fc >= 0x80) به اشتباه "unknown function" چاپ می‌شوند به جای نمایش Exception (FC 0x03, code 0x02).
+راه‌حل دقیق: بازگشت JudgeRtu را به حلقه while تبدیل کنید؛ در ModbusAsciiDecoder بررسی !item.StopHigh را اضافه و محدوده شمارش پنجره را رعایت کنید؛ و کدهای >= 0x80 را به‌درستی به‌عنوان Modbus Exception قالب‌بندی کنید.
+H-8. NecIrDecoder: عدم بررسی SeamEnded در سه نقطه (ادغام فریم از روی گپ)
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/NecIrDecoder.cs:172, 224, 254
+علت ریشه‌ای: space.SeamEnded، bitSpace.SeamEnded و SeamEnded مربوط به trailing burst بررسی نمی‌شوند؛ اگر گپ کپچر وسط فریم بیفتد، ادامه فریم از سگمنت بعدی به آن دوخته می‌شود.
+راه‌حل دقیق: در هر سه نقطه اگر SeamEnded برقرار بود، فریم را بلافاصله با خطای "cut by capture gap" ببندید و از روی مرز رد نشوید.
+H-9. DecodedValueIgnoreFilter: حذف اشتباه بایت غیرفیلترشدهِ ماقبل بایت Ignore‌شده در استریم پیوسته + تخریب لاین دیگر در Full-Duplex
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedValueIgnoreFilter.cs:109 و 119-125
+علت ریشه‌ای:
+در Intersects (خط 119): شرط حلقه index.Rows[i].StartSeconds <= a.EndSeconds است. برای دو بایت پشت‌سرهم [0.0, 1.0] (معمولی) و [1.0, 2.0] (Ignore‌شده)، چون row.StartSeconds (1.0) <= a.EndSeconds (1.0) و row.EndSeconds (2.0) > a.StartSeconds (0.0) برقرار است، تابع true برمی‌گرداند و انوتیشن و بیت‌های بایت سالمِ قبلی را هم از روی چارت پاک می‌کند (برخلاف کامنت خط 122: "Shared endpoints do not suppress an adjacent word"!).
+در Suppress (خط 109): چون دیکدرهای UartDecoder, Modbus*, ManchesterDecoder فیلد row.Lane را ست نمی‌کنند (-1)، وقتی روی RX مقدار 0x00 فیلتر شود، spans[-1] باعث می‌شود یک بایت کاملاً متفاوت روی TX که هم‌زمان با آن است نیز از چارت پاک شود!
+راه‌حل دقیق:
+شرط حلقه و برخورد در Intersects را به تلاقی دقیق بازه‌ها اصلاح کنید:
+برای بازه‌های غیرنقطه‌ای (a.EndSeconds > a.StartSeconds): row.StartSeconds < a.EndSeconds && row.EndSeconds > a.StartSeconds.
+برای نقطه (a.StartSeconds == a.EndSeconds): row.StartSeconds <= a.StartSeconds && a.StartSeconds < row.EndSeconds (یا row.StartSeconds == a.StartSeconds).
+همزمان با اصلاح row.Lane در دیکدرهای Full-Duplex (مورد M-1 پایین)، مشکل spans[-1] نیز ریشه‌کن می‌شود.
+H-10. DecodedIntervalGate: نشت حافظه و کندی 
+O
+(
+T
+2
+)
+O(T 
+2
+ ) در Live SPI با CS-scoping + حذف آخرین بایت کپچر در DecodeGateBatch
+محل دقیق:
+OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedIntervalGate.cs:66-78
+OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs:344-346 و 402-409
+علت ریشه‌ای:
+در DecodedIntervalGate: لیست _runs با کلید (Source, Lane, Frame) هیچ‌گاه پاکسازی (evict) نمی‌شود مگر در Gap(). در SPI با CS که هر تراکنش یک FrameGroup یکتا دارد، پس از ۱۰٬۰۰۰ تراکنش هر بایت ورودی یک لیست ۱۰٬۰۰۰ تایی را خطی جستجو می‌کند (
+O
+(
+T
+2
+)
+O(T 
+2
+ ) و رشد نامحدود RAM).
+در DecodeGateBatch (LogicAnalyzerWindow.DecodedGate.cs:344): شرط if (entry.EndSeconds.Value * rate >= from + words.Length) continue; در آخرین بچ کپچر متناهی (یا پس از Stop در Live که دیگر look-ahead وجود ندارد) آخرین بایت معتبر کپچر را که دقیقاً در raw.Length تمام می‌شود، به اشتباه حذف می‌کند.
+در RestrictDecodedResultToGate (خط 407): مقایسه سخت row.StartSeconds < first || row.EndSeconds > last بدون تلرانس ممیز شناور (1e-9) می‌تواند خودِ بایتِ Start یا End را به خاطر گرد شدن StartSample / rate حذف کند.
+راه‌حل دقیق:
+در DecodedIntervalGate از Dictionary<RunKey, Run> با سیاست eviction (مثلاً حذف فریم‌های قدیمی‌تر از سقف ۵۱۲ یا پایان یافته) استفاده کنید.
+به DecodeGateBatch یک پرچم bool hasLookAhead بدهید و شرط رد انتهای بازه را فقط وقتی hasLookAhead برابر true است اعمال کنید.
+در RestrictDecodedResultToGate تلرانس double eps = 0.5 / Math.Max(1.0, rate) (یا 1e-9) را لحاظ کنید.
+H-11. LogicAnalyzerWindow: باگ «Find» در جستجوی Pattern (هرگز به مورد دوم نمی‌رود!) + کار نکردن برای ردیف‌های بعد از سقف ۵۰۰۰
+محل دقیق: OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:9912-9955 (FindPattern) و 10065-10099 (ReportPatternMatch)
+علت ریشه‌ای:
+با وجود آنکه Tooltip و کامنت‌ها وعده می‌دهند "Enter / Find jumps through the matches"، متد FindPattern() در هر بار کلیک/Enter به‌طور بی‌قیدوشرط ProtocolMatcher.Find را دوباره اجرا کرده و _patternMatchIndex = -1; می‌گذارد! در نتیجه کاربر همیشه روی 1/N گیر می‌کند و هرگز نمی‌تواند به matchهای 2/N, 3/N, ... برود!
+اگر match خارج از ۵۰۰۰ ردیف اول جدول یا مخفی‌شده توسط فیلتر باشد (onScreen == false)، ReportPatternMatch اصلاً LaneChart.SetViewWindow را صدا نمی‌زند و چارت به محل match نمی‌رود.
+راه‌حل دقیق:
+در ابتدای FindPattern(): اگر text == _patternLiveText && _patternMatches.Count > 0 بود، مستقیماً JumpToNextPatternMatch(); return; صدا بزنید.
+در ReportPatternMatch: وقتی !onScreen است، مستقیماً چارت را با LaneChart.SetViewWindow(...) روی [match.StartSeconds - pad, match.EndSeconds + pad] زوم کنید.
+H-12. LogicAnalyzerWindow: اجرای سنگین LogicSpikeCensus.Analyze و ProtocolTrigger.First به‌صورت همزمان (Synchronous) روی UI Thread + حلقه خطا در DecodePlanned
+محل دقیق:
+OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:8794-8803 (ApplyDecodePass)
+OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:10872 (OnGoToDecodeMatch)
+OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:7057 (DecodePlanned)
+OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs:259-266 (OnFrozenDecoderClicked)
+علت ریشه‌ای:
+با اینکه دیکدینگ به Task.Run منتقل شده، LogicSpikeCensus.Analyze روی کل ۵۰ میلیون سمپل روی UI Thread در ApplyDecodePass اجرا می‌شود و باعث فریز UI پس از اتمام دیکد می‌شود.
+OnGoToDecodeMatch تابع ProtocolTrigger.First را بدون پنجره‌بندی، بدون HarvestEditor()، بدون SeamSafeRows.Enforce و بدون LaneVisibility() مستقیماً روی UI Thread اجرا می‌کند.
+در DecodePlanned (خط 7057): اگر در پنجره ۰ خطای پیکربندی (part.Error != null) رخ دهد، حلقه break نمی‌کند و کل ۱۰۰ پنجره بعدی را هم کپی و اجرا می‌کند تا همان خطا را ۱۰۰ بار بگیرد!
+در OnFrozenDecoderClicked: کلیک روی هر باند چارت ابتدا SelectDecoderPage(instance) (که ScheduleAutoDecode() را روشن می‌کند!) صدا می‌زند و سپس در یک حلقه ۵۰۰۰ تایی روی Rows.Contains (
+O
+(
+N
+)
+O(N)) جستجو می‌کند (
+O
+(
+M
+⋅
+N
+)
+O(M⋅N) روی UI Thread).
+راه‌حل دقیق:
+LogicSpikeCensus.Analyze را به داخل Task.Run در RunDecodersCore منتقل و نتیجه آن را در فیلدی روی DecodePass ذخیره کنید.
+در DecodePlanned بلافاصله پس از if (part.Error != null) از حلقه break کنید.
+در OnGoToDecodeMatch از نتایج دیکدشده موجود (_decodeRows / cfg.LastResult) یا یک جستجوی پنجره‌بندی‌شده async استفاده کنید و قبلش HarvestEditor() را فراخوانی کنید.
+در OnFrozenDecoderClicked به جای SelectDecoderPage از نسخه بدون re-decode (یا بدون ScheduleAutoDecode وقتی صرفاً انتخاب نمایشی است) استفاده کنید و به جای Rows.Contains از HashSet<DecoderRow> یا تطبیق بر اساس منبع/زمان استفاده کنید.
+بخش ۳ — باگ‌های متوسط (MEDIUM) و ناسازگاری‌های خط لوله (Pipeline / Core)
+M-1. حذف شدن row.Lane در دیکدرهای Full-Duplex (Uart, ModbusRtu, ModbusAscii, Manchester) و تداخل در DecodeEvents
+محل دقیق: UartDecoder.cs, ModbusDecoder.cs, ManchesterDecoder.cs و OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodeEvents.cs:124-138
+علت ریشه‌ای: این ۴ دیکدر هنگام ساخت DecoderRow آرگومان lane را پاس نمی‌دهند (Lane = -1). در DecodeEvents.AddTo وقتی row.Lane < 0 باشد، به اولین لاین موجود (معمولاً rx) fallback می‌شود؛ در نتیجه تمام رویدادهای tx روی لاین rx ثبت شده، جستجوی ProtocolMatcher روی tx به هم می‌ریزد و DecodedValueIgnoreFilter لاین اشتباه را مخفی می‌کند. همچنین ManchesterDecoder اعتبارسنجی پین tx را بعد از دیکد rx انجام می‌دهد (باعث بازگشت ردیف نیمه‌کاره همراه با Error) و برای هر دو لاین kind="byte" یکسان می‌دهد.
+راه‌حل دقیق:
+در UartDecoder, ModbusRtuDecoder, ModbusAsciiDecoder, ManchesterDecoder مقدار دقیق lane (rx یا tx) را به سازنده DecoderRow بدهید.
+در ManchesterDecoder هر دو پین را قبل از شروع دیکد اعتبارسنجی کنید و در صورت مپ شدن همزمان rx و tx، از kind متمایز (manchester-rx / manchester-tx) استفاده کنید؛ همچنین در هر ۴ دیکدر چک rx == tx اضافه شود تا دو بار روی یک لاین دیکد نشود.
+M-2. DecodedGateCondition.TryReadNumber: عدم حذف ردیف‌های [uncertain:...] و خطادار + شکست کامل روی فرمت dec/bin در ParallelBusDecoder و کلمات ۱ بیتی SPI
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedGateCondition.cs:57-79
+علت ریشه‌ای:
+برخلاف ProtocolMatcher.ParseLabelByte که پیشوند [uncertain: و کلمات غیر۸بیتی را رد می‌کند، TryReadNumber ردیف‌های uncertain و ردیف‌های framing error / parity error را به عنوان عدد معتبر می‌پذیرد!
+چون فقط دنبال پیشوند 0x می‌گردد، اگر ParallelBusDecoder روی Decimal ("42") یا Binary ("0b00101010") باشد، هیچ‌گاه توسط Decoded Gate یا Skip Filter شناسایی نمی‌شود.
+برای SPI تک‌بیتی (wordBits == 1) که StartSeconds == EndSeconds است، DecodeEvents فیلد EndSeconds را null می‌گذارد و TryReadNumber آن را رد می‌کند.
+راه‌حل دقیق: در TryReadNumber ابتدا پیشوند [uncertain: و ردیف‌های خطا را رد کنید؛ پشتیبانی از باینری 0b... و عدد خالص دسیمال (فقط وقتی کل توکن اول عدد است) اضافه شود؛ و اجازه نقطه (!entry.EndSeconds.HasValue) در صورت نیاز کنترل شود.
+M-3. LinDecoder: چهار نقص باقی‌مانده در پیاده‌سازی LIN
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/LinDecoder.cs:204, 254, 273, 282-289, 376, 404-410
+علت ریشه‌ای:
+در LIN 2.x، فریم‌های تشخیصی با شناسه 0x3C و 0x3D طبق استاندارد همیشه باید از Classic Checksum استفاده کنند (حتی وقتی گزینه checksum="enhanced" انتخاب شده است). کد فعلی از Enhanced استفاده می‌کند و checksum را خطا می‌زند.
+AddBitAnnotations به جای نرخ اندازه‌گیری‌شده samplesPerBit (در حالت auto) از مقدار خام baud پیکربندی‌شده استفاده می‌کند.
+بایت‌های Payload در متن ردیف خلاصه چاپ نمی‌شوند و متغیر baudNote کد مرده است.
+تطبیق بریک و فریم یک حلقه تودرتوی 
+O
+(
+B
+⋅
+M
+)
+O(B⋅M) دارد.
+راه‌حل دقیق: برای id == 0x3C || id == 0x3D چک‌سام کلاسیک اجباری شود؛ samplesPerBit واقعی به AddBitAnnotations پاس داده شود؛ بایت‌های دیتا در متن ردیف چاپ شوند.
+M-4. SpiDecoder: باگ ادغام چندپنجره‌ای هشدارها + پیام "0 CS-framed transaction(s)"
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs:934-941, 962-971
+علت ریشه‌ای:
+مقدار droppedPartialBits درون متن suffix ثابت رفته به جای آنکه در Counts[1] قرار گیرد؛ در نتیجه در دیکد چندپنجره‌ای جمع بسته نمی‌شود و هشدارهای تکراری تولید می‌کند.
+شرط هشدار transactionsSeen روی longestTransactionWords > 0 چک می‌شود که در حالت بدون CS می‌تواند عبارت "0 CS-framed transaction(s)" چاپ کند.
+راه‌حل دقیق: droppedPartialBits را به عنوان عنصر دوم Counts در AddCountedWarning بفرستید و هشدار transactionsSeen را به transactionsSeen > 0 مقید کنید.
+M-5. JtagDecoder و Ps2Decoder: شکنندگی نسبت به یک گلیچ تک‌سمپلی در گارد نرخ کلاک + باگ انوتیشن جعلی 0x00 در JTAG
+محل دقیق: JtagDecoder.cs:156, 179-196, 384 و Ps2Decoder.cs:127-143
+علت ریشه‌ای:
+هر دو دیکدر کمینه مطلق (global min) فاصله لبه‌های کلاک را چک می‌کنند (minPeriod < 4)؛ یک گلیچ ۲-سمپلی کل کپچر را رد می‌کند (همان باگی که در R717 فقط در SpiDecoder با میانه/صدک اصلاح شد و اینجا جا ماند).
+JtagDecoder.CloseShift وقتی هیچ‌کدام از tdi و tdo مپ نشده باشند، همچنان انوتیشن جعلی "IR 0x00" / "DR 0x00" تولید می‌کند! همچنین همپوشانی tdi/tdo با tck/tms چک نمی‌شود.
+راه‌حل دقیق: همان منطق مقاوم برآورد دوره کلاکِ SpiDecoder را در JtagDecoder و Ps2Decoder استفاده کنید؛ در JtagDecoder چک همپوشانی پین‌ها را اضافه کرده و وقتی نه TDI و نه TDO مپ است مقدار "IR (no TDI/TDO)" یا بدون 0x00 تولید کنید.
+M-6. OneWireDecoder: برچسب‌گذاری اشتباه تمام بایت‌های دیتا به عنوان ROM Command + شکست در حالت Overdrive
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/OneWireDecoder.cs:97, 281-284
+علت ریشه‌ای:
+CommandName(b) برای هر بایتی در سگمنت (حتی بایت‌های سریال ROM یا دمای DS18B20 که تصادفاً برابر 0x33/0xF0/0xCC/0x55/0xEC باشند) نام دستور ROM را چاپ می‌کند، نه فقط برای اولین بایت بلافاصله پس از Reset!
+ثابت PresenceMinSeconds = 15e-6 سخت‌کد شده که با حالت Overdrive 1-Wire (پالس Presence حدود 8 µs) ناسازگار است.
+راه‌حل دقیق: یک شمارنده bytesSinceReset نگه دارید و CommandName را فقط برای bytesSinceReset == 0 صدا بزنید؛ و آستانه PresenceMin را متناسب با resetUs مقیاس‌پذیر کنید.
+M-7. I2sDecoder: ناهماهنگی فرمت علامت‌دار (Signed) بین ۳۲ بیت و ۴..۳۱ بیت + متن طولانی روی ریبون انوتیشن
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/I2sDecoder.cs:131-141, 268-270
+علت ریشه‌ای: سمپل‌های ۳۲ بیتی به‌صورت int (علامت‌دار) و سمپل‌های ۴..۳۱ بیتی (از جمله ۱۶ و ۲۴ بیت استاندارد صوتی!) به‌صورت uint (بی‌علامت) نمایش داده می‌شوند. همچنین متن طولانی عدم‌قطعیت روی برچسب کوتاه DecoderAnnotation چاپ می‌شود.
+راه‌حل دقیق: بسط علامت (Sign-extension) را برای عرض wordBits انجام دهید تا نمایش دسیمال صوتی برای ۱۶/۲۴/۳۲ بیت یکسان و صحیح باشد (در کنار نمایش هگز)، و روی Annotation.Label برچسب کوتاه (L 0x1234?) بگذارید.
+M-8. DecoderDisplayOrder.KeepLatest + SeamSafeRows.EnforceAndReport
+محل دقیق: OcsFFT.Core/Signals/Decoders/DecoderDisplayOrder.cs:25-33 و OcsFFT.Core/Signals/Decoders/SeamSafeRows.cs:126-135
+علت ریشه‌ای:
+KeepLatest(result, count) همان عدد count (8192) را روی هر سه لیست Rows، Annotations و BitAnnotations اعمال می‌کند. چون هر بایت ~۱۰ بیت دارد، BitAnnotations فقط ۸۰۰ بایت آخر را نگه می‌دارد در حالی که Rows ۸۱۹۲ بایت دارد.
+SeamSafeRows.EnforceAndReport هشدار خود را با تعداد حذف‌شده مستقیم به Warnings.Add می‌دهد (به جای AddCountedWarning) که در ادغام چندپنجره‌ای تجمیع نمی‌شود.
+راه‌حل دقیق: KeepLatest سقف جداگانه (یا هم‌تراز با زمان شروع اولین Row باقی‌مانده) برای BitAnnotations بگیرد؛ SeamSafeRows از AddCountedWarning استفاده کند.
+M-9. ProtocolAutoDetect: عدم ثبت claimed برای I²C (تشخیص مضاعف I²C به عنوان UART) + شکنندگی ScoreUart
+محل دقیق: OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolAutoDetect.cs:99-106, 406-416
+علت ریشه‌ای:
+پس از تشخیص I²C، لاین‌های scl و sda در آرایه claimed[] علامت زده نمی‌شوند؛ بنابراین در مرحله بعد DetectUart دوباره همان خطوط I²C را به‌عنوان UART نیز گزارش می‌کند!
+در ScoreUart: یک گلیچ تک‌سمپلی (shortest < 2) کل لاین UART را رد می‌کند و فاصله‌های غیرصحیح idle بین دو فریم به عنوان خطای quantization رد می‌شوند.
+راه‌حل دقیق: پس از افزودن I²C به نتایج، claimed[scl] = claimed[sda] = true تنظیم شود؛ در ScoreUart برای تخمین bitSamples از صدک پایین/مُد پالس‌ها استفاده کرده و فاصله‌های بلند idle (> 10 * bitSamples) را از تست مضرب صحیح کنار بگذارید.
+M-10. LogicDecodeScheduler.Pump + کد مرده DescribeDecodeOffload + DecodeTrigger
+محل دقیق:
+OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs:415-433
+OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:7860-7870
+OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/DecodeTrigger.cs:111
+علت ریشه‌ای:
+LogicDecodeScheduler.Pump هر لبه خارج‌شده از FIFO را به صورت Round-Robin فقط به یک اسلات تحویل می‌دهد، نه به تمام اسلات‌های فعال؛ اگر بیش از ۱ دیکدر روی آن فعال شود، هر اسلات فقط بخشی از لبه‌ها را می‌بیند.
+در DescribeDecodeOffload: پس از ReleaseAll()، وقتی TryAdmit رد می‌شود، ActiveConfigs() خالی است؛ بنابراین DecodeBudget.MaxRate(_decodeScheduler.ActiveConfigs(), 1.0) همیشه Infinity برمی‌گرداند و پیام راهنمای "; X MS/s would work" کاملاً کد مرده است!
+در DecodeTrigger.cs:111: فیلتر "any" روی ردیف "BREAK" و فیلتر هگز "0x50" روی ردیف "0x50 — framing error" به اشتباه Match می‌دهد.
+راه‌حل دقیق: در Pump هر لبه را به تمام اسلات‌های فعال تحویل دهید (تا سقف بودجه)؛ در DescribeDecodeOffload برای محاسبه MaxRate لیست { config } را پاس دهید؛ در DecodeTrigger ردیف‌های خطا/BREAK را هنگام تطبیق داده فیلتر کنید.
+بخش ۴ — باگ‌های UI/UX پنجره Logic Analyzer، سازگاری تک‌تک دیکدرها و رندرینگ چارت
+U-1. متن راهنمای Manchester در XAML برعکس است (متضاد با استاندارد IEEE 802.3 و خود دیکدر!)
+محل دقیق: OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml:858
+علت ریشه‌ای: پس از اصلاح R661 در ManchesterDecoder.cs (IEEE 802.3: 0 = falling, 1 = rising)، متن XAML آپدیت نشده و هنوز می‌نویسد: "IEEE: 0 = rising mid-bit"! کاربر را دقیقاً گمراه می‌کند.
+راه‌حل دقیق: اصلاح متن خط 858 به "IEEE 802.3: 0 = falling mid-bit, 1 = rising (G.E. Thomas is inverse)...".
+U-2. نبود کامل پنل تنظیمات برای 1-Wire + نمایش کنترل‌های جعلی/بی‌اثر برای LIN, CAN, Manchester + متن‌های منسوخ PS/2 و JTAG
+محل دقیق: LogicAnalyzerWindow.xaml:722-915 و LogicAnalyzerWindow.xaml.cs:6670-6700, 9062-9195
+علت ریشه‌ای:
+1-Wire (OneWireDecoder): آپشن‌های slot-us (پیش‌فرض 70) و reset-us (پیش‌فرض 480) در هسته پیاده‌سازی شده‌اند ولی هیچ پنل و کنترلی در UI ندارند و توسط BuildPanelConfig و ApplyOptionsToPanels و OnAddDecoder کاملاً نادیده گرفته شده‌اند.
+LIN, CAN, Manchester: چون UartOptionsPanel برایشان نمایش داده می‌شود، کاربر کنترل‌های data bits, stop bits, parity را می‌بیند و می‌تواند تغییر دهد (که حتی باعث re-decode می‌شود!) در حالی که این ۳ دیکدر هیچ‌یک از این سه فیلد را نمی‌خوانند.
+PS/2 و JTAG: متن XAML ("CLK = lane · DAT = +1", "TCK = lane · TMS/TDI/TDO = +1/+2/+3") متعلق به قبل از اضافه شدن PinMapPanel است و اکنون اشتباه و گمراه‌کننده است.
+راه‌حل دقیق:
+اضافه کردن OneWireOptionsPanel با دو TextBox (OneWireSlotUsBox="70", OneWireResetUsBox="480") و سیم‌کشی آن‌ها در OnDecoderChanged, BuildPanelConfig, ApplyOptionsToPanels, OnAddDecoder و سازنده پنجره.
+مخفی کردن DataBitsCombo / StopBitsCombo / ParityCombo (یا جداسازی BaudBox) هنگام انتخاب LIN, CAN, Manchester (و تغییر برچسب به bit rate برای CAN/Manchester).
+اصلاح متن راهنمای Ps2OptionsPanel و JtagOptionsPanel با اشاره به Pin Map.
+U-3. ناهماهنگی شدید نوع ردیف خطا و برچسب خطای انوتیشن در ۱۶ دیکدر با چارت، Density و Frozen Guides
+محل دقیق:
+LogicAnalyzerWindow.xaml.cs:8667 (bool isError = annotation.Label == "ERR";)
+LogicAnalyzerWindow.FrozenGuides.cs:117-125 (HasExplicitDecodeError) و 156-164
+DmxDecoder.cs ("dmx-error"، بدون انوتیشن خطا)، NecIrDecoder.cs ("nec-error"، بدون انوتیشن خطا)، Ps2Decoder.cs ("ps2-desync"، بدون انوتیشن خطا)، I2cBytes.cs ("NACK=1"), SmbusDecoder.cs (بدون انوتیشن خطا)
+علت ریشه‌ای:
+خط 8667 در ApplyDecodePass فقط annotation.Label == "ERR" را خطا (قرمز) حساب می‌کند؛ بنابراین خطاهای DMX, NEC-IR, PS/2, I2C NACK, SMBus نه قرمز می‌شوند و نه در آمار خطاهای چارت (BandDensityErrors) شمرده می‌شوند!
+متد HasExplicitDecodeError در FrozenGuides.cs صرفاً row.Kind == "error" و چند زیررشته انگلیسی را چک می‌کند و خطاهای dmx-error, nec-error, ps2-desync, "PEC mismatch", "bad parity", "CRC bad", "checksum bad", "no ACK" را اصلاً تشخیص نمی‌دهد!
+علاوه بر این، خط 160 در FrozenGuides.cs انوتیشن‌های تک‌بیتی SPI (EndSeconds == StartSeconds) را به دلیل a.EndSeconds <= a.StartSeconds بی‌صدا حذف می‌کند.
+راه‌حل دقیق:
+یک فیلد صریح bool IsError روی DecoderRow و DecoderAnnotation (یا یک تابع استاندارد مرکزی DecoderErrors.IsErrorRow(row) / IsErrorAnnotation(ann)) تعریف کنید تا تشخیص خطا دیگر وابسته به جستجوی زیررشته‌ای شکننده نباشد.
+در DmxDecoder, NecIrDecoder, Ps2Decoder, SmbusDecoder برای ردیف‌های خطا انوتیشن "ERR" (با lane صحیح) نیز emit شود و row.Kind آن‌ها با قرارداد "error" (یا پشتیبانی رسمی در HasExplicitDecodeError) هم‌تراز گردد.
+در FrozenGuides.cs:160 شرط a.EndSeconds < a.StartSeconds جایگزین <= شود (برای کلمات تک‌بیتی SPI که طولشان صفر است حداقل عرض ۱ پیکسلی رسم شود).
+U-4. باگ‌های مدیریت Stack دیکدرها (OnAddDecoder, OnRemoveDecoder, RefreshPageSummary, RefreshDecoderGuideSupport, ApplySessionConfig)
+محل دقیق: LogicAnalyzerWindow.xaml.cs:9577-9745, 10467-10510, 10985-10998
+علت ریشه‌ای:
+OnAddDecoder (خط 9577):
+گزینه‌های ParallelBusDecoder و OneWireDecoder را هنگام کلون کردن کپی نمی‌کند! (باید مستقیماً از SnapshotDecoderConfig(src.Config) استفاده کند).
+در HintText می‌نویسد "its page is open below" اما DecoderSettingsExpander.IsExpanded = true; را ست نمی‌کند، در حالی که Expander به‌طور پیش‌فرض بسته (False) است!
+OnRemoveDecoder (خط 9642): UpdateLaneBadges() را صدا نمی‌زند (بج‌های دیکدر حذف‌شده روی چارت می‌مانند) و اگر دیکدر حذف‌شده به Decoded Gate متصل بود آن را متوقف نمی‌کند.
+RefreshPageSummary (خط 9699): فقط if (_capture == null) را چک می‌کند؛ در حالت Live (وقتی قبلش Single Capture نگرفته باشید) با وجود هزاران ردیف Live، همچنان می‌نویسد "no capture yet"! و اگر _capture قبلی وجود داشته باشد، تعداد لبه‌های _capture کهنه را نمایش می‌دهد!
+RefreshDecoderGuideSupport (خط 10985): با یک if/else دستی و قدیمی نوشته شده که به اشتباه برای JtagDecoder, ParallelBusDecoder, DmxDecoder, ManchesterDecoder می‌نویسد "word/frame overlays only" در حالی که هر ۴ دیکدر BitAnnotations تولید می‌کنند! (باید از جدول واحد DecoderFleet / BitGuideCoverage بخواند).
+ApplySessionConfig (خط 10469): اگر تمام diهای فایل ذخیره‌شده خارج از بازه باشند، _instances خالی می‌ماند بدون ساخت دیکدر پیش‌فرض، و همچنین ApplyDecoderGuideOptions() فراخوانی نمی‌شود.
+راه‌حل دقیق: موارد ۱ تا ۵ را دقیقاً مطابق توضیح فوق اصلاح کنید (به‌ویژه استفاده از SnapshotDecoderConfig در OnAddDecoder، باز کردن DecoderSettingsExpander، فراخوانی UpdateLaneBadges() در Add/Remove، بررسی _liveRunning در RefreshPageSummary و استفاده از BitGuideCoverage در RefreshDecoderGuideSupport).
+U-5. ۱۳ دمو از ۱۵ دمو روی نرخ‌های غیر از 1 MS/s خراب می‌شوند + عدم ریست گزینه‌های قبلی
+محل دقیق: OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:3830-3998
+علت ریشه‌ای: تمام دموهای I2C, SPI, Modbus, 1-Wire, CAN, I2S, Manchester, SMBus, PS/2, NEC-IR, DMX, JTAG, CAN FD تعداد سمپل‌ها را سخت‌کد برای 1 MS/s تولید می‌کنند ولی Fs را روی 1_000_000 تنظیم نمی‌کنند. اگر کاربر نرخ را قبلاً روی 10 MS/s گذاشته باشد، دموها اصلاً دیکد نمی‌شوند! همچنین دموها گزینه‌هایی مثل Parity/StopBits/DataBits, BitOrder/SpiBits/CsPolarity, LinChecksum/LinLength, ManchesterStart, NecActiveLevel را ریست نمی‌کنند.
+راه‌حل دقیق: برای دموهای سخت‌کدشده، یا نرخ کپچر دمو را صراحتاً 1_000_000 قرار دهید (با همگام‌سازی Fs / recordRateHz: 1e6)، یا تولیدکننده را بر اساس Fs مقیاس‌پذیر کنید، و تمام کنترل‌های آپشن هر دمو را پیش از اجرا به مقدار پیش‌فرض آن دمو برگردانید.
+U-6. باگ‌های تعامل جدول و چارت: کلیک روی باندِ چارت لاین را نادیده می‌گیرد + قطع دقت نانوثانیه در F6 + سرریز متن در DrawBands + اسکرول تودرتو
+محل دقیق:
+LogicAnalyzerWindow.xaml.cs:11023-11054 (OnBandClicked)
+LogicAnalyzerWindow.xaml.cs:9803-9806 و 11076-11078 (ToString("F6"))
+LogicAnalyzerWindow.xaml.cs:10980 (10.0 / Fs)
+LogicAnalyzerWindow.xaml:1132 (DecodeResultsTabs Height="320" داخل ScrollViewer)
+LogicAnalyzerWindow.xaml.cs:7596 (عدم همگام‌سازی تب با DecodeViewCombo)
+NativeLogicAnalyzerChart.cs:859-869 (DrawBands)
+LogicAnalyzerWindow.xaml.cs:8612 و DecodedGate.cs:81-106 (ماسک ناقص ParallelBusDecoder)
+علت ریشه‌ای و راه‌حل:
+OnBandClicked(int lane, double startSeconds): پارامتر lane اصلاً استفاده نمی‌شود! روی SPI فول‌دوپلکس (MOSI و MISO همزمان)، کلیک روی باند MISO همیشه ردیف MOSI را انتخاب می‌کند. راه‌حل: ابتدا ردیف‌هایی که _visibleRows[i].Lane == lane دارند را تطبیق دهید و سپس به حالت عمومی fallback کنید.
+بریده شدن دقت در نرخ ۱۰..۴۸ MS/s (F6): در RebuildDecodeTable و OnExportDecode فرمت F6 (دقت ۱ میکروثانیه) باعث می‌شود تمام پالس‌های زیر ۱ میکروثانیه با dur = 0.000000 نمایش و اکسپورت شوند؛ همچنین OnExportDecode ستون provenance (_decodeSourceActual) را ندارد. راه‌حل: استفاده از F9 وقتی SampleRateHz > 1e6 (یا 0.#########) و افزودن ستون provenance در CSV.
+OnDecodeRowSelected (خط 10980): به جای _capture.SampleRateHz از Fs (نرخ دیال) استفاده می‌کند که برای فایل .enfla بازشده با نرخ متفاوت غلط است.
+NativeLogicAnalyzerChart.DrawBands (خط 859-869 — حالت Live):
+برای dc.DrawText هیچ MaxTextWidth و Trimming و Clipping تنظیم نشده، بنابراین متن باندهای طولانی از کادر خود بیرون زده و روی باندهای مجاور می‌ریزد.
+روی هر باند در هر فریم ۶۰ هرتز یک new SolidColorBrush جدید می‌سازد (برخلاف _frozenBrushes که کش دارد).
+در خط 867 خط عمودی BitGrid حتی وقتی band.StartSeconds < _from باشد روی plot.Left (لبه چپ ویوپورت) به صورت جعلی رسم می‌شود (باید مانند DrawFrozenBit شرط band.StartSeconds >= _from چک شود).
+پوشش ناقص ParallelBusDecoder در Skip و Decoded Gate: چون ParallelBusDecoder.Pins فقط d0, clk, en دارد، هم ignoredSpans (خط 8612) و هم _gateLaneMask (DecodedGate.cs:96) فقط بیت d0 را ماسک می‌کنند و لاین‌های d1..d0+width-1 را جا می‌گذارند! راه‌حل: برای ParallelBusDecoder همه لاین‌های d0 .. d0 + width - 1 را به ماسک اضافه کنید.
+UX پنل راست (DecodeResultsTabs): قرار گرفتن ListView با ارتفاع ثابت Height="320" درون یک ScrollViewer بیرونی باعث تداخل اسکرول ماوس و هدررفت فضای عمودی در مانیتورهای بزرگ می‌شود. بهتر است DecodeResultsTabs در ردیف Height="*" خارج از ScrollViewer تنظیمات قرار گیرد (یا با GridSplitter افقی) و تغییر تب DecodeResultsTabs نیز DecodeViewCombo را همگام نگه دارد.
+بخش ۵ — ماتریس جامع سازگاری تک‌تک ۱۸ دیکدر با پروژه و UI/UX
+#	دیکدر	وضعیت موتور دیکد (Core)	سازگاری با UI / پنل تنظیمات	سازگاری با چارت / گیت / فیلتر / جستجو
+1	Activity	سالم	سالم (بدون پین)	سالم (مستثنا از Decoded Gate به‌درستی)
+2	UART	HIGH: resume=Floor(frameEnd) (H-4)، FirstStartSample در Counts، Start bit بدون majority، بدون چک rx==tx	MEDIUM: عدم ریست Data/Stop/Parity در دمو (U-5)	HIGH: row.Lane=-1 (M-1) -> خرابی IgnoreFilter و DecodeEvents در TX+RX
+3	I²C	CRITICAL: پیمایش 
+O
+(
+N
+2
+)
+O(N 
+2
+ ) در I2cBytes (C-2)	MEDIUM: دمو وابسته به 1 MS/s (U-5)	MEDIUM: "NACK" قرمز/خطا حساب نمی‌شود (U-3)؛ در AutoDetect claim نمی‌شود (M-9)
+4	SPI	MEDIUM: droppedPartialBits در suffix و "0 CS-framed" (M-4)	MEDIUM: دمو وابسته به 1 MS/s و عدم ریست گزینه‌ها (U-5)	HIGH: کلیک روی MISO ردیف MOSI را انتخاب می‌کند (U-6)؛ DecodedIntervalGate 
+O
+(
+T
+2
+)
+O(T 
+2
+ ) با CS (H-10)؛ کلمه ۱ بیتی در Frozen/Gate حذف می‌شود (M-2/U-3)
+5	Modbus RTU	HIGH: بازگشت JudgeRtu (StackOverflow) + باگ‌های UartBytes + نمایش غلط Exception (H-4, H-7)	MEDIUM: دمو وابسته به 1 MS/s (U-5)	HIGH: row.Lane=-1 (M-1)
+6	Modbus ASCII	HIGH: بدون RestrictCountsTo و بدون فیلتر !StopHigh (H-7)	بدون دمو	HIGH: row.Lane=-1 (M-1)
+7	Parallel Bus	HIGH: عدم چک همپوشانی clk، دور زدن RowCap، سکوت omittedGuides (H-5)	MEDIUM: پیش‌فرض XAML=7 vs Core=8	HIGH: فرمت dec/bin با Decoded Gate/Ignore کار نمی‌کند (M-2)؛ ماسک Skip/Gate فقط d0 را می‌پوشاند (U-6)؛ RefreshDecoderGuideSupport اشتباه است (U-4)؛ در OnAddDecoder کپی نمی‌شود (U-4)
+8	LIN	CRITICAL: شکست کامل baud="auto" در ۱۹.۲k/۲۰k (C-3)؛ MEDIUM: چک‌سام 0x3C/0x3D، AddBitAnnotations، نبود payload در ردیف (M-3)	HIGH: نمایش کنترل‌های بی‌اثر data/stop/parity و کپی شدن 9600 به جای auto (C-6, U-2)	MEDIUM: خطاهای "parity bad" / "checksum bad" در HasExplicitDecodeError گم می‌شوند (U-3)
+9	1-Wire	MEDIUM: CommandName روی تمام بایت‌ها، PresenceMin ناسازگار با Overdrive (M-6)	HIGH: هیچ پنل UI برای slot-us/reset-us وجود ندارد و در OnAddDecoder کپی نمی‌شود (U-2, U-4)	سالم
+10	CAN	HIGH: باگ stuff bit انتهای CRC-15، نادیده گرفتن Seam و مصرف RAM در BuildBits، DLC>8 (H-1)	CRITICAL: کلید "bitrate" در ApplyOptionsToPanels گم شده و با "9600" بازنویسی می‌شود (C-6) + نمایش data/stop/parity بی‌اثر (U-2)	MEDIUM: "CRC bad" / "NO ACK" در HasExplicitDecodeError دیده نمی‌شوند (U-3)
+11	I²S	MEDIUM: فرمت Unsigned برای ۴..۳۱ بیت، برچسب طولانی روی انوتیشن (M-7)	MEDIUM: دمو وابسته به 1 MS/s (U-5)	MEDIUM: ردیف [uncertain: در DecodedGateCondition فیلتر نمی‌شود (M-2)
+12	Manchester	CRITICAL: عدم resync کلاک (nextMid += spb) + زمان منفی کرش‌زا در EmitBurst (C-5)؛ MEDIUM: اعتبارسنجی دیر tx (M-1)	CRITICAL: باگ کلید "bitrate" (C-6) + متن راهنمای برعکس در XAML (0 = rising) (U-1) + نمایش data/stop/parity بی‌اثر (U-2)	HIGH: row.Lane=-1 (M-1) + RefreshDecoderGuideSupport اشتباه است (U-4)
+13	SMBus	CRITICAL: ارث‌بری باگ 
+O
+(
+N
+2
+)
+O(N 
+2
+ ) از I2cBytes (C-2)؛ HIGH: باگ PEC، نبود STOP، نادیده گرفتن NACK، START+STOP خالی (H-6)	MEDIUM: دمو وابسته به 1 MS/s (U-5)	MEDIUM: بدون انوتیشن "ERR" و گم شدن "PEC mismatch" در FrozenGuides (U-3)
+14	PS/2	MEDIUM: گارد minPeriod < 4 شکننده به گلیچ (M-5)	LOW: متن منسوخ DAT = +1 (U-2) + دمو وابسته به 1 MS/s (U-5)	MEDIUM: kind="ps2-desync" بدون انوتیشن "ERR" و نادیده‌گرفته‌شده در FrozenGuides (U-3)
+15	NEC-IR	CRITICAL: رد شدن ۱۰۰٪ Repeat واقعی با trailing burst 560µs (C-4)؛ HIGH: نادیده گرفتن SeamEnded در ۳ نقطه (H-8)	HIGH: BuildNecIrDemo خودش Repeat ناقص می‌سازد (C-4) + دمو وابسته به 1 MS/s (U-5)	MEDIUM: kind="nec-error" بدون انوتیشن "ERR" و نادیده‌گرفته‌شده در FrozenGuides (U-3)
+16	DMX512	HIGH: کد مرده failedSlot == 0 + نمونه‌برداری از روی Seam (H-3)	MEDIUM: دمو وابسته به 1 MS/s (U-5)	MEDIUM: kind="dmx-error" بدون انوتیشن "ERR" و نادیده‌گرفته‌شده در FrozenGuides (U-3) + RefreshDecoderGuideSupport اشتباه است (U-4)
+17	JTAG	MEDIUM: انوتیشن جعلی 0x00 بدون TDI/TDO، نبود چک همپوشانی پین، minPeriod < 4 شکننده (M-5)	LOW: متن منسوخ +1/+2/+3 (U-2) + دمو وابسته به 1 MS/s (U-5)	MEDIUM: RefreshDecoderGuideSupport اشتباه است (U-4)
+18	CAN FD	CRITICAL: بیت خیالی r1 در Extended FEFF (C-1)؛ HIGH: عبور Feed.Pull از Seam + پرش Resync (H-2)	MEDIUM: پیش‌فرض XAML (125k/500k) vs Core (500k/2M) + دمو وابسته به 1 MS/s (U-5)	MEDIUM: "CRC bad" / "NO ACK" در HasExplicitDecodeError دیده نمی‌شوند (U-3)
+
+
+
+
+
