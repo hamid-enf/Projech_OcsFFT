@@ -14,6 +14,7 @@ namespace Enf.OcsFFT.App.Views
         private int _quickPhaseEpoch;
         private double _quickPhaseX, _quickPhaseY;
         private bool _quickPhaseHasValue;
+        private bool _quickPhaseWasDynamic;
         private const int QuickPhaseMaxSamples = 65536;
 
         private void OnQuickPhaseSettingChanged(object sender, RoutedEventArgs e)
@@ -71,12 +72,11 @@ namespace Enf.OcsFFT.App.Views
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
             double f1 = _measurements[0].FrequencyHz(fs);
             double f2 = _measurements[1].FrequencyHz(fs);
-            if (!(f1 > 0) && !(f2 > 0))
-            { QuickPhaseText.Text = "Δφ — (waiting for frequency)"; _quickPhaseHasValue = false; return; }
             // These are edge-counter HINTS, not independent proof that the
-            // paired waveforms have unequal fundamentals. One counter can
-            // double-count noise or harmonics. Try each hint against the
-            // same real paired samples and require a coherent common fit.
+            // paired waveforms have unequal fundamentals. When both are
+            // absent the worker can seed each sine fit with a bounded Hann
+            // FFT on the SAME paired samples; no FFT is run in the UI tick.
+            // Neither a noisy counter nor a spectral peak alone is a phase.
             double[] ch1, ch2;
             // The mirror's two locks give ONE common wire grid, not two
             // independently tail-aligned channel windows. Full-rate within
@@ -105,7 +105,7 @@ namespace Enf.OcsFFT.App.Views
             Task.Run(() =>
             {
                 ScopePhaseDifference.Result result;
-                try { result = ScopePhaseDifference.Estimate(ch1, ch2, fs, f1, f2); }
+                try { result = ScopePhaseDifference.EstimateAuto(ch1, ch2, fs, f1, f2); }
                 catch (Exception ex) { result = new ScopePhaseDifference.Result { Reason = ex.GetType().Name }; }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
@@ -120,24 +120,51 @@ namespace Enf.OcsFFT.App.Views
                         return;
                     }
                     double angle = (order == 1 ? -1 : 1) * result.Degrees * Math.PI / 180.0;
-                    if (!_quickPhaseHasValue)
+                    string pair = "CH" + (order == 1 ? "2−CH1" : "1−CH2");
+                    if (result.IsDynamic)
+                    {
+                        // Different tones: a moving angle is a property of
+                        // a TIME, not an EMA over old windows. No smoothing
+                        // that would shift its stated midpoint or disguise
+                        // the physical ±180° wraps of the beat frequency.
+                        _quickPhaseHasValue = false;
+                        _quickPhaseWasDynamic = true;
+                        double df = (order == 1 ? -1 : 1)
+                            * (result.FirstFrequencyHz - result.SecondFrequencyHz);
+                        QuickPhaseText.Text = "Δφ " + pair + " @ window mid  "
+                            + angle.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " rad · "
+                            + (angle * 180 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "°"
+                            + "\nΔf " + df.ToString("+0.###;-0.###;0", CultureInfo.InvariantCulture)
+                            + " Hz · phase moves " + (360 * df).ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) + " °/s";
+                        QuickPhaseText.ToolTip = "TWO different narrowband tones fitted on one aligned sample grid. "
+                            + "The displayed phase is at the CENTER of the newest clean paired window ("
+                            + (1000 * result.WindowSeconds).ToString("0.###", CultureInfo.InvariantCulture)
+                            + " ms wide), not at wall-clock 'now'. CH1 "
+                            + result.FirstFrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " Hz; CH2 " + result.SecondFrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " Hz. Principal phase wraps at ±180° as the beat evolves; no static phase exists. "
+                            + "Positive Δf means the selected first channel advances. Visual X-position/deskew not applied.";
+                        return;
+                    }
+                    if (!_quickPhaseHasValue || _quickPhaseWasDynamic)
                     { _quickPhaseX = Math.Cos(angle); _quickPhaseY = Math.Sin(angle); _quickPhaseHasValue = true; }
                     else
                     {
-                        // Smooth on the unit circle: +179° and -179° are
-                        // neighbors, not a 358° jump. No stale hold on loss.
+                        // Smooth only a window-stationary phase, on the
+                        // unit circle: +179° and -179° are neighbors.
                         _quickPhaseX = 0.65 * _quickPhaseX + 0.35 * Math.Cos(angle);
                         _quickPhaseY = 0.65 * _quickPhaseY + 0.35 * Math.Sin(angle);
                     }
+                    _quickPhaseWasDynamic = false;
                     double radians = Math.Atan2(_quickPhaseY, _quickPhaseX);
-                    QuickPhaseText.Text = "Δφ CH" + (order == 1 ? "2−CH1" : "1−CH2")
-                        + "  " + (radians * 180.0 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
+                    QuickPhaseText.Text = "Δφ " + pair + " (steady in window)  "
+                        + (radians * 180.0 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
                         + "°  ·  " + radians.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " rad";
-                    QuickPhaseText.ToolTip = "Common-frequency sine fit on aligned raw sample-grid points; "
+                    QuickPhaseText.ToolTip = "Shared-frequency sine fit on aligned raw sample-grid points; "
                         + "phase(A) − phase(B), wrapped ±180°. Tone "
                         + result.FrequencyHz.ToString("0.##", CultureInfo.InvariantCulture)
-                        + " Hz. Positive: first channel leads. Deskew and visual X-position are not applied. "
-                        + "Not a phase reading for DC, broadband or unequal-frequency waveforms.";
+                        + " Hz. Steady within the measured window, not a proof of indefinite frequency lock. "
+                        + "Positive: first channel leads. Visual X-position/deskew not applied.";
                 }));
             });
         }

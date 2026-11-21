@@ -676,7 +676,7 @@
                     <StackPanel Margin="5,3">
                         <CheckBox x:Name="QuickPhaseCheck" Content="Show quick phase" IsChecked="True"
                                   Checked="OnQuickPhaseSettingChanged" Unchecked="OnQuickPhaseSettingChanged"
-                                  ToolTip="Default on when both channels are enabled. Presentation only: no acquisition, streaming or Measurement Suite changes. Requires a clean, common sine-like tone on both channels." />
+                                  ToolTip="Default on with both channels enabled. Auto: steady phase for a verified common tone; moving phase at the paired window midpoint plus Δf for two distinct narrowband tones. No acquisition or Measurement Suite changes." />
                         <WrapPanel Margin="0,4,0,0">
                             <TextBlock Text="relative phase:" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <ComboBox x:Name="QuickPhaseOrder" MinWidth="142" SelectedIndex="0"
@@ -686,7 +686,7 @@
                                 <ComboBoxItem Content="CH2 relative to CH1" />
                             </ComboBox>
                         </WrapPanel>
-                        <TextBlock Text="Synchronized sample grid · sine-fit phase; insufficient cycles, gaps or poor fit show —. Visual X-position/deskew not applied."
+                        <TextBlock Text="AUTO: common tone → steady Δφ; distinct tones → Δφ at window midpoint + Δf. DC, broadband, gaps or poor fit → —. Display X-position/deskew not applied."
                                    TextWrapping="Wrap" FontSize="10" Margin="0,4,0,0" Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
                 </GroupBox>
@@ -1872,6 +1872,7 @@
                 <Border x:Name="QuickPhaseChip" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
                         BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Visibility="Collapsed">
                     <TextBlock x:Name="QuickPhaseText" FontFamily="Consolas" FontSize="11"
+                               TextWrapping="Wrap" MaxWidth="450"
                                Foreground="{DynamicResource Brush.Text}" Text="Δφ —" />
                 </Border>
             </StackPanel>

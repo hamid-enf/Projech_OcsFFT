@@ -41065,6 +41065,67 @@ steps:
             }
             SelfTest.Check(!ScopePhaseDifference.Estimate(closeA, closeB, fs, f, 1.05 * f).Valid,
                 "real 5% frequency mismatch must not masquerade as a stable local phase over ~3 cycles");
+            ScopePhaseDifference.Result autoSteady = ScopePhaseDifference.EstimateAuto(
+                a, b, fs, f, f * 1.01);
+            SelfTest.Check(autoSteady.Valid && !autoSteady.IsDynamic
+                && Math.Abs(autoSteady.Degrees - 60.0) < 0.5,
+                "Auto keeps a single qualified stable angle for equal-frequency tones");
+            ScopePhaseDifference.Result noCounters = ScopePhaseDifference.EstimateAuto(
+                a, b, fs, 0, 0);
+            SelfTest.Check(noCounters.Valid && !noCounters.IsDynamic
+                && Math.Abs(noCounters.Degrees - 60.0) < 0.5,
+                "no edge-counter readings: Hann FFT seeds the shared sine fit from the same samples");
+            for (int i = 0; i < closeA.Length; i++)
+            {
+                closeA[i] = Math.Cos(2 * Math.PI * f * i / fs + 0.4);
+                closeB[i] = Math.Cos(2 * Math.PI * (1.05 * f) * i / fs - 0.2);
+            }
+            ScopePhaseDifference.Result moving = ScopePhaseDifference.EstimateAuto(
+                closeA, closeB, fs, f, 1.05 * f);
+            double midpoint = (closeA.Length - 1) * 0.5 / fs;
+            double wanted = Math.Atan2(
+                Math.Sin(0.6 + 2 * Math.PI * (f - 1.05 * f) * midpoint),
+                Math.Cos(0.6 + 2 * Math.PI * (f - 1.05 * f) * midpoint));
+            double measured = moving.Degrees * Math.PI / 180.0;
+            double phaseError = Math.Atan2(Math.Sin(measured - wanted), Math.Cos(measured - wanted));
+            SelfTest.Check(moving.Valid && moving.IsDynamic
+                && Math.Abs(moving.FirstFrequencyHz - f) < 3
+                && Math.Abs(moving.SecondFrequencyHz - 1.05 * f) < 3
+                && Math.Abs(phaseError) < 0.04,
+                "Auto unequal tones: signed phase at paired window midpoint and measured signed Δf");
+            ScopePhaseDifference.Result reverseMoving = ScopePhaseDifference.EstimateAuto(
+                closeB, closeA, fs, 1.05 * f, f);
+            SelfTest.Check(reverseMoving.Valid && reverseMoving.IsDynamic
+                && Math.Abs(reverseMoving.FirstFrequencyHz - moving.SecondFrequencyHz) < 3
+                && Math.Abs(reverseMoving.SecondFrequencyHz - moving.FirstFrequencyHz) < 3
+                && Math.Abs(reverseMoving.Degrees + moving.Degrees) < 0.2,
+                "reversing channel order reverses moving phase and drift direction");
+            for (int i = 0; i < a.Length; i++)
+            {
+                a[i] = 0.3 + Math.Cos(2 * Math.PI * 50 * i / 10000 + 0.25);
+                b[i] = -0.5 + 2 * Math.Cos(2 * Math.PI * 60 * i / 10000 - 0.15);
+            }
+            ScopePhaseDifference.Result noCounterBeat = ScopePhaseDifference.EstimateAuto(
+                a, b, 10000, 0, 0);
+            SelfTest.Check(noCounterBeat.Valid && noCounterBeat.IsDynamic
+                && Math.Abs(noCounterBeat.FirstFrequencyHz - 50) < 0.2
+                && Math.Abs(noCounterBeat.SecondFrequencyHz - 60) < 0.2,
+                "50/60 Hz beat: independent FFT seeds and fit work without either edge counter");
+            a[a.Length - 100] = double.NaN;
+            SelfTest.Check(!ScopePhaseDifference.EstimateAuto(a, b, 10000, 50, 60).Valid,
+                "Auto never crosses a fresh gap to invent either steady or moving phase");
+            a[a.Length - 100] = 0.3 + Math.Cos(2 * Math.PI * 50 * (a.Length - 100) / 10000 + 0.25);
+            a[1000] = double.NaN;
+            ScopePhaseDifference.Result tailBeat = ScopePhaseDifference.EstimateAuto(a, b, 10000, 50, 60);
+            double tailTime = (1001 + (a.Length - 1002) / 2.0) / 10000.0;
+            double expectedTail = Math.Atan2(
+                Math.Sin(0.4 + 2 * Math.PI * (50 - 60) * tailTime),
+                Math.Cos(0.4 + 2 * Math.PI * (50 - 60) * tailTime));
+            double tailError = Math.Atan2(
+                Math.Sin(tailBeat.Degrees * Math.PI / 180.0 - expectedTail),
+                Math.Cos(tailBeat.Degrees * Math.PI / 180.0 - expectedTail));
+            SelfTest.Check(tailBeat.Valid && tailBeat.IsDynamic && Math.Abs(tailError) < 0.04,
+                "after an old gap, the newest complete run uses its OWN midpoint, not sample zero");
             for (int i = 0; i < a.Length; i++)
             {
                 double t = 2.0 * Math.PI * f * i / fs;
@@ -41087,8 +41148,9 @@ steps:
             SelfTest.Check(!ScopePhaseDifference.Estimate(a, b, fs, f).Valid,
                 "a gap near the newest samples cannot be stitched into 2.5 cycles");
             for (int i = 0; i < a.Length; i++) a[i] = 0.2;
-            SelfTest.Check(!ScopePhaseDifference.Estimate(a, b, fs, f).Valid,
-                "DC has no phase");
+            SelfTest.Check(!ScopePhaseDifference.Estimate(a, b, fs, f).Valid
+                && !ScopePhaseDifference.EstimateAuto(a, b, fs, 0, 0).Valid,
+                "DC has no steady or moving phase even with spectral fallback");
             for (int i = 0; i < a.Length; i++)
                 a[i] = Math.Cos(2.0 * Math.PI * 1.25 * f * i / fs);
             SelfTest.Check(!ScopePhaseDifference.Estimate(a, b, fs, f).Valid,
