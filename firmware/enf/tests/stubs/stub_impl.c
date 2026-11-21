@@ -58,6 +58,8 @@ int                stub_adc_init_calls, stub_adc_cal_calls;
 int                stub_adc_init_calls_by[3], stub_adc_cal_calls_by[3];
 int                stub_adc_startdma_by[3], stub_adc_startdma_calls;
 int                stub_adc_stopdma_calls;
+int                stub_adc_stopdma_fail_once;
+int                stub_tim_stop_fail_once;
 uint32_t           stub_adc_chan, stub_adc_dma_len;
 uint32_t           stub_adc_chan_by[3], stub_adc_dma_len_by[3];
 uint32_t           stub_adc_smpr_by[3];   /* R278: the SMPR ask per ADC */
@@ -188,6 +190,10 @@ HAL_StatusTypeDef HAL_ADC_Stop_DMA(ADC_HandleTypeDef *hadc)
 {
     (void)hadc;
     stub_adc_stopdma_calls++;
+    if (stub_adc_stopdma_fail_once) {
+        stub_adc_stopdma_fail_once = 0;
+        return HAL_ERROR;
+    }
     return HAL_OK;
 }
 
@@ -389,6 +395,10 @@ HAL_StatusTypeDef HAL_TIM_Base_Start(TIM_HandleTypeDef *htim)
 HAL_StatusTypeDef HAL_TIM_Base_Stop(TIM_HandleTypeDef *htim)
 {
     stub_tim_stop_calls++;
+    if (stub_tim_stop_fail_once) {
+        stub_tim_stop_fail_once = 0;
+        return HAL_ERROR;
+    }
     htim->Instance->CR1 &= ~TIM_CR1_CEN;
     return HAL_OK;
 }

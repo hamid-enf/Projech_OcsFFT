@@ -561,6 +561,17 @@ static uint32_t eng_status_fn(void *ctx, uint32_t read_pos, uint32_t *lost)
 
 /* ---- A-FW-02 (R661): a WIDE engine, so laps are unambiguous --------- */
 static uint64_t eng_w64_val, eng_lost64_val;
+static int mock_freeze_fail, mock_freeze_calls;
+static int mock_engine_freeze64(void *ctx, uint64_t read_pos,
+                                uint64_t *observed_w, uint64_t *lost)
+{
+    (void)ctx; (void)read_pos;
+    mock_freeze_calls++;
+    if (mock_freeze_fail) return -1;
+    if (observed_w) *observed_w = eng_w64_val;
+    if (lost) *lost = 0u;
+    return 0;
+}
 static uint64_t eng_status64_fn(void *ctx, uint64_t read_pos, uint64_t *lost)
 {
     (void)ctx; (void)read_pos;
@@ -4723,6 +4734,63 @@ static void r661_refusal_evidence_tests(void)
  * wrap and stop behaviour, must be implemented/measured." All three
  * clauses are measured here against a clock this test owns completely.
  * ===================================================================== */
+static void scope_stop_restart_recovery_tests(void)
+{
+    uint8_t cfg[64];
+    uint16_t n;
+    ENF_Port port;
+    engine_attach_wide();
+    dev_reset();
+    port = mock_port;
+    port.engine_freeze64 = mock_engine_freeze64;
+    ENF_Init(&dev, &port, "enf-hw 0.1.0-p0");
+    n = doc_cfg_payload(cfg);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 202u, cfg, n);
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 203u, NULL, 0u);
+    check("Scope STOP/Run fixture starts a real configured session",
+          dev.streaming == 1u && r661_start_status() == ENF_ST_OK);
+    mock_freeze_fail = 1;
+    mock_freeze_calls = 0;
+    capture_reset();
+    feed_cmd(ENF_CMD_STOP, 204u, NULL, 0u);
+    check("Scope failed STOP reports BUSY, gates polling and latches ownership",
+          r661_start_status() == ENF_ST_BUSY
+          && dev.streaming == 0u && dev.engine_freeze_fault == 1u
+          && mock_freeze_calls == 1);
+    capture_reset();
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 209u, cfg, n);
+    check("Scope failed STOP blocks reconfiguration until old tail is frozen",
+          r661_start_status() == ENF_ST_BUSY && dev.cfg.resolution == 16u);
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 205u, NULL, 0u);
+    check("Scope STOP fault START is diagnosed as 0x84 not already streaming",
+          r661_start_status() == ENF_ST_BUSY
+          && r661_start_sub() == ENF_START_SUB_BUSY_FREEZE);
+    capture_reset();
+    feed_cmd(ENF_CMD_STOP, 210u, NULL, 0u);
+    check("Scope repeated failed STOP keeps freeze latch; no false OK",
+          r661_start_status() == ENF_ST_BUSY
+          && dev.engine_freeze_fault == 1u && mock_freeze_calls == 2);
+    mock_freeze_fail = 0;
+    capture_reset();
+    feed_cmd(ENF_CMD_STOP, 206u, NULL, 0u);
+    /* A successful STOP also emits EOS, then the control response. */
+    check("Scope explicit retry STOP freezes hardware and clears latch",
+          dg_count == 2 && dg_len[1] >= 18u && dg_store[1][17] == ENF_ST_OK
+          && dev.streaming == 0u && dev.engine_freeze_fault == 0u
+          && mock_freeze_calls == 3);
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 207u, NULL, 0u);
+    check("Scope Stop/Run restarts after confirmed STOP independent of rate",
+          r661_start_status() == ENF_ST_OK && dev.streaming == 1u);
+    capture_reset();
+    feed_cmd(ENF_CMD_STOP, 208u, NULL, 0u);
+    mock_freeze_fail = 0;
+    engine_detach_wide();
+    dev_reset();
+}
+
 static void r661_paced_counter_tests(void)
 {
     uint8_t cfgpay[] = {
@@ -9475,6 +9543,7 @@ int main(void)
     r662_b12_pool_tests();
     r661_ring_lap_bench();
     r661_refusal_evidence_tests();
+    scope_stop_restart_recovery_tests();
     r661_paced_counter_tests();
     r661_resync_bench();
 

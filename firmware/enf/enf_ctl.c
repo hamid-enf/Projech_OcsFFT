@@ -487,6 +487,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     case ENF_CMD_SET_ACQ_CONFIG: {
         uint8_t apply_st;
         uint16_t ck;
+        /* A STOP-fault retry must flush the OLD session using its original
+         * transfer mode/K. Do not allow a new configuration to overwrite it
+         * until a successful explicit STOP confirms the frozen cursor. */
+        if (dev->engine_freeze_fault) return ENF_ST_BUSY;
         if (dev->streaming) {
             return ENF_ST_ORDER;
         }
@@ -686,8 +690,22 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (len != 0) {
             return ENF_ST_BAD_LEN;
         }
-        if (dev->engine_freeze_fault) return ENF_ST_BUSY;
-        if (dev->streaming) {
+        if (dev->engine_freeze_fault) {
+            uint8_t stop_st;
+            /* A failed freeze left physical ownership UNKNOWN. Only an
+             * explicit STOP may retry it; never clear the latch on START
+             * or just because the software streaming flag is zero. The
+             * port retains failed HAL stop ownership for this retry.
+             * stop_session proves both a successful freeze and a monotone
+             * observed cursor before it may publish finals. */
+            if (dev->port == NULL || dev->port->engine_freeze64 == NULL ||
+                dev->port->engine_status64 == NULL) return ENF_ST_BUSY;
+            /* stop_session does not require streaming=1. Leave it zero:
+             * polling a half-frozen DMA between retries is unsafe. */
+            stop_st = stop_session(dev);
+            if (stop_st != ENF_ST_OK) return stop_st;
+            dev->engine_freeze_fault = 0u;
+        } else if (dev->streaming) {
             uint8_t stop_st = stop_session(dev);
             if (stop_st != ENF_ST_OK) return stop_st;
         }

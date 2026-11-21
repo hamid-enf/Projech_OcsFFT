@@ -2258,7 +2258,8 @@ typedef struct enf_device {
     /* session */
     uint8_t    streaming;
     /* Sticky when an optional freeze reports an unknown hardware state.
-     * Only a complete device/port reinitialization may clear this. */
+     * An explicit STOP may clear it only after a fresh port freeze succeeds
+     * AND its observed cursor is monotone; otherwise restart stays blocked. */
     uint8_t    engine_freeze_fault;
     /* A DAC or PWM-pattern stop/apply failed or a required stop was missing.
      * Physical ownership is unknown, including outside MAXPERF entry. This

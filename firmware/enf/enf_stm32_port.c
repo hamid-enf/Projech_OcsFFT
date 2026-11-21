@@ -1270,27 +1270,35 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
                                 uint64_t *observed_w, uint64_t *lost)
 {
     int i, result = 0;
+    int timer_ok[3] = { 1, 1, 1 };
+    int shared_ok = 1;
     uint64_t frozen, observed_lost = 0u;
     if (adc_shared_tim6 != 0u) {
         if (adc_shared_tim6_armed != 0u &&
             HAL_TIM_Base_Stop(&adc_shared_htim6) != HAL_OK) {
             result = -1;
+            shared_ok = 0;
         }
+        if (shared_ok) adc_shared_tim6_armed = 0u;
     } else {
         for (i = 0; i < 3; i++) {
             if (enf_eng[i].running != 0u &&
                 HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK) {
                 result = -1;
+                timer_ok[i] = 0;
             }
         }
     }
-    adc_shared_tim6_armed = 0u;
     frozen = port_engine_status64(ctx, read_pos, &observed_lost);
     for (i = 0; i < 3; i++) {
         if (enf_eng[i].running != 0u) {
-            enf_eng[i].running = 0;
-            if (HAL_ADC_Stop_DMA(&enf_eng[i].hadc) != HAL_OK)
-                result = -1;
+            int adc_ok = HAL_ADC_Stop_DMA(&enf_eng[i].hadc) == HAL_OK;
+            /* A failed stop cannot be remembered as stopped. Keep the
+             * ownership bit so an explicit recovery STOP retries the HAL
+             * operation; otherwise a second freeze can falsely prove idle
+             * while the timer or ADC is still active. */
+            if (adc_ok && shared_ok && timer_ok[i]) enf_eng[i].running = 0u;
+            else result = -1;
         }
     }
     /* Attempt every stop even on an earlier error, but do not publish a

@@ -1,0 +1,32 @@
+# Current Scope STOP→Run and DAC frequency envelope
+
+This note describes the current code after the two DAC-quality commits were reverted. It is **not** a measurement of either DAC pin; earlier reports of poor 70/100 kHz output remain valid observations until re-measured on the board. A firmware/host update must be flashed/installed for the STOP recovery below to take effect.
+
+## Scope START status 0x05
+
+`ST_BUSY` (0x05) does **not** mean “already streaming” in current firmware: that is `ST_ORDER` (0x04), substage `0x87`. The START diagnostic-v2 body distinguishes `0x84` (prior engine freeze/STOP failed), `0x85` (output quiesce failed) and `0x86` (LA Max-Performance owns the bus). Without the board's actual 20-byte diagnostic, the user's particular failure cannot be assigned to one of them. A rate change alone cannot repair these states.
+
+When a STOP fails, firmware gates polling and latches unknown engine ownership. Subsequent STOP retries all HAL stops; only a successful freeze with monotone cursor clears the latch and publishes finals. SET_ACQ_CONFIG is refused during this fault so the old transfer mode/window cannot be replaced before its tail is flushed. The host records an unconfirmed STOP and requests a confirmed recovery STOP **before** sending the next configuration/START; a refused recovery leaves the latch intact. The host reports the board substage rather than interpreting every BUSY as streaming. A lost START ACK also requires a successful cleanup STOP or retains this uncertainty. Persistent STOP refusal requires board reset/diagnosis; it is not silently ignored. Normal STOP→Run and injected faults are covered by fake-board, firmware-host, and STM32-port-stub tests; no physical-board run or Windows C# build has been performed here.
+
+## DAC clock/programming envelope (240 MHz board timer, one cycle per LUT)
+
+`fs = 240 MHz / ((PSC+1)(ARR+1))`, `fout = fs/N` (or `K*fs/N` for a multi-cycle table). Both timer fields are 16-bit. Firmware accepts **16..4096** table words and rejects actual `fs > 24 MS/s`; 1 MS/s is a *buffered characterization/settling envelope*, not a firmware limit. The output-buffer checkbox independently selects ON (MODE=000) or OFF (MODE=010), including above 1 MS/s; neither setting makes an unmeasured analog waveform accurate. With `N=16`, a one-cycle clock can program exactly **62.5 kHz at 1 MS/s** or **1.5 MHz at 24 MS/s**. Higher requests may be approximated downward or rejected by firmware; they are not a validated frequency range.
+
+| One-cycle points | Buffered-envelope upper bound (1 MS/s) | Firmware-paced upper bound (24 MS/s) |
+|---:|---:|---:|
+| 16 | 62,500 Hz | 1,500,000 Hz |
+| 64 | 15,625 Hz | 375,000 Hz |
+| 120 | 8,333.33 Hz | 200,000 Hz |
+| 128 | 7,812.5 Hz | 187,500 Hz |
+| 250 | 4,000 Hz | 96,000 Hz |
+| 4096 | 244.14 Hz | 5,859.375 Hz |
+
+Bounds are not a continuous exact-frequency promise: timer quantization, shape, continuity and configuration determine the actual plan. At 70 kHz a 16-point single-cycle table asks for 1.12 MS/s; at 100 kHz it asks for 1.6 MS/s; a 48-point 100 kHz table asks for 4.8 MS/s. All exceed the 1 MS/s buffered envelope. Sine LUT quality floor in the *analytic* `DacClock.SelectPoints` utility is 64 points; square/triangle/sawtooth use 128, but the editor upload path does **not** call that selector and must not be presented as enforcing its quality floor.
+
+**Arbitrary Wave Editor:** hardware Send derives a first-return seamless cut from the current table, with at least ~2.5 observed cycles for detection and a 16..4096-word upload; it then calls `DacClock.Solve` with the cut length `S` and detected cycles `K`. Some tables do not produce an identifiable cut and cannot be uploaded. If `K>1`, use `fout=K*fs/S`, not the one-cycle rows above. The editor's solver alone does not reject an actual plan over 24 MS/s; the firmware rejects that upload. The XY Art route keeps an intact paired table (64..4096 total, 1..16 turns, at least 64 points per turn) and uses turns as K, so its per-turn frequencies have a different bound. A numerical clock/ACK is not evidence of the intended signal on PA4/PA5.
+
+**Signal Lab:** the DAC panel defaults to Auto points; fixed choices are 250/500/1000/2000/4096, but the planner may *shrink* a requested count to satisfy its fs cap and may enlarge it for >2.12 samples per highest component (and pulse-runt requirements). Auto chooses from discrete 16..4096 candidates and prioritizes <=1 MS/s when possible; above that it ranks clock error and LUT resolution. For a **simple 100 kHz one-tone, one-cycle** recipe at 240 MHz, its exact-clock Auto scoring favors **120 points, fs=12 MS/s, PSC=0, ARR=19** over 200 points at 20 MS/s; this is only a calculation, not proof of the physical 100 kHz output. The separate Signal Lab recipe UI validates the author's sample-rate/Nyquist relationship *before* the DAC planner re-synthesizes, so a default 48 kS/s recipe cannot simply upload a 100 kHz tone without increasing its authoring sample rate. Compound/modulated signals may have a lower loop frequency but much higher components, changing N/fs or causing refusal. Like the editor, the planner has edge cases above 1.5 MHz where a minimum-16-point approximate plan still exceeds 24 MS/s and is finally refused by firmware. This is why neither the menu's fixed points nor the DAC silicon's theoretical bandwidth alone gives a universal maximum usable signal frequency.
+
+At low frequencies there is no universal positive minimum in the UI: the editor accepts positive target values but the solver refuses divider `> int.MaxValue-8`; roughly `240e6/(2147483639*N)` Hz is its one-cycle floor (about 0.007 Hz at N=16, about 0.000027 Hz at N=4096). Signal Lab additionally derives its loop from recipe semantics (some paths clamp the resolved loop to 1 Hz); period/dwell and source validation can refuse earlier. None of these tiny clock-model values is a measured stable analog output.
+
+The transport sends the LUT in bounded control frames and requires firmware ACK/echo for configuration and data; this is not a pin-level test or a bandwidth certification. Signal quality further depends on DAC settling, buffer choice and load, 12-bit quantization, zero-order hold, spurs/aliasing, physical clock accuracy, calibration, and oscilloscope/probe loading. The earlier reported failures at 70/100 kHz are **not** contradicted by the numerical ceilings above.

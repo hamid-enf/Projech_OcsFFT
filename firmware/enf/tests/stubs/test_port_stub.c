@@ -50,6 +50,7 @@ extern int        stub_dma_aborts;
 extern uint64_t   ENF_PortStreamClockUs(void);
 extern uint32_t   stub_hal_revision;
 extern int        stub_adc_fail_stage, stub_adc_fail_engine;
+extern int        stub_adc_stopdma_fail_once, stub_tim_stop_fail_once;
 extern uint16_t   stub_bind_port;
 extern int        stub_bind_calls;
 extern uint8_t    stub_sent_bytes[2048];
@@ -139,6 +140,7 @@ static void reset_stubs(void)
     stub_adc_init_calls = stub_adc_cal_calls = 0;
     stub_adc_res_corrupt = 0;                 /* R265: the readback hook */
     stub_adc_fail_stage = 0; stub_adc_fail_engine = -1;
+    stub_adc_stopdma_fail_once = stub_tim_stop_fail_once = 0;
     stub_hal_revision = REV_ID_Y;
     stub_adc1.CFGR = stub_adc2.CFGR = stub_adc3.CFGR = 0;   /* R265 */
     stub_adc_startdma_calls = stub_adc_stopdma_calls = 0;
@@ -541,6 +543,29 @@ int main(void)
               port->engine_status(NULL, 0u, &lost) == 16474u && lost == 0u);
         check("engine: stop halted all three timers + all three ADCs",
               stub_tim_stop_calls >= 3 && stub_adc_stopdma_calls == 3);
+
+        /* A failed HAL stop must retain physical ownership. Otherwise the
+         * next STOP could falsely ACK while the failed peripheral still runs. */
+        check("freeze retry fixture: rearm three channels",
+              port->engine_start(NULL, 200000u, 16u, 85u) == 0);
+        {
+            uint64_t frozen = 0u, lost64 = 0u;
+            stub_tim_stop_fail_once = 1;
+            check("freeze retry: failed timer stop does not claim success",
+                  port->engine_freeze64(NULL, 0u, &frozen, &lost64) != 0);
+            check("freeze retry: timer really remains running after HAL refusal",
+                  ((stub_tim6.CR1 | stub_tim8.CR1 | stub_tim3.CR1) & TIM_CR1_CEN) != 0u);
+            check("freeze retry: second STOP retries the failed timer",
+                  port->engine_freeze64(NULL, 0u, &frozen, &lost64) == 0
+                  && ((stub_tim6.CR1 | stub_tim8.CR1 | stub_tim3.CR1) & TIM_CR1_CEN) == 0u);
+            check("freeze retry fixture: rearm for ADC DMA stop fault",
+                  port->engine_start(NULL, 200000u, 16u, 85u) == 0);
+            stub_adc_stopdma_fail_once = 1;
+            check("freeze retry: failed ADC DMA stop does not claim success",
+                  port->engine_freeze64(NULL, 0u, &frozen, &lost64) != 0);
+            check("freeze retry: second STOP retries the failed ADC DMA stop",
+                  port->engine_freeze64(NULL, 0u, &frozen, &lost64) == 0);
+        }
 
         /* R264 (his ask: the ADC resolution must be REAL): the resolution
          * window is silicon — the H7's native 8/10/12/14/16. A 6-bit ask

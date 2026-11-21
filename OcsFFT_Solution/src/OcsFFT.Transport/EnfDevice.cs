@@ -1343,6 +1343,12 @@ namespace Enf.OcsFFT.Transport
                     throw new InvalidOperationException("Configure was cancelled before SET_ACQ_CONFIG.");
                 _state = DeviceState.Idle;
             }
+            // Recover BEFORE SET_ACQ_CONFIG: the board must flush the old
+            // session with its original transfer/K, not with the new recipe.
+            // A refusal leaves host Idle and keeps the uncertainty latch.
+            bool recoverBeforeConfig;
+            lock (_gate) { recoverBeforeConfig = _logicAdcStopUnconfirmed; }
+            if (recoverBeforeConfig) RecoverUnconfirmedAdcStop();
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetAcqConfig,
                 config.BuildSetPayload(), _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_ACQ_CONFIG");
@@ -2058,6 +2064,22 @@ namespace Enf.OcsFFT.Transport
         /// law as the group.</summary>
         public uint RequestedRateHz { get { lock (_gate) { return _requestedRateHz; } } }
 
+        private void RecoverUnconfirmedAdcStop()
+        {
+            // Only a board-ACKed STOP can recover unknown hardware ownership.
+            // On failure keep the latch and do not modify the old board config.
+            EnfCtlResponse recovery = SendCommand(EnfProtocol.CmdStop, null,
+                _options.CommandTimeoutMs, _options.StopRetries);
+            if (recovery == null || recovery.Status != EnfProtocol.StOk)
+            {
+                byte status = recovery == null ? (byte)0xFF : recovery.Status;
+                throw new InvalidOperationException("Prior ADC STOP was unconfirmed; recovery STOP returned 0x"
+                    + status.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)
+                    + ". No new configuration/START was sent. Check the board's STOP/freeze fault; if recovery remains refused, reset/reflash the board.");
+            }
+            lock (_gate) { _logicAdcStopUnconfirmed = false; }
+        }
+
         /// <summary>Legacy START: never opt into a new wire format.</summary>
         public void Start() { Start(false); }
 
@@ -2066,6 +2088,7 @@ namespace Enf.OcsFFT.Transport
         public void Start(bool preferPackedRaw)
         {
             byte packedBits = 0, packedMask = 0;
+            bool recoverUnconfirmedStop;
             lock (_gate)
             {
                 if (_logicMaxPerfTransition || _logicMaxPerfStateUnknown || _logicMaxPerfActive)
@@ -2075,6 +2098,9 @@ namespace Enf.OcsFFT.Transport
                     throw new InvalidOperationException(
                         "Start: configure a request first and wait for any prior START (state " + _state + ").");
                 }
+                // A failed/timeout STOP leaves the board's physical state
+                // unknown, even though the host has returned to Idle.
+                recoverUnconfirmedStop = _logicAdcStopUnconfirmed;
                 // Finals belong to one completed STOP only. Once a fresh
                 // START is attempted, an older response cannot describe it.
                 LastFinals = default(EnfSessionFinals); // START epoch
@@ -2100,12 +2126,15 @@ namespace Enf.OcsFFT.Transport
                 _starting = true;
                 _startupBuffering = true;
             }
+            bool startSent = false;
             try
             {
+                if (recoverUnconfirmedStop) RecoverUnconfirmedAdcStop();
                 bool packed = packedBits != 0;
                 byte[] startPayload = packed
                     ? new byte[] { (byte)'P', (byte)'K', EnfProtocol.PackedRawVersion, packedBits }
                     : null;
+                startSent = true;
                 EnfCtlResponse response = SendCommand(EnfProtocol.CmdStart, startPayload,
                     _options.CommandTimeoutMs, 2);
                 // These statuses explicitly refuse the extended command before
@@ -2174,11 +2203,21 @@ namespace Enf.OcsFFT.Transport
                     if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                         _state = DeviceState.Idle;
                 }
-                // START may have reached the board even when its answer was
-                // lost or invalid. A bounded, best-effort STOP is safer than
-                // leaving an unowned acquisition running; preserve the error.
-                try { SendCommand(EnfProtocol.CmdStop, null, 150, 1); }
-                catch (Exception) { }
+                // No START was sent when the recovery STOP itself refused.
+                // Otherwise even a malformed/lost START ACK could mean the
+                // board is running. Only an OK STOP confirms physical idle;
+                // retain uncertainty across Configure/Start if cleanup fails.
+                if (startSent)
+                {
+                    bool confirmed = false;
+                    try
+                    {
+                        EnfCtlResponse cleanup = SendCommand(EnfProtocol.CmdStop, null, 150, 1);
+                        confirmed = cleanup != null && cleanup.Status == EnfProtocol.StOk;
+                    }
+                    catch (Exception) { }
+                    lock (_gate) { _logicAdcStopUnconfirmed = !confirmed; }
+                }
                 throw;
             }
             finally
@@ -3572,6 +3611,20 @@ namespace Enf.OcsFFT.Transport
                     + (string.IsNullOrEmpty(firmware) ? "not reported" : firmware)
                     + ". " + FormatStartFault(response.Body));
             }
+            if (response != null && (response.Status == EnfProtocol.StBusy
+                || response.Status == EnfProtocol.StOrder))
+            {
+                // 0x05 is NOT synonymous with "already streaming": current
+                // firmware reports three distinct BUSY substages, including
+                // a latched failed STOP. Decode its own evidence for all
+                // refusals, not just ST_PARAM, and don't retry START blindly.
+                string why = response.Body != null && response.Body.Length == 20
+                    ? FormatStartFault(response.Body)
+                    : "No START substage was reported (older firmware); check prior STOP, Max-Performance and output ownership.";
+                throw new InvalidOperationException("START refused: status 0x"
+                    + response.Status.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)
+                    + " (" + StatusText(response.Status) + "). " + why);
+            }
             RequireOk(response, "START");
         }
 
@@ -3595,15 +3648,15 @@ namespace Enf.OcsFFT.Transport
                     case 0x81: sub = "invalid START payload length"; break;
                     case 0x82: sub = "invalid packed-RAW magic or version"; break;
                     case 0x83: sub = "SET_ACQ_CONFIG must be sent before START"; break;
-                    case 0x84: sub = "previous engine freeze failed (STOP fault)"; break;
-                    case 0x85: sub = "previous output quiesce failed"; break;
-                    case 0x86: sub = "LA Max-Perf owns the bus"; break;
+                    case 0x84: sub = "previous engine freeze failed (STOP fault); retry a confirmed STOP before START"; break;
+                    case 0x85: sub = "previous output quiesce failed; inspect/stop DAC and PWM outputs"; break;
+                    case 0x86: sub = "LA Max-Performance mode owns the bus; turn it OFF"; break;
                     case 0x87: sub = "acquisition already streaming"; break;
-                    case 0x88: sub = "packed-RAW width or RAW-mode mismatch"; break;
-                    case 0x89: sub = "packed-RAW unsupported on this firmware/port"; break;
-                    case 0x8A: sub = "aggregate window K exceeds firmware 2048-sample poll budget"; break;
-                    case 0x8B: sub = "empty channel mask"; break;
-                    case 0x8C: sub = "unpaired 64-bit engine port callbacks"; break;
+                    case 0x88: sub = "unpaired 64-bit engine port callbacks"; break;
+                    case 0x89: sub = "packed-RAW width or RAW-mode mismatch"; break;
+                    case 0x8A: sub = "packed-RAW unsupported on this firmware/port"; break;
+                    case 0x8B: sub = "aggregate window K exceeds firmware 2048-sample poll budget"; break;
+                    case 0x8C: sub = "empty channel mask"; break;
                     case 0x8D: sub = "aggregate wire throughput exceeds the 100 Mbit Ethernet link budget (10 MB/s) — lower the sample rate, use fewer channels, or switch to an aggregate transfer mode"; break;
                     case 0x8E: sub = "packed-RAW requires 10-, 12-, or 14-bit resolution"; break;
                     default: sub = "unrecognized substage 0x" + body[3].ToString("X2",
@@ -3689,7 +3742,7 @@ namespace Enf.OcsFFT.Transport
                 case EnfProtocol.StBadLen: return "bad length";
                 case EnfProtocol.StParam: return "bad parameter";
                 case EnfProtocol.StOrder: return "wrong order (config first?)";
-                case EnfProtocol.StBusy: return "busy (streaming?)";
+                case EnfProtocol.StBusy: return "busy (see board substage; not necessarily streaming)";
                 case EnfProtocol.StOverrun: return "overrun";
                 default: return "unknown";
             }

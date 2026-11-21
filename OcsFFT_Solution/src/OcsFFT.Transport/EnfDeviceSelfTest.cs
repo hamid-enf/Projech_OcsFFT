@@ -110,6 +110,75 @@ namespace Enf.OcsFFT.Transport
             string msg = EnfDevice.FormatStartFault(v2Link);
             SelfTest.Check(msg.Contains("100 Mbit Ethernet link budget") && msg.Contains("16-bit"),
                 "B3 START fault v2: 0x8D decodes link-budget refusal explicitly", msg);
+            v2Link[3] = 0x84;
+            SelfTest.Check(EnfDevice.FormatStartFault(v2Link).Contains("previous engine freeze failed")
+                && !EnfDevice.FormatStartFault(v2Link).Contains("already streaming"),
+                "START BUSY 0x05/0x84 is a failed STOP, not a streaming rate or already-running diagnosis");
+            v2Link[3] = 0x88;
+            SelfTest.Check(EnfDevice.FormatStartFault(v2Link).Contains("unpaired 64-bit engine"),
+                "START v2 substage 0x88 follows the firmware header, not the previous shifted host mapping");
+
+            // A 3 MS/s 8-bit Scope STOP that the board refuses must not
+            // be mistaken for a successfully idle acquisition. The next
+            // Configure requests a confirmed STOP before changing the old
+            // mode/K, then START runs exactly once. A still-refused STOP
+            // allows neither a new config nor a blind START.
+            using (var stopBoard = new FakeEnfBoard())
+            using (var stopDevice = new EnfDevice(stopBoard, stopBoard.Source, null))
+            {
+                stopDevice.Open();
+                var stopReq = new AcquisitionRequest { SampleRateHz = 3000000,
+                    ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
+                stopReq.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                stopDevice.Configure(stopReq);
+                stopDevice.Start();
+                stopBoard.AcqStopStatus = EnfProtocol.StBusy;
+                bool firstStopFailed = false;
+                try { stopDevice.Stop(); }
+                catch (InvalidOperationException) { firstStopFailed = true; }
+                int startsBefore = stopBoard.CommandCount(EnfProtocol.CmdStart);
+                int configsBefore = stopBoard.CommandCount(EnfProtocol.CmdSetAcqConfig);
+                bool recoveryRefused = false;
+                try { stopDevice.Configure(stopReq); }
+                catch (InvalidOperationException ex)
+                { recoveryRefused = ex.Message.Contains("recovery STOP"); }
+                bool noUnsafeStart = startsBefore == stopBoard.CommandCount(EnfProtocol.CmdStart)
+                    && configsBefore == stopBoard.CommandCount(EnfProtocol.CmdSetAcqConfig);
+                stopBoard.AcqStopStatus = EnfProtocol.StOk;
+                stopDevice.Configure(stopReq);
+                stopDevice.Start();
+                bool restarted = stopDevice.State == DeviceState.Streaming
+                    && stopBoard.CommandCount(EnfProtocol.CmdStart) == startsBefore + 1;
+                stopDevice.Stop();
+                stopDevice.Configure(stopReq);
+                stopDevice.Start();
+                stopDevice.Stop();
+                SelfTest.Check(firstStopFailed && recoveryRefused && noUnsafeStart && restarted
+                    && stopDevice.State == DeviceState.Idle
+                    && stopBoard.CommandCount(EnfProtocol.CmdStart) == startsBefore + 2,
+                    "Scope 8-bit 3 MS/s Stop/Run: failed STOP blocks new config until ACKed recovery; subsequent normal STOP/Run also works");
+            }
+            using (var busyBoard = new FakeEnfBoard())
+            using (var busyDevice = new EnfDevice(busyBoard, busyBoard.Source, null))
+            {
+                busyDevice.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 3000000,
+                    ResolutionBits = 8, SampleTimeCyclesX10 = 15 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                busyDevice.Configure(req);
+                var fault = new byte[20];
+                fault[0] = (byte)'A'; fault[1] = (byte)'S'; fault[2] = 2;
+                fault[3] = 0x84; fault[5] = 8; fault[6] = 0xFF;
+                busyBoard.AcqStartStatus = EnfProtocol.StBusy;
+                busyBoard.AcqStartFaultBody = fault;
+                bool namedStop = false;
+                try { busyDevice.Start(); }
+                catch (InvalidOperationException ex)
+                { namedStop = ex.Message.Contains("previous engine freeze failed")
+                    && !ex.Message.Contains("busy (streaming?)"); }
+                SelfTest.Check(namedStop,
+                    "Scope START status 0x05 surfaces firmware freeze substage instead of generic busy streaming");
+            }
 
             using (var fake = new FakeEnfBoard())
             using (var dev = new EnfDevice(fake, fake.Source, null))
@@ -2076,6 +2145,9 @@ namespace Enf.OcsFFT.Transport
         public bool Silent;
         public bool DoubleRespond;   // R62 (S1-16's cache law): re-emit every response twice — the straggler laws must survive it
         public bool CorruptEcho;
+        public byte AcqStopStatus = EnfProtocol.StOk; // injected physical STOP refusal
+        public byte AcqStartStatus = EnfProtocol.StOk;
+        public byte[] AcqStartFaultBody = new byte[0];
         public bool OmitSampleTimeEcho; // old STM32 firmware skips the optional SMP tag
         // Configurable descriptors test parsing/handshake only; this fake does
         // not claim to implement a future board's acquisition engine.
@@ -2380,8 +2452,9 @@ namespace Enf.OcsFFT.Transport
                 }
                 case EnfProtocol.CmdStart:
                     if (BeforeStartAck != null) BeforeStartAck();
-                    Respond(cmd, seq, EnfProtocol.StOk, new byte[] { 1 });
-                    lock (_gate) _dseq = 0;
+                    Respond(cmd, seq, AcqStartStatus,
+                        AcqStartStatus == EnfProtocol.StOk ? new byte[] { 1 } : AcqStartFaultBody);
+                    if (AcqStartStatus == EnfProtocol.StOk) lock (_gate) _dseq = 0;
                     break;
                 case EnfProtocol.CmdSetFftConfig:
                 {
@@ -2413,8 +2486,10 @@ namespace Enf.OcsFFT.Transport
                     break;
                 }
                 case EnfProtocol.CmdStop:
-                    Respond(cmd, seq, EnfProtocol.StOk,
-                        EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000)));
+                    Respond(cmd, seq, AcqStopStatus,
+                        AcqStopStatus == EnfProtocol.StOk
+                            ? EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000))
+                            : new byte[0]);
                     break;
                 case EnfProtocol.CmdSetDac:
                 {
