@@ -8165,6 +8165,41 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>Bind session channels to the two trace slots before
+        /// changing any workbench state. The Core container can hold more
+        /// channels (or repeated names) than this two-input scope; replay
+        /// must not overwrite one channel or silently drop an unsupported
+        /// one when its names are mapped into the fixed display array.</summary>
+        private int[] MapSessionChannels(SessionCapture capture)
+        {
+            int channels = capture.Channels.Length;
+            if (channels > _sources.Length)
+                throw new InvalidDataException("Session capture has more channels than this oscilloscope supports.");
+            var map = new int[channels];
+            var used = new bool[_sources.Length];
+            for (int c = 0; c < channels; c++)
+            {
+                int target = c; // unnamed or non-CH label: historical identity fallback
+                string name = capture.ChannelNames != null && c < capture.ChannelNames.Length
+                    ? capture.ChannelNames[c] : null;
+                if (name != null && name.Length > 2 && name.StartsWith("CH", StringComparison.Ordinal)
+                    && name[2] >= '0' && name[2] <= '9')
+                {
+                    int number;
+                    if (!int.TryParse(name.Substring(2), NumberStyles.None, CultureInfo.InvariantCulture, out number)
+                        || number < 1 || number > _sources.Length)
+                        throw new InvalidDataException("Session channel " + name + " is not available on this oscilloscope.");
+                    target = number - 1;
+                }
+                if (used[target])
+                    throw new InvalidDataException("Session capture maps more than one channel to CH"
+                        + (target + 1).ToString(CultureInfo.InvariantCulture) + ".");
+                used[target] = true;
+                map[c] = target;
+            }
+            return map;
+        }
+
         private void OnOpenSession(object sender, RoutedEventArgs e)
         {
             if (_running)
@@ -8179,9 +8214,15 @@ namespace Enf.OcsFFT.App.Views
             };
             if (dialog.ShowDialog(this) != true) return;
             SessionDocument document;
+            var sessionMaps = new List<int[]>();
             try
             {
                 document = SessionFile.Load(dialog.FileName);
+                // Validate ALL capture mappings before ApplySessionConfig or
+                // clearing the old ring: one bad capture must leave the
+                // current workbench and its history untouched.
+                foreach (SessionCapture capture in document.Captures)
+                    sessionMaps.Add(MapSessionChannels(capture));
             }
             catch (Exception ex)
             {
@@ -8197,21 +8238,10 @@ namespace Enf.OcsFFT.App.Views
             _historyTriggerOffsets.Clear();
             _historyChannelMap.Clear();
             _historyListSignature = null;   // R665: a session refill is a new ring
-            foreach (SessionCapture capture in document.Captures)
+            for (int captureIndex = 0; captureIndex < document.Captures.Count; captureIndex++)
             {
-                int channels = capture.Channels.Length;
-                var map = new int[channels];
-                for (int c = 0; c < channels; c++)
-                {
-                    map[c] = Math.Min(c, 3);   // honest default: identity
-                    string name = capture.ChannelNames != null && c < capture.ChannelNames.Length
-                        ? capture.ChannelNames[c] : null;
-                    if (name != null && name.Length == 3 && name.StartsWith("CH", StringComparison.Ordinal))
-                    {
-                        int n = name[2] - '1';
-                        if (n >= 0 && n < 4) map[c] = n;
-                    }
-                }
+                SessionCapture capture = document.Captures[captureIndex];
+                int[] map = sessionMaps[captureIndex];
                 HistoryEntry entry = _history.Add(capture.Channels, capture.SampleRateHz, capture.Label,
                     capture.TriggerIndex >= 0
                         ? "session · T+" + capture.TriggerIndex.ToString(CultureInfo.InvariantCulture)
