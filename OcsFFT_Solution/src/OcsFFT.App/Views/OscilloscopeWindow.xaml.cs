@@ -1035,6 +1035,7 @@ namespace Enf.OcsFFT.App.Views
         // put a record-index fire back on the display's clock.
         private readonly int[] _frozenDrawnStart = new int[ChannelCatalog.AnalogInputCount];
         private int _deepGeneration;   // guards async DeepMeasure results
+        private bool _deepResultOwned; // a pending/completed answer belongs to the previous view until explicitly retired
 
         private const long BigFileLazySamples = 4000000;   // > 4 M samples: header-only open
         private string _loadedBigPath;
@@ -13367,6 +13368,7 @@ namespace Enf.OcsFFT.App.Views
         /// denotes an empty file or display-only sparse preview.</summary>
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            RetireDeepMeasureForNewOwner();
             InvalidateSearchForNewWindow();
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
@@ -14997,7 +14999,7 @@ namespace Enf.OcsFFT.App.Views
             _deepEnvFailPath = null;
             _deepEnvFailMaxPoints = 0;
             _deepEnvFailMessage = null;
-            _deepGeneration++;   // a previous asynchronous analysis cannot repaint the new owner
+            RetireDeepMeasureForNewOwner();   // pending AND completed answers belong to the old view
         }
 
         /// <summary>
@@ -16701,6 +16703,20 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Stage 4.6: DeepMeasure (per-cycle statistics)
         // ==================================================================
+        // A file/live owner change retires BOTH pending callbacks and an
+        // already displayed answer. The generation alone used to reject a
+        // pending worker while leaving the old completed rows under a new
+        // file or an empty preview, with no indication that they were old.
+        private void RetireDeepMeasureForNewOwner()
+        {
+            _deepGeneration++;
+            if (!_deepResultOwned) return;
+            _deepResultOwned = false;
+            if (DeepMeasureList != null) DeepMeasureList.ItemsSource = null;
+            if (DeepMeasureSummary != null)
+                DeepMeasureSummary.Text = "DeepMeasure: view changed — measure the new window.";
+        }
+
         private sealed class DeepRow
         {
             public string N { get; private set; }
@@ -16733,11 +16749,23 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnDeepMeasure(object sender, RoutedEventArgs e)
         {
+            // Even a REFUSED request supersedes a pending one. In particular,
+            // a no-data click must not be overwritten by its previous worker.
+            _deepGeneration++;
+            _deepResultOwned = false;
             int ch = Math.Max(0, Math.Min(_deepBuffer.Length - 1,   // R253: the two-channel law — the clamp rides the arrays, not a hard-coded 4
                 DeepChannelCombo.SelectedIndex));
+            if (_running && _displayHold)
+            {
+                // Acquired buffers continue to advance behind HOLD, but
+                // the chart does not. Analysing them as the frozen trace
+                // would assign a real result to the WRONG displayed data.
+                DeepMeasureSummary.Text = "DeepMeasure: HOLD freezes the display while acquisition continues; release Hold and wait for a new window before measuring.";
+                DeepMeasureList.ItemsSource = null;
+                return;
+            }
             if (!_running && IsLazyFileCapture && !_deepWindowFullRate)
             {
-                _deepGeneration++;   // retire any older asynchronous result, too
                 DeepMeasureSummary.Text = "DeepMeasure: the sparse file preview is not a full-rate window — use Go to sample first.";
                 DeepMeasureList.ItemsSource = null;
                 return;
@@ -16751,7 +16779,6 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (ch != 0)
                 {
-                    _deepGeneration++;
                     DeepMeasureSummary.Text = "DeepMeasure: an analog .enfcap file contains CH1 only.";
                     DeepMeasureList.ItemsSource = null;
                     return;
@@ -16763,7 +16790,6 @@ namespace Enf.OcsFFT.App.Views
                     if (!_deepWindowFullRate || _deepWindowFileStart < 0
                         || _deepWindow[0] == null || _deepWindow[0].Length == 0)
                     {
-                        _deepGeneration++;
                         DeepMeasureSummary.Text = "DeepMeasure: choose Go to sample for a full-rate file window.";
                         DeepMeasureList.ItemsSource = null;
                         return;
@@ -16778,7 +16804,6 @@ namespace Enf.OcsFFT.App.Views
                     data = _loadedCapture.Samples;
                     if (data == null || data.Length == 0)
                     {
-                        _deepGeneration++;
                         DeepMeasureSummary.Text = "DeepMeasure: this file has no samples.";
                         DeepMeasureList.ItemsSource = null;
                         return;
@@ -16795,7 +16820,6 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException)
                 {
-                    _deepGeneration++;
                     DeepMeasureSummary.Text = "DeepMeasure refused: " + ex.Message;
                     DeepMeasureList.ItemsSource = null;
                     return;
@@ -16804,12 +16828,12 @@ namespace Enf.OcsFFT.App.Views
             else if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 0)
             {
                 data = _deepWindow[ch];
-                source = "last triggered window";
+                source = "triggered window snapshot at click (later captures may advance the screen)";
             }
             else if (_deepBuffer[ch].Count > 1)
             {
                 data = _deepBuffer[ch].ToArray();
-                source = "rolling buffer (since Run)";
+                source = "rolling buffer snapshot at click (since Run; not a live readout)";
                 // R19/V2 S7-01: the ring is the ACQUIRED (reshaped) stream —
                 // its clock is MeasurementRateHz(); the wire rate doubled
                 // every frequency and halved every period in HighRes. The
@@ -16858,7 +16882,8 @@ namespace Enf.OcsFFT.App.Views
             // pattern); the picked arrays are stable snapshots (copies or
             // per-capture windows), safe to read off-thread.
             {
-                int generation = ++_deepGeneration;
+                int generation = _deepGeneration;
+                _deepResultOwned = true;
                 DeepMeasureSummary.Text = "analysing " + data.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples…";
                 DeepMeasureList.ItemsSource = null;
                 double[] snapshot = data;
