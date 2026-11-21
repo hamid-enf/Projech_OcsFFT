@@ -4991,23 +4991,17 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunStop(object sender, RoutedEventArgs e)
         {
             _logPreviewGeneration++; // an explicit Run/Stop supersedes an in-flight preview
-            // R174.10: a held-down instrument is blocked from the board —
-            // the max-performance LA holds this one down so its ADC is not
-            // a load on the logic engine's capture. The refusal names the
-            // holder; nothing here guesses at the cause.
-            string held = Workbench.Current.DisabledReason(WorkbenchInstruments.Oscilloscope);
-            if (held != null)
-            {
-                ConfigHint.Text = "\u26a0 Oscilloscope held down: " + held
-                    + " — the capture is refused while the max-performance LA holds it.";
-                return;
-            }
+            // A hold-down forbids a NEW board run, not the release of an
+            // existing one. In particular a manual Stop must work before
+            // the status timer has noticed the LA's new max-perf hold (or
+            // during a zero-channel idle run with no device to auto-pause).
             if (_running)
             {
                 _autoPausedByMaxPerf = false;
                 Stop("Stopped.");
                 return;
             }
+            if (RefuseNewRunWhileHeld()) return;
             _autoPausedByMaxPerf = false;
             _singleRollingPending = false;   // R269: a manual Run cancels any pending one-window single
             RetireLazyScan();   // R22: a live run owns the screen — the pending file scan is retired
@@ -5020,6 +5014,17 @@ namespace Enf.OcsFFT.App.Views
             {
                 StartRolling();
             }
+        }
+
+        // The LA's hold-down is a START gate, shared by Run, Single and
+        // deferred retries. A queued intent must recheck it on delivery.
+        private bool RefuseNewRunWhileHeld()
+        {
+            string held = Workbench.Current.DisabledReason(WorkbenchInstruments.Oscilloscope);
+            if (held == null) return false;
+            ConfigHint.Text = "\u26a0 Oscilloscope held down: " + held
+                + " — the capture is refused while the max-performance LA holds it.";
+            return true;
         }
 
         // R153 (his intermittent Single crash): a breadcrumb per stage.
@@ -5049,6 +5054,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnSingleCore(object sender, RoutedEventArgs e)
         {
             _logPreviewGeneration++; // Single owns the next screen even while teardown is pending
+            // A running rolling Single is a STOP and stays available while
+            // held; a stopped Single is a NEW run and must not retire a file
+            // preview, arm a board or queue a restart under the LA hold.
+            if (!_running && RefuseNewRunWhileHeld()) return;
             RetireLazyScan();   // R22: a live capture owns the screen — the pending file scan is retired
             // R269 (his rolling-Single verdict: «بخش single رو هم که ما هنوز
             // درست نکردیم در حالت rolling»): in ROLLING mode a Single is a
@@ -5111,6 +5120,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 Stop(null);
             }
+            if (RefuseNewRunWhileHeld()) return; // a triggered Single is Stop + re-arm
             RestartAfterTeardown(true);
         }
 
@@ -5254,6 +5264,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartRolling()
         {
+            if (RefuseNewRunWhileHeld()) return; // also covers deferred starts
             if (CountEnabledChannels() == 0)
             {
                 EnterZeroChannelIdleRun(false);
@@ -5871,6 +5882,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartTriggered(bool single)
         {
+            if (RefuseNewRunWhileHeld()) return; // queued Single/Run may arrive after LA claims the board
             if (CountEnabledChannels() == 0)
             {
                 if (single)
