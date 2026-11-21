@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Capture / SessionFile.cs
 // ---------------------------------------------------------------------------
 // Epoch 1.6 (R107): the .enfsession container — "load -> restore
@@ -320,13 +320,12 @@ namespace Enf.OcsFFT.Core.Capture
                     var counts = new List<int>();
                     foreach (object countRaw in countsList)
                     {
-                        int count;
-                        if (countRaw is double) count = (int)(double)countRaw;
-                        else if (countRaw is int) count = (int)countRaw;
-                        else if (countRaw is long) count = (int)(long)countRaw;
-                        else throw Corrupt("channel count is not a number");
-                        if (count < 1) throw Corrupt("channel count must be >= 1");
-                        counts.Add(count);
+                        // JSON may parse an integer as int, long or double.
+                        // A cast to int truncated 2.5 to 2 and wrapped a
+                        // long such as 4294967298 to 2, letting a modified
+                        // header pass the payload checksum as a different
+                        // (but plausible) capture. Validate BEFORE casting.
+                        counts.Add(CheckedChannelCount(countRaw));
                     }
                     if (counts.Count < 1) throw Corrupt("capture needs at least one channel");
 
@@ -452,6 +451,25 @@ namespace Enf.OcsFFT.Core.Capture
         // ------------------------------------------------------------------
         // helpers (private per class, the standing rule)
         // ------------------------------------------------------------------
+        private static int CheckedChannelCount(object raw)
+        {
+            long count;
+            if (raw is int) count = (int)raw;
+            else if (raw is long) count = (long)raw;
+            else if (raw is double)
+            {
+                double value = (double)raw;
+                if (double.IsNaN(value) || double.IsInfinity(value)
+                    || value < 1 || value > int.MaxValue || value != Math.Truncate(value))
+                    throw Corrupt("channel count must be a positive whole number within Int32");
+                count = (long)value;
+            }
+            else throw Corrupt("channel count is not a number");
+            if (count < 1 || count > int.MaxValue)
+                throw Corrupt("channel count must be a positive whole number within Int32");
+            return (int)count;
+        }
+
         private static void ValidateCapture(SessionCapture capture)
         {
             if (capture == null) throw new ArgumentException("Session capture is null.");

@@ -19101,7 +19101,7 @@ namespace Enf.OcsFFT.Core
                     new System.Text.UTF8Encoding(false).GetString(sumBytes, 12, sumHeaderLength));
                 var sumCaptures = (object[])sumHeader["captures"];
                 var first = (Dictionary<string, object>)sumCaptures[0];
-                first["channel_counts"] = new List<object> { 3L, 3L, 2L };   // 8 != 7
+                first["channel_counts"] = new List<object> { 3L, 3L, 2L };   // 9 including capture B != 7
                 byte[] patchedHeader = new System.Text.UTF8Encoding(false).GetBytes(Json.Write(sumHeader));
                 using (var fs = new FileStream(sumPath, FileMode.Create))
                 {
@@ -19113,6 +19113,24 @@ namespace Enf.OcsFFT.Core
                 }
                 SelfTest.Check(ThrowsInvalidData(sumPath),
                     "integrity: channel counts that do not sum to the payload are rejected");
+                // Keep the payload AND checksum intact, with truncated/wrapped
+                // counts that still SUM to seven after an unsafe int cast.
+                // Neither the checksum nor the old sum check could catch it.
+                first["channel_counts"] = new List<object> { 3.5, 3L };
+                string fractionalPath = Path.Combine(dir, "fractional-count.enfsession");
+                WritePatchedSessionHeader(fractionalPath, sumBytes, sumHeaderLength, sumHeader);
+                SelfTest.Check(ThrowsInvalidData(fractionalPath),
+                    "integrity: fractional channel count is not silently truncated to an integer");
+                first["channel_counts"] = new List<object> { 4294967299L, 3L };
+                string wrappedPath = Path.Combine(dir, "wrapped-count.enfsession");
+                WritePatchedSessionHeader(wrappedPath, sumBytes, sumHeaderLength, sumHeader);
+                SelfTest.Check(ThrowsInvalidData(wrappedPath),
+                    "integrity: out-of-range long channel count cannot wrap into a plausible payload");
+                first["channel_counts"] = new List<object> { 3.0, 3L };
+                string wholeDoublePath = Path.Combine(dir, "whole-double-count.enfsession");
+                WritePatchedSessionHeader(wholeDoublePath, sumBytes, sumHeaderLength, sumHeader);
+                SelfTest.Check(SessionFile.Load(wholeDoublePath).Captures[0].Channels[0].Length == 3,
+                    "integrity: integer-valued double count remains accepted");
 
                 // ---- R98 (S17a3-04): the one-copy container ------------------
                 string r98Path = Path.Combine(dir, "r98_peak.enfsession");
@@ -19229,6 +19247,21 @@ namespace Enf.OcsFFT.Core
             finally
             {
                 try { Directory.Delete(dir, true); } catch (IOException) { }
+            }
+        }
+
+        private static void WritePatchedSessionHeader(string path, byte[] original,
+            int oldHeaderLength, Dictionary<string, object> header)
+        {
+            byte[] updated = new System.Text.UTF8Encoding(false).GetBytes(Json.Write(header));
+            using (var stream = new FileStream(path, FileMode.Create))
+            {
+                stream.Write(original, 0, 8);
+                byte[] length = BitConverter.GetBytes(updated.Length);
+                stream.Write(length, 0, length.Length);
+                stream.Write(updated, 0, updated.Length);
+                stream.Write(original, 12 + oldHeaderLength,
+                    original.Length - 12 - oldHeaderLength);
             }
         }
 
