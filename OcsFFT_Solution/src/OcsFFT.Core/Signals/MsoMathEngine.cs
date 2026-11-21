@@ -272,8 +272,8 @@ namespace Enf.OcsFFT.Core.Signals
             public bool Native;
             public int SourceLength;
             public int TargetLength;
-            /// <summary>Worst timing error of the nearest-sample mapping, in
-            /// target samples (0 when native).</summary>
+            /// <summary>Upper bound for floor-mapping error in source samples
+            /// (0 when native); independent of the resampling ratio.</summary>
             public double WorstShiftSamples;
             public string Note;
         }
@@ -300,16 +300,15 @@ namespace Enf.OcsFFT.Core.Signals
                 p.Note = what + ": no samples to place on the grid.";
                 return p;
             }
-            double ratio = (double)sourceLength / targetLength;
-            // The mapped source index is floor(i * ratio): the sample used
-            // can sit up to one source sample behind the requested instant.
-            p.WorstShiftSamples = ratio;
+            // floor(i * sourceLength / targetLength) differs from the ideal
+            // fractional source index by less than one source sample.
+            p.WorstShiftSamples = 1.0;
             p.Note = what + " was nearest-sample resampled "
                 + sourceLength.ToString("N0", CultureInfo.InvariantCulture) + " \u2192 "
                 + targetLength.ToString("N0", CultureInfo.InvariantCulture)
-                + " (no interpolation, no anti-alias filter; up to "
-                + ratio.ToString("0.###", CultureInfo.InvariantCulture)
-                + " source sample of timing error per point), and the skew between the"
+                + " (no interpolation, no anti-alias filter; "
+                + "less than 1 source sample of floor-mapping error per point;"
+                + " coarse source spacing and aliasing remain), and the skew between the"
                 + " acquisition domains is unknown unless a shared trigger and clock were proved.";
             return p;
         }

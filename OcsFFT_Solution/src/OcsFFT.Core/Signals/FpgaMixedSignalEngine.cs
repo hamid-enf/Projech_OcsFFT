@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / FpgaMixedSignalEngine.cs
 // ---------------------------------------------------------------------
 // Advanced FPGA DSP IP & Mixed-Signal Verification Engines:
@@ -80,7 +80,12 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public long PhaseIncrementWord;
         public double ActualOutputFreqHz;
+        /// <summary>No defensible closed-form prediction for this combined
+        /// phase truncation, optional dither/Taylor, and output quantizer.
+        /// Kept for compatibility; NaN means unavailable.</summary>
         public double PredictedSfdrDbc;
+        /// <summary>Windowed peak-bin/spur-bin estimate from simulated
+        /// samples, not a hardware measurement or leakage-free SFDR.</summary>
         public double MeasuredSfdrDbc;
         public double SnrDb;
         public double ThdDb;
@@ -563,7 +568,10 @@ namespace Enf.OcsFFT.Core.Signals
 
             double measSfdr = 10.0 * Math.Log10(Math.Max(1e-18, peakPower / maxSpurPow));
             double snrDb = 10.0 * Math.Log10(Math.Max(1e-18, sigPow / noisePow));
-            double predSfdr = cfg.UseTaylorCorrection ? (6.02 * outBits) : Math.Min(6.02 * outBits, 6.02 * lutBits);
+            // A phase-truncation-only bound is NOT the SFDR of this
+            // full-precision LUT plus final amplitude quantizer. Do not
+            // publish a numerically plausible but inapplicable estimate.
+            double predSfdr = double.NaN;
             double enob = (snrDb - 1.76) / 6.02;
 
             // THD from time residual against ideal
@@ -590,8 +598,8 @@ namespace Enf.OcsFFT.Core.Signals
                 FreqHz = freqHz,
                 SpectrumDb = specDb,
                 Summary = string.Format(
-                    "DDS PINC=0x{0:X} | f_out={1:F1} Hz | Pred SFDR={2:F1} dBc | Meas SFDR={3:F1} dBc | SNR={4:F1} dB | ENOB={5:F2} b",
-                    pinc, fActual, predSfdr, measSfdr, snrDb, enob)
+                    "DDS PINC=0x{0:X} | f_out={1:F1} Hz | predicted SFDR unavailable | simulated windowed peak/spur={2:F1} dBc (leakage included) | SNR={3:F1} dB | ENOB={4:F2} b",
+                    pinc, fActual, measSfdr, snrDb, enob)
             };
         }
 

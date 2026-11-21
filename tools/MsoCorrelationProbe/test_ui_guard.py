@@ -14,13 +14,17 @@ def violations(text):
     body = text[start:end]
     parts = ['if (_captureSegmentLen > 0)', 'Correlation unavailable for multi-burst data:',
              'return;', 'MixedCorrelationMath.Analyze(_capture, aCh, dLane, rising)',
-             'n/a (non-finite or excessive analog samples)']
+             'n/a (non-finite or excessive analog samples)',
+             'if (rep.MatchedDelayCount > 0 && rep.DelayIsMeasured', 'rep.DelayFloorSeconds',
+             'Cross-domain delay unavailable:', 'rep.CaptureAlignment.Describe()']
     result = [part for part in parts if part not in body]
     if not result:
         gate = body.index(parts[0]); warning = body.index(parts[1]);
         ret = body.index(parts[2], warning); analyze = body.index(parts[3])
         if not gate < warning < ret < analyze:
             result.append('burst refusal must precede analysis')
+        if body.index('rep.DelayIsMeasured') < analyze:
+            result.append('alignment verdict must be read after analysis')
     return result
 
 
@@ -32,7 +36,9 @@ class MsoCorrelationUi(unittest.TestCase):
         text = PATH.read_text(encoding='utf-8-sig')
         for a, b in [('if (_captureSegmentLen > 0)', 'if (false)'),
                      ('Correlation unavailable for multi-burst data:', 'Correlation ok:'),
-                     ('n/a (non-finite or excessive analog samples)', '0 V')]:
+                     ('n/a (non-finite or excessive analog samples)', '0 V'),
+                     ('if (rep.MatchedDelayCount > 0 && rep.DelayIsMeasured', 'if (rep.MatchedDelayCount > 0 && true'),
+                     ('rep.CaptureAlignment.Describe()', '"always aligned"')]:
             self.assertIn(a, text)
             self.assertTrue(violations(text.replace(a, b, 1)))
 

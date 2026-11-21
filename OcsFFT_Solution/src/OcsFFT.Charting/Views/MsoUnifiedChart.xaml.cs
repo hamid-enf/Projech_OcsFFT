@@ -1,7 +1,10 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Charting / Views / MsoUnifiedChart.xaml.cs
 // ---------------------------------------------------------------------------
-// R180 — UNIFIED MIXED-SIGNAL OSCILLOSCOPE (MSO) SURFACE.
+// R180 — LEGACY MSO SURFACE (not instantiated by MixedSignalWindow).
+// The active control is NativeMsoUnifiedChart. This retained implementation
+// is referenced by historical static/mutation probes; removing it requires
+// migrating those probes and confirming external chart consumers first.
 //
 // Displays Analog (CH1..CH4), Digital (D0..D15, strictly orthogonal steps),
 // and dynamic Cross-Domain Math (M1..M6) signals together on one calibrated

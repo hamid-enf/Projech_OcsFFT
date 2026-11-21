@@ -635,6 +635,16 @@ namespace Enf.OcsFFT.Core.Signals
                 return Unavailable("The Peeler search tolerance is not finite.");
 
             int n = input.Length;
+            // Quadrature and Costas paths keep many n-sized intermediate
+            // buffers alive together. Refuse an unsafe workload before
+            // allocating/copying input, rather than risking process OOM.
+            if (n > 1048576)
+                return Unavailable("Peeler depth exceeds 1,048,576 samples; crop to a contiguous window before running this memory-intensive stage.");
+            if (n > 262144 && (req.Mode == MsoPeelerMode.PeelFmLayer
+                || req.Mode == MsoPeelerMode.PeelBpskLayer
+                || req.Mode == MsoPeelerMode.DemodFmDiscriminator
+                || req.Mode == MsoPeelerMode.DemodBpskCostas))
+                return Unavailable("FM/BPSK Peeler depth exceeds 262,144 samples; crop to a contiguous window to avoid excessive intermediate-buffer memory.");
             var cleanIn = new double[n];
             for (int i = 0; i < n; i++)
             {
@@ -672,35 +682,42 @@ namespace Enf.OcsFFT.Core.Signals
             double inRms = ComputeRmsAc(cleanIn);
             if (!IsFinite(inRms)) return Unavailable("Input RMS is outside the finite numerical range.");
             MsoPeelerResult result;
-            switch (req.Mode)
+            try
             {
-                case MsoPeelerMode.PeelToneHarmonics:
-                    result = RunPeelToneHarmonics(cleanIn, fs, req, inRms); break;
-                case MsoPeelerMode.PeelAmLayer:
-                    result = RunPeelAmLayer(cleanIn, fs, req, inRms); break;
-                case MsoPeelerMode.PeelAskLayer:
-                    result = RunPeelAskLayer(cleanIn, fs, req, inRms); break;
-                case MsoPeelerMode.PeelFmLayer:
-                    result = RunPeelFmLayer(cleanIn, fs, req, inRms); break;
-                case MsoPeelerMode.PeelBpskLayer:
-                    result = RunPeelBpskLayer(cleanIn, fs, req, inRms); break;
-                case MsoPeelerMode.CancelReferenceChannel:
-                    result = RunCancelReference(cleanIn, cleanRef, fs, req, inRms); break;
-                case MsoPeelerMode.ZeroPhaseLowPass:
-                case MsoPeelerMode.ZeroPhaseHighPass:
-                case MsoPeelerMode.ZeroPhaseBandPass:
-                case MsoPeelerMode.ZeroPhaseBandStop:
-                    result = RunZeroPhaseFilter(cleanIn, fs, req, inRms); break;
-                case MsoPeelerMode.DemodAmEnvelope:
-                    result = RunDemodAm(cleanIn, fs, req, inRms); break;
-                case MsoPeelerMode.DemodFmDiscriminator:
-                    result = RunDemodFm(cleanIn, fs, req, inRms); break;
-                case MsoPeelerMode.DemodBpskCostas:
-                    result = RunDemodBpsk(cleanIn, fs, req, inRms); break;
-                case MsoPeelerMode.DemodAskOok:
-                    result = RunDemodAsk(cleanIn, fs, req, inRms); break;
-                default:
-                    return Unavailable("Unknown Peeler mode.");
+                switch (req.Mode)
+                {
+                    case MsoPeelerMode.PeelToneHarmonics:
+                        result = RunPeelToneHarmonics(cleanIn, fs, req, inRms); break;
+                    case MsoPeelerMode.PeelAmLayer:
+                        result = RunPeelAmLayer(cleanIn, fs, req, inRms); break;
+                    case MsoPeelerMode.PeelAskLayer:
+                        result = RunPeelAskLayer(cleanIn, fs, req, inRms); break;
+                    case MsoPeelerMode.PeelFmLayer:
+                        result = RunPeelFmLayer(cleanIn, fs, req, inRms); break;
+                    case MsoPeelerMode.PeelBpskLayer:
+                        result = RunPeelBpskLayer(cleanIn, fs, req, inRms); break;
+                    case MsoPeelerMode.CancelReferenceChannel:
+                        result = RunCancelReference(cleanIn, cleanRef, fs, req, inRms); break;
+                    case MsoPeelerMode.ZeroPhaseLowPass:
+                    case MsoPeelerMode.ZeroPhaseHighPass:
+                    case MsoPeelerMode.ZeroPhaseBandPass:
+                    case MsoPeelerMode.ZeroPhaseBandStop:
+                        result = RunZeroPhaseFilter(cleanIn, fs, req, inRms); break;
+                    case MsoPeelerMode.DemodAmEnvelope:
+                        result = RunDemodAm(cleanIn, fs, req, inRms); break;
+                    case MsoPeelerMode.DemodFmDiscriminator:
+                        result = RunDemodFm(cleanIn, fs, req, inRms); break;
+                    case MsoPeelerMode.DemodBpskCostas:
+                        result = RunDemodBpsk(cleanIn, fs, req, inRms); break;
+                    case MsoPeelerMode.DemodAskOok:
+                        result = RunDemodAsk(cleanIn, fs, req, inRms); break;
+                    default:
+                        return Unavailable("Unknown Peeler mode.");
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Unavailable("Numerical fit failed: " + ex.Message);
             }
             if (result == null || result.OutputSamples == null || result.OutputSamples.Length != n
                 || result.ExtractedComponent == null || result.ExtractedComponent.Length != n
@@ -711,6 +728,10 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < n; i++)
                 if (!IsFinite(result.OutputSamples[i]) || !IsFinite(result.ExtractedComponent[i]))
                     return Unavailable("Peeler output is non-finite at sample " + i.ToString(CultureInfo.InvariantCulture) + ".");
+            if (n > 65536 && result.TelemetrySummary != null)
+                result.TelemetrySummary += " · Welch search (when used): FFT 65,536, segment 65,536; bin spacing "
+                    + (fs / 65536.0).ToString("0.###", CultureInfo.InvariantCulture)
+                    + " Hz; longer input does not improve Welch bin spacing (tone fit may refine).";
             return result;
         }
 
@@ -2473,12 +2494,13 @@ namespace Enf.OcsFFT.Core.Signals
                 sXV += xi * vi;
             }
             double det = sUU * sVV - sUV * sUV;
-            if (Math.Abs(det) < 1e-12)
-            {
-                alpha = 0.0;
-                beta = 0.0;
-                return;
-            }
+            // Compare geometry, not signal amplitude: the old absolute
+            // determinant cutoff treated identical columns differently when
+            // their units were scaled. Never return plausible coefficients
+            // from a singular two-column fit.
+            if (!IsFinite(det) || !(sUU > 0.0) || !(sVV > 0.0)
+                || Math.Abs(det) / Math.Max(sUU * sVV, double.Epsilon) <= 1e-12)
+                throw new InvalidOperationException("singular two-basis least-squares fit");
             alpha = (sVV * sXU - sUV * sXV) / det;
             beta = (sUU * sXV - sUV * sXU) / det;
         }
@@ -2799,43 +2821,56 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static double[] SolveLinearSystem(double[,] a, double[] b, int dim)
         {
+            // Scaled partial pivoting: an absolute 1e-18 cutoff silently
+            // accepted singular fits at some amplitudes and rejected the
+            // same geometry at others. A failed fit is NEVER a coefficient.
             var m = new double[dim, dim + 1];
+            var rowScale = new double[dim];
             for (int r = 0; r < dim; r++)
             {
-                for (int c = 0; c < dim; c++) m[r, c] = a[r, c];
+                for (int c = 0; c < dim; c++)
+                {
+                    m[r, c] = a[r, c];
+                    rowScale[r] = Math.Max(rowScale[r], Math.Abs(a[r, c]));
+                }
                 m[r, dim] = b[r];
+                if (!(rowScale[r] > 0.0) || !IsFinite(rowScale[r]))
+                    throw new InvalidOperationException("singular or non-finite Gram matrix");
             }
             for (int p = 0; p < dim; p++)
             {
                 int maxRow = p;
-                double maxVal = Math.Abs(m[p, p]);
-                for (int r = p + 1; r < dim; r++)
+                double best = -1.0;
+                for (int r = p; r < dim; r++)
                 {
-                    double v = Math.Abs(m[r, p]);
-                    if (v > maxVal) { maxVal = v; maxRow = r; }
+                    double score = Math.Abs(m[r, p]) / rowScale[r];
+                    if (score > best) { best = score; maxRow = r; }
                 }
-                if (maxVal < 1e-18) continue;
+                if (!(best > 1e-12) || !IsFinite(best))
+                    throw new InvalidOperationException("singular or ill-conditioned Gram matrix");
                 if (maxRow != p)
                 {
-                    for (int c = p; c <= dim; c++)
+                    for (int c = 0; c <= dim; c++)
                     {
-                        double tmp = m[p, c];
-                        m[p, c] = m[maxRow, c];
-                        m[maxRow, c] = tmp;
+                        double tmp = m[p, c]; m[p, c] = m[maxRow, c]; m[maxRow, c] = tmp;
                     }
+                    double scale = rowScale[p]; rowScale[p] = rowScale[maxRow]; rowScale[maxRow] = scale;
                 }
-                double piv = m[p, p];
-                for (int c = p; c <= dim; c++) m[p, c] /= piv;
+                double pivot = m[p, p];
+                for (int c = p; c <= dim; c++) m[p, c] /= pivot;
                 for (int r = 0; r < dim; r++)
                 {
                     if (r == p) continue;
-                    double f = m[r, p];
-                    if (Math.Abs(f) < 1e-18) continue;
-                    for (int c = p; c <= dim; c++) m[r, c] -= f * m[p, c];
+                    double factor = m[r, p];
+                    for (int c = p; c <= dim; c++) m[r, c] -= factor * m[p, c];
                 }
             }
             var sol = new double[dim];
-            for (int r = 0; r < dim; r++) sol[r] = m[r, dim];
+            for (int r = 0; r < dim; r++)
+            {
+                sol[r] = m[r, dim];
+                if (!IsFinite(sol[r])) throw new InvalidOperationException("non-finite Gram solution");
+            }
             return sol;
         }
 
@@ -3256,7 +3291,9 @@ namespace Enf.OcsFFT.Core.Signals
                 ata[r, r] += ridge;
                 for (int c = 0; c < r; c++) ata[r, c] = ata[c, r];
             }
-            double[] sol = SolveLinearSystem(ata, atx, dim);
+            double[] sol;
+            try { sol = SolveLinearSystem(ata, atx, dim); }
+            catch (InvalidOperationException) { return 0.0; } // reject this trial, not the entire frequency search
             double energy = 0.0;
             for (int r = 0; r < dim; r++) energy += sol[r] * atx[r];
             return energy;
@@ -3585,7 +3622,9 @@ namespace Enf.OcsFFT.Core.Signals
                 ata[r, r] += ridge;
                 for (int c = 0; c < r; c++) ata[r, c] = ata[c, r];
             }
-            double[] sol = SolveLinearSystem(ata, atx, dim);
+            double[] sol;
+            try { sol = SolveLinearSystem(ata, atx, dim); }
+            catch (InvalidOperationException) { return 0.0; } // reject this trial, not the entire frequency search
             double energy = 0.0;
             for (int r = 0; r < dim; r++) energy += sol[r] * atx[r];
             return energy;

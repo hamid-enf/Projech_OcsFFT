@@ -1,6 +1,7 @@
 ﻿// Synthetic data through actual MixedCapture/MixedCorrelationMath product DLL.
 // It does not validate physical time alignment or real signal measurements.
 using System;
+using System.Reflection;
 using Enf.OcsFFT.Core.Signals;
 
 internal static class MsoCorrelationProbe
@@ -19,9 +20,25 @@ internal static class MsoCorrelationProbe
         Check("clean single-clock Vpp/RMS and digital duty/frequency remain unchanged", Near(clean.AnalogVpp, 2)
             && Near(clean.AnalogVrms, 1) && Near(clean.AnalogFreqHz, 1) && Near(clean.DigitalDutyPercent, 50)
             && Near(clean.DigitalFreqHz, 1) && clean.DigitalEdgeCount == 3);
-        Check("clean correlation pairs previous analog rise and digital strobe", clean.MatchedDelayCount == 2
-            && Near(clean.MeanDelaySec, .125) && Near(clean.MinDelaySec, .125) && Near(clean.MaxDelaySec, .125)
-            && Near(clean.MeanAnalogAtEdgeV, 1));
+        Check("unknown origin never leaks a physical delay even when index pairs exist",
+            clean.MatchedDelayCount == 2 && !clean.DelayIsMeasured
+            && double.IsNaN(clean.MeanDelaySec) && double.IsNaN(clean.MinDelaySec)
+            && double.IsNaN(clean.MaxDelaySec) && Near(clean.MeanAnalogAtEdgeV, 0));
+        var proved = new MixedCapture(new[] { a }, words, 4, 1,
+            TimeAlignment.SameAcquisition(4, "synthetic shared buffer"));
+        var measured = MixedCorrelationMath.Analyze(proved, 0, 0, true);
+        Check("proved origin: midpoint estimate, floor, and complete edge census",
+            measured.DelayIsMeasured && measured.MatchedDelayCount == 2
+            && measured.SelectedDigitalEdges == 2 && measured.UnpairedDigitalEdges == 0
+            && Near(measured.MeanDelaySec, 0) && measured.DelayFloorSeconds >= 0.125);
+        uint[] leadingWords = { 0, 1, 1, 0, 0, 1, 1, 0 };
+        var leading = MixedCorrelationMath.Analyze(
+            new MixedCapture(new[] { a }, leadingWords, 4, 1,
+                TimeAlignment.SameAcquisition(4, "synthetic shared buffer")), 0, 0, true);
+        Check("signed leading digital edges remain negative with one-to-one pairs",
+            leading.DelayIsMeasured && leading.MatchedDelayCount == 2
+            && leading.LeadingDigitalEdges == 2 && leading.UnpairedDigitalEdges == 0
+            && Near(leading.MeanDelaySec, -0.25));
         uint[] hidden = { 0, 0, 128, 128, 0, 0, 128, 128 };
         var narrow = MixedCorrelationMath.Analyze(Capture(a, hidden, 1), 0, 7, true);
         Check("a lane outside the capture extent is unavailable, not a hidden bit measurement",
@@ -30,6 +47,11 @@ internal static class MsoCorrelationProbe
         var wide = MixedCorrelationMath.Analyze(Capture(a, hidden, 16), 0, 7, true);
         Check("the same lane remains supported on an actual 16-lane capture", Near(wide.DigitalDutyPercent, 50)
             && wide.DigitalEdgeCount == 3 && wide.MatchedDelayCount == 2);
+        var burstCore = MixedCorrelationMath.Analyze(proved.WithSegmentLength(4), 0, 0, true);
+        Check("Core refuses cross-burst statistics even without UI guard",
+            double.IsNaN(burstCore.AnalogVpp) && double.IsNaN(burstCore.DigitalFreqHz)
+            && burstCore.MatchedDelayCount == 0 && !burstCore.DelayIsMeasured
+            && burstCore.CaptureAlignment.Relation == TimeOriginRelation.Unknown);
         var absent = MixedCorrelationMath.Analyze(cap, 8, 0, true);
         Check("an absent analog channel returns unknown rather than zero Vpp/RMS",
             double.IsNaN(absent.AnalogVpp) && double.IsNaN(absent.AnalogVrms) && double.IsNaN(absent.AnalogMidV)
@@ -54,13 +76,62 @@ internal static class MsoCorrelationProbe
         var outside = MixedCorrelationMath.Analyze(Capture(atBound, words, 1), 0, 0, true);
         Check("value above RMS bound is unknown rather than overflow", double.IsNaN(outside.AnalogVrms)
             && double.IsNaN(outside.AnalogVpp) && Near(outside.DigitalDutyPercent, 50));
+        var nativeGrid = MsoMathEngine.Describe(128, 128, "source A");
+        var foreignGrid = MsoMathEngine.Describe(128, 256, "source A");
+        Check("equal source/target length is native; floor mapping is <1 source sample",
+            nativeGrid.Native && nativeGrid.Note == null && Near(nativeGrid.WorstShiftSamples, 0)
+            && !foreignGrid.Native && Near(foreignGrid.WorstShiftSamples, 1)
+            && foreignGrid.Note.Contains("less than 1 source sample"));
+        var solver = typeof(MsoSignalPeeler).GetMethod("SolveLinearSystem",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        bool singularRefused = solver != null;
+        if (solver != null)
+        {
+            foreach (double scale in new[] { 1.0, 1e-6, 1e6 })
+            {
+                try
+                {
+                    solver.Invoke(null, new object[] { new double[,] { { 1 * scale, 2 * scale },
+                        { 2 * scale, 4 * scale } }, new double[] { 3 * scale, 7 * scale }, 2 });
+                    singularRefused = false;
+                }
+                catch (TargetInvocationException ex)
+                { singularRefused &= ex.InnerException is InvalidOperationException; }
+            }
+        }
+        Check("rank-deficient inconsistent Gram fit is refused at every amplitude", singularRefused);
+        var tooDeep = MsoSignalPeeler.Process(new double[262145], null, new MsoPeelerRequest
+        { Mode = MsoPeelerMode.PeelFmLayer, SampleRateHz = 48000 });
+        Check("FM memory guard refuses before allocating processing vectors",
+            tooDeep.OutputSamples == null && tooDeep.TelemetrySummary.Contains("262,144"));
+        var bigTone = MsoSignalPeeler.Process(new double[1048577], null, new MsoPeelerRequest
+        { Mode = MsoPeelerMode.PeelToneHarmonics, SampleRateHz = 48000 });
+        Check("all Peeler modes have a finite per-stage memory cap",
+            bigTone.OutputSamples == null && bigTone.TelemetrySummary.Contains("1,048,576"));
         var ui = new CorrelationUiBlock { _capture = cap, _captureSegmentLen = 4 };
         string burst = ui.Render();
         Check("actual correlation UI block refuses unknown multi-burst time and seam", burst.Contains("unavailable")
             && burst.Contains("multi-burst") && !burst.Contains("Vpp"));
         ui._captureSegmentLen = 0; string normal = ui.Render();
-        Check("actual correlation UI block retains single-capture statistics", normal.Contains("2 Vpp")
-            && normal.Contains("50.0% duty") && normal.Contains("n=2"));
+        Check("unknown origin: UI refuses skew, even with valid grid pairs", normal.Contains("2 Vpp")
+            && normal.Contains("50.0% duty") && normal.Contains("Cross-domain delay unavailable")
+            && !normal.Contains("\u0394t(A") && !normal.Contains("n=2"));
+        ui._capture = proved;
+        string physical = ui.Render();
+        Check("proved origin: UI includes estimate, floor and pairing census",
+            physical.Contains("\u0394t(A") && physical.Contains("n=2/2")
+            && physical.Contains("floor") && physical.Contains("indistinguishable from zero"));
+        double[] oneRise = new double[48]; uint[] manyEdges = new uint[48];
+        for (int i = 0; i < 48; i++)
+        { oneRise[i] = i < 10 ? -1 : 1; manyEdges[i] = (uint)((i & 1) != 0 ? 1 : 0); }
+        var noPeriod = MixedCorrelationMath.Analyze(
+            new MixedCapture(new[] { oneRise }, manyEdges, 4, 1,
+                TimeAlignment.SameAcquisition(4, "synthetic shared buffer")), 0, 0, true);
+        Check("one analog rise cannot authorize an infinite pairing window",
+            double.IsNaN(noPeriod.AnalogFreqHz) && noPeriod.SelectedDigitalEdges > 10
+            && noPeriod.MatchedDelayCount == 0
+            && noPeriod.UnpairedDigitalEdges == noPeriod.SelectedDigitalEdges
+            && !noPeriod.DelayIsMeasured && double.IsNaN(noPeriod.MeanDelaySec));
         double[] broken = (double[])a.Clone(); broken[3] = double.NaN;
         ui._capture = Capture(broken, words, 1); string invalidText = ui.Render();
         Check("actual correlation UI block marks invalid analog as n/a without hiding digital", invalidText.Contains("n/a (non-finite or excessive analog samples)")

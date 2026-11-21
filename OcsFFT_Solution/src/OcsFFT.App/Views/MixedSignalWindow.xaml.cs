@@ -2418,6 +2418,16 @@ namespace Enf.OcsFFT.App.Views
                     vecB = produced.TryGetValue(job.BMathIndex, out upstream) && upstream != null
                         ? MsoMathEngine.AlignAnalogLength(upstream, n) : null;
                 }
+                // Repeating source samples changes the physical time axis of
+                // derivatives/integrals. A provenance note alone cannot
+                // repair their units; require a native input grid.
+                if (!job.IsPeelerStage && job.ANote != null
+                    && (job.Op == MsoMathOp.Derivative || job.Op == MsoMathOp.DerivativePerSecond
+                        || job.Op == MsoMathOp.IntegralAc || job.Op == MsoMathOp.IntegralSeconds))
+                {
+                    job.Refusal = "Derivative/integral requires native source grid; nearest-sample resampling changes time and area.";
+                    continue;
+                }
                 if (vecA == null || (job.NeedsB && vecB == null))
                 {
                     job.Refusal = "Input is unavailable on this board/capture or an upstream math stage.";
@@ -3546,7 +3556,7 @@ namespace Enf.OcsFFT.App.Views
                             StatusText.Text = "Scope Tap header changed before publication. No new view was applied; any previous view remains.";
                             return;
                         }
-                        _capture = candidate;
+                        _capture = segLen > 0 ? candidate.WithSegmentLength(segLen) : candidate;
                         _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                         _captureSegmentLen = segLen;
                         string depthProvenance = words == null ? " [no board LA words]"
@@ -3824,7 +3834,7 @@ namespace Enf.OcsFFT.App.Views
                     parts.Add("CH" + (aCh + 1) + ": n/a (non-finite or excessive analog samples)");
                 else
                     parts.Add("CH" + (aCh + 1) + ": " + EngineeringFormat.Format(rep.AnalogVpp, "Vpp")
-                        + " (" + EngineeringFormat.Format(rep.AnalogVrms, "Vrms") + ")"
+                        + " (" + EngineeringFormat.Format(rep.AnalogVrms, "Vrms total incl DC") + ")"
                         + (double.IsNaN(rep.AnalogFreqHz) ? "" : " @ " + EngineeringFormat.Format(rep.AnalogFreqHz, "Hz")));
             }
             else
@@ -3841,20 +3851,31 @@ namespace Enf.OcsFFT.App.Views
                     + " (" + rep.DigitalEdgeCount + " edges)");
             }
 
-            if (rep.MatchedDelayCount > 0 && !double.IsNaN(rep.MeanDelaySec))
+            if (rep.MatchedDelayCount > 0 && rep.DelayIsMeasured && !double.IsNaN(rep.MeanDelaySec))
             {
+                bool resolvable = Math.Abs(rep.MeanDelaySec) > rep.DelayFloorSeconds;
                 parts.Add("\u0394t(A\u2191\u2192D" + (rising ? "\u2191" : "\u2193") + ") = "
-                    + EngineeringFormat.Format(rep.MeanDelaySec, "s")
-                    + " [min " + EngineeringFormat.Format(rep.MinDelaySec, "s")
-                    + " .. max " + EngineeringFormat.Format(rep.MaxDelaySec, "s")
-                    + ", n=" + rep.MatchedDelayCount + "]");
+                    + (resolvable ? EngineeringFormat.Format(rep.MeanDelaySec, "s") : "indistinguishable from zero")
+                    + (resolvable ? " [min " + EngineeringFormat.Format(rep.MinDelaySec, "s")
+                        + " .. max " + EngineeringFormat.Format(rep.MaxDelaySec, "s") : " [")
+                    + "n=" + rep.MatchedDelayCount + "/" + rep.SelectedDigitalEdges
+                    + ", unpaired=" + rep.UnpairedDigitalEdges + "]"
+                    + " (digital edge midpoint estimate; interval "
+                    + EngineeringFormat.Format(rep.DigitalEdgeIntervalSeconds, "s")
+                    + ", floor " + EngineeringFormat.Format(rep.DelayFloorSeconds, "s")
+                    + ")");
             }
+            if (!rep.DelayIsMeasured && rep.SelectedDigitalEdges > 0)
+                parts.Add("Cross-domain delay unavailable: " + rep.CaptureAlignment.Describe()
+                    + " (" + rep.SelectedDigitalEdges + " selected digital edges; "
+                    + rep.UnpairedDigitalEdges + " unpaired)");
             if (!double.IsNaN(rep.MeanAnalogAtEdgeV))
             {
-                parts.Add("V@D" + (rising ? "\u2191" : "\u2193") + " = "
+                parts.Add("V@D" + (rising ? "\u2191" : "\u2193") + " midpoint estimate = "
                     + EngineeringFormat.Format(rep.MeanAnalogAtEdgeV, "V")
                     + " [" + EngineeringFormat.Format(rep.MinAnalogAtEdgeV, "V")
-                    + " .. " + EngineeringFormat.Format(rep.MaxAnalogAtEdgeV, "V") + "]");
+                    + " .. " + EngineeringFormat.Format(rep.MaxAnalogAtEdgeV, "V") + "]"
+                    + (rep.CaptureAlignment.AbsoluteDelayIsMeasurable ? "" : " (cross-domain timing unverified)"));
             }
 
             CorrelationText.Text = string.Join("   |   ", parts.ToArray());

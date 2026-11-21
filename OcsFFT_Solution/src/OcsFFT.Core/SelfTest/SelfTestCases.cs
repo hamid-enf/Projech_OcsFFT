@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -44572,6 +44572,14 @@ steps:
 
                 MixedCapture demoMso = MixedDemo.Generate(48000.0, 4800);
                 MixedCorrelationReport corrRep = MixedCorrelationMath.Analyze(demoMso, 0, 0, true);
+                MixedCorrelationReport unknownOrigin = MixedCorrelationMath.Analyze(
+                    new MixedCapture(demoMso.Analog, demoMso.Words, demoMso.SampleRateHz, demoMso.LaneCount), 0, 0, true);
+                SelfTest.Check(!unknownOrigin.DelayIsMeasured && double.IsNaN(unknownOrigin.MeanDelaySec)
+                    && unknownOrigin.MatchedDelayCount > 0,
+                    "MSO: an index pair without time-origin evidence cannot become physical skew");
+                SelfTest.Check(double.IsNaN(MixedCorrelationMath.Analyze(
+                    demoMso.WithSegmentLength(1024), 0, 0, true).AnalogFreqHz),
+                    "MSO: Core refuses multi-burst frequency and cross-domain timing");
                 double[] demoTrap = MeasurementDemo.Generate(48000.0, 2048);
                 DeepMeasureResult dm20_80 = DeepMeasure.AnalyzeWithThresholds(
                     demoTrap, 48000.0, ThresholdSet.Relative(20.0, 50.0, 80.0));
@@ -44585,7 +44593,10 @@ steps:
                     && Math.Abs(sweepBidir.AmplitudeAt(0.05) - 3.0) < 1e-12
                     && Math.Abs(sweepBidir.AmplitudeAt(0.1) - 1.0) < 1e-12
                     && MixedCorrelationMath.SamplesForDuration(0.025, 1000000.0, 16, 4000000) == 25000
-                    && corrRep.MatchedDelayCount >= 3 && Math.Abs(corrRep.MeanDelaySec) < (2.0 / 48000.0)
+                    && corrRep.MatchedDelayCount >= 3 && corrRep.DelayIsMeasured
+                    && corrRep.CaptureAlignment.Relation == TimeOriginRelation.SameAcquisition
+                    && corrRep.UnpairedDigitalEdges == 0
+                    && Math.Abs(corrRep.MeanDelaySec) < (0.25 / 48000.0)
                     && dm20_80.CycleCount > 10 && dm20_80.Cycles[0].RiseSeconds.HasValue
                     && Math.Abs(dm20_80.Cycles[0].RiseSeconds.Value - (6.0 / 48000.0)) < 1e-9,
                     "R179: LiveRecord.LatestContiguous + MeasureSegmented, SignalLabDacPlanner.PlanWithMath + bidirectional sweep continuity, MixedCorrelationMath, and DeepMeasure.AnalyzeWithThresholds");

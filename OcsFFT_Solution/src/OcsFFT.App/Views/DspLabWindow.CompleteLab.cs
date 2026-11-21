@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / DspLabWindow.CompleteLab.cs
 // ---------------------------------------------------------------------
 // Partial extension of DspLabWindow turning DSP Lab into a full
@@ -2357,8 +2357,9 @@ namespace Enf.OcsFFT.App.Views
             DdsSummaryBox.Text = _ddsResult.Summary + Environment.NewLine
                 + "Phase Increment Word (PINC): 0x" + _ddsResult.PhaseIncrementWord.ToString("X", CultureInfo.InvariantCulture)
                 + " (" + _ddsResult.PhaseIncrementWord + ")" + Environment.NewLine
-                + "Predicted Truncation SFDR: " + _ddsResult.PredictedSfdrDbc.ToString("F2", CultureInfo.InvariantCulture) + " dBc" + Environment.NewLine
-                + "Measured FFT SFDR        : " + _ddsResult.MeasuredSfdrDbc.ToString("F2", CultureInfo.InvariantCulture) + " dBc" + Environment.NewLine
+                + "Predicted SFDR: unavailable (no calibrated combined phase/output model)" + Environment.NewLine
+                + "Simulated windowed peak/spur estimate (leakage included): "
+                + _ddsResult.MeasuredSfdrDbc.ToString("F2", CultureInfo.InvariantCulture) + " dBc" + Environment.NewLine
                 + "Measured SNR / ENOB      : " + _ddsResult.SnrDb.ToString("F2", CultureInfo.InvariantCulture) + " dB / " + _ddsResult.EnobBits.ToString("F2", CultureInfo.InvariantCulture) + " bits";
         }
 
