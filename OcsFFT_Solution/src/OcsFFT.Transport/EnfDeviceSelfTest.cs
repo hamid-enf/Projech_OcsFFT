@@ -365,6 +365,7 @@ namespace Enf.OcsFFT.Transport
                         {
                             int rawSeen = 0, calibratedSeen = 0;
                             bool metadata = true, accepted = true;
+                            string observedMetadata = "no RAW event";
                             object sync = new object();
                             EventHandler<EnfRawAdcEventArgs> handler = delegate(object sender, EnfRawAdcEventArgs e)
                             {
@@ -374,6 +375,13 @@ namespace Enf.OcsFFT.Transport
                                 {
                                     rawSeen++;
                                     accepted &= ok;
+                                    observedMetadata = "index=" + e.FirstSampleIndex.ToString(CultureInfo.InvariantCulture)
+                                        + " estimated=" + e.SampleIndexEstimated
+                                        + " resolution=" + e.ResolutionBits.ToString(CultureInfo.InvariantCulture)
+                                        + " code=" + e.CodeBits.ToString(CultureInfo.InvariantCulture)
+                                        + " rate=" + e.SampleRateHz.ToString("R", CultureInfo.InvariantCulture)
+                                        + " channels=" + e.Channels.Length.ToString(CultureInfo.InvariantCulture)
+                                        + " id=" + (e.Channels.Length > 0 ? e.Channels[0].Id : "none");
                                     metadata &= e.FirstSampleIndex == 0 && !e.SampleIndexEstimated
                                         && e.ResolutionBits == bits && e.CodeBits == codeBits
                                         && e.SampleRateHz == 1000000 && e.Channels.Length == 1
@@ -389,8 +397,12 @@ namespace Enf.OcsFFT.Transport
                             byte[] data = bits == 8 ? new byte[] { 0x80, 0, 0x7F }
                                 : I16Data(short.MinValue, 0, short.MaxValue);
                             ushort flags = (ushort)(1 | ((bits == 8 ? EnfProtocol.FmtI8 : EnfProtocol.FmtI16) << 1));
+                            // A zero timestamp means "unavailable" in the
+                            // ENF protocol and correctly marks the axis
+                            // estimated. Exercise a real, nonzero first
+                            // timestamp to pin the asserted verified flag.
                             fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
-                                new byte[8], EnfProtocol.Chunk(0, data)));
+                                EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, data)));
                             WaitFor(delegate { lock (sync) return rawSeen == 1 && calibratedSeen == 1; }, 5000);
                             dev.Stop();
                             dev.RawAdcAvailable -= handler;
@@ -398,13 +410,17 @@ namespace Enf.OcsFFT.Transport
                             SelfTest.Check(drained && rawSeen == 1 && calibratedSeen == 1
                                 && metadata && accepted && pump.RefusedSamples == 0
                                 && dev.RawAdcHandlerFaults == 0,
-                                "RAW" + bits + ": fake board -> pre-calibration event -> writer, without blocking disk on receiver");
+                                "RAW" + bits + ": fake board -> pre-calibration event -> writer, without blocking disk on receiver",
+                                observedMetadata + " seen=" + rawSeen + "/" + calibratedSeen
+                                    + " accepted=" + accepted + " drained=" + drained
+                                    + " refused=" + pump.RefusedSamples
+                                    + " faults=" + dev.RawAdcHandlerFaults);
                         }
                         var codes = new List<short>();
                         RawAdcInspection file = RawAdcJournal.Inspect(path, delegate(RawAdcBlock block)
                         { codes.AddRange(block.Codes); });
                         SelfTest.Check(file.Sealed && file.Samples == 3 && file.ResolutionBits == bits
-                            && file.CodeBits == codeBits && codes.Count == 3
+                            && file.CodeBits == codeBits && !file.IndexEstimated && codes.Count == 3
                             && codes[0] == (bits == 8 ? -128 : short.MinValue)
                             && codes[1] == 0 && codes[2] == (bits == 8 ? 127 : short.MaxValue),
                             "RAW" + bits + ": signed ADC extrema survive real ENF parser and archive exactly");
