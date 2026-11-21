@@ -1862,6 +1862,12 @@ namespace Enf.OcsFFT.Transport
                     catch (InvalidOperationException ex) { queueRefused = ex.Message.Contains("overflow"); }
                     SelfTest.Check(prefixDrained && queueRefused && devCal.LogicPushQueueRejectedEvents == 1,
                         "logic push: host preserves the queued prefix and reports unknown overflow after it");
+                    bool terminalOverflow = false;
+                    try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
+                    catch (InvalidOperationException ex)
+                    { terminalOverflow = ex.Message.Contains("STOP and re-arm"); }
+                    SelfTest.Check(terminalOverflow && devCal.LogicPushResumedGaps == 0,
+                        "A1: push overflow is terminal; a nonzero successor cannot silently rebase the verified prefix");
                     // Arm resets the test queue and sequence before the next test.
                     fakeCal.LogicStreamArmStatus = EnfProtocol.StOk;
                     string resetRefusal;

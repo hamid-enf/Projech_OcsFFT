@@ -371,10 +371,9 @@ namespace Enf.OcsFFT.Transport
             get { return Interlocked.Read(ref _logicPushByteBudgetRefusals); }
         }
 
-        /// <summary>R668 (A-PC-08): discontinuities the push leg has
-        /// declared and RESUMED across, rather than ending the run. Each
-        /// one is a seam in the capture with a known event count and an
-        /// unknown sample count.</summary>
+        /// <summary>Compatibility counter for the withdrawn push-queue
+        /// resume path. Always zero for a new run: overflow is terminal
+        /// because the successor sequence origin is not certifiable.</summary>
         public long LogicPushResumedGaps
         {
             get { return Interlocked.Read(ref _logicPushResumedGaps); }
@@ -690,47 +689,16 @@ namespace Enf.OcsFFT.Transport
                 }
                 else if (_logicPushQueueOverflowed)
                 {
-                    // =========================================================
-                    // R668 (A-PC-08): THE RUN NO LONGER DIES HERE.
-                    //
-                    // The old code latched _logicPushQueueOverflowed until
-                    // the next ARM and threw on every call after the prefix
-                    // drained. One slow repaint therefore ended the capture:
-                    // the operator's only route back was to stop and re-arm,
-                    // losing everything after the stall as well as the burst
-                    // that caused it. The refusal was honest about the hole
-                    // and silent about the hours of good data it then threw
-                    // away.
-                    //
-                    // Honest continuation is available and was not taken.
-                    // The queue is empty now, which means the prefix has
-                    // been fully delivered; the events rejected during the
-                    // episode are COUNTED; and every event carries its own
-                    // u16 PushSeq, so the first event after the gap
-                    // re-establishes the ledger by itself — R613's serial
-                    // arithmetic does not care that something was missed, it
-                    // only cares what the next number is.
-                    //
-                    // So: declare the seam, clear the episode, and keep
-                    // going. The caller still gets the exception — it is the
-                    // only way to make a seam impossible to miss, and the
-                    // existing consumer already treats it as a
-                    // discontinuity — but the NEXT call works instead of
-                    // throwing the same sentence forever. The sequence
-                    // ledger is reset so the first event after the gap is
-                    // adopted as a new origin and declared unverified
-                    // (R667/A-PC-01's machinery, reused exactly).
-                    // =========================================================
+                    // The previously advertised rebase was not real: while
+                    // pushActive, the next sequence must start at zero and
+                    // its post-overflow nonzero value threw. The Live caller
+                    // treats this exception as terminal anyway. Keep the
+                    // verified prefix, reject the unverifiable suffix, and
+                    // require an explicit STOP and new ARM to reset ownership.
                     long rejected = Interlocked.Read(ref _logicPushQueueRejectedEvents);
                     long episode = _logicPushPendingGapEvents;
                     long bytePressure = Interlocked.Read(ref _logicPushByteBudgetRefusals);
-                    _logicPushQueueOverflowed = false;
-                    _logicPushPendingGapEvents = 0;
-                    _logicPushHasSequence = false;
-                    _logicPushHasSample = false;
-                    _logicPushOriginUnverified = true;
-                    if (_logicPushResumedGaps < long.MaxValue) _logicPushResumedGaps++;
-                    throw new InvalidOperationException("Logic push queue overflowed on the host; retained events were drained, "
+                    throw new InvalidOperationException("Logic push queue overflowed on the host; retained prefix drained, "
                         + (rejected == long.MaxValue ? ">=" : "") + rejected.ToString(CultureInfo.InvariantCulture)
                         + " event(s) rejected; missing sample count and continuity are unknown."
                         + " This episode rejected " + episode.ToString(CultureInfo.InvariantCulture)
@@ -740,8 +708,7 @@ namespace Enf.OcsFFT.Transport
                                 + " of them for the " + (LogicPushQueueByteBudget >> 20).ToString(CultureInfo.InvariantCulture)
                                 + " MiB byte budget, not the event cap)")
                             : "")
-                        + "; the stream RESUMES after this seam and the next event's"
-                        + " sequence origin is unverified.");
+                        + "; STOP and re-arm are required before a new run. No post-overflow sample is joined to this prefix.");
                 }
             }
             if (ev == null)

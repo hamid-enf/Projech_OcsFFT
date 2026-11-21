@@ -5741,11 +5741,9 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             catch (Exception) { }   // a diagnostic may never break the status line
-            // R668 (A-PC-05/A-PC-08): the host push queue's own pressure
-            // and its resumed seams. The event cap was never the only
-            // bound that mattered and the overflow was never the end of
-            // the run; both of those are now true in the code, so both
-            // have to be visible here or they are true in private.
+            // Host push queue pressure remains visible. Overflow is terminal:
+            // no successor can be joined to the preserved prefix without a
+            // certified new origin, even in the Continue loss policy.
             try
             {
                 Enf.OcsFFT.Transport.EnfDevice qDev =
@@ -5754,7 +5752,6 @@ namespace Enf.OcsFFT.App.Views
                 {
                     long peak = qDev.LogicPushPeakQueuedBytes;
                     long byteRefusals = qDev.LogicPushByteBudgetRefusals;
-                    long resumed = qDev.LogicPushResumedGaps;
                     long live = qDev.LogicPushQueuedBytes;
                     if (peak > 0L)
                     {
@@ -5773,7 +5770,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         loss += "  \u00b7  OVERFLOWING NOW: "
                             + pending.ToString("N0", CultureInfo.InvariantCulture)
-                            + " event(s) refused in the current episode, seam not yet declared";
+                            + " event(s) refused; verified prefix only, STOP and re-arm required";
                     }
                     if (byteRefusals > 0L)
                     {
@@ -5781,14 +5778,6 @@ namespace Enf.OcsFFT.App.Views
                             + byteRefusals.ToString("N0", CultureInfo.InvariantCulture)
                             + " event(s) refused with the 16,384-event cap still "
                             + "unfilled \u2014 the bound that bit was the memory one";
-                    }
-                    if (resumed > 0L)
-                    {
-                        loss += "  \u00b7  RESUMED ACROSS "
-                            + resumed.ToString("N0", CultureInfo.InvariantCulture)
-                            + " declared seam(s): the run continued after the "
-                            + "overflow instead of ending, and each seam's sample "
-                            + "count is UNKNOWN";
                     }
                 }
             }

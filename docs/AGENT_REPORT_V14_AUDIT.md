@@ -145,3 +145,36 @@
 - **T2/V1:** `.enfla` v1/v2 هنوز origin و gap length را **typed** ذخیره نمی‌کند؛ بازکردن دوباره به زمان retained برمی‌گردد. save/load عمیق، view/hover/measure، فیلتر در cutهای متفاوت، performance و screenshot/latency WPF تأیید نشده‌اند؛ در وضعیت باز می‌مانند. نرخ واقعی/فیزیکیِ برد و صحت پروتکل‌ها نیز با این اجراها تأیید نشده‌اند.
 
 **شواهد بعد از آخرین تغییر Core و قبل از این ویرایش سند:** build Transport+Core/net472 با reference assemblies **۰ warning/۰ error**؛ `ReportedSelfTestProbe --section 'Logic analyzer & decoders'` **822/0** (model، ۲۴۰ skipped)، `--section 'Capture & session'` **1404/0** (۲۲۵ skipped)، Core همراه fake-wire `LogicTriggerTransportTests` **857/0** و `LogicRecordIntegrityProbe` **24/0**. پنج guard Python **42/0**؛ mirror bit-cell «all laws hold»؛ XML XAML و tree-sitter دو code-behind بدون خطای syntax؛ `git diff --check` موفق. در این محیط metadata WPF واقعی موجود نیست و **build/اجرا/تصویر Windows WPF، soak، firmware و برد/USB انجام نشد**. این اعداد assertionهای مصنوعی‌اند، نه گواهی رفع تمام مسائل گزارش.
+
+## ممیزی تکمیلی بندبه‌بند متن خام (۲۰۲۶-۱۱-۱۶، پس از `47525b8`)
+
+این بخش نسبت به اعداد و گزاره‌های قدیمی‌تر بالا **ارجح است**. بررسی یعنی تطبیق ادعا با مسیر فعلی، اجرای آزمون مستقلِ در دسترس یا ثبت محدودیت؛ به معنی تأیید WPF/برد نیست. جدول‌ها عمداً موارد باز را از موارد اصلاح‌شده جدا می‌کنند. شماره‌های F مربوط به ۱۲ بند ابتدایی متن خام‌اند و A/D/V/T به بخش Verdict همان فایل؛ LAهای تاریخی بخش‌های بالا جایگزین آن‌ها نیستند.
+
+| بند متن خام | نتیجهٔ بازبینی کد فعلی / مرز ادعا |
+|---|---|
+| F-01 | subscription هر دو TextBox یک‌وایر به `OnPageSettingText` اضافه شده؛ guard سورس پاس. تعامل WPF اجرا نشده. |
+| F-02، F-03، F-04، F-06 | همان‌طور که متن خام تصریح کرده **false positive / cleared**: wiring Parallel، laneهای صریح، گزینه‌های decoder بدون option و کانال‌های merge را نباید به‌عنوان باگِ باز دوباره گزارش کرد. این ردّ ادعا گواه انطباق همهٔ decoderها نیست. |
+| F-05 | عیب regex در mirror LIN، نه محصول؛ mirror اصلاح و guard قبلی پاس. |
+| F-07 | subscription تکراری ۱۷ کنترل حذف شد؛ دو بار schedule شدن یک debounce مشکل correctness ثابت‌شده نبود. |
+| F-08 | پیش‌فرض عرض Parallel در XAML اکنون ۸ مطابق decoder؛ مقایسهٔ خودکار *تمام* defaultهای UI/decoder و WPF demo matrix هنوز نداریم. |
+| F-09، F-10، F-11 | CAN FD در پنل 500k/2M و demo مستقل 125k/500k است؛ reset type-switch برای گزینه‌های مربوط و restore یک‌وایر از config اصلاح شد. نرخ واقعی یا اثر وراثت گزینه‌ها در UI تعاملی آزموده نشد. |
+| F-12 | budget راهنماهای bit-cell Parallel و شمار حذف‌ها اصلاح شد؛ سقف تولید همهٔ نتایج decoder در مبدأ یا benchmark storm تضمین نشده. |
+| A1 | poll کوتاه/duplicate/late/wrap و فشار صف fake-wire بررسی شد. تلاشِ قبلیِ resume پس از overflow با الزام sequence صفر متناقض بود؛ اکنون **prefixِ تأییدشده تخلیه، سپس overflow terminal تا STOP و ARM مجدد**. تست ARM **861/0**، queue **7/0** و mirror queue **45/0**. `LogicPushResumedGaps` برای سازگاری API باقی است ولی در این سیاست نباید افزایش یابد؛ UI دیگر وعدهٔ «RESUMED ACROSS» نمی‌دهد. بازپیوستن در همان ARM هنوز پیاده‌سازی نشده، حتی اگر متن خام پیشنهاد داده باشد؛ حفظ دادهٔ تأییدشده بر ادعای rebase بدون پروتکل اولویت دارد. |
+| A2 | ARM بی‌ACK و STOP نامطمئن fail-closed، guardهای `OnCapture`/`StartLive` و hold نسبی بررسی شده‌اند؛ **lease واحد برای کل transaction، completion route قطعیِ Join/Close و fault injection scheduler در WPF نداریم**. نتیجهٔ callback بسته‌شده به‌تنهایی اثبات hold leak نیست. |
+| A3 | نرخ block ناسازگار رد می‌شود؛ epoch نرخ/اعتبار lane در هر block و contract ذخیره‌شدهٔ آن وجود ندارد. multi-rate و lane-change برد آزموده نشده. |
+| A4 | budget تخصیص، known/unknown hole، drain/flush tail با آزمون Core پوشش یافت؛ آزمون هم‌زمانی UI/producer و profiler حافظه موجود نیست. |
+| A5 | Stop-on-loss از Follow مستقل و پیش از چرخش prefix بررسی می‌شود؛ **Hold trigger هنوز با هویت مطلق، versionِ فیلتر و markerِ frozen مشترک نشده**. برای Normal/Auto/Hold یا Stop timeout تست UI نداریم. |
+| D1 | gate/search دیگر hex متن diagnostic یا row نامطمئن را payload معتبر نمی‌خواند؛ Modbus parity حتی با CRC/LRC صحیح fault است؛ matching event/adapter مصنوعی **21/0**. هنوز قرارداد typed payload/validity/frame/instance مشترک بین ۱۸ decoder وجود ندارد و golden مستقل همهٔ پروتکل‌ها موجود نیست. |
+| D2 | guard تازه `RtuTrailingIdleObserved` برای candidate RTU سکوت t3.5 و عدم seam را در *همان slice* الزام می‌کند؛ batch دارای seam را برای Manchester رد می‌کند؛ تست Logic **826/0** شامل guard. **محدودیت مهم:** وقتی seam خارج slice بعدی افتاده باشد، هیچ state سراسریِ «Manchester از این seam گذشته» حمل نمی‌شود؛ RTU نیز بدون oracle سرحدها فقط با idle داخل slice قضاوت می‌شود. whole/split/Stop equivalence یا تضمین bytes پس از هر discontinuity ثابت نشده. |
+| D3 | raw پیش از gate فایل finite منتشر می‌شود و scanner پیش از tick نخست ساخته می‌شود؛ `FinishDecodedGate.Wait(10000)` و drain synchronous/Join روی dispatcher باقی‌اند. cancel/edit/remove/close، ownership نسل و حفظ رکورد در WPF باید fault-injection شود. |
+| D4 | حتی one-window suffix از `SliceCapture`/ownership عبور می‌کند؛ **planned coverage != verified coverage**، خطا/skip/cap و instance/version هنوز جدا گزارش نمی‌شوند، کلیک‌های هم‌زمان و نتایج دیررس نیاز به آزمایش UI دارند. |
+| T1 | elapsed origin و known/unknown gaps پیش از tail و CSV/VCD در Core سنجیده شده‌اند؛ export مصنوعی **16/0**. طول hole و origin را در فایل v1/v2 بازنمی‌توان بازیافت. |
+| T2 | Save payload با دو گذر checksum/write و بافر ۶۴ KiB انجام می‌شود؛ تست ۱۸٬۰۰۱ word و ۱۸٬۰۰۰ seam از مرز chunk عبور کرده و Capture **1404/0**. **باز:** load/seam buffer، کار synchronous UI، فایل موجود در disk-full/cancel و نسخهٔ typed provenance/round-trip زمان. نبود اندازه‌گیری OOM/latency را نباید به «رفع کامل حافظه» تعبیر کرد. |
+| V1 | sampleِ ignore شده در hover/refresh readout پنهان می‌ماند؛ hover span، readout cycle و برچسب level اگر mask را قطع کنند suppress می‌شوند. ۴۳ guard Python پاس؛ این‌ها آزمون pixel/input WPF نیستند. **باز:** zoom کسریِ تک‌sample، policy مشترک click/measure/frozen guide، اختلاف فیلتر full/slice، provenance stats و هزینهٔ projection UI. |
+| V2 | demo UART idle-high و checkِ محدود سه decoder/exception اصلاح شده؛ نه demo matrix هجده‌تایی است، نه stimulus تأیید فیزیکی. |
+
+### شواهد و آزمون‌های این دور، با شکست‌ها
+
+- بعد از D2/T2، build Roslyn/net472 Transport+Core **۰ warning / ۰ error**، بخش `Capture & session` **1404 passed / 0 failed / 225 skipped** و `Logic analyzer & decoders` **826 passed / 0 failed / 240 skipped**. پس از A1، fake ARM **861/0**. این‌ها مدل مصنوعی‌اند؛ chart و status UI بعد از آن build واقعی WPF نشده‌اند.
+- پنج ماژول targeted Python (`test_live_wiring`, `test_v14_new_logic_wiring`, `test_logic_integration`, `test_frozen_decoder_guides`, `test_v14_closure_guards`) پس از به‌روزرسانی assertionهای hover **43/0**؛ mirror `mirror_r668_queue_bounds.py` با انتظار terminal **45/0**. `LogicPushQueueProbe` **7/0**، `LogicGapExportProbe` **16/0**، `DecodeEventIntegrityProbe` **21/0**؛ `git diff --check` موفق. `LogicRecordIntegrityProbe` **24/0** متعلق به دور قبلی است و بعد از این ویرایش‌ها دوباره اجرا نشده.
+- اجرای *pure* `tools/NativeChartProbe/run_linux.py` با runtime Core 3.1 موجود شکست کامپایل `Rect`/`Point` در `NativeDecodeRibbon.cs` داشت؛ reference واقعی WPF در این محیط موجود نیست. این شکست نه پاس محسوب می‌شود و نه شاهد regression این تغییرات chart؛ اجرای WPF واقعی/تصویر، board/USB، soak و full static suite همچنان **انجام نشده**.

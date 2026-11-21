@@ -1,4 +1,4 @@
-﻿// Logic Analyzer's primary renderer. No SciChart surface, series, axis or annotation.
+// Logic Analyzer's primary renderer. No SciChart surface, series, axis or annotation.
 // Geometry is projected by Charting.Native from retained source words; a dense
 // interval is explicitly counted density, never a fabricated step waveform.
 using System;
@@ -213,7 +213,17 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 double sourceAt = (T(_hoverX) - _t0) * _rate;
                 if (Finite(sourceAt) && sourceAt >= 0 && sourceAt <= _words.Length - 1)
-                    UpdateHoverReadout(_hoverLane, (int)Math.Floor(sourceAt));
+                {
+                    int hoverSample = (int)Math.Floor(sourceAt);
+                    if (IsIgnoredAt(_hoverLane, _t0 + hoverSample / _rate))
+                    {
+                        _hoverReadout = "Ignored decoded value on D" + _hoverLane
+                            + "\nRaw interval withheld from this chart view; original acquisition retained.";
+                        _hoverPairComplete = false;
+                        ToolTip = null;
+                    }
+                    else UpdateHoverReadout(_hoverLane, hoverSample);
+                }
                 else ClearHover();
             }
         }
@@ -513,7 +523,8 @@ namespace Enf.OcsFFT.Charting.Views
                 if (highEnd >= limit || highEnd >= run.SegmentEnd) break;
                 int lowEnd = highEnd;
                 while (lowEnd < limit && (_words[lowEnd] & mask) == 0) lowEnd++;
-                if (lowEnd >= limit || lowEnd >= run.SegmentEnd) break;
+                if (lowEnd >= limit || lowEnd >= run.SegmentEnd
+                    || IgnoredIntersects(lane, cursor, lowEnd)) break;
                 highSamples += highEnd - cursor;
                 lowSamples += lowEnd - highEnd;
                 cycles++;
@@ -546,7 +557,7 @@ namespace Enf.OcsFFT.Charting.Views
                 int lastKnown = (end < _words.Length && !IsSeam(end)) ? end : end - 1;
                 double a = Math.Max(plot.Left, X(_t0 + start / _rate));
                 double b = Math.Min(plot.Right, X(_t0 + lastKnown / _rate));
-                if (b - a >= 16)
+                if (b - a >= 16 && !IgnoredIntersects(lane, start, lastKnown))
                 {
                     FormattedText text = level == 0 ? zero : one;
                     double ty = y + (level == 0 ? Math.Min(h * .53, h - 12) : h * .3);
@@ -570,12 +581,32 @@ namespace Enf.OcsFFT.Charting.Views
             int sample = (int)Math.Floor(sourceAt);
             LevelRun run;
             if (!TryLevelRun(_hoverLane, sample, out run)) return;
-            if (run.StartIsEdge && run.EndIsEdge)
+            if (IsIgnoredAt(_hoverLane, _t0 + sample / _rate)) return;
+            if (run.StartIsEdge && run.EndIsEdge
+                && !IgnoredIntersects(_hoverLane, run.Start, run.End))
                 DrawHoverSpan(dc, run.Start, run.End, run.Level, _hoverLane,
                     plot.Top + row * h, h, plot);
-            if (run.EndIsEdge && run.NextEndIsEdge && run.NextEnd > run.End)
+            if (run.EndIsEdge && run.NextEndIsEdge && run.NextEnd > run.End
+                && !IgnoredIntersects(_hoverLane, run.End, run.NextEnd))
                 DrawHoverSpan(dc, run.End, run.NextEnd, 1 - run.Level,
                     _hoverLane, plot.Top + row * h, h, plot);
+        }
+
+        private bool IsIgnoredAt(int lane, double time)
+        {
+            foreach (DecodedSkipRegion skip in _decodedSkips)
+                if (skip.Lane == lane && time >= skip.StartSeconds && time < skip.EndSeconds)
+                    return true;
+            return false;
+        }
+
+        private bool IgnoredIntersects(int lane, int start, int end)
+        {
+            double from = _t0 + start / _rate, to = _t0 + end / _rate;
+            foreach (DecodedSkipRegion skip in _decodedSkips)
+                if (skip.Lane == lane && from < skip.EndSeconds && to > skip.StartSeconds)
+                    return true;
+            return false;
         }
 
         private void DrawHoverSpan(DrawingContext dc, int start, int end,
@@ -962,6 +993,15 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (_words == null || index < 0 || index >= _words.Length || _rate <= 0)
             { ClearHover(); return; }
+            if (IsIgnoredAt(lane, _t0 + index / _rate))
+            {
+                _hoverReadout = "Ignored decoded value on D" + lane
+                    + "\nRaw interval withheld from this chart view; original acquisition retained.";
+                _hoverPairComplete = false;
+                ToolTip = null;
+                InvalidateVisual();
+                return;
+            }
             string detail = "D" + lane + " · level " + ((_words[index] >> lane) & 1u)
                 + " · t " + Tick(_t0 + index / _rate)
                 + " · sample " + index.ToString("N0", CultureInfo.InvariantCulture)
@@ -969,7 +1009,8 @@ namespace Enf.OcsFFT.Charting.Views
                 + (IsSeam(index) ? "\nSeam: continuity unknown." : "");
             bool pairComplete = false;
             LevelRun run;
-            if (TryLevelRun(lane, index, out run))
+            if (TryLevelRun(lane, index, out run)
+                && !IgnoredIntersects(lane, run.Start, run.NextEnd))
             {
                 bool complete = run.StartIsEdge && run.EndIsEdge && run.NextEndIsEdge
                     && run.NextEnd > run.End;
@@ -1062,16 +1103,15 @@ namespace Enf.OcsFFT.Charting.Views
                     }
                     int index = (int)Math.Floor(sourceAt);
                     double hoverTime = _t0 + index / _rate;
-                    foreach (DecodedSkipRegion skip in _decodedSkips)
-                        if (skip.Lane == lane && hoverTime >= skip.StartSeconds && hoverTime < skip.EndSeconds)
-                        {
-                            _hoverReadout = "Ignored decoded value on D" + lane
-                                + "\nRaw interval withheld from this chart view; original acquisition retained.";
-                            _hoverPairComplete = false;
-                            ToolTip = null;
-                            InvalidateVisual();
-                            return;
-                        }
+                    if (IsIgnoredAt(lane, hoverTime))
+                    {
+                        _hoverReadout = "Ignored decoded value on D" + lane
+                            + "\nRaw interval withheld from this chart view; original acquisition retained.";
+                        _hoverPairComplete = false;
+                        ToolTip = null;
+                        InvalidateVisual();
+                        return;
+                    }
                     UpdateHoverReadout(lane, index);
                 }
                 else ClearHover();

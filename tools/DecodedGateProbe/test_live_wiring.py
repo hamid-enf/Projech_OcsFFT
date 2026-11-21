@@ -99,7 +99,9 @@ class LiveGateWiring(unittest.TestCase):
         self.assertNotIn('mask |= 1u << pin.Value;', ui)
         self.assertIn('LaneChart.SetIgnoredDecodedSpans(ignoredSpans);', ui)
         self.assertIn('SetDecodedGateOverlay(_displayGateFromSeconds, _displayGateToSeconds,', app)
-        self.assertIn('if (skip.Lane == lane && hoverTime >= skip.StartSeconds', chart)
+        self.assertIn('if (IsIgnoredAt(lane, hoverTime))', chart)
+        self.assertIn('if (IsIgnoredAt(_hoverLane, _t0 + sample / _rate)) return;', chart)
+        self.assertIn('&& !IgnoredIntersects(_hoverLane, run.Start, run.End)', chart)
         self.assertIn('(_decodedGateEnd ?? double.PositiveInfinity)', chart)
 
 

@@ -88,6 +88,14 @@ class NewLogicWiring(unittest.TestCase):
         self.assertIn('GateScanGuard((int)rate, _finiteGateJob)', gate)
         self.assertIn('int guard = GateScanGuard(_gateRate,', gate)
 
+    def test_stateless_boundary_never_certifies_manchester_or_rtu_by_slice_end(self):
+        gate = (APP / 'LogicAnalyzerWindow.DecodedGate.cs').read_text(encoding='utf-8-sig')
+        coverage = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedGateCoverage.cs').read_text()
+        self.assertIn('job.Decoder is ManchesterDecoder && seams.Length != 0', gate)
+        self.assertIn('DecodedGateCoverage.RtuTrailingIdleObserved(capture, row, rtuBaud)', gate)
+        self.assertIn('foreach (int seam in seams)', coverage)
+        self.assertIn('if (capture.Level(row.Lane, (int)i) != 1) return false;', coverage)
+
     def test_filter_debounces_and_counts_in_single_pass(self):
         handler = UI[UI.index('private void OnDecodeFilterChanged('):UI.index('private void OnDecodeRowSelected(')]
         self.assertIn('_decodeFilterTimer.Start()', handler)

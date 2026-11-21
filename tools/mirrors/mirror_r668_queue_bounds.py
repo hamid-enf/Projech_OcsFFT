@@ -11,14 +11,13 @@ A-PC-05  THE QUEUE COUNTED BOXES AND CALLED IT A MEMORY BOUND.
          thing standing between a slow consumer and the process's
          address space was the firmware's choice of block size.
 
-A-PC-08  AND WHEN IT DID OVERFLOW, THE CAPTURE WAS OVER.
-         The overflow flag latched until the next arm. Every later
-         WaitDequeueLogicStreamPush threw the same sentence, so one
-         slow repaint — a window drag, a GC pause, an operator opening
-         a menu — discarded every sample that arrived afterwards. The
-         throw was correct about the past and wrong about the future:
-         a declared seam is a reason to distrust continuity ACROSS it,
-         not a reason to end the run.
+A-PC-08  OVERFLOW CANNOT BE SILENTLY REBASED.
+         The attempted resume reset the sequence ledger but still required
+         the next active-push event to start at zero. In real traffic it
+         would throw, after falsely promising continuation. The chosen
+         policy is fail-closed: drain the verified prefix, declare its
+         successor unverified and require STOP plus a new ARM. A future
+         explicit resynchronisation protocol needs separate evidence.
 
 A-PC-11  THE ADVICE EXISTED, IN A WINDOW THAT COULD NOT ACT ON IT.
          Since R499 the Digital Output window has computed the
@@ -138,97 +137,66 @@ check("Q7", OVERHEAD > 0,
 
 
 # =====================================================================
-# 2. A-PC-08 — latched versus resumable, over a run
+# 2. A-PC-08 — terminal overflow and explicit new ARM
 # =====================================================================
 class Queue(object):
-    def __init__(self, latching):
-        self.latching = latching
+    """Model the queue admission order, not a physical board or a rebase.
+
+    The wire has no certified next sequence after a host-side refusal.
+    A successor is admissible only when a new ARM establishes a new origin.
+    """
+    def __init__(self):
         self.q = []
         self.over = False
-        self.bytes = 0
         self.rejected = 0
-        self.episode = 0
-        self.seams = 0
-        self.delivered = 0
-        self.origin_unverified = False
+        self.delivered = []
 
-    def produce(self, block):
-        cost = OVERHEAD + block
-        if self.over or len(self.q) >= CAP or self.bytes + cost > BUDGET:
+    def produce(self, sequence):
+        if self.over or len(self.q) >= CAP:
             self.over = True
             self.rejected += 1
-            self.episode += 1
-            return
-        self.q.append(block)
-        self.bytes += cost
+            return False
+        self.q.append(sequence)
+        return True
 
     def consume(self):
         if self.q:
-            b = self.q.pop(0)
-            self.bytes -= OVERHEAD + b
-            self.delivered += 1
-            return True
+            item = self.q.pop(0)
+            self.delivered.append(item)
+            return item
         if self.over:
-            if self.latching:
-                raise RuntimeError("latched: the capture is over")
-            self.over = False
-            self.episode = 0
-            self.seams += 1
-            self.origin_unverified = True
-            raise RuntimeError("seam declared; the stream resumes")
-        return False
+            raise RuntimeError("verified prefix only: STOP and re-arm required")
+        return None
 
+    def rearm(self):
+        self.q = []
+        self.over = False
+        self.rejected = 0
+        self.delivered = []
 
-def run(latching, stall_at=200, stall_len=40000, total=120000, block=4096,
-        catch_up=3):
-    """One stall in a 120000-event capture. Outside the stall the
-    consumer runs FASTER than the producer — which is the only reason
-    a stall is temporary rather than terminal, and the assumption the
-    latching rule quietly discarded."""
-    qq = Queue(latching)
-    dead = False
-    for i in range(total):
-        qq.produce(block)
-        if stall_at <= i < stall_at + stall_len or dead:
-            continue
-        for _ in range(catch_up):
-            try:
-                if not qq.consume():
-                    break
-            except RuntimeError as e:
-                if "capture is over" in str(e):
-                    dead = True
-                break
-    return qq, dead
-
-
-old_q, old_dead = run(True)
-new_q, new_dead = run(False)
-print("    one stall in a 120000-event capture:")
-print("      latching: %6d events delivered, capture dead=%s"
-      % (old_q.delivered, old_dead))
-print("      resumable: %6d events delivered, %d declared seam(s)"
-      % (new_q.delivered, new_q.seams))
-check("Q8", old_dead and not new_dead,
-      "the latching rule ends the capture at the first stall; the "
-      "resumable rule does not")
-check("Q9", new_q.delivered > old_q.delivered * 4,
-      "and delivers over four times as many events from the SAME "
-      "stream — every one of them after the seam was data the old "
-      "rule threw away for a stall that had already ended")
-check("Q10", new_q.seams >= 1,
-      "the seam is still DECLARED: this is not silent recovery, which "
-      "would be a worse bug than the one being fixed")
-check("Q11", new_q.origin_unverified,
-      "and the first event after the seam is adopted as an UNVERIFIED "
-      "origin — R667's A-PC-01 machinery, reused rather than "
-      "reinvented")
-
-# a seam must not be reported as a sample count
-check("Q12", not hasattr(new_q, "missing_samples"),
-      "nothing anywhere converts the gap into a number of lost "
-      "samples: the payload of a rejected event is unknown, so its "
-      "sample count is unknown")
+q = Queue()
+for i in range(CAP):
+    assert q.produce(i)
+check("Q8", not q.produce(CAP) and q.over and q.rejected == 1,
+      "the first overflow rejects rather than overwriting the oldest event")
+check("Q9", not q.produce(CAP + 1) and q.rejected == 2,
+      "later traffic cannot be silently adopted in the same ARM")
+for i in range(CAP):
+    assert q.consume() == i
+check("Q10", q.delivered == list(range(CAP)),
+      "the entire verified prefix is delivered in original order")
+for _ in range(2):
+    try:
+        q.consume()
+        refused = False
+    except RuntimeError:
+        refused = True
+    assert refused
+check("Q11", q.over and q.rejected == 2,
+      "empty overflow stays terminal across repeated consumer calls")
+q.rearm()
+check("Q12", q.produce(0) and q.consume() == 0 and not q.over,
+      "only explicit re-arm starts a new certified sequence-zero run")
 
 # =====================================================================
 # 3. A-PC-11 — the offer, as arithmetic
@@ -297,30 +265,21 @@ for prop in ("LogicPushQueuedBytes", "LogicPushPeakQueuedBytes",
     check("Q24", ("public long " + prop) in elog_code,
           "the host can read %s" % prop)
 
-check("Q25", "_logicPushQueueOverflowed = false;" in elog_code
-      and "_logicPushOriginUnverified = true;" in elog_code
-      and "if (_logicPushResumedGaps < long.MaxValue) _logicPushResumedGaps++;" in elog_code,
-      "A-PC-08: the drain CLEARS the overflow, adopts an unverified "
-      "origin and counts the seam, in that order")
-check("Q26", "the stream RESUMES after this seam" in elog,
-      "and the exception says the run continues — the old sentence "
-      "left a reader to assume the opposite")
+overflow_branch = elog_code.split("else if (_logicPushQueueOverflowed)", 1)[-1].split("if (ev == null)", 1)[0]
+check("Q25", "_logicPushQueueOverflowed = false;" not in overflow_branch
+      and "_logicPushHasSequence = false;" not in overflow_branch,
+      "A-PC-08: a failed push run retains its overflow latch and never silently rebases")
+check("Q26", "STOP and re-arm are required before a new run" in elog,
+      "the exception promises a terminal verified prefix, not a fake resumed run")
 check("Q27", "This episode rejected " in elog,
       "with this episode's own count, not only the run total: the "
       "run total cannot distinguish one bad stall from forty small "
       "ones")
 check("Q28", "byte budget, not the event cap" in elog,
       "and it attributes the episode to the bound that actually fired")
-# The reset also appears at the ARM site, where it is ordinary. The
-# law is about the DRAIN: slice the seam block and look only there.
-seam_at = elog_code.find("_logicPushQueueOverflowed = false;\n                    _logicPushPendingGapEvents = 0;")
-seam_block = elog_code[seam_at:seam_at + 700] if seam_at >= 0 else ""
-check("Q29", "_logicPushHasSequence = false;" in seam_block
-      and "_logicPushHasSample = false;" in seam_block
-      and "_logicPushOriginUnverified = true;" in seam_block,
-      "the sequence ledger is reset INSIDE the seam block — so the "
-      "next event cannot be diffed against a pre-gap number, and the "
-      "identical reset at the arm site cannot stand in for it")
+check("Q29", "_logicPushQueueOverflowed = false;" not in overflow_branch
+      and "ResetLogicPushQueue();" not in overflow_branch,
+      "the overflow branch cannot make the next push event look like a clean new stream")
 
 offer = read(OFFER)
 offer_code = code_only(offer)
@@ -357,10 +316,10 @@ check("Q37", "LogicRateExchange.VerdictFor(" in la,
 check("Q38", "double capturedRate = Fs;" in la,
       "and compares it against the rate this capture is ACTUALLY "
       "running at — the one number the publishing window cannot know")
-check("Q39", "LogicPushPeakQueuedBytes" in la and "LogicPushResumedGaps" in la
-      and "OVERFLOWING NOW" in la,
-      "and the same status line carries the queue's live pressure, "
-      "its peak, and the seams it has survived")
+check("Q39", "LogicPushPeakQueuedBytes" in la and "OVERFLOWING NOW" in la
+      and "verified prefix only, STOP and re-arm required" in la
+      and "RESUMED ACROSS" not in la,
+      "the status names terminal overflow and does not promise a resumed seam")
 
 print()
 print("-" * 72)

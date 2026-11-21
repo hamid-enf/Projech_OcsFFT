@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Capture / LaSessionFile.cs
 // ---------------------------------------------------------------------------
 // R180 (L9, the micro-closures): the .enfla container — the LA session,
@@ -107,21 +107,10 @@ namespace Enf.OcsFFT.Core.Capture
             int segmentCount = document.SegmentStarts == null ? 0 : document.SegmentStarts.Length;
             bool modern = document.WordsAreUnfiltered || segmentCount > 0;
 
-            // R97 (S17a4-04, his catch): the words ARE little-endian 4-byte
-            // groups on every supported platform — Buffer.BlockCopy, ONE
-            // call, byte-identical to the old per-word loop (which minted
-            // a short-lived 4-byte array per word: 50M words = 50M
-            // objects per save).
-            int wordsBytes = document.Words.Length * 4;
-            byte[] payload = new byte[wordsBytes + segmentCount * 4];
-            Buffer.BlockCopy(document.Words, 0, payload, 0, wordsBytes);
-            if (!BitConverter.IsLittleEndian)
-            {
-                for (int i = 0; i < wordsBytes; i += 4) Array.Reverse(payload, i, 4);
-            }
-            int segmentOffset = wordsBytes;
-            CaptureSegments.Write(document.SegmentStarts, payload, ref segmentOffset);
-
+            // Hash the exact on-disk little-endian payload in bounded chunks,
+            // then write those same chunks. Do not allocate a 200–400 MB
+            // duplicate payload on top of the record just to save it.
+            string checksum = ProcessPayload(document, null);
             var root = new Dictionary<string, object>
             {
                 { "schema_version", modern ? SegmentedSchemaVersion : SchemaVersion },
@@ -133,7 +122,7 @@ namespace Enf.OcsFFT.Core.Capture
                 { "words_count", (long)document.Words.Length },
                 { "config", new Dictionary<string, object>(document.Config) },
                 { "checksum_fn", "fnv1a64" },
-                { "payload_checksum", Fnv1a64Hex(payload) }
+                { "payload_checksum", checksum }
             };
             if (modern)
             {
@@ -148,9 +137,51 @@ namespace Enf.OcsFFT.Core.Capture
                 byte[] lenBytes = BitConverter.GetBytes(headerBytes.Length);
                 stream.Write(lenBytes, 0, 4);
                 stream.Write(headerBytes, 0, headerBytes.Length);
-                stream.Write(payload, 0, payload.Length);
+                if (ProcessPayload(document, stream) != checksum)
+                    throw new InvalidOperationException("LA session words or boundaries changed while saving; the old file remains intact.");
             }
             MoveAtomically(path + ".tmp", path);
+        }
+
+        /// <summary>Visit words and seam indices in the same portable order
+        /// as v1/v2. Hashing and writing share this implementation so a
+        /// streaming save is byte-compatible with older .enfla readers.</summary>
+        private static string ProcessPayload(LaSessionDocument doc, Stream stream)
+        {
+            byte[] chunk = new byte[PayloadChunkBytes];
+            ulong hash = Fnv1a64Seed;
+            for (int at = 0; at < doc.Words.Length; )
+            {
+                int take = Math.Min(chunk.Length / 4, doc.Words.Length - at);
+                int bytes = take * 4;
+                Buffer.BlockCopy(doc.Words, at * 4, chunk, 0, bytes);
+                if (!BitConverter.IsLittleEndian)
+                    for (int i = 0; i < bytes; i += 4) Array.Reverse(chunk, i, 4);
+                hash = Fnv1a64Step(hash, chunk, 0, bytes);
+                if (stream != null) stream.Write(chunk, 0, bytes);
+                at += take;
+            }
+            int[] seams = doc.SegmentStarts;
+            if (seams != null)
+            {
+                for (int at = 0; at < seams.Length; )
+                {
+                    int take = Math.Min(chunk.Length / 4, seams.Length - at);
+                    for (int i = 0; i < take; i++)
+                    {
+                        int value = seams[at + i], offset = i * 4;
+                        chunk[offset] = (byte)value;
+                        chunk[offset + 1] = (byte)(value >> 8);
+                        chunk[offset + 2] = (byte)(value >> 16);
+                        chunk[offset + 3] = (byte)(value >> 24);
+                    }
+                    int bytes = take * 4;
+                    hash = Fnv1a64Step(hash, chunk, 0, bytes);
+                    if (stream != null) stream.Write(chunk, 0, bytes);
+                    at += take;
+                }
+            }
+            return hash.ToString("X16", CultureInfo.InvariantCulture);
         }
 
         // ------------------------------------------------------------------

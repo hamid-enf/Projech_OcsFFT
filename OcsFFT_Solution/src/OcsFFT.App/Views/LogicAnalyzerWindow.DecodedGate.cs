@@ -364,6 +364,15 @@ namespace Enf.OcsFFT.App.Views
                 for (int i = 0; i < jobs.Count; i++)
                 {
                     GateDecoderJob job = jobs[i];
+                    // The Manchester decoder intentionally withholds verified
+                    // bytes after a real seam. A stateless later slice could
+                    // forget that seam and invent alignment. Fail closed for
+                    // this gate rather than certify a post-gap pseudo-byte.
+                    if (job.Decoder is ManchesterDecoder && seams.Length != 0)
+                    {
+                        batch.Failure = "Manchester alignment after a discontinuity is not certifiable by bounded gate slices.";
+                        break;
+                    }
                     DecoderResult result = job.Parallel
                         ? ((ParallelBusDecoder)job.Decoder).Decode(capture, job.Config, job.AvailableLanes)
                         : job.Decoder.Decode(capture, job.Config);
@@ -373,6 +382,30 @@ namespace Enf.OcsFFT.App.Views
                         break;
                     }
                     SeamSafeRows.EnforceAndReport(capture, result);
+                    if (job.Decoder is ModbusRtuDecoder)
+                    {
+                        long rtuBaud;
+                        if (!long.TryParse(job.Config.Option("baud", "9600"),
+                            NumberStyles.Integer, CultureInfo.InvariantCulture, out rtuBaud)
+                            || rtuBaud <= 0)
+                        {
+                            batch.Failure = "RTU gate cannot certify an invalid baud.";
+                            break;
+                        }
+                        foreach (DecoderRow row in result.Rows)
+                        {
+                            if (row.Kind != "rtu" && row.Kind != "rtu-tx") continue;
+                            long startSample = (long)Math.Floor(row.StartSeconds * rate + 0.001) + from;
+                            if (startSample < begin || startSample >= through) continue;
+                            if (!DecodedGateCoverage.RtuTrailingIdleObserved(capture, row, rtuBaud))
+                            {
+                                batch.Failure = "RTU CRC-valid candidate lacks observed trailing t3.5 silence "
+                                    + "inside this scan window; decoded gate cannot certify its frame boundary.";
+                                break;
+                            }
+                        }
+                        if (batch.Failure != null) break;
+                    }
                     // Visual bit-cell caps do not lose byte rows and cannot
                     // invalidate a text display gate. A true ROW cap does:
                     // report its exact warning so the user can distinguish it.

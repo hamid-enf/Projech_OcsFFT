@@ -23783,6 +23783,21 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && rtuRows.Rows[2].Text == "RTU frame too short (2 bytes)",
                 "rtu golden: query CRC OK, response CRC OK, the 2-byte run honestly too short",
                 rtuRows.Error ?? ("rows " + rtuRows.Rows.Count));
+            SelfTest.Check(DecodedGateCoverage.RtuTrailingIdleObserved(rtuCapture,
+                    rtuRows.Rows[0], baud)
+                && !DecodedGateCoverage.RtuTrailingIdleObserved(new LogicCapture(
+                    SerialWords(wire.ToArray()), fs, lanes), rtuRows.Rows[0], baud),
+                "D2: a valid RTU frame in the bounded gate needs observed t3.5 idle, not a synthetic slice end");
+            uint[] interruptedIdle = (uint[])rtuCapture.Words.Clone();
+            interruptedIdle[rtuCapture.SampleCount > 1000 ? 950 : 1] = 0;
+            SelfTest.Check(!DecodedGateCoverage.RtuTrailingIdleObserved(
+                    new LogicCapture(interruptedIdle, fs, lanes), rtuRows.Rows[0], baud),
+                "D2: another start before t3.5 invalidates the candidate RTU frame boundary");
+            var seamInSilence = new LogicCapture((uint[])rtuCapture.Words.Clone(), fs, lanes)
+                { SegmentStarts = new[] { 950 } };
+            SelfTest.Check(!DecodedGateCoverage.RtuTrailingIdleObserved(
+                    seamInSilence, rtuRows.Rows[0], baud),
+                "D2: an observed-high level across a discontinuity is not RTU silence evidence");
             var parityRtuConfig = SerialConfig(0, baud);
             parityRtuConfig.SetOption(ModbusRtuDecoder.ParityOption, "even");
             DecoderResult parityRtu = rtu.Decode(new LogicCapture(
@@ -31125,6 +31140,29 @@ VAL_ 300 Bbb 0 ""x"" ;
                     "la session layout: the ENFLAS01 magic and the uint32 LITTLE-ENDIAN words payload (0xFF00FF00 -> 00 FF 00 FF)",
                     "head " + BitConverter.ToString(all, 0, 8) + " / tail "
                         + BitConverter.ToString(all, all.Length - 8, 8));
+
+                // A streaming writer must cross the 64 KiB boundary in both
+                // the word and seam portions without changing the v2 bytes.
+                var largeWords = new uint[18001];
+                var largeSeams = new int[18000];
+                for (int i = 0; i < largeWords.Length; i++) largeWords[i] = (uint)(i * 1789 + 17);
+                for (int i = 0; i < largeSeams.Length; i++) largeSeams[i] = i + 1;
+                string streamingPath = Path.Combine(dir, "streamed-seams.enfla");
+                LaSessionFile.Save(streamingPath, new LaSessionDocument
+                {
+                    Words = largeWords, SegmentStarts = largeSeams, SampleRateHz = 1e6,
+                    LaneCount = 4, WordsAreUnfiltered = true
+                });
+                LaSessionDocument streaming = LaSessionFile.Load(streamingPath);
+                byte[] streamedBytes = File.ReadAllBytes(streamingPath);
+                int streamedHeader = BitConverter.ToInt32(streamedBytes, 8);
+                SelfTest.Check(streaming.Words[0] == 17 && streaming.Words[16384] == largeWords[16384]
+                    && streaming.Words[18000] == largeWords[18000]
+                    && streaming.SegmentStarts[0] == 1
+                    && streaming.SegmentStarts[16384] == 16385
+                    && streaming.SegmentStarts[17999] == 18000
+                    && streamedBytes.Length - 12 - streamedHeader == (18001 + 18000) * 4,
+                    "T2: streaming .enfla save keeps v2 payload and checksum across word/seam chunk boundaries");
 
                 // ---- a flipped payload byte refuses ------------------------
                 byte[] broken = (byte[])all.Clone();
