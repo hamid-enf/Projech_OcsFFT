@@ -12,12 +12,14 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 // Shapes' Path clashes with System.IO.Path — alias the ONE type we need
 // (the established pattern in this file: LicenseManager, ValidationError).
 using Ellipse = System.Windows.Shapes.Ellipse;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Core;
@@ -1138,14 +1140,7 @@ namespace Enf.OcsFFT.App
                 string badgeText = WorkbenchInstruments.BadgeOf(instrument.Id);
                 string tierDesc = WorkbenchInstruments.TierDescriptionOf(instrument.Id);
 
-                var dot = new Ellipse
-                {
-                    Width = 9,
-                    Height = 9,
-                    Fill = RailBrush("Brush.Accent", Brushes.Orange),
-                    Opacity = 0.25,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
+                var dot = new Ellipse { Opacity = 0.25, IsHitTestVisible = false };
                 Brush badgeBg;
                 Brush badgeFg = TierBadgeBrush(tier, out badgeBg);
                 var badge = new Border
@@ -1153,57 +1148,73 @@ namespace Enf.OcsFFT.App
                     Background = badgeBg,
                     BorderBrush = badgeFg,
                     BorderThickness = new Thickness(0.75),
-                    CornerRadius = new CornerRadius(3),
-                    Padding = new Thickness(4, 0.5, 4, 0.5),
-                    Margin = new Thickness(6, 0, 0, 0),
+                    CornerRadius = new CornerRadius(4),
+                    Width = 36,
+                    HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Center,
+                    Padding = new Thickness(0, 2, 0, 2),
                     Child = new TextBlock
                     {
                         Text = badgeText,
+                        TextAlignment = TextAlignment.Center,
                         FontSize = 9.0,
                         FontWeight = FontWeights.SemiBold,
                         Foreground = badgeFg
                     }
                 };
-                var titleRow = new DockPanel();
-                badge.SetValue(DockPanel.DockProperty, Dock.Right);
-                titleRow.Children.Add(badge);
                 var title = new TextBlock
                 {
                     Text = instrument.Label,
                     TextTrimming = TextTrimming.CharacterEllipsis,
-                    Foreground = RailBrush("Brush.Text", Brushes.White)
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    TextAlignment = TextAlignment.Left,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold
                 };
-                titleRow.Children.Add(title);
-
+                title.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text");
                 var status = new TextBlock
                 {
                     Text = instrument.Id == WorkbenchInstruments.Console
                         ? "this window · " + tierDesc
                         : "idle · " + tierDesc,
                     FontSize = 10.0,
-                    Foreground = RailBrush("Brush.TextDim", Brushes.Gray)
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextAlignment = TextAlignment.Left,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Margin = new Thickness(0, 3, 0, 0)
                 };
-                var text = new StackPanel { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                text.Children.Add(titleRow);
-                text.Children.Add(status);
+                status.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextDim");
+                status.ToolTip = status.Text;
 
-                var row = new DockPanel();
-                dot.SetValue(DockPanel.DockProperty, Dock.Left);
-                row.Children.Add(dot);
-                row.Children.Add(text);
+                // Fixed columns keep every label/status at the same left edge,
+                // regardless of badge text, icon geometry or busy state.
+                var row = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+                row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var icon = InstrumentRailIcons.Create(instrument.Id, dot);
+                Grid.SetRowSpan(icon, 2);
+                row.Children.Add(icon);
+                Grid.SetColumn(title, 1);
+                row.Children.Add(title);
+                Grid.SetColumn(status, 1); Grid.SetRow(status, 1);
+                row.Children.Add(status);
+                Grid.SetColumn(badge, 2); Grid.SetRowSpan(badge, 2);
+                row.Children.Add(badge);
 
                 var button = new Button
                 {
                     Tag = instrument.Id,
+                    Style = (Style)FindResource("InstrumentRailCardStyle"),
                     Content = row,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Margin = new Thickness(0, 1, 0, 1),
-                    Padding = new Thickness(6, 5, 6, 5),
                     ToolTip = instrument.Id == WorkbenchInstruments.Console
                         ? "The serial console (this window) — " + tierDesc
                         : "Open / focus " + instrument.Label + " [" + badgeText + " · " + tierDesc + "]"
                 };
+                AutomationProperties.SetName(button, instrument.Label);
                 button.Click += OnInstrumentRailClick;
                 InstrumentRail.Children.Add(button);
                 _railButtons[instrument.Id] = button;
@@ -1232,12 +1243,6 @@ namespace Enf.OcsFFT.App
             if (MenuShowSimInstruments != null) MenuShowSimInstruments.IsChecked = show;
             _simToggleGuard = false;
             UpdateRail();
-        }
-
-        private System.Windows.Media.Brush RailBrush(string key, System.Windows.Media.Brush fallback)
-        {
-            object found = TryFindResource(key);
-            return found as System.Windows.Media.Brush ?? fallback;
         }
 
         private void OnInstrumentRailClick(object sender, RoutedEventArgs e)
@@ -1392,6 +1397,7 @@ namespace Enf.OcsFFT.App
                 if (instrument.Id == WorkbenchInstruments.Console)
                 {
                     status.Text = "this window · " + tierDesc;
+                    status.ToolTip = status.Text;
                     continue;
                 }
 
@@ -1419,6 +1425,7 @@ namespace Enf.OcsFFT.App
                     : held
                         ? "held · " + heldReason
                         : (isOpen ? "open · " + tierDesc : "idle · " + tierDesc);
+                status.ToolTip = status.Text;
             }
         }
 
