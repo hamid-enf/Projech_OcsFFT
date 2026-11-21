@@ -1811,6 +1811,19 @@
                                                    FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"/>
                                     </StackPanel>
                                 </GroupBox>
+                                <GroupBox Header="RAW ADC CODE ARCHIVE · experimental" Margin="0,0,0,6">
+                                    <StackPanel Margin="6">
+                                        <CheckBox x:Name="RawArchiveEnable" Content="Archive original ADC codes on the next ENF Run" IsChecked="False" Margin="0,0,0,4"
+                                                  ToolTip="RAW transfer only. Stores signed 8–16-bit ADC codes before calibration/min-max. The writer is separate from chart rendering. This does NOT yet certify a lossless UDP/STOP tail."/>
+                                        <WrapPanel>
+                                            <TextBlock Text="Existing folder:" VerticalAlignment="Center" Margin="0,0,5,4"/>
+                                            <TextBox x:Name="RawArchiveDirectory" Width="280" Margin="0,0,5,4"
+                                                     ToolTip="Enter an existing directory. Each Run creates a unique subfolder and one .enfraw file per channel; allow sufficient disk space."/>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="RawArchiveStatus" Text="Off · optional. A verified file prefix is not proof of an intact UDP link or physical STOP tail."
+                                                   TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"/>
+                                    </StackPanel>
+                                </GroupBox>
                                 <GroupBox Header="REPLAY &amp; RECOVERY" Margin="0,0,0,6">
                                     <StackPanel Margin="6">
                                         <WrapPanel>

@@ -1,0 +1,251 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Threading;
+using System.Windows;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Devices;
+using Enf.OcsFFT.Transport;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class OscilloscopeWindow
+    {
+        private ScopeRawArchive _runRawArchive;
+
+        // An archive is an explicit per-run opt-in, never an implicit attempt
+        // to fill an unknown disk. Arm before START, just like Scope's taps:
+        // START can replay its first UDP datagrams before it returns.
+        private ScopeRawArchive ArmRawArchive(EnfDevice board,
+            IList<DeviceChannel> channels, int bits, double rate, byte transfer)
+        {
+            if (RawArchiveEnable == null || RawArchiveEnable.IsChecked != true) return null;
+            if (transfer != EnfProtocol.TmRaw)
+                throw new InvalidOperationException("Exact ADC archive requires RAW transfer; MINMAX/AVG/SKIP cannot reconstruct original ADC codes.");
+            string root = RawArchiveDirectory == null ? "" : RawArchiveDirectory.Text.Trim();
+            if (root.Length == 0 || !Directory.Exists(root))
+                throw new InvalidOperationException("Select an existing RAW archive directory before Run. No samples were recorded.");
+            string dir = Path.Combine(root, "scope-raw-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff", CultureInfo.InvariantCulture)
+                + "-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            return new ScopeRawArchive(this, board, channels, bits, rate, dir);
+        }
+
+        // Only called from the background device teardown, AFTER the device
+        // STOP attempt. Do not confuse a clean FILE seal with the physical
+        // tail: EnfDevice still retires its SID at STOP without an end marker
+        // proving that all outstanding UDP datagrams reached this observer.
+        private sealed class ScopeRawArchive
+        {
+            private readonly OscilloscopeWindow _scope;
+            private readonly EnfDevice _board;
+            private readonly RawAdcCapturePump[] _pumps;
+            private readonly string[] _channels;
+            private readonly string[] _paths;
+            private readonly int _bits;
+            private readonly double _rate;
+            private readonly object _gate = new object();
+            private readonly EventHandler<EnfRawAdcEventArgs> _onFrame;
+            private int _inFlight;
+            private bool _closing;
+            private long _failedSamples;
+            private long _observedFrames;
+            private int _stopRequested;
+            private string _firstFailure;
+            public readonly string DirectoryPath;
+
+            public ScopeRawArchive(OscilloscopeWindow scope, EnfDevice board,
+                IList<DeviceChannel> channels, int bits, double rate, string directory)
+            {
+                _scope = scope;
+                _board = board;
+                _bits = bits;
+                _rate = rate;
+                DirectoryPath = directory;
+                _channels = new string[channels.Count];
+                _paths = new string[channels.Count];
+                _pumps = new RawAdcCapturePump[channels.Count];
+                try
+                {
+                    for (int i = 0; i < channels.Count; i++)
+                    {
+                        _channels[i] = channels[i].Id;
+                        _paths[i] = Path.Combine(directory, "channel-" + (i + 1).ToString(CultureInfo.InvariantCulture) + ".enfraw");
+                        var journal = new RawAdcJournal(_paths[i], _channels[i], bits,
+                            bits == 8 ? 8 : 16, rate);
+                        try { _pumps[i] = new RawAdcCapturePump(journal); }
+                        catch { journal.Dispose(); throw; }
+                    }
+                    _onFrame = OnRawFrame;
+                    board.RawAdcAvailable += _onFrame;
+                }
+                catch
+                {
+                    foreach (RawAdcCapturePump pump in _pumps)
+                        if (pump != null) pump.Dispose();
+                    throw;
+                }
+            }
+
+            private static long AddCount(long old, int count)
+            {
+                return old > long.MaxValue - count ? long.MaxValue : old + count;
+            }
+
+            private void Fail(string reason, int missing)
+            {
+                lock (_gate)
+                {
+                    if (_firstFailure == null) _firstFailure = reason;
+                    _failedSamples = AddCount(_failedSamples, missing);
+                }
+                // Dispatch only once; never call Stop or write a log inside
+                // the receiver callback. It can fail during START's replay;
+                // the identity guard then applies after publication.
+                if (Interlocked.Exchange(ref _stopRequested, 1) == 0)
+                    _scope.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (object.ReferenceEquals(_scope._runRawArchive, this) && _scope._running)
+                            _scope.Stop("RAW ADC archive incomplete (" + reason + "); acquisition stopped. Check archive log.");
+                    }));
+            }
+
+            private void OnRawFrame(object sender, EnfRawAdcEventArgs frame)
+            {
+                lock (_gate)
+                {
+                    if (_closing)
+                    {
+                        _failedSamples = AddCount(_failedSamples,
+                            frame.Codes != null && frame.Codes.Length > 0 && frame.Codes[0] != null
+                                ? frame.Codes[0].Length : 0);
+                        if (_firstFailure == null) _firstFailure = "late frame after STOP handoff";
+                        return;
+                    }
+                    _inFlight++;
+                }
+                try
+                {
+                    int n = frame.Codes != null && frame.Codes.Length > 0 && frame.Codes[0] != null
+                        ? frame.Codes[0].Length : 0;
+                    if (frame.ResolutionBits != _bits || frame.CodeBits != (_bits == 8 ? 8 : 16)
+                        || frame.SampleRateHz != _rate || frame.Channels == null
+                        || frame.Codes == null || frame.Channels.Length != _pumps.Length
+                        || frame.Codes.Length != _pumps.Length)
+                    {
+                        Fail("wire width, rate or channel count changed", n);
+                        return;
+                    }
+                    for (int i = 0; i < _pumps.Length; i++)
+                    {
+                        if (frame.Channels[i] == null || frame.Channels[i].Id != _channels[i]
+                            || frame.Codes[i] == null || frame.Codes[i].Length != n || n == 0)
+                        {
+                            Fail("RAW channel grid changed", n);
+                            return;
+                        }
+                    }
+                    lock (_gate) _observedFrames++;
+                    for (int i = 0; i < _pumps.Length; i++)
+                    {
+                        if (!_pumps[i].TryEnqueue(frame.FirstSampleIndex,
+                            frame.SampleIndexEstimated, frame.Codes[i], 0, n))
+                            Fail("archive writer queue full or faulted: " + _channels[i], n);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Fail("archive callback: " + ex.GetType().Name, 0);
+                }
+                finally
+                {
+                    lock (_gate)
+                    {
+                        _inFlight--;
+                        Monitor.PulseAll(_gate);
+                    }
+                }
+            }
+
+            // A failed START still owns this subscription. Detach and close
+            // the writer on a background worker; the path is a partial run,
+            // never an unattended task on the UI's START-failure stack.
+            public void AbortStart()
+            {
+                _board.RawAdcAvailable -= _onFrame;
+                System.Threading.Tasks.Task.Run(delegate { CloseAndReport(false); });
+            }
+
+            public void CloseAndReport(bool stopConfirmed)
+            {
+                _board.RawAdcAvailable -= _onFrame;
+                lock (_gate)
+                {
+                    _closing = true;
+                    while (_inFlight != 0) Monitor.Wait(_gate);
+                }
+                long refused = 0, accepted = 0, written = 0, gapBoundaries = 0;
+                bool allFiles = true;
+                for (int i = 0; i < _pumps.Length; i++)
+                {
+                    RawAdcCapturePump pump = _pumps[i];
+                    bool finished = false;
+                    try { finished = pump.Complete(Timeout.Infinite); }
+                    catch (Exception ex) { Fail("writer completion: " + ex.GetType().Name, 0); }
+                    accepted += pump.AcceptedSamples;
+                    written += pump.WrittenSamples;
+                    refused += pump.RefusedSamples;
+                    allFiles &= finished;
+                    if (finished)
+                    {
+                        try
+                        {
+                            RawAdcInspection file = RawAdcJournal.Inspect(_paths[i], null);
+                            allFiles &= file.Sealed && file.Samples == pump.WrittenSamples
+                                && file.Channel == _channels[i] && file.ResolutionBits == _bits
+                                && file.CodeBits == (_bits == 8 ? 8 : 16);
+                            gapBoundaries += file.IndexGaps;
+                        }
+                        catch (Exception ex)
+                        {
+                            allFiles = false;
+                            Fail("archive readback: " + ex.GetType().Name, 0);
+                        }
+                    }
+                }
+                string failure;
+                long failed;
+                long frames;
+                lock (_gate)
+                {
+                    failure = _firstFailure;
+                    failed = _failedSamples;
+                    frames = _observedFrames;
+                }
+                bool anomalies = failure != null || failed != 0 || refused != 0
+                    || gapBoundaries != 0 || !allFiles || !stopConfirmed
+                    || _board.DseqGaps != 0 || _board.WireGapSamples != 0
+                    || !_board.LastFinals.Valid || _board.LastFinals.Dropped != 0;
+                string result = "RAW ADC archive — " + (anomalies ? "INCOMPLETE / LOSS OBSERVED" : "file prefix verified; PHYSICAL TAIL UNVERIFIED")
+                    + ": " + DirectoryPath + "; frames=" + frames.ToString(CultureInfo.InvariantCulture)
+                    + " accepted=" + accepted.ToString(CultureInfo.InvariantCulture)
+                    + " written=" + written.ToString(CultureInfo.InvariantCulture)
+                    + " refused=" + refused.ToString(CultureInfo.InvariantCulture)
+                    + " callback-unaccepted(at least)=" + failed.ToString(CultureInfo.InvariantCulture)
+                    + " index-gap-boundaries=" + gapBoundaries.ToString(CultureInfo.InvariantCulture)
+                    + " wire-dseq-gaps=" + _board.DseqGaps.ToString(CultureInfo.InvariantCulture)
+                    + " stop-ACK=" + stopConfirmed + " verified-files=" + allFiles
+                    + (failure != null ? " reason=" + failure : "")
+                    + ". No end-to-end lossless claim; UDP STOP tail and board u32 finals are not sufficient proof.";
+                if (anomalies) Enf.OcsFFT.Core.Log.Warn(result);
+                else Enf.OcsFFT.Core.Log.Info(result);
+                _scope.Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (!_scope._running && _scope.RawArchiveStatus != null)
+                        _scope.RawArchiveStatus.Text = result; // a new Run owns its own status
+                }));
+            }
+        }
+    }
+}

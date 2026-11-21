@@ -263,20 +263,26 @@ namespace Enf.OcsFFT.Core.Capture
                         throw new InvalidDataException("Invalid ADC block grid or size.");
                     if (hasIndex && first > nextIndex) info.IndexGaps++;
                     info.IndexEstimated |= flags != 0;
-                    var codes = new short[count];
-                    for (int i = 0; i < count; i++)
+                    // Verification-only scans must not allocate a short[]
+                    // for EVERY 8192-sample block of a multi-gigabyte run.
+                    // CRC and length/grid validation still cover every byte.
+                    if (onBlock != null)
                     {
-                        int at = BlockFixedBytes + i * (codeBits / 8);
-                        codes[i] = codeBits == 8
-                            ? unchecked((sbyte)body[at])
-                            : unchecked((short)(body[at] | (body[at + 1] << 8)));
+                        var codes = new short[count];
+                        for (int i = 0; i < count; i++)
+                        {
+                            int at = BlockFixedBytes + i * (codeBits / 8);
+                            codes[i] = codeBits == 8
+                                ? unchecked((sbyte)body[at])
+                                : unchecked((short)(body[at] | (body[at + 1] << 8)));
+                        }
+                        onBlock(new RawAdcBlock { FirstIndex = first,
+                            IndexEstimated = flags != 0, Codes = codes });
                     }
                     info.Samples += count;
                     info.Blocks++;
                     nextIndex = first + count;
                     hasIndex = true;
-                    if (onBlock != null) onBlock(new RawAdcBlock { FirstIndex = first,
-                        IndexEstimated = flags != 0, Codes = codes });
                 }
                 return info;
             }

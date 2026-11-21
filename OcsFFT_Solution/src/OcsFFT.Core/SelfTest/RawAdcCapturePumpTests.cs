@@ -30,6 +30,11 @@ namespace Enf.OcsFFT.Core
                             && pump.WrittenSamples == 5 && pump.AcceptedSamples == 5
                             && pump.RefusedSamples == 0 && pump.QueuedSamples == 0,
                             "RAW" + width + " handoff: all accepted samples reached a clean file");
+                        bool lateRefused = false;
+                        try { pump.TryEnqueue(10, false, new short[] { 1 }, 0, 1); }
+                        catch (InvalidOperationException) { lateRefused = true; }
+                        SelfTest.Check(lateRefused,
+                            "a late producer after Complete is a loud ownership fault, not a clean sealed run");
                     }
                     var codes = new List<short>();
                     RawAdcInspection file = RawAdcJournal.Inspect(path, delegate(RawAdcBlock b)

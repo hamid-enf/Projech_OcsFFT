@@ -9321,6 +9321,7 @@ namespace Enf.OcsFFT.App.Views
                                 // silently lost that prefix from Scope/measurement.
                                 bool packedRawRequested = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
                                 var startingTaps = new List<DeviceStreamSource>();
+                                ScopeRawArchive startingArchive = null;
                                 bool started = false;
                                 try
                                 {
@@ -9331,6 +9332,8 @@ namespace Enf.OcsFFT.App.Views
                                             DeviceStreamSource.DefaultCapacity));
                                     }
                                     DeviceStreamSource[] frozenTaps = startingTaps.ToArray();
+                                    startingArchive = ArmRawArchive(board, boardChannels, reqBits,
+                                        boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
                                     board.Start(packedRawRequested);
                                     started = true;
                                     OnPackedWireSelected(board.PackedRawActive, packedRawRequested);
@@ -9339,6 +9342,14 @@ namespace Enf.OcsFFT.App.Views
                                         _sources[enfChannels[k]] = startingTaps[k];
                                     _runDeviceTapsFrozen = frozenTaps;
                                     _runDevice = board;
+                                    if (startingArchive != null)
+                                    {
+                                        RawArchiveStatus.Text = "Recording RAW ADC codes before calibration · "
+                                            + startingArchive.DirectoryPath
+                                            + " · NOT a verified lossless UDP/STOP run.";
+                                    }
+                                    _runRawArchive = startingArchive; // same run, not the next one
+                                    startingArchive = null;
                                     startingTaps.Clear(); // ownership passed to the run
                                     board = null;   // BoardSession still owns the device
                                 }
@@ -9363,6 +9374,7 @@ namespace Enf.OcsFFT.App.Views
                                         }
                                         _runDeviceTapsFrozen = _runDeviceTaps.ToArray();
                                     }
+                                    if (startingArchive != null) startingArchive.AbortStart();
                                 }
                             }
                         }
@@ -9788,6 +9800,8 @@ namespace Enf.OcsFFT.App.Views
             // see a null device.
             IAcquisitionDevice device = _runDevice;
             _runDevice = null;
+            ScopeRawArchive rawArchive = _runRawArchive;
+            _runRawArchive = null;   // its subscriber remains until device.Stop completes on teardown worker
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
             _runDeviceTaps.Clear();
             _runDeviceTapsFrozen = new DeviceStreamSource[0];   // R282at: the frozen copy retires with the list
@@ -9806,7 +9820,7 @@ namespace Enf.OcsFFT.App.Views
             int teardownGeneration = Volatile.Read(ref _boardFaultGeneration);
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);
+                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, drainExit, teardownGeneration);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             // The locked accounting snapshot is produced on the teardown
@@ -9936,7 +9950,7 @@ namespace Enf.OcsFFT.App.Views
         /// opener.</summary>
         private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask,
             StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps,
-            Task drainExit, int teardownGeneration)
+            ScopeRawArchive rawArchive, Task drainExit, int teardownGeneration)
         {
             // GPT-F06 (the external audit's lifecycle item — the half-open
             // half): the teardown is a STATE MACHINE now, not a sequence of
@@ -10029,8 +10043,11 @@ namespace Enf.OcsFFT.App.Views
                     delegate
                     {
                         if (device == null) return;   // GPT-F06: a device-less run — the machine retired its drain + bundle all the same
+                        bool stopConfirmed = false;
+                        try
+                        {
                         string stopFailure = null;
-                        try { device.Stop(); }
+                        try { device.Stop(); stopConfirmed = true; }
                         catch (Exception ex)
                         {
                             stopFailure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
@@ -10171,6 +10188,19 @@ namespace Enf.OcsFFT.App.Views
                         // on failure the physical state is unconfirmed. The
                         // session stays open for Digital Output and the FFT
                         // panel until the app exits.
+                        }
+                        finally
+                        {
+                            // Keep the RAW subscriber alive during the STOP
+                            // roundtrip, then drain/verify its file(s) on this
+                            // background worker. A logging exception must not
+                            // orphan a writer or let the next Run reuse it.
+                            if (rawArchive != null)
+                            {
+                                try { rawArchive.CloseAndReport(stopConfirmed); }
+                                catch (Exception ex) { Log.Error("RAW archive completion failed; run is incomplete.", ex); }
+                            }
+                        }
                     },
                     delegate { FaultTeardown("device", "the device stop path faulted"); }));
             _teardownChain = chain;

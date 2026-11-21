@@ -87,13 +87,27 @@ counters) and the opt-in `EnfDevice.RawAdcAvailable` callback, which exposes
 signed codes **before** volts conversion only for actual RAW transfer. A fake
 board tests RAW 8/10/12/14/16 via event->pump->archive; an aggregate SKIP
 session must not publish the RAW event. No callback is installed by default.
-These parts are **not yet wired to a Scope recording session or to its
-verified STOP tail**, so they do not fix existing Scope drops. The writer
-makes no lossless claim. Never call `RawAdcJournal.Append` directly from the
-UDP receiver; the callback must enqueue promptly, explicitly flag refusal,
-and arrange a controlled stop. Next: lifecycle/retention ownership and
-bench verification. Because the receiver is UDP, a full queue is evidence of
-an *incomplete run*, not a successful request to slow the board.
+Scope now has an **explicit opt-in experimental RAW archive** in the Logger
+tab: check the archive box and enter an existing directory before Run.
+The archive subscribes before START, creates a unique subfolder per Run and
+one `.enfraw` per channel, and keeps its subscriber alive through the STOP
+attempt. The background teardown waits for the writer and verifies the file
+CRC/count/index ledger, then logs `INCOMPLETE / LOSS OBSERVED` or `file prefix
+verified; PHYSICAL TAIL UNVERIFIED`. A queue refusal requests a controlled
+Scope stop; it is never counted as a successful lossless run. No archive is
+started unless requested. For 3 MS/s, budget at least ~1.8 GB/10 min for I8
+or ~3.6 GB/10 min for I16, *per channel* (plus overhead and free-space
+margin). This is an additional native code archive, not a replacement for
+`.enflog` replay or a transparent fix for the old Scope renderer.
+
+The physical STOP tail remains **unverified**: `EnfDevice.Stop` invalidates
+its session before a complete UDP end marker has been reconciled. This
+opt-in path cannot recover UDP gaps or prove lossless acquisition yet, and
+it does not remove tap overflow or display lag. Do not call
+`RawAdcJournal.Append` directly from the UDP receiver; the callback only
+enqueues. Next: verified END/session protocol, independent display, and
+long-run CPU-only/disk/link bench. A full queue is an *incomplete run*,
+not a successful request to slow the board.
 
 The existing `.enflog` and `.enfcap` paths are after processing/Scope drain or
 have bounded queues; neither can be used as evidence that the original ADC

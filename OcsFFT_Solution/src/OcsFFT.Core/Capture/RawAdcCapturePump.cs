@@ -92,7 +92,9 @@ namespace Enf.OcsFFT.Core.Capture
                 // The budget counts shorts held in RAM even for I8. Include
                 // the block currently inside FileStream.Write; returning
                 // queue credit BEFORE disk completion hides a stalled disk.
-                if (_closing || _fault != null || _queuedSamples > _budgetBytes / 2 - count)
+                if (_closing)
+                    throw new InvalidOperationException("Producer offered ADC codes after capture completion began.");
+                if (_fault != null || _queuedSamples > _budgetBytes / 2 - count)
                 {
                     _refusedSamples = SaturatingAdd(_refusedSamples, count);
                     return false;
