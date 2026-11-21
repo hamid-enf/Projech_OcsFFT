@@ -18,7 +18,7 @@ class MissingTriggeredChannel(unittest.TestCase):
                       '_measurements[ch].Reset();'):
             self.assertIn(token, retire)
         capture = section('private void DisplayTriggered(', 'private void RedrawFrozenRecord(')
-        missing = capture.split('if (window == null || window.Length == 0 || _sources[ch] == null)', 1)[1].split('if (window.Length > maxWindowLength)', 1)[0]
+        missing = capture.split('if (window == null || window.Length == 0 || (requireRunning && _sources[ch] == null))', 1)[1].split('if (window.Length > maxWindowLength)', 1)[0]
         self.assertLess(missing.index('RetireMissingTriggeredChannel(ch);'), missing.index('ScopeChart.ClearLine(ch);'))
         self.assertIn('_deepWindowFullRate = false;', capture)
         self.assertLess(capture.index('_deepWindowFullRate = false;'), capture.index('_deepWindowFullRate = true;'))
@@ -33,7 +33,7 @@ class MissingTriggeredChannel(unittest.TestCase):
         self.assertIn('InvalidateSearchForNewWindow();', absent)
         self.assertIn('_liveSearchBusy = _liveSearchPending = false;', absent)
         redraw = section('private void RedrawTriggeredVertical()', 'private double[] Transform(')
-        self.assertIn('if (window == null || window.Length < 2 || _sources[ch] == null)', redraw)
+        self.assertIn('if (window == null || window.Length < 2 || (_running && _sources[ch] == null))', redraw)
         self.assertIn('ScopeChart.ClearLine(ch);', redraw)
         refresh = section('private void RefreshOrInvalidateSearchForNewWindow(',
                           'private void InvalidateSearchForNewWindow()')

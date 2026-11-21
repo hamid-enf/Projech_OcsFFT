@@ -2118,7 +2118,7 @@ namespace Enf.OcsFFT.App.Views
             for (int ch = 0; ch < _deepWindow.Length && ch < _sources.Length; ch++)
             {
                 double[] window = _deepWindow[ch];
-                if (window == null || window.Length < 2 || _sources[ch] == null)
+                if (window == null || window.Length < 2 || (_running && _sources[ch] == null))
                 {
                     ScopeChart.ClearLine(ch); // release from HOLD must retire a missing channel too
                     continue;
@@ -7005,7 +7005,10 @@ namespace Enf.OcsFFT.App.Views
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 double[] window = ch < result.Windows.Length ? result.Windows[ch] : null;
-                if (window == null || window.Length == 0 || _sources[ch] == null)
+                // A history replay owns its saved channels, not the source
+                // set from whichever live run happened most recently.
+                // Source absence only invalidates an actual live capture.
+                if (window == null || window.Length == 0 || (requireRunning && _sources[ch] == null))
                 {
                     RetireMissingTriggeredChannel(ch);
                     if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
@@ -8006,6 +8009,20 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < dead.Count; i++) map.Remove(dead[i]);
         }
 
+        /// <summary>History is a saved data owner, not the last live run's
+        /// channel configuration. Restore chart visibility from the entry;
+        /// the next live start calls SyncChannelVisibility and returns to
+        /// the enable checkboxes. A stopped toggle can still hide a replay.</summary>
+        private void ShowHistoryChannels(double[][] windows)
+        {
+            for (int ch = 0; ch < windows.Length && ch < _chanVisible.Length; ch++)
+            {
+                bool present = windows[ch] != null && windows[ch].Length > 0;
+                _chanVisible[ch] = present;
+                ScopeChart.SetLineVisible(ch, present);
+            }
+        }
+
         private void LoadHistoryEntry(HistoryEntry entry)
         {
             if (_running)
@@ -8039,6 +8056,7 @@ namespace Enf.OcsFFT.App.Views
                 int ch = map[i];
                 if (ch >= 0 && ch < windows.Length) windows[ch] = entry.Channels[i];
             }
+            ShowHistoryChannels(windows); // saved channels win over the last run's hidden lines
             int offset;
             if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = -1;
             _activeSampleRate = entry.SampleRateHz;
