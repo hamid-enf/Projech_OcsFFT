@@ -5,7 +5,7 @@ using System.Threading;
 namespace Enf.OcsFFT.Core.Capture
 {
     /// <summary>One chosen external format per offline job. The native source is never deleted.</summary>
-    public enum ScopeSessionOutputFormat { Csv, Excel, Mat, CsvPreview, ExcelPreview }
+    public enum ScopeSessionOutputFormat { Csv, Excel, Mat, CsvPreview, ExcelPreview, CsvGzip }
 
     public static class ScopeSessionConversion
     {
@@ -15,6 +15,7 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 case ScopeSessionOutputFormat.Csv:
                 case ScopeSessionOutputFormat.CsvPreview: return ".csv";
+                case ScopeSessionOutputFormat.CsvGzip: return ".csv.gz";
                 case ScopeSessionOutputFormat.Excel:
                 case ScopeSessionOutputFormat.ExcelPreview: return ".xlsx";
                 case ScopeSessionOutputFormat.Mat: return ".mat";
@@ -35,7 +36,7 @@ namespace Enf.OcsFFT.Core.Capture
             string from = Path.GetFullPath(source), to = Path.GetFullPath(destination);
             if (!string.Equals(Path.GetExtension(from), ".enflog", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Conversion source must be an .enflog session");
-            if (!string.Equals(Path.GetExtension(to), Extension(format), StringComparison.OrdinalIgnoreCase))
+            if (!to.EndsWith(Extension(format), StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Output extension must be " + Extension(format));
             if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Output must differ from the native source");
@@ -50,6 +51,10 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 case ScopeSessionOutputFormat.Csv:
                     ScopeSessionExport.CsvFile(from, to, cancellation,
+                        progress == null ? (Action<long>)null : n => progress(n, -1));
+                    break;
+                case ScopeSessionOutputFormat.CsvGzip:
+                    ScopeSessionExport.CsvGzipFile(from, to, cancellation,
                         progress == null ? (Action<long>)null : n => progress(n, -1));
                     break;
                 case ScopeSessionOutputFormat.CsvPreview:

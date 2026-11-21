@@ -233,6 +233,15 @@ namespace Enf.OcsFFT.Core
             var xlsx = Path.Combine(dir, "dual.xlsx");
             var mat = Path.Combine(dir, "dual.mat");
             ScopeSessionExport.CsvFile(path, csv);
+            string compressed = Path.Combine(dir, "dual.csv.gz");
+            ScopeSessionExport.CsvGzipFile(path, compressed);
+            using (var input = new GZipStream(File.OpenRead(compressed), CompressionMode.Decompress))
+            using (var copy = new MemoryStream())
+            {
+                input.CopyTo(copy);
+                SelfTest.Check(copy.ToArray().SequenceEqual(File.ReadAllBytes(csv)),
+                    "audit: compressed full CSV decompresses byte-for-byte to plain full CSV");
+            }
             SelfTest.Check(ScopeSessionExport.ExcelFiles(path, xlsx) == 1
                 && ScopeSessionExport.MatFiles(path, mat) == 1,
                 "audit: native + CSV + Excel + MATLAB generated from one sealed session");
@@ -249,9 +258,12 @@ namespace Enf.OcsFFT.Core
                 var ns = new XmlNamespaceManager(xml.NameTable);
                 ns.AddNamespace("s", "http://schemas.openxmlformats.org/spreadsheetml/2006/main");
                 var sheetRows = xml.SelectNodes("//s:row", ns);
+                var strings = new XmlDocument();
+                using (var stringsStream = zip.GetEntry("xl/sharedStrings.xml").Open()) strings.Load(stringsStream);
                 SelfTest.Check(sheetRows.Count == expectedRows
                     && xml.SelectSingleNode("//s:c[@r='I2']/s:v", ns) != null
-                    && xml.InnerText.Contains("FFT RMS") && xml.InnerText.Contains("HighRes")
+                    && xml.SelectSingleNode("//s:c[@r='D2' and @t='s']/s:v", ns) != null
+                    && strings.InnerText.Contains("FFT RMS") && strings.InnerText.Contains("HighRes")
                     && xml.InnerText.Contains("-2.25"),
                     "audit: actual XLSX XML has every data row and channel/FFT/mode values");
             }
@@ -468,11 +480,16 @@ namespace Enf.OcsFFT.Core
                 string csv = Path.Combine(dir, "cancelled.csv"), mat = Path.Combine(dir, "cancelled.mat");
                 try { ScopeSessionExport.CsvFile(source, csv, cancelled.Token); }
                 catch (OperationCanceledException) { csvCancelled = true; }
+                bool gzipCancelled = false;
+                string compressedTarget = Path.Combine(dir, "cancelled.csv.gz");
+                try { ScopeSessionExport.CsvGzipFile(source, compressedTarget, cancelled.Token); }
+                catch (OperationCanceledException) { gzipCancelled = true; }
                 try { ScopeSessionExport.MatFiles(source, mat, cancelled.Token); }
                 catch (OperationCanceledException) { matCancelled = true; }
                 try { ScopeSessionExport.ExcelFiles(source, Path.Combine(dir, "cancelled-before.xlsx"), cancelled.Token); }
                 catch (OperationCanceledException) { xlsxCancelled = true; }
-                SelfTest.Check(csvCancelled && matCancelled && xlsxCancelled && !File.Exists(csv) && !File.Exists(mat)
+                SelfTest.Check(csvCancelled && gzipCancelled && matCancelled && xlsxCancelled && !File.Exists(csv)
+                    && !File.Exists(compressedTarget) && !File.Exists(mat)
                     && !File.Exists(Path.Combine(dir, "cancelled-before.xlsx"))
                     && Directory.GetFiles(dir, "*.partial-*").Length == 0,
                     "audit: cancelling CSV/MAT/Excel creates no published partial outputs");
@@ -499,7 +516,7 @@ namespace Enf.OcsFFT.Core
             string stem = Path.Combine(folder, "converted");
             long calls = 0;
             foreach (ScopeSessionOutputFormat format in new[] { ScopeSessionOutputFormat.Csv,
-                ScopeSessionOutputFormat.Excel, ScopeSessionOutputFormat.Mat })
+                ScopeSessionOutputFormat.Excel, ScopeSessionOutputFormat.Mat, ScopeSessionOutputFormat.CsvGzip })
             {
                 string target = stem + ScopeSessionConversion.Extension(format);
                 ScopeSessionInspection info = ScopeSessionConversion.Convert(source, target, format,
@@ -507,9 +524,9 @@ namespace Enf.OcsFFT.Core
                 SelfTest.Check(info.Complete && !info.Recovered && File.Exists(target),
                     "audit: offline " + format + " conversion from a sealed native session publishes one file");
             }
-            SelfTest.Check(calls > 0 && Directory.GetFiles(folder).Length == 4
+            SelfTest.Check(calls > 0 && Directory.GetFiles(folder).Length == 5
                 && File.ReadAllBytes(source).SequenceEqual(original),
-                "audit: independent offline conversions produce exactly four files without changing native source");
+                "audit: independent offline conversions produce exactly five files without changing native source");
             // Mirror the recorder's Windows share contract with a deterministic open
             // write handle. A reader using FileShare.Read here fails with a sharing
             // violation even though the writer explicitly permits reads.

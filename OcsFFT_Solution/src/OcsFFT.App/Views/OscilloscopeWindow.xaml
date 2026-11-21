@@ -1844,6 +1844,7 @@
                                                 <ComboBoxItem Content="CSV · full (large)"/>
                                                 <ComboBoxItem Content="XLSX · full (very large)"/>
                                                 <ComboBoxItem Content="MAT · full precision"/>
+                                                <ComboBoxItem Content="CSV.gz · full (compact)"/>
                                             </ComboBox>
                                             <TextBlock Text="Output:" VerticalAlignment="Center" Margin="0,0,5,5"/>
                                             <TextBox x:Name="LogConvertDestinationPath" Width="177" Margin="0,0,5,5"/>
@@ -1851,7 +1852,7 @@
                                         </WrapPanel>
                                         <WrapPanel>
                                             <Button x:Name="LogConvertToggle" Content="Start conversion" Click="OnLogConvertToggle" Padding="9,3" Margin="0,0,6,5"/>
-                                            <TextBlock Text="View: bounded min/max rows (lossy, preserves peaks/gaps). Full: every sample, potentially too big for Excel. For CSV in Excel, import with comma delimiter. Native .enflog stays exact."
+                                            <TextBlock Text="Default View is LOSSY: for every sample choose CSV · full, XLSX · full, or CSV.gz · full. CSV.gz opens directly in Python, but unzip for Excel. Excel cannot show more than 1,048,576 rows per sheet; import plain CSV with comma delimiter. Native .enflog stays exact."
                                                        Width="340" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"/>
                                         </WrapPanel>
                                         <TextBlock x:Name="LogConvertStatus" Text="Idle · select a completed native session, one format, and a new output path."

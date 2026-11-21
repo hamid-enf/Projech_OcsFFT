@@ -400,6 +400,7 @@ namespace Enf.OcsFFT.App.Views
                 case 2: return ScopeSessionOutputFormat.Csv;
                 case 3: return ScopeSessionOutputFormat.Excel;
                 case 4: return ScopeSessionOutputFormat.Mat;
+                case 5: return ScopeSessionOutputFormat.CsvGzip;
                 default: throw new ArgumentOutOfRangeException("selectedIndex");
             }
         }
@@ -418,6 +419,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 Filter = format == ScopeSessionOutputFormat.Csv || format == ScopeSessionOutputFormat.CsvPreview
                     ? "Text CSV (*.csv)|*.csv"
+                    : format == ScopeSessionOutputFormat.CsvGzip
+                    ? "Compressed full CSV (*.csv.gz)|*.csv.gz"
                     : format == ScopeSessionOutputFormat.Excel || format == ScopeSessionOutputFormat.ExcelPreview
                     ? "Excel workbook (*.xlsx)|*.xlsx" : "MATLAB file (*.mat)|*.mat",
                 DefaultExt = extension, AddExtension = true, OverwritePrompt = false,
@@ -476,6 +479,7 @@ namespace Enf.OcsFFT.App.Views
                                 ? "MAT metadata frames " + (-done).ToString("N0", CultureInfo.InvariantCulture)
                                 : (format == ScopeSessionOutputFormat.Mat ? "MAT values "
                                     : format == ScopeSessionOutputFormat.Csv || format == ScopeSessionOutputFormat.CsvPreview
+                                        || format == ScopeSessionOutputFormat.CsvGzip
                                         ? "CSV rows " : "Excel rows ")
                                     + done.ToString("N0", CultureInfo.InvariantCulture);
                             ReportLogConvertProgress(stage + " · conversion continues; native source untouched");

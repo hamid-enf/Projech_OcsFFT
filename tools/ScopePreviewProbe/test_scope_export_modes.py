@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep the Scope logger's five export choices aligned with the Core enum.
+"""Keep the Scope logger's six export choices aligned with the Core enum.
 
 The production Core self-test covers actual files, CRC, min/max and ZIP parts.
 """
@@ -16,10 +16,10 @@ ET.parse(app / 'OscilloscopeWindow.xaml')
 combo = re.search(r'<ComboBox x:Name="LogConvertFormat"[^>]*SelectedIndex="(\d+)"[^>]*>(.*?)</ComboBox>', xaml, re.S)
 assert combo and combo.group(1) == '0'
 labels = re.findall(r'<ComboBoxItem Content="([^"]+)"', combo.group(2))
-assert len(labels) == 5 and 'Excel-friendly' in labels[0] and 'Excel-friendly' in labels[1]
-assert 'full' in labels[2] and 'full' in labels[3] and 'MAT' in labels[4]
-for index, name in enumerate(('CsvPreview', 'ExcelPreview', 'Csv', 'Excel', 'Mat')):
+assert len(labels) == 6 and 'Excel-friendly' in labels[0] and 'Excel-friendly' in labels[1]
+assert 'full' in labels[2] and 'full' in labels[3] and 'MAT' in labels[4] and 'full' in labels[5]
+for index, name in enumerate(('CsvPreview', 'ExcelPreview', 'Csv', 'Excel', 'Mat', 'CsvGzip')):
     assert f'case {index}: return ScopeSessionOutputFormat.{name};' in code
     assert f'case ScopeSessionOutputFormat.{name}:' in core
 assert 'EXCEL-FRIENDLY VIEW:' in code and 'MessageBoxButton.YesNo' in code
-print('PASS: default view, five UI choices, enum mapping, explicit lossy verdict and full XLSX warning')
+print('PASS: default view, six UI choices, enum mapping, explicit lossy verdict and full XLSX warning')

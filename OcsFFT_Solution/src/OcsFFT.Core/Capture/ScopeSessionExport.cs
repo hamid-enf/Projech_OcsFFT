@@ -1,5 +1,6 @@
 // Offline exports. These run AFTER the session writer closes, never in acquisition/render.
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -20,12 +21,28 @@ namespace Enf.OcsFFT.Core.Capture
         public static void CsvFile(string source, string destination,
             CancellationToken cancellation = default(CancellationToken), Action<long> progress = null)
         {
+            CsvOutput(source, destination, false, cancellation, progress);
+        }
+        /// <summary>Exactly the same full CSV records in a standard gzip stream. Python's
+        /// gzip.open(..., 'rt') and pandas.read_csv(..., compression='gzip') read it directly.
+        /// Plain .csv remains available for tools that cannot decompress gzip.</summary>
+        public static void CsvGzipFile(string source, string destination,
+            CancellationToken cancellation = default(CancellationToken), Action<long> progress = null)
+        {
+            CsvOutput(source, destination, true, cancellation, progress);
+        }
+        private static void CsvOutput(string source, string destination, bool gzip,
+            CancellationToken cancellation, Action<long> progress)
+        {
             if (File.Exists(destination)) throw new IOException("CSV output already exists: " + destination);
             string staged = destination + ".partial-" + Guid.NewGuid().ToString("N");
             try
             {
                 long written = 0;
-                using (var w = new StreamWriter(new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536), new UTF8Encoding(false), 65536))
+                Stream output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 262144);
+                try { if (gzip) output = new GZipStream(output, CompressionLevel.Fastest); }
+                catch { output.Dispose(); throw; }
+                using (var w = new StreamWriter(output, new UTF8Encoding(false), 262144))
                 {
                     w.WriteLine("utc_iso,channel,kind,name,unit,first_index,offset,rate_hz,value,missing");
                     foreach (var r in ScopeSessionFormat.Read(source))
@@ -81,6 +98,50 @@ namespace Enf.OcsFFT.Core.Capture
             x.WriteStartElement("is", SheetNs); x.WriteElementString("t", SheetNs, value ?? "");
             x.WriteEndElement(); x.WriteEndElement();
         }
+        // Repeated frame metadata takes a large fraction of a full XLSX. Cache the
+        // strings once per native frame, then use shared-string indices per cell.
+        // Bound the dictionary: long sessions with unique frame timestamps must
+        // still convert in bounded memory; overflow strings use inline cells.
+        private sealed class SharedStrings
+        {
+            private const int MaxEntries = 65536;
+            private readonly Dictionary<string, int> _index = new Dictionary<string, int>(StringComparer.Ordinal);
+            private readonly List<string> _values = new List<string>();
+            public int Count { get { return _values.Count; } }
+            public int Index(string value)
+            {
+                value = value ?? "";
+                int id;
+                if (_index.TryGetValue(value, out id)) return id;
+                if (_values.Count == MaxEntries) return -1;
+                id = _values.Count; _values.Add(value); _index.Add(value, id); return id;
+            }
+            public void Write(ZipArchive zip)
+            {
+                using (var x = Xml(zip, "xl/sharedStrings.xml"))
+                {
+                    x.WriteStartElement("sst", SheetNs);
+                    x.WriteAttributeString("uniqueCount", Count.ToString(Inv));
+                    foreach (string value in _values)
+                    {
+                        x.WriteStartElement("si", SheetNs);
+                        x.WriteStartElement("t", SheetNs);
+                        if (value.Length > 0 && (char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[value.Length - 1])))
+                            x.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", "preserve");
+                        x.WriteString(value); x.WriteEndElement(); x.WriteEndElement();
+                    }
+                    x.WriteEndElement();
+                }
+            }
+        }
+        private static void SharedCell(XmlWriter x, string value, int id, int col, int row)
+        {
+            if (id < 0) { TextCell(x, value, col, row); return; }
+            x.WriteStartElement("c", SheetNs); x.WriteAttributeString("r", CellRef(col, row));
+            x.WriteAttributeString("t", "s");
+            x.WriteElementString("v", SheetNs, id.ToString(Inv));
+            x.WriteEndElement();
+        }
         private static void NumberCell(XmlWriter x, string value, int col, int row)
         {
             x.WriteStartElement("c", SheetNs); x.WriteAttributeString("r", CellRef(col, row));
@@ -93,14 +154,15 @@ namespace Enf.OcsFFT.Core.Capture
             // explicit coordinate so Excel can find values without inferring it.
             return ((char)('A' + col - 1)).ToString() + row.ToString(Inv);
         }
-        private static void ExcelRow(XmlWriter x, ScopeLogRecord r, int i, int row)
+        private static void ExcelRow(XmlWriter x, ScopeLogRecord r, int i, int row,
+            string[] metadata, int[] ids, string firstIndex, string rate)
         {
             x.WriteStartElement("row", SheetNs); x.WriteAttributeString("r", row.ToString(Inv));
-            TextCell(x, Date(r.UtcTicks), 1, row); TextCell(x, "CH" + (r.Channel + 1), 2, row);
-            TextCell(x, r.Kind.ToString(), 3, row); TextCell(x, r.Name, 4, row); TextCell(x, r.Unit, 5, row);
-            if (r.FirstIndex >= 0) NumberCell(x, r.FirstIndex.ToString(Inv), 6, row); else TextCell(x, "", 6, row);
+            for (int col = 0; col < metadata.Length; col++)
+                SharedCell(x, metadata[col], ids[col], col + 1, row);
+            if (r.FirstIndex >= 0) NumberCell(x, firstIndex, 6, row); else TextCell(x, "", 6, row);
             if (i >= 0) NumberCell(x, i.ToString(Inv), 7, row); else TextCell(x, "", 7, row);
-            NumberCell(x, Num(r.RateHz), 8, row);
+            NumberCell(x, rate, 8, row);
             if (i >= 0 && !double.IsNaN(r.Values[i]) && !double.IsInfinity(r.Values[i])) NumberCell(x, Num(r.Values[i]), 9, row);
             else TextCell(x, i >= 0 ? Num(r.Values[i]) : "", 9, row);
             if (r.Kind == ScopeLogKind.Gap) NumberCell(x, r.Missing.ToString(Inv), 10, row); else TextCell(x, "", 10, row);
@@ -122,6 +184,7 @@ namespace Enf.OcsFFT.Core.Capture
             if (File.Exists(destination)) throw new IOException("Excel output already exists: " + destination);
             string staged = destination + ".partial-" + Guid.NewGuid().ToString("N");
             ZipArchive zip = null; XmlWriter sheet = null;
+            var shared = new SharedStrings();
             int sheets = 0, rows = rowsPerSheet;
             long written = 0;
             try
@@ -132,6 +195,11 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     cancellation.ThrowIfCancellationRequested();
                     int count = r.Kind == ScopeLogKind.Gap ? 1 : r.Values.Length;
+                    string[] metadata = { Date(r.UtcTicks), "CH" + (r.Channel + 1).ToString(Inv),
+                        r.Kind.ToString(), r.Name ?? "", r.Unit ?? "" };
+                    int[] ids = new int[metadata.Length];
+                    for (int col = 0; col < ids.Length; col++) ids[col] = shared.Index(metadata[col]);
+                    string firstIndex = r.FirstIndex.ToString(Inv), rate = Num(r.RateHz);
                     for (int i = 0; i < count; i++)
                     {
                         if ((written & 4095) == 0) cancellation.ThrowIfCancellationRequested();
@@ -146,7 +214,8 @@ namespace Enf.OcsFFT.Core.Capture
                             for (int col = 0; col < Columns.Length; col++) TextCell(sheet, Columns[col], col + 1, 1);
                             sheet.WriteEndElement(); rows = 0;
                         }
-                        ExcelRow(sheet, r, r.Kind == ScopeLogKind.Gap ? -1 : i, rows + 2); rows++; written++;
+                        ExcelRow(sheet, r, r.Kind == ScopeLogKind.Gap ? -1 : i, rows + 2,
+                            metadata, ids, firstIndex, rate); rows++; written++;
                         if ((written & 16383) == 0 && progress != null) progress(written, -1);
                     }
                 }
@@ -162,7 +231,8 @@ namespace Enf.OcsFFT.Core.Capture
                 }
                 sheet.WriteEndElement(); sheet.WriteEndElement(); sheet.Dispose(); sheet = null;
                 cancellation.ThrowIfCancellationRequested();
-                WriteXlsxParts(zip, sheets);
+                if (shared.Count > 0) shared.Write(zip);
+                WriteXlsxParts(zip, sheets, shared.Count > 0);
                 zip.Dispose(); zip = null;
                 cancellation.ThrowIfCancellationRequested();
                 File.Move(staged, destination); // publish only a complete ZIP
@@ -176,7 +246,7 @@ namespace Enf.OcsFFT.Core.Capture
                 if (File.Exists(staged)) File.Delete(staged);
             }
         }
-        private static void WriteXlsxParts(ZipArchive zip, int sheets)
+        private static void WriteXlsxParts(ZipArchive zip, int sheets, bool sharedStrings = false)
         {
             using (var x = Xml(zip, "[Content_Types].xml"))
             {
@@ -188,6 +258,11 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     x.WriteStartElement("Override"); x.WriteAttributeString("PartName", "/xl/worksheets/sheet" + i.ToString(Inv) + ".xml");
                     x.WriteAttributeString("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"); x.WriteEndElement();
+                }
+                if (sharedStrings)
+                {
+                    x.WriteStartElement("Override"); x.WriteAttributeString("PartName", "/xl/sharedStrings.xml");
+                    x.WriteAttributeString("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"); x.WriteEndElement();
                 }
                 x.WriteEndElement();
             }
@@ -218,6 +293,12 @@ namespace Enf.OcsFFT.Core.Capture
                     x.WriteStartElement("Relationship"); x.WriteAttributeString("Id", "rId" + i.ToString(Inv));
                     x.WriteAttributeString("Type", RelNs + "/worksheet");
                     x.WriteAttributeString("Target", "worksheets/sheet" + i.ToString(Inv) + ".xml"); x.WriteEndElement();
+                }
+                if (sharedStrings)
+                {
+                    x.WriteStartElement("Relationship"); x.WriteAttributeString("Id", "rId" + (sheets + 1).ToString(Inv));
+                    x.WriteAttributeString("Type", RelNs + "/sharedStrings");
+                    x.WriteAttributeString("Target", "sharedStrings.xml"); x.WriteEndElement();
                 }
                 x.WriteEndElement();
             }

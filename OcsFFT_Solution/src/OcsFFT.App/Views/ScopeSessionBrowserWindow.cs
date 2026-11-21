@@ -11,7 +11,8 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
-using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.App.Controls;
+using Enf.OcsFFT.Charting.Views; // AxisTickStyle only; no SciChart control in this browser
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -23,7 +24,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBox _start = new TextBox { Width = 105, Text = "0", Margin = new Thickness(4) };
         private readonly TextBox _count = new TextBox { Width = 105, Margin = new Thickness(4) };
         private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8) };
-        private readonly SimpleLineChart _chart = new SimpleLineChart();
+        private readonly NativeScopeChart _chart = new NativeScopeChart();
+        private readonly DispatcherTimer _viewDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(65) };
         private readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         private readonly Stopwatch _clock = new Stopwatch();
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
@@ -38,13 +40,22 @@ namespace Enf.OcsFFT.App.Views
             _path = path; _profile = profile;
             Title = "ENFLOG · continuous-epoch browser · PC preview only";
             Width = 1050; Height = 670; MinWidth = 690; MinHeight = 410;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            SetResourceReference(StyleProperty, "WindowStyle");
             var layout = new DockPanel(); Content = layout;
-            var tools = new StackPanel(); DockPanel.SetDock(tools, Dock.Top); layout.Children.Add(tools);
+            var tools = new StackPanel { Margin = new Thickness(8, 6, 8, 3) };
+            DockPanel.SetDock(tools, Dock.Top); layout.Children.Add(tools);
+            var heading = new TextBlock { Text = "ENFLOG  /  CONTINUOUS EPOCH BROWSER", FontSize = 16,
+                FontWeight = FontWeights.SemiBold, Margin = new Thickness(6, 2, 0, 2) };
+            heading.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text"); tools.Children.Add(heading);
+            var hint = new TextBlock { Text = "Native chart · left-drag pans · right-drag zooms in/out · wheel zooms · Shift-drag selects zoom. Display is bounded; export reads every original sample.",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 0, 5) };
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextDim"); tools.Children.Add(hint);
             var row1 = new WrapPanel { Margin = new Thickness(6) }; tools.Children.Add(row1);
-            row1.Children.Add(new TextBlock { Text = "Epoch (channel · unit · rate · mode):", VerticalAlignment = VerticalAlignment.Center });
+            Label(row1, "Epoch (channel · unit · rate · mode):");
             row1.Children.Add(_epochs);
-            row1.Children.Add(new TextBlock { Text = "Start sample:", VerticalAlignment = VerticalAlignment.Center }); row1.Children.Add(_start);
-            row1.Children.Add(new TextBlock { Text = "Count:", VerticalAlignment = VerticalAlignment.Center }); row1.Children.Add(_count);
+            Label(row1, "Start sample:"); row1.Children.Add(_start);
+            Label(row1, "Count:"); row1.Children.Add(_count);
             var row2 = new WrapPanel { Margin = new Thickness(6, 0, 6, 0) }; tools.Children.Add(row2);
             Add(row2, "Preview selection", (s, e) => RefreshSelection());
             Add(row2, "Entire epoch", (s, e) => { var epoch = Epoch; if (epoch == null) return;
@@ -52,18 +63,46 @@ namespace Enf.OcsFFT.App.Views
             Add(row2, "PC visual Play / Pause", (s, e) => TogglePlay());
             Add(row2, "Save exact range .enflog…", async (s, e) => await SaveSelection());
             Add(row2, "Send <= 8192 exact samples to Waveform Editor…", (s, e) => SendToEditor());
+            var nav = new WrapPanel { Margin = new Thickness(6, 4, 6, 2) }; tools.Children.Add(nav);
+            Add(nav, "|◀ Start", (s, e) => NavigateEdge(false));
+            Add(nav, "◀ Back", (s, e) => _chart.PanX(-0.8));
+            Add(nav, "Forward ▶", (s, e) => _chart.PanX(0.8));
+            Add(nav, "End ▶|", (s, e) => NavigateEdge(true));
+            Add(nav, "Zoom +", (s, e) => _chart.ZoomIn());
+            Add(nav, "Zoom −", (s, e) => _chart.ZoomOut());
+            Add(nav, "Fit selection", (s, e) => RefreshSelection());
+            _status.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextDim");
             tools.Children.Add(_status);
             _status.Text = "Checking integrity and indexing frames on a worker; large sessions may take time. No full waveform is loaded into memory.";
+            _chart.SetLineStroke(0, 0, 210, 224, 1.5, null);
             layout.Children.Add(_chart);
-            _epochs.SelectionChanged += (s, e) => { StopPlay(); var epoch = Epoch;
+            _epochs.SelectionChanged += (s, e) => { StopPlay(); _viewDebounce.Stop();
+                ++_viewGeneration; _chart.ClearAll(); // never show the previous epoch as this one
+                var epoch = Epoch;
                 if (epoch == null) return; _start.Text = "0";
                 _count.Text = epoch.SampleCount.ToString(CultureInfo.InvariantCulture);
                 _chart.SetAxisStyle("Time within epoch (s)", epoch.Unit == "A" ? "Current (A)" : "Voltage (V)", AxisTickStyle.Si, AxisTickStyle.Si);
                 RefreshSelection(); };
-            _chart.UserViewChanged += (s, e) => RefreshViewport();
+            _chart.UserViewChanged += (s, e) => { ++_viewGeneration; _viewDebounce.Stop(); _viewDebounce.Start(); };
+            _viewDebounce.Tick += (s, e) => { _viewDebounce.Stop(); RefreshViewport(); };
             _timer.Tick += (s, e) => AdvancePlay();
-            Closing += (s, e) => { StopPlay(); _lifetime.Cancel(); ++_viewGeneration; };
+            Closing += (s, e) => { StopPlay(); _viewDebounce.Stop(); _lifetime.Cancel(); ++_viewGeneration; };
             Loaded += async (s, e) => await LoadIndex();
+        }
+        private static void Label(Panel row, string text)
+        {
+            var label = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text"); row.Children.Add(label);
+        }
+        private void NavigateEdge(bool end)
+        {
+            var epoch = Epoch; if (epoch == null) return;
+            StopPlay();
+            double a, b; _chart.TryGetVisibleXRange(out a, out b);
+            double duration = epoch.SampleCount / epoch.RateHz;
+            double span = Math.Min(duration, Math.Max(1.0 / epoch.RateHz, b - a));
+            _chart.SetXRange(end ? duration - span : 0, end ? duration : span);
+            RefreshViewport();
         }
         private static Button Add(Panel row, string title, RoutedEventHandler handler)
         {
@@ -105,7 +144,7 @@ namespace Enf.OcsFFT.App.Views
         {
             ScopeSessionEpoch epoch; long start, count;
             if (!TrySelection(out epoch, out start, out count)) return;
-            StopPlay();
+            StopPlay(); _viewDebounce.Stop();
             RequestView(epoch, start, count, true);
         }
         private void RefreshViewport()
@@ -113,8 +152,15 @@ namespace Enf.OcsFFT.App.Views
             var epoch = Epoch; if (epoch == null || _playing) return;
             double a, b;
             if (!_chart.TryGetVisibleXRange(out a, out b) || double.IsNaN(a) || double.IsNaN(b) || double.IsInfinity(a) || double.IsInfinity(b)) return;
-            long start = (long)Math.Max(0, Math.Min(epoch.SampleCount - 1, Math.Floor(a * epoch.RateHz)));
-            long end = (long)Math.Max(start + 1, Math.Min(epoch.SampleCount, Math.Ceiling(b * epoch.RateHz)));
+            // Clamp navigation to this epoch. A viewport may not drift into a different
+            // epoch or an unrecorded gap; the chart never invents samples there.
+            double duration = epoch.SampleCount / epoch.RateHz;
+            double span = Math.Min(duration, Math.Max(1.0 / epoch.RateHz, b - a));
+            double left = Math.Max(0, Math.Min(duration - span, a));
+            if (Math.Abs(a - left) > span * 1e-6 || Math.Abs(b - (left + span)) > span * 1e-6)
+                _chart.SetXRange(left, left + span);
+            long start = (long)Math.Max(0, Math.Min(epoch.SampleCount - 1, Math.Floor(left * epoch.RateHz)));
+            long end = (long)Math.Max(start + 1, Math.Min(epoch.SampleCount, Math.Ceiling((left + span) * epoch.RateHz)));
             RequestView(epoch, start, end - start, false);
         }
         private void RequestView(ScopeSessionEpoch epoch, long start, long count, bool fit)
@@ -140,7 +186,12 @@ namespace Enf.OcsFFT.App.Views
                     {
                         var window = t.Result;
                         _chart.SetCaptureSparseData(0, window.Seconds, window.Values);
-                        if (fit) _chart.SetXRange(start / epoch.RateHz, (start + count) / epoch.RateHz);
+                        if (fit)
+                        {
+                            _chart.SetXRange(start / epoch.RateHz, (start + count) / epoch.RateHz);
+                            _chart.SetAxisAutoRange(false, true); // fit visible signal, not a default ±1 V
+                            _chart.SetAxisAutoRange(false, false); // retain user vertical zoom during panning
+                        }
                         _status.Text = "CH" + (epoch.Channel + 1) + " · " + count.ToString("N0")
                             + " original samples · " + window.Seconds.Length + " rendered "
                             + (window.IsEnvelope ? "min/max envelope points (DISPLAY ONLY)" : "exact points")
