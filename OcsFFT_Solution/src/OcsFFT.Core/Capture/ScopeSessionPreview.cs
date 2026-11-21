@@ -26,9 +26,11 @@ namespace Enf.OcsFFT.Core.Capture
                 int ch = record.Channel;
                 if (done[ch]) continue;
                 if (record.Kind == ScopeLogKind.Gap && lists[ch].Count > 0
-                    && (record.Name == "acquisition_gap" || record.Name == "writer_backpressure_Waveform"))
+                    && (record.Name == "acquisition_gap" || record.Name == "acquisition_gap_at_least"
+                        || record.Name == "writer_backpressure_Waveform"
+                        || record.Name == "writer_backpressure_Waveform_at_least"))
                 { done[ch] = true; continue; }
-                if (record.Kind != ScopeLogKind.Waveform) continue;
+                if (record.Kind != ScopeLogKind.Waveform || record.Values.Length == 0) continue;
                 if (lists[ch].Count == 0)
                 {
                     result.Rates[ch] = record.RateHz;
@@ -36,12 +38,24 @@ namespace Enf.OcsFFT.Core.Capture
                     result.Units[ch] = record.Unit;
                     names[ch] = record.Name;
                 }
-                if (record.RateHz <= 0 || result.Rates[ch] != record.RateHz || names[ch] != record.Name
-                    || (next[ch] >= 0 && record.FirstIndex != next[ch]))
+                // An unknown grid is ONE frame of honest evidence, not
+                // permission to concatenate later independent frames. The
+                // indexed browser already starts a new epoch at -1; this
+                // bounded preview must obey the same continuity rule.
+                if (!(record.RateHz > 0) || double.IsInfinity(record.RateHz)
+                    || result.Rates[ch] != record.RateHz || result.Units[ch] != record.Unit
+                    || names[ch] != record.Name
+                    || (lists[ch].Count > 0 && (next[ch] < 0 || record.FirstIndex != next[ch])))
                 { done[ch] = true; continue; }
                 int take = Math.Min(record.Values.Length, maxPerChannel - lists[ch].Count);
+                if (record.FirstIndex >= 0 && take - 1L > long.MaxValue - record.FirstIndex)
+                    throw new System.IO.InvalidDataException("Waveform grid index exceeds Int64 range");
                 for (int i = 0; i < take; i++) lists[ch].Add(record.Values[i]);
-                next[ch] = record.FirstIndex < 0 ? -1 : record.FirstIndex + take;
+                // The final representable sample is valid; its successor
+                // is not. Never wrap next to a negative/unknown index.
+                next[ch] = record.FirstIndex < 0 || take > long.MaxValue - record.FirstIndex
+                    ? -1 : record.FirstIndex + take;
+                if (next[ch] < 0) done[ch] = true;
                 if (lists[ch].Count == maxPerChannel) done[ch] = true;
                 if (done[0] && done[1]) break;
             }

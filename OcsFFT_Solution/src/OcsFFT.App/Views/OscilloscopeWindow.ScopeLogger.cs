@@ -26,12 +26,16 @@ namespace Enf.OcsFFT.App.Views
         private bool _logConverting;
         private bool _logClosePending;
         private CancellationTokenSource _logConvertCancellation;
+        // A preview is a request for the CURRENT screen, not a future right
+        // to stop a newer run or overwrite a later file. Owned on dispatcher.
+        private int _logPreviewGeneration;
 
         private void OnScopeLoggerWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             if (_scopeLog == null && !_logFinalizing && !_logConverting) return;
             e.Cancel = true; // native writer and converter finish or cancel before window teardown
             _logClosePending = true;
+            _logPreviewGeneration++; // close is not a future preview publication lease
             if (_scopeLog != null) StopScopeLogger();
             if (_logConvertCancellation != null) _logConvertCancellation.Cancel();
             LogStatus.Text = "Sealing native session before close; independent conversion is cancelling…";
@@ -79,6 +83,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private void OnLogToggle(object sender, RoutedEventArgs e)
         {
+            _logPreviewGeneration++; // recording intent must not be stopped by an older file-open post
             if (_scopeLog != null) { StopScopeLogger(); return; }
             if (_logFinalizing) return; // sealing is independent of the offline converter
             if (ModeCombo.SelectedIndex != 0) { LogStatus.Text = "Rolling mode is required for a continuous session."; return; }
@@ -276,6 +281,9 @@ namespace Enf.OcsFFT.App.Views
         private void OnLogOpen(object sender, RoutedEventArgs e)
         {
             if (_scopeLog != null || _logFinalizing) return;
+            // The modal file chooser pumps a nested dispatcher: retire an
+            // older preview BEFORE showing it, not after the user picks.
+            int generation = ++_logPreviewGeneration;
             var d = new Microsoft.Win32.OpenFileDialog { Filter = "ENF session (*.enflog)|*.enflog" };
             if (d.ShowDialog(this) != true) return;
             string path = d.FileName;
@@ -288,12 +296,20 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ScopeSessionPreview preview = ScopeSessionPreview.Read(path, choice != 1, choice != 0);
                     ScopeSessionInspection audit = ScopeSessionFormat.Inspect(path);
-                    Dispatcher.BeginInvoke(new Action(() => ShowScopeSessionPreview(path, preview, audit)));
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (generation != _logPreviewGeneration || _fileZoomPyramidClosed || _logClosePending) return;
+                        ShowScopeSessionPreview(path, preview, audit);
+                    }));
                 }
                 catch (Exception ex)
                 {
                     string error = ex.Message;
-                    Dispatcher.BeginInvoke(new Action(() => LogStatus.Text = "Cannot read session: " + error));
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (generation != _logPreviewGeneration || _fileZoomPyramidClosed || _logClosePending) return;
+                        LogStatus.Text = "Cannot read session: " + error;
+                    }));
                 }
             });
         }

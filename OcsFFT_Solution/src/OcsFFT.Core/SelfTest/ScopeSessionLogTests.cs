@@ -90,12 +90,13 @@ namespace Enf.OcsFFT.Core
                 }
                 var maxRecords = ScopeSessionFormat.Read(maximumGap).ToArray();
                 var maxView = ScopeSessionIndexedView.Open(maximumGap);
+                var maxPreview = ScopeSessionPreview.Read(maximumGap, true, false);
                 SelfTest.Check(maxRecords.Length == 3
                     && maxRecords[1].Kind == ScopeLogKind.Gap
                     && maxRecords[1].Missing == long.MaxValue
                     && maxRecords[1].Name == "acquisition_gap_at_least"
-                    && maxView.Epochs.Count == 2,
-                    "session: at-least gap sentinel survives file and splits the indexed waveform epoch");
+                    && maxView.Epochs.Count == 2 && maxPreview.Samples[0].SequenceEqual(new[] { 1.0 }),
+                    "session: at-least gap splits both indexed browser and bounded preview");
                 // Recompute a VALID CRC after forging a negative gap. This
                 // is not a checksum failure: the reader must reject the
                 // impossible semantic payload itself.
@@ -116,6 +117,44 @@ namespace Enf.OcsFFT.Core
                 var negative = ScopeSessionFormat.Inspect(malformed);
                 SelfTest.Check(!negative.Complete && negative.Warning.Contains("Invalid session record payload"),
                     "session: even CRC-valid negative gap counts cannot masquerade as a verified file");
+                string unknown = Path.Combine(dir, "unknown-grid.enflog");
+                using (var writer = new ScopeSessionWriter(unknown))
+                {
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 11.0, 12.0 }, -1, 1000, "V", "Sample", ticks);
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 13.0 }, -1, 1000, "V", "Sample", ticks);
+                }
+                SelfTest.Check(ScopeSessionIndexedView.Open(unknown).Epochs.Count == 2
+                    && ScopeSessionPreview.Read(unknown, true, false).Samples[0].SequenceEqual(new[] { 11.0, 12.0 }),
+                    "session: preview cannot join two unindexed waveform frames into one time grid");
+                string units = Path.Combine(dir, "unit-switch.enflog");
+                using (var writer = new ScopeSessionWriter(units))
+                {
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 1.0 }, 0, 1000, "V", "Sample", ticks);
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 2.0 }, 1, 1000, "A", "Sample", ticks);
+                }
+                var unitPreview = ScopeSessionPreview.Read(units, true, false);
+                SelfTest.Check(ScopeSessionIndexedView.Open(units).Epochs.Count == 2
+                    && unitPreview.Samples[0].SequenceEqual(new[] { 1.0 }) && unitPreview.Units[0] == "V",
+                    "session: preview never relabels a later ampere sample as the earlier volt epoch");
+                string boundary = Path.Combine(dir, "grid-limit.enflog");
+                using (var writer = new ScopeSessionWriter(boundary))
+                {
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 1.0, 2.0 }, long.MaxValue - 1,
+                        1000, "V", "Sample", ticks);
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 3.0 }, -1,
+                        1000, "V", "Sample", ticks);
+                }
+                SelfTest.Check(ScopeSessionPreview.Read(boundary, true, false).Samples[0]
+                    .SequenceEqual(new[] { 1.0, 2.0 }),
+                    "session: final representable sample ends preview without wrapping to an unknown grid");
+                string invalidGrid = Path.Combine(dir, "grid-overflow.enflog");
+                using (var writer = new ScopeSessionWriter(invalidGrid))
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 1.0, 2.0, 3.0 },
+                        long.MaxValue - 1, 1000, "V", "Sample", ticks);
+                bool gridRefused = false;
+                try { ScopeSessionPreview.Read(invalidGrid, true, false); }
+                catch (InvalidDataException) { gridRefused = true; }
+                SelfTest.Check(gridRefused, "session: preview refuses a frame crossing the Int64 grid limit");
             }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }

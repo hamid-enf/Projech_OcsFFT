@@ -4953,6 +4953,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunStop(object sender, RoutedEventArgs e)
         {
+            _logPreviewGeneration++; // an explicit Run/Stop supersedes an in-flight preview
             // R174.10: a held-down instrument is blocked from the board —
             // the max-performance LA holds this one down so its ADC is not
             // a load on the logic engine's capture. The refusal names the
@@ -5010,6 +5011,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSingleCore(object sender, RoutedEventArgs e)
         {
+            _logPreviewGeneration++; // Single owns the next screen even while teardown is pending
             RetireLazyScan();   // R22: a live capture owns the screen — the pending file scan is retired
             // R269 (his rolling-Single verdict: «بخش single رو هم که ما هنوز
             // درست نکردیم در حالت rolling»): in ROLLING mode a Single is a
@@ -13159,6 +13161,9 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnOpenCapture(object sender, RoutedEventArgs e)
         {
+            // A file dialog also pumps dispatcher callbacks; retire the
+            // older preview before opening it, not only after a selection.
+            _logPreviewGeneration++;
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
@@ -14950,6 +14955,9 @@ namespace Enf.OcsFFT.App.Views
         // cooperatively; generation checks still reject any late delivery.
         private void RetireFileViewJobs()
         {
+            // The bounded .enflog preview also runs on a worker. A retired
+            // screen owner must never be stopped/replaced by its late post.
+            _logPreviewGeneration++;
             _fileZoomPyramid.Retire();
             // A new owner, clear, live start or close must not retain the old
             // file Zoom's direct-copy buffer after its view has been retired.
@@ -20266,6 +20274,7 @@ namespace Enf.OcsFFT.App.Views
             // handler is the TRIGGER panel.
             if (ReferenceEquals(sender, ModeCombo))
             {
+                _logPreviewGeneration++; // a newer mode choice owns any pending restart
                 int modeSel = ModeCombo == null ? 0 : Math.Max(0, ModeCombo.SelectedIndex);
                 if (!_running)
                 {
