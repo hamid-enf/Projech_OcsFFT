@@ -20681,6 +20681,35 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(retainedTone.FrequencyHz(stoppedLiveClock) - 10) < 1e-9
                 && Math.Abs(retainedTone.FrequencyHz(stoppedFileClock) - 5) < 1e-9,
                 "SCPI meter: a stopped 10 Hz acquired tone stays 10 Hz after the dial is moved to 2 kS/s; a 500 S/s file owns its own 5 Hz clock over the old live clock");
+            var toneSnapshot = retainedTone.Snapshot(stoppedLiveClock);
+            SelfTest.Check(toneSnapshot.Count == retainedTone.Count
+                && Math.Abs(toneSnapshot.Mean - retainedTone.Mean) < 1e-12
+                && Math.Abs(toneSnapshot.FrequencyHz - 10) < 1e-9,
+                "SCPI meter snapshot preserves the established single-field frequency/mean laws");
+            var concurrentMeter = new RunningMeasurements();
+            concurrentMeter.Add(new[] { 1.0, 1.0, 1.0 });
+            bool snapshotsCoherent = true;
+            var meterWriter = Task.Run(delegate
+            {
+                for (int iteration = 0; iteration < 2000; iteration++)
+                {
+                    concurrentMeter.Reset();
+                    double value = iteration % 2 == 0 ? 1.0 : 9.0;
+                    concurrentMeter.Add(new[] { value, value, value });
+                }
+            });
+            for (int iteration = 0; iteration < 2000; iteration++)
+            {
+                var s = concurrentMeter.Snapshot(1000);
+                if (s.Count == 0) continue; // between a reset and the next complete Add
+                if (s.Count != 3 || (s.Mean != 1.0 && s.Mean != 9.0)
+                    || s.Min != s.Mean || s.Max != s.Mean || s.Rms != s.Mean
+                    || s.Vpp != 0.0 || s.FrequencyHz != 0.0)
+                    snapshotsCoherent = false;
+            }
+            meterWriter.Wait();
+            SelfTest.Check(snapshotsCoherent,
+                "SCPI meter snapshot cannot mix Count/mean/range from adjacent captures during Reset/Add");
 
             // ---- the short-form rule, directly --------------------------
             SelfTest.Check(

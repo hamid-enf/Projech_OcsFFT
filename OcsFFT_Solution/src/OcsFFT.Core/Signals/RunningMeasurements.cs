@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / RunningMeasurements.cs
 // ---------------------------------------------------------------------------
 // Chunk-continuous running measurements over a live sample stream: V
@@ -133,6 +133,20 @@ using System;
 
 namespace Enf.OcsFFT.Core.Signals
 {
+    /// <summary>One coherent read of a channel's record and edge meters.
+    /// Individual property getters are thread-safe but separate reads can
+    /// straddle ResetRecord/AddWindow on the capture worker.</summary>
+    public struct RunningMeasurementSnapshot
+    {
+        public long Count;
+        public double Mean;
+        public double Min;
+        public double Max;
+        public double Vpp;
+        public double Rms;
+        public double FrequencyHz;
+    }
+
     public sealed class RunningMeasurements
     {
         private const int CrossingRing = 64;
@@ -340,6 +354,29 @@ namespace Enf.OcsFFT.Core.Signals
         // and break it).
         private long _adaptFed;
         private const long AdaptCadence = 1024;
+
+        /// <summary>Read the SCPI set from ONE meter state. Monitor locks
+        /// are reentrant: the existing property/frequency laws below run
+        /// under this outer gate without changing their single-field behavior.
+        /// A reset between two independent callers may still give them two
+        /// different snapshots; this call only promises one coherent reply.</summary>
+        public RunningMeasurementSnapshot Snapshot(double sampleRateHz)
+        {
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            lock (_gate)
+            {
+                return new RunningMeasurementSnapshot
+                {
+                    Count = Count,
+                    Mean = Mean,
+                    Min = Min,
+                    Max = Max,
+                    Vpp = Vpp,
+                    Rms = Rms,
+                    FrequencyHz = FrequencyHz(sampleRateHz)
+                };
+            }
+        }
 
         /// <summary>Samples measured since the last Reset (with the R275
         /// record window active: the samples the record currently covers —

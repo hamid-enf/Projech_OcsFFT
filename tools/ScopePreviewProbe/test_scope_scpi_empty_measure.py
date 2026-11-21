@@ -15,8 +15,9 @@ class ScpiEmptyMeasure(unittest.TestCase):
         adapter = APP.split('private sealed class ScopeScpiInstrument', 1)[1].split(
             'private static readonly double[] RateLadderValues', 1)[0]
         body = adapter.split('public ScpiMeasurement Measure(int channel)', 1)[1]
-        self.assertLess(body.index('if (m.Count == 0)'), body.index('m.Mean,'))
-        self.assertLess(body.index('if (m.Count == 0)'), body.index('m.FrequencyHz(fs)'))
+        self.assertIn('RunningMeasurementSnapshot s = m.Snapshot(fs);', body)
+        self.assertLess(body.index('RunningMeasurementSnapshot s = m.Snapshot(fs);'),
+                        body.index('if (s.Count == 0)'))
         for field in ('Mean', 'Min', 'Max', 'Vpp', 'Rms', 'FrequencyHz'):
             self.assertIn(field + ' = double.NaN', body)
         fmt = CORE.split('public static string FormatNumber(double value)', 1)[1].split(

@@ -10270,30 +10270,30 @@ namespace Enf.OcsFFT.App.Views
             public ScpiMeasurement Measure(int channel)
             {
                 RunningMeasurements m = _owner._measurements[channel - 1];
-                // RunningMeasurements returns zeros before the first sample.
-                // SCPI must not report those defaults as a measured 0 V/Hz
-                // for an absent channel or a freshly cleared capture. Its
-                // not-measurable sentinel is generated from NaN by Core.
-                if (m.Count == 0)
+                // The response measures retained samples, not the dial's
+                // next-run setpoint. Stopped live/file views keep their
+                // acquired clock. The capture worker can reset/add between
+                // property reads; take one atomic meter snapshot instead.
+                double fs = _owner.MeasurementRateHz();
+                RunningMeasurementSnapshot s = m.Snapshot(fs);
+                // The empty meter's default zeros are NOT a measured 0 V/Hz.
+                // Core SCPI formats NaN as its not-measurable sentinel.
+                if (s.Count == 0)
                     return new ScpiMeasurement
                     {
                         Count = 0, Mean = double.NaN, Min = double.NaN,
                         Max = double.NaN, Vpp = double.NaN, Rms = double.NaN,
                         FrequencyHz = double.NaN
                     };
-                // The response measures retained samples, not the dial's
-                // next-run setpoint. Stopped live and file windows use the
-                // same rate identity as the on-screen frequency meter.
-                double fs = _owner.MeasurementRateHz();
                 return new ScpiMeasurement
                 {
-                    Count = m.Count,
-                    Mean = m.Mean,
-                    Min = m.Min,
-                    Max = m.Max,
-                    Vpp = m.Vpp,
-                    Rms = m.Rms,
-                    FrequencyHz = m.FrequencyHz(fs)
+                    Count = s.Count,
+                    Mean = s.Mean,
+                    Min = s.Min,
+                    Max = s.Max,
+                    Vpp = s.Vpp,
+                    Rms = s.Rms,
+                    FrequencyHz = s.FrequencyHz
                 };
             }
         }
