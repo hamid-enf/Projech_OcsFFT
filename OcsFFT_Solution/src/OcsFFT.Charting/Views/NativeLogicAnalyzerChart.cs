@@ -12,6 +12,16 @@ using Enf.OcsFFT.Charting.Native;
 
 namespace Enf.OcsFFT.Charting.Views
 {
+    /// <summary>One decoded value deliberately hidden on its source lane.
+    /// Drawing suppression never alters the acquired or saved raw words.</summary>
+    public sealed class DecodedSkipRegion
+    {
+        public readonly int Lane;
+        public readonly double StartSeconds, EndSeconds;
+        public DecodedSkipRegion(int lane, double start, double end)
+        { Lane = lane; StartSeconds = start; EndSeconds = end; }
+    }
+
     public sealed partial class NativeLogicAnalyzerChart : FrameworkElement, IZoomableChart, IVerticalPanChart
     {
         public const int LaneCount = 16;
@@ -47,6 +57,8 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Brush MarkerA = BrushOf(249, 184, 62);
         private static readonly Brush MarkerB = BrushOf(89, 207, 232);
         private static readonly Brush Glass = new SolidColorBrush(Color.FromArgb(36, 116, 194, 243));
+        private static readonly Brush GateTint = new SolidColorBrush(Color.FromArgb(40, 50, 174, 245));
+        private static readonly Pen GatePen = PenOf(BrushOf(50, 174, 245), 1.5);
         private static readonly Brush HoverPanel = BrushOf(26, 34, 46);
         private static readonly Pen GridPen = PenOf(Grid, 1);
         private static readonly Pen SeamPen = PenOf(MarkerA, 1);
@@ -98,6 +110,10 @@ namespace Enf.OcsFFT.Charting.Views
         { get { return _snapLane; } set { if (value >= 0 && value < LaneCount) _snapLane = value; } }
         private string _triggerLabel;
         private double? _trigger;
+        private double? _decodedGateStart, _decodedGateEnd;
+        private string _decodedGateLabel;
+        private uint _decodedGateLanes;
+        private readonly List<DecodedSkipRegion> _decodedSkips = new List<DecodedSkipRegion>();
         private sealed class MeasureSpan { public double A, B; }
 
         public NativeLogicAnalyzerChart()
@@ -207,6 +223,8 @@ namespace Enf.OcsFFT.Charting.Views
             _hoverLane = -1; _hoverReadout = null; _hoverPairComplete = false;
             _seams = null; _segmentLength = 0; _segmentOffset = 0;
             _exact = null; _density = null; _trigger = null;
+            _decodedGateStart = _decodedGateEnd = null; _decodedGateLabel = null; _decodedGateLanes = 0;
+            _decodedSkips.Clear();
             RemoveTimeMarkers(); ClearMeasureRegions(); ClearDecoderBands(); ClearLaneBadges();
             InvalidateProjection();
         }
@@ -257,6 +275,30 @@ namespace Enf.OcsFFT.Charting.Views
         public void SetTriggerMarker(double? time, string label = "T")
         { _trigger = time.HasValue && Finite(time.Value) ? time : null; _triggerLabel = label ?? "T"; InvalidateVisual(); }
         public void ClearTriggerMarker() { _trigger = null; InvalidateVisual(); }
+        /// <summary>Display-only decoded interval. The raw source is never
+        /// cropped or re-timed by this overlay; null end means open to the
+        /// newest retained sample (not proof of a matching End).</summary>
+        public void SetDecodedGateOverlay(double? start, double? end, uint lanes, string label)
+        {
+            _decodedGateStart = start.HasValue && Finite(start.Value) ? start : null;
+            _decodedGateEnd = end.HasValue && Finite(end.Value) ? end : null;
+            _decodedGateLanes = lanes;
+            _decodedGateLabel = label;
+            InvalidateVisual();
+        }
+        public void SetIgnoredDecodedSpans(IList<DecodedSkipRegion> skips)
+        {
+            _decodedSkips.Clear();
+            if (skips != null) foreach (DecodedSkipRegion skip in skips)
+                if (skip != null && skip.Lane >= 0 && skip.Lane < LaneCount
+                    && Finite(skip.StartSeconds) && Finite(skip.EndSeconds)
+                    && skip.EndSeconds > skip.StartSeconds)
+                    _decodedSkips.Add(skip);
+            // An existing hover was computed against the old raw view; do
+            // not leave a now-skipped value readable until the mouse moves.
+            _hoverReadout = null; _hoverLane = -1; _hoverPairComplete = false;
+            InvalidateVisual();
+        }
         public event Action MeasureRegionChanged;
         public int AddMeasureRegion(double a, double b)
         { if (!Finite(a) || !Finite(b)) return -1; _regions.Add(new MeasureSpan { A = Math.Min(a,b), B = Math.Max(a,b) }); InvalidateVisual(); return _regions.Count - 1; }
@@ -277,6 +319,7 @@ namespace Enf.OcsFFT.Charting.Views
             : bands == null ? 0 : bands.Count; InvalidateVisual(); }
         public void ClearDecoderBands()
         { _bands = null; _frozenAtlas = null; _frozenView = null; _frozenGapTimes = null;
+          _decodedSkips.Clear();
           BandsOffered = 0; BandsDrawn = BandDensityStarts = BandDensityErrors = BandDensityGapRefusals = 0;
           BandDensityActive = false; InvalidateVisual(); QueueStatus(); }
         public int BandsOffered { get; private set; }
@@ -615,6 +658,45 @@ namespace Enf.OcsFFT.Charting.Views
             if (_frozenAtlas != null) DrawFrozenDecoderGuides(dc, rows, plot);
             else DrawBands(dc, rows, plot);
             DrawHoverRun(dc, rows, h, plot);
+            if (_decodedGateStart.HasValue)
+            {
+                double endGate = _decodedGateEnd ?? (Last + (_rate > 0 ? 1.0 / _rate : 0));
+                double leftGate = Math.Max(_from, _decodedGateStart.Value);
+                double rightGate = Math.Min(_to, endGate);
+                if (rightGate > leftGate)
+                {
+                    double xGate = X(leftGate), widthGate = Math.Max(1, X(rightGate) - xGate);
+                    bool labelled = false;
+                    for (int row = 0; row < rows.Length; row++)
+                    {
+                        if ((_decodedGateLanes & (1u << rows[row])) == 0) continue;
+                        double yGate = plot.Top + row * h + 1;
+                        dc.DrawRectangle(GateTint, GatePen,
+                            new Rect(xGate, yGate, widthGate, Math.Max(1, h - 2)));
+                        if (!labelled)
+                        {
+                            dc.DrawText(F("DECODE " + (_decodedGateLabel ?? "")
+                                + (_decodedGateEnd.HasValue ? "  Start → End" : "  Start → open"), 10, MarkerB),
+                                new Point(xGate + 4, yGate + 1));
+                            labelled = true;
+                        }
+                    }
+                }
+            }
+            // Black out only decoded-value spans the user explicitly skipped.
+            // Never join the two visible raw runs with a fabricated edge;
+            // the unmodified source remains available for save/redecode.
+            foreach (DecodedSkipRegion skip in _decodedSkips)
+            {
+                if (skip.EndSeconds <= _from || skip.StartSeconds >= _to) continue;
+                int row = Array.IndexOf(rows, skip.Lane);
+                if (row < 0) continue;
+                double x0 = X(Math.Max(_from, skip.StartSeconds));
+                double x1 = X(Math.Min(_to, skip.EndSeconds));
+                if (x1 > x0)
+                    dc.DrawRectangle(Back, null,
+                        new Rect(x0, plot.Top + row * h + 1, x1 - x0, Math.Max(1, h - 2)));
+            }
             foreach (MeasureSpan region in _regions) if (region != null && region.B >= _from && region.A <= _to)
                 dc.DrawRectangle(Glass, GridPen, new Rect(X(region.A), plot.Top,
                     Math.Max(1, X(region.B) - X(region.A)), plot.Height));
@@ -912,6 +994,13 @@ namespace Enf.OcsFFT.Charting.Views
             // evidence. Unknown lane stays unknown; never guess a physical pin.
             if (_frozenAtlas != null)
                 detail += FrozenDecoderReadout(lane, _t0 + index / _rate);
+            double hoveredTime = _t0 + index / _rate;
+            if (_decodedGateStart.HasValue && hoveredTime >= _decodedGateStart.Value
+                && hoveredTime < (_decodedGateEnd ?? double.PositiveInfinity))
+                detail += "\nDecoded region: " + (_decodedGateLabel ?? "selected decoder")
+                    + (_decodedGateEnd.HasValue ? " · Start→End" : " · Start→open")
+                    + ((_decodedGateLanes & (1u << lane)) != 0
+                        ? " · this lane is mapped" : " · this lane is not mapped");
             // Immediate in-chart readout, like the former LA chart;
             // WPF ToolTip's dwell delay hid these values in practice.
             if (_hoverReadout != detail || _hoverPairComplete != pairComplete)
@@ -953,6 +1042,17 @@ namespace Enf.OcsFFT.Charting.Views
                         return;
                     }
                     int index = (int)Math.Floor(sourceAt);
+                    double hoverTime = _t0 + index / _rate;
+                    foreach (DecodedSkipRegion skip in _decodedSkips)
+                        if (skip.Lane == lane && hoverTime >= skip.StartSeconds && hoverTime < skip.EndSeconds)
+                        {
+                            _hoverReadout = "Ignored decoded value on D" + lane
+                                + "\nRaw interval withheld from this chart view; original acquisition retained.";
+                            _hoverPairComplete = false;
+                            ToolTip = null;
+                            InvalidateVisual();
+                            return;
+                        }
                     UpdateHoverReadout(lane, index);
                 }
                 else ClearHover();

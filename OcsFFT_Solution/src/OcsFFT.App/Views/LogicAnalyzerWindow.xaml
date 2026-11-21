@@ -302,12 +302,15 @@
                   </WrapPanel>
                   <WrapPanel Margin="0,5,0,0">
                     <CheckBox x:Name="DecodedGateCheck" Content="Decoded display filter" VerticalAlignment="Center" Margin="0,0,8,0"
-                              ToolTip="Start opens display once. Without End it continues to manual Stop; with End it freezes at the first match. Record off: older samples may rotate out of the host ring without stopping Live (the retained tail is labelled on Stop). Before Start only the matcher scans; not a hardware Trigger." />
+                              ToolTip="Select one decoder instance for Start/End. All retained raw traces stay visible; a framed region marks the match. Record still saves only the selected interval." />
+                    <TextBlock Text="decoder:" VerticalAlignment="Center" />
+                    <ComboBox x:Name="GateInstanceCombo" Width="142" Margin="3,0,8,0"
+                              ToolTip="Choose the exact decoder instance and mapped lanes whose decoded values control Start/End. This choice is latched for a run." />
                     <TextBlock Text="start:" VerticalAlignment="Center" />
                     <ComboBox x:Name="GateStartFormat" SelectedIndex="0" Width="76" Margin="3,0,2,0">
                         <ComboBoxItem Content="Text"/><ComboBoxItem Content="Decimal"/><ComboBoxItem Content="Hex"/>
                     </ComboBox>
-                    <TextBox x:Name="GateStartBox" Width="105" Margin="2,0,8,0" ToolTip="Required: character/string, unsigned decimal number, or hexadecimal number 0xNN. Applied to all active decoder instances." />
+                    <TextBox x:Name="GateStartBox" Width="105" Margin="2,0,8,0" ToolTip="Required: character/string, unsigned decimal number, or hexadecimal number 0xNN. Applied only to the selected decoder instance." />
                     <TextBlock Text="end (optional):" VerticalAlignment="Center" />
                     <ComboBox x:Name="GateEndFormat" SelectedIndex="0" Width="76" Margin="3,0,2,0">
                         <ComboBoxItem Content="Text"/><ComboBoxItem Content="Decimal"/><ComboBoxItem Content="Hex"/>
@@ -321,11 +324,11 @@
                     <TextBlock x:Name="GateStatusText" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="10" Text="" />
                   </WrapPanel>
                   <WrapPanel Margin="0,4,0,0">
-                    <TextBlock Text="Ignore decoded values (display only):" VerticalAlignment="Center" Margin="0,0,7,0" />
+                    <TextBlock Text="Skip decoded values (table + chart):" VerticalAlignment="Center" Margin="0,0,7,0" />
                     <TextBox x:Name="GateIgnoreBox" Width="310" Height="54" AcceptsReturn="True"
                              TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"
-                             ToolTip="One value per line, with explicit format: Text:A, Decimal:65, Hex:0x41. Text is one byte; numeric values may be wider. Hidden from decoded table, timeline and chart guides; raw waveform remains. Start/End still match the original stream." />
-                    <TextBlock Text="One typed value per line; raw waveform stays intact" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="10" />
+                             ToolTip="One value per line: Text:A, Decimal:65, Hex:0x41. A skipped frame is omitted from decoded results and blanked on its mapped chart lanes. The original raw samples remain in memory and in an optional Record; the scanner still reads them to identify values and Start/End." />
+                    <TextBlock Text="Skipped frames blanked on mapped lanes; original raw retained" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="10" />
                   </WrapPanel>
                   </StackPanel>
                 </Border>

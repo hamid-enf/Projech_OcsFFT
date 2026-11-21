@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs'
 XAML = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml'
 CORE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedGateRetention.cs'
+UI = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs'
+CHART = ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs'
 NAME = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
 
 
@@ -40,6 +42,42 @@ class LiveGateWiring(unittest.TestCase):
         self.assertIn('oldest > _gateNext', app)  # never skip unscanned input
         self.assertIn('RecordLost(', app)        # Record still refuses truncation
         self.assertIn('next to scan=', app)      # actionable evidence on failure
+
+    def test_instance_latched_and_raw_chart_independent_of_interval_file(self):
+        root = ET.parse(XAML).getroot()
+        controls = {element.get(NAME): element for element in root.iter() if element.get(NAME)}
+        self.assertIn('exact decoder instance', controls['GateInstanceCombo'].get('ToolTip'))
+        app = APP.read_text(encoding='utf-8-sig')
+        ui = UI.read_text(encoding='utf-8-sig')
+        self.assertIn('SelectedGateJob(GateInstanceCombo.SelectedIndex,', ui)
+        self.assertIn('GateInstanceCombo.SelectedIndex, _liveLaneExtent', app)
+        self.assertIn('new List<GateDecoderJob> { _finiteGateJob }', app)
+        self.assertIn('GateInstanceCombo.IsEnabled = false;', app)
+        self.assertIn('PublishCapture(raw, raw.Length,', app)
+        self.assertIn('PublishCapture(words, words.Length, "raw Live', app)
+        self.assertIn('Array.Copy(raw, gate.StartSample, selected, 0, length);', app)
+        self.assertIn('SliceAbsolute(_gate.StartSample, selectedAfter,', app)
+        self.assertIn('SaveGateInterval(_gateFile, selected, selectedSeams,', app)
+        self.assertIn('Words = words,', app)  # interval argument, not the full raw window
+        self.assertIn('if (!publishedRaw) { _capture = null; LaneChart.ClearAll(); }', app)
+
+    def test_ignore_masks_chart_before_interval_result_filter_and_hover(self):
+        app = APP.read_text(encoding='utf-8-sig')
+        ui = UI.read_text(encoding='utf-8-sig')
+        chart = CHART.read_text(encoding='utf-8-sig')
+        self.assertIn('long visibleCount = count;', ui)
+        self.assertNotIn('if (beforeMatch > 0)', ui)
+        self.assertNotIn('alignedMin = Math.Max(alignedMin, _gate.StartSample / rate)', ui)
+        self.assertIn('_displayGateFromSeconds = double.PositiveInfinity;', app)
+        self.assertIn('|| !_displayIgnore.IsEmpty', ui)
+        self.assertLess(ui.index('foreach (DecoderRow row in result.Rows)',
+                                 ui.index('private void ApplyDecodePass(')),
+                        ui.index('RestrictDecodedResultToGate(result);'))
+        self.assertIn('pin.Value >= 0 && pin.Value < NativeLogicAnalyzerChart.LaneCount', ui)
+        self.assertIn('LaneChart.SetIgnoredDecodedSpans(ignoredSpans);', ui)
+        self.assertIn('SetDecodedGateOverlay(_displayGateFromSeconds, _displayGateToSeconds,', app)
+        self.assertIn('if (skip.Lane == lane && hoverTime >= skip.StartSeconds', chart)
+        self.assertIn('(_decodedGateEnd ?? double.PositiveInfinity)', chart)
 
 
 if __name__ == '__main__':

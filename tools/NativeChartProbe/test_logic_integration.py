@@ -270,7 +270,9 @@ class LogicIntegration(unittest.TestCase):
         self.assertLess(apply.index('_decodeRows.Clear();'), apply.index('foreach (DecodePassJob job'))
         self.assertIn('ElapsedMilliseconds - pass.StartedMs', apply)
         self.assertIn('LaneChart.SetLiveAvailableSpan(Math.Min(visibleCount, LiveChartMaxTailSamples) / rate);', code)
-        self.assertIn('absoluteBase + count - _gate.StartSample', code)  # never offer pre-Start zoom
+        self.assertIn('long visibleCount = count;', code)  # raw pre-Start samples remain navigable
+        self.assertIn('SetDecodedGateOverlay(_displayGateFromSeconds',
+                      (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs').read_text())
         self.assertIn('only ONE worker', code)
         self.assertIn('Array.BinarySearch(absoluteSeams', code)
         self.assertIn('long[] decodeSeams = DeepDecodePlanner.Widen(absoluteSeams);', code)
