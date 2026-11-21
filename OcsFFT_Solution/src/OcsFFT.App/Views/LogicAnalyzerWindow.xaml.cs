@@ -3739,7 +3739,8 @@ namespace Enf.OcsFFT.App.Views
                         _rawSegmentStarts = null;
             _rawSegmentGaps = null;
                         _rawStartSample = 0;
-                        PublishCapture(words, depth, sourceName, recordLanes: lanes);
+                        if (!TryPublishFiniteGate(words, sourceName, lanes, actualRate))
+                            PublishCapture(words, depth, sourceName, recordLanes: lanes);
                         return;
                     }
                     FinishTriggeredPublish(words, depth, sourceName, lanes);
@@ -3754,6 +3755,21 @@ namespace Enf.OcsFFT.App.Views
                 _boardCaptureCancel = true;
                 HintText.Text = "Cancelling board capture\u2026";
                 return;
+            }
+            if (DecodedGateCheck.IsChecked == true)
+            {
+                try
+                {
+                    DecodedGateCondition.Parse(GateStartBox.Text, GateFormat(GateStartFormat));
+                    if (!string.IsNullOrWhiteSpace(GateEndBox.Text))
+                        DecodedGateCondition.Parse(GateEndBox.Text, GateFormat(GateEndFormat));
+                    if (GateRecordCheck.IsChecked == true && (string.IsNullOrEmpty(_gateFile)
+                        || !string.Equals(System.IO.Path.GetExtension(_gateFile), ".enfla", StringComparison.OrdinalIgnoreCase)))
+                        throw new ArgumentException("Choose an .enfla destination before Capture.");
+                    if (TriggerCheck.IsChecked == true || RawEventCheck.IsChecked == true)
+                        throw new ArgumentException("Disable Trigger and HOST raw events for the normal-LA decoded gate (settings are preserved).");
+                }
+                catch (Exception ex) { HintText.Text = "Decoded gate refused: " + ex.Message; return; }
             }
             if (_offlineCaptureLaneCount != 0)
             {
@@ -3772,6 +3788,12 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int depth = SelectedDepth();
+            if (DecodedGateCheck.IsChecked == true)
+            {
+                _capture = null;
+                LaneChart.ClearAll(); // a previous capture is not a pre-match preview
+                GateStatusText.Text = "Waiting for finite decoded start";
+            }
             uint[] words = null;
             string sourceName = "";
             switch (SourceCombo.SelectedIndex)
@@ -4080,7 +4102,9 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentStarts = null;
             _rawSegmentGaps = null;
             _rawStartSample = 0;
-            PublishCapture(words, depth, sourceName, recordLanes: recordLanes);
+            if (!TryPublishFiniteGate(words, sourceName,
+                recordLanes ?? ChannelCatalog.DigitalInputCount, Fs))
+                PublishCapture(words, depth, sourceName, recordLanes: recordLanes);
         }
 
         /// <summary>R170 (his order: the analyzer is its own instrument,
