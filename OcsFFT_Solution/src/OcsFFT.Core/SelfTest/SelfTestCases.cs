@@ -44405,6 +44405,17 @@ steps:
                 splitGate.Feed(gateByte(0.011, "uart-rx", "0x69"));
                 SelfTest.Check(!splitGate.Started,
                     "Decoded LA interval: a byte pattern cannot bridge a known raw-data seam");
+                var numericGate = new DecodedIntervalGate(
+                    DecodedGateCondition.Parse("4660", "Decimal"),
+                    DecodedGateCondition.Parse("0x5678", "Hex"), 1000.0);
+                numericGate.Feed(gateByte(0.019, "parallel", "lane D0: 4660"));
+                bool noProseNumber = !numericGate.Started;
+                numericGate.Feed(gateByte(0.020, "parallel", "0x1234 (4660)"));
+                numericGate.Feed(gateByte(0.025, "parallel", "0x5678"));
+                SelfTest.Check(noProseNumber && numericGate.Complete && numericGate.StartSample == 20
+                    && numericGate.EndExclusiveSample == 27
+                    && DecodedGateCondition.Parse("H", "Text").Bytes.Bytes[0] == 0x48,
+                    "Decoded LA gate: text, decimal and wide hex values use explicit decoded row values");
                 SelfTest.Check(LiveRecord.BudgetBytes.Length == 4
                     && LiveRecord.BudgetBytes[0] == 100L * 1024 * 1024
                     && LiveRecord.BudgetBytes[3] == 100L * 1024 * 1024 * 1024

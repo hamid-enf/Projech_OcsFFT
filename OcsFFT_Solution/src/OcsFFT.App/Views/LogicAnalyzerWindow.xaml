@@ -253,6 +253,7 @@
                      (D0..D6 = PH8, PH9, PH11..PH15; Port D is completely retired/disabled). -->
                 <Border Grid.Row="2" Margin="0,8,0,0" Padding="8,6" CornerRadius="4"
                         BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}" Background="#18202C">
+                  <StackPanel>
                   <WrapPanel>
                     <TextBlock Text="TRIGGER" VerticalAlignment="Center" Margin="0,0,10,0"
                                FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.TextDim}" />
@@ -307,6 +308,26 @@
                     <TextBox x:Name="RawEndBox" Width="75" Margin="3,0,3,0" Text=""
                              ToolTip="Optional independent raw end, e.g. D1=10. With an end, the range must close within the requested depth." />
                   </WrapPanel>
+                  <WrapPanel Margin="0,5,0,0">
+                    <CheckBox x:Name="DecodedGateCheck" Content="Decoded display gate" VerticalAlignment="Center" Margin="0,0,8,0"
+                              ToolTip="Normal Live LA only. Hide all raw samples before the first decoded start match. This is NOT a hardware Trigger." />
+                    <TextBlock Text="start:" VerticalAlignment="Center" />
+                    <ComboBox x:Name="GateStartFormat" SelectedIndex="0" Width="76" Margin="3,0,2,0">
+                        <ComboBoxItem Content="Text"/><ComboBoxItem Content="Decimal"/><ComboBoxItem Content="Hex"/>
+                    </ComboBox>
+                    <TextBox x:Name="GateStartBox" Width="105" Margin="2,0,8,0" ToolTip="Required: character/string, unsigned decimal number, or hexadecimal number 0xNN. Applied to all active decoder instances." />
+                    <TextBlock Text="end (optional):" VerticalAlignment="Center" />
+                    <ComboBox x:Name="GateEndFormat" SelectedIndex="0" Width="76" Margin="3,0,2,0">
+                        <ComboBoxItem Content="Text"/><ComboBoxItem Content="Decimal"/><ComboBoxItem Content="Hex"/>
+                    </ComboBox>
+                    <TextBox x:Name="GateEndBox" Width="105" Margin="2,0,8,0" ToolTip="First match strictly after start closes the interval. Leave empty for display until manual Stop." />
+                    <CheckBox x:Name="GateRecordCheck" Content="Record .enfla" VerticalAlignment="Center" Margin="2,0,5,0"
+                              ToolTip="Optional. Choose a file path before starting Live; automatically saves on end, asks on manual Stop." />
+                    <Button x:Name="GateChooseFileButton" Content="Choose file..." Click="OnChooseGateFile" Margin="0,0,6,0" />
+                    <TextBlock x:Name="GateFileText" VerticalAlignment="Center" Text="No file selected" FontSize="10" />
+                    <TextBlock x:Name="GateStatusText" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="10" Text="" />
+                  </WrapPanel>
+                  </StackPanel>
                 </Border>
 
                 <!-- ROW 3 — OSCILLOSCOPE-STYLE DUAL-SELECTOR + DUAL-SLIDER SAMPLE RATE BAR (R174.12):

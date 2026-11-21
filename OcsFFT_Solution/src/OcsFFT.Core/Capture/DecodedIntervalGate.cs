@@ -18,8 +18,8 @@ namespace Enf.OcsFFT.Core.Capture
             public readonly List<CaptureEvent> Events = new List<CaptureEvent>();
         }
 
-        private readonly ProtocolPattern _start;
-        private readonly ProtocolPattern _end;
+        private readonly DecodedGateCondition _start;
+        private readonly DecodedGateCondition _end;
         private readonly double _rate;
         private readonly List<Run> _runs = new List<Run>();
         private readonly int _keep;
@@ -33,15 +33,21 @@ namespace Enf.OcsFFT.Core.Capture
         public bool RequiresEnd { get { return _end != null; } }
 
         public DecodedIntervalGate(ProtocolPattern start, ProtocolPattern end, double sampleRateHz)
+            : this(DecodedGateCondition.FromBytes(start),
+                end == null ? null : DecodedGateCondition.FromBytes(end), sampleRateHz)
         {
-            if (start == null || start.Validate() != null) throw new ArgumentException("A valid start byte condition is required.", "start");
-            if (end != null && end.Validate() != null) throw new ArgumentException("Invalid end byte condition.", "end");
+        }
+
+        public DecodedIntervalGate(DecodedGateCondition start, DecodedGateCondition end, double sampleRateHz)
+        {
+            if (start == null) throw new ArgumentNullException("start");
             if (sampleRateHz <= 0 || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz))
                 throw new ArgumentOutOfRangeException("sampleRateHz");
             _start = start;
             _end = end;
             _rate = sampleRateHz;
-            _keep = Math.Max(start.Bytes.Length, end == null ? 0 : end.Bytes.Length) + 2;
+            _keep = Math.Max(start.Bytes == null ? 1 : start.Bytes.Bytes.Length,
+                end == null || end.Bytes == null ? 1 : end.Bytes.Bytes.Length) + 2;
         }
 
         /// <summary>A seam breaks byte sequences, but not an already opened
@@ -75,9 +81,16 @@ namespace Enf.OcsFFT.Core.Capture
             }
             run.Events.Add(entry);
             if (run.Events.Count > _keep) run.Events.RemoveAt(0);
-            ProtocolPattern pattern = Started ? _end : _start;
-            if (pattern == null || (!string.IsNullOrEmpty(pattern.Source) && pattern.Source != entry.Source))
-                return false;
+            DecodedGateCondition condition = Started ? _end : _start;
+            if (condition == null) return false;
+            ProtocolPattern pattern = condition.Bytes;
+            if (pattern == null)
+            {
+                if (!condition.Matches(entry)) return false;
+                return Accept(new ProtocolMatch { StartSeconds = entry.TimeSeconds,
+                    EndSeconds = entry.EndSeconds.Value });
+            }
+            if (!string.IsNullOrEmpty(pattern.Source) && pattern.Source != entry.Source) return false;
             // Reuse the established parser, temporal wall and scoped matching
             // rules. A short independent event capture is enough: real seams
             // are handled by Gap, not invented by this event-only window.
@@ -87,21 +100,23 @@ namespace Enf.OcsFFT.Core.Capture
             List<ProtocolMatch> matches = ProtocolMatcher.Find(database,
                 new ProtocolPattern { Bytes = pattern.Bytes, Source = entry.Source });
             foreach (ProtocolMatch match in matches)
-            {
-                if (!Started)
-                {
-                    StartMatch = match;
-                    StartSample = Math.Max(0L, (long)Math.Floor(match.StartSeconds * _rate));
-                    // A start and end on the same event are not a valid pair.
-                    return false;
-                }
-                if (match.StartSeconds <= StartMatch.EndSeconds) continue;
-                EndMatch = match;
-                EndExclusiveSample = Math.Max(StartSample + 1L,
-                    (long)Math.Ceiling(match.EndSeconds * _rate) + 1L);
-                return true;
-            }
+                if (Accept(match)) return true;
             return false;
+        }
+
+        private bool Accept(ProtocolMatch match)
+        {
+            if (!Started)
+            {
+                StartMatch = match;
+                StartSample = Math.Max(0L, (long)Math.Floor(match.StartSeconds * _rate + 1e-7));
+                return false;
+            }
+            if (match.StartSeconds <= StartMatch.EndSeconds) return false;
+            EndMatch = match;
+            EndExclusiveSample = Math.Max(StartSample + 1L,
+                (long)Math.Ceiling(match.EndSeconds * _rate - 1e-7) + 1L);
+            return true;
         }
     }
 }

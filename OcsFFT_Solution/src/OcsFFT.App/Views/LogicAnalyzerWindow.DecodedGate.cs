@@ -1,0 +1,414 @@
+// Normal Logic Analyzer decoded-data display/record gate. Separate from Trigger.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Signals.Decoders;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class LogicAnalyzerWindow
+    {
+        private sealed class GateDecoderJob
+        {
+            public IDecoder Decoder;
+            public DecoderConfig Config;
+            public string Scope;
+            public bool[] AvailableLanes;
+            public bool Parallel;
+        }
+        private sealed class GateScanBatch
+        {
+            public long From;
+            public long Through;
+            public int[] Seams;
+            public List<CaptureEvent> Events = new List<CaptureEvent>();
+            public string Failure;
+        }
+        private DecodedGateCondition _gateStart, _gateEnd;
+        private DecodedIntervalGate _gate;
+        private List<GateDecoderJob> _gateJobs;
+        private int[] _gateFilters;
+        private Task<GateScanBatch> _gateTask;
+        private long _gateNext;
+        private int _gateRate;
+        private int _gateRun;
+        private string _gateFile;
+        private bool _gateRecord;
+        private string _gateFailure;
+
+        private void OnChooseGateFile(object sender, RoutedEventArgs e)
+        {
+            if (_liveRunning) return;
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Choose decoded LA record path before starting Live",
+                Filter = "ENF LA session (*.enfla)|*.enfla",
+                DefaultExt = ".enfla", AddExtension = true, FileName = "decoded-record.enfla"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            _gateFile = dialog.FileName;
+            GateFileText.Text = Path.GetFileName(_gateFile);
+            GateFileText.ToolTip = _gateFile;
+        }
+
+        private static string GateFormat(System.Windows.Controls.ComboBox combo)
+        {
+            return combo.SelectedIndex == 1 ? "Decimal" : combo.SelectedIndex == 2 ? "Hex" : "Text";
+        }
+
+        // Call only after all ordinary Live admission checks and before arming.
+        private bool ArmDecodedGate()
+        {
+            _gate = null;
+            _gateStart = null;
+            _gateEnd = null;
+            _gateTask = null;
+            _gateFailure = null;
+            if (DecodedGateCheck.IsChecked != true)
+            {
+                if (GateRecordCheck.IsChecked == true)
+                {
+                    HintText.Text = "Select Decoded display gate to enable Record.";
+                    return false;
+                }
+                return true;
+            }
+            if (TriggerCheck.IsChecked == true || RawEventCheck.IsChecked == true)
+            {
+                HintText.Text = "Decoded display gate is a normal-LA mode; disable Trigger and HOST raw events for this run. Their settings are preserved.";
+                return false;
+            }
+            try
+            {
+                _gateStart = DecodedGateCondition.Parse(GateStartBox.Text, GateFormat(GateStartFormat));
+                _gateEnd = string.IsNullOrWhiteSpace(GateEndBox.Text) ? null
+                    : DecodedGateCondition.Parse(GateEndBox.Text, GateFormat(GateEndFormat));
+                _gateRecord = GateRecordCheck.IsChecked == true;
+                if (_gateRecord && (string.IsNullOrEmpty(_gateFile)
+                    || !string.Equals(Path.GetExtension(_gateFile), ".enfla", StringComparison.OrdinalIgnoreCase)))
+                    throw new ArgumentException("Choose an .enfla destination before starting Record.");
+                HarvestEditor();
+                _gateFilters = (int[])_laneMinSamples.Clone();
+                _gateJobs = new List<GateDecoderJob>();
+                for (int i = 0; i < _instances.Count; i++)
+                {
+                    DecoderInstanceCfg inst = _instances[i];
+                    if (inst.DecoderIndex < 0 || inst.DecoderIndex >= _decoders.Length
+                        || _decoders[inst.DecoderIndex] is ActivityDecoder) continue;
+                    DecoderConfig config = SnapshotDecoderConfig(inst.Config);
+                    bool pinsOff = false;
+                    foreach (KeyValuePair<string, int> pin in config.PinMap)
+                        if (pin.Value < 0 || pin.Value >= _liveLaneExtent
+                            || pin.Value >= _laneOn.Length || !_laneOn[pin.Value]) pinsOff = true;
+                    if (pinsOff) continue;
+                    _gateJobs.Add(new GateDecoderJob { Decoder = _decoders[inst.DecoderIndex],
+                        Config = config, Scope = "gate-instance-" + i.ToString(CultureInfo.InvariantCulture),
+                        AvailableLanes = LaneVisibility(),
+                        Parallel = _decoders[inst.DecoderIndex] is ParallelBusDecoder });
+                }
+                if (_gateJobs.Count == 0) throw new ArgumentException("Enable at least one configured protocol decoder with active pins.");
+                _gateNext = 0;
+                if (_autoDecodeTimer != null) _autoDecodeTimer.Stop();
+                _gateRate = 0; // latch the board-reported rate with the first retained samples
+                _gateRun++;
+                GateStatusText.Text = "Waiting for decoded start";
+                DecodedGateCheck.IsEnabled = GateRecordCheck.IsEnabled = GateChooseFileButton.IsEnabled = false;
+                GateStartBox.IsEnabled = GateEndBox.IsEnabled = false;
+                GateStartFormat.IsEnabled = GateEndFormat.IsEnabled = false;
+                DecodeButton.IsEnabled = false;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Decoded gate refused: " + ex.Message;
+                return false;
+            }
+        }
+
+        private void ReleaseDecodedGateControls()
+        {
+            DecodedGateCheck.IsEnabled = GateRecordCheck.IsEnabled = GateChooseFileButton.IsEnabled = true;
+            GateStartBox.IsEnabled = GateEndBox.IsEnabled = true;
+            GateStartFormat.IsEnabled = GateEndFormat.IsEnabled = true;
+            DecodeButton.IsEnabled = true;
+        }
+
+        private void AdvanceDecodedGate()
+        {
+            if (_gateStart == null || !_liveRunning || _gateFailure != null || _liveRecord == null) return;
+            if (System.Threading.Interlocked.Read(ref _liveIngestRefused) > 0)
+            {
+                FailDecodedGate("The host ingest buffer refused raw samples; the missing interval has no reliable decoded match.");
+                return;
+            }
+            if (_gateTask != null)
+            {
+                if (!_gateTask.IsCompleted) return;
+                Task<GateScanBatch> done = _gateTask;
+                _gateTask = null;
+                try { ApplyGateBatch(done.GetAwaiter().GetResult()); }
+                catch (Exception ex) { FailDecodedGate("Decoder scan failed: " + ex.Message); }
+                if (!_liveRunning || _gateFailure != null) return;
+                if (_gate != null && _gate.Complete) { StopLive(true); return; }
+            }
+            long oldest, newest;
+            lock (_liveGate)
+            {
+                oldest = _liveRecord.OldestAbsoluteSample;
+                newest = oldest + _liveRecord.Count;
+            }
+            if (oldest > _gateNext || (_gateNext > 0 && oldest > Math.Max(0, _gateNext - Math.Min(65536, Math.Max(128, _gateRate / 100)))))
+            {
+                FailDecodedGate("Raw input or required decoder look-behind was evicted by the live ring. No first match can be certified.");
+                return;
+            }
+            if (_gate != null && _gate.Started)
+            {
+                if (oldest > _gate.StartSample || newest - _gate.StartSample > LaSessionFile.MaxLaWords)
+                {
+                    FailDecodedGate("The first decoded interval exceeded retained capacity or the 50,000,000-word .enfla limit.");
+                    return;
+                }
+            }
+            if (_gateRate != 0 && _liveRate != _gateRate)
+            {
+                FailDecodedGate("Board sample rate changed during the decoded interval.");
+                return;
+            }
+            if (_gateRate == 0 && newest > _gateNext)
+            {
+                _gateRate = _liveRate;
+                if (_gateRate <= 0) { FailDecodedGate("No valid board sample rate."); return; }
+                _gate = new DecodedIntervalGate(_gateStart, _gateEnd, _gateRate);
+            }
+            if (_gate == null) return;
+            int owned = Math.Min(262144, Math.Max(1024, _gateRate / 20));
+            int guard = Math.Min(65536, Math.Max(128, _gateRate / 100));
+            if (newest - _gateNext < owned + guard) return;
+            long from = Math.Max(oldest, _gateNext - guard);
+            long through = _gateNext + owned + guard;
+            uint[] words;
+            int[] seams;
+            long[] gaps;
+            try
+            {
+                lock (_liveGate)
+                    words = _liveRecord.SliceAbsolute(from, through, owned + guard * 2,
+                        out seams, out gaps);
+            }
+            catch (InvalidOperationException ex) { FailDecodedGate(ex.Message); return; }
+            int rate = _gateRate;
+            int lanes = _liveLaneExtent;
+            int[] filters = _gateFilters;
+            List<GateDecoderJob> jobs = _gateJobs;
+            long begin = _gateNext;
+            _gateTask = Task.Run(() => DecodeGateBatch(words, seams, from, begin,
+                begin + owned, rate, lanes, filters, jobs));
+        }
+
+        private static GateScanBatch DecodeGateBatch(uint[] words, int[] seams, long from,
+            long begin, long through, int rate, int lanes, int[] filters, List<GateDecoderJob> jobs)
+        {
+            var batch = new GateScanBatch { From = begin, Through = through,
+                Seams = seams.Where(s => from + s >= begin && from + s < through)
+                    .Select(s => (int)(from + s - begin)).ToArray() };
+            try
+            {
+                int suppressed;
+                uint[] shown = LogicFilter.Apply(words, Enf.OcsFFT.Core.Channels.ChannelCatalog.DigitalInputCount,
+                    filters, 0, 0, seams, out suppressed);
+                var capture = new LogicCapture(shown, rate, lanes) { SegmentStarts = seams };
+                for (int i = 0; i < jobs.Count; i++)
+                {
+                    GateDecoderJob job = jobs[i];
+                    DecoderResult result = job.Parallel
+                        ? ((ParallelBusDecoder)job.Decoder).Decode(capture, job.Config, job.AvailableLanes)
+                        : job.Decoder.Decode(capture, job.Config);
+                    if (result == null || result.Error != null)
+                    {
+                        batch.Failure = job.Decoder.Name + ": " + (result == null ? "no decode result" : result.Error);
+                        break;
+                    }
+                    SeamSafeRows.EnforceAndReport(capture, result);
+                    // Caps, uncertain or incomplete rows cannot prove the FIRST match.
+                    if (result.Warnings.Exists(w => w.IndexOf("capped", StringComparison.OrdinalIgnoreCase) >= 0
+                        && w.IndexOf("row", StringComparison.OrdinalIgnoreCase) >= 0))
+                    {
+                        batch.Failure = job.Decoder.Name + ": decoded rows were capped.";
+                        break;
+                    }
+                    DecoderResult shifted = OffsetDecoderResult(result, from / (double)rate);
+                    foreach (CaptureEvent entry in DecodeEvents.FromDecoderResult(job.Decoder.Name, shifted, job.Scope))
+                    {
+                        long sample = (long)Math.Floor(entry.TimeSeconds * rate + 0.001);
+                        if (sample < begin || sample >= through) continue;
+                        // Never accept a possibly unfinished row at the look-ahead edge.
+                        if (entry.EndSeconds.HasValue && entry.EndSeconds.Value * rate >= from + words.Length)
+                            continue;
+                        if (entry.FrameGroup == null) entry.FrameGroup = job.Scope;
+                        batch.Events.Add(entry);
+                    }
+                }
+                batch.Events.Sort((a, b) => a.TimeSeconds.CompareTo(b.TimeSeconds));
+            }
+            catch (Exception ex) { batch.Failure = ex.Message; }
+            return batch;
+        }
+
+        private void ApplyGateBatch(GateScanBatch batch)
+        {
+            if (batch.Failure != null) { FailDecodedGate(batch.Failure); return; }
+            bool wasWaiting = !_gate.Started;
+            int si = 0;
+            foreach (CaptureEvent entry in batch.Events)
+            {
+                long sample = (long)Math.Floor(entry.TimeSeconds * _gateRate + 0.001);
+                while (si < batch.Seams.Length && batch.From + batch.Seams[si] <= sample)
+                { _gate.Gap(); si++; }
+                if (_gate.Feed(entry)) break;
+            }
+            while (si++ < batch.Seams.Length) _gate.Gap();
+            _gateNext = batch.Through;
+            if (_gate.Started)
+            {
+                if (wasWaiting) _liveFollow = true;
+                _liveDirty = true;
+                GateStatusText.Text = _gate.Complete ? "First interval complete" : "Displaying from first decoded match";
+            }
+            else GateStatusText.Text = "Scanning decoded raw input (" + _gateNext.ToString("N0", CultureInfo.InvariantCulture) + ")";
+        }
+
+        private void FailDecodedGate(string reason)
+        {
+            _gateFailure = reason;
+            GateStatusText.Text = "STOP: " + reason;
+            if (_liveRunning) StopLive(false);
+            LaneChart.ClearAll();
+            HintText.Text = "Decoded gate stopped with warning: " + reason + " No .enfla file was saved.";
+            MessageBox.Show(this, reason + "\nNo decoded record was saved.", "Decoded LA gate stopped",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        private void DrainStoppedGate()
+        {
+            if (_gate == null || _gateFailure != null) return;
+            while (!_gate.Complete)
+            {
+                long oldest, newest;
+                uint[] words;
+                int[] seams;
+                long[] gaps;
+                int owned = Math.Min(262144, Math.Max(1024, _gateRate / 20));
+                int guard = Math.Min(65536, Math.Max(128, _gateRate / 100));
+                long through, from, end;
+                lock (_liveGate)
+                {
+                    oldest = _liveRecord.OldestAbsoluteSample;
+                    newest = oldest + _liveRecord.Count;
+                    if (_gateNext >= newest) break;
+                    if (oldest > _gateNext || (_gate.Started && (oldest > _gate.StartSample
+                        || newest - _gate.StartSample > LaSessionFile.MaxLaWords)))
+                    { _gateFailure = "Raw interval or unscanned input was evicted/over capacity before Stop."; break; }
+                    through = Math.Min(newest, _gateNext + owned);
+                    from = Math.Max(oldest, _gateNext - guard);
+                    end = Math.Min(newest, through + guard);
+                    if (end - from < 2) break;
+                    words = _liveRecord.SliceAbsolute(from, end, owned + guard * 2,
+                        out seams, out gaps);
+                }
+                GateScanBatch batch = Task.Run(() => DecodeGateBatch(words, seams, from,
+                    _gateNext, through, _gateRate, _liveLaneExtent,
+                    _gateFilters, _gateJobs)).GetAwaiter().GetResult();
+                ApplyGateBatch(batch);
+                if (_gateFailure != null) break;
+            }
+        }
+
+        // Called after the capture worker has been stopped and staged input drained.
+        // Return true when the normal (ungated) Stop snapshot must be suppressed.
+        private bool FinishDecodedGate(bool publish)
+        {
+            if (_gateStart == null) return false;
+            Task<GateScanBatch> pending = _gateTask;
+            _gateTask = null;
+            if (pending != null && publish && _gateFailure == null)
+            {
+                try
+                {
+                    if (pending.Wait(10000)) ApplyGateBatch(pending.GetAwaiter().GetResult());
+                    else _gateFailure = "The pending decoder pass did not finish before Stop.";
+                }
+                catch (Exception ex) { _gateFailure = ex.Message; }
+            }
+            if (publish && _gateFailure == null)
+            {
+                if (System.Threading.Interlocked.Read(ref _liveIngestRefused) > 0)
+                    _gateFailure = "Host ingest refused raw samples before Stop.";
+                try { if (_gateFailure == null) DrainStoppedGate(); }
+                catch (Exception ex) { _gateFailure = ex.Message; }
+            }
+            ReleaseDecodedGateControls();
+            if (!publish || _gateFailure != null || _gate == null || !_gate.Started)
+            {
+                if (publish) { LaneChart.ClearAll(); GateStatusText.Text = _gateFailure == null
+                    ? "Stopped without a decoded start match" : "Stopped: " + _gateFailure; }
+                _gateStart = null;
+                return true;
+            }
+            bool save = _gateRecord && _gate.Complete;
+            if (_gateRecord && !_gate.Complete)
+                save = MessageBox.Show(this,
+                    "The decoded interval has no end match. Save the incomplete range to the chosen .enfla file?",
+                    "Save incomplete decoded record?", MessageBoxButton.YesNo, MessageBoxImage.Question)
+                    == MessageBoxResult.Yes;
+            long first = _gate.StartSample;
+            uint[] words;
+            int[] seams;
+            long[] gaps;
+            try
+            {
+                lock (_liveGate)
+                {
+                    long after = _gate.Complete ? _gate.EndExclusiveSample
+                        : _liveRecord.OldestAbsoluteSample + _liveRecord.Count;
+                    words = _liveRecord.SliceAbsolute(first, after, (int)LaSessionFile.MaxLaWords,
+                        out seams, out gaps);
+                }
+                _rawSegmentLength = 0;
+                _rawSegmentOffset = 0;
+                _rawSegmentStarts = seams;
+                _rawSegmentGaps = gaps;
+                _rawStartSample = first;
+                _captureRate = _gateRate;
+                PublishCapture(words, words.Length, "decoded LA display interval", recordRateHz: _gateRate,
+                    recordLanes: _liveLaneExtent);
+                LaneChart.SetViewWindow(0, words.Length / (double)_gateRate, false);
+                if (save)
+                {
+                    LaSessionDocument document = BuildLaSessionDocument(Path.GetFileNameWithoutExtension(_gateFile));
+                    document.Config["decoded_gate.start_sample"] = first.ToString(CultureInfo.InvariantCulture);
+                    document.Config["decoded_gate.complete"] = _gate.Complete ? "true" : "false";
+                    LaSessionFile.Save(_gateFile, document);
+                    GateStatusText.Text = "Saved " + Path.GetFileName(_gateFile);
+                }
+                else GateStatusText.Text = "First decoded interval displayed";
+            }
+            catch (Exception ex)
+            {
+                LaneChart.ClearAll();
+                GateStatusText.Text = "Record refused: " + ex.Message;
+                HintText.Text = "Decoded record could not be saved: " + ex.Message;
+                MessageBox.Show(this, ex.Message, "Decoded LA interval not saved", MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+            _gateStart = null;
+            return true;
+        }
+    }
+}

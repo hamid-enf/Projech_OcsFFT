@@ -846,6 +846,7 @@ namespace Enf.OcsFFT.App.Views
             _autoDecodeTimer.Tick += delegate
             {
                 _autoDecodeTimer.Stop();
+                if (_gateStart != null && _liveRunning) return; // dedicated forward scanner owns decoded-gate decisions
                 if (_capture == null && !_liveRunning) return;
                 if (_decodeInFlight) { _decodeRefreshRequested = true; return; }
                 if (_liveRunning && _liveClock.ElapsedMilliseconds < _liveDecodeNextAllowedMs)
@@ -4543,6 +4544,7 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
             }
+            if (!ArmDecodedGate()) { _liveRecord = null; return; }
             double existingFrom, existingTo;
             if (!_userPinnedLiveZoom && _capture != null && LaneChart.TryGetViewWindow(out existingFrom, out existingTo) && existingTo > existingFrom)
             {
@@ -5001,8 +5003,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnLiveTick(object sender, EventArgs e)
         {
             if (_liveRecord == null) return;
+            if (_gateStart != null) DrainLiveIngest(true);
+            AdvanceDecodedGate();
+            if (!_liveRunning || _gateFailure != null) return;
             UpdateLiveText();
-            if (_liveDirty) ScheduleLiveAutoDecode();
+            if (_liveDirty && _gateStart == null) ScheduleLiveAutoDecode();
             // R621 (§25.4 item 4): the age only becomes visible if someone
             // repaints it, and the only thing that used to repaint it was
             // a decode -- the very thing the gate is withholding. So the
@@ -5021,6 +5026,11 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             if (!_liveDirty) return;
+            if (_gateStart != null && (_gate == null || !_gate.Started))
+            {
+                _liveDirty = false; // no pre-match waveform, even while ordinary decode refreshes
+                return;
+            }
             if (!_liveFollow)
             {
                 // R174.1: the user took the view — the picture STANDS STILL
@@ -5098,6 +5108,17 @@ namespace Enf.OcsFFT.App.Views
                     _liveTailResizes++;
                 }
             }
+            if (_gateStart != null && _gate != null && _gate.Started)
+            {
+                long beforeMatch = _gate.StartSample - (absoluteBase + count - tail.Length);
+                if (beforeMatch >= tail.Length) return;
+                if (beforeMatch > 0)
+                {
+                    var gatedTail = new uint[tail.Length - (int)beforeMatch];
+                    Array.Copy(tail, (int)beforeMatch, gatedTail, 0, gatedTail.Length);
+                    tail = gatedTail; // raw samples before the decoded start never reach the chart
+                }
+            }
             if (tail.Length < 2 || rate <= 0.0) return;
             bool needGlitchFilter = false;
             for (int k = 0; k < _laneMinSamples.Length; k++)
@@ -5172,6 +5193,8 @@ namespace Enf.OcsFFT.App.Views
             }
 
             double alignedMin = Math.Max(0.0, end - span);
+            if (_gateStart != null && _gate != null && _gate.Started)
+                alignedMin = Math.Max(alignedMin, _gate.StartSample / rate);
             double alignedMax = end;
             double? liveMarkerSec = null;
             string liveMarkerLabel = null;
@@ -5241,7 +5264,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    LaneChart.SetViewWindow(Math.Max(0.0, end - span), end, false);
+                    LaneChart.SetViewWindow(alignedMin, end, false);
                 }
             }
             if (_liveClock.ElapsedMilliseconds - _lastLiveStatsMs >= 180)
@@ -5759,6 +5782,7 @@ namespace Enf.OcsFFT.App.Views
             RefreshLiveQualitySnapshot(true);
             LiveButton.Content = "\u25cf Live";
             if (QuickLiveButton != null) QuickLiveButton.Content = "\u25cf Live";
+            if (FinishDecodedGate(publish)) return;
             if (!publish || _liveRecord == null || _liveRecord.Count == 0)
             {
                 UpdateLiveText();
@@ -6713,6 +6737,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnPageSettingChanged(object sender, RoutedEventArgs e)
         {
             if (_loadingEditor) return;
+            if (_liveRunning && _gateStart != null)
+            {
+                FailDecodedGate("Decoder settings changed during the decoded scan. Restart Live with the new settings.");
+                return;
+            }
             HarvestEditor();
             RebuildDecoderTabs();
             RefreshPageSummary();
