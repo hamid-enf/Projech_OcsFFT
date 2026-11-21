@@ -242,6 +242,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The output rack (R212/SL-1)", OutputRackTests.Run);
             RunCase("The speaker playback engine (R216/SL-2)", SpeakerPlaybackTests.Run);
             Area("Oscilloscope");
+            RunCase("Quick phase common-frequency sine fit", ScopeQuickPhaseTests.Run);
             RunCase("Scope", ScopeViewTests.Run);
             RunCase("Trigger", TriggerTests.Run);
             RunCase("Advanced triggers", AdvancedTriggerTests.Run);

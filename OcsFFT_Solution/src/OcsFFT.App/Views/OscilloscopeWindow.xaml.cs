@@ -10153,6 +10153,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void Stop(string reason)
         {
+            _quickPhaseEpoch++; // discard in-flight fit from the live run
+            _quickPhaseHasValue = false;
             System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
             Core.ScopeDiag.FaultDump("run stop: " + reason);   // R282at-B22: the ring's tail + site totals on every orderly stop (his law: the trace's history must be visible, not only on faults)
             // R282at part B (law 8): the drain's RETIRE SIGNAL — bump the
@@ -13672,6 +13674,7 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnStatusTick(object sender, EventArgs e)
         {
+            TickQuickPhase(); // independent of the optional footer/status formatter
             Enf.OcsFFT.Core.UiStallTrail.Mark("ui-tick");   // R282at-B9: the census/status timer's own beat (the t=33 skip class — the timer starves inside a long handler)
             if (_running && _runDevice != null
                 && Workbench.Current.IsDisabled(WorkbenchInstruments.Oscilloscope))
@@ -16743,6 +16746,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void PrepareDisplayForRun()
         {
+            _quickPhaseEpoch++; // no previous run's asynchronous phase can publish here
+            _quickPhaseHasValue = false;
             _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
             ResetDisplayBuffers();
         }
@@ -20299,6 +20304,7 @@ namespace Enf.OcsFFT.App.Views
         /// (ConfigChanged), exactly as before.</summary>
         private void OnEnableToggled(object sender, RoutedEventArgs e)
         {
+            OnQuickPhaseSettingChanged(sender, e);
             if (_enable == null || _chanVisible == null) return;   // ctor/config-load order guard
             SyncChannelVisibility();
             RefreshFileZoom();

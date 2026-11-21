@@ -41029,6 +41029,58 @@ steps:
         }
     }
 
+    internal static class ScopeQuickPhaseTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Oscilloscope/quick phase common-frequency sine fit");
+            const double fs = 100000.0, f = 1337.0;
+            double[] a = new double[8192], b = new double[a.Length];
+            for (int i = 0; i < a.Length; i++)
+            {
+                double angle = 2.0 * Math.PI * f * i / fs;
+                a[i] = 1.2 + 0.7 * Math.Cos(angle + Math.PI / 3.0);
+                b[i] = -0.2 + 1.4 * Math.Cos(angle);
+            }
+            ScopePhaseDifference.Result forward = ScopePhaseDifference.Estimate(a, b, fs, f * 1.01);
+            ScopePhaseDifference.Result reverse = ScopePhaseDifference.Estimate(b, a, fs, f);
+            SelfTest.Check(forward.Valid && reverse.Valid
+                && Math.Abs(forward.Degrees - 60.0) < 0.5
+                && Math.Abs(reverse.Degrees + 60.0) < 0.5,
+                "noncoherent sine / DC / gain: A relative B = +60°, reverse = -60°");
+            for (int i = 0; i < a.Length; i++)
+            {
+                double t = 2.0 * Math.PI * f * i / fs;
+                a[i] = 1.2 + 0.7 * Math.Cos(t + Math.PI / 3.0)
+                    + 0.025 * Math.Sin(31.0 * t);
+                b[i] = -0.2 + 1.4 * Math.Cos(t) + 0.025 * Math.Cos(37.0 * t);
+            }
+            ScopePhaseDifference.Result noisy = ScopePhaseDifference.Estimate(a, b, fs, f);
+            SelfTest.Check(noisy.Valid && Math.Abs(noisy.Degrees - 60.0) < 1.0,
+                "joint fit tolerates deterministic high-frequency interference without jumping cycles");
+            for (int i = 0; i < a.Length; i++)
+            {
+                a[i] = Math.Cos(2.0 * Math.PI * f * i / fs + 179.0 * Math.PI / 180.0);
+                b[i] = Math.Cos(2.0 * Math.PI * f * i / fs);
+            }
+            ScopePhaseDifference.Result wrap = ScopePhaseDifference.Estimate(a, b, fs, f);
+            SelfTest.Check(wrap.Valid && Math.Abs(wrap.Degrees - 179.0) < 0.5,
+                "wrapped principal phase near +180° is not a spurious negative cycle");
+            a[a.Length - 100] = double.NaN;
+            SelfTest.Check(!ScopePhaseDifference.Estimate(a, b, fs, f).Valid,
+                "a gap near the newest samples cannot be stitched into 2.5 cycles");
+            for (int i = 0; i < a.Length; i++) a[i] = 0.2;
+            SelfTest.Check(!ScopePhaseDifference.Estimate(a, b, fs, f).Valid,
+                "DC has no phase");
+            for (int i = 0; i < a.Length; i++)
+                a[i] = Math.Cos(2.0 * Math.PI * 1.25 * f * i / fs);
+            SelfTest.Check(!ScopePhaseDifference.Estimate(a, b, fs, f).Valid,
+                "unequal frequencies do not produce a plausible relative phase");
+            SelfTest.Check(!ScopePhaseDifference.Estimate(a, b, fs, fs / 3.0).Valid,
+                "near-Nyquist alias-prone phase is refused");
+        }
+    }
+
     internal static class SetupHoldTests
     {
         public static void Run()

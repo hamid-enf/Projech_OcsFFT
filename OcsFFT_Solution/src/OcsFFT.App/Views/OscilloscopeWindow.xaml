@@ -672,6 +672,25 @@
                     </StackPanel>
                 </GroupBox>
 
+                <GroupBox Header="PHASE · CH1 / CH2" Margin="0,10,0,0">
+                    <StackPanel Margin="5,3">
+                        <CheckBox x:Name="QuickPhaseCheck" Content="Show quick phase" IsChecked="True"
+                                  Checked="OnQuickPhaseSettingChanged" Unchecked="OnQuickPhaseSettingChanged"
+                                  ToolTip="Default on when both channels are enabled. Presentation only: no acquisition, streaming or Measurement Suite changes. Requires a clean, common sine-like tone on both channels." />
+                        <WrapPanel Margin="0,4,0,0">
+                            <TextBlock Text="relative phase:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <ComboBox x:Name="QuickPhaseOrder" MinWidth="142" SelectedIndex="0"
+                                      SelectionChanged="OnQuickPhaseSettingChanged"
+                                      ToolTip="A relative to B means phase(A) minus phase(B), wrapped to [-180°, +180°]. Positive means A leads B for a rising sinusoid. Reversing the order reverses the sign.">
+                                <ComboBoxItem Content="CH1 relative to CH2" />
+                                <ComboBoxItem Content="CH2 relative to CH1" />
+                            </ComboBox>
+                        </WrapPanel>
+                        <TextBlock Text="Synchronized sample grid · sine-fit phase; insufficient cycles, gaps or poor fit show —. Visual X-position/deskew not applied."
+                                   TextWrapping="Wrap" FontSize="10" Margin="0,4,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
+
                 <!-- R184 (Phase 2 Step 2.1): End-to-End Hardware Calibration Studio
                      (STM32H743 silicon VREFINT 1.212 V rail readout, live 2-point ADC
                      channel solver, PA4/PA5 DAC output pre-compensation, and .enfcal
@@ -1849,6 +1868,11 @@
                         BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Cursor="Hand"
                         MouseLeftButtonUp="OnQuickMeasureClick" Visibility="Collapsed">
                     <TextBlock x:Name="QuickCh2Text" FontFamily="Consolas" FontSize="11" Foreground="#FF00C8D8" />
+                </Border>
+                <Border x:Name="QuickPhaseChip" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
+                        BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Visibility="Collapsed">
+                    <TextBlock x:Name="QuickPhaseText" FontFamily="Consolas" FontSize="11"
+                               Foreground="{DynamicResource Brush.Text}" Text="Δφ —" />
                 </Border>
             </StackPanel>
             <!-- R66: LIVE / ZOOMED state — click to resume the live window. -->
