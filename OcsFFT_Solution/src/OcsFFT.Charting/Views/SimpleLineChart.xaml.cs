@@ -5590,11 +5590,15 @@ namespace Enf.OcsFFT.Charting.Views
         {
             value = 0.0;
             CheckLine(line);
+            // A cursor on a non-finite gap (or an invalid coordinate) is
+            // not a measured voltage. Refuse before casting its position
+            // to a sample index or printing a plausible-looking number.
+            if (double.IsNaN(t) || double.IsInfinity(t)) return false;
             if (!_gridUniform[line]) return false;
             long total = _gridTotal[line];
             if (total == 0) return false;
             double dx = _gridDx[line];
-            if (dx <= 0) return false;
+            if (!(dx > 0) || double.IsInfinity(dx)) return false;
 
             long visibleLo = _gridFifoCap[line] > 0
                 ? total - Math.Min(total, _gridFifoCap[line])
@@ -5618,20 +5622,23 @@ namespace Enf.OcsFFT.Charting.Views
                 double xLast = ep.X0 + (eLast - ep.Start) * ep.Dx;
                 if (t > xLast) return false;   // past this epoch's end: a hole (or past live) — honest miss
                 double pos = ep.Start + (t - ep.X0) / ep.Dx;
-                if (pos < visibleLo || pos > total - 1) return false;
+                if (double.IsNaN(pos) || double.IsInfinity(pos)
+                    || pos < visibleLo || pos > total - 1) return false;
                 long i0 = (long)Math.Floor(pos);
                 if (i0 < visibleLo) i0 = visibleLo;
                 long i1 = Math.Min(i0 + 1, eLast);   // never past the epoch's tail
                 double frac = pos - i0;
 
                 double y0, y1;
-                if (!TryGetSample(line, i0, out y0)) return false;
+                if (!TryGetSample(line, i0, out y0)
+                    || double.IsNaN(y0) || double.IsInfinity(y0)) return false;
                 if (i1 == i0 || frac <= 0)
                 {
                     value = y0;
-                    return true;
+                    return true; // exact finite endpoint: an invalid NEXT sample is irrelevant
                 }
-                if (!TryGetSample(line, i1, out y1)) return false;
+                if (!TryGetSample(line, i1, out y1)
+                    || double.IsNaN(y1) || double.IsInfinity(y1)) return false;
                 // R6-1 (the audit's cursor item): with the display sinc on,
                 // the DRAWN line is the dense Blackman-windowed sinc curve —
                 // a linear blend of the raw neighbors disagrees with the
@@ -5666,11 +5673,13 @@ namespace Enf.OcsFFT.Charting.Views
                         for (int k = 0; k < m; k++)
                         {
                             if (!TryGetSample(line, kLo + k, out win[k])) { whole = false; break; }
+                            if (double.IsNaN(win[k]) || double.IsInfinity(win[k]))
+                                return false; // sinc would bridge a non-finite hole
                         }
                         if (whole)
                         {
                             value = SincReconstruct.ValueAt(win, m, pos - kLo);
-                            return true;
+                            return !double.IsNaN(value) && !double.IsInfinity(value);
                         }
                     }
                     // the window could not be gathered (a boundary state) —
@@ -5678,7 +5687,7 @@ namespace Enf.OcsFFT.Charting.Views
                     // fabricated sinc value
                 }
                 value = y0 * (1.0 - frac) + y1 * frac;
-                return true;
+                return !double.IsNaN(value) && !double.IsInfinity(value);
             }
             return false;   // older than every epoch's start — honest miss
         }

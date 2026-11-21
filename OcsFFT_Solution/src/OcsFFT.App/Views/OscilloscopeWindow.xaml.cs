@@ -19722,7 +19722,7 @@ namespace Enf.OcsFFT.App.Views
 
         private static string FormatCursorVolts(double? volts, string unit = "V")
         {
-            if (!volts.HasValue) return "—";
+            if (!volts.HasValue || double.IsNaN(volts.Value) || double.IsInfinity(volts.Value)) return "—";
             string u = Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(unit);
             return string.Equals(u, "V", StringComparison.Ordinal)
                 ? volts.Value.ToString("F3", CultureInfo.InvariantCulture) + " V"
@@ -19734,11 +19734,13 @@ namespace Enf.OcsFFT.App.Views
         /// one into volts.</summary>
         private static string FormatCursorDivisions(double divisions)
         {
+            if (double.IsNaN(divisions) || double.IsInfinity(divisions)) return "—";
             return divisions.ToString("F3", CultureInfo.InvariantCulture) + " div";
         }
 
         private static string FormatCursorSeconds(double seconds)
         {
+            if (double.IsNaN(seconds) || double.IsInfinity(seconds)) return "—";
             if (seconds >= 1.0) return seconds.ToString("F3", CultureInfo.InvariantCulture) + " s";
             if (seconds >= 1e-3) return (seconds * 1e3).ToString("F3", CultureInfo.InvariantCulture) + " ms";
             if (seconds >= 1e-6) return (seconds * 1e6).ToString("F3", CultureInfo.InvariantCulture) + " µs";

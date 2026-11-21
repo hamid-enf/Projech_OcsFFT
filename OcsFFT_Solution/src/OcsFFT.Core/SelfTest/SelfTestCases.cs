@@ -8737,6 +8737,33 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(!CursorMath.DeltaFrequencyHz(0.002, 0.002).HasValue,
                 "coincident cursors (Δt = 0) -> null frequency");
 
+            // An invalid sample is a visible gap, not a printable NaN V or
+            // a 0 V interpolated bridge. Finite exact neighbors remain
+            // measurable, including the point BEFORE a gap.
+            double[] withGap = { 1.0, double.NaN, 3.0, double.PositiveInfinity };
+            SelfTest.Check(CursorMath.ValueAt(0, 1, withGap, 0).Value == 1.0
+                && !CursorMath.ValueAt(0, 1, withGap, 0.5).HasValue
+                && !CursorMath.ValueAt(0, 1, withGap, 1).HasValue
+                && !CursorMath.ValueAt(0, 1, withGap, 1.5).HasValue
+                && CursorMath.ValueAt(0, 1, withGap, 2).Value == 3.0
+                && !CursorMath.ValueAt(0, 1, withGap, 2.5).HasValue
+                && !CursorMath.ValueAt(0, 1, withGap, 3).HasValue
+                && !CursorMath.ValueAt(0, 1, new[] { double.NaN }, 0).HasValue,
+                "scope cursor: a gap/Infinity is unreadable, interpolation cannot bridge it, and exact finite endpoints still read");
+            SelfTest.Check(!CursorMath.ValueAt(0, 1, new[] { 1.0, 2.0 }, double.NaN).HasValue
+                && !CursorMath.ValueAt(0, 1, new[] { 1.0, 2.0 }, double.PositiveInfinity).HasValue
+                && !CursorMath.ValueAt(double.NaN, 1, new[] { 1.0 }, double.NaN).HasValue
+                && !CursorMath.ValueAt(-double.MaxValue, double.MaxValue,
+                    new[] { 1.0, 2.0, 3.0 }, 0).HasValue
+                && !CursorMath.DeltaFrequencyHz(double.NaN, 1).HasValue
+                && !CursorMath.DeltaFrequencyHz(-double.MaxValue, double.MaxValue).HasValue
+                && !CursorMath.DeltaFrequencyHz(0, double.Epsilon).HasValue
+                && Math.Abs(CursorMath.DeltaFrequencyHz(0, 1e-300).Value / 1e300 - 1) < 1e-14,
+                "scope cursor: non-finite coordinates, overflowing grid/time interval or reciprocal are unavailable rather than cast to an index or printed as Infinity Hz");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { CursorMath.ValueAt(0, double.NaN, new[] { 1.0, 2.0 }, 0); },
+                "scope cursor: non-finite grid spacing is rejected");
+
             SelfTest.Check(Math.Abs(CursorMath.DeltaVolts(0.5, -0.25) - 0.75) < 1e-12
                 && Math.Abs(CursorMath.DeltaVolts(-0.25, 0.5) - 0.75) < 1e-12,
                 "ΔV = |D - C|, order-independent (0.75 both ways, mirror)");

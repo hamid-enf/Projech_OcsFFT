@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / CursorMath.cs
 // ---------------------------------------------------------------------------
 // Stage 4.4: scope cursor readout math. The UI (charting façade) owns the
@@ -13,9 +13,12 @@
 //   * Honesty rule: a cursor at a time with NO data reads null — before
 //     the first sample, after the last sample, or on an empty window.
 //     Endpoints themselves are readable (inclusive grid).
-//   * A single-sample window reads only at its exact position.
-//   * DeltaSeconds = |B - A| (order-independent, always positive);
-//     DeltaFrequencyHz = 1/Δt, null when the cursors coincide (Δt = 0).
+//   * A single-sample window reads only at its exact finite position.
+//     A gap/invalid sample or a non-finite interpolation is no reading;
+//     an exact finite sample is valid even if the NEXT sample is a gap.
+//   * DeltaSeconds = |B - A| (order-independent, always positive for
+//     finite coordinates); DeltaFrequencyHz = 1/Δt, null when the cursors
+//     coincide or the reciprocal is not a finite positive number.
 // =====================================================================
 
 using System;
@@ -39,24 +42,27 @@ namespace Enf.OcsFFT.Core.Signals
             if (ys == null) throw new ArgumentNullException("ys");
             int n = ys.Length;
             if (n == 0) return null;
-            if (n == 1) return t == x0 ? ys[0] : (double?)null;
-            if (dx <= 0)
-            {
-                throw new ArgumentException("Grid spacing dx must be positive (got " + dx + ").");
-            }
-
-            // S11-04 (the V2 audit's NaN item): a non-finite t passed the
-            // range check ((int)NaN is undefined) and indexed with garbage —
-            // the cursor box's NaN parse crashed the readout.
-            if (double.IsNaN(t) || double.IsInfinity(t)) return null;
+            if (n > 1 && (!(dx > 0) || !IsFinite(dx)))
+                throw new ArgumentException("Grid spacing dx must be positive and finite (got " + dx + ").");
+            if (!IsFinite(t) || !IsFinite(x0)) return null;
+            if (n == 1) return t == x0 && IsFinite(ys[0]) ? ys[0] : (double?)null;
             double xEnd = x0 + (n - 1) * dx;
-            if (t < x0 || t > xEnd) return null;
+            if (!IsFinite(xEnd) || t < x0 || t > xEnd) return null;
 
             double pos = (t - x0) / dx;
+            // A huge finite range can overflow the subtraction. Never cast
+            // Infinity/NaN to an arbitrary array index.
+            if (!IsFinite(pos) || pos < 0) return null;
             int i = (int)pos;                       // pos >= 0 here, so truncation == floor
-            if (i >= n - 1) return ys[n - 1];       // t at (or epsilon past) the last grid point
+            if (i >= n - 1) return IsFinite(ys[n - 1]) ? ys[n - 1] : (double?)null;
             double frac = pos - i;
-            return ys[i] * (1.0 - frac) + ys[i + 1] * frac;
+            // At an EXACT finite sample, an invalid NEXT sample must not
+            // poison the cursor. Between samples, BOTH sides must exist.
+            if (!IsFinite(ys[i])) return null;
+            if (frac == 0) return ys[i];
+            if (!IsFinite(ys[i + 1])) return null;
+            double value = ys[i] * (1.0 - frac) + ys[i + 1] * frac;
+            return IsFinite(value) ? value : (double?)null;
         }
 
         /// <summary>Cursor-pair time difference |b - a| (order-independent).</summary>
@@ -68,8 +74,16 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>1/|b - a| in Hz; null when the cursors coincide (Δt = 0).</summary>
         public static double? DeltaFrequencyHz(double a, double b)
         {
+            if (!IsFinite(a) || !IsFinite(b)) return null;
             double dt = Math.Abs(b - a);
-            return dt > 0 ? 1.0 / dt : (double?)null;
+            if (!(dt > 0) || !IsFinite(dt)) return null;
+            double hz = 1.0 / dt;
+            return hz > 0 && IsFinite(hz) ? hz : (double?)null;
+        }
+
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
         }
 
         /// <summary>Cursor-pair voltage difference |d - c| (order-independent).</summary>
