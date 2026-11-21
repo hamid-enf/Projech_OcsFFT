@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.Section("Scope logger audit: real files / recovery / dual channels / FFT");
             string dir = Path.Combine(Path.GetTempPath(), "enf-log-audit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
-            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); OfflineConverter(dir); IndexedView(dir); }
+            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); PreviewExport(dir); OfflineConverter(dir); IndexedView(dir); }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }
         private static void IndexedView(string dir)
@@ -250,6 +250,7 @@ namespace Enf.OcsFFT.Core
                 ns.AddNamespace("s", "http://schemas.openxmlformats.org/spreadsheetml/2006/main");
                 var sheetRows = xml.SelectNodes("//s:row", ns);
                 SelfTest.Check(sheetRows.Count == expectedRows
+                    && xml.SelectSingleNode("//s:c[@r='I2']/s:v", ns) != null
                     && xml.InnerText.Contains("FFT RMS") && xml.InnerText.Contains("HighRes")
                     && xml.InnerText.Contains("-2.25"),
                     "audit: actual XLSX XML has every data row and channel/FFT/mode values");
@@ -380,6 +381,50 @@ namespace Enf.OcsFFT.Core
             if (offset != data.Length) throw new InvalidDataException("MAT trailing bytes");
             return result;
         }
+        private static void PreviewExport(string dir)
+        {
+            string source = Path.Combine(dir, "preview.enflog");
+            using (var writer = new ScopeSessionWriter(source))
+            {
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 5.0, 2.0, 7.0 }, 0, 1000, "V", "acquired", 1);
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 4.0, 9.0, 3.0 }, 3, 1000, "V", "acquired", 2);
+                writer.TryAdd(ScopeLogKind.Waveform, 1, new[] { double.NaN, double.PositiveInfinity }, 0, 1000, "V", "acquired", 3);
+                writer.NoteGap(0, 2, 6, 1000, "V", 4);
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { -5.0 }, 8, 1000, "V", "acquired", 5);
+            }
+            // A synthetic byte estimate forces stride=5 across two native frames.
+            // Public conversion uses the real inspected source size instead.
+            const long byteEstimate = 8L * 60000 * 4;
+            string csv = Path.Combine(dir, "preview.csv"), xlsx = Path.Combine(dir, "preview.xlsx");
+            ScopeSessionExport.CsvPreviewFile(source, csv, byteEstimate);
+            ScopeSessionExport.ExcelPreviewFile(source, xlsx, byteEstimate);
+            string[] lines = File.ReadAllLines(csv);
+            SelfTest.Check(lines.Length == 7 && lines[0].Contains("bucket_samples,selection,nonfinite_count")
+                && lines.Any(x => x.Contains("CH1,Waveform") && x.Contains(",1,1000,2,,5,min,0"))
+                && lines.Any(x => x.Contains("CH1,Waveform") && x.Contains(",1,1000,9,,5,max,0"))
+                && lines.Any(x => x.Contains("CH2,Waveform") && x.Contains(",0,1000,\"NaN\",,2,nonfinite,2"))
+                && lines.Any(x => x.Contains("CH1,Gap") && x.Contains(",2,0,gap,0"))
+                && ScopeSessionFormat.Read(source).Where(r => r.Kind == ScopeLogKind.Waveform).Sum(r => r.Values.Length) == 9,
+                "audit: view spans frames, preserves true extrema/index/gaps and reports lossy/non-finite counts; native remains exact");
+            SelfTest.Check(WorkbookRows(xlsx) == lines.Length && WorkbookValue(xlsx, 1, 1) == "2"
+                && WorkbookValue(xlsx, 1, 2) == "9" && WorkbookCellRef(xlsx, "I2") == "2",
+                "audit: bounded Excel view carries selected values into explicit cell coordinates");
+            string viaConversion = Path.Combine(dir, "preview-converted.xlsx");
+            ScopeSessionConversion.Convert(source, viaConversion, ScopeSessionOutputFormat.ExcelPreview);
+            SelfTest.Check(WorkbookRows(viaConversion) > 1 && File.Exists(viaConversion)
+                && !Directory.GetFiles(dir, "*.partial-*").Any(),
+                "audit: Excel-friendly conversion publishes one complete workbook without staging debris");
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                string target = Path.Combine(dir, "preview-cancel.csv");
+                bool aborted = false;
+                try { ScopeSessionExport.CsvPreviewFile(source, target, byteEstimate, cancelled.Token); }
+                catch (OperationCanceledException) { aborted = true; }
+                SelfTest.Check(aborted && !File.Exists(target) && !Directory.GetFiles(dir, "*.partial-*").Any(),
+                    "audit: cancelling a preview cannot publish a partial file");
+            }
+        }
         private static void OneFileExport(string dir)
         {
             string source = Path.Combine(dir, "multi-sheet.enflog");
@@ -408,6 +453,17 @@ namespace Enf.OcsFFT.Core
                 SelfTest.Check(aborted && !File.Exists(target)
                     && Directory.GetFiles(dir, "*.partial-*").Length == 0,
                     "audit: cancelling an in-progress workbook removes its staged file and keeps native data");
+                using (var previewCancel = new CancellationTokenSource())
+                {
+                    string previewTarget = Path.Combine(dir, "cancelled-view.xlsx");
+                    bool viewAborted = false;
+                    try { ScopeSessionExport.ExcelPreviewFile(cancelSource, previewTarget, 0,
+                        previewCancel.Token, (done, total) => previewCancel.Cancel()); }
+                    catch (OperationCanceledException) { viewAborted = true; }
+                    SelfTest.Check(viewAborted && !File.Exists(previewTarget)
+                        && Directory.GetFiles(dir, "*.partial-*").Length == 0,
+                        "audit: cancelling an in-progress Excel view removes its staged ZIP");
+                }
                 bool csvCancelled = false, matCancelled = false, xlsxCancelled = false;
                 string csv = Path.Combine(dir, "cancelled.csv"), mat = Path.Combine(dir, "cancelled.mat");
                 try { ScopeSessionExport.CsvFile(source, csv, cancelled.Token); }
@@ -511,6 +567,18 @@ namespace Enf.OcsFFT.Core
                 ScopeSessionOutputFormat.Csv);
             SelfTest.Check(recovered.Recovered && File.ReadAllLines(Path.Combine(folder, "restored.csv")).Length > 1,
                 "audit: verified recovered native prefix can be converted independently and stays marked recovered");
+        }
+        private static string WorkbookCellRef(string path, string address)
+        {
+            using (var zip = ZipFile.OpenRead(path))
+            using (var sheet = zip.GetEntry("xl/worksheets/sheet1.xml").Open())
+            {
+                var xml = new XmlDocument(); xml.Load(sheet);
+                var ns = new XmlNamespaceManager(xml.NameTable);
+                ns.AddNamespace("s", "http://schemas.openxmlformats.org/spreadsheetml/2006/main");
+                var cell = xml.SelectSingleNode("//s:c[@r='" + address + "']/s:v", ns);
+                return cell == null ? null : cell.InnerText;
+            }
         }
         private static int WorkbookRows(string path, int sheetNumber = 1)
         {

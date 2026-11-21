@@ -9,7 +9,7 @@ using System.Xml;
 
 namespace Enf.OcsFFT.Core.Capture
 {
-    public static class ScopeSessionExport
+    public static partial class ScopeSessionExport
     {
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private static string Num(double n) { return n.ToString("R", Inv); }
@@ -25,17 +25,19 @@ namespace Enf.OcsFFT.Core.Capture
             try
             {
                 long written = 0;
-                using (var w = new StreamWriter(new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536), new UTF8Encoding(false)))
+                using (var w = new StreamWriter(new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536), new UTF8Encoding(false), 65536))
                 {
                     w.WriteLine("utc_iso,channel,kind,name,unit,first_index,offset,rate_hz,value,missing");
                     foreach (var r in ScopeSessionFormat.Read(source))
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        if (r.Kind == ScopeLogKind.Gap) { Row(w, r, -1, double.NaN); written++; continue; }
+                        string beforeOffset = CsvPrefix(r);
+                        string afterOffset = "," + Num(r.RateHz) + ",";
+                        if (r.Kind == ScopeLogKind.Gap) { Row(w, beforeOffset, afterOffset, r, -1, double.NaN); written++; continue; }
                         for (int i = 0; i < r.Values.Length; i++)
                         {
                             if ((i & 4095) == 0) cancellation.ThrowIfCancellationRequested();
-                            Row(w, r, i, r.Values[i]);
+                            Row(w, beforeOffset, afterOffset, r, i, r.Values[i]);
                             if ((++written & 65535) == 0 && progress != null) progress(written);
                         }
                     }
@@ -46,15 +48,21 @@ namespace Enf.OcsFFT.Core.Capture
             }
             finally { if (File.Exists(staged)) File.Delete(staged); }
         }
-        private static void Row(TextWriter w, ScopeLogRecord r, int i, double value)
+        private static string CsvPrefix(ScopeLogRecord r)
         {
-            w.Write(Date(r.UtcTicks)); w.Write(",CH"); w.Write(r.Channel + 1);
-            w.Write(','); w.Write(r.Kind); w.Write(','); w.Write(Csv(r.Name));
-            w.Write(','); w.Write(Csv(r.Unit)); w.Write(','); w.Write(r.FirstIndex);
-            w.Write(','); if (i >= 0) w.Write(i); w.Write(','); w.Write(Num(r.RateHz));
-            w.Write(','); if (i >= 0 && !double.IsNaN(value) && !double.IsInfinity(value)) w.Write(Num(value));
+            // Metadata does not change between the samples in one native frame.
+            return Date(r.UtcTicks) + ",CH" + (r.Channel + 1).ToString(Inv) + "," + r.Kind
+                + "," + Csv(r.Name) + "," + Csv(r.Unit) + "," + r.FirstIndex.ToString(Inv) + ",";
+        }
+        private static void Row(TextWriter w, string beforeOffset, string afterOffset,
+            ScopeLogRecord r, int i, double value)
+        {
+            w.Write(beforeOffset);
+            if (i >= 0) w.Write(i.ToString(Inv));
+            w.Write(afterOffset);
+            if (i >= 0 && !double.IsNaN(value) && !double.IsInfinity(value)) w.Write(Num(value));
             else if (i >= 0) w.Write(Csv(Num(value)));
-            w.Write(','); if (r.Kind == ScopeLogKind.Gap) w.Write(r.Missing);
+            w.Write(','); if (r.Kind == ScopeLogKind.Gap) w.Write(r.Missing.ToString(Inv));
             w.WriteLine();
         }
 
@@ -66,28 +74,36 @@ namespace Enf.OcsFFT.Core.Capture
             var settings = new XmlWriterSettings { Encoding = new UTF8Encoding(false), CloseOutput = true };
             return XmlWriter.Create(zip.CreateEntry(path, CompressionLevel.Fastest).Open(), settings);
         }
-        private static void TextCell(XmlWriter x, string value)
+        private static void TextCell(XmlWriter x, string value, int col, int row)
         {
-            x.WriteStartElement("c", SheetNs); x.WriteAttributeString("t", "inlineStr");
+            x.WriteStartElement("c", SheetNs); x.WriteAttributeString("r", CellRef(col, row));
+            x.WriteAttributeString("t", "inlineStr");
             x.WriteStartElement("is", SheetNs); x.WriteElementString("t", SheetNs, value ?? "");
             x.WriteEndElement(); x.WriteEndElement();
         }
-        private static void NumberCell(XmlWriter x, string value)
+        private static void NumberCell(XmlWriter x, string value, int col, int row)
         {
-            x.WriteStartElement("c", SheetNs); x.WriteElementString("v", SheetNs, value);
+            x.WriteStartElement("c", SheetNs); x.WriteAttributeString("r", CellRef(col, row));
+            x.WriteElementString("v", SheetNs, value);
             x.WriteEndElement();
         }
-        private static void ExcelRow(XmlWriter x, ScopeLogRecord r, int i)
+        private static string CellRef(int col, int row)
         {
-            x.WriteStartElement("row", SheetNs);
-            TextCell(x, Date(r.UtcTicks)); TextCell(x, "CH" + (r.Channel + 1));
-            TextCell(x, r.Kind.ToString()); TextCell(x, r.Name); TextCell(x, r.Unit);
-            if (r.FirstIndex >= 0) NumberCell(x, r.FirstIndex.ToString(Inv)); else TextCell(x, "");
-            if (i >= 0) NumberCell(x, i.ToString(Inv)); else TextCell(x, "");
-            NumberCell(x, Num(r.RateHz));
-            if (i >= 0 && !double.IsNaN(r.Values[i]) && !double.IsInfinity(r.Values[i])) NumberCell(x, Num(r.Values[i]));
-            else TextCell(x, i >= 0 ? Num(r.Values[i]) : "");
-            if (r.Kind == ScopeLogKind.Gap) NumberCell(x, r.Missing.ToString(Inv)); else TextCell(x, "");
+            // Current schemas have fewer than 26 columns; every cell has an
+            // explicit coordinate so Excel can find values without inferring it.
+            return ((char)('A' + col - 1)).ToString() + row.ToString(Inv);
+        }
+        private static void ExcelRow(XmlWriter x, ScopeLogRecord r, int i, int row)
+        {
+            x.WriteStartElement("row", SheetNs); x.WriteAttributeString("r", row.ToString(Inv));
+            TextCell(x, Date(r.UtcTicks), 1, row); TextCell(x, "CH" + (r.Channel + 1), 2, row);
+            TextCell(x, r.Kind.ToString(), 3, row); TextCell(x, r.Name, 4, row); TextCell(x, r.Unit, 5, row);
+            if (r.FirstIndex >= 0) NumberCell(x, r.FirstIndex.ToString(Inv), 6, row); else TextCell(x, "", 6, row);
+            if (i >= 0) NumberCell(x, i.ToString(Inv), 7, row); else TextCell(x, "", 7, row);
+            NumberCell(x, Num(r.RateHz), 8, row);
+            if (i >= 0 && !double.IsNaN(r.Values[i]) && !double.IsInfinity(r.Values[i])) NumberCell(x, Num(r.Values[i]), 9, row);
+            else TextCell(x, i >= 0 ? Num(r.Values[i]) : "", 9, row);
+            if (r.Kind == ScopeLogKind.Gap) NumberCell(x, r.Missing.ToString(Inv), 10, row); else TextCell(x, "", 10, row);
             x.WriteEndElement();
         }
         // Excel's 1,048,576-row limit is PER WORKSHEET (including the header),
@@ -126,11 +142,11 @@ namespace Enf.OcsFFT.Core.Capture
                             sheet = Xml(zip, "xl/worksheets/sheet" + sheets.ToString(Inv) + ".xml");
                             sheet.WriteStartDocument(); sheet.WriteStartElement("worksheet", SheetNs);
                             sheet.WriteStartElement("sheetData", SheetNs);
-                            sheet.WriteStartElement("row", SheetNs);
-                            foreach (string col in Columns) TextCell(sheet, col);
+                            sheet.WriteStartElement("row", SheetNs); sheet.WriteAttributeString("r", "1");
+                            for (int col = 0; col < Columns.Length; col++) TextCell(sheet, Columns[col], col + 1, 1);
                             sheet.WriteEndElement(); rows = 0;
                         }
-                        ExcelRow(sheet, r, r.Kind == ScopeLogKind.Gap ? -1 : i); rows++; written++;
+                        ExcelRow(sheet, r, r.Kind == ScopeLogKind.Gap ? -1 : i, rows + 2); rows++; written++;
                         if ((written & 16383) == 0 && progress != null) progress(written, -1);
                     }
                 }
@@ -140,8 +156,8 @@ namespace Enf.OcsFFT.Core.Capture
                     sheet = Xml(zip, "xl/worksheets/sheet1.xml");
                     sheet.WriteStartDocument(); sheet.WriteStartElement("worksheet", SheetNs);
                     sheet.WriteStartElement("sheetData", SheetNs);
-                    sheet.WriteStartElement("row", SheetNs);
-                    foreach (string col in Columns) TextCell(sheet, col);
+                    sheet.WriteStartElement("row", SheetNs); sheet.WriteAttributeString("r", "1");
+                    for (int col = 0; col < Columns.Length; col++) TextCell(sheet, Columns[col], col + 1, 1);
                     sheet.WriteEndElement();
                 }
                 sheet.WriteEndElement(); sheet.WriteEndElement(); sheet.Dispose(); sheet = null;

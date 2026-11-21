@@ -1838,10 +1838,12 @@
                                         </WrapPanel>
                                         <WrapPanel>
                                             <TextBlock Text="Format:" Width="48" VerticalAlignment="Center" Margin="0,0,0,5"/>
-                                            <ComboBox x:Name="LogConvertFormat" Width="111" SelectedIndex="0" Margin="0,0,5,5">
-                                                <ComboBoxItem Content="Text CSV"/>
-                                                <ComboBoxItem Content="Excel XLSX"/>
-                                                <ComboBoxItem Content="MATLAB MAT"/>
+                                            <ComboBox x:Name="LogConvertFormat" Width="172" SelectedIndex="0" Margin="0,0,5,5">
+                                                <ComboBoxItem Content="CSV · Excel-friendly view"/>
+                                                <ComboBoxItem Content="XLSX · Excel-friendly view"/>
+                                                <ComboBoxItem Content="CSV · full (large)"/>
+                                                <ComboBoxItem Content="XLSX · full (very large)"/>
+                                                <ComboBoxItem Content="MAT · full precision"/>
                                             </ComboBox>
                                             <TextBlock Text="Output:" VerticalAlignment="Center" Margin="0,0,5,5"/>
                                             <TextBox x:Name="LogConvertDestinationPath" Width="177" Margin="0,0,5,5"/>
@@ -1849,8 +1851,8 @@
                                         </WrapPanel>
                                         <WrapPanel>
                                             <Button x:Name="LogConvertToggle" Content="Start conversion" Click="OnLogConvertToggle" Padding="9,3" Margin="0,0,6,5"/>
-                                            <TextBlock Text="CSV, one multi-sheet XLSX or one MAT with embedded metadata; no size cap imposed by the app."
-                                                       Width="250" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"/>
+                                            <TextBlock Text="View: bounded min/max rows (lossy, preserves peaks/gaps). Full: every sample, potentially too big for Excel. For CSV in Excel, import with comma delimiter. Native .enflog stays exact."
+                                                       Width="340" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"/>
                                         </WrapPanel>
                                         <TextBlock x:Name="LogConvertStatus" Text="Idle · select a completed native session, one format, and a new output path."
                                                    TextWrapping="Wrap" Margin="0,3,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"/>

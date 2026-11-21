@@ -395,9 +395,11 @@ namespace Enf.OcsFFT.App.Views
         {
             switch (selectedIndex)
             {
-                case 0: return ScopeSessionOutputFormat.Csv;
-                case 1: return ScopeSessionOutputFormat.Excel;
-                case 2: return ScopeSessionOutputFormat.Mat;
+                case 0: return ScopeSessionOutputFormat.CsvPreview;
+                case 1: return ScopeSessionOutputFormat.ExcelPreview;
+                case 2: return ScopeSessionOutputFormat.Csv;
+                case 3: return ScopeSessionOutputFormat.Excel;
+                case 4: return ScopeSessionOutputFormat.Mat;
                 default: throw new ArgumentOutOfRangeException("selectedIndex");
             }
         }
@@ -414,12 +416,15 @@ namespace Enf.OcsFFT.App.Views
             string extension = ScopeSessionConversion.Extension(format);
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Filter = format == ScopeSessionOutputFormat.Csv ? "Text CSV (*.csv)|*.csv"
-                    : format == ScopeSessionOutputFormat.Excel ? "Excel workbook (*.xlsx)|*.xlsx"
-                    : "MATLAB file (*.mat)|*.mat",
+                Filter = format == ScopeSessionOutputFormat.Csv || format == ScopeSessionOutputFormat.CsvPreview
+                    ? "Text CSV (*.csv)|*.csv"
+                    : format == ScopeSessionOutputFormat.Excel || format == ScopeSessionOutputFormat.ExcelPreview
+                    ? "Excel workbook (*.xlsx)|*.xlsx" : "MATLAB file (*.mat)|*.mat",
                 DefaultExt = extension, AddExtension = true, OverwritePrompt = false,
-                FileName = string.IsNullOrWhiteSpace(LogConvertSourcePath.Text) ? "scope" + extension
-                    : System.IO.Path.GetFileNameWithoutExtension(LogConvertSourcePath.Text.Trim()) + extension
+                FileName = (string.IsNullOrWhiteSpace(LogConvertSourcePath.Text) ? "scope"
+                    : System.IO.Path.GetFileNameWithoutExtension(LogConvertSourcePath.Text.Trim()))
+                    + (format == ScopeSessionOutputFormat.CsvPreview || format == ScopeSessionOutputFormat.ExcelPreview
+                        ? "-view" : "-full") + extension
             };
             if (dialog.ShowDialog(this) == true) LogConvertDestinationPath.Text = dialog.FileName;
         }
@@ -438,6 +443,17 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex) { LogConvertStatus.Text = ex.Message; return; }
             if (source.Length == 0 || destination.Length == 0)
             { LogConvertStatus.Text = "Select both the native input and a NEW destination path."; return; }
+            long sourceBytes = 0;
+            try { if (System.IO.File.Exists(source)) sourceBytes = new System.IO.FileInfo(source).Length; }
+            catch (IOException ex) { LogConvertStatus.Text = ex.Message; return; }
+            catch (UnauthorizedAccessException ex) { LogConvertStatus.Text = ex.Message; return; }
+            if (format == ScopeSessionOutputFormat.Excel && sourceBytes > 8L * 1024 * 1024
+                && MessageBox.Show(this,
+                    "Full XLSX writes one row for EVERY sample. Large recordings can take minutes to convert "
+                    + "and Excel may not open the result. Excel-friendly view preserves min/max and gaps "
+                    + "in a bounded workbook; full CSV/MAT or .enflog preserve every sample. Continue anyway?",
+                    "Full-resolution Excel warning", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+                    != MessageBoxResult.Yes) return;
             _logConverting = true;
             var cancellation = new CancellationTokenSource();
             _logConvertCancellation = cancellation;
@@ -459,12 +475,15 @@ namespace Enf.OcsFFT.App.Views
                             string stage = format == ScopeSessionOutputFormat.Mat && done < 0
                                 ? "MAT metadata frames " + (-done).ToString("N0", CultureInfo.InvariantCulture)
                                 : (format == ScopeSessionOutputFormat.Mat ? "MAT values "
-                                    : format == ScopeSessionOutputFormat.Csv ? "CSV rows " : "Excel rows ")
+                                    : format == ScopeSessionOutputFormat.Csv || format == ScopeSessionOutputFormat.CsvPreview
+                                        ? "CSV rows " : "Excel rows ")
                                     + done.ToString("N0", CultureInfo.InvariantCulture);
                             ReportLogConvertProgress(stage + " · conversion continues; native source untouched");
                         });
                     message = "Converted to ONE " + ScopeSessionConversion.Extension(format) + " file: "
                         + destination + ". Source .enflog retained. "
+                        + (format == ScopeSessionOutputFormat.CsvPreview || format == ScopeSessionOutputFormat.ExcelPreview
+                            ? "EXCEL-FRIENDLY VIEW: min/max per interval, not all samples; offsets and gaps retained. " : "")
                         + (inspected.Recovered ? "RECOVERED PREFIX; unknown tail NOT reconstructed. " : "")
                         + (inspected.Legacy ? "Legacy ENFLOG1: source is unchecksummed." : "");
                 }

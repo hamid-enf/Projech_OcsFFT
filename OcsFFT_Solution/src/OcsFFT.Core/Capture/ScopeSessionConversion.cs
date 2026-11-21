@@ -5,7 +5,7 @@ using System.Threading;
 namespace Enf.OcsFFT.Core.Capture
 {
     /// <summary>One chosen external format per offline job. The native source is never deleted.</summary>
-    public enum ScopeSessionOutputFormat { Csv, Excel, Mat }
+    public enum ScopeSessionOutputFormat { Csv, Excel, Mat, CsvPreview, ExcelPreview }
 
     public static class ScopeSessionConversion
     {
@@ -13,8 +13,10 @@ namespace Enf.OcsFFT.Core.Capture
         {
             switch (format)
             {
-                case ScopeSessionOutputFormat.Csv: return ".csv";
-                case ScopeSessionOutputFormat.Excel: return ".xlsx";
+                case ScopeSessionOutputFormat.Csv:
+                case ScopeSessionOutputFormat.CsvPreview: return ".csv";
+                case ScopeSessionOutputFormat.Excel:
+                case ScopeSessionOutputFormat.ExcelPreview: return ".xlsx";
                 case ScopeSessionOutputFormat.Mat: return ".mat";
                 default: throw new ArgumentOutOfRangeException("format");
             }
@@ -50,8 +52,15 @@ namespace Enf.OcsFFT.Core.Capture
                     ScopeSessionExport.CsvFile(from, to, cancellation,
                         progress == null ? (Action<long>)null : n => progress(n, -1));
                     break;
+                case ScopeSessionOutputFormat.CsvPreview:
+                    ScopeSessionExport.CsvPreviewFile(from, to, inspection.TotalBytes, cancellation,
+                        progress == null ? (Action<long>)null : n => progress(n, -1));
+                    break;
                 case ScopeSessionOutputFormat.Excel:
                     ScopeSessionExport.ExcelFiles(from, to, cancellation, progress);
+                    break;
+                case ScopeSessionOutputFormat.ExcelPreview:
+                    ScopeSessionExport.ExcelPreviewFile(from, to, inspection.TotalBytes, cancellation, progress);
                     break;
                 case ScopeSessionOutputFormat.Mat:
                     ScopeSessionExport.MatFiles(from, to, cancellation,
