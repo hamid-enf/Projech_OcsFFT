@@ -1099,6 +1099,10 @@ namespace Enf.OcsFFT.App.Views
 
         // Stage 4.9: export + reference overlay.
         private int _exportGeneration;
+        // UI-owned until the worker has closed its destination and posted
+        // completion. A generation check only hides stale status callbacks;
+        // it does not stop an older writer from overwriting a newer export.
+        private bool _exportInFlight;
         private double _lastWindowT0;
         private double _lastWindowSpanSeconds;   // R268: the single's on-screen re-assert
 
@@ -17369,6 +17373,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnExportData(object sender, RoutedEventArgs e)
         {
+            if (_exportInFlight)
+            {
+                ConfigHint.Text = "Export is still writing; wait for it to finish before starting another.";
+                return;
+            }
             string[] names;
             double fs, t0;
             string source, refusal;
@@ -17409,23 +17418,83 @@ namespace Enf.OcsFFT.App.Views
             double rate = fs, origin = t0;
             string src = source;
             ConfigHint.Text = "Exporting " + snapshot.Length + " channel(s)…";
-
+            // Only one writer per window, regardless of format or path: two
+            // workers for the same Save dialog destination can run out of
+            // order. Keep the gate until the worker closes the file, including
+            // all early error/return branches below.
+            _exportInFlight = true;
             System.Threading.Tasks.Task.Run(delegate
             {
-                if (mat)
+                try
                 {
-                    // R126 (E3.5): MATLAB Level 5 — one variable per channel
-                    // (CH1..) + sample_rate + t0. Doubles only, documented.
+                    if (mat)
+                    {
+                        // R126 (E3.5): MATLAB Level 5 — one variable per channel
+                        // (CH1..) + sample_rate + t0. Doubles only, documented.
+                        try
+                        {
+                            var matVariables = new Dictionary<string, double[]>();
+                            for (int c = 0; c < snapshot.Length; c++)
+                            {
+                                matVariables[namesCopy[c]] = snapshot[c];
+                            }
+                            matVariables["sample_rate"] = new[] { rate };
+                            matVariables["t0"] = new[] { origin };
+                            MatExport.Save(path, matVariables);
+                        }
+                        catch (Exception ex)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (generation != _exportGeneration) return;
+                                ConfigHint.Text = "Export failed: " + ex.Message;
+                            }));
+                            return;
+                        }
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (generation != _exportGeneration) return;
+                            ConfigHint.Text = "Exported " + snapshot.Length + " channel(s) -> "
+                                + System.IO.Path.GetFileName(path) + " (MATLAB Level 5; " + src + ")";
+                        }));
+                        return;
+                    }
+                    if (wavSelected)
+                    {
+                        // WAV needs equal-length channels and a whole-number
+                        // header clock. Use the same END-aligned overlap as the
+                        // CSV/JSON table, compute the peak only over that overlap,
+                        // and refuse invalid samples rather than turning a gap
+                        // into a silent PCM zero (or a float32 NaN waveform).
+                        try
+                        {
+                            double[][] normalized = ScopeWavExport.Prepare(snapshot, rate, wavDepth);
+                            Enf.OcsFFT.Core.Audio.WavFile.Write(path, normalized,
+                                rate, wavDepth);
+                        }
+                        catch (Exception ex)
+                        {
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                if (generation != _exportGeneration) return;
+                                ConfigHint.Text = "Export failed: " + ex.Message;
+                            }));
+                            return;
+                        }
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (generation != _exportGeneration) return;
+                            ConfigHint.Text = "Exported " + snapshot.Length
+                                + " channel(s) -> "
+                                + System.IO.Path.GetFileName(path)
+                                + " (WAV, unitless and normalized over the common finite tail; " + src + ")";
+                        }));
+                        return;
+                    }
+                    int rows;
                     try
                     {
-                        var matVariables = new Dictionary<string, double[]>();
-                        for (int c = 0; c < snapshot.Length; c++)
-                        {
-                            matVariables[namesCopy[c]] = snapshot[c];
-                        }
-                        matVariables["sample_rate"] = new[] { rate };
-                        matVariables["t0"] = new[] { origin };
-                        MatExport.Save(path, matVariables);
+                        rows = ScopeExport.RowCount(snapshot);
                     }
                     catch (Exception ex)
                     {
@@ -17436,26 +17505,31 @@ namespace Enf.OcsFFT.App.Views
                         }));
                         return;
                     }
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        if (generation != _exportGeneration) return;
-                        ConfigHint.Text = "Exported " + snapshot.Length + " channel(s) -> "
-                            + System.IO.Path.GetFileName(path) + " (MATLAB Level 5; " + src + ")";
-                    }));
-                    return;
-                }
-                if (wavSelected)
-                {
-                    // WAV needs equal-length channels and a whole-number
-                    // header clock. Use the same END-aligned overlap as the
-                    // CSV/JSON table, compute the peak only over that overlap,
-                    // and refuse invalid samples rather than turning a gap
-                    // into a silent PCM zero (or a float32 NaN waveform).
                     try
                     {
-                        double[][] normalized = ScopeWavExport.Prepare(snapshot, rate, wavDepth);
-                        Enf.OcsFFT.Core.Audio.WavFile.Write(path, normalized,
-                            rate, wavDepth);
+                        // Scan JSON's emitted tail on the worker BEFORE opening
+                        // the destination: a NaN gap must neither create invalid
+                        // JSON nor truncate an existing file on refusal.
+                        if (json) ScopeExport.RequireFiniteJsonNumbers(snapshot, origin);
+                        // R67 (S8-03): the STREAMING twin — the document never
+                        // materialises (the old path built the whole text in
+                        // RAM: a 320 MB StringBuilder preallocation at the 2ch
+                        // x 5M bench, doubled by ToString()); one 1 MiB writer
+                        // buffer, a progress callback every 1 Mi rows.
+                        using (var exportWriterR67 = new System.IO.StreamWriter(
+                            path, false, new System.Text.UTF8Encoding(false), 1 << 20))
+                        {
+                            if (json)
+                            {
+                                ScopeExport.WriteJson(exportWriterR67, snapshot, namesCopy, rate, origin, src,
+                                    delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
+                            }
+                            else
+                            {
+                                ScopeExport.WriteCsv(exportWriterR67, snapshot, namesCopy, rate, origin,
+                                    delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
+                            }
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -17466,72 +17540,21 @@ namespace Enf.OcsFFT.App.Views
                         }));
                         return;
                     }
+                    int rowCount = rows;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         if (generation != _exportGeneration) return;
-                        ConfigHint.Text = "Exported " + snapshot.Length
-                            + " channel(s) -> "
-                            + System.IO.Path.GetFileName(path)
-                            + " (WAV, unitless and normalized over the common finite tail; " + src + ")";
+                        ConfigHint.Text = "Exported " + rowCount.ToString("N0", CultureInfo.InvariantCulture)
+                            + " rows x " + snapshot.Length + " channel(s) (" + src + ") -> " + System.IO.Path.GetFileName(path);
                     }));
-                    return;
                 }
-                int rows;
-                try
+                finally
                 {
-                    rows = ScopeExport.RowCount(snapshot);
+                    // Do not clear on the worker: the UI thread owns the
+                    // gate, and every format/error path releases it only
+                    // after its writer has disposed the destination.
+                    Dispatcher.BeginInvoke(new Action(delegate { _exportInFlight = false; }));
                 }
-                catch (Exception ex)
-                {
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        if (generation != _exportGeneration) return;
-                        ConfigHint.Text = "Export failed: " + ex.Message;
-                    }));
-                    return;
-                }
-                try
-                {
-                    // Scan JSON's emitted tail on the worker BEFORE opening
-                    // the destination: a NaN gap must neither create invalid
-                    // JSON nor truncate an existing file on refusal.
-                    if (json) ScopeExport.RequireFiniteJsonNumbers(snapshot, origin);
-                    // R67 (S8-03): the STREAMING twin — the document never
-                    // materialises (the old path built the whole text in
-                    // RAM: a 320 MB StringBuilder preallocation at the 2ch
-                    // x 5M bench, doubled by ToString()); one 1 MiB writer
-                    // buffer, a progress callback every 1 Mi rows.
-                    using (var exportWriterR67 = new System.IO.StreamWriter(
-                        path, false, new System.Text.UTF8Encoding(false), 1 << 20))
-                    {
-                        if (json)
-                        {
-                            ScopeExport.WriteJson(exportWriterR67, snapshot, namesCopy, rate, origin, src,
-                                delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
-                        }
-                        else
-                        {
-                            ScopeExport.WriteCsv(exportWriterR67, snapshot, namesCopy, rate, origin,
-                                delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        if (generation != _exportGeneration) return;
-                        ConfigHint.Text = "Export failed: " + ex.Message;
-                    }));
-                    return;
-                }
-                int rowCount = rows;
-                Dispatcher.BeginInvoke(new Action(delegate
-                {
-                    if (generation != _exportGeneration) return;
-                    ConfigHint.Text = "Exported " + rowCount.ToString("N0", CultureInfo.InvariantCulture)
-                        + " rows x " + snapshot.Length + " channel(s) (" + src + ") -> " + System.IO.Path.GetFileName(path);
-                }));
             });
         }
 
