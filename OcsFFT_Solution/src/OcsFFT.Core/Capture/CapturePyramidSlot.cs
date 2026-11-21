@@ -1,4 +1,4 @@
-﻿// ENF OcsFFT — one bounded, cancellable capture-pyramid cache slot.
+﻿// ENF Instrument Studio — one bounded, cancellable capture-pyramid cache slot.
 // This manages admission/ownership, not the total process working set.
 using System;
 using System.Threading;

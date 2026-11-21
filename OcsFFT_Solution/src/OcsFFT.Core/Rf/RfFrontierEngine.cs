@@ -126,7 +126,7 @@ namespace Enf.OcsFFT.Core.Rf
         public static string ExportTouchstoneS2p(double[] freqGhz, Complex[] s11, Complex[] s21, Complex[] s12, Complex[] s22)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("! ENF OcsFFT Touchstone 2.0 Export (IEEE/IBIS)");
+            sb.AppendLine("! ENF Instrument Studio Touchstone 2.0 Export (IEEE/IBIS)");
             sb.AppendLine("# GHZ S RI R 50");
             for (int i = 0; i < freqGhz.Length; i++)
             {

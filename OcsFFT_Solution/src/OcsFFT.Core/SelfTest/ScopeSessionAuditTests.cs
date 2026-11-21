@@ -454,10 +454,26 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(calls > 0 && Directory.GetFiles(folder).Length == 4
                 && File.ReadAllBytes(source).SequenceEqual(original),
                 "audit: independent offline conversions produce exactly four files without changing native source");
+            // Mirror the recorder's Windows share contract with a deterministic open
+            // write handle. A reader using FileShare.Read here fails with a sharing
+            // violation even though the writer explicitly permits reads.
+            using (var heldWriter = new FileStream(source, FileMode.Open, FileAccess.Write, FileShare.Read))
+            {
+                SelfTest.Check(ScopeSessionFormat.Inspect(source).Complete
+                    && ScopeSessionFormat.Read(source).Count() == 12,
+                    "audit: inspection and frame reads share a sealed log with a native write handle");
+                var indexed = ScopeSessionIndexedView.Open(source);
+                SelfTest.Check(indexed.Epochs.Count > 0
+                    && indexed.ReadRange(indexed.Epochs[0], 0, 1).Length == 1,
+                    "audit: indexed playback shares a sealed log with a native write handle");
+            }
             string active = Path.Combine(folder, "still-recording.enflog");
             using (var live = new ScopeSessionWriter(active))
             {
                 live.TryAdd(ScopeLogKind.Waveform, 0, new[] { 3.0 }, 0, 1000, "V", "live", 1);
+                ScopeSessionInspection activeInspection = ScopeSessionFormat.Inspect(active);
+                SelfTest.Check(!activeInspection.Complete && !activeInspection.Legacy,
+                    "audit: a readable recording without its completion marker remains unsealed");
                 bool unsealedRefused = false;
                 try { ScopeSessionConversion.Convert(active, Path.Combine(folder, "premature.csv"), ScopeSessionOutputFormat.Csv); }
                 catch (InvalidDataException) { unsealedRefused = true; }

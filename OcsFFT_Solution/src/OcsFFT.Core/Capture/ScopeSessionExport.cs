@@ -268,7 +268,7 @@ namespace Enf.OcsFFT.Core.Capture
         {
             byte[] h = new byte[128];
             for (int i = 0; i < 116; i++) h[i] = 32;
-            byte[] text = Encoding.ASCII.GetBytes("MATLAB 5.0 MAT-file, ENF OcsFFT session blocks");
+            byte[] text = Encoding.ASCII.GetBytes("MATLAB 5.0 MAT-file, ENF Instrument Studio session blocks");
             Array.Copy(text, h, text.Length); h[125] = 1; h[126] = (byte)'I'; h[127] = (byte)'M'; w.Write(h);
         }
         private static void Tag(BinaryWriter w, int type, int length) { w.Write(type); w.Write(length); }

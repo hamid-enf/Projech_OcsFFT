@@ -13,11 +13,11 @@
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
-    <Product>ENF OcsFFT</Product>
+    <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.0</Version>
-    <AssemblyTitle>ENF OcsFFT — Charting (SciChart integration layer)</AssemblyTitle>
-    <Description>SciChart v8 integration boundary of ENF OcsFFT: licence boot, FPS/rate instrumentation and streaming series helpers. All SciChart-touching code concentrates here so the oscilloscope (Phase 4) and spectrum (Phase 5) modules build on one verified pattern.</Description>
+    <AssemblyTitle>ENF Instrument Studio — Charting (SciChart integration layer)</AssemblyTitle>
+    <Description>SciChart v8 integration boundary of ENF Instrument Studio: licence boot, FPS/rate instrumentation and streaming series helpers. All SciChart-touching code concentrates here so the oscilloscope (Phase 4) and spectrum (Phase 5) modules build on one verified pattern.</Description>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net472'">

@@ -1,7 +1,7 @@
 <Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LabExpansionHubWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="OcsFFT Lab Expansion Hub"
+        Title="ENF Instrument Studio — Lab Expansion Hub"
         Width="1280" Height="840" MinWidth="1020" MinHeight="680"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="True"
@@ -23,7 +23,7 @@
                     <Button Content="Export .ocsproj (AD)" Padding="10,2" MinHeight="24" Margin="6,0,0,0" Click="OnExportUnifiedOcsprojAd" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="HeaderTitleText" Text="OcsFFT Engineering Lab Suite" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
+                    <TextBlock x:Name="HeaderTitleText" Text="ENF Instrument Studio Engineering Labs" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
                     <TextBlock x:Name="GlobalStatusText" Margin="14,0,12,0" VerticalAlignment="Center" FontFamily="Consolas"
                                Foreground="{DynamicResource Brush.TextDim}"
                                Text="Source: Synthetic demo (check 'Use Live Scope Stream' to tap hardware)." />

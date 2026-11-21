@@ -73,7 +73,7 @@ namespace Enf.OcsFFT.App.Controls
         public string ExportGerberRs274x()
         {
             var sb = new StringBuilder();
-            sb.AppendLine("G04 ENF OcsFFT RF Gerber RS-274X (IPC-2141)*");
+            sb.AppendLine("G04 ENF Instrument Studio RF Gerber RS-274X (IPC-2141)*");
             sb.AppendLine("%FSLAX35Y35*%");
             sb.AppendLine("%MOMM*%");
             sb.AppendLine("%ADD10R," + _widthMm.ToString("F3", CultureInfo.InvariantCulture) + "X" + _lengthMm.ToString("F3", CultureInfo.InvariantCulture) + "*%");

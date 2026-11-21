@@ -316,7 +316,7 @@ namespace Enf.OcsFFT.Core.Signals
             rep.AbetSummary = abSb.ToString().TrimEnd(' ', '|');
             rep.CsvExport = csv.ToString();
             rep.HtmlReport = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
-                "ENF OcsFFT Offline Instructor Batch Grade Report",
+                "ENF Instrument Studio Offline Instructor Batch Grade Report",
                 "IEEE 1876 / ABET Outcome Attainment",
                 string.Format(CultureInfo.InvariantCulture,
                     "Submissions: {0} | Valid HMAC: {1} | Mean: {2:F1}% | Pass Rate: {3:F1}% | {4}",

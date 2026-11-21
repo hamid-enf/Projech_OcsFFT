@@ -176,10 +176,13 @@ namespace Enf.OcsFFT.Core.Capture
         private static bool Equal(byte[] a, byte[] b)
         { for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false; return true; }
 
+        // Readers must share WRITE as well as READ: the active recorder holds a
+        // write handle (sharing reads), and Windows checks both handles' share masks.
+        // CRC/End validation still refuses unsealed or torn logs for conversion.
         public static ScopeSessionInspection Inspect(string path)
         {
             var result = new ScopeSessionInspection();
-            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536, FileOptions.SequentialScan))
             using (var r = new BinaryReader(f, Encoding.UTF8))
             {
                 result.TotalBytes = f.Length;
@@ -223,7 +226,7 @@ namespace Enf.OcsFFT.Core.Capture
         public static IEnumerable<ScopeLogRecord> ReadRecoverable(string path) { return ReadFrames(path, true); }
         private static IEnumerable<ScopeLogRecord> ReadFrames(string path, bool recover)
         {
-            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536, FileOptions.SequentialScan))
             using (var r = new BinaryReader(f, Encoding.UTF8))
             {
                 bool v2 = ReadHeader(r), ended = false;
@@ -259,7 +262,7 @@ namespace Enf.OcsFFT.Core.Capture
                 using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536))
                 using (var writer = new BinaryWriter(output, Encoding.UTF8, true))
                 {
-                    using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+                    using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536))
                     {
                         long remaining = inspection.ValidBytes;
                         var buffer = new byte[65536];

@@ -10,11 +10,11 @@
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
-    <Product>ENF OcsFFT</Product>
+    <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.0</Version>
-    <AssemblyTitle>ENF OcsFFT — Transport (serial/USB layer)</AssemblyTitle>
-    <Description>Hardware I/O boundary of ENF OcsFFT. ITransport abstraction over System.IO.Ports (serial/USB) plus a loopback transport for tests. Ethernet transport arrives in a later phase behind the same interface.</Description>
+    <AssemblyTitle>ENF Instrument Studio — Transport (serial/USB layer)</AssemblyTitle>
+    <Description>Hardware I/O boundary of ENF Instrument Studio. ITransport abstraction over System.IO.Ports (serial/USB) plus a loopback transport for tests. Ethernet transport arrives in a later phase behind the same interface.</Description>
   </PropertyGroup>
 
   <ItemGroup>

@@ -599,7 +599,7 @@ namespace Enf.OcsFFT.Core.Signals
             var sb = new StringBuilder();
             sb.AppendLine("<!DOCTYPE html>");
             sb.AppendLine("<html lang=\"en\"><head><meta charset=\"utf-8\" />");
-            sb.AppendLine("<title>ENF OcsFFT — DSP Lab Engineering Report</title>");
+            sb.AppendLine("<title>ENF Instrument Studio — DSP Lab Engineering Report</title>");
             sb.AppendLine("<style>");
             sb.AppendLine("body{font-family:'Segoe UI',Roboto,sans-serif;background:#101218;color:#e6eaf2;margin:28px;line-height:1.45;}");
             sb.AppendLine("h1{color:#4fc3f7;border-bottom:2px solid #263248;padding-bottom:8px;margin-bottom:4px;}");
@@ -609,7 +609,7 @@ namespace Enf.OcsFFT.Core.Signals
             sb.AppendLine(".card h2{margin:0 0 8px 0;font-size:15px;color:#81d4fa;letter-spacing:.3px;}");
             sb.AppendLine("pre{background:#0d1017;border:1px solid #22293a;border-radius:5px;padding:10px;white-space:pre-wrap;font-family:Consolas,monospace;font-size:12px;color:#cbd5e1;margin:6px 0;}");
             sb.AppendLine("</style></head><body>");
-            sb.AppendLine("<h1>ENF OcsFFT — Unified DSP Lab Engineering Report</h1>");
+            sb.AppendLine("<h1>ENF Instrument Studio — Unified DSP Lab Engineering Report</h1>");
             sb.AppendLine("<div class=\"sub\">Generated " + WebUtility.HtmlEncode(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)) + "</div>");
             sb.AppendLine("<div class=\"grid\">");
 

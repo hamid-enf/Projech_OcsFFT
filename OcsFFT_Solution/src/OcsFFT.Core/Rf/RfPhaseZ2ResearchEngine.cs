@@ -325,7 +325,7 @@ namespace Enf.OcsFFT.Core.Rf
             double farFieldM = 2.0 * dApertureM * dApertureM / lambdaM;
 
             var ffe = new StringBuilder();
-            ffe.AppendLine("##File Type: FEKO .ffe Radiation Pattern (ENF OcsFFT Offline)");
+            ffe.AppendLine("##File Type: FEKO .ffe Radiation Pattern (ENF Instrument Studio Offline)");
             ffe.AppendLine("#Theta[deg]  E_Plane[dBi]  H_Plane[dBi]");
 
             for (int i = 0; i < n; i++)

@@ -536,7 +536,7 @@ namespace Enf.OcsFFT.App.Controls
             for (int i = 0; i < n; i++) _nodeVolts[i + 1] = sol[i];
 
             var sb = new StringBuilder();
-            sb.AppendLine("* ENF OcsFFT Phase AB1 Free-Form Schematic SPICE Netlist (IEEE 315)");
+            sb.AppendLine("* ENF Instrument Studio Phase AB1 Free-Form Schematic SPICE Netlist (IEEE 315)");
             foreach (var p in _parts)
             {
                 double v1 = _nodeVolts.ContainsKey(p.Node1) ? _nodeVolts[p.Node1] : 0.0;

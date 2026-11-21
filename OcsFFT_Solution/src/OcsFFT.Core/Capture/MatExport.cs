@@ -62,7 +62,7 @@ namespace Enf.OcsFFT.Core.Capture
 
         /// <summary>The deterministic header (no date — same input,
         /// byte-identical file).</summary>
-        private const string HeaderText = "MATLAB 5.0 MAT-file, ENF OcsFFT";
+        private const string HeaderText = "MATLAB 5.0 MAT-file, ENF Instrument Studio";
 
         /// <summary>Build the complete .mat bytes for the variables, in
         /// dictionary order (each becomes a 1xN double matrix).</summary>

@@ -328,7 +328,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             var sb = new StringBuilder();
             sb.AppendLine("%");
-            sb.AppendLine("(ENF OcsFFT ISO 6983 / RS-274 Robotic Trajectory)");
+            sb.AppendLine("(ENF Instrument Studio ISO 6983 / RS-274 Robotic Trajectory)");
             sb.AppendLine("G21 G90 G17");
             int n = Math.Min(xMm != null ? xMm.Length : 0, yMm != null ? yMm.Length : 0);
             for (int i = 0; i < n; i++)

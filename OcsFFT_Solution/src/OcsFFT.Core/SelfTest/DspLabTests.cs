@@ -360,7 +360,7 @@ namespace Enf.OcsFFT.Core
                 InputAdcBits = 12, OutputBits = 16, ApplyActiveFilter = true
             }, kaiserTaps, null, null, null);
             string html = DspLabAdvancedEngine.BuildHtmlLabReport("RC OK", "C +25%", "Kaiser", hw.Recommendation, "PASS", "PASS", sch.Summary, "ENOB 11.5");
-            SelfTest.Check(sbx.EnobBits > 8.0 && sbx.SfdrDb > 40.0 && html.IndexOf("ENF OcsFFT", StringComparison.Ordinal) >= 0,
+            SelfTest.Check(sbx.EnobBits > 8.0 && sbx.SfdrDb > 40.0 && html.IndexOf("ENF Instrument Studio", StringComparison.Ordinal) >= 0,
                 "DSP Lab R&D: End-to-end Sandbox Pipeline computes ENOB/SFDR and generates HTML Lab Report");
         }
 

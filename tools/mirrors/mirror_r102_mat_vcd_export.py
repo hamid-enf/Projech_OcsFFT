@@ -155,7 +155,7 @@ def mat_bytes(variables, sized=None):
         out.extend(data)
         out.extend(b"\x00" * ((8 - len(data) % 8) % 8))
 
-    text = b"MATLAB 5.0 MAT-file, ENF OcsFFT"
+    text = b"MATLAB 5.0 MAT-file, ENF Instrument Studio"
     out.extend(text[:116].ljust(116, b" "))
     out.extend(b"\x00" * 8)
     out.extend(bytes([0x00, 0x01, ord("I"), ord("M")]))

@@ -162,7 +162,7 @@ namespace Enf.OcsFFT.Core.Signals
             double[] yMat = { z22Dc / detZ, 0.0, 0.0, z11Dc / detZ };
 
             var cir = new StringBuilder();
-            cir.AppendLine("* ENF OcsFFT Offline SPICE Netlist (IEEE Std 315 / C57.12)");
+            cir.AppendLine("* ENF Instrument Studio Offline SPICE Netlist (IEEE Std 315 / C57.12)");
             cir.AppendLine("V1 IN 0 AC 1.0 SIN(0 5 1000)");
             cir.AppendLine(string.Format(CultureInfo.InvariantCulture, "RCONT IN N1 {0:F3}", rContact));
             cir.AppendLine(string.Format(CultureInfo.InvariantCulture, "L1 N1 0 {0:F3}m", l1Mh));

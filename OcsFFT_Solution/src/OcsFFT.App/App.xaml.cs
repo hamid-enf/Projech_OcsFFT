@@ -274,7 +274,7 @@ namespace Enf.OcsFFT.App
                 Log.Error("Fatal startup failure", ex);
                 MessageBox.Show(
                     "The application failed to start:\n\n" + ex.Message +
-                    "\n\nDetails were written to the log.", "ENF OcsFFT",
+                    "\n\nDetails were written to the log.", "ENF Instrument Studio",
                     MessageBoxButton.OK, MessageBoxImage.Error);
                 Shutdown(-1);
             }
@@ -428,7 +428,7 @@ namespace Enf.OcsFFT.App
                         ? " (" + suppressed.ToString(CultureInfo.InvariantCulture)
                           + " earlier fault(s) of the same storm were logged silently)."
                         : "."),
-                    "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
+                    "ENF Instrument Studio", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             else
             {
@@ -464,7 +464,7 @@ namespace Enf.OcsFFT.App
                     "\n\nDetails were written to the log. " + (e.IsTerminating
                         ? "The application must close."
                         : "The application will try to continue."),
-                    "ENF OcsFFT", MessageBoxButton.OK, MessageBoxImage.Error);
+                    "ENF Instrument Studio", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             catch (Exception)
             {

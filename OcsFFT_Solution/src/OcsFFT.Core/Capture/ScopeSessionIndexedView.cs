@@ -65,7 +65,7 @@ namespace Enf.OcsFFT.Core.Capture
                 throw new InvalidDataException("Interrupted/corrupt session: " + view.Inspection.Warning
                     + ". Recover the verified prefix first.");
             var active = new ScopeSessionEpoch[2];
-            using (var f = new FileStream(view._path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+            using (var f = new FileStream(view._path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536))
             using (var reader = new BinaryReader(f, Encoding.UTF8))
             {
                 f.Position = 8;
@@ -159,7 +159,7 @@ namespace Enf.OcsFFT.Core.Capture
             var values = new double[count];
             int copied = 0;
             int lo = FirstFrame(epoch, start);
-            using (var f = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+            using (var f = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536))
             using (var reader = new BinaryReader(f, Encoding.UTF8))
                 for (int i = lo; i < epoch.Frames.Count && copied < count; i++)
                 {
@@ -228,7 +228,7 @@ namespace Enf.OcsFFT.Core.Capture
                         }
                 }
                 int tilesPerBin = Math.Max(1, (visible.Count + maxPoints / 2 - 1) / (maxPoints / 2));
-                using (var file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+                using (var file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536))
                 using (var reader = new BinaryReader(file, Encoding.UTF8))
                 {
                     for (int i = 0; i < visible.Count; i += tilesPerBin)
@@ -289,7 +289,7 @@ namespace Enf.OcsFFT.Core.Capture
             string staged = destination + ".partial-" + Guid.NewGuid().ToString("N");
             try
             {
-                using (var input = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+                using (var input = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536))
                 using (var reader = new BinaryReader(input, Encoding.UTF8))
                 using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536))
                 using (var writer = new BinaryWriter(output, Encoding.UTF8, true))
@@ -356,7 +356,7 @@ namespace Enf.OcsFFT.Core.Capture
                     if (index >= _epoch.Frames.Count) throw new InvalidDataException("Indexed play range missing frame");
                     if (_file == null)
                     {
-                        _file = new FileStream(_view._path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                        _file = new FileStream(_view._path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536);
                         _reader = new BinaryReader(_file, Encoding.UTF8);
                     }
                     if (index != _frameIndex)

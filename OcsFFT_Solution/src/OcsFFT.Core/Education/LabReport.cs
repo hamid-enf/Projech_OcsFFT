@@ -214,7 +214,7 @@ namespace Enf.OcsFFT.Core.Education
                     sb.Append("</table>\n");
                 }
             }
-            sb.Append("<div class=\"footer\">ENF OcsFFT \u00b7 ")
+            sb.Append("<div class=\"footer\">ENF Instrument Studio \u00b7 ")
               .Append(Esc(BuildInfo.Tag)).Append("</div>\n");
             sb.Append("</body>\n</html>\n");
             return sb.ToString();

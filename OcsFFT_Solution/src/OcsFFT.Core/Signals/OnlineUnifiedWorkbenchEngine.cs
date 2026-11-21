@@ -217,12 +217,12 @@ namespace Enf.OcsFFT.Core.Signals
             var sb = new StringBuilder();
             sb.AppendLine("<!DOCTYPE html>");
             sb.AppendLine("<html lang=\"en\"><head><meta charset=\"utf-8\"/>");
-            sb.AppendLine("<title>ENF OcsFFT — IEEE 1876 Online Engineering Lab</title>");
+            sb.AppendLine("<title>ENF Instrument Studio — IEEE 1876 Online Engineering Lab</title>");
             sb.AppendLine("<style>body{font-family:Segoe UI,Arial,sans-serif;background:#0e1520;color:#e6edf5;margin:24px;}");
             sb.AppendLine(".card{background:#162032;border:1px solid #2b3d57;border-radius:8px;padding:16px;margin-bottom:14px;}");
             sb.AppendLine("button{background:#2d8cff;color:#fff;border:none;padding:8px 14px;border-radius:4px;cursor:pointer;margin-right:6px;}");
             sb.AppendLine("input,select{background:#0e1520;color:#fff;border:1px solid #3c5476;padding:6px;border-radius:4px;}</style></head>");
-            sb.AppendLine("<body><h2>ENF OcsFFT — IEEE Std 1876-2019 Online Digital &amp; Analog Lab</h2>");
+            sb.AppendLine("<body><h2>ENF Instrument Studio — IEEE Std 1876-2019 Online Digital &amp; Analog Lab</h2>");
             sb.AppendLine("<div class=\"card\">Student ID: <input id=\"sid\" value=\"student_01\"/> ");
             sb.AppendLine("<button onclick=\"callRpc('lab.ping')\">Ping Lab</button>");
             sb.AppendLine("<button onclick=\"callRpc('exp.run_seeded')\">Seeded Experiment</button>");

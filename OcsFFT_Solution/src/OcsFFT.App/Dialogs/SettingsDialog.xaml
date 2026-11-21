@@ -135,7 +135,7 @@
                             <StackPanel>
                                 <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,10"
                                            Foreground="{DynamicResource Brush.TextDim}"
-                                           Text="Controls how much machine power OcsFFT dedicates to rendering and data pumping. Auto picks a safe profile from the detected hardware; the manual tiers let you tune for a specific PC — from fanless industrial boxes to high-end workstations." />
+                                           Text="Controls how much machine power ENF Instrument Studio dedicates to rendering and data pumping. Auto picks a safe profile from the detected hardware; the manual tiers let you tune for a specific PC — from fanless industrial boxes to high-end workstations." />
                                 <RadioButton x:Name="PerfAuto" GroupName="Perf" Content="Auto (recommended)"
                                              Margin="0,0,0,6" Checked="OnPerfChanged" />
                                 <RadioButton x:Name="PerfLow" GroupName="Perf" Content="Low — low-power / old PCs"

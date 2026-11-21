@@ -34154,7 +34154,7 @@ VAL_ 300 Bbb 0 ""x"" ;
 
             // ---- the exact fixture (the mirror's verbatim output) -----------
             var capture = new LogicCapture(new uint[] { 0, 1, 0, 5, 5 }, 1000000.0, 3);
-            string expected = "$version ENF OcsFFT " + VcdExport.RoundToken() + " $end\n"
+            string expected = "$version ENF Instrument Studio " + VcdExport.RoundToken() + " $end\n"
                 + "$timescale 1 us $end\n"
                 + "$scope module enf $end\n"
                 + "$var wire 1 ! D0 $end\n"

@@ -352,7 +352,7 @@ namespace Enf.OcsFFT.Core.Signals
                     exp.AcceptanceMin, exp.AcceptanceMax, exp.StandardRef, exp.FaultInjectionHint);
 
             var md = new StringBuilder();
-            md.AppendLine("# ENF OcsFFT Digital Lab Report — " + exp.Id + ": " + exp.Title);
+            md.AppendLine("# ENF Instrument Studio Digital Lab Report — " + exp.Id + ": " + exp.Title);
             md.AppendLine("- **Academic Tier:** " + exp.Tier);
             md.AppendLine("- **International Standard:** " + exp.StandardRef);
             md.AppendLine("- **Objective:** " + exp.Objective);

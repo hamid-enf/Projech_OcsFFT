@@ -1,4 +1,4 @@
-﻿// ENF OcsFFT — R681 (B06): the incremental background decoder and its
+﻿// ENF Instrument Studio — R681 (B06): the incremental background decoder and its
 // low-lock snapshot.
 // ---------------------------------------------------------------------------
 // THE TWO FAILURES THIS REPLACES.

@@ -71,8 +71,8 @@ namespace Enf.OcsFFT.App.Dialogs
             {
                 MessageBox.Show(this,
                     "This edition holds up to " + FreeLimits.Profiles + " profiles. " +
-                    "ENF OcsFFT PRO removes the limit (development builds are unlocked).",
-                    "ENF OcsFFT edition", MessageBoxButton.OK, MessageBoxImage.Information);
+                    "ENF Instrument Studio PRO removes the limit (development builds are unlocked).",
+                    "ENF Instrument Studio edition", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
@@ -124,8 +124,8 @@ namespace Enf.OcsFFT.App.Dialogs
             {
                 MessageBox.Show(this,
                     "This edition holds up to " + FreeLimits.Profiles + " profiles. " +
-                    "ENF OcsFFT PRO removes the limit (development builds are unlocked).",
-                    "ENF OcsFFT edition", MessageBoxButton.OK, MessageBoxImage.Information);
+                    "ENF Instrument Studio PRO removes the limit (development builds are unlocked).",
+                    "ENF Instrument Studio edition", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 

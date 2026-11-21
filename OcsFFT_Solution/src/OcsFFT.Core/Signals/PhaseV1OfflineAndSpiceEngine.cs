@@ -382,7 +382,7 @@ namespace Enf.OcsFFT.Core.Signals
             int n = Math.Min(x != null ? x.Length : 0, y != null ? y.Length : 0);
             int step = Math.Max(1, n / 80);
             var sb = new StringBuilder();
-            sb.AppendLine("% IEEE Transactions PGFPlots / TikZ Export — ENF OcsFFT Offline Lab");
+            sb.AppendLine("% IEEE Transactions PGFPlots / TikZ Export — ENF Instrument Studio Offline Lab");
             sb.AppendLine("\\begin{figure}[htbp]");
             sb.AppendLine("\\centering");
             sb.AppendLine("\\begin{tikzpicture}");

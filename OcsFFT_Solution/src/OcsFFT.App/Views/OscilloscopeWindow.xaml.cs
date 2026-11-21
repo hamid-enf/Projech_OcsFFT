@@ -9070,7 +9070,7 @@ namespace Enf.OcsFFT.App.Views
                                 + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
                                 + ".\n\nAdd the rule now? (one Windows UAC confirmation — "
                                 + "the firewall stays ON)",
-                                "ENF OcsFFT — firewall rule",
+                                "ENF Instrument Studio — firewall rule",
                                 MessageBoxButton.YesNo, MessageBoxImage.Question)
                             == MessageBoxResult.Yes)
                         {

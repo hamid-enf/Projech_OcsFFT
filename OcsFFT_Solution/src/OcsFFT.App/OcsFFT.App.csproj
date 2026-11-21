@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -34,11 +34,11 @@
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
-    <Product>ENF OcsFFT</Product>
+    <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.682</Version>   <!-- R282at-B33: the exe version rides the Event-Viewer crash records - every round self-attributes. R19: both carriers were DORMANT at 0.1.96 for rounds R282.97-R282.110 (docs stamped, code never bumped) - back on the every-round law. R674: IT HAPPENED AGAIN AND NOBODY NOTICED FOR TWENTY-SIX ROUNDS (0.1.646, R647-R673). The two guards that were supposed to catch it both measured the wrong thing - see BuildInfo.cs. check_r674_build_stamp_freshness now ties this number to the newest round in docs/ledger.json, so the battery fails the day a round ships without bumping it. -->   <!-- R282at-B33: the exe version rides the Event-Viewer crash records - every round self-attributes. R19: both carriers were DORMANT at 0.1.96 for rounds R282.97-R282.110 (docs stamped, code never bumped) - back on the every-round law -->
-    <AssemblyTitle>ENF OcsFFT — Serial Console &amp; Oscilloscope</AssemblyTitle>
-    <Description>ENF OcsFFT application: a professional serial monitor, oscilloscope, FFT/IFFT analyzer, signal builder and logic analyzer for industrial work.</Description>
+    <AssemblyTitle>ENF Instrument Studio</AssemblyTitle>
+    <Description>ENF Instrument Studio: serial acquisition, analog and mixed-signal oscilloscope, FFT and spectral analysis, waveform design, DSP and engineering laboratories.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- R282o (his «آیکن نداره» verdict): the exe’s own icon — Explorer, taskbar, Alt-Tab.
          Every Window in the tree carries the same icon via
@@ -63,6 +63,7 @@
          read as "loading" instead of a dead window). See App.xaml.cs. -->
     <Resource Include="splash.png" />
     <Resource Include="Resources\app.ico" />
+    <Resource Include="Resources\enf-instrument-studio-mark-ui.png" />
   </ItemGroup>
 
 

@@ -9,7 +9,7 @@
      16..256, 32-bit RGBA) on the NEW artwork — and the richer detail
      he ordered shows in the bytes (the 256 px PNG entry grew).
   B. THE TITLE SCHEME — one standard across the app: every worked-in
-     window rides «ENF OcsFFT — <Module>»; the internal round-tags
+     window rides «ENF Instrument Studio — <Module>»; the internal round-tags
      (R33/R223) left the titles (a title is product surface, not an
      archaeology note).
   C. THE BRAND LINE — the exe, the About dialog and the product name
@@ -65,22 +65,22 @@ def law_a_icon_v2():
 def law_b_titles():
     scheme = {
         "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml":
-            'Title="ENF OcsFFT \u2014 Console"',
+            'Title="ENF Instrument Studio \u2014 Console"',
         "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml":
-            'Title="ENF OcsFFT \u2014 Oscilloscope"',
+            'Title="ENF Instrument Studio \u2014 Oscilloscope"',
         "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml":
-            'Title="ENF OcsFFT \u2014 FFT Analyzer"',
+            'Title="ENF Instrument Studio \u2014 FFT Analyzer"',
         "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml":
-            'Title="ENF OcsFFT \u2014 STFT Spectrogram"',
+            'Title="ENF Instrument Studio \u2014 STFT Spectrogram"',
         "OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml":
-            'Title="ENF OcsFFT \u2014 Waveform Editor"',
+            'Title="ENF Instrument Studio \u2014 Waveform Editor"',
     }
     bad = []
     for rel, want in scheme.items():
         if want not in src(rel):
             bad.append(rel.split("/")[-1])
     check("B1: every worked-in window rides the one title scheme "
-          "«ENF OcsFFT — <Module>» (Console · Oscilloscope · FFT Analyzer · "
+          "«ENF Instrument Studio — <Module>» (Console · Oscilloscope · FFT Analyzer · "
           "STFT Spectrogram · Waveform Editor)", not bad,
           "missing: %s" % bad if bad else "")
     stale = []
@@ -104,8 +104,8 @@ def law_c_brand():
     about = src("OcsFFT_Solution/src/OcsFFT.App/Dialogs/AboutDialog.xaml")
     csproj = src("OcsFFT_Solution/src/OcsFFT.App/OcsFFT.App.csproj")
     check("C1: the About dialog + the product name say the same brand",
-          'Title="About ENF OcsFFT"' in about
-          and "<Product>ENF OcsFFT</Product>" in csproj)
+          'Title="About ENF Instrument Studio"' in about
+          and "<Product>ENF Instrument Studio</Product>" in csproj)
 
 
 def main():

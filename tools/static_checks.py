@@ -1,5 +1,5 @@
 # =====================================================================
-# ENF OcsFFT — tools/static_checks.py
+# ENF Instrument Studio — tools/static_checks.py
 # ---------------------------------------------------------------------------
 # The repository static check suite. Re-established in run round 16 and
 # committed to the repo (the previous copy lived only in a sandbox and was
@@ -9468,13 +9468,10 @@ def check_r282o_app_icons():
         if ('Icon="/Resources/app.ico"' not in head
                 and 'Icon="/OcsFFT.App;component/Resources/app.ico"' not in head):
             missing.append(os.path.relpath(f, ROOT))
-    # R675: 41 -> 40. Static I/O was deleted root and branch (the owner's
-    # instruction: Digital Output already owns every line it pretended to
-    # drive), taking StaticIoWindow.xaml with it. The pin follows the tree
-    # DOWN as well as up -- a count that only ever grows is a count that
-    # stops describing anything the day something is removed.
-    if windows != 40:
-        problems.append("the tree's Window count changed (40 expected after Static I/O was retired, %d found) - "
+    # R675 retired Static I/O; the current tree includes six newer labs.
+    # Keep coverage and the count pinned so newly added windows get an icon.
+    if windows != 46:
+        problems.append("the tree's Window count changed (46 expected after later lab windows were added, %d found) - "
                         "the icon law must follow every new window" % windows)
     if missing:
         problems.append("windows still on the default icon: %s" % missing)
@@ -9675,17 +9672,17 @@ def check_r282r_brand_round():
     signature and richer, project-related detail (his chosen option 2
     of the second generation - the R282o wiring stays, the artwork is
     new); (2) the app's names are ONE standard: every worked-in window
-    rides the title scheme ENF OcsFFT - <Module> (Console, Oscilloscope,
+    rides the title scheme ENF Instrument Studio - <Module> (Console, Oscilloscope,
     FFT Analyzer, STFT Spectrogram, Waveform Editor), and the internal
     round-tags (R33/R223) left the titles - a title is product surface,
     not an archaeology note."""
     problems = []
     titles = {
-        "MainWindow.xaml": 'Title="ENF OcsFFT \u2014 Console"',
-        "OscilloscopeWindow.xaml": 'Title="ENF OcsFFT \u2014 Oscilloscope"',
-        "FftAnalyzerWindow.xaml": 'Title="ENF OcsFFT \u2014 FFT Analyzer"',
-        "SpectrogramWindow.xaml": 'Title="ENF OcsFFT \u2014 STFT Spectrogram"',
-        "ArbWaveEditorWindow.xaml": 'Title="ENF OcsFFT \u2014 Waveform Editor"',
+        "MainWindow.xaml": 'Title="ENF Instrument Studio \u2014 Console"',
+        "OscilloscopeWindow.xaml": 'Title="ENF Instrument Studio \u2014 Oscilloscope"',
+        "FftAnalyzerWindow.xaml": 'Title="ENF Instrument Studio \u2014 FFT Analyzer"',
+        "SpectrogramWindow.xaml": 'Title="ENF Instrument Studio \u2014 STFT Spectrogram"',
+        "ArbWaveEditorWindow.xaml": 'Title="ENF Instrument Studio \u2014 Waveform Editor"',
     }
     for name, want in titles.items():
         rel = ("OcsFFT_Solution/src/OcsFFT.App/Views/" + name) \
@@ -25774,7 +25771,7 @@ def check_r253a_twochannel():
             problems.append("the two-channel law: stale CH3/CH4 reference '%s' remains in the code-behind" % stale)
 
     win_xaml = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml",
-        ['Title="ENF OcsFFT — Oscilloscope"'],
+        ['Title="ENF Instrument Studio — Oscilloscope"'],
         "the two-channel law: the window title names the two channels")
     for stale in ('Content="CH3"', 'Content="CH4"', 'Header="CH3"', 'Header="CH4"', 'QuickChip3', 'QuickChip4'):
         if stale in win_xaml:
@@ -25858,7 +25855,7 @@ def check_r253c_realdata():
             problems.append("the real-data law: '%s' remains in the scope's code-behind — no path may fabricate samples" % stale)
 
     win_xaml = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml",
-        ['Title="ENF OcsFFT — Oscilloscope"'],
+        ['Title="ENF Instrument Studio — Oscilloscope"'],
         "the real-data law: the scope window")
     for stale in ('x:Name="Ch1Shape"', 'x:Name="Ch2Shape"', 'x:Name="Ch1Freq"',
                   'x:Name="Ch1Amp"', 'x:Name="Ch1Noise"', 'x:Name="Ch1Duty"', 'x:Name="Ch1Offset"'):
@@ -34884,7 +34881,7 @@ CHECKS.extend([
     ("R282u the dead-code census (the permanent gate over the four domains: never-callable methods, write-only fields, never-armed gates, untouched controls — his \u00ab\u0627\u0632 \u0627\u06cc\u0646\u062c\u0627 \u0628\u0647 \u0628\u0639\u062f \u0628\u062f\u0648\u0646\u0645 \u06a9\u0647 \u062f\u06cc\u06af\u0647 \u06a9\u062f \u0645\u0631\u062f\u0647\u200c\u0627\u06cc \u0646\u06cc\u0633\u062a\u00bb)", check_r282u_dead_code_census),
     ("R282t the reaction round (the heal gate's own ordering bug fixed — the R282s contract now actually fires) + the loop-base law (his 2x composite discovery, named with numbers) + the codes' full-scale percentage", check_r282t_reaction_round),
     ("R282s the render contract (the vanishing-channel heal from the mirror + census heal=) + the AWG-live awareness (the editor's RUNNING verdict announced once on the scope)", check_r282s_render_contract),
-    ("R282r the brand round (the ENF-signed icon v2 with richer detail + the one title scheme ENF OcsFFT \u2014 <Module> on every worked-in window)", check_r282r_brand_round),
+    ("R282r the brand round (the ENF-signed icon v2 with richer detail + the one title scheme ENF Instrument Studio \u2014 <Module> on every worked-in window)", check_r282r_brand_round),
     ("R282q the acquisition honesty (the ladder echo: 110/130 kHz RUN at their resolved rungs, the grid reads the ECHO, req->actual named) + the FFT readouts (3 decimals, the FFT's tone beside the scope's own, census lag=) + 3 console rows", check_r282q_acq_honesty),
     ("R282p the DAC scale laws (the DC fit — midline to Vref/2, default ON — + the effective bits 12/10/8 riding the 12-bit wire at full scale; one law for preview and send; +1 console row)", check_r282p_dac_scale_laws),
     ("R282o the icon round (the exe's own ApplicationIcon + every window's Icon — his chosen design, 7 sizes, no window left on the default)", check_r282o_app_icons),

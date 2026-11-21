@@ -1,5 +1,5 @@
 # =====================================================================
-# ENF OcsFFT — CI: build of record + Core self-test
+# ENF Instrument Studio — CI: build of record + Core self-test
 # =====================================================================
 # WHY THIS EXISTS (R588)
 #   The agent sandbox has no C# compiler. For ~50 rounds that meant every
@@ -131,7 +131,7 @@ jobs:
             $raw = Get-Content console-log.txt -Raw
 
             $tag = ""
-            $m = [regex]::Match($raw, 'ENF OcsFFT[^\r\n]{0,120}?build R[0-9.]+[^\r\n]{0,40}')
+            $m = [regex]::Match($raw, 'ENF Instrument Studio[^\r\n]{0,120}?build R[0-9.]+[^\r\n]{0,40}')
             if ($m.Success) { $tag = $m.Value.Trim() }
 
             $counts = [regex]::Matches($raw, 'Passed:\s*(\d+)\s+Failed:\s*(\d+)')

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Enf.OcsFFT.App"
         xmlns:views="clr-namespace:Enf.OcsFFT.App.Views"
-        Title="ENF OcsFFT — Console"
+        Title="ENF Instrument Studio — Console"
         Width="1180" Height="760"
         WindowStartupLocation="CenterScreen"
         Style="{DynamicResource WindowStyle}">
@@ -112,7 +112,7 @@
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Keyboard map…" Click="OnKeyboardMap" InputGestureText="F1" />
-                <MenuItem Header="_About ENF OcsFFT…" Click="OnAbout" />
+                <MenuItem Header="_About ENF Instrument Studio…" Click="OnAbout" />
             </MenuItem>
         </Menu>
 

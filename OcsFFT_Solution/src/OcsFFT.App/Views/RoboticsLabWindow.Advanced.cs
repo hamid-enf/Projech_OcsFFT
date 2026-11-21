@@ -66,7 +66,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnExportHtmlReportRob(object sender, RoutedEventArgs e)
         {
             string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
-                "ENF OcsFFT Robotics & Mechatronics Report", "IEEE RAS / ISO 9283 / ISO/TS 15066 / ISO 13849-1",
+                "ENF Instrument Studio Robotics & Mechatronics Report", "IEEE RAS / ISO 9283 / ISO/TS 15066 / ISO 13849-1",
                 RobAdvReadoutBox != null ? RobAdvReadoutBox.Text : "", _lastRobX, _lastRobY, "Time / X / Dist", "Pose / Force / Speed");
             var dlg = new SaveFileDialog { Filter = "Self-Contained HTML Report (*.html)|*.html", FileName = "OcsFFT_Robotics_Report.html" };
             if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, html, Encoding.UTF8);

@@ -13,11 +13,11 @@
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
-    <Product>ENF OcsFFT</Product>
+    <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.0</Version>
-    <AssemblyTitle>ENF OcsFFT — Core (models, codec, buffers, config)</AssemblyTitle>
-    <Description>Layered core of the ENF OcsFFT serial console / oscilloscope / FFT analyzer. No WPF, no serial hardware — fully unit-testable.</Description>
+    <AssemblyTitle>ENF Instrument Studio — Core (models, codec, buffers, config)</AssemblyTitle>
+    <Description>Layered core of the ENF Instrument Studio serial console / oscilloscope / FFT analyzer. No WPF, no serial hardware — fully unit-testable.</Description>
   </PropertyGroup>
 
   <ItemGroup>

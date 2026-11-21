@@ -11,7 +11,7 @@ The laws:
   B. THE EXE — <ApplicationIcon> points at it (Explorer, taskbar,
      Alt-Tab — the default-icon complaint dies at the root) and the
      file rides the project as a <Resource> (pack-URI addressable).
-  C. EVERY WINDOW — all 40 Window-rooted XAMLs carry
+  C. EVERY WINDOW — all 46 Window-rooted XAMLs carry
      Icon="/Resources/app.ico"; the one window living in another
      assembly (the Charting demo) rides the component URI
      /OcsFFT.App;component/Resources/app.ico (a leading-slash URI
@@ -89,9 +89,9 @@ def law_c_the_windows():
         m = re.search(r"<(\w+)[ >\r\n]", head)
         if m and m.group(1) == "Window":
             windows.append((f, head))
-    # R675: 41 -> 40, Static I/O retired root and branch.
-    check("C0: the tree holds its 40 Window-rooted XAMLs",
-          len(windows) == 40, "found %d" % len(windows))
+    # R675 retired Static I/O; later lab windows brought the current tree to 46.
+    check("C0: the tree holds its 46 Window-rooted XAMLs",
+          len(windows) == 46, "found %d" % len(windows))
     plain = comp = 0
     missing = []
     for f, head in windows:
@@ -103,13 +103,12 @@ def law_c_the_windows():
             missing.append(os.path.relpath(f, ROOT))
     check("C1: every window carries the icon (none left on the default)",
           not missing, "missing: %s" % missing)
-    # R675: 40 -> 39 plain. Static I/O was retired root and branch and its
-    # window used the App's plain URI. Measured, not assumed: the mirror
-    # was run and asked which bucket actually lost the entry.
-    check("C2: the counts read 39 plain + 1 component (the Charting demo "
+    # The Charting demo has its own assembly URI; all 45 App windows use
+    # the local resource URI. Count is checked alongside coverage above.
+    check("C2: the counts read 45 plain + 1 component (the Charting demo "
           "lives in another assembly — a bare /Resources URI would look "
           "in the WRONG one)",
-          plain == 39 and comp == 1,
+          plain == 45 and comp == 1,
           "plain=%d component=%d" % (plain, comp))
 
 

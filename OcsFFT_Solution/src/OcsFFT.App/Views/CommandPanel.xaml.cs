@@ -343,7 +343,7 @@ namespace Enf.OcsFFT.App.Views
                 return true;
             }
             LicensingNotice("This edition holds up to " + FreeLimits.CommandButtons +
-                " command buttons. ENF OcsFFT PRO removes the limit (development builds are unlocked — " +
+                " command buttons. ENF Instrument Studio PRO removes the limit (development builds are unlocked — " +
                 "see Tools → Settings → Licensing).");
             return false;
         }
@@ -393,7 +393,7 @@ namespace Enf.OcsFFT.App.Views
             if (!LicenseManager.IsFeatureEnabled(FeatureId.SerialAutoRepeat) &&
                 running >= FreeLimits.ConcurrentAutoRepeat)
             {
-                LicensingNotice("This edition runs one auto-repeat at a time. ENF OcsFFT PRO runs any number " +
+                LicensingNotice("This edition runs one auto-repeat at a time. ENF Instrument Studio PRO runs any number " +
                     "of concurrent auto-repeats (development builds are unlocked).");
                 return;
             }

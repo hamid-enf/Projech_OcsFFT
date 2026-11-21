@@ -46,7 +46,7 @@ internal static class Program
  public static int Main(string[] args){
   string dir=args[0];Directory.CreateDirectory(dir);string csvPath=Path.Combine(dir,"probe.csv"),vcdPath=Path.Combine(dir,"probe.vcd");
   var plain=new LogicCapture(new uint[]{0,1,0,5,5},1000000,3);string vplain=VcdExport.Export(plain);
-  string expected="$version ENF OcsFFT "+BuildInfo.Id+" $end\n$timescale 1 us $end\n$scope module enf $end\n$var wire 1 ! D0 $end\n$var wire 1 \" D1 $end\n$var wire 1 # D2 $end\n$upscope $end\n$enddefinitions $end\n#0\n0!\n0\"\n0#\n#1\n1!\n#2\n0!\n#3\n1!\n1#\n";
+  string expected="$version ENF Instrument Studio "+BuildInfo.Id+" $end\n$timescale 1 us $end\n$scope module enf $end\n$var wire 1 ! D0 $end\n$var wire 1 \" D1 $end\n$var wire 1 # D2 $end\n$upscope $end\n$enddefinitions $end\n#0\n0!\n0\"\n0#\n#1\n1!\n#2\n0!\n#3\n1!\n1#\n";
   Check("continuous VCD remains byte-compatible",vplain==expected);
   string plainCsvPath=Path.Combine(dir,"plain.csv");LogicCsvExport.SaveRunLength(plainCsvPath,plain);
   string plainCsv=File.ReadAllText(plainCsvPath);

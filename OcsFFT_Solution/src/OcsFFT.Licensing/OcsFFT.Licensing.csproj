@@ -12,11 +12,11 @@
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
-    <Product>ENF OcsFFT</Product>
+    <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.0</Version>
-    <AssemblyTitle>ENF OcsFFT — Licensing base (editions &amp; feature gates)</AssemblyTitle>
-    <Description>Licensing foundation of ENF OcsFFT: editions (Free/Pro/...), feature gates and a swappable ILicenseProvider designed so offline, online or hybrid activation can be added later without touching feature code.</Description>
+    <AssemblyTitle>ENF Instrument Studio — Licensing base (editions &amp; feature gates)</AssemblyTitle>
+    <Description>Licensing foundation of ENF Instrument Studio: editions (Free/Pro/...), feature gates and a swappable ILicenseProvider designed so offline, online or hybrid activation can be added later without touching feature code.</Description>
   </PropertyGroup>
 
   <ItemGroup>

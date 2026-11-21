@@ -1889,7 +1889,7 @@ namespace Enf.OcsFFT.App.Views
             var x = new double[y.Length];
             for (int i = 0; i < x.Length; i++) x[i] = i;
             string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
-                "ENF OcsFFT DSP Lab Report", "IEEE Std 1241 / IEEE Std 519 / IEC 61000-4-30",
+                "ENF Instrument Studio DSP Lab Report", "IEEE Std 1241 / IEEE Std 519 / IEC 61000-4-30",
                 DspPkgNReadoutBox != null ? DspPkgNReadoutBox.Text : "", x, y, "Sample / Step", "Magnitude");
             var dlg = new SaveFileDialog { Filter = "Self-Contained HTML Report (*.html)|*.html", FileName = "OcsFFT_DSP_Report.html" };
             if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
@@ -1902,7 +1902,7 @@ namespace Enf.OcsFFT.App.Views
             var x = new double[y.Length];
             for (int i = 0; i < x.Length; i++) x[i] = i;
             string tex = PhaseV1OfflineAndSpiceEngine.ExportIeeeLatexTikzPlot(
-                "ENF OcsFFT IEEE Measurement", "Sample Index", "Amplitude", x, y);
+                "ENF Instrument Studio IEEE Measurement", "Sample Index", "Amplitude", x, y);
             var dlg = new SaveFileDialog { Filter = "LaTeX TikZ Figure (*.tex)|*.tex", FileName = "OcsFFT_Figure.tex" };
             if (dlg.ShowDialog() == true) File.WriteAllText(dlg.FileName, tex, Encoding.UTF8);
             if (DspPkgNReadoutBox != null) DspPkgNReadoutBox.Text = tex;

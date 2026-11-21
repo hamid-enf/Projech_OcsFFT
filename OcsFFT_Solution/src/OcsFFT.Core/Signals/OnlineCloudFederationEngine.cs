@@ -160,9 +160,9 @@ namespace Enf.OcsFFT.Core.Signals
             OnlineLabPackage pkg, GumUncertaintyResult gum, string hmacSig)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("<!DOCTYPE html><html><head><meta charset='utf-8'/><title>ENF OcsFFT Digital Lab Notebook</title>");
+            sb.AppendLine("<!DOCTYPE html><html><head><meta charset='utf-8'/><title>ENF Instrument Studio Digital Lab Notebook</title>");
             sb.AppendLine("<style>body{font-family:Segoe UI,sans-serif;margin:24px;color:#1b2230;}table{border-collapse:collapse;width:100%;}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left;}</style></head><body>");
-            sb.AppendLine("<h1>ENF OcsFFT Reproducible Digital Lab Notebook (ABET + GUM JCGM 100:2008)</h1>");
+            sb.AppendLine("<h1>ENF Instrument Studio Reproducible Digital Lab Notebook (ABET + GUM JCGM 100:2008)</h1>");
             sb.AppendFormat(CultureInfo.InvariantCulture, "<p><b>Experiment:</b> {0} | <b>Student:</b> {1} | <b>Score:</b> {2:F1}% ({3})</p>",
                 pkg != null ? pkg.ExperimentId : "LAB-01",
                 pkg != null ? pkg.StudentId : "student",
@@ -188,12 +188,12 @@ namespace Enf.OcsFFT.Core.Signals
         {
             var sb = new StringBuilder();
             sb.AppendLine("<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'/>");
-            sb.AppendLine("<title>ENF OcsFFT 3-Layer Cloud Lab — IEEE Std 1876-2019</title>");
+            sb.AppendLine("<title>ENF Instrument Studio 3-Layer Cloud Lab — IEEE Std 1876-2019</title>");
             sb.AppendLine("<style>body{font-family:Segoe UI,sans-serif;background:#10151e;color:#e6edf3;margin:16px;}");
             sb.AppendLine(".tabs button{background:#1e293b;color:#cbd5e1;border:1px solid #334155;padding:8px 14px;cursor:pointer;margin-right:4px;}");
             sb.AppendLine(".tabs button.active{background:#2563eb;color:#fff;} .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;}");
             sb.AppendLine(".card{background:#18202c;border:1px solid #2e3b4e;border-radius:8px;padding:12px;}canvas{width:100%;height:220px;background:#0b1017;border-radius:4px;}</style></head><body>");
-            sb.AppendLine("<h2>ENF OcsFFT Persistent 3-Domain Cloud Lab (RBAC · Hardware Lease · RFC 6455 Live Arrays)</h2>");
+            sb.AppendLine("<h2>ENF Instrument Studio Persistent 3-Domain Cloud Lab (RBAC · Hardware Lease · RFC 6455 Live Arrays)</h2>");
             sb.AppendLine("<div class='tabs'><button class='active' onclick='setTab(0,this)'>1. DSP Scope + FFT</button><button onclick='setTab(1,this)'>2. RF Smith Chart</button><button onclick='setTab(2,this)'>3. Robotics 2D Arm</button></div>");
             sb.AppendLine("<div class='card' style='margin-top:10px'>User: <input id='sid' value='student_01' size='12'/> Role: <select id='role'><option value='0'>Student</option><option value='1'>TA</option><option value='2'>Instructor</option></select> ");
             sb.AppendLine("Freq (Hz): <input id='freq' type='range' min='50' max='1000' value='250' oninput='sendWsFreq(this.value)'/> ");

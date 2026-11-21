@@ -124,7 +124,7 @@ namespace Enf.OcsFFT.Core.Diagnostics
                 string path = Path.Combine(dir, "crash-"
                     + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt");
                 var sb = new StringBuilder();
-                sb.AppendLine("ENF OcsFFT — crash report");
+                sb.AppendLine("ENF Instrument Studio — crash report");
                 sb.AppendLine("when    : " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
                 sb.AppendLine("where   : " + (where ?? "?"));
                 // The Core assembly is not the executable. Its version can

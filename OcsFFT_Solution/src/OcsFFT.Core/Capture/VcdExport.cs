@@ -261,7 +261,7 @@ namespace Enf.OcsFFT.Core.Capture
         {
             string label = timing.Label;
             bool quantized = timing.Quantized;
-            writer.Write("$version ENF OcsFFT ");
+            writer.Write("$version ENF Instrument Studio ");
             writer.Write(RoundToken());
             writer.Write(" $end\n");
             if (quantized)

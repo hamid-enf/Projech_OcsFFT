@@ -9,11 +9,11 @@
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
-    <Product>ENF OcsFFT</Product>
+    <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.0</Version>
-    <AssemblyTitle>ENF OcsFFT — core test suite</AssemblyTitle>
-    <Description>Dependency-free console test runner for the non-UI layers of ENF OcsFFT (mirrors the spirit of the 411-test Python suite). Run the built exe; exit code 0 = all green.</Description>
+    <AssemblyTitle>ENF Instrument Studio — core test suite</AssemblyTitle>
+    <Description>Dependency-free console test runner for the non-UI layers of ENF Instrument Studio (mirrors the spirit of the 411-test Python suite). Run the built exe; exit code 0 = all green.</Description>
   </PropertyGroup>
 
   <ItemGroup>

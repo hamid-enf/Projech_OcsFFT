@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Services / FirewallGate.cs
 // ---------------------------------------------------------------------------
 // R282i (his security verdict — «فایروال ویندوز من چند روز خاموشه این
@@ -158,7 +158,7 @@ namespace Enf.OcsFFT.App.Services
                 SetProp(rule, "Name", RuleNamePrefix + " " + port.ToString(
                     System.Globalization.CultureInfo.InvariantCulture));
                 SetProp(rule, "Description",
-                    "Inbound UDP for the ENF OcsFFT board stream (the oscilloscope's link). "
+                    "Inbound UDP for the ENF Instrument Studio board stream (the oscilloscope's link). "
                     + "Added by the app itself — the firewall stays ON.");
                 SetProp(rule, "Direction", 1);      // NET_FW_RULE_DIRECTION_INBOUND
                 SetProp(rule, "Action", 1);          // NET_FW_RULE_ACTION_ALLOW

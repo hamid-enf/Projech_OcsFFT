@@ -237,7 +237,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnExportHtmlReportRf(object sender, RoutedEventArgs e)
         {
             string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
-                "ENF OcsFFT RF & Microwave Report", "IEEE Std 287 / IEEE 145 / IEEE 802.11 / CISPR 32",
+                "ENF Instrument Studio RF & Microwave Report", "IEEE Std 287 / IEEE 145 / IEEE 802.11 / CISPR 32",
                 RfAdvReadoutBox != null ? RfAdvReadoutBox.Text : "", _lastRfX, _lastRfY, "Freq / Offset / Angle", "Magnitude / dB");
             var dlg = new SaveFileDialog { Filter = "Self-Contained HTML Report (*.html)|*.html", FileName = "OcsFFT_RF_Report.html" };
             if (dlg.ShowDialog() == true)

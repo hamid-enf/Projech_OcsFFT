@@ -108,7 +108,7 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             var text = new StringBuilder();
-            text.Append("! ENF OcsFFT: S11 computed from complex impedance, not raw FRA gain.\r\n");
+            text.Append("! ENF Instrument Studio: S11 computed from complex impedance, not raw FRA gain.\r\n");
             if (origin == ImpedanceSweepOrigin.Model)
                 text.Append("! Source: simulated impedance model; not a hardware measurement.\r\n");
             else

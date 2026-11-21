@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Windows;
 using Enf.OcsFFT.Licensing;
 
@@ -18,7 +18,7 @@ namespace Enf.OcsFFT.App.Dialogs
             catch
             {
             }
-            VersionText.Text = version + " (Phase 1 — Serial Console)";
+            VersionText.Text = version;
 
             LicenseInfo info = LicenseManager.Current;
             EditionText.Text = EditionFeatures.DisplayName(LicenseManager.CurrentEdition) +

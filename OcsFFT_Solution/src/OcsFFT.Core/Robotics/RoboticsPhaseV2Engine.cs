@@ -548,7 +548,7 @@ namespace Enf.OcsFFT.Core.Robotics
 
             var gcode = new StringBuilder();
             gcode.AppendLine("%");
-            gcode.AppendLine("(ENF OcsFFT ISO 6983 Circular Arc Interpolation G02/G03)");
+            gcode.AppendLine("(ENF Instrument Studio ISO 6983 Circular Arc Interpolation G02/G03)");
             gcode.AppendLine("G21 G90 G17");
             gcode.AppendLine("G01 X100.000 Y0.000 Z25.000 F1200.0");
             gcode.AppendLine("G02 X0.000 Y100.000 I-100.000 J0.000 F900.0");

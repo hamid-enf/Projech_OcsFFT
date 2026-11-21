@@ -142,7 +142,7 @@ namespace Enf.OcsFFT.Core.Automation
         private static long _runCount;
 
         private const string Prefix =
-            "// ENF OcsFFT script - compiled and run in-process by ScriptHost (R178).\n"
+            "// ENF Instrument Studio script - compiled and run in-process by ScriptHost (R178).\n"
             + "// The script language is C# 5 (the in-box compiler): no string\n"
             + "// interpolation, no null-conditional operators. The app argument\n"
             + "// of Run is the IScriptApi surface (Log / Scpi / Sleep / StopRequested).\n"

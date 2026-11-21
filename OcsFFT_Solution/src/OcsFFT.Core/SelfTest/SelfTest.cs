@@ -146,7 +146,7 @@ namespace Enf.OcsFFT.Core
             _casesPerSection = new Dictionary<string, int>();
             _caseTimings = new List<KeyValuePair<string, long>>();
 
-            _log("ENF OcsFFT — core self-test");
+            _log("ENF Instrument Studio — core self-test");
             _log("build " + BuildInfo.Tag);
             if (sectionFilter != null)
             {

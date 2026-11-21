@@ -29,7 +29,7 @@ namespace Enf.OcsFFT.Core.Tests
 
         private static int Main()
         {
-            Console.WriteLine("ENF OcsFFT — full test suite (core self-test + licensing/transport integration)");
+            Console.WriteLine("ENF Instrument Studio — full test suite (core self-test + licensing/transport integration)");
             Console.WriteLine();
 
             // R248 (P1 UI): the ENF acquisition wire-protocol battery joins

@@ -830,7 +830,7 @@ namespace Enf.OcsFFT.App
 
         private void OnLicensingNotice(string message)
         {
-            MessageBox.Show(this, message, "ENF OcsFFT edition",
+            MessageBox.Show(this, message, "ENF Instrument Studio edition",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
