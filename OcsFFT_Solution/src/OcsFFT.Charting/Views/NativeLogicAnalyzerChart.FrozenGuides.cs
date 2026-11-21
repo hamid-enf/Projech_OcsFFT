@@ -14,6 +14,8 @@ namespace Enf.OcsFFT.Charting.Views
         private FrozenDecoderAtlas _frozenAtlas;
         private FrozenGuideView _frozenView;
         private double[] _frozenGapTimes;
+        private readonly Dictionary<Color, Brush> _frozenTints = new Dictionary<Color, Brush>();
+        private readonly Dictionary<Color, Brush> _frozenFaces = new Dictionary<Color, Brush>();
         private readonly Dictionary<Color, Brush> _frozenBrushes = new Dictionary<Color, Brush>();
         private readonly Dictionary<Color, Pen> _frozenPens = new Dictionary<Color, Pen>();
         private readonly Dictionary<Color, Pen> _frozenBannerPens = new Dictionary<Color, Pen>();
@@ -24,10 +26,21 @@ namespace Enf.OcsFFT.Charting.Views
         // file's Grid/Error fields, which may not be initialized yet.
         private static readonly Pen FrozenErrorOutline = PenOf(BrushOf(224, 83, 79), 1.6);
         private static readonly Brush FrozenBadgeText = BrushOf(238, 245, 251);
+        private static readonly Typeface FrozenGuideTypeface = new Typeface("Consolas");
+        private static readonly Brush FrozenZeroFill = FrozenShade(216, 13, 37, 56);
+        private static readonly Brush FrozenZeroText = BrushOf(108, 198, 255);
+        private static readonly Brush FrozenOneFill = FrozenShade(216, 14, 45, 31);
+        private static readonly Brush FrozenOneText = BrushOf(86, 227, 159);
+
+        private static Brush FrozenShade(byte a, byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            brush.Freeze(); return brush;
+        }
 
         private sealed class FrozenOwnerBins
         {
-            public int[] Starts, Errors;
+            public int[] Starts, Errors, Coverage, ErrorCoverage;
             public Color Color;
         }
 
@@ -55,6 +68,22 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 var created = new SolidColorBrush(Color.FromArgb(205, color.R, color.G, color.B));
                 created.Freeze(); brush = created; _frozenBrushes.Add(color, brush);
+            }
+            return brush;
+        }
+        // The trace stays visible through the cycle tint. The stronger face
+        // belongs only to the badge/banner, never to the entire frame span.
+        private Brush FrozenTint(Color color, bool face)
+        {
+            var cache = face ? _frozenFaces : _frozenTints;
+            Brush brush;
+            if (!cache.TryGetValue(color, out brush))
+            {
+                var created = new SolidColorBrush(Color.FromArgb(face ? (byte)222 : (byte)22,
+                    face ? (byte)(color.R / 5) : color.R,
+                    face ? (byte)(color.G / 5) : color.G,
+                    face ? (byte)(color.B / 5) : color.B));
+                created.Freeze(); brush = created; cache.Add(color, brush);
             }
             return brush;
         }
@@ -169,7 +198,11 @@ namespace Enf.OcsFFT.Charting.Views
             double h = rows.Length == 0 ? 0 : plot.Height / rows.Length;
             // A deep record remains responsive: count every visible start,
             // project to pixel cells instead of painting millions of badges.
-            bool dense = view.Count > MaxBoxes;
+            // Pixel-aware budget: 500k retained marks are searchable, not
+            // 500k WPF draw calls in a single paint. The threshold depends
+            // on visible pixels, not on how far the user has panned.
+            bool dense = view.Count > Math.Min(MaxBoxes,
+                Math.Max(1024, (int)Math.Min(100000, plot.Width * rows.Length * 4)));
             int drawn = 0, starts = 0, errors = 0;
             for (int row = 0; row < rows.Length; row++)
             {
@@ -193,25 +226,39 @@ namespace Enf.OcsFFT.Charting.Views
                     var byOwner = new Dictionary<int, FrozenOwnerBins>();
                     foreach (int owner in owners)
                         byOwner.Add(owner, new FrozenOwnerBins { Starts = new int[bins],
-                            Errors = new int[bins], Color = ownerColors[owner] });
+                            Errors = new int[bins], Coverage = new int[bins + 1],
+                            ErrorCoverage = new int[bins + 1], Color = ownerColors[owner] });
                     foreach (LaneBand band in items)
                     {
-                        if (band.StartSeconds < _from || band.StartSeconds > _to) continue;
-                        int bin = Math.Min(bins - 1, Math.Max(0, (int)((band.StartSeconds - _from) / (_to - _from) * bins)));
+                        // Difference arrays mark the whole observed interval
+                        // in O(bands + bins); a frame entering from the left
+                        // must not disappear merely because its start is offscreen.
+                        int first = Math.Min(bins - 1, Math.Max(0,
+                            (int)((Math.Max(_from, band.StartSeconds) - _from) / (_to - _from) * bins)));
+                        int after = Math.Min(bins, Math.Max(first + 1,
+                            (int)Math.Ceiling((Math.Min(_to, band.EndSeconds) - _from)
+                                / (_to - _from) * bins)));
                         FrozenOwnerBins cells = byOwner[band.DecoderInstance];
-                        cells.Starts[bin]++; if (band.IsError) cells.Errors[bin]++;
-                        starts++; if (band.IsError) errors++;
+                        cells.Coverage[first]++; cells.Coverage[after]--;
+                        if (band.IsError) { cells.ErrorCoverage[first]++; cells.ErrorCoverage[after]--; }
+                        if (band.StartSeconds >= _from && band.StartSeconds <= _to)
+                        {
+                            cells.Starts[first]++;
+                            starts++; if (band.IsError) { cells.Errors[first]++; errors++; }
+                        }
                     }
                     double stripe = Math.Max(.6, Math.Min(5, h * .28 / owners.Count));
                     for (int oi = 0; oi < owners.Count; oi++)
                     {
                         FrozenOwnerBins cells = byOwner[owners[oi]];
+                        int active = 0, errorActive = 0;
                         for (int b = 0; b < bins; b++)
                         {
-                            if (cells.Starts[b] == 0) continue;
+                            active += cells.Coverage[b]; errorActive += cells.ErrorCoverage[b];
+                            if (active == 0) continue;
                             double x0 = plot.Left + plot.Width * b / bins;
                             double x1 = plot.Left + plot.Width * (b + 1) / bins;
-                            dc.DrawRoundedRectangle(cells.Errors[b] > 0 ? Error : FrozenBrush(cells.Color), null,
+                            dc.DrawRoundedRectangle(errorActive > 0 ? Error : FrozenBrush(cells.Color), null,
                                 new Rect(x0, top + 2 + oi * stripe,
                                     Math.Max(1, x1 - x0 - 1), stripe), 1, 1);
                             drawn++;
@@ -219,41 +266,101 @@ namespace Enf.OcsFFT.Charting.Views
                     }
                     continue;
                 }
-                // Each active decoder instance gets its own subtrack; neither
-                // overlapping decoders nor simultaneous errors get conflated.
+                // Do not let one owner's header or bit value drift into
+                // another lane when the chart is resized. Full encoder-size
+                // chrome is possible only when each owner has 58 px; in a
+                // shorter row fall back to a compact, truthful owner strip.
                 var tracks = new List<int>();
+                var uniqueTracks = new HashSet<int>();
                 foreach (LaneBand band in items)
-                    if (!tracks.Contains(band.DecoderInstance)) tracks.Add(band.DecoderInstance);
+                    if (uniqueTracks.Add(band.DecoderInstance)) tracks.Add(band.DecoderInstance);
                 tracks.Sort();
-                bool hasBanner = items.Exists(b => b.IsFrameBanner);
-                double badgeHeight = Math.Min(NativeEncoderChrome.BadgeHeight,
-                    Math.Max(2, h * (hasBanner && h >= 46 ? .23 : .32) / Math.Max(1, tracks.Count)));
+                var trackIndex = new Dictionary<int, int>(tracks.Count);
+                for (int i = 0; i < tracks.Count; i++) trackIndex.Add(tracks[i], i);
+                double trackHeight = h / tracks.Count;
+                bool fullChrome = trackHeight >= 58;
+                dc.PushClip(new RectangleGeometry(new Rect(plot.Left, top, plot.Width, h)));
+                if (fullChrome)
+                {
+                    // Draw backgrounds before all foreground marks, even if
+                    // the atlas contains interleaved banner/word/bit events.
+                    foreach (LaneBand band in items)
+                    {
+                        if (band.IsBitCell || band.IsEventMarker) continue;
+                        double left = Math.Max(plot.Left, X(band.StartSeconds));
+                        double right = Math.Min(plot.Right, X(band.EndSeconds));
+                        double ownerTop = top + trackIndex[band.DecoderInstance] * trackHeight;
+                        double tintTop = ownerTop + NativeEncoderChrome.GridTopInset;
+                        if (right > left && ownerTop + trackHeight > tintTop)
+                            dc.DrawRectangle(FrozenTint(band.Color, false), null,
+                                new Rect(left, tintTop, right - left, ownerTop + trackHeight - tintTop));
+                    }
+                }
                 foreach (LaneBand band in items)
                 {
-                    int track = tracks.IndexOf(band.DecoderInstance);
-                    double y = top + 2 + track * badgeHeight;
+                    double ownerTop = top + trackIndex[band.DecoderInstance] * trackHeight;
                     double x0 = Math.Max(plot.Left, X(band.StartSeconds));
                     double x1 = Math.Min(plot.Right, X(band.EndSeconds));
                     if (x1 < x0) continue;
                     if (band.IsEventMarker)
                     {
-                        DrawFrozenError(dc, band, x0, y, top, h, plot);
+                        DrawFrozenError(dc, band, x0, ownerTop + 2, ownerTop, trackHeight, plot);
                         drawn++; errors++; starts++; continue;
                     }
+                    if (!fullChrome)
+                    {
+                        // A narrow row cannot carry a legible 18+16+14.5px
+                        // header. Preserve time and owner, not fake text.
+                        if (trackHeight < 4)
+                        {
+                            dc.DrawLine(FrozenPen(band.Color),
+                                new Point(x0, ownerTop + trackHeight * .5),
+                                new Point(Math.Max(x0 + 1, x1), ownerTop + trackHeight * .5));
+                            drawn++; starts++; continue;
+                        }
+                        if (band.IsBitCell)
+                        {
+                            if (DecoderBandPolicy.ShowBitGrid(band, _options, _gridOn)
+                                && band.StartSeconds >= _from && trackHeight >= 8)
+                                dc.DrawLine(FrozenBitGrid, new Point(x0, ownerTop + 2),
+                                    new Point(x0, ownerTop + trackHeight));
+                            if (DecoderBandPolicy.ShowBitValue(band, _options, _valuesOn)
+                                && x1 - x0 >= NativeEncoderChrome.PillMinVisiblePx
+                                && trackHeight >= NativeEncoderChrome.PillHeight + 3)
+                            {
+                                Brush bitFill = band.Label == "0" ? FrozenZeroFill
+                                    : band.Label == "1" ? FrozenOneFill : FrozenTint(band.Color, true);
+                                var bitRect = new Rect(x0 + 1, ownerTop + 2,
+                                    Math.Max(1, Math.Min(x1 - x0 - 2,
+                                        NativeEncoderChrome.PillWidth(x1 - x0, band.Label.Length))),
+                                    NativeEncoderChrome.PillHeight);
+                                dc.DrawRoundedRectangle(bitFill, FrozenPen(band.Color), bitRect,
+                                    NativeEncoderChrome.PillCornerRadius, NativeEncoderChrome.PillCornerRadius);
+                                DrawFrozenText(dc, band.Label, bitRect, 2, 9,
+                                    band.Label == "0" ? FrozenZeroText : band.Label == "1"
+                                    ? FrozenOneText : FrozenBadgeText);
+                            }
+                        }
+                        else if (x1 > x0)
+                        {
+                            double height = Math.Max(1, Math.Min(trackHeight - 3,
+                                band.IsFrameBanner ? 7 : 4));
+                            var strip = new Rect(x0, ownerTop + 2, Math.Max(1, x1 - x0), height);
+                            dc.DrawRectangle(FrozenBrush(band.Color), null, strip);
+                            if (height >= 7 && x1 - x0 >= NativeEncoderChrome.BadgeMinSpanPx)
+                                DrawFrozenText(dc, band.Label, strip, 2, 9, FrozenBadgeText);
+                        }
+                        drawn++; starts++; continue;
+                    }
                     if (band.IsBitCell)
-                    {
-                        DrawFrozenBit(dc, band, x0, x1, y, top, h, plot);
-                        drawn++; starts++; continue;
-                    }
-                    if (band.IsFrameBanner)
-                    {
-                        DrawFrozenBanner(dc, band, x0, x1, y, top, h, badgeHeight, plot);
-                        drawn++; starts++; continue;
-                    }
-                    double wordY = y + (hasBanner && h >= 46 ? 17 : 0);
-                    DrawFrozenFrame(dc, band, x0, x1, wordY, top, h, badgeHeight, plot);
+                        DrawFrozenBit(dc, band, x0, x1, ownerTop, trackHeight, plot);
+                    else if (band.IsFrameBanner)
+                        DrawFrozenBanner(dc, band, x0, x1, ownerTop, trackHeight, plot);
+                    else
+                        DrawFrozenFrame(dc, band, x0, x1, ownerTop, trackHeight, plot);
                     drawn++; starts++;
                 }
+                dc.Pop();
             }
             // A decoder row without a sourced lane belongs to its DECODER,
             // not to an arbitrary physical pin. Draw on the header ribbon.
@@ -275,87 +382,111 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
-        // The encoder's command fence, but only for decoder rows with a
-        // verified CS assertion. The right edge means last DECODED word,
-        // never an invented CS deassertion or an unobserved byte.
+        // Full-size decoder chrome follows the encoder's fixed header rows.
+        // Here "plot top" is the owner's subtrack top: independent instances
+        // cannot claim the same header. Nothing asserts a CS deassertion or
+        // extrapolates an unobserved endpoint beyond the decoded interval.
         private void DrawFrozenBanner(DrawingContext dc, LaneBand band, double x0, double x1,
-            double y, double top, double h, double badgeHeight, Rect plot)
+            double top, double h, Rect plot)
         {
-            if (x1 - x0 < NativeEncoderChrome.BannerMinDrawPx) return;
+            if (!NativeEncoderChrome.CommandDrawable(x1 - x0)) return;
             Pen fence = FrozenBannerPen(band.Color);
-            double bottom = Math.Min(top + h - 2, top + h * .7);
+            double y = NativeEncoderChrome.BannerTop(top);
             if (band.StartSeconds >= _from)
-                dc.DrawLine(fence, new Point(x0, y), new Point(x0, bottom));
+                dc.DrawLine(fence, new Point(x0, y), new Point(x0, top + h));
             if (band.EndSeconds <= _to)
-                dc.DrawLine(fence, new Point(x1, y), new Point(x1, bottom));
-            if (x1 - x0 < NativeEncoderChrome.BannerMinVisiblePx || badgeHeight < 8) return;
-            double width = Math.Min(x1 - x0 - 2,
-                Math.Max(NativeEncoderChrome.BannerMinWidthPx, x1 - x0 - 2));
-            dc.DrawRoundedRectangle(FrozenBrush(band.Color), fence,
-                new Rect(x0 + 1, y, width, badgeHeight),
+                dc.DrawLine(fence, new Point(x1, y), new Point(x1, top + h));
+            if (!NativeEncoderChrome.BannerFits(x1 - x0)) return;
+            double width = Math.Min(x1 - x0 - 2, NativeEncoderChrome.BannerWidth(x1 - x0));
+            var rect = new Rect(x0 + 1, y, width, NativeEncoderChrome.BannerHeight);
+            dc.DrawRoundedRectangle(FrozenTint(band.Color, true), fence, rect,
                 NativeEncoderChrome.BannerCornerRadius, NativeEncoderChrome.BannerCornerRadius);
-            if (badgeHeight < 11) return;
-            FormattedText text = F(band.Source + " · " + band.Label, 9, FrozenBadgeText);
-            text.MaxTextWidth = Math.Max(1, width - 2 * NativeEncoderChrome.BannerPadX);
-            text.Trimming = TextTrimming.CharacterEllipsis;
-            dc.DrawText(text, new Point(x0 + NativeEncoderChrome.BannerPadX, y));
+            DrawFrozenText(dc, band.Source + " · " + band.Label, rect,
+                NativeEncoderChrome.BannerPadX, 10, FrozenBadgeText);
         }
 
         private void DrawFrozenFrame(DrawingContext dc, LaneBand band, double x0, double x1,
-            double y, double top, double h, double badgeHeight, Rect plot)
+            double top, double h, Rect plot)
         {
             Pen pen = FrozenPen(band.Color);
-            Brush fill = FrozenBrush(band.Color);
-            double bottom = Math.Min(top + h - 2, y + badgeHeight);
-            if (x1 - x0 < 1) x1 = x0 + 1;
-            // The end caps are source endpoints, not viewport cuts.
-            double boundaryBottom = Math.Min(top + h - 2, Math.Max(bottom + 2, top + h * .7));
-            if (band.StartSeconds >= _from && band.StartSeconds <= _to)
-                dc.DrawLine(pen, new Point(x0, y), new Point(x0, boundaryBottom));
-            if (band.EndSeconds >= _from && band.EndSeconds <= _to)
-                dc.DrawLine(pen, new Point(x1, y), new Point(x1, boundaryBottom));
-            if (x1 - x0 < NativeEncoderChrome.BadgeMinVisiblePx || badgeHeight < 8) return;
-            double width = Math.Min(x1 - x0 - 1, Math.Max(NativeEncoderChrome.BadgeMinWidthPx, x1 - x0 - 2));
-            dc.DrawRoundedRectangle(fill, pen, new Rect(x0 + .5, y, width, badgeHeight),
+            double y = NativeEncoderChrome.BadgeTop(top);
+            double boundaryTop = NativeEncoderChrome.BoundaryTop(top);
+            // Only observed endpoints get a vertical fence; viewport cuts
+            // are never presented as decoded frame boundaries.
+            if (band.StartSeconds >= _from)
+                dc.DrawLine(pen, new Point(x0, boundaryTop), new Point(x0, top + h));
+            if (band.EndSeconds <= _to)
+                dc.DrawLine(pen, new Point(x1, boundaryTop), new Point(x1, top + h));
+            double spanPx = (band.EndSeconds - band.StartSeconds) / (_to - _from) * plot.Width;
+            if (!NativeEncoderChrome.BadgeFits(spanPx, x1 - x0)) return;
+            double width = Math.Min(x1 - x0 - 2, NativeEncoderChrome.BadgeWidth(x1 - x0));
+            var rect = new Rect(x0 + 1, y, width, NativeEncoderChrome.BadgeHeight);
+            dc.DrawRoundedRectangle(FrozenTint(band.Color, true), pen, rect,
                 NativeEncoderChrome.BadgeCornerRadius, NativeEncoderChrome.BadgeCornerRadius);
-            if (x1 - x0 >= NativeEncoderChrome.BadgeMinSpanPx && badgeHeight >= 12)
+            string label = band.Source + " · " + band.Label;
+            if (NativeEncoderChrome.BadgeLabelNeedsTrim(x1 - x0, label.Length))
             {
-                string label = band.Source + " · " + band.Label;
-                FormattedText text = F(label, 9, FrozenBadgeText);
-                text.MaxTextWidth = Math.Max(1, width - NativeEncoderChrome.BadgePadX * 2);
-                text.Trimming = TextTrimming.CharacterEllipsis;
-                dc.DrawText(text, new Point(x0 + NativeEncoderChrome.BadgePadX, y));
+                int cut = label.IndexOf(' ');
+                if (cut >= 0 && cut + 5 < label.Length) label = label.Substring(0, cut + 5);
             }
+            DrawFrozenText(dc, label, rect, NativeEncoderChrome.BadgePadX, 9.5, FrozenBadgeText);
+        }
+
+        private void DrawFrozenText(DrawingContext dc, string label, Rect rect,
+            double padding, double size, Brush color)
+        {
+            if (string.IsNullOrEmpty(label) || rect.Width <= padding * 2) return;
+            FormattedText text = new FormattedText(label, CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, FrozenGuideTypeface, size, color,
+                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            if (text.Height > rect.Height) return;
+            text.MaxTextWidth = rect.Width - padding * 2;
+            text.MaxLineCount = 1;
+            text.Trimming = TextTrimming.CharacterEllipsis;
+            dc.DrawText(text, new Point(NativeEncoderChrome.CentredTextLeft(rect.Left,
+                rect.Width, text.Width, padding), rect.Top + (rect.Height - text.Height) * .5));
         }
 
         private void DrawFrozenBit(DrawingContext dc, LaneBand band, double x0, double x1,
-            double y, double top, double h, Rect plot)
+            double top, double h, Rect plot)
         {
-            if (x1 - x0 < NativeEncoderChrome.MinCellPx) return;
+            double spanPx = (band.EndSeconds - band.StartSeconds) / (_to - _from) * plot.Width;
+            if (!NativeEncoderChrome.CellDrawable(spanPx)) return;
             if (DecoderBandPolicy.ShowBitGrid(band, _options, _gridOn))
             {
-                double lineTop = Math.Max(top + NativeEncoderChrome.GridLaneInset, y + 2);
-                if (band.StartSeconds >= _from) dc.DrawLine(FrozenBitGrid,
-                    new Point(x0, lineTop), new Point(x0, top + h - 2));
-                if (band.EndSeconds <= _to && x1 - x0 >= NativeEncoderChrome.MinGridGapPx)
-                    dc.DrawLine(FrozenBitGrid, new Point(x1, lineTop), new Point(x1, top + h - 2));
+                double lineTop = NativeEncoderChrome.GridTop(top, top);
+                if (band.StartSeconds >= _from)
+                    dc.DrawLine(FrozenBitGrid, new Point(x0, lineTop), new Point(x0, top + h));
+                if (band.EndSeconds <= _to && NativeEncoderChrome.GridLineSeparated(x1, x0))
+                    dc.DrawLine(FrozenBitGrid, new Point(x1, lineTop), new Point(x1, top + h));
             }
             if (!DecoderBandPolicy.ShowBitValue(band, _options, _valuesOn)
-                || x1 - x0 < NativeEncoderChrome.PillMinCellPx || h < 30) return;
-            double w = Math.Min(x1 - x0 - 2, NativeEncoderChrome.PillWidth(x1 - x0, Math.Min(6, band.Label.Length)));
-            if (w < NativeEncoderChrome.PillMinVisiblePx) return;
-            double cy = top + Math.Max(h * .55, h - NativeEncoderChrome.PillHeight - 2);
-            var rect = new Rect(x0 + (x1 - x0 - w) / 2, cy, w, NativeEncoderChrome.PillHeight);
-            dc.DrawRoundedRectangle(FrozenBrush(band.Color), FrozenPen(band.Color), rect,
+                || !NativeEncoderChrome.PillFits(spanPx, x1 - x0)
+                || band.Label.Length == 0) return;
+            double width = NativeEncoderChrome.PillWidth(x1 - x0, band.Label.Length);
+            double left = NativeEncoderChrome.PillLeft(x0, x1 - x0, width);
+            double y = NativeEncoderChrome.PillTop(
+                NativeEncoderChrome.PillAnchor(top, h), top, top + h);
+            if (y + NativeEncoderChrome.PillHeight > top + h) return;
+            Brush fill = band.Label == "0" ? FrozenZeroFill : band.Label == "1"
+                ? FrozenOneFill : FrozenTint(band.Color, true);
+            Brush text = band.Label == "0" ? FrozenZeroText : band.Label == "1"
+                ? FrozenOneText : FrozenBadgeText;
+            var rect = new Rect(left, y, width, NativeEncoderChrome.PillHeight);
+            dc.DrawRoundedRectangle(fill, FrozenPen(band.Color), rect,
                 NativeEncoderChrome.PillCornerRadius, NativeEncoderChrome.PillCornerRadius);
-            FormattedText text = F(band.Label, 9, FrozenBadgeText);
-            text.MaxTextWidth = Math.Max(1, w - 4); text.Trimming = TextTrimming.CharacterEllipsis;
-            dc.DrawText(text, new Point(rect.Left + 2, rect.Top));
+            DrawFrozenText(dc, band.Label, rect, 2, 9, text);
         }
 
         private void DrawFrozenError(DrawingContext dc, LaneBand band, double x,
             double y, double top, double h, Rect plot)
         {
+            if (h < 12)
+            {
+                dc.DrawLine(FrozenErrorOutline, new Point(x, top + 1),
+                    new Point(x, top + Math.Max(2, h - 1)));
+                return;
+            }
             double cy = Math.Min(top + h - 6, Math.Max(y + 4, top + 6));
             var geometry = new StreamGeometry();
             using (StreamGeometryContext g = geometry.Open())

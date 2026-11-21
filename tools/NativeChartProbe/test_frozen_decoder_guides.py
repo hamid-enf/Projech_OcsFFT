@@ -60,6 +60,24 @@ class FrozenDecoderGuides(unittest.TestCase):
         self.assertIn('ClickFrozenDecoder(e.GetPosition(this))', read(CHART / 'NativeLogicAnalyzerChart.cs'))
         self.assertIn('if (_frozenAtlas != null) DrawFrozenDecoderGuides(', read(CHART / 'NativeLogicAnalyzerChart.cs'))
 
+    def test_frozen_chrome_tracks_encoder_geometry_without_inventing_intervals(self):
+        chart = read(CHART / 'NativeLogicAnalyzerChart.FrozenGuides.cs')
+        encoder = read(ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs')
+        for geometry in ('BannerTop', 'BannerHeight', 'BadgeTop', 'BadgeHeight',
+                         'BoundaryTop', 'GridTop', 'PillAnchor', 'PillTop',
+                         'PillFits', 'BadgeFits', 'CentredTextLeft'):
+            self.assertIn('NativeEncoderChrome.' + geometry, chart)
+            self.assertIn('NativeEncoderChrome.' + geometry, encoder)
+        for contract in ('FrozenZeroFill', 'FrozenOneFill', 'FrozenTint(band.Color, false)',
+                         'FrozenGuideTypeface', 'trackHeight >= 58',
+                         'dc.PushClip(new RectangleGeometry(new Rect(plot.Left, top, plot.Width, h)))',
+                         'band.StartSeconds >= _from', 'band.EndSeconds <= _to',
+                         'DecoderBandPolicy.ShowBitGrid', 'DecoderBandPolicy.ShowBitValue',
+                         'cells.Coverage[first]++', 'cells.Coverage[after]--',
+                         'active += cells.Coverage[b]', 'Math.Min(100000, plot.Width * rows.Length * 4)'):
+            self.assertIn(contract, chart)
+        self.assertNotIn('badgeHeight < 8', chart)  # no scaled-down fake encoder banner
+
     def test_display_gate_does_not_confuse_visual_caps_with_lost_rows_or_record_mode(self):
         core = read(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedGateCoverage.cs')
         gate = read(APP / 'LogicAnalyzerWindow.DecodedGate.cs')
