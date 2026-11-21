@@ -8394,6 +8394,14 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(fast.Windows[1][10] == fast.Windows[0][10] + 100.0,
                 "second channel stays in lockstep with the trigger channel");
 
+            TriggeredCaptureResult missingSibling = TriggeredAcquisition.CaptureMultiAdvanced(
+                new ISampleSource[] { new ArbitrarySignal(trigTable, 1000.0, false), null },
+                0, new WaveformRuleStream(new WaveformRule { Kind = WaveformRuleKind.Runt, LowLevel = 0.1, HighLevel = 0.7, Polarity = WaveformPolarity.Positive }, 1000.0, 0.0),
+                10, 20, 8192, null);
+            SelfTest.Check(missingSibling.Triggered && missingSibling.Windows[0].Length == 30
+                && missingSibling.Windows[1] != null && missingSibling.Windows[1].Length == 0,
+                "advanced capture emits an honest empty CH2 window when the sibling source is absent");
+
             TriggeredCaptureResult none = TriggeredAcquisition.CaptureMultiAdvanced(
                 new ISampleSource[] { new ArbitrarySignal(trigTable, 1000.0, false) },
                 0, new WindowTrigger(50.0, 60.0, WindowEvent.Enter), 10, 20, 4096, null);

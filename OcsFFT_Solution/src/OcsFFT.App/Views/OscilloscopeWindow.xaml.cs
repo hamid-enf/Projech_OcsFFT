@@ -2117,7 +2117,11 @@ namespace Enf.OcsFFT.App.Views
             for (int ch = 0; ch < _deepWindow.Length && ch < _sources.Length; ch++)
             {
                 double[] window = _deepWindow[ch];
-                if (window == null || window.Length < 2) continue;
+                if (window == null || window.Length < 2 || _sources[ch] == null)
+                {
+                    ScopeChart.ClearLine(ch); // release from HOLD must retire a missing channel too
+                    continue;
+                }
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
                 int pre = ch < _frozenPre.Length ? _frozenPre[ch] : 0;
                 double t0 = -pre / _activeSampleRate + XPosSeconds(ch)
@@ -2126,7 +2130,12 @@ namespace Enf.OcsFFT.App.Views
                     _profile.ScopeMaxPointsPerRender);
                 any = true;
             }
-            if (!any) return;
+            if (!any)
+            {
+                DrawMath();          // no last-capture Math may remain on an empty frame
+                UpdateCursorReadout();
+                return;
+            }
             DrawReference();
             DrawMath();
             UpdateAnalysisOverlays();   // R663: the trend/histogram/zoom family rides the same redraw
@@ -4784,6 +4793,8 @@ namespace Enf.OcsFFT.App.Views
         private void AutoSweep()
         {
             int n = Math.Max(64, _preSamples + _postSamples);
+            _deepWindowFullRate = false; // a prior sweep cannot qualify this one's empty channels
+            _lastAutoSweepChunk = null; // feasibility must describe THIS sweep, not the last CH1 that arrived
             int display = DisplayMode;
             bool tapAnnounced = false;
             bool sweptAny = false;   // R664: did any channel publish a window this sweep?
@@ -4792,12 +4803,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_sources[ch] == null)
                 {
+                    RetireMissingTriggeredChannel(ch);
                     if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     continue;
                 }
                 double[] chunk = _sources[ch].Generate(n);
                 if (chunk == null || chunk.Length == 0)
                 {
+                    RetireMissingTriggeredChannel(ch);
                     if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     continue;
                 }
@@ -4822,8 +4835,11 @@ namespace Enf.OcsFFT.App.Views
                 if (chunk == null || chunk.Length == 0)
                 {
                     // A buffered source may return one sample, which
-                    // HighRes turns into no output. Retire an unverified
-                    // old window without pretending this was a wire gap.
+                    // HighRes turns into no output. No processed channel
+                    // window exists for this sweep, even if its raw input
+                    // had a sample. Do not keep the old one for consumers.
+                    RetireMissingTriggeredChannel(ch);
+                    if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     if (observedFrontEnd == null && ScopeTapHub.HasSubscribers)
                         ScopeTapHub.TryMarkFrontEndUnverified(_tapProducer, ch, tapSubscriptionEpoch);
                     continue;
@@ -4915,6 +4931,13 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _captureCount++;
                 if (!_displayHold) RefreshOrInvalidateSearchForNewWindow(false);
+            }
+            else if (!_displayHold)
+            {
+                // No channel delivered a sweep: even without a capture
+                // count increment, old LIVE search marks are no longer
+                // marks for the current (empty) window.
+                RefreshOrInvalidateSearchForNewWindow(false);
             }
             _lastTriggerStatus = "AUTO (free-run)";
             // If the operator switched to Runt/Glitch before any window was captured (or before manually
@@ -6912,6 +6935,19 @@ namespace Enf.OcsFFT.App.Views
                 span, _activeSampleRate * span);
         }
 
+        /// <summary>A new capture with no samples for a channel owns NO
+        /// window for it. Never leave the last capture's CH2 available to
+        /// DeepMeasure, Search, Math or a later frozen-record redraw after
+        /// its line has been removed from the current chart.</summary>
+        private void RetireMissingTriggeredChannel(int ch)
+        {
+            _deepWindow[ch] = null;
+            _frozenRecord[ch] = null;
+            _frozenPre[ch] = 0;
+            _frozenDrawnStart[ch] = 0;
+            _measurements[ch].Reset(); // a vanished epoch cannot keep its old frequency counter
+        }
+
         private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning, ScopeTapProducer producer,
             ChannelFrontEndState[] capturedFrontEnds, long capturedSubscriptionEpoch)
         {
@@ -6948,6 +6984,7 @@ namespace Enf.OcsFFT.App.Views
             int display = DisplayMode;
             if (display == 1 && !_displayHold) ScopeChart.SetAxisAutoRange(true, true);
 
+            _deepWindowFullRate = false; // this capture, not the previous one, decides whether a full-rate window exists
             int maxWindowLength = 1;
             var persistWindows = new List<double[]>();
             double[] xyX = null, xyY = null;
@@ -6957,6 +6994,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] window = ch < result.Windows.Length ? result.Windows[ch] : null;
                 if (window == null || window.Length == 0 || _sources[ch] == null)
                 {
+                    RetireMissingTriggeredChannel(ch);
                     if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     continue;
                 }
@@ -13900,6 +13938,22 @@ namespace Enf.OcsFFT.App.Views
         private void RefreshOrInvalidateSearchForNewWindow(bool immediate)
         {
             if (_running && _displayHold) return;   // marks still belong to the frozen glass
+            if (_liveSearchActive && DisplayMode == 0)
+            {
+                int ch = TrigChannelCombo == null ? 0 : Math.Max(0, TrigChannelCombo.SelectedIndex);
+                if (ch >= _deepWindow.Length || _deepWindow[ch] == null || _deepWindow[ch].Length < 2)
+                {
+                    // Retire the OLD worker before it can post marks for a
+                    // channel the new capture did not contain. Waiting for
+                    // its busy flag would briefly place old marks on the
+                    // new (empty) glass.
+                    _liveSearchBusy = _liveSearchPending = false;
+                    InvalidateSearchForNewWindow();
+                    if (SearchStatusText != null)
+                        SearchStatusText.Text = "Search: selected channel has no samples in the current window.";
+                    return;
+                }
+            }
             long nowTicks = MonoClock.Ticks;
             if (immediate || MonoClock.MsBetween(_lastSignalStatsTicks, nowTicks) >= 180.0)
             {
@@ -14032,14 +14086,27 @@ namespace Enf.OcsFFT.App.Views
             double[] view = _deepWindow[searchChannel];
             if (view == null || view.Length < 2)
             {
-                if (!isLiveRefresh)
-                    RefuseTriggerSearch("Nothing to search yet - take a triggered window (Single) or load a capture first.");
+                if (isLiveRefresh)
+                {
+                    // The old LIVE marks are not marks on a missing CH2.
+                    // Retire its pending worker as well; a later valid
+                    // capture can start a fresh search without waiting for
+                    // that old worker's completion.
+                    _liveSearchBusy = _liveSearchPending = false;
+                    InvalidateSearchForNewWindow();
+                    SearchStatusText.Text = "Search: selected channel has no samples in the current window.";
+                }
+                else RefuseTriggerSearch("Nothing to search yet - take a triggered window (Single) or load a capture first.");
                 return;
             }
             if (!_deepWindowFullRate)
             {
-                if (!isLiveRefresh)
-                    RefuseTriggerSearch("The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.");
+                if (isLiveRefresh)
+                {
+                    _liveSearchBusy = _liveSearchPending = false;
+                    InvalidateSearchForNewWindow();
+                }
+                else RefuseTriggerSearch("The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.");
                 return;
             }
             double[] scan = view;
@@ -16870,8 +16937,17 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
             }
-            else if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 0)
+            else if (_triggerMode)
             {
+                // AUTO may have filled the deep ring before the latest
+                // triggered capture lost this channel. That older ring is
+                // not the channel/window currently shown on the glass.
+                if (_deepWindow[ch] == null || _deepWindow[ch].Length == 0)
+                {
+                    DeepMeasureSummary.Text = "DeepMeasure: this channel has no samples in the current triggered window.";
+                    DeepMeasureList.ItemsSource = null;
+                    return;
+                }
                 data = _deepWindow[ch];
                 source = "triggered window snapshot at click (later captures may advance the screen)";
             }

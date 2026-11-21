@@ -41,7 +41,9 @@ class HoldCaptureGlass(unittest.TestCase):
 
     def test_auto_fallback_does_not_clear_lines_or_slide_axis(self):
         body = section('private void AutoSweep()', 'public bool StopIfRunningForFaultStorm()')
-        self.assertEqual(body.count('if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);'), 2)
+        # Missing source, missing raw chunk and empty reshaped output each
+        # retire a line only when the glass is not held.
+        self.assertEqual(body.count('if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);'), 3)
         self.assertIn('else if (!IsChartRenderMuted && !_displayHold)', body)
         self.assertIn('!_viewLocked && !_displayHold && _lastWindowSpanSeconds > 0', body)
         self.assertIn('if (!_displayHold) RefreshOrInvalidateSearchForNewWindow(false);', body)
