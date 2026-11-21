@@ -45,6 +45,7 @@ namespace Enf.OcsFFT.App.Views
             private readonly string[] _paths;
             private readonly int _bits;
             private readonly double _rate;
+            private readonly int _receiveErrorsAtArm;
             private readonly object _gate = new object();
             private readonly EventHandler<EnfRawAdcEventArgs> _onFrame;
             private int _inFlight;
@@ -62,6 +63,7 @@ namespace Enf.OcsFFT.App.Views
                 _board = board;
                 _bits = bits;
                 _rate = rate;
+                _receiveErrorsAtArm = board.DatagramReceiveErrors;
                 DirectoryPath = directory;
                 _channels = new string[channels.Count];
                 _paths = new string[channels.Count];
@@ -186,6 +188,7 @@ namespace Enf.OcsFFT.App.Views
                     while (_inFlight != 0) Monitor.Wait(_gate);
                 }
                 long refused = 0, accepted = 0, written = 0, gapBoundaries = 0;
+                long peakQueuedPerChannel = 0;
                 bool allFiles = true, sameChannelCounts = true, estimatedIndex = false;
                 long perChannel = -1, firstIndex = -1;
                 for (int i = 0; i < _pumps.Length; i++)
@@ -197,6 +200,8 @@ namespace Enf.OcsFFT.App.Views
                     accepted += pump.AcceptedSamples;
                     written += pump.WrittenSamples;
                     refused += pump.RefusedSamples;
+                    if (pump.PeakQueuedSamples > peakQueuedPerChannel)
+                        peakQueuedPerChannel = pump.PeakQueuedSamples;
                     allFiles &= finished;
                     if (finished)
                     {
@@ -230,6 +235,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 EnfSessionFinals finals = _board.LastFinals;
                 EnfEndOfSession eos = _board.LastEndOfSession;
+                int rxErrors = _board.DatagramReceiveErrors - _receiveErrorsAtArm;
+                if (rxErrors < 0) rxErrors = int.MaxValue; // saturated/reset counter: unknown, not zero
                 // Board finals and EOS are u32 LOW words. Compare only when
                 // the observed per-channel grid fits one word and is not
                 // already inconsistent. A hidden 2^32 wrap remains possible.
@@ -249,14 +256,15 @@ namespace Enf.OcsFFT.App.Views
                     || _board.AmbiguousSequenceDatagrams != 0 || _board.WireGapSamples != 0
                     || _board.WireAxisEstimated || _board.MalformedDatagrams != 0
                     || _board.UnpositionableAxisFrames != 0 || _board.OverflowEvents != 0
-                    || _board.StartupUnbufferedDatagrams != 0 || finals.Dropped != 0;
+                    || _board.StartupUnbufferedDatagrams != 0 || finals.Dropped != 0
+                    || rxErrors != 0 || _receiveErrorsAtArm == int.MaxValue;
                 string result = "RAW ADC archive — " + (anomalies
                     ? "INCOMPLETE / INTEGRITY NOT VERIFIED"
                     : "file prefix + EOS/u32 counts agree; PHYSICAL TAIL STILL UNPROVEN")
                     + ": " + DirectoryPath + "; frames=" + frames.ToString(CultureInfo.InvariantCulture)
-                    + " accepted=" + accepted.ToString(CultureInfo.InvariantCulture)
-                    + " written=" + written.ToString(CultureInfo.InvariantCulture)
-                    + " refused=" + refused.ToString(CultureInfo.InvariantCulture)
+                    + " accepted-all-ch=" + accepted.ToString(CultureInfo.InvariantCulture)
+                    + " written-all-ch=" + written.ToString(CultureInfo.InvariantCulture)
+                    + " refused-all-ch=" + refused.ToString(CultureInfo.InvariantCulture)
                     + " callback-unaccepted(at least)=" + failed.ToString(CultureInfo.InvariantCulture)
                     + " index-gap-boundaries=" + gapBoundaries.ToString(CultureInfo.InvariantCulture)
                     + " wire-dseq-gaps=" + _board.DseqGaps.ToString(CultureInfo.InvariantCulture)
@@ -264,6 +272,16 @@ namespace Enf.OcsFFT.App.Views
                     + " eos-vs-stop=" + eosMatches
                     + " board-vs-file-u32=" + (comparable ? (countMatches ? "match" : "MISMATCH") : "unknown")
                     + " per-channel=" + perChannel.ToString(CultureInfo.InvariantCulture)
+                    + " board-finals-valid=" + finals.Valid
+                    + " board-produced/sent/dropped-u32="
+                    + finals.Produced.ToString(CultureInfo.InvariantCulture) + "/"
+                    + finals.Sent.ToString(CultureInfo.InvariantCulture) + "/"
+                    + finals.Dropped.ToString(CultureInfo.InvariantCulture)
+                    + " udp-buffer-B=" + _board.ReceiveBufferBytes.ToString(CultureInfo.InvariantCulture)
+                    + " udp-receive-errors-this-run="
+                    + (_receiveErrorsAtArm == int.MaxValue ? "unknown (saturated)"
+                        : rxErrors.ToString(CultureInfo.InvariantCulture))
+                    + " peak-writer-queued/ch=" + peakQueuedPerChannel.ToString(CultureInfo.InvariantCulture)
                     + " first-index=" + firstIndex.ToString(CultureInfo.InvariantCulture)
                     + " index-estimated=" + estimatedIndex + " verified-files=" + allFiles
                     + (failure != null ? " reason=" + failure : "")

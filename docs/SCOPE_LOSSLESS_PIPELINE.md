@@ -106,7 +106,11 @@ same-SID `END_OF_SESSION` UDP marker. The marker is signalled only after
 receiver callbacks finish. File readback checks CRC, count, first index,
 estimated-index flag and per-channel alignment; the verdict compares the
 per-channel count with the STOP/EOS u32 low words and the transport count.
-Missing EOS, a mismatch, estimated axis or any writer fault yields
+The per-Run verdict also exposes produced/sent/dropped u32, the actual OS
+UDP receive-buffer size, receive errors since arming and each writer's peak
+queued samples for a hardware-only diagnosis (all-channel accepted/written
+sums are labelled separately from per-channel samples). Missing EOS, a
+mismatch, estimated axis or any writer fault yields
 `INCOMPLETE / INTEGRITY NOT VERIFIED`. The ordinary `Stop()` is unchanged.
 
 **Still not end-to-end lossless:** existing firmware exposes only u32 low
