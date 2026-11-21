@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Audio / WavFile.cs
 // ---------------------------------------------------------------------
 // R193 (batch 3 of the scan harvest, gap A7): THE WAV CONTAINER. The
@@ -129,7 +129,9 @@ namespace Enf.OcsFFT.Core.Audio
             int bytesPerSample = bits / 8;
             int blockAlign = channels.Length * bytesPerSample;
             long dataBytes = (long)count * blockAlign;
-            long riffSize = 36 + dataBytes;
+            // RIFF chunks are word-aligned. The pad is part of RIFF's
+            // container size, but never part of the data chunk's size.
+            long riffSize = 36 + dataBytes + (dataBytes & 1);
             var stream = new MemoryStream();
             WriteAscii(stream, "RIFF");
             WriteInt32(stream, (int)riffSize);
@@ -172,6 +174,7 @@ namespace Enf.OcsFFT.Core.Audio
                     }
                 }
             }
+            if ((dataBytes & 1) != 0) stream.WriteByte(0);
             File.WriteAllBytes(path, stream.ToArray());
         }
 

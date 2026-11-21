@@ -2968,6 +2968,92 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(histoBins != null && histoBins.Length == 32 && histoBins[0] == 1 && histoBins[31] == 1
                 && histoBins.Sum() == 9 && histoBars.Length == 32 && histoBars.EndsWith("█"),
                 "the histogram: 9 evenly-spaced values over [1..5] land one per stride bin (the top clamps into the last) and the bars render one glyph per bin");
+            int[] extremeBins = Histogram1D.Build(new[] { -1e308, 0.0, 1e308 }, 3);
+            SelfTest.Check(extremeBins != null && extremeBins.SequenceEqual(new[] { 1, 1, 1 }),
+                "scope histogram: extreme finite endpoints do not create an Infinity/Infinity fraction or falsely pile all readings in bin zero");
+
+            // WAV is a unitless, whole-rate audio container, not the scope's
+            // independent raw-channel buffers. Its COMMON tail matches the
+            // end-alignment of CSV/JSON; a spike before that tail must not
+            // attenuate the actual output. Check the real writer/reader too.
+            double[][] wavTails = ScopeWavExport.Prepare(new[] {
+                new[] { 1000.0, 1.0, 2.0, 3.0 }, new[] { 4.0, 5.0, 6.0 }
+            }, 8000, WavDepth.Float32);
+            string scopeWavPath = Path.Combine(Path.GetTempPath(), "scope-tail-" + Guid.NewGuid().ToString("N") + ".wav");
+            try
+            {
+                WavFile.Write(scopeWavPath, wavTails, 8000, WavDepth.Float32);
+                WavData scopeWav = WavFile.Read(scopeWavPath);
+                SelfTest.Check(scopeWav.SampleCount == 3 && scopeWav.ChannelCount == 2
+                    && scopeWav.SampleRateHz == 8000 && wavTails[0][0] == 1.0 / 6.0
+                    && wavTails[1][2] == 1.0 && scopeWav.Channels[1][2] == 1.0,
+                    "scope WAV: unequal channel histories share only the end-aligned finite tail; an old prefix spike does not set its normalization");
+            }
+            finally { if (File.Exists(scopeWavPath)) File.Delete(scopeWavPath); }
+            // Exercise the dialog's actual indices, not the enum ordinals.
+            // A previous index-derived cast exported ALL THREE options with
+            // the wrong format, despite successful WavFile-only tests.
+            int[] filterIndices = { 4, 5, 6 };
+            WavDepth[] intended = { WavDepth.Float32, WavDepth.Pcm16, WavDepth.Pcm24 };
+            int[] formatCodes = { 3, 1, 1 };
+            int[] bitDepths = { 32, 16, 24 };
+            bool formatsHonest = true;
+            for (int k = 0; k < filterIndices.Length; k++)
+            {
+                WavDepth chosen;
+                if (!ScopeWavExport.TryDepthForFilter(filterIndices[k], out chosen) || chosen != intended[k])
+                { formatsHonest = false; continue; }
+                string file = Path.Combine(Path.GetTempPath(), "scope-depth-" + Guid.NewGuid().ToString("N") + ".wav");
+                try
+                {
+                    double[][] data = ScopeWavExport.Prepare(new[] { new[] { 0.0, -2.0, 4.0 } }, 48000, chosen);
+                    WavFile.Write(file, data, 48000, chosen);
+                    byte[] header = File.ReadAllBytes(file);
+                    WavData parsed = WavFile.Read(file);
+                    double expectedTop = chosen == WavDepth.Float32 ? 1.0
+                        : chosen == WavDepth.Pcm16 ? 32767.0 / 32768.0 : 8388607.0 / 8388608.0;
+                    int payload = 3 * bitDepths[k] / 8;
+                    formatsHonest &= header.Length == 44 + payload + (payload & 1)
+                        && BitConverter.ToInt32(header, 40) == payload
+                        && (payload % 2 == 0 || header[header.Length - 1] == 0)
+                        && Encoding.ASCII.GetString(header, 0, 4) == "RIFF"
+                        && BitConverter.ToInt32(header, 4) == header.Length - 8
+                        && BitConverter.ToInt16(header, 20) == formatCodes[k]
+                        && BitConverter.ToInt32(header, 24) == 48000
+                        && BitConverter.ToInt32(header, 28) == 48000 * bitDepths[k] / 8
+                        && BitConverter.ToInt16(header, 34) == bitDepths[k]
+                        && parsed.FormatCode == formatCodes[k] && parsed.BitsPerSample == bitDepths[k]
+                        && parsed.SampleRateHz == 48000 && parsed.SampleCount == 3
+                        && parsed.Channels[0][0] == 0 && parsed.Channels[0][1] == -0.5
+                        && parsed.Channels[0][2] == expectedTop;
+                }
+                finally { if (File.Exists(file)) File.Delete(file); }
+            }
+            WavDepth ignoredDepth;
+            SelfTest.Check(formatsHonest && !ScopeWavExport.TryDepthForFilter(3, out ignoredDepth)
+                && !ScopeWavExport.TryDepthForFilter(7, out ignoredDepth),
+                "scope WAV dialog filters 4/5/6 write/read RIFF float32/PCM16/PCM24 respectively with correct rate, length, byte rate, format and normalized amplitude");
+
+            bool wavGapRejected = false, wavInfinityRejected = false, wavRateRejected = false;
+            bool wavByteRateRejected = false, wavEmptyRejected = false, wavDepthRejected = false;
+            bool wavAlignRejected = false;
+            try { ScopeWavExport.Prepare(new[] { new[] { 0.0, double.NaN } }, 8000, WavDepth.Pcm16); }
+            catch (ArgumentException) { wavGapRejected = true; }
+            try { ScopeWavExport.Prepare(new[] { new[] { double.PositiveInfinity } }, 8000, WavDepth.Float32); }
+            catch (ArgumentException) { wavInfinityRejected = true; }
+            try { ScopeWavExport.Prepare(new[] { new[] { 0.0, 1.0 } }, 8000.5, WavDepth.Float32); }
+            catch (ArgumentException) { wavRateRejected = true; }
+            try { ScopeWavExport.Prepare(new[] { new[] { 0.0, 1.0 } }, int.MaxValue, WavDepth.Pcm24); }
+            catch (ArgumentException) { wavByteRateRejected = true; }
+            try { ScopeWavExport.Prepare(new[] { Array.Empty<double>() }, 8000, WavDepth.Pcm16); }
+            catch (ArgumentException) { wavEmptyRejected = true; }
+            try { ScopeWavExport.Prepare(new[] { new[] { 0.0 } }, 8000, (WavDepth)99); }
+            catch (ArgumentException) { wavDepthRejected = true; }
+            try { ScopeWavExport.Prepare(new double[short.MaxValue / 4 + 1][], 1, WavDepth.Float32); }
+            catch (ArgumentException) { wavAlignRejected = true; }
+            SelfTest.Check(wavGapRejected && wavInfinityRejected && wavRateRejected
+                && wavByteRateRejected && wavEmptyRejected && wavDepthRejected && wavAlignRejected,
+                "scope WAV refuses a gap/Infinity, fractional clock, overflowing byte rate/block alignment, empty channel and unknown depth rather than altering the waveform/header");
 
             // --- R222 (SL-5): the sequence's TRIGGER advance + the per-step
             //     Sync/Marker flags (the live state).

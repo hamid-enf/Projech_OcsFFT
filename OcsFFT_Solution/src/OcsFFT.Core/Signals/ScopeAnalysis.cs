@@ -311,11 +311,22 @@ namespace Enf.OcsFFT.Core.Signals
                 counts[0] = finite;   // a constant measurement: one spike
                 return counts;
             }
+            // Two perfectly finite values can still have an unrepresentable
+            // difference (e.g. -1e308 .. +1e308). Subtracting before
+            // normalizing made both the denominator and the upper numerator
+            // Infinity; Infinity/Infinity became NaN and cast to bin ZERO.
+            // Halve both endpoints only in this exceptional domain: the
+            // ordinary path keeps its original rounding and bin boundaries.
+            double span = hi - lo;
+            bool scaled = double.IsInfinity(span);
+            double scaledLo = scaled ? lo * 0.5 : lo;
+            double scaledSpan = scaled ? hi * 0.5 - scaledLo : span;
             for (int i = 0; i < values.Length; i++)
             {
                 double v = values[i];
                 if (double.IsNaN(v) || double.IsInfinity(v)) continue;
-                int b = (int)((v - lo) / (hi - lo) * bins);
+                double fraction = scaled ? (v * 0.5 - scaledLo) / scaledSpan : (v - lo) / span;
+                int b = (int)(fraction * bins);
                 if (b >= bins) b = bins - 1;
                 if (b < 0) b = 0;
                 counts[b]++;

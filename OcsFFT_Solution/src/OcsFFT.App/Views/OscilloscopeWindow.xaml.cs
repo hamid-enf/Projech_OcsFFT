@@ -17075,9 +17075,8 @@ namespace Enf.OcsFFT.App.Views
             bool mat = dialog.FilterIndex == 3;   // R126 (E3.5): the MATLAB path
             // R193 (A7): the WAV depths — float32 carries the normalized
             // values verbatim; 16/24-bit quantize and clip at full scale.
-            int wavDepth = dialog.FilterIndex == 4 ? 0
-                : dialog.FilterIndex == 5 ? 1
-                : dialog.FilterIndex == 6 ? 2 : -1;
+            Enf.OcsFFT.Core.Audio.WavDepth wavDepth;
+            bool wavSelected = ScopeWavExport.TryDepthForFilter(dialog.FilterIndex, out wavDepth);
 
             // Snapshot copies (the buffers keep moving) + a worker: a full
             // rolling buffer is up to 4 M values — never build the text on
@@ -17131,36 +17130,18 @@ namespace Enf.OcsFFT.App.Views
                     }));
                     return;
                 }
-                if (wavDepth >= 0)
+                if (wavSelected)
                 {
-                    // R193 (A7): the WAV export. WAV lives in [-1, +1] —
-                    // the honest scale is STATED, never invented: the
-                    // largest |V| across the exported channels maps to
-                    // full scale (an all-zero export writes zeros).
+                    // WAV needs equal-length channels and a whole-number
+                    // header clock. Use the same END-aligned overlap as the
+                    // CSV/JSON table, compute the peak only over that overlap,
+                    // and refuse invalid samples rather than turning a gap
+                    // into a silent PCM zero (or a float32 NaN waveform).
                     try
                     {
-                        double peak = 0;
-                        for (int c = 0; c < snapshot.Length; c++)
-                        {
-                            for (int i = 0; i < snapshot[c].Length; i++)
-                            {
-                                double v = Math.Abs(snapshot[c][i]);
-                                if (v > peak) peak = v;
-                            }
-                        }
-                        var normalized = new double[snapshot.Length][];
-                        for (int c = 0; c < snapshot.Length; c++)
-                        {
-                            normalized[c] = new double[snapshot[c].Length];
-                            for (int i = 0; i < snapshot[c].Length; i++)
-                            {
-                                normalized[c][i] = peak > 0
-                                    ? snapshot[c][i] / peak : 0.0;
-                            }
-                        }
-                        var depth = (Enf.OcsFFT.Core.Audio.WavDepth)wavDepth;
+                        double[][] normalized = ScopeWavExport.Prepare(snapshot, rate, wavDepth);
                         Enf.OcsFFT.Core.Audio.WavFile.Write(path, normalized,
-                            rate, depth);
+                            rate, wavDepth);
                     }
                     catch (Exception ex)
                     {
@@ -17177,7 +17158,7 @@ namespace Enf.OcsFFT.App.Views
                         ConfigHint.Text = "Exported " + snapshot.Length
                             + " channel(s) -> "
                             + System.IO.Path.GetFileName(path)
-                            + " (WAV, normalized to the largest |V|; " + src + ")";
+                            + " (WAV, unitless and normalized over the common finite tail; " + src + ")";
                     }));
                     return;
                 }
