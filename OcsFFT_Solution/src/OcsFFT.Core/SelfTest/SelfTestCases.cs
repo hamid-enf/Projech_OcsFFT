@@ -20579,6 +20579,48 @@ namespace Enf.OcsFFT.Core
         {
             SelfTest.Section("Automation/SCPI engine (E2.4)");
 
+            // A TCP client can time out while the dispatcher is blocked.
+            // The eventual callback must not execute that cancelled command
+            // (especially RUN/STOP/rate). If it already began, the worker
+            // may time out but cannot undo its side effects.
+            var expired = new ScpiDispatchTicket();
+            bool cancelledBeforeOwner = expired.CancelPending();
+            var started = new ScpiDispatchTicket();
+            bool beganBeforeTimeout = started.TryBegin();
+            SelfTest.Check(cancelledBeforeOwner && !expired.TryBegin()
+                && !expired.CancelPending() && beganBeforeTimeout
+                && !started.TryBegin() && !started.CancelPending(),
+                "SCPI dispatch: a timed-out queued command cannot run later; a command already executing cannot be cancelled or started twice");
+            bool raceLinear = true;
+            for (int iteration = 0; iteration < 100; iteration++)
+            {
+                var racing = new ScpiDispatchTicket();
+                bool wonBegin = false, wonCancel = false;
+                using (var start = new ManualResetEventSlim(false))
+                {
+                    Task a = Task.Run(delegate { start.Wait(); wonBegin = racing.TryBegin(); });
+                    Task b = Task.Run(delegate { start.Wait(); wonCancel = racing.CancelPending(); });
+                    start.Set();
+                    Task.WaitAll(a, b);
+                }
+                raceLinear &= wonBegin != wonCancel;
+            }
+            SelfTest.Check(raceLinear,
+                "SCPI dispatch: owner-start versus client-timeout has exactly one atomic winner (100 concurrent races)");
+
+            var retainedTone = new RunningMeasurements();
+            var retainedSamples = new double[1000];
+            for (int k = 0; k < retainedSamples.Length; k++)
+                retainedSamples[k] = Math.Sin(2 * Math.PI * k / 100.0);
+            retainedTone.Add(retainedSamples);
+            double stoppedLiveClock = ScopeMeasurementClock.Retained(false, 0, 1000, 2000);
+            double stoppedFileClock = ScopeMeasurementClock.Retained(true, 500, 1000, 2000);
+            SelfTest.Check(stoppedLiveClock == 1000 && stoppedFileClock == 500
+                && ScopeMeasurementClock.Retained(false, 0, 0, 2000) == 2000
+                && Math.Abs(retainedTone.FrequencyHz(stoppedLiveClock) - 10) < 1e-9
+                && Math.Abs(retainedTone.FrequencyHz(stoppedFileClock) - 5) < 1e-9,
+                "SCPI meter: a stopped 10 Hz acquired tone stays 10 Hz after the dial is moved to 2 kS/s; a 500 S/s file owns its own 5 Hz clock over the old live clock");
+
             // ---- the short-form rule, directly --------------------------
             SelfTest.Check(
                 ScpiEngine.ShortForm("ERROR") == "ERR" && ScpiEngine.ShortForm("MAXIMUM") == "MAX"

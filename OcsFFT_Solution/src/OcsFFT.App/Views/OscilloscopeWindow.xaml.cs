@@ -9383,7 +9383,13 @@ namespace Enf.OcsFFT.App.Views
                 double live = _drainStatsPublished.AcqRateHz;
                 if (live > 0) return live;
             }
-            return _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;
+            // A stopped .enfcap window has its OWN file clock; an earlier
+            // live run's _acqRateHz must not relabel its frequency. Likewise
+            // the stopped live trace keeps the last acquired clock even if
+            // the user turns the rate dial without taking a new sample.
+            return ScopeMeasurementClock.Retained(!_running && _loadedCapture != null,
+                _loadedCapture != null ? _loadedCapture.SampleRateHz : 0,
+                _acqRateHz, _activeSampleRate);
         }
 
         /// <summary>R282as (the debuggers' verdict, agent B F-01 + the
@@ -10147,7 +10153,10 @@ namespace Enf.OcsFFT.App.Views
             public ScpiMeasurement Measure(int channel)
             {
                 RunningMeasurements m = _owner._measurements[channel - 1];
-                double fs = _owner._running ? _owner.MeasurementRateHz() : _owner.SelectedSampleRate();   // R282as: the acquired stream's own clock while running
+                // The response measures retained samples, not the dial's
+                // next-run setpoint. Stopped live and file windows use the
+                // same rate identity as the on-screen frequency meter.
+                double fs = _owner.MeasurementRateHz();
                 return new ScpiMeasurement
                 {
                     Count = m.Count,

@@ -38,8 +38,9 @@ its TCP thread on the UI thread's schedule forever; a stuck UI meant
 a stuck socket family. THE LAW: THE HONEST TIME BOUND — InvokeAsync +
 a 2 s Wait: a free UI executes the command (the engine-binding law
 intact), a busy UI returns null at 2 s (the wire's own silence), the
-connection STAYS (the next command after a timeout runs fine — the
-abandoned marshal is just abandoned, no poisoned state), and the
+connection STAYS (the next command after a timeout runs fine). The
+subsequent owner-ticket fix cancels a still-queued callback on timeout;
+if execution already began, its effects cannot be rolled back. The
 timeout lands in the log by name.
 
 S17d2-03 THE SERIAL THREAD (VERDICT, closed on tree): the finding's
@@ -236,20 +237,31 @@ class UiThread(object):
     def __init__(self, busy_for_ms=None):
         self.busy_for_ms = busy_for_ms     # None = free
         self.clock = 0.0
+        self.queued = []
+        self.executed = 0
 
     def invoke_async(self, work_ms):
-        """Returns (completed, result). A free UI runs the work; a busy
-        UI stays busy for busy_for_ms."""
+        """Returns (completed, result). A busy UI only QUEUES the work."""
         if self.busy_for_ms is None:
+            self.executed += 1
             self.clock += work_ms
             return True, "*IDN? -> ENF,OcsFFT"
-        # the UI is busy; the marshal queues behind it
-        return (work_ms >= self.busy_for_ms), None
+        self.queued.append({"cancelled": False})
+        return False, None
+
+    def drain(self):
+        """The UI comes back: queued callbacks check their tickets first."""
+        for ticket in self.queued:
+            if not ticket["cancelled"]:
+                self.executed += 1
+        self.queued = []
 
 
 def scpi_command(ui, work_ms=15, bound_ms=2000):
-    """ExecuteScpiOnOwner: InvokeAsync + the honest 2 s bound."""
+    """ExecuteScpiOnOwner: InvokeAsync + deadline + cancel if still queued."""
     completed, result = ui.invoke_async(work_ms if ui.busy_for_ms is None else bound_ms)
+    if not completed and ui.queued:
+        ui.queued[-1]["cancelled"] = True
     return completed, result
 
 
@@ -272,13 +284,15 @@ law(12, "THE HONEST TIME BOUND: a UI busy past 2 s returns NULL at the "
     "done=%s result=%r" % (done, result))
 
 busy_ui.busy_for_ms = None                   # the UI comes back
+busy_ui.drain()                              # the old callback checks its ticket
+old_count = busy_ui.executed
 done2, result2 = scpi_command(busy_ui)
-law(13, "NO POISONED STATE: the command AFTER a timed-out one runs "
-        "fine (the abandoned marshal is just abandoned — the operation "
-        "was queued, never lock-held; the next client line executes on "
-        "the freed UI)",
-    done2 and result2 is not None,
-    "done2=%s result2=%r" % (done2, result2))
+law(13, "NO LATE SIDE EFFECT AND NO POISONED STATE: the expired queued "
+        "callback cannot execute after the UI returns; the NEXT client "
+        "command executes normally (an already-started callback cannot "
+        "be rolled back)",
+    old_count == 0 and done2 and result2 is not None and busy_ui.executed == 1,
+    "old=%s done2=%s result2=%r count=%s" % (old_count, done2, result2, busy_ui.executed))
 
 # ----------------------------------------------------------------------
 # S17d2-03 — the verdict (closed on tree, the numbers)

@@ -957,15 +957,18 @@ namespace Enf.OcsFFT.App
         /// InvokeAsync + a 2 s wait — a free UI executes the command
         /// (the engine-binding law intact), a busy UI returns null at
         /// the bound (the wire's own silence), the connection STAYS and
-        /// the next command runs fine (the abandoned marshal is just
-        /// abandoned, no poisoned state), and the timeout lands in the
-        /// log by name.</summary>
+        /// the next command runs fine. A command still QUEUED at timeout
+        /// must not execute later when the UI unblocks; an already STARTED
+        /// command cannot be rolled back and may finish after its caller
+        /// timed out. Both outcomes are named in the log.</summary>
         private string ExecuteScpiOnOwner(string line)
         {
             string result = null;
+            var ticket = new ScpiDispatchTicket();
             System.Windows.Threading.DispatcherOperation op =
                 Dispatcher.InvokeAsync(new Action(delegate
             {
+                if (!ticket.TryBegin()) return; // timeout won before ANY owner-side effect
                 Enf.OcsFFT.App.Views.OscilloscopeWindow scope = ActiveScopeWindow();
                 if (scope == null)
                 {
@@ -985,14 +988,17 @@ namespace Enf.OcsFFT.App
             {
                 if (!op.Task.Wait(TimeSpan.FromSeconds(2.0)))
                 {
+                    bool cancelled = ticket.CancelPending();
                     Log.Info("SCPI server — a command timed out on the busy UI (2 s); "
-                        + "the connection stays, the wire stays silent");
+                        + (cancelled ? "queued command cancelled" : "command already started; completion cannot be rolled back")
+                        + "; the connection stays, the wire stays silent");
                     return null;
                 }
             }
             catch (Exception)
             {
-                return null;   // the dispatch itself aborted — the wire stays silent
+                ticket.CancelPending();
+                return null;   // dispatch failed — an unstarted callback cannot act later
             }
             return result;
         }
