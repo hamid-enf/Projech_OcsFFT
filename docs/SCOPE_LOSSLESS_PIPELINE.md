@@ -81,11 +81,19 @@ truncation, discontinuities and block boundaries. In an 8-bit wire run, signed
 I8 codes are stored as their **unscaled integer**, not preconverted to volts
 or multiplied by 256. For 9–16-bit runs, the decoder's signed 16-bit
 representation is stored exactly, including left alignment where applicable.
-At present this is an **offline storage primitive only**: not wired to the ENF
-receiver, not asynchronous, and not a solution for existing Scope drops.
-The writer deliberately makes no lossless claim. Never call it directly from
-the UDP receive callback. The next milestone is a bounded, observable capture
-handoff on that boundary, then lifecycle wiring and bench verification.
+A second isolated milestone adds `RawAdcCapturePump` (a bounded FIFO with a
+dedicated writer, an in-flight-inclusive RAM budget and sticky refusal/fault
+counters) and the opt-in `EnfDevice.RawAdcAvailable` callback, which exposes
+signed codes **before** volts conversion only for actual RAW transfer. A fake
+board tests RAW 8/10/12/14/16 via event->pump->archive; an aggregate SKIP
+session must not publish the RAW event. No callback is installed by default.
+These parts are **not yet wired to a Scope recording session or to its
+verified STOP tail**, so they do not fix existing Scope drops. The writer
+makes no lossless claim. Never call `RawAdcJournal.Append` directly from the
+UDP receiver; the callback must enqueue promptly, explicitly flag refusal,
+and arrange a controlled stop. Next: lifecycle/retention ownership and
+bench verification. Because the receiver is UDP, a full queue is evidence of
+an *incomplete run*, not a successful request to slow the board.
 
 The existing `.enflog` and `.enfcap` paths are after processing/Scope drain or
 have bounded queues; neither can be used as evidence that the original ADC

@@ -26,7 +26,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text;
+using Enf.OcsFFT.Core.Capture;
 using System.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Calibration;
@@ -341,6 +343,99 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        internal static void CheckRawAdcArchiveHandoff()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "enf-raw-border-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                foreach (int bits in new[] { 8, 10, 12, 14, 16 })
+                {
+                    var fake = new FakeEnfBoard();
+                    using (var dev = new EnfDevice(fake, fake.Source, null))
+                    {
+                        dev.Open();
+                        var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = bits };
+                        req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                        dev.Configure(req, EnfProtocol.TmRaw, 1);
+                        string path = Path.Combine(dir, "raw-" + bits + ".enfraw");
+                        int codeBits = bits == 8 ? 8 : 16;
+                        var journal = new RawAdcJournal(path, "CH1", bits, codeBits, 1000000);
+                        using (var pump = new RawAdcCapturePump(journal, 1024 * 1024))
+                        {
+                            int rawSeen = 0, calibratedSeen = 0;
+                            bool metadata = true, accepted = true;
+                            object sync = new object();
+                            EventHandler<EnfRawAdcEventArgs> handler = delegate(object sender, EnfRawAdcEventArgs e)
+                            {
+                                bool ok = pump.TryEnqueue(e.FirstSampleIndex,
+                                    e.SampleIndexEstimated, e.Codes[0], 0, e.Codes[0].Length);
+                                lock (sync)
+                                {
+                                    rawSeen++;
+                                    accepted &= ok;
+                                    metadata &= e.FirstSampleIndex == 0 && !e.SampleIndexEstimated
+                                        && e.ResolutionBits == bits && e.CodeBits == codeBits
+                                        && e.SampleRateHz == 1000000 && e.Channels.Length == 1
+                                        && e.Channels[0].Id == "CH1";
+                                }
+                            };
+                            dev.RawAdcAvailable += handler;
+                            dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e)
+                            {
+                                lock (sync) calibratedSeen++;
+                            };
+                            dev.Start();
+                            byte[] data = bits == 8 ? new byte[] { 0x80, 0, 0x7F }
+                                : I16Data(short.MinValue, 0, short.MaxValue);
+                            ushort flags = (ushort)(1 | ((bits == 8 ? EnfProtocol.FmtI8 : EnfProtocol.FmtI16) << 1));
+                            fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
+                                new byte[8], EnfProtocol.Chunk(0, data)));
+                            WaitFor(delegate { lock (sync) return rawSeen == 1 && calibratedSeen == 1; }, 5000);
+                            dev.Stop();
+                            dev.RawAdcAvailable -= handler;
+                            bool drained = pump.Complete(30000);
+                            SelfTest.Check(drained && rawSeen == 1 && calibratedSeen == 1
+                                && metadata && accepted && pump.RefusedSamples == 0
+                                && dev.RawAdcHandlerFaults == 0,
+                                "RAW" + bits + ": fake board -> pre-calibration event -> writer, without blocking disk on receiver");
+                        }
+                        var codes = new List<short>();
+                        RawAdcInspection file = RawAdcJournal.Inspect(path, delegate(RawAdcBlock block)
+                        { codes.AddRange(block.Codes); });
+                        SelfTest.Check(file.Sealed && file.Samples == 3 && file.ResolutionBits == bits
+                            && file.CodeBits == codeBits && codes.Count == 3
+                            && codes[0] == (bits == 8 ? -128 : short.MinValue)
+                            && codes[1] == 0 && codes[2] == (bits == 8 ? 127 : short.MaxValue),
+                            "RAW" + bits + ": signed ADC extrema survive real ENF parser and archive exactly");
+                    }
+                }
+                var aggregateBoard = new FakeEnfBoard();
+                using (var aggregate = new EnfDevice(aggregateBoard, aggregateBoard.Source, null))
+                {
+                    aggregate.Open();
+                    var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    aggregate.Configure(req, EnfProtocol.TmSkip, 2);
+                    int rawCallbacks = 0, processed = 0;
+                    aggregate.RawAdcAvailable += delegate { Interlocked.Increment(ref rawCallbacks); };
+                    aggregate.DataAvailable += delegate { Interlocked.Increment(ref processed); };
+                    aggregate.Start();
+                    aggregateBoard.PushData(MultiChannelDatagram(0, I16Data(10, 20, 30)));
+                    WaitFor(delegate { return Volatile.Read(ref processed) == 1; }, 5000);
+                    aggregate.Stop();
+                    SelfTest.Check(Volatile.Read(ref rawCallbacks) == 0 && Volatile.Read(ref processed) == 1,
+                        "SKIP transport is never presented as an all-ADC-codes RAW archive");
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
         public static void Run()
         {
             SelfTest.Section("Transport/ENF device (R248)");
@@ -348,6 +443,7 @@ namespace Enf.OcsFFT.Transport
             CheckLaProfileDescriptors();
             CheckB3LinkBudgetAndStartFault();
             CheckB1StartupBuffering();
+            CheckRawAdcArchiveHandoff();
 
             var gridParser = new EnfStreamParser();
             gridParser.ConfigureLegacyGrid(1, 3);

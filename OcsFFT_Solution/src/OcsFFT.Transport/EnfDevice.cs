@@ -900,6 +900,9 @@ namespace Enf.OcsFFT.Transport
         private EventHandler<DeviceDataEventArgs> _dataHandlers;
         private volatile EventHandler<DeviceDataEventArgs>[] _dataHandlerSnapshot = new EventHandler<DeviceDataEventArgs>[0];
         private long _dataHandlerFaults;
+        private EventHandler<EnfRawAdcEventArgs> _rawAdcHandlers;
+        private volatile EventHandler<EnfRawAdcEventArgs>[] _rawAdcHandlerSnapshot = new EventHandler<EnfRawAdcEventArgs>[0];
+        private long _rawAdcHandlerFaults;
         private long _wireHandlerFaults;
         private long _errorHandlerFaults;
         public event EventHandler<DeviceDataEventArgs> DataAvailable
@@ -914,6 +917,24 @@ namespace Enf.OcsFFT.Transport
             for (int i = 0; i < list.Length; i++) snapshot[i] = (EventHandler<DeviceDataEventArgs>)list[i];
             _dataHandlerSnapshot = snapshot;
         }
+        /// <summary>Optional RAW-only pre-calibration observer. Executes on
+        /// the receiver thread. Consumers must copy codes synchronously to
+        /// a bounded nonblocking queue, NEVER write a file or draw here.
+        /// No observer is attached by default; this is NOT an acquisition
+        /// integrity guarantee until lifecycle/wire accounting is wired.</summary>
+        public event EventHandler<EnfRawAdcEventArgs> RawAdcAvailable
+        {
+            add { lock (_dataHandlerGate) { _rawAdcHandlers += value; RefreshRawAdcHandlers(); } }
+            remove { lock (_dataHandlerGate) { _rawAdcHandlers -= value; RefreshRawAdcHandlers(); } }
+        }
+        private void RefreshRawAdcHandlers()
+        {
+            Delegate[] list = _rawAdcHandlers == null ? new Delegate[0] : _rawAdcHandlers.GetInvocationList();
+            var snapshot = new EventHandler<EnfRawAdcEventArgs>[list.Length];
+            for (int i = 0; i < list.Length; i++) snapshot[i] = (EventHandler<EnfRawAdcEventArgs>)list[i];
+            _rawAdcHandlerSnapshot = snapshot;
+        }
+        public long RawAdcHandlerFaults { get { return Interlocked.Read(ref _rawAdcHandlerFaults); } }
         /// <summary>Data callback exceptions since this device was created,
         /// not a lost-sample count. long.MaxValue is a lower bound.</summary>
         public long DataHandlerFaults { get { return Interlocked.Read(ref _dataHandlerFaults); } }
@@ -2929,6 +2950,12 @@ namespace Enf.OcsFFT.Transport
                                     SampleIndexEstimated = _wireAxisEstimated,
                                     Channels = sessionChannels,
                                     RawChannels = rawChannels,
+                                    // Snapshot the verified RUN metadata before
+                                    // EmitFrame leaves the device gate; a later
+                                    // STOP/configure cannot relabel old codes.
+                                    RawTransfer = _config != null && _config.Transfer == EnfProtocol.TmRaw,
+                                    ResolutionBits = _config == null ? 0 : _config.ResolutionBits,
+                                    RawRateHz = _effectiveSampleRateHz,
                                     // EmitFrame runs outside _gate; capture this
                                     // accepted datagram's format now, before a
                                     // later packet can replace LastAccepted.
@@ -3171,6 +3198,30 @@ namespace Enf.OcsFFT.Transport
                     ? EffectiveSampleRateHz
                     : request.SampleRateHz
             };
+            // The optional archival handoff observes the ORIGINAL signed
+            // codes, before volts, trim, engineering units, acquire-mode
+            // processing or any chart min/max. SUM/SKIP/AVG/MINMAX are not
+            // RAW preservation and must never masquerade as such.
+            Exception rawFault = null;
+            EventHandler<EnfRawAdcEventArgs>[] rawObservers = _rawAdcHandlerSnapshot;
+            if (pending.RawTransfer && pending.RawChannels != null && rawObservers.Length != 0)
+            {
+                var rawArgs = new EnfRawAdcEventArgs(pending.FirstSampleIndex,
+                    pending.SampleIndexEstimated, pending.ResolutionBits,
+                    pending.RawI8 ? 8 : 16, pending.RawRateHz,
+                    pending.Channels, pending.RawChannels);
+                for (int i = 0; i < rawObservers.Length; i++)
+                {
+                    try { rawObservers[i](this, rawArgs); }
+                    catch (Exception ex)
+                    {
+                        long faults = EnfFaultCounters.Increment(ref _rawAdcHandlerFaults);
+                        if (faults == 1 || (faults != long.MaxValue && faults % 1000 == 0))
+                            Enf.OcsFFT.Core.Log.Error("ENF raw ADC consumer fault #" + faults, ex);
+                        if (rawFault == null) rawFault = ex;
+                    }
+                }
+            }
             CalTable activeCal = _calibration;
             double effVref = activeCal != null ? activeCal.EffectiveVrefVolts : _options.VrefVolts;
             for (int c = 0; c < pending.Channels.Length; c++)
@@ -3222,6 +3273,10 @@ namespace Enf.OcsFFT.Transport
                 // a failing consumer delivered its samples.
                 if (first != null) FireError("DataAvailable consumer failed: " + first.Message, first);
             }
+            // Report an archival consumer failure AFTER the ordinary data
+            // observers were served. An archive fault must not suppress the
+            // waveform and then disappear behind a misleading empty frame.
+            if (rawFault != null) FireError("RawAdcAvailable consumer failed: " + rawFault.Message, rawFault);
         }
 
         /// <summary>The live i16 buffer of ONE channel of the running
@@ -4147,8 +4202,42 @@ namespace Enf.OcsFFT.Transport
             public int[][] SumChannels;
             public ushort SumK;
             public bool RawI8;
+            public bool RawTransfer;
+            public int ResolutionBits;
+            public double RawRateHz;
         }
     }
+    /// <summary>RAW-only ADC codes as decoded from a verified ENF datagram.
+    /// Borrowed buffers: subscribers must NOT mutate them or retain them
+    /// beyond the callback; copy into a bounded queue immediately. These are
+    /// not calibrated volts, not output of a min/max/AVG transfer, and are
+    /// not evidence that any earlier missing UDP datagram was recovered.
+    /// One frame has one wire-grid index shared by its lockstep channels.
+    /// ResolutionBits is the echoed ADC setting; CodeBits describes the
+    /// received signed code representation (I8 or I16).</summary>
+    public sealed class EnfRawAdcEventArgs : EventArgs
+    {
+        public readonly long FirstSampleIndex;
+        public readonly bool SampleIndexEstimated;
+        public readonly int ResolutionBits;
+        public readonly int CodeBits;
+        public readonly double SampleRateHz;
+        public readonly DeviceChannel[] Channels;
+        public readonly short[][] Codes;
+
+        internal EnfRawAdcEventArgs(long first, bool estimated, int resolution,
+            int codeBits, double rate, DeviceChannel[] channels, short[][] codes)
+        {
+            FirstSampleIndex = first;
+            SampleIndexEstimated = estimated;
+            ResolutionBits = resolution;
+            CodeBits = codeBits;
+            SampleRateHz = rate;
+            Channels = channels;
+            Codes = codes;
+        }
+    }
+
     /// <summary>R280: the payload of EnfDevice.FftResultsReceived — one
     /// hardware-FFT results event, as parsed off the 0xFC chunk.</summary>
     public sealed class EnfFftResultsEventArgs : EventArgs
