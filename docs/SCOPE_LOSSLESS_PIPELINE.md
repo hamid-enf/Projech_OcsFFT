@@ -75,8 +75,8 @@ of an uncalibrated ADC or voltage reference. Raw-code roundtrip is bit-exact.
 
 The first, isolated foundation is `RawAdcJournal` in Core: a versioned
 one-channel-per-file, little-endian signed-code journal, metadata and per-block
-CRC32, bounded 8192-sample blocks, exact index/estimated-axis flags, end seal
-and streaming verifier. It tests all integer widths 8–16, corruption,
+CRC32, bounded 8192-sample blocks, signed I8 (1 byte) / I16 (2 bytes)
+payloads, exact index/estimated-axis flags, end seal and streaming verifier. It tests all integer widths 8–16, corruption,
 truncation, discontinuities and block boundaries. In an 8-bit wire run, signed
 I8 codes are stored as their **unscaled integer**, not preconverted to volts
 or multiplied by 256. For 9–16-bit runs, the decoder's signed 16-bit

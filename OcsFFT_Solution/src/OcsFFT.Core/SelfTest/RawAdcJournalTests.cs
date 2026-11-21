@@ -14,6 +14,7 @@ namespace Enf.OcsFFT.Core
             Directory.CreateDirectory(dir);
             try
             {
+                long bytesI8 = 0, bytesI16 = 0;
                 for (int width = 8; width <= 16; width++)
                 {
                     int codeBits = width == 8 ? 8 : 16;
@@ -37,6 +38,8 @@ namespace Enf.OcsFFT.Core
                     {
                         observed.AddRange(block.Codes);
                     });
+                    if (width == 8) bytesI8 = new FileInfo(path).Length;
+                    if (width == 16) bytesI16 = new FileInfo(path).Length;
                     bool identical = inspection.Sealed && inspection.ResolutionBits == width
                         && inspection.CodeBits == codeBits && inspection.SampleRateHz == 3000000
                         && inspection.Samples == n && inspection.Blocks == 3
@@ -52,6 +55,8 @@ namespace Enf.OcsFFT.Core
                         (short)(double)codes[1] == codes[1],
                         "RAW" + width + ": integer extrema do not need any rounding for binary64 analysis");
                 }
+                SelfTest.Check(bytesI16 - bytesI8 == RawAdcJournal.MaxBlockSamples + 17,
+                    "I8 persists one byte per signed code, I16 two, with identical framing overhead");
 
                 string gaps = Path.Combine(dir, "index.enfraw");
                 using (var writer = new RawAdcJournal(gaps, "CH2", 16, 16, 3000000))

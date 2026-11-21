@@ -148,11 +148,11 @@ namespace Enf.OcsFFT.Core.Capture
                     for (int i = 0; i < n; i++)
                     {
                         ushort value = unchecked((ushort)codes[offset + done + i]);
-                        int at = BlockFixedBytes + i * 2;
+                        int at = BlockFixedBytes + i * (_codeBits / 8);
                         _payload[at] = (byte)value;
-                        _payload[at + 1] = (byte)(value >> 8);
+                        if (_codeBits == 16) _payload[at + 1] = (byte)(value >> 8);
                     }
-                    int size = BlockFixedBytes + n * 2;
+                    int size = BlockFixedBytes + n * (_codeBits / 8);
                     _writer.Write(size);
                     _writer.Write(_payload, 0, size);
                     _writer.Write(Crc32(_payload, size));
@@ -242,7 +242,7 @@ namespace Enf.OcsFFT.Core.Capture
                         info.Sealed = true;
                         return info;
                     }
-                    if (size < BlockFixedBytes + 2 || size > body.Length ||
+                    if (size < BlockFixedBytes + codeBits / 8 || size > body.Length ||
                         stream.Length - stream.Position < (long)size + 4)
                         throw new InvalidDataException("Truncated or oversized ADC block.");
                     int received = 0;
@@ -258,7 +258,7 @@ namespace Enf.OcsFFT.Core.Capture
                     int flags = body[8];
                     int count = ReadI32(body, 9);
                     if (flags > 1 || count <= 0 || count > MaxBlockSamples ||
-                        size != BlockFixedBytes + count * 2 || first < 0 || first > long.MaxValue - count ||
+                        size != BlockFixedBytes + count * (codeBits / 8) || first < 0 || first > long.MaxValue - count ||
                         (hasIndex && first < nextIndex) || info.Samples > long.MaxValue - count)
                         throw new InvalidDataException("Invalid ADC block grid or size.");
                     if (hasIndex && first > nextIndex) info.IndexGaps++;
@@ -266,10 +266,10 @@ namespace Enf.OcsFFT.Core.Capture
                     var codes = new short[count];
                     for (int i = 0; i < count; i++)
                     {
-                        codes[i] = unchecked((short)(body[BlockFixedBytes + i * 2]
-                            | (body[BlockFixedBytes + i * 2 + 1] << 8)));
-                        if (codeBits == 8 && (codes[i] < -128 || codes[i] > 127))
-                            throw new InvalidDataException("Out-of-range signed I8 code.");
+                        int at = BlockFixedBytes + i * (codeBits / 8);
+                        codes[i] = codeBits == 8
+                            ? unchecked((sbyte)body[at])
+                            : unchecked((short)(body[at] | (body[at + 1] << 8)));
                     }
                     info.Samples += count;
                     info.Blocks++;
