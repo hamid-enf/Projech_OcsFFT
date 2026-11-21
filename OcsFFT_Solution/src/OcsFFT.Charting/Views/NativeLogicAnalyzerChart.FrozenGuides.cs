@@ -18,7 +18,10 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly Dictionary<Color, Pen> _frozenPens = new Dictionary<Color, Pen>();
         private static readonly Pen FrozenBitGrid = MakeFrozenBitGrid();
         private static readonly Brush FrozenErrorFill = BrushOf(90, 22, 30);
-        private static readonly Pen FrozenErrorOutline = PenOf(Error, 1.6);
+        // Partial-class static initializer order across files is not a
+        // contract. Build these pens from their own colours, not the base
+        // file's Grid/Error fields, which may not be initialized yet.
+        private static readonly Pen FrozenErrorOutline = PenOf(BrushOf(224, 83, 79), 1.6);
         private static readonly Brush FrozenBadgeText = BrushOf(238, 245, 251);
 
         private sealed class FrozenGuideView
@@ -32,7 +35,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private static Pen MakeFrozenBitGrid()
         {
-            var pen = new Pen(Grid, NativeEncoderChrome.GridThickness);
+            var pen = new Pen(BrushOf(52, 63, 80), NativeEncoderChrome.GridThickness);
             pen.DashStyle = new DashStyle(new[] { NativeEncoderChrome.GridDashOn,
                 NativeEncoderChrome.GridDashOff }, 0);
             pen.Freeze(); return pen;
