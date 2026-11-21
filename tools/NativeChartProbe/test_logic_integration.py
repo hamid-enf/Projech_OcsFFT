@@ -128,20 +128,15 @@ class LogicIntegration(unittest.TestCase):
                              [e.get('Content') for e in combo])
         self.assertNotIn('1 MS/s cannot resolve a fast bus', app)
 
-    def test_raw_event_capture_is_wired_and_live_fails_closed(self):
+    def test_retired_raw_event_trigger_has_no_la_entry_point(self):
         root = ET.parse(XAML).getroot()
         names = {e.get('{http://schemas.microsoft.com/winfx/2006/xaml}Name') for e in root.iter()}
-        self.assertTrue({'RawEventCheck', 'RawStartBox', 'RawEndBox'} <= names)
+        self.assertFalse({'RawEventCheck', 'RawStartBox', 'RawEndBox'} & names)
         app = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
-        path = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.Custom.cs').read_text()
-        self.assertIn('board.CaptureRawEventRecord(', app)
-        self.assertIn('LogicEventSequence.Parse(RawStartBox.Text, lanes)', app)
-        self.assertIn('LogicEventSequence.Parse(RawEndBox.Text, lanes)', app)
-        self.assertIn('Live raw-event start/end is not implemented yet', app)
-        self.assertLess(path.index('new LogicEventCollector('), path.index('TryArmLogicStream('))
-        self.assertIn('if (collector.Interrupted)', path)
-        self.assertIn('if (collector.EndMissing)', path)
-        self.assertIn('RangeEndSampleIndex = collector.Complete ? collector.EndSampleIndex : -1', path)
+        gate = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs').read_text()
+        for token in ('CaptureRawEventRecord', 'RawEventCheck', 'RawStartBox', 'RawEndBox'):
+            self.assertNotIn(token, app)
+            self.assertNotIn(token, gate)
 
     def test_primary_la_chart_uses_native_projection_not_scichart(self):
         code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')

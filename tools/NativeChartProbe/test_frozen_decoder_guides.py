@@ -60,6 +60,17 @@ class FrozenDecoderGuides(unittest.TestCase):
         self.assertIn('ClickFrozenDecoder(e.GetPosition(this))', read(CHART / 'NativeLogicAnalyzerChart.cs'))
         self.assertIn('if (_frozenAtlas != null) DrawFrozenDecoderGuides(', read(CHART / 'NativeLogicAnalyzerChart.cs'))
 
+    def test_display_only_capacity_is_not_record_limit(self):
+        gate = read(APP / 'LogicAnalyzerWindow.DecodedGate.cs')
+        policy = read(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedGateRetention.cs')
+        self.assertIn('return record && (oldest > start || newest - start > maximum);', policy)
+        self.assertIn('return Math.Max(start, Math.Max(oldest, after - maximum));', policy)
+        self.assertIn('DecodedGateRetention.RecordLost(_gateRecord', gate)
+        self.assertIn('DecodedGateRetention.FirstVisible(_gateRecord', gate)
+        self.assertIn('int maximum = _gateRecord ? (int)LaSessionFile.MaxLaWords : _liveFreezeLimitSamples;', gate)
+        self.assertIn('if (_gateRecord || _gate == null || !_gate.Started) LaneChart.ClearAll();', gate)
+        self.assertNotIn('The first decoded interval exceeded retained capacity or the 50,000,000-word .enfla limit.', gate)
+
     def test_decoded_filter_opens_once_and_ignores_only_published_values(self):
         core = read(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedValueIgnoreFilter.cs')
         app = read(APP / 'LogicAnalyzerWindow.xaml.cs')

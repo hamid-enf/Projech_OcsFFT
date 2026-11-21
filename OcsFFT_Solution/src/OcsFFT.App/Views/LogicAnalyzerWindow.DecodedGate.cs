@@ -86,9 +86,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return true;
             }
-            if (TriggerCheck.IsChecked == true || RawEventCheck.IsChecked == true)
+            if (TriggerCheck.IsChecked == true)
             {
-                HintText.Text = "Decoded display gate is a normal-LA mode; disable Trigger and HOST raw events for this run. Their settings are preserved.";
+                HintText.Text = "Decoded display filter is a normal-LA mode; disable hardware Trigger for this run. Its settings are preserved.";
                 return false;
             }
             try
@@ -173,8 +173,9 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_gate != null && _gate.Started && !_gate.RequiresEnd)
             {
-                if (oldest > _gate.StartSample || newest - _gate.StartSample > LaSessionFile.MaxLaWords)
-                    FailDecodedGate("The displayed interval was evicted or exceeded the 50M-word limit.");
+                if (DecodedGateRetention.RecordLost(_gateRecord, _gate.StartSample,
+                    oldest, newest, LaSessionFile.MaxLaWords))
+                    FailDecodedGate("The complete decoded Record was evicted or exceeded the 50M-word file limit.");
                 else if (_liveRate != _gateRate)
                     FailDecodedGate("Board sample rate changed during the decoded interval.");
                 return;
@@ -184,13 +185,11 @@ namespace Enf.OcsFFT.App.Views
                 FailDecodedGate("Raw input or required decoder look-behind was evicted by the live ring. No first match can be certified.");
                 return;
             }
-            if (_gate != null && _gate.Started)
+            if (_gate != null && _gate.Started && DecodedGateRetention.RecordLost(
+                _gateRecord, _gate.StartSample, oldest, newest, LaSessionFile.MaxLaWords))
             {
-                if (oldest > _gate.StartSample || newest - _gate.StartSample > LaSessionFile.MaxLaWords)
-                {
-                    FailDecodedGate("The first decoded interval exceeded retained capacity or the 50,000,000-word .enfla limit.");
-                    return;
-                }
+                FailDecodedGate("The complete decoded Record was evicted or exceeded the 50M-word file limit.");
+                return;
             }
             if (_gateRate != 0 && _liveRate != _gateRate)
             {
@@ -308,7 +307,9 @@ namespace Enf.OcsFFT.App.Views
             _gateFailure = reason;
             GateStatusText.Text = "STOP: " + reason;
             if (_liveRunning) StopLive(false);
-            LaneChart.ClearAll();
+            // Preserve the last verified display when a display-only scan
+            // fails; erasing it makes a transient refusal look like data loss.
+            if (_gateRecord || _gate == null || !_gate.Started) LaneChart.ClearAll();
             string recordNote = _gateRecord ? " No .enfla file was saved." : "";
             HintText.Text = "Decoded display gate stopped with warning: " + reason + recordNote;
             MessageBox.Show(this, reason + recordNote,
@@ -440,8 +441,9 @@ namespace Enf.OcsFFT.App.Views
                 long oldest, newest;
                 lock (_liveGate)
                 { oldest = _liveRecord.OldestAbsoluteSample; newest = oldest + _liveRecord.Count; }
-                if (oldest > _gate.StartSample || newest - _gate.StartSample > LaSessionFile.MaxLaWords)
-                    _gateFailure = "Decoded interval was evicted or exceeded the 50M-word limit before Stop.";
+                if (DecodedGateRetention.RecordLost(_gateRecord, _gate.StartSample,
+                    oldest, newest, LaSessionFile.MaxLaWords))
+                    _gateFailure = "Complete decoded Record was evicted or exceeded the 50M-word file limit before Stop.";
                 return;
             }
             while (!_gate.Complete)
@@ -458,9 +460,9 @@ namespace Enf.OcsFFT.App.Views
                     oldest = _liveRecord.OldestAbsoluteSample;
                     newest = oldest + _liveRecord.Count;
                     if (_gateNext >= newest) break;
-                    if (oldest > _gateNext || (_gate.Started && (oldest > _gate.StartSample
-                        || newest - _gate.StartSample > LaSessionFile.MaxLaWords)))
-                    { _gateFailure = "Raw interval or unscanned input was evicted/over capacity before Stop."; break; }
+                    if (oldest > _gateNext || (_gate.Started && DecodedGateRetention.RecordLost(
+                        _gateRecord, _gate.StartSample, oldest, newest, LaSessionFile.MaxLaWords)))
+                    { _gateFailure = "Unscanned End input was evicted, or the complete Record exceeded capacity before Stop."; break; }
                     through = Math.Min(newest, _gateNext + owned);
                     from = Math.Max(oldest, _gateNext - guard);
                     end = Math.Min(newest, through + guard);
@@ -502,8 +504,12 @@ namespace Enf.OcsFFT.App.Views
             ReleaseDecodedGateControls();
             if (!publish || _gateFailure != null || _gate == null || !_gate.Started)
             {
-                if (publish) { LaneChart.ClearAll(); GateStatusText.Text = _gateFailure == null
-                    ? "Stopped without a decoded start match" : "Stopped: " + _gateFailure; }
+                if (publish)
+                {
+                    if (_gateRecord || _gate == null || !_gate.Started) LaneChart.ClearAll();
+                    GateStatusText.Text = _gateFailure == null
+                        ? "Stopped without a decoded start match" : "Stopped: " + _gateFailure;
+                }
                 _gateStart = null;
                 return true;
             }
@@ -514,6 +520,7 @@ namespace Enf.OcsFFT.App.Views
                     "Save incomplete decoded record?", MessageBoxButton.YesNo, MessageBoxImage.Question)
                     == MessageBoxResult.Yes;
             long first = _gate.StartSample;
+            bool clipped = false;
             uint[] words;
             int[] seams;
             long[] gaps;
@@ -521,10 +528,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 lock (_liveGate)
                 {
+                    long oldest = _liveRecord.OldestAbsoluteSample;
                     long after = _gate.Complete ? _gate.EndExclusiveSample
-                        : _liveRecord.OldestAbsoluteSample + _liveRecord.Count;
-                    words = _liveRecord.SliceAbsolute(first, after, (int)LaSessionFile.MaxLaWords,
-                        out seams, out gaps);
+                        : oldest + _liveRecord.Count;
+                    int maximum = _gateRecord ? (int)LaSessionFile.MaxLaWords : _liveFreezeLimitSamples;
+                    first = DecodedGateRetention.FirstVisible(_gateRecord, _gate.StartSample,
+                        oldest, after, maximum);
+                    clipped = first > _gate.StartSample;
+                    words = _liveRecord.SliceAbsolute(first, after, maximum, out seams, out gaps);
                 }
                 _rawSegmentLength = 0;
                 _rawSegmentOffset = 0;
@@ -543,11 +554,13 @@ namespace Enf.OcsFFT.App.Views
                     LaSessionFile.Save(_gateFile, document);
                     GateStatusText.Text = "Saved " + Path.GetFileName(_gateFile);
                 }
-                else GateStatusText.Text = "First decoded interval displayed";
+                else GateStatusText.Text = clipped
+                    ? "Displayed retained tail of decoded interval; older samples were not kept (no Record)"
+                    : "First decoded interval displayed";
             }
             catch (Exception ex)
             {
-                LaneChart.ClearAll();
+                if (_gateRecord) LaneChart.ClearAll();
                 string action = save ? "Decoded record could not be saved: "
                     : "Decoded display interval could not be published: ";
                 GateStatusText.Text = action + ex.Message;

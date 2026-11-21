@@ -3469,33 +3469,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 triggerPattern = BuildActiveTriggerPattern(out ignoredQualifiers);
             }
-            bool rawEvents = RawEventCheck.IsChecked == true;
-            LogicEventSequence rawStart = null, rawEnd = null;
-            if (rawEvents)
-            {
-                if (triggerPattern != null && !triggerPattern.IsEmpty)
-                {
-                    HintText.Text = "Choose either the hardware qualifier trigger or HOST raw events, not both.";
-                    return;
-                }
-                try
-                {
-                    rawStart = LogicEventSequence.Parse(RawStartBox.Text, lanes);
-                    if (!string.IsNullOrWhiteSpace(RawEndBox.Text))
-                        rawEnd = LogicEventSequence.Parse(RawEndBox.Text, lanes);
-                    if ((laneMask & (1u << rawStart.Lane)) == 0
-                        || (rawEnd != null && (laneMask & (1u << rawEnd.Lane)) == 0))
-                        throw new ArgumentException("Both raw event lanes must be enabled in the acquisition mask.");
-                }
-                catch (ArgumentException ex)
-                {
-                    HintText.Text = "Raw event trigger refused: " + ex.Message;
-                    return;
-                }
-            }
-            bool useArmedTrigger = rawEvents || (triggerPattern != null && !triggerPattern.IsEmpty);
-            string triggerDesc = rawEvents ? (RawStartBox.Text.Trim() + (rawEnd == null ? "" : " → " + RawEndBox.Text.Trim()))
-                : useArmedTrigger ? DescribeTriggerPattern(triggerPattern) : "";
+            bool useArmedTrigger = triggerPattern != null && !triggerPattern.IsEmpty;
+            string triggerDesc = useArmedTrigger ? DescribeTriggerPattern(triggerPattern) : "";
             string mpSyncNote = "";
             if ((IsMaxPerfActive() || rate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
             {
@@ -3558,15 +3533,11 @@ namespace Enf.OcsFFT.App.Views
                 Exception workerEx = null;
                 try
                 {
-                    captured = rawEvents
-                        ? board.CaptureRawEventRecord(rate, depth, rawStart, rawEnd,
-                            preTriggerSamples, groups, laneMask, timeoutMs, autoMode,
+                    captured = useArmedTrigger
+                        ? board.CaptureTriggeredRecord(
+                            rate, depth, triggerPattern, preTriggerSamples,
+                            groups, laneMask, timeoutMs, autoMode,
                             delegate { return _boardCaptureCancel; })
-                        : useArmedTrigger
-                            ? board.CaptureTriggeredRecord(
-                                rate, depth, triggerPattern, preTriggerSamples,
-                                groups, laneMask, timeoutMs, autoMode,
-                                delegate { return _boardCaptureCancel; })
                         : deepStreamCapture
                             ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask,
                                 delegate { return _boardCaptureCancel; })
@@ -3776,8 +3747,8 @@ namespace Enf.OcsFFT.App.Views
                     if (GateRecordCheck.IsChecked == true && (string.IsNullOrEmpty(_gateFile)
                         || !string.Equals(System.IO.Path.GetExtension(_gateFile), ".enfla", StringComparison.OrdinalIgnoreCase)))
                         throw new ArgumentException("Choose an .enfla destination before Capture.");
-                    if (TriggerCheck.IsChecked == true || RawEventCheck.IsChecked == true)
-                        throw new ArgumentException("Disable Trigger and HOST raw events for the normal-LA decoded gate (settings are preserved).");
+                    if (TriggerCheck.IsChecked == true)
+                        throw new ArgumentException("Disable hardware Trigger for the decoded display filter (its settings are preserved).");
                 }
                 catch (Exception ex) { HintText.Text = "Decoded gate refused: " + ex.Message; return; }
             }
@@ -4512,11 +4483,6 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartLive()
         {
-            if (RawEventCheck.IsChecked == true)
-            {
-                HintText.Text = "Live raw-event start/end is not implemented yet; no trigger was armed. Disable HOST raw events to start ordinary Live.";
-                return;
-            }
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null) return;
             if (_offlineCaptureLaneCount != 0)

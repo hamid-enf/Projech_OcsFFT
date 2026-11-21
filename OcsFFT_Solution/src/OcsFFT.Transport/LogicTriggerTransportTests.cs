@@ -108,43 +108,10 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        private static void RawEventStream()
-        {
-            var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk };
-            using (var device = new EnfDevice(fake, fake.Source, null))
-            {
-                device.Open();
-                SelfTest.Check(device.QueryLogicDepthMax(LogicLaws.GroupH) == LogicLaws.PortHByteSamples,
-                    "custom raw transport: the fake board reports its real Port H ring in SET_LOGIC echo");
-                var start = LogicEventSequence.Parse("D0=010", 7);
-                var end = LogicEventSequence.Parse("D0=101", 7);
-                Slice(fake, 0, 0, 1, 0);
-                Slice(fake, 0, 1, 0, 1);
-                var record = device.CaptureRawEventRecord(1000000, 16, start, end,
-                    1, LogicLaws.GroupH, 0x0001, 60, false);
-                SelfTest.Check(record.Triggered && record.HostAssembled
-                    && record.Words.Length == 5 && record.TriggerSampleIndex == 1
-                    && record.RangeEndSampleIndex == 4 && record.Words[0] == 1,
-                    "custom raw transport: waits for start, retains pre-history and stops at independent end");
-                var absent = new ushort[20];
-                absent[1] = 1;
-                Slice(fake, 0, absent);
-                int stopBefore = fake.CommandCount(EnfProtocol.CmdLogicStop);
-                bool missingEnd = false;
-                try { device.CaptureRawEventRecord(1000000, 16,
-                    LogicEventSequence.Parse("D0=010", 7), LogicEventSequence.Parse("D0=101", 7),
-                    0, LogicLaws.GroupH, 0x0001, 60, false); }
-                catch (InvalidOperationException ex) { missingEnd = ex.Message.Contains("end event was not seen"); }
-                SelfTest.Check(missingEnd && fake.CommandCount(EnfProtocol.CmdLogicStop) > stopBefore,
-                    "custom raw transport: depth exhausted before end discards partial window and STOPs");
-            }
-        }
-
         public static void Run()
         {
             DecodeOwnershipAndCounters();
             DeepLossHonesty();
-            RawEventStream();
             var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk };
             var pattern = new LogicPattern();
             pattern.SetLane(0, LogicQualifier.Rising);

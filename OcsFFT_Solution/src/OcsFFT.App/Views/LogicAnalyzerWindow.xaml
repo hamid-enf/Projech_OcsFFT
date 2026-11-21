@@ -299,18 +299,10 @@
                             ToolTip="Reset all D0..D6 trigger qualifiers to X." />
                     <TextBlock x:Name="TriggerText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11"
                                FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="untriggered" />
-                    <CheckBox x:Name="RawEventCheck" Content="HOST raw events" Margin="12,0,5,0"
-                              VerticalAlignment="Center" ToolTip="Finite Capture: match changing level events, not consecutive samples. Requires continuous board streaming. Start/end are independent; a reported gap refuses the record." />
-                    <TextBlock Text="start:" VerticalAlignment="Center" />
-                    <TextBox x:Name="RawStartBox" Width="75" Margin="3,0,6,0" Text="D0=010"
-                             ToolTip="Required raw start: e.g. D0=010 (low, high, low level events)." />
-                    <TextBlock Text="end:" VerticalAlignment="Center" />
-                    <TextBox x:Name="RawEndBox" Width="75" Margin="3,0,3,0" Text=""
-                             ToolTip="Optional independent raw end, e.g. D1=10. With an end, the range must close within the requested depth." />
                   </WrapPanel>
                   <WrapPanel Margin="0,5,0,0">
                     <CheckBox x:Name="DecodedGateCheck" Content="Decoded display filter" VerticalAlignment="Center" Margin="0,0,8,0"
-                              ToolTip="Normal Live or finite LA. Start opens the display once; without End it continues to manual Stop. Before Start nothing is published to the chart or normal decoder UI. A minimal matcher still decodes incoming bytes to find Start. Not a hardware Trigger." />
+                              ToolTip="Start opens display once. Without End it continues to manual Stop; with End it freezes at the first match. Record off: older samples may rotate out of the host ring without stopping Live (the retained tail is labelled on Stop). Before Start only the matcher scans; not a hardware Trigger." />
                     <TextBlock Text="start:" VerticalAlignment="Center" />
                     <ComboBox x:Name="GateStartFormat" SelectedIndex="0" Width="76" Margin="3,0,2,0">
                         <ComboBoxItem Content="Text"/><ComboBoxItem Content="Decimal"/><ComboBoxItem Content="Hex"/>

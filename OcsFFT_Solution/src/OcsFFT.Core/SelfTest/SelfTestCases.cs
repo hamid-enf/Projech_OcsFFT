@@ -13692,46 +13692,7 @@ namespace Enf.OcsFFT.Core
                 delegate { new LogicPattern().SetLane(0, (LogicQualifier)99); },
                 "an unknown qualifier cannot silently behave as an all-X trigger");
 
-            // Raw custom condition counts transitions, not elapsed samples;
-            // start/end have separate matchers and a gap cannot join them.
-            var rawEvents = LogicEventSequence.Parse("D0=010", 7);
-            var rawEnd = LogicEventSequence.Parse("D0=101", 7);
-            var range = new LogicEventWindow(rawEvents, rawEnd);
-            uint[] levels = { 0, 0, 1, 1, 0, 1, 0, 1 };
-            for (int i = 0; i < levels.Length; i++) range.Feed(i, levels[i]);
-            SelfTest.Check(range.Complete && range.StartIndex == 4 && range.EndIndex == 7,
-                "custom raw: D0=010 starts at the completing transition; independent D0=101 ends later");
-            var acrossGap = new LogicEventWindow(LogicEventSequence.Parse("D0=010", 7),
-                LogicEventSequence.Parse("D0=1", 7));
-            for (int i = 0; i < 5; i++) acrossGap.Feed(i, levels[i]);
-            acrossGap.Feed(5, levels[5], true);
-            SelfTest.Check(acrossGap.Interrupted && !acrossGap.Complete,
-                "custom raw: a missing-sample seam after start refuses the window");
-            var noCross = LogicEventSequence.Parse("D0=010", 7);
-            SelfTest.Check(noCross.Feed(0, 0) == -1 && noCross.Feed(1, 1) == -1
-                && noCross.Feed(2, 0, true) == -1,
-                "custom raw: an event sequence never crosses a gap");
-            SelfTest.CheckThrows<ArgumentException>(
-                delegate { LogicEventSequence.Parse("D0=001", 7); },
-                "custom raw: repeated level without an intervening transition is invalid");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { LogicEventSequence.Parse("D7=01", 7); },
-                "custom raw: missing board lane is rejected");
-            var rawCollector = new LogicEventCollector(8, 2,
-                LogicEventSequence.Parse("D0=010", 7), LogicEventSequence.Parse("D0=101", 7), false);
-            rawCollector.Append(new ushort[] { 0, 0, 1 }, 0);
-            rawCollector.Append(new ushort[] { 1, 0, 1, 0, 1 }, 0);
-            ushort[] rawWindow = rawCollector.TriggeredWords();
-            SelfTest.Check(rawCollector.Complete && rawCollector.TriggerSampleIndex == 2
-                && rawCollector.EndSampleIndex == 5 && rawWindow.Length == 6
-                && rawWindow[0] == 1 && rawWindow[5] == 1,
-                "custom raw: independent start/end with pre-history is invariant across chunks");
-            var rawLoss = new LogicEventCollector(8, 0,
-                LogicEventSequence.Parse("D0=010", 7), LogicEventSequence.Parse("D0=101", 7), false);
-            rawLoss.Append(new ushort[] { 0, 1, 0 }, 0);
-            rawLoss.Append(new ushort[] { 1, 0, 1 }, 3);
-            SelfTest.Check(rawLoss.Interrupted && !rawLoss.Complete && rawLoss.TriggeredWords().Length == 0,
-                "custom raw: an in-window reported gap discards the entire incomplete record");
+
         }
     }
 
@@ -44432,6 +44393,14 @@ steps:
                 SelfTest.Check(firstIgnored && startOnlyGate.Started && !startOnlyGate.Complete
                     && !startOnlyGate.RequiresEnd && startOnlyGate.StartSample == 101,
                     "Decoded LA start-only filter opens once and does not re-arm at a later Start");
+                SelfTest.Check(!DecodedGateRetention.RecordLost(false, 100, 300, 600, 200)
+                    && DecodedGateRetention.RecordLost(true, 100, 300, 600, 200)
+                    && DecodedGateRetention.FirstVisible(false, 100, 300, 600, 200) == 400
+                    && DecodedGateRetention.FirstVisible(false, 100, 0, 180, 200) == 100,
+                    "Decoded LA display-only rotates old samples without a .enfla capacity STOP");
+                SelfTest.CheckThrows<InvalidOperationException>(
+                    delegate { DecodedGateRetention.FirstVisible(true, 100, 300, 600, 200); },
+                    "Decoded LA Record still refuses a truncated start");
                 var ignoredBytes = DecodedValueIgnoreFilter.Parse("Text:3\nDecimal:65\nHex:0x42");
                 var displayResult = new DecoderResult();
                 displayResult.Rows.Add(new DecoderRow(0.001, 0.002, "byte", "0x33 '3'", 0));
