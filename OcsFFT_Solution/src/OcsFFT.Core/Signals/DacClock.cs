@@ -590,6 +590,59 @@ namespace Enf.OcsFFT.Core.Signals
             return kMax;
         }
 
+        /// <summary>Check the waveform actually transmitted (after calibration,
+        /// clipping and quantization). The circular wrap must be no sharper than
+        /// an ordinary step inside the table, allowing two DAC LSB for rounding.
+        /// Intentional square-wave edges are allowed; an EXTRA wrap cliff is not.</summary>
+        public static bool HasContinuousCodeSeam(ushort[] codes)
+        {
+            if (codes == null || codes.Length < 16) return false;
+            int maxStep = 0;
+            for (int i = 1; i < codes.Length; i++)
+            {
+                int step = Math.Abs((int)codes[i] - codes[i - 1]);
+                if (step > maxStep) maxStep = step;
+            }
+            int wrap = Math.Abs((int)codes[0] - codes[codes.Length - 1]);
+            return wrap <= 1.05 * maxStep + 2.0;
+        }
+
+        /// <summary>Choose a high-resolution periodic DMA table for an already-identified
+        /// K-cycle loop. Keep K intact: changing N without changing K would change
+        /// the pitch. Prefer an exact divider within 5% of the maximum N;
+        /// otherwise choose the largest candidate within 50 ppm or the
+        /// lowest-error fallback. Never exceed the selected output path's
+        /// ACTUAL sample rate. The small search window also catches nearby exact
+        /// divider lengths (e.g. 4000 instead of 4096 at K=6, 1 kHz).</summary>
+        public static DacClockPlan SelectQualityLoop(double timclkHz, double targetHz,
+            int cycles, int maxPoints, double maxSampleRateHz)
+        {
+            if (cycles < 1 || maxPoints < 16 || !(maxSampleRateHz > 0)
+                || double.IsNaN(maxSampleRateHz) || double.IsInfinity(maxSampleRateHz)
+                || !(targetHz > 0) || double.IsNaN(targetHz) || double.IsInfinity(targetHz))
+                return new DacClockPlan { Path = "refused", Refusal = "Invalid frequency, cycles, table size or DAC rate ceiling." };
+            int minimum = (int)Math.Min(int.MaxValue, Math.Max(16L, 16L * cycles));
+            double upper = Math.Floor(maxSampleRateHz * cycles / targetHz);
+            int cap = (int)Math.Min(Math.Min(maxPoints, 4096), Math.Min(int.MaxValue, upper));
+            if (cap < minimum)
+                return new DacClockPlan { Path = "refused", Refusal = "No continuous loop with at least 16 points per cycle fits the selected DAC buffer rate; reduce frequency or select the unbuffered output path with a suitable high-Z load." };
+            DacClockPlan fallback = null;
+            DacClockPlan preferred = null;
+            int exactWindow = Math.Max(16, cap / 20); // spend <=5% of N for 0-ppm timing
+            int end = Math.Max(minimum, cap - 512);
+            for (int n = cap; n >= end; n--)
+            {
+                DacClockPlan candidate = Solve(timclkHz, targetHz, n, cycles);
+                if (candidate.Path == "refused" || candidate.Fs > maxSampleRateHz
+                    || candidate.Fs > MaxHardwareFs) continue;
+                if (candidate.Path == "exact" && n >= cap - exactWindow) return candidate;
+                if (preferred == null && Math.Abs(candidate.ErrorPpm) <= 50.0) preferred = candidate;
+                if (fallback == null || Math.Abs(candidate.ErrorPpm) < Math.Abs(fallback.ErrorPpm))
+                    fallback = candidate;
+            }
+            return preferred ?? fallback ?? new DacClockPlan { Path = "refused", Refusal = "No timer divider fits the selected DAC sample-rate ceiling." };
+        }
+
         /// <summary>THE SMART N SELECTOR (his §4/§5/§6): choose the points
         /// per cycle for an ANALYTIC shape at a target frequency. The law:
         /// (1) prefer an EXACT clock (error identically zero) — the 240 MHz

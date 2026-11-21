@@ -1381,6 +1381,44 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(dcPlan.Fs - 48000.0) <= 1e-9 && dcPlan.ErrorHz == 0
                 && dcPlan.DmaBytes == 576 && !dcPlan.RateAboveSpec,
                 "H7 clock truth: 1 kHz is EXACT — TIM6 PSC=49, ARR=99 → fs = 240 MHz/5000 = 48.000 kHz, f = 6·48000/288 = 1,000.000000 Hz; the error is IDENTICALLY zero (every term an integer) and the DMA carries 288 half-words");
+            DacClock.DacClockPlan quality1k = DacClock.SelectQualityLoop(240000000.0, 1000.0, 6, 4096, 1000000.0);
+            DacClock.DacClockPlan quality20k = DacClock.SelectQualityLoop(240000000.0, 20000.0, 6, 4096, 1000000.0);
+            DacClock.DacClockPlan qualitySlow = DacClock.SelectQualityLoop(240000000.0, 10.0, 1, 4096, 1000000.0);
+            DacClock.DacClockPlan qualityFastRefused = DacClock.SelectQualityLoop(240000000.0, 100000.0, 1, 4096, 1000000.0);
+            double[] sixCycles = new double[288];
+            for (int i = 0; i < sixCycles.Length; i++)
+                sixCycles[i] = 1.65 + Math.Sin(2.0 * Math.PI * 6.0 * i / sixCycles.Length);
+            double[] denseLoop = ArbTableOps.ResamplePeriodic(sixCycles, quality1k.LoopLength);
+            int denseClips;
+            ushort[] denseCodes = DacClock.EncodeCodes(denseLoop, 3.3, 12, out denseClips);
+            SelfTest.Check(quality1k.Path != "refused" && quality1k.LoopLength >= 3900
+                && quality1k.Cycles == 6 && quality1k.Fs <= 1000000.0
+                && Math.Abs(quality1k.ErrorPpm) <= 50.0
+                && denseClips == 0 && LoopSeam.IsSeamless(denseLoop)
+                && DacClock.HasContinuousCodeSeam(denseCodes)
+                && quality20k.Path != "refused" && quality20k.LoopLength >= 96
+                && quality20k.LoopLength <= 300 && quality20k.Fs <= 1000000.0
+                && qualitySlow.Path != "refused" && qualitySlow.LoopLength >= 3900
+                && qualityFastRefused.Path == "refused"
+                && !DacClock.HasContinuousCodeSeam(new ushort[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 11, 10, 9 })
+                && DacClock.HasContinuousCodeSeam(new ushort[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1 }),
+                "DAC quality: low frequency uses almost 4096 samples, high frequency shrinks K-preserving LUT to the buffered ceiling, impossible request refuses rather than an unsafe DMA wrap");
+            var autoTone = new SignalRecipe { Kind = SignalRecipeKind.Tones,
+                SampleRateHz = 48000.0, Tones = new List<ToneRecipe>
+                { new ToneRecipe { FrequencyHz = 1000.0, Amplitude = 1.0, Shape = WaveShape.Sine } } };
+            SignalLabDacPlan bufferedTone = SignalLabDacPlanner.PlanWithMath(autoTone,
+                SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 0, 3.3, true,
+                true, 240000000.0, null, false, false, DacClock.SpecMaxFs, true);
+            SignalLabDacPlan fastTone = SignalLabDacPlanner.PlanWithMath(autoTone,
+                SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 0, 3.3, true,
+                true, 240000000.0, null, false, false, DacClock.MaxHardwareFs, true, true);
+            SelfTest.Check(bufferedTone.Ok && bufferedTone.EffectivePoints == 1000
+                && bufferedTone.ClockPlan.Fs == DacClock.SpecMaxFs
+                && DacClock.HasContinuousCodeSeam(bufferedTone.Codes)
+                && fastTone.Ok && fastTone.EffectivePoints >= 3900
+                && fastTone.ClockPlan.Fs <= DacClock.MaxHardwareFs
+                && DacClock.HasContinuousCodeSeam(fastTone.Codes),
+                "DAC quality: Signal Lab Auto uses 1000 buffered/near-4096 unbuffered points at 1 kHz without an encoded seam");
             DacClock.DacClockPlan dcInv = DacClock.Solve(240000000.0, 1000.0, 1008, 21);
             SelfTest.Check(dcInv.Path == "exact" && dcInv.Psc == 49 && dcInv.Arr == 99
                 && Math.Abs(dcInv.Fs - 48000.0) <= 1e-9,
@@ -45433,6 +45471,15 @@ steps:
                     && !dacOff.Ok
                     && SignalLabDacPlanner.RouteFromComboIndex(2) == SignalLabDacRoute.SumAB,
                     "R176: SignalLabDacPlanner synthesizes zero-seam PA4/PA5 tables, caps fs <= 1 MS/s, and solves exact 240 MHz TIM6/TIM7 dividers");
+
+                SignalLabDacPlan qualityLab = SignalLabDacPlanner.PlanWithMath(dacRecipe,
+                    SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 0, 3.3, true,
+                    true, SignalLabDacPlanner.DefaultTimclkHz, null, false, false,
+                    DacClock.SpecMaxFs, true);
+                SelfTest.Check(qualityLab.Ok && qualityLab.EffectivePoints >= 500
+                    && qualityLab.ClockPlan.Fs <= DacClock.SpecMaxFs
+                    && DacClock.HasContinuousCodeSeam(qualityLab.Codes),
+                    "Signal Lab auto: high-resolution clock plan stays buffered in spec and checks the encoded DMA seam");
 
                 // ---- R177: Mixed-Signal real stream alignment + UnifiedCapture (.enfcap) import
                 var msoA = new double[][] { new double[] { -1.0, 0.0, 1.0, 0.0 } };

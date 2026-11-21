@@ -4456,6 +4456,8 @@ namespace Enf.OcsFFT.App.Views
             bool zohPrecomp = BoardDacZohCompCheck != null && BoardDacZohCompCheck.IsChecked == true;
             bool an4566Span = BoardDacAn4566Check != null && BoardDacAn4566Check.IsChecked == true;
             bool enforceSeamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
+            byte bufferMode = BoardDacBufferMode();
+            double dacRateCeiling = bufferMode == 0 ? DacClock.MaxHardwareFs : DacClock.SpecMaxFs;
             SignalLabMathOp mathOp = SelectedMathOp();
 
             CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
@@ -4468,7 +4470,7 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo1)
             {
                 SignalLabDacRoute r1 = SelectedRouteForCombo(Ao1SourceCombo);
-                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0), zohPrecomp, an4566Span);
+                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0), zohPrecomp, an4566Span, dacRateCeiling, true, bufferMode == 0);
                 if (!plan1.Ok)
                 {
                     BoardDacStatusText.Text = "AO1 (PA4) refused — " + plan1.Refusal;
@@ -4478,7 +4480,7 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo2)
             {
                 SignalLabDacRoute r2 = SelectedRouteForCombo(Ao2SourceCombo);
-                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1), zohPrecomp, an4566Span);
+                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1), zohPrecomp, an4566Span, dacRateCeiling, true, bufferMode == 0);
                 if (!plan2.Ok)
                 {
                     BoardDacStatusText.Text = "AO2 (PA5) refused — " + plan2.Refusal;
@@ -4490,9 +4492,8 @@ namespace Enf.OcsFFT.App.Views
             EnfBoardSettings link = app != null && app.Config != null
                 ? app.Config.EnfBoard : new EnfBoardSettings();
 
-            // Capture WPF state on the dispatcher. Reading the checkbox (or
-            // its label helper) from the worker throws before any upload.
-            byte bufferMode = BoardDacBufferMode();
+            // Reuse the buffer-mode snapshot that set the plan's sample-rate
+            // ceiling; reading WPF controls on the worker is forbidden.
             string bufferLabel = BoardDacBufferLabel();
             _boardDacBusy = true;
             SetBoardDacButtonsEnabled(false);

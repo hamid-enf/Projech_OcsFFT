@@ -1292,7 +1292,7 @@
                                 <TextBlock Text="Table:" VerticalAlignment="Center" Margin="0,0,4,0"
                                            Foreground="{DynamicResource Brush.TextDim}" />
                                 <ComboBox x:Name="BoardDacPointsCombo" Width="106"
-                                          ToolTip="Circular DMA points per period: Auto (H743) optimizes (N, K, PSC, ARR) across 0.1 Hz..62.5 kHz within 1 MS/s.">
+                                          ToolTip="Auto favors high resolution (up to 4096) at low frequency and reduces the table as the DAC sample-rate ceiling approaches. Buffer ON: &lt;= 1 MS/s; buffer OFF: &lt;= 24 MS/s with a suitable high-Z load. The actual timer rate and encoded wrap are checked before upload.">
                                     <ComboBoxItem Content="Auto (H743)" IsSelected="True" />
                                     <ComboBoxItem Content="250 pts" />
                                     <ComboBoxItem Content="500 pts" />
