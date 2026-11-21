@@ -51,9 +51,9 @@ namespace Enf.OcsFFT.Core
                 }
                 string mat = Path.Combine(dir, "run.mat");
                 SelfTest.Check(ScopeSessionExport.MatFiles(log, mat) == 1
-                    && File.ReadAllText(Path.Combine(dir, "run-manifest.csv")).Contains("CH2")
+                    && !File.Exists(Path.Combine(dir, "run-manifest.csv"))
                     && Encoding.ASCII.GetString(File.ReadAllBytes(mat), 0, 6) == "MATLAB",
-                    "session: MAT v5 + variable metadata manifest");
+                    "session: one MAT v5 file with no external manifest");
                 string bad = Path.Combine(dir, "bad.enflog");
                 byte[] bytes = File.ReadAllBytes(log);
                 File.WriteAllBytes(bad, bytes.Take(bytes.Length - 3).ToArray());

@@ -1,6 +1,5 @@
 // Offline exports. These run AFTER the session writer closes, never in acquisition/render.
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -10,25 +9,11 @@ using System.Xml;
 
 namespace Enf.OcsFFT.Core.Capture
 {
-    /// <summary>Excel is not an unbounded full-rate oscilloscope sample store.
-    /// The verified native session remains available when this limit is reached.</summary>
-    public sealed class ScopeSessionExcelLimitException : InvalidOperationException
-    {
-        public ScopeSessionExcelLimitException(long limit)
-            : base("Excel export exceeds " + limit.ToString("N0", CultureInfo.InvariantCulture)
-                + " rows (more than " + ((limit + 249999) / 250000).ToString(CultureInfo.InvariantCulture)
-                + " workbooks). The complete native .enflog is retained; select a smaller stream/interval or use CSV/MAT.") { }
-    }
-
     public static class ScopeSessionExport
     {
-        // Four 250k-row books can already take minutes and substantial disk space.
-        // Exceeding this threshold skips Excel honestly; never truncate values.
-        public const long MaxAutomaticExcelRows = 1000000;
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private static string Num(double n) { return n.ToString("R", Inv); }
         private static string Csv(string s) { return "\"" + (s ?? "").Replace("\"", "\"\"") + "\""; }
-        private static string Stem(string path) { return System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path), System.IO.Path.GetFileNameWithoutExtension(path)); }
         private static string Date(long ticks) { return new DateTime(ticks, DateTimeKind.Utc).ToString("o", Inv); }
         // Rows are independently addressable. FFT index is bin index; FFT rate is bin width (Hz),
         // waveform rate is samples/s. Gap rows carry missing values, never fabricated zero samples.
@@ -102,49 +87,40 @@ namespace Enf.OcsFFT.Core.Capture
             if (r.Kind == ScopeLogKind.Gap) NumberCell(x, r.Missing.ToString(Inv)); else TextCell(x, "");
             x.WriteEndElement();
         }
-        // A workbook holds at most 250k data rows; the automatic batch is at most
-        // four books. Preflight BEFORE creating outputs: never leave a first book
-        // behind when a huge session is rejected. Input is streamed, not buffered.
+        // Excel's 1,048,576-row limit is PER WORKSHEET (including the header),
+        // not per workbook. Stream any number of sheets into ONE staged XLSX.
         public static int ExcelFiles(string source, string destination,
             CancellationToken cancellation = default(CancellationToken), Action<long, long> progress = null)
         {
-            const int RowsPerFile = 250000;
-            long totalRows = 0;
-            foreach (var r in ScopeSessionFormat.Read(source))
-            {
-                cancellation.ThrowIfCancellationRequested();
-                totalRows += r.Kind == ScopeLogKind.Gap ? 1 : r.Values.Length;
-                if (totalRows > MaxAutomaticExcelRows)
-                    throw new ScopeSessionExcelLimitException(MaxAutomaticExcelRows);
-            }
-            int expectedParts = (int)Math.Max(1, (totalRows + RowsPerFile - 1) / RowsPerFile);
-            var targets = new string[expectedParts];
-            var staged = new string[expectedParts];
-            string nonce = Guid.NewGuid().ToString("N");
-            for (int i = 0; i < expectedParts; i++)
-            {
-                targets[i] = i == 0 ? destination : Stem(destination) + "-part" + (i + 1).ToString("D4", Inv) + ".xlsx";
-                if (File.Exists(targets[i])) throw new IOException("Excel output already exists: " + targets[i]);
-                staged[i] = targets[i] + ".partial-" + nonce;
-            }
-            int part = 0, rows = RowsPerFile;
-            long written = 0;
+            return ExcelWorkbook(source, destination, 1048575, cancellation, progress);
+        }
+        // Exercise sheet rollover on small fixtures without making Core self-test
+        // emit millions of cells. Production always uses Excel's real sheet ceiling.
+        internal static int ExcelWorkbook(string source, string destination, int rowsPerSheet,
+            CancellationToken cancellation = default(CancellationToken), Action<long, long> progress = null)
+        {
+            if (rowsPerSheet < 1 || rowsPerSheet > 1048575) throw new ArgumentOutOfRangeException("rowsPerSheet");
+            if (File.Exists(destination)) throw new IOException("Excel output already exists: " + destination);
+            string staged = destination + ".partial-" + Guid.NewGuid().ToString("N");
             ZipArchive zip = null; XmlWriter sheet = null;
+            int sheets = 0, rows = rowsPerSheet;
+            long written = 0;
             try
             {
                 cancellation.ThrowIfCancellationRequested();
+                zip = new ZipArchive(new FileStream(staged, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536), ZipArchiveMode.Create);
                 foreach (var r in ScopeSessionFormat.Read(source))
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     int count = r.Kind == ScopeLogKind.Gap ? 1 : r.Values.Length;
                     for (int i = 0; i < count; i++)
                     {
                         if ((written & 4095) == 0) cancellation.ThrowIfCancellationRequested();
-                        if (rows >= RowsPerFile)
+                        if (rows >= rowsPerSheet)
                         {
-                            if (sheet != null) { sheet.WriteEndElement(); sheet.WriteEndElement(); sheet.Dispose(); sheet = null; zip.Dispose(); zip = null; }
-                            zip = new ZipArchive(new FileStream(staged[part++], FileMode.CreateNew), ZipArchiveMode.Create);
-                            WriteXlsxParts(zip);
-                            sheet = Xml(zip, "xl/worksheets/sheet1.xml");
+                            if (sheet != null) { sheet.WriteEndElement(); sheet.WriteEndElement(); sheet.Dispose(); sheet = null; }
+                            sheets = checked(sheets + 1);
+                            sheet = Xml(zip, "xl/worksheets/sheet" + sheets.ToString(Inv) + ".xml");
                             sheet.WriteStartDocument(); sheet.WriteStartElement("worksheet", SheetNs);
                             sheet.WriteStartElement("sheetData", SheetNs);
                             sheet.WriteStartElement("row", SheetNs);
@@ -152,47 +128,36 @@ namespace Enf.OcsFFT.Core.Capture
                             sheet.WriteEndElement(); rows = 0;
                         }
                         ExcelRow(sheet, r, r.Kind == ScopeLogKind.Gap ? -1 : i); rows++; written++;
-                        if ((written & 16383) == 0 && progress != null) progress(written, totalRows);
+                        if ((written & 16383) == 0 && progress != null) progress(written, -1);
                     }
                 }
-                if (sheet == null) // empty capture still makes one header-only workbook
+                if (sheet == null) // an empty session still has one header-only sheet
                 {
-                    zip = new ZipArchive(new FileStream(staged[part++], FileMode.CreateNew), ZipArchiveMode.Create);
-                    WriteXlsxParts(zip); sheet = Xml(zip, "xl/worksheets/sheet1.xml");
-                    sheet.WriteStartElement("worksheet", SheetNs); sheet.WriteStartElement("sheetData", SheetNs);
-                    sheet.WriteStartElement("row", SheetNs); foreach (string col in Columns) TextCell(sheet, col); sheet.WriteEndElement();
+                    sheets = 1;
+                    sheet = Xml(zip, "xl/worksheets/sheet1.xml");
+                    sheet.WriteStartDocument(); sheet.WriteStartElement("worksheet", SheetNs);
+                    sheet.WriteStartElement("sheetData", SheetNs);
+                    sheet.WriteStartElement("row", SheetNs);
+                    foreach (string col in Columns) TextCell(sheet, col);
+                    sheet.WriteEndElement();
                 }
                 sheet.WriteEndElement(); sheet.WriteEndElement(); sheet.Dispose(); sheet = null;
+                cancellation.ThrowIfCancellationRequested();
+                WriteXlsxParts(zip, sheets);
                 zip.Dispose(); zip = null;
                 cancellation.ThrowIfCancellationRequested();
-                if (written != totalRows || part != expectedParts) throw new InvalidDataException("Session changed during Excel export");
-                // Publish only complete, closed ZIP workbooks. Roll back our own
-                // published parts on failure; never delete pre-existing files.
-                int published = 0;
-                try
-                {
-                    for (int i = 0; i < part; i++)
-                    {
-                        cancellation.ThrowIfCancellationRequested();
-                        File.Move(staged[i], targets[i]); published++;
-                    }
-                }
-                catch
-                {
-                    for (int i = 0; i < published; i++) File.Delete(targets[i]);
-                    throw;
-                }
-                if (progress != null) progress(written, totalRows);
-                return part;
+                File.Move(staged, destination); // publish only a complete ZIP
+                if (progress != null) progress(written, written);
+                return sheets;
             }
             finally
             {
                 if (sheet != null) sheet.Dispose();
                 if (zip != null) zip.Dispose();
-                foreach (string path in staged) if (File.Exists(path)) File.Delete(path);
+                if (File.Exists(staged)) File.Delete(staged);
             }
         }
-        private static void WriteXlsxParts(ZipArchive zip)
+        private static void WriteXlsxParts(ZipArchive zip, int sheets)
         {
             using (var x = Xml(zip, "[Content_Types].xml"))
             {
@@ -200,7 +165,11 @@ namespace Enf.OcsFFT.Core.Capture
                 x.WriteStartElement("Default"); x.WriteAttributeString("Extension", "rels"); x.WriteAttributeString("ContentType", "application/vnd.openxmlformats-package.relationships+xml"); x.WriteEndElement();
                 x.WriteStartElement("Default"); x.WriteAttributeString("Extension", "xml"); x.WriteAttributeString("ContentType", "application/xml"); x.WriteEndElement();
                 x.WriteStartElement("Override"); x.WriteAttributeString("PartName", "/xl/workbook.xml"); x.WriteAttributeString("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"); x.WriteEndElement();
-                x.WriteStartElement("Override"); x.WriteAttributeString("PartName", "/xl/worksheets/sheet1.xml"); x.WriteAttributeString("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"); x.WriteEndElement();
+                for (int i = 1; i <= sheets; i++)
+                {
+                    x.WriteStartElement("Override"); x.WriteAttributeString("PartName", "/xl/worksheets/sheet" + i.ToString(Inv) + ".xml");
+                    x.WriteAttributeString("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"); x.WriteEndElement();
+                }
                 x.WriteEndElement();
             }
             using (var x = Xml(zip, "_rels/.rels"))
@@ -212,93 +181,80 @@ namespace Enf.OcsFFT.Core.Capture
             using (var x = Xml(zip, "xl/workbook.xml"))
             {
                 x.WriteStartElement("workbook", SheetNs); x.WriteAttributeString("xmlns", "r", "http://www.w3.org/2000/xmlns/", RelNs);
-                x.WriteStartElement("sheets", SheetNs); x.WriteStartElement("sheet", SheetNs);
-                x.WriteAttributeString("name", "data"); x.WriteAttributeString("sheetId", "1");
-                x.WriteAttributeString("r", "id", RelNs, "rId1"); x.WriteEndElement(); x.WriteEndElement(); x.WriteEndElement();
+                x.WriteStartElement("sheets", SheetNs);
+                for (int i = 1; i <= sheets; i++)
+                {
+                    x.WriteStartElement("sheet", SheetNs);
+                    x.WriteAttributeString("name", "data" + i.ToString("D4", Inv));
+                    x.WriteAttributeString("sheetId", i.ToString(Inv));
+                    x.WriteAttributeString("r", "id", RelNs, "rId" + i.ToString(Inv)); x.WriteEndElement();
+                }
+                x.WriteEndElement(); x.WriteEndElement();
             }
             using (var x = Xml(zip, "xl/_rels/workbook.xml.rels"))
             {
                 x.WriteStartElement("Relationships", "http://schemas.openxmlformats.org/package/2006/relationships");
-                x.WriteStartElement("Relationship"); x.WriteAttributeString("Id", "rId1");
-                x.WriteAttributeString("Type", RelNs + "/worksheet"); x.WriteAttributeString("Target", "worksheets/sheet1.xml"); x.WriteEndElement(); x.WriteEndElement();
+                for (int i = 1; i <= sheets; i++)
+                {
+                    x.WriteStartElement("Relationship"); x.WriteAttributeString("Id", "rId" + i.ToString(Inv));
+                    x.WriteAttributeString("Type", RelNs + "/worksheet");
+                    x.WriteAttributeString("Target", "worksheets/sheet" + i.ToString(Inv) + ".xml"); x.WriteEndElement();
+                }
+                x.WriteEndElement();
             }
         }
 
-        // MAT v5 double vectors in bounded blocks; a CSV index maps variable -> metadata.
-        // No single >2 GiB miMATRIX and no array proportional to capture length.
+        // One MAT v5 file: each bounded native frame is a separate double vector
+        // r00000001, etc. Each corresponding m00000001 is a UTF-8 uint8 CSV
+        // metadata record; meta_schema defines its columns. Keeping individual
+        // miMATRIX elements small avoids MAT v5's 2 GiB-per-variable limit,
+        // without imposing an artificial limit on the total file.
         public static int MatFiles(string source, string destination,
             CancellationToken cancellation = default(CancellationToken))
         {
-            int part = 0, ordinal = 0; long size = 0;
-            BinaryWriter w = null;
-            string manifestPath = Stem(destination) + "-manifest.csv";
-            if (File.Exists(manifestPath)) throw new IOException("MAT manifest already exists: " + manifestPath);
-            string nonce = ".partial-" + Guid.NewGuid().ToString("N");
-            var targets = new List<string>();
-            var staged = new List<string>();
-            string stagedManifest = manifestPath + nonce;
+            if (File.Exists(destination)) throw new IOException("MAT output already exists: " + destination);
+            string staged = destination + ".partial-" + Guid.NewGuid().ToString("N");
             try
             {
-                using (var manifest = new StreamWriter(new FileStream(stagedManifest, FileMode.CreateNew, FileAccess.Write, FileShare.None), new UTF8Encoding(false)))
+                long count = 0;
+                using (var w = new BinaryWriter(new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536)))
                 {
-                    manifest.WriteLine("file,variable,utc_iso,channel,kind,name,unit,first_index,rate_hz,missing");
-                    try
-                    {
-                        foreach (var r in ScopeSessionFormat.Read(source))
-                        {
-                            cancellation.ThrowIfCancellationRequested();
-                            // A variable name rNNNNNNNN is 9 bytes, padded to 16;
-                            // its complete miMATRIX wrapper is 72 bytes.
-                            if (w == null || size + (long)r.Values.Length * 8 + 72 > 1024L * 1024 * 1024)
-                            {
-                                if (w != null) { w.Dispose(); w = null; }
-                                part++; ordinal = 0;
-                                string target = part == 1 ? destination : Stem(destination) + "-part" + part.ToString("D4", Inv) + ".mat";
-                                if (File.Exists(target)) throw new IOException("MAT output already exists: " + target);
-                                targets.Add(target); staged.Add(target + nonce);
-                                w = new BinaryWriter(new FileStream(staged[staged.Count - 1], FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536));
-                                WriteMatHeader(w); size = 128;
-                            }
-                            string variable = "r" + (++ordinal).ToString("D8", Inv);
-                            WriteMatrix(w, variable, r.Values);
-                            size += 72L + r.Values.Length * 8L;
-                            manifest.WriteLine(Csv(System.IO.Path.GetFileName(targets[targets.Count - 1]))
-                                + "," + variable + "," + Date(r.UtcTicks) + ",CH" + (r.Channel + 1) + "," + r.Kind + "," + Csv(r.Name) + "," + Csv(r.Unit)
-                                + "," + r.FirstIndex.ToString(Inv) + "," + Num(r.RateHz) + "," + r.Missing.ToString(Inv));
-                        }
-                        if (w == null)
-                        {
-                            if (File.Exists(destination)) throw new IOException("MAT output already exists: " + destination);
-                            part = 1; targets.Add(destination); staged.Add(destination + nonce);
-                            w = new BinaryWriter(new FileStream(staged[0], FileMode.CreateNew)); WriteMatHeader(w);
-                        }
-                    }
-                    finally { if (w != null) { w.Dispose(); w = null; } }
-                }
-                cancellation.ThrowIfCancellationRequested();
-                int published = 0;
-                try
-                {
-                    for (int i = 0; i < staged.Count; i++)
+                    WriteMatHeader(w);
+                    foreach (var r in ScopeSessionFormat.Read(source))
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        File.Move(staged[i], targets[i]); published++;
+                        WriteMatrix(w, "r" + (++count).ToString("D8", Inv), r.Values);
                     }
-                    cancellation.ThrowIfCancellationRequested();
-                    File.Move(stagedManifest, manifestPath);
+                    WriteByteMatrix(w, "meta_schema", Encoding.UTF8.GetBytes(
+                        "utc_ticks,utc_iso,channel,kind,name,unit,first_index,rate_hz,missing"));
+                    long ordinal = 0;
+                    foreach (var r in ScopeSessionFormat.Read(source))
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        string metadata = r.UtcTicks.ToString(Inv) + "," + Date(r.UtcTicks)
+                            + ",CH" + (r.Channel + 1) + "," + r.Kind + "," + Csv(r.Name) + "," + Csv(r.Unit)
+                            + "," + r.FirstIndex.ToString(Inv) + "," + Num(r.RateHz) + "," + r.Missing.ToString(Inv);
+                        WriteByteMatrix(w, "m" + (++ordinal).ToString("D8", Inv), Encoding.UTF8.GetBytes(metadata));
+                    }
+                    if (ordinal != count) throw new InvalidDataException("Session changed during MAT export");
                 }
-                catch
-                {
-                    for (int i = 0; i < published; i++) File.Delete(targets[i]);
-                    throw;
-                }
-                return part;
+                cancellation.ThrowIfCancellationRequested();
+                File.Move(staged, destination);
+                return 1;
             }
-            finally
-            {
-                foreach (string path in staged) if (File.Exists(path)) File.Delete(path);
-                if (File.Exists(stagedManifest)) File.Delete(stagedManifest);
-            }
+            finally { if (File.Exists(staged)) File.Delete(staged); }
+        }
+        private static void WriteByteMatrix(BinaryWriter w, string name, byte[] values)
+        {
+            byte[] n = Encoding.ASCII.GetBytes(name);
+            int namePad = (8 - n.Length % 8) % 8;
+            int valuePad = (8 - values.Length % 8) % 8;
+            int body = checked(16 + 16 + 8 + n.Length + namePad + 8 + values.Length + valuePad);
+            Tag(w, 14, body); // miMATRIX
+            Tag(w, 6, 8); w.Write(9); w.Write(0); // mxUINT8_CLASS
+            Tag(w, 5, 8); w.Write(1); w.Write(values.Length);
+            Tag(w, 1, n.Length); w.Write(n); for (int i = 0; i < namePad; i++) w.Write((byte)0);
+            Tag(w, 2, values.Length); w.Write(values); for (int i = 0; i < valuePad; i++) w.Write((byte)0); // miUINT8
         }
         private static void WriteMatHeader(BinaryWriter w)
         {

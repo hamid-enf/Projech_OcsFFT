@@ -122,7 +122,7 @@ namespace Enf.OcsFFT.App.Views
                 var destinations = new List<string> { path };
                 if (LogCsv.IsChecked == true) destinations.Add(stem + ".csv");
                 if (LogExcel.IsChecked == true) destinations.Add(stem + ".xlsx");
-                if (LogMat.IsChecked == true) { destinations.Add(stem + ".mat"); destinations.Add(stem + "-manifest.csv"); }
+                if (LogMat.IsChecked == true) destinations.Add(stem + ".mat");
                 foreach (string candidate in destinations)
                     if (File.Exists(candidate)) { LogStatus.Text = "File exists; choose a fresh session name: " + candidate; return; }
                 _scopeLog = new ScopeSessionWriter(path);
@@ -183,26 +183,15 @@ namespace Enf.OcsFFT.App.Views
                     string path = session.Path;
                     string stem = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path), System.IO.Path.GetFileNameWithoutExtension(path));
                     string outputs = native ? path : "";
-                    string warning = null;
-                    bool keepNative = native;
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (excel)
                     {
-                        try
-                        {
-                            SetScopeLogProgress("Excel preflight (at most 1,000,000 rows / 4 workbooks)…");
-                            int parts = ScopeSessionExport.ExcelFiles(path, stem + ".xlsx", cancellation.Token,
-                                (done, total) => SetScopeLogProgress("Excel " + done.ToString("N0", CultureInfo.InvariantCulture)
-                                    + " / " + total.ToString("N0", CultureInfo.InvariantCulture)
-                                    + " rows · Cancel exports keeps .enflog"));
-                            outputs += " · XLSX " + stem + ".xlsx (" + parts + " file(s))";
-                        }
-                        catch (ScopeSessionExcelLimitException ex)
-                        {
-                            keepNative = true;
-                            warning = "XLSX SKIPPED: " + ex.Message;
-                            SetScopeLogProgress(warning);
-                        }
+                        SetScopeLogProgress("Excel: streaming rows into one multi-sheet workbook…");
+                        int sheets = ScopeSessionExport.ExcelFiles(path, stem + ".xlsx", cancellation.Token,
+                            (done, total) => SetScopeLogProgress("Excel " + done.ToString("N0", CultureInfo.InvariantCulture)
+                                + " rows written" + (total < 0 ? "" : " / " + total.ToString("N0", CultureInfo.InvariantCulture))
+                                + " · Cancel exports keeps .enflog"));
+                        outputs += " · XLSX " + stem + ".xlsx (" + sheets + " sheet(s))";
                     }
                     cancellation.Token.ThrowIfCancellationRequested();
                     if (csv)
@@ -215,16 +204,15 @@ namespace Enf.OcsFFT.App.Views
                     if (mat)
                     {
                         SetScopeLogProgress("Writing MAT · Cancel exports keeps .enflog…");
-                        int parts = ScopeSessionExport.MatFiles(path, stem + ".mat", cancellation.Token);
-                        outputs += " · MAT " + stem + ".mat (" + parts + " file(s) + manifest)";
+                        ScopeSessionExport.MatFiles(path, stem + ".mat", cancellation.Token);
+                        outputs += " · MAT " + stem + ".mat (embedded metadata)";
                     }
                     cancellation.Token.ThrowIfCancellationRequested();
                     long lost = session.RefusedValues, written = session.WrittenValues;
-                    if (!keepNative) File.Delete(path); // only after all selected exports succeeded
+                    if (!native) File.Delete(path); // only after all selected exports succeeded
                     message = "Stopped. Saved " + written.ToString("N0", CultureInfo.InvariantCulture)
                         + " values; " + lost.ToString("N0", CultureInfo.InvariantCulture)
-                        + " refused (gap-marked). " + outputs
-                        + (warning == null ? "" : " · " + warning + " Native: " + path);
+                        + " refused (gap-marked). " + outputs;
                 }
                 catch (OperationCanceledException)
                 {
@@ -423,18 +411,13 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ScopeSessionInspection original = ScopeSessionFormat.Recover(from, to);
                     string stem = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(to), System.IO.Path.GetFileNameWithoutExtension(to));
-                    string warning = null;
-                    if (excel)
-                    {
-                        try { ScopeSessionExport.ExcelFiles(to, stem + ".xlsx"); }
-                        catch (ScopeSessionExcelLimitException ex) { warning = "XLSX SKIPPED: " + ex.Message; }
-                    }
+                    if (excel) ScopeSessionExport.ExcelFiles(to, stem + ".xlsx");
                     if (csv) ScopeSessionExport.CsvFile(to, stem + ".csv");
                     if (mat) ScopeSessionExport.MatFiles(to, stem + ".mat");
                     Dispatcher.BeginInvoke(new Action(() => FinishScopeLogUi("Recovered " + original.Records
                         + " checksum-verified frames to " + to + ". Unknown tail NOT reconstructed. "
-                        + (original.Warning ?? "") + (warning == null ? "" : " · " + warning)
-                        + (csv || mat || excel && warning == null ? " · completed selected external exports" : ""))));
+                        + (original.Warning ?? "")
+                        + (csv || mat || excel ? " · completed selected external exports" : ""))));
                 }
                 catch (Exception ex)
                 {

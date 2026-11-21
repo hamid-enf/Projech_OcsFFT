@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.Section("Scope logger audit: real files / recovery / dual channels / FFT");
             string dir = Path.Combine(Path.GetTempPath(), "enf-log-audit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
-            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); ExcelSafety(dir); }
+            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }
         // Unlike the hand-crafted corruption fixture, this exercises the actual
@@ -73,8 +73,10 @@ namespace Enf.OcsFFT.Core
             ScopeSessionExport.MatFiles(path, mat);
             var vectors = new Dictionary<string, double[]>();
             for (int i = 0; i < expected.Length; i++) vectors.Add("r" + (i + 1).ToString("D8"), expected[i]);
+            byte[] matBytes = File.ReadAllBytes(mat), matReference = MatExport.Bytes(vectors);
             SelfTest.Check(File.ReadAllLines(csv).Length == 1 + expected.Sum(x => x.Length)
-                && File.ReadAllBytes(mat).Skip(128).SequenceEqual(MatExport.Bytes(vectors).Skip(128)),
+                && matBytes.Skip(128).Take(matReference.Length - 128).SequenceEqual(matReference.Skip(128))
+                && EmbeddedMatMetadata(matBytes, matReference.Length).Count == expected.Length,
                 "audit: processed waveform outputs preserve all CSV rows and independent MATLAB vectors");
         }
         private static string CreateFixture(string dir)
@@ -166,9 +168,13 @@ namespace Enf.OcsFFT.Core
             var vectors = new Dictionary<string, double[]>();
             for (int i = 0; i < records.Length; i++) vectors.Add("r" + (i + 1).ToString("D8"), records[i].Values);
             byte[] expected = MatExport.Bytes(vectors), actual = File.ReadAllBytes(mat);
-            SelfTest.Check(expected.Skip(128).SequenceEqual(actual.Skip(128))
-                && File.ReadAllLines(Path.Combine(dir, "dual-manifest.csv")).Length == records.Length + 1,
-                "audit: every MATLAB vector byte-matches independent MAT writer; manifest maps every frame");
+            var metadata = EmbeddedMatMetadata(actual, expected.Length);
+            SelfTest.Check(actual.Skip(128).Take(expected.Length - 128).SequenceEqual(expected.Skip(128))
+                && metadata.Count == records.Length
+                && metadata["m00000003"].Contains("CH2,Waveform")
+                && metadata.Values.Any(x => x.Contains("FFT RMS"))
+                && !File.Exists(Path.Combine(dir, "dual-manifest.csv")),
+                "audit: every MATLAB vector matches independent writer; embedded metadata maps every frame");
         }
         private static void CrashMatrix(string dir)
         {
@@ -259,68 +265,89 @@ namespace Enf.OcsFFT.Core
                 && Directory.GetFiles(crashDir, "*.partial-*").Length == 0,
                 "audit: recovery never replaces existing output or leaves failed temporary files");
         }
-        private static void ExcelSafety(string dir)
+        private static Dictionary<string, string> EmbeddedMatMetadata(byte[] data, int offset)
         {
-            // A short high-rate run can produce hundreds of 250k-row workbooks;
-            // reject it before creating even the first output. No row is discarded.
-            string huge = Path.Combine(dir, "too-many-rows.enflog");
-            double[] block = new double[ScopeSessionFormat.MaxValues];
-            using (var writer = new ScopeSessionWriter(huge))
-                for (int i = 0; i < 16; i++)
-                    if (!writer.TryAdd(ScopeLogKind.Waveform, 0, block,
-                        (long)i * block.Length, 2000000, "V", "acquired", 1))
-                        throw new Exception("Excel safety test fixture unexpectedly hit writer backpressure");
-            string blocked = Path.Combine(dir, "blocked.xlsx");
-            bool limited = false;
-            try { ScopeSessionExport.ExcelFiles(huge, blocked); }
-            catch (ScopeSessionExcelLimitException) { limited = true; }
-            SelfTest.Check(limited && !File.Exists(blocked)
-                && Directory.GetFiles(dir, "blocked*.xlsx*").Length == 0
-                && ScopeSessionFormat.Inspect(huge).Complete,
-                "audit: >1M Excel rows refused before any workbook; full native source retained");
-
-            string small = Path.Combine(dir, "split-rows.enflog");
-            using (var writer = new ScopeSessionWriter(small))
+            var result = new Dictionary<string, string>();
+            while (offset < data.Length)
             {
-                for (int i = 0; i < 4; i++)
-                    writer.TryAdd(ScopeLogKind.Waveform, 0, block,
-                        (long)i * block.Length, 2000000, "V", "acquired", 1);
+                if (BitConverter.ToInt32(data, offset) != 14) throw new InvalidDataException("Missing miMATRIX");
+                int end = checked(offset + 8 + BitConverter.ToInt32(data, offset + 4));
+                int pos = offset + 8 + 16 + 16; // array flags and dimensions
+                if (BitConverter.ToInt32(data, pos) != 1) throw new InvalidDataException("Missing variable name");
+                int n = BitConverter.ToInt32(data, pos + 4);
+                string name = Encoding.ASCII.GetString(data, pos + 8, n);
+                pos += 8 + ((n + 7) / 8) * 8;
+                if (BitConverter.ToInt32(data, pos) != 2) throw new InvalidDataException("Missing uint8 metadata");
+                int length = BitConverter.ToInt32(data, pos + 4);
+                string text = Encoding.UTF8.GetString(data, pos + 8, length);
+                if (pos + 8 + ((length + 7) / 8) * 8 != end) throw new InvalidDataException("Metadata element length");
+                if (name == "meta_schema") SelfTest.Check(text.Contains("utc_ticks") && text.Contains("first_index"),
+                    "audit: MAT metadata schema embeds exact UTC ticks and index fields");
+                else result.Add(name, text);
+                offset = end;
             }
-            string output = Path.Combine(dir, "split-rows.xlsx");
-            int parts = ScopeSessionExport.ExcelFiles(small, output);
-            string second = Path.Combine(dir, "split-rows-part0002.xlsx");
-            SelfTest.Check(parts == 2 && File.Exists(output) && File.Exists(second)
-                && WorkbookRows(output) == 250001 && WorkbookRows(second) == 12145
+            if (offset != data.Length) throw new InvalidDataException("MAT trailing bytes");
+            return result;
+        }
+        private static void OneFileExport(string dir)
+        {
+            string source = Path.Combine(dir, "multi-sheet.enflog");
+            using (var writer = new ScopeSessionWriter(source))
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 0.125, -2.5, 3.0, 0.0,
+                    1.0, 2.0, 3.0, 4.0, 5.0, 6.0 }, 100, 2000000, "V", "acquired", 1);
+            string output = Path.Combine(dir, "multi-sheet.xlsx");
+            int sheets = ScopeSessionExport.ExcelWorkbook(source, output, 4);
+            SelfTest.Check(sheets == 3 && File.Exists(output) && WorkbookRows(output, 1) == 5
+                && WorkbookRows(output, 2) == 5 && WorkbookRows(output, 3) == 3
+                && WorkbookValue(output, 1, 4) == "0" && WorkbookValue(output, 2, 1) == "1"
+                && WorkbookValue(output, 2, 4) == "4" && WorkbookValue(output, 3, 1) == "5"
+                && Directory.GetFiles(dir, "multi-sheet*.xlsx").Length == 1
                 && Directory.GetFiles(dir, "*.partial-*").Length == 0,
-                "audit: 262,144 rows split into two readable 250,000/12,144-row workbooks, no staging files");
+                "audit: sheet rollover retains all 10 rows in ONE readable XLSX with 3 sheets");
             using (var cancelled = new CancellationTokenSource())
             {
+                string cancelSource = Path.Combine(dir, "cancel-source.enflog");
+                using (var writer = new ScopeSessionWriter(cancelSource))
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new double[20000], 0, 2000000, "V", "acquired", 1);
                 bool aborted = false;
                 string target = Path.Combine(dir, "cancelled.xlsx");
-                try { ScopeSessionExport.ExcelFiles(small, target, cancelled.Token,
+                try { ScopeSessionExport.ExcelFiles(cancelSource, target, cancelled.Token,
                     (done, total) => cancelled.Cancel()); }
                 catch (OperationCanceledException) { aborted = true; }
                 SelfTest.Check(aborted && !File.Exists(target)
-                    && !File.Exists(Path.Combine(dir, "cancelled-part0002.xlsx"))
                     && Directory.GetFiles(dir, "*.partial-*").Length == 0,
-                    "audit: cancelling a running Excel export cleans its partial books and preserves native data");
-                bool csvCancelled = false, matCancelled = false;
+                    "audit: cancelling an in-progress workbook removes its staged file and keeps native data");
+                bool csvCancelled = false, matCancelled = false, xlsxCancelled = false;
                 string csv = Path.Combine(dir, "cancelled.csv"), mat = Path.Combine(dir, "cancelled.mat");
-                try { ScopeSessionExport.CsvFile(small, csv, cancelled.Token); }
+                try { ScopeSessionExport.CsvFile(source, csv, cancelled.Token); }
                 catch (OperationCanceledException) { csvCancelled = true; }
-                try { ScopeSessionExport.MatFiles(small, mat, cancelled.Token); }
+                try { ScopeSessionExport.MatFiles(source, mat, cancelled.Token); }
                 catch (OperationCanceledException) { matCancelled = true; }
-                SelfTest.Check(csvCancelled && matCancelled && !File.Exists(csv) && !File.Exists(mat)
-                    && !File.Exists(Path.Combine(dir, "cancelled-manifest.csv"))
+                try { ScopeSessionExport.ExcelFiles(source, Path.Combine(dir, "cancelled-before.xlsx"), cancelled.Token); }
+                catch (OperationCanceledException) { xlsxCancelled = true; }
+                SelfTest.Check(csvCancelled && matCancelled && xlsxCancelled && !File.Exists(csv) && !File.Exists(mat)
+                    && !File.Exists(Path.Combine(dir, "cancelled-before.xlsx"))
                     && Directory.GetFiles(dir, "*.partial-*").Length == 0,
-                    "audit: cancelling CSV/MAT creates no published partial outputs");
+                    "audit: cancelling CSV/MAT/Excel creates no published partial outputs");
             }
         }
-        private static int WorkbookRows(string path)
+        private static string WorkbookValue(string path, int sheetNumber, int dataRow)
+        {
+            using (var zip = ZipFile.OpenRead(path))
+            using (var stream = zip.GetEntry("xl/worksheets/sheet" + sheetNumber + ".xml").Open())
+            {
+                var xml = new XmlDocument(); xml.Load(stream);
+                var ns = new XmlNamespaceManager(xml.NameTable);
+                ns.AddNamespace("s", "http://schemas.openxmlformats.org/spreadsheetml/2006/main");
+                var cell = xml.SelectSingleNode("//s:sheetData/s:row[" + (dataRow + 1) + "]/s:c[9]/s:v", ns);
+                return cell == null ? null : cell.InnerText;
+            }
+        }
+        private static int WorkbookRows(string path, int sheetNumber = 1)
         {
             int rows = 0;
             using (var zip = ZipFile.OpenRead(path))
-            using (var sheet = XmlReader.Create(zip.GetEntry("xl/worksheets/sheet1.xml").Open()))
+            using (var sheet = XmlReader.Create(zip.GetEntry("xl/worksheets/sheet" + sheetNumber + ".xml").Open()))
                 while (sheet.Read()) if (sheet.NodeType == XmlNodeType.Element && sheet.LocalName == "row") rows++;
             return rows; // includes the header row
         }
