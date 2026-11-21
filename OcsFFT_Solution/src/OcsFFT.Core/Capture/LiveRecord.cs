@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Capture / LiveRecord.cs
 // ---------------------------------------------------------------------------
 // R170 (his order, verbatim: «کپچر اینجا باید به صورت ریل‌تایم باشه، نه اینکه
@@ -610,6 +610,45 @@ namespace Enf.OcsFFT.Core.Capture
                 result = shorter;
             }
             burstStarts = ProjectBurstStarts(_dropped + (_count - result.Length), result.Length);
+            return result;
+        }
+
+        /// <summary>Copy exactly [first, after) on the acquisition sample axis.
+        /// Never replace a missing start with the ring's newer tail. Caller
+        /// holds the external live-record lock. Seam indices and gap counts
+        /// are projected onto the returned slice without bridging bursts.</summary>
+        public uint[] SliceAbsolute(long first, long after, int maximum,
+            out int[] segmentStarts, out long[] segmentGaps)
+        {
+            segmentStarts = new int[0];
+            segmentGaps = new long[0];
+            if (maximum < 1 || first < _dropped || after > _dropped + _count
+                || after <= first || after - first > maximum || after - first > int.MaxValue)
+                throw new InvalidOperationException("Requested LA interval is not fully retained or exceeds the record limit.");
+            int length = (int)(after - first);
+            var result = new uint[length];
+            long absolute = _dropped;
+            int written = 0;
+            for (int c = 0; c < _chunks.Count && written < length; c++)
+            {
+                int front = c == 0 ? _head : 0;
+                int have = _chunkCounts[c] - front;
+                long from = Math.Max(first, absolute);
+                long to = Math.Min(after, absolute + have);
+                if (to > from)
+                {
+                    int count = (int)(to - from);
+                    Array.Copy(_chunks[c], front + (int)(from - absolute), result, written, count);
+                    written += count;
+                }
+                absolute += have;
+            }
+            if (written != length)
+                throw new InvalidOperationException("The retained LA interval changed while being copied.");
+            segmentStarts = ProjectBurstStarts(first, length);
+            segmentGaps = ProjectBurstGaps(first, length);
+            _sliceAllocations++;
+            _sliceAllocatedBytes += (long)length * sizeof(uint);
             return result;
         }
 

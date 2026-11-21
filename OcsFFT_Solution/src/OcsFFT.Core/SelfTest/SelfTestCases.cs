@@ -44372,6 +44372,39 @@ steps:
                     "count=" + liveRing.Count.ToString(CultureInfo.InvariantCulture)
                     + " dropped=" + liveRing.DroppedSamples.ToString(CultureInfo.InvariantCulture)
                     + " first=" + (liveAll.Length > 0 ? liveAll[0].ToString(CultureInfo.InvariantCulture) : "-"));
+                int[] intervalSeams;
+                long[] intervalGaps;
+                uint[] interval = liveRing.SliceAbsolute(7, 12, 50, out intervalSeams, out intervalGaps);
+                bool refusedEvicted = false;
+                bool refusedOversize = false;
+                try { liveRing.SliceAbsolute(3, 12, 50, out intervalSeams, out intervalGaps); }
+                catch (InvalidOperationException) { refusedEvicted = true; }
+                try { liveRing.SliceAbsolute(7, 12, 4, out intervalSeams, out intervalGaps); }
+                catch (InvalidOperationException) { refusedOversize = true; }
+                SelfTest.Check(interval.Length == 5 && interval[0] == 7 && interval[4] == 11
+                    && refusedEvicted && refusedOversize,
+                    "Decoded LA record interval copies exact absolute samples and refuses evicted or oversized intervals");
+                var decodedGate = new DecodedIntervalGate(ProtocolPattern.Text("Hi"),
+                    ProtocolPattern.Parse("0x21"), 1000.0);
+                Func<double, string, string, CaptureEvent> gateByte = (time, source, label) =>
+                    new CaptureEvent { TimeSeconds = time, EndSeconds = time + 0.001,
+                        Kind = DecodeEvents.Kind, Source = source, FrameGroup = source,
+                        Lane = 0, Label = label };
+                decodedGate.Feed(gateByte(0.010, "uart-rx", "0x48"));
+                decodedGate.Feed(gateByte(0.011, "spi-mosi", "0x69"));
+                bool earlyGate = !decodedGate.Started;
+                decodedGate.Feed(gateByte(0.012, "uart-rx", "0x69"));
+                decodedGate.Gap();
+                decodedGate.Feed(gateByte(0.013, "uart-rx", "0x21"));
+                SelfTest.Check(earlyGate && decodedGate.Started && decodedGate.Complete
+                    && decodedGate.StartSample == 10 && decodedGate.EndExclusiveSample == 15,
+                    "Decoded LA interval: start on one active source, no mixed-source words, end after a gap");
+                var splitGate = new DecodedIntervalGate(ProtocolPattern.Text("Hi"), null, 1000.0);
+                splitGate.Feed(gateByte(0.010, "uart-rx", "0x48"));
+                splitGate.Gap();
+                splitGate.Feed(gateByte(0.011, "uart-rx", "0x69"));
+                SelfTest.Check(!splitGate.Started,
+                    "Decoded LA interval: a byte pattern cannot bridge a known raw-data seam");
                 SelfTest.Check(LiveRecord.BudgetBytes.Length == 4
                     && LiveRecord.BudgetBytes[0] == 100L * 1024 * 1024
                     && LiveRecord.BudgetBytes[3] == 100L * 1024 * 1024 * 1024
@@ -45030,6 +45063,15 @@ steps:
                 r185Ring.Append(new uint[] { 1u, 0u, 1u, 0u }, 4, true);
                 int[] r185Bounds;
                 uint[] r185Tail = r185Ring.Tail(16, out r185Bounds);
+                int[] intervalBounds;
+                long[] intervalGapLengths;
+                uint[] r185Slice = r185Ring.SliceAbsolute(2, 7, 16,
+                    out intervalBounds, out intervalGapLengths);
+                SelfTest.Check(r185Slice.Length == 5 && r185Slice[0] == 0u
+                    && r185Slice[4] == 1u && intervalBounds.Length == 1
+                    && intervalBounds[0] == 2 && intervalGapLengths.Length == 1
+                    && intervalGapLengths[0] == LogicGap.Unknown,
+                    "Decoded LA raw interval preserves the known seam and unknown missing-time marker");
 
                 // JitterClockRecovery CDR + Dual-Dirac check
                 double[] r185Prbs = JitterDemo.Generate(20e6, 1e6, 4000, 77, 0.02e-6, 0.04);
