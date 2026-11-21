@@ -288,10 +288,11 @@ namespace Enf.OcsFFT.Core.Capture
             if (sliceLength <= 1 || _burstStartsAbs.Count == 0) return new int[0];
             long sliceEndAbs = sliceStartAbs + sliceLength;
             var list = new List<int>();
-            for (int i = 0; i < _burstStartsAbs.Count; i++)
+            int first = _burstStartsAbs.BinarySearch(sliceStartAbs);
+            first = first < 0 ? ~first : first + 1; // seam at first sample is not interior
+            for (int i = first; i < _burstStartsAbs.Count; i++)
             {
                 long b = _burstStartsAbs[i];
-                if (b <= sliceStartAbs) continue;
                 if (b >= sliceEndAbs) break;
                 list.Add((int)(b - sliceStartAbs));
             }
@@ -308,10 +309,11 @@ namespace Enf.OcsFFT.Core.Capture
             if (sliceLength <= 1 || _burstStartsAbs.Count == 0) return new long[0];
             long sliceEndAbs = sliceStartAbs + sliceLength;
             var list = new List<long>();
-            for (int i = 0; i < _burstStartsAbs.Count; i++)
+            int first = _burstStartsAbs.BinarySearch(sliceStartAbs);
+            first = first < 0 ? ~first : first + 1;
+            for (int i = first; i < _burstStartsAbs.Count; i++)
             {
                 long b = _burstStartsAbs[i];
-                if (b <= sliceStartAbs) continue;
                 if (b >= sliceEndAbs) break;
                 list.Add(i < _burstGapsAbs.Count ? _burstGapsAbs[i] : LogicGap.Unknown);
             }
@@ -611,6 +613,28 @@ namespace Enf.OcsFFT.Core.Capture
             }
             burstStarts = ProjectBurstStarts(_dropped + (_count - result.Length), result.Length);
             return result;
+        }
+
+        /// <summary>Bounded Live chart snapshot, including ALL retained bursts
+        /// in this tail. Unlike LatestContiguous (which is right for a decoder
+        /// that cannot cross a gap), the renderer can draw several bursts if
+        /// it receives the real seam indices. Allocate the caller buffer
+        /// outside the record lock; copy words and project seams under the
+        /// SAME lock as the caller's acquisition-index/rate snapshot.</summary>
+        public int CopyTailWithSegments(uint[] destination, int maxSamples, out int[] segmentStarts)
+        {
+            segmentStarts = new int[0];
+            if (destination == null) throw new ArgumentNullException("destination");
+            if (maxSamples <= 0 || _count <= 0) return 0;
+            int want = (int)Math.Min((long)maxSamples, _count);
+            if (destination.Length < want)
+                throw new ArgumentException("The destination is shorter than the requested Live tail.", "destination");
+            int written = (int)CopyNewestInto(destination, want);
+            if (written != want)
+                throw new InvalidOperationException("The retained Live tail changed while being copied.");
+            segmentStarts = ProjectBurstStarts(_dropped + (_count - written), written);
+            _sliceCopiesIntoCallerBuffer++;
+            return written;
         }
 
         /// <summary>Copy exactly [first, after) on the acquisition sample axis.

@@ -73,12 +73,47 @@ class LogicIntegration(unittest.TestCase):
         tick = code.split('private void OnLiveTick(', 1)[1].split('private void RefreshLiveQualitySnapshot(', 1)[0]
         self.assertIn('if (LaneChart.IsLongProjectionInFlight) return;', tick)
         self.assertLess(tick.index('ScheduleLiveAutoDecode();'), tick.index('if (LaneChart.IsLongProjectionInFlight) return;'))
-        self.assertLess(tick.index('if (LaneChart.IsLongProjectionInFlight) return;'), tick.index('_liveDirty = false;\n            long count;'))
+        self.assertLess(tick.index('if (LaneChart.IsLongProjectionInFlight) return;'), tick.index('_liveDirty = false;\n            long count = 0;'))
         self.assertIn('public bool IsLongProjectionInFlight { get { return _projecting; } }', native)
         self.assertIn('if (generation != _generation)', native)  # never publish a stale frame
         self.assertIn('if (_liveRunning && !_liveFollow)', code)
         self.assertIn('state += " [view paused; End resumes]";', code)
         self.assertNotIn('decode is NOT capped', code)
+
+    def test_live_chart_uses_atomic_multiburst_snapshot_without_fabricated_edges(self):
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        tick = code.split('private void OnLiveTick(', 1)[1].split('private void RefreshLiveQualitySnapshot(', 1)[0]
+        record = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/LiveRecord.cs').read_text()
+        self.assertIn('CopyTailWithSegments(liveBuffer,', tick)
+        self.assertIn('snapshotEnd = _liveRecord.NewestAbsoluteSampleExclusive;', tick)
+        self.assertLess(tick.index('CopyTailWithSegments(liveBuffer,'),
+                        tick.index('snapshotEnd = _liveRecord.NewestAbsoluteSampleExclusive;'))
+        self.assertIn('double t0 = (snapshotEnd - tail.Length) / rate;', tick)
+        self.assertIn('double end = snapshotEnd / rate;', tick)
+        self.assertIn('LogicFilter.Apply(tail, ChannelCatalog.DigitalInputCount,\n                    _laneMinSamples, 0, 0, liveSeams,', tick)
+        self.assertIn('UpdateLaneEdgeCounts(tail, 0, 0, liveSeams,', tick)
+        self.assertIn('var holdCap = new LogicCapture(tail, rate, ChannelCatalog.DigitalInputCount)\n                    { SegmentStarts = liveSeams };', tick)
+        self.assertIn('var alignCap = new LogicCapture(tail, rate, ChannelCatalog.DigitalInputCount)\n                    { SegmentStarts = liveSeams };', tick)
+        self.assertLess(tick.index('LaneChart.SetCaptureSegments(0, 0, liveSeams);'),
+                        tick.index('LaneChart.ShowCapture(tail, rate, t0);'))
+        self.assertNotIn('PlanLatestContiguous(wantedTail)', tick)
+        self.assertIn('segmentStarts = ProjectBurstStarts(_dropped + (_count - written), written);', record)
+        self.assertIn('if (destination.Length < want)', record)
+
+    def test_pin_map_role_and_selector_stay_in_one_resizable_card(self):
+        xaml = ET.parse(XAML).getroot()
+        x = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
+        panel = next(e for e in xaml.iter() if e.get(x) == 'PinMapPanel')
+        self.assertTrue(panel.tag.endswith('UniformGrid'))
+        self.assertEqual('2', panel.get('Columns'))
+        code = Path(str(XAML) + '.cs').read_text(encoding='utf-8-sig')
+        editor = code.split('private void RebuildPinMap()', 1)[1].split('private void UpdateDecodeHint()', 1)[0]
+        self.assertIn('PinMapPanel.Columns = pins == null || pins.Length < 2 ? 1 : 2;', editor)
+        self.assertIn('Child = new StackPanel', editor)
+        self.assertIn('PinMapPanel.Children.Add(card);', editor)
+        self.assertNotIn('PinMapPanel.Children.Add(combo);', editor)
+        self.assertIn('_pinMapCombos[role] = combo;', editor)  # existing edit/save behavior
+        self.assertIn('combo.SelectionChanged += delegate', editor)
 
     def test_48_rate_ceiling_and_deep_host_depths_are_distinct_from_board_dma(self):
         root = ET.parse(XAML).getroot()

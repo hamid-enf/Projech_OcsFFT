@@ -847,7 +847,8 @@ namespace Enf.OcsFFT.App.Views
             _autoDecodeTimer.Tick += delegate
             {
                 _autoDecodeTimer.Stop();
-                if (_gateStart != null && _liveRunning && (_gate == null || !_gate.Started)) return; // matcher only before Start
+                if (_gateStart != null && _liveRunning && (_gate == null || !_gate.Started)
+                    && _displayIgnore.IsEmpty) return; // Skip still needs a decode to mask raw chart spans
                 if (_capture == null && !_liveRunning) return;
                 if (_decodeInFlight) { _decodeRefreshRequested = true; return; }
                 if (_liveRunning && _liveClock.ElapsedMilliseconds < _liveDecodeNextAllowedMs)
@@ -5094,15 +5095,17 @@ namespace Enf.OcsFFT.App.Views
             // the worker finishes; decode scheduling above stays independent.
             if (LaneChart.IsLongProjectionInFlight) return;
             _liveDirty = false;
-            long count;
-            long absoluteBase;
+            long count = 0;
+            long snapshotEnd = 0;
             uint[] tail;
+            int[] liveSeams = new int[0];
             double rate;
             int liveSliceNeed;
+            int wantedTail;
             lock (_liveGate)
             {
                 rate = _liveRate;
-                int wantedTail = LiveViewSamples;
+                wantedTail = LiveViewSamples;
                 _liveChartTailAsked = 0L;
                 if (_liveWindowSeconds > 0.0 && rate > 0.0)
                 {
@@ -5115,18 +5118,12 @@ namespace Enf.OcsFFT.App.Views
                         if (zoomSamples > LiveChartMaxTailSamples) _liveChartTailAsked = zoomSamples;
                     }
                 }
-                count = _liveRecord.Count;
-                // R603/D2: the time base counts the samples the ring DROPPED.
-                // Count alone stops growing at the budget while the stream
-                // keeps running — the axis froze and every timestamp was
-                // DroppedSamples/rate seconds early. The decode offset was
-                // fixed the same way, and both must agree or a row would
-                // land at a time the axis does not show.
-                absoluteBase = _liveRecord.OldestAbsoluteSample;
-                // R666 (A-PC-04): ASK the size here (it allocates nothing),
-                // rent outside the lock, copy back inside it — R620's rule
-                // for the decode path, now for the repaint path.
-                liveSliceNeed = _liveRecord.PlanLatestContiguous(wantedTail);
+                // Ask only the maximum allocation size here. The real source
+                // end, count, rate and seams must come from the COPY lock:
+                // the producer can append (or mark a gap) between these locks.
+                // Decoders use LatestContiguous; the chart, like a finite
+                // Capture, can show several bursts with honest seam markers.
+                liveSliceNeed = (int)Math.Min((long)wantedTail, _liveRecord.Count);
             }
             tail = EmptyWords;
             if (liveSliceNeed > 0)
@@ -5135,7 +5132,15 @@ namespace Enf.OcsFFT.App.Views
                 int liveGot;
                 lock (_liveGate)
                 {
-                    liveGot = _liveRecord.CopyLatestContiguous(liveBuffer, liveSliceNeed);
+                    // The ring may have grown since planning. Cap at the
+                    // rented length, but use the NEWEST words and stamp their
+                    // actual end in this same lock. Never timestamp a newer
+                    // copied frame with the earlier planned count.
+                    liveGot = _liveRecord.CopyTailWithSegments(liveBuffer,
+                        liveSliceNeed, out liveSeams);
+                    count = _liveRecord.Count;
+                    snapshotEnd = _liveRecord.NewestAbsoluteSampleExclusive;
+                    rate = _liveRate;
                 }
                 if (liveGot == liveBuffer.Length)
                 {
@@ -5162,7 +5167,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 int liveSuppressed;
                 tail = LogicFilter.Apply(tail, ChannelCatalog.DigitalInputCount,
-                    _laneMinSamples, out liveSuppressed);
+                    _laneMinSamples, 0, 0, liveSeams, out liveSuppressed);
                 _laneSuppressed = liveSuppressed;
             }
             else
@@ -5170,14 +5175,14 @@ namespace Enf.OcsFFT.App.Views
                 _laneSuppressed = 0;
             }
             LaneChart.SetVisibleLanes(LaneVisibility());
-            UpdateLaneEdgeCounts(tail);
+            UpdateLaneEdgeCounts(tail, 0, 0, liveSeams, (int)rate);
             // A live frame is a short tail of the retained record, NOT the
             // limit of zoom-out. The next tick can copy a wider tail, up to
             // the explicit chart budget, without stopping acquisition.
             long visibleCount = count;
             LaneChart.SetLiveAvailableSpan(Math.Min(visibleCount, LiveChartMaxTailSamples) / rate);
-            double t0 = (absoluteBase + count - tail.Length) / rate;
-            double end = (absoluteBase + count) / rate;
+            double t0 = (snapshotEnd - tail.Length) / rate;
+            double end = snapshotEnd / rate;
             double tailSpan = tail.Length / rate;
             double span = _liveWindowSeconds > 0.0
                 ? Math.Min(_liveWindowSeconds, Math.Max(1.0 / Math.Max(1.0, rate), tailSpan))
@@ -5196,7 +5201,8 @@ namespace Enf.OcsFFT.App.Views
             if (liveTrigArmed && liveTrigMode == 1)
             {
                 // Hold on T: single-shot auto-freeze ● Live the instant the trigger matches
-                var holdCap = new LogicCapture(tail, rate, ChannelCatalog.DigitalInputCount);
+                var holdCap = new LogicCapture(tail, rate, ChannelCatalog.DigitalInputCount)
+                    { SegmentStarts = liveSeams };
                 int holdIdx = LogicTrigger.Find(holdCap, livePattern, 0);
                 if (holdIdx >= 0)
                 {
@@ -5239,7 +5245,8 @@ namespace Enf.OcsFFT.App.Views
                 int preSmp = Math.Min(viewSamples - 2, ParseTriggerPreSamples(viewSamples));
                 int postNeeded = Math.Max(1, viewSamples - preSmp);
                 int maxIdx = Math.Max(1, tail.Length - postNeeded);
-                var alignCap = new LogicCapture(tail, rate, ChannelCatalog.DigitalInputCount);
+                var alignCap = new LogicCapture(tail, rate, ChannelCatalog.DigitalInputCount)
+                    { SegmentStarts = liveSeams };
                 int matchIdx = LogicTrigger.FindLast(alignCap, livePattern, maxIdx);
                 if (matchIdx < 0)
                 {
@@ -5279,6 +5286,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 LaneChart.PrepareLiveViewport(alignedMin, alignedMax);
             }
+            LaneChart.SetCaptureSegments(0, 0, liveSeams);
             LaneChart.ShowCapture(tail, rate, t0);
             if (liveMarkerSec.HasValue)
             {
@@ -9196,6 +9204,7 @@ namespace Enf.OcsFFT.App.Views
             int lane = Math.Max(0, LaneCombo.SelectedIndex);
             _pinMapDefaultAnchorLane = lane;
             DecoderPin[] pins = decoder.Pins;
+            PinMapPanel.Columns = pins == null || pins.Length < 2 ? 1 : 2;
             var dimBrush = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush;
             if (pins == null || pins.Length == 0)
             {
@@ -9213,15 +9222,14 @@ namespace Enf.OcsFFT.App.Views
                 for (int i = 0; i < pins.Length; i++)
                 {
                     string role = pins[i].Role;
-                    PinMapPanel.Children.Add(new TextBlock
+                    var combo = new ComboBox
                     {
-                        Text = role + (pins[i].Required ? "*" : "") + " →",
+                        MinWidth = 70,
                         FontSize = 11,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(i == 0 ? 0 : 10, 0, 4, 0),
-                        Foreground = dimBrush
-                    });
-                    var combo = new ComboBox { MinWidth = 62, FontSize = 11 };
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        ToolTip = role + (pins[i].Required ? " (required)" : " (optional)")
+                            + " · map to an active input, or choose — to unmap"
+                    };
                     combo.Items.Add("—");   // unmapped
                     for (int l = 0; l < ChannelCatalog.DigitalInputCount; l++)
                     {
@@ -9248,39 +9256,45 @@ namespace Enf.OcsFFT.App.Views
                         OnPageSettingChanged(null, null);
                     };   // R123: pins write the instance live (and retitle its tab)
                     _pinMapCombos[role] = combo;
-                    PinMapPanel.Children.Add(combo);
+                    // Keep the role, required/optional hint and its selector
+                    // together as one equal-width cell when the dock resizes.
+                    var card = new Border
+                    {
+                        Margin = new Thickness(2, 2, 4, 4),
+                        Padding = new Thickness(7, 5, 7, 7),
+                        CornerRadius = new CornerRadius(4),
+                        BorderThickness = new Thickness(1),
+                        BorderBrush = TryFindResource("Brush.Border") as Brush,
+                        Background = new SolidColorBrush(Color.FromRgb(27, 32, 42)),
+                        Child = new StackPanel
+                        {
+                            Children =
+                            {
+                                new TextBlock
+                                {
+                                    Text = role + (pins[i].Required ? "  ·  REQUIRED" : "  ·  optional"),
+                                    FontSize = 10.5,
+                                    Foreground = dimBrush,
+                                    Margin = new Thickness(0, 0, 0, 4)
+                                },
+                                combo
+                            }
+                        }
+                    };
+                    PinMapPanel.Children.Add(card);
                 }
             }
             UpdateDecodeHint();
         }
 
-        /// <summary>The dynamic lane-map hint: every role with its currently
-        /// mapped lane (replaces the old static '+1/+2' convention text).</summary>
+        /// <summary>Cards already name each role and show its current lane.
+        /// Keep the footnote short rather than repeating an entire crowded
+        /// pin map below the same controls.</summary>
         private void UpdateDecodeHint()
         {
             if (DecodeHint == null) return;
-            if (DecoderCombo.SelectedIndex < 0 || DecoderCombo.SelectedIndex >= _decoders.Length) return;
-            var sb = new StringBuilder();
-            IDecoder decoder = _decoders[DecoderCombo.SelectedIndex];
-            DecoderPin[] pins = decoder.Pins;
-            if (pins != null)
-            {
-                for (int i = 0; i < pins.Length; i++)
-                {
-                    if (i > 0) sb.Append(" · ");
-                    sb.Append(pins[i].Role).Append(pins[i].Required ? "*" : "").Append(" → ");
-                    ComboBox combo;
-                    int lane = -1;
-                    if (_pinMapCombos.TryGetValue(pins[i].Role, out combo) && combo != null)
-                    {
-                        lane = combo.SelectedIndex - 1;
-                    }
-                    sb.Append(lane >= 0 ? ChannelCatalog.DigitalInputName(lane) : "—");
-                }
-                sb.Append("  (* = required). ");
-            }
-            sb.Append("Map any pin to any lane — and stack several decoders: every instance decodes on Decode.");
-            DecodeHint.Text = sb.ToString();
+            DecodeHint.Text = "Required roles must use active lanes · — unmaps an optional pin. "
+                + "Each decoder instance keeps its own map.";
         }
 
         /// <summary>D-4 (his Logic-2 catch: «هم چنل صفره، هم I2C SCLه»): every

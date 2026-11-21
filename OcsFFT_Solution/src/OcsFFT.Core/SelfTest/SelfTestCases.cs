@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -12790,6 +12790,26 @@ namespace Enf.OcsFFT.Core
                 SelfTest.Check(pendingSnapshot.Length == 6 && pendingStarts.Length == 1
                     && pendingStarts[0] == 3 && pendingRing.LatestContiguous(16).Length == 3,
                     "LA audit: an empty dropped-sample report marks the next nonempty live block as a seam");
+                // The chart may draw across multiple bursts ONLY when the
+                // corresponding seams are passed to its renderer; the decoder
+                // still receives the newest contiguous context alone.
+                var displayTail = new uint[6];
+                int[] displaySeams;
+                int displayCount = pendingRing.CopyTailWithSegments(displayTail, 6, out displaySeams);
+                SelfTest.Check(displayCount == 6 && displayTail[0] == 1u && displayTail[5] == 6u
+                    && displaySeams.Length == 1 && displaySeams[0] == 3
+                    && pendingRing.LatestContiguous(6).Length == 3,
+                    "LA Live chart: multi-burst tail keeps its real seam while decode remains contiguous");
+                bool shortDisplayRefused = false;
+                try { pendingRing.CopyTailWithSegments(new uint[5], 6, out displaySeams); }
+                catch (ArgumentException) { shortDisplayRefused = true; }
+                SelfTest.Check(shortDisplayRefused,
+                    "LA Live chart: short caller buffer cannot silently truncate the requested tail");
+                displayTail = new uint[3];
+                displayCount = pendingRing.CopyTailWithSegments(displayTail, 3, out displaySeams);
+                SelfTest.Check(displayCount == 3 && displayTail[0] == 4u
+                    && displaySeams.Length == 0,
+                    "LA Live chart: a seam at the first tail sample is not an interior edge");
                 int[] contextSeams;
                 uint[] context = pendingRing.LatestContiguousWithGapContext(16, out contextSeams);
                 SelfTest.Check(context.Length == 4 && context[0] == 3u && context[1] == 4u
@@ -12818,6 +12838,11 @@ namespace Enf.OcsFFT.Core
                 SelfTest.Check(wrappedRing.DroppedSamples == 6 && pendingStarts.Length == 1
                     && pendingStarts[0] == 6 && wrappedRing.LatestContiguous(16).Length == 10,
                     "LA audit: a pending live seam is projected correctly after ring eviction");
+                displayTail = new uint[16];
+                displayCount = wrappedRing.CopyTailWithSegments(displayTail, 16, out displaySeams);
+                SelfTest.Check(displayCount == 16 && displaySeams.Length == 1 && displaySeams[0] == 6
+                    && wrappedRing.NewestAbsoluteSampleExclusive - displayCount == 6,
+                    "LA Live chart: copied tail and acquisition-time origin agree after wrap");
                 context = wrappedRing.LatestContiguousWithGapContext(16, out contextSeams);
                 SelfTest.Check(context.Length == 11 && contextSeams.Length == 1 && contextSeams[0] == 1,
                     "LA audit: live gap context survives partial ring eviction when its preceding sample remains");
