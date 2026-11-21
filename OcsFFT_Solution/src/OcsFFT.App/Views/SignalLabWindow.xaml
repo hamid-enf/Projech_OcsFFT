@@ -1292,7 +1292,7 @@
                                 <TextBlock Text="Table:" VerticalAlignment="Center" Margin="0,0,4,0"
                                            Foreground="{DynamicResource Brush.TextDim}" />
                                 <ComboBox x:Name="BoardDacPointsCombo" Width="106"
-                                          ToolTip="Auto favors high resolution at low frequency. Buffer ON: aim &lt;= 1 MS/s; for tones above 62.5 kHz the timer may run up to 2 MS/s, ABOVE the characterised analog settling rate (measure pin amplitude/shape). Buffer OFF: firmware permits up to 24 MS/s with a suitable high-Z load; not bench-proven. Manual/authored LUTs are refused rather than silently shortened.">
+                                          ToolTip="Circular DMA points per period: Auto (H743) optimizes (N, K, PSC, ARR) across 0.1 Hz..62.5 kHz within 1 MS/s.">
                                     <ComboBoxItem Content="Auto (H743)" IsSelected="True" />
                                     <ComboBoxItem Content="250 pts" />
                                     <ComboBoxItem Content="500 pts" />

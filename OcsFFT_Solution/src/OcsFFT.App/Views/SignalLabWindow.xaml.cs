@@ -4456,12 +4456,6 @@ namespace Enf.OcsFFT.App.Views
             bool zohPrecomp = BoardDacZohCompCheck != null && BoardDacZohCompCheck.IsChecked == true;
             bool an4566Span = BoardDacAn4566Check != null && BoardDacAn4566Check.IsChecked == true;
             bool enforceSeamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
-            byte bufferMode = BoardDacBufferMode();
-            // The 1 MS/s buffered settling spec is not the timer's hard
-            // cutoff. The planner itself keeps <=1 MS/s when possible;
-            // for >62.5 kHz it may use up to 2 MS/s with an analog warning.
-            double dacRateCeiling = bufferMode == 0 ? DacClock.MaxHardwareFs
-                : DacClock.BufferedHighFrequencyFs;
             SignalLabMathOp mathOp = SelectedMathOp();
 
             CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
@@ -4474,7 +4468,7 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo1)
             {
                 SignalLabDacRoute r1 = SelectedRouteForCombo(Ao1SourceCombo);
-                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0), zohPrecomp, an4566Span, dacRateCeiling, true, bufferMode == 0);
+                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0), zohPrecomp, an4566Span);
                 if (!plan1.Ok)
                 {
                     BoardDacStatusText.Text = "AO1 (PA4) refused — " + plan1.Refusal;
@@ -4484,7 +4478,7 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo2)
             {
                 SignalLabDacRoute r2 = SelectedRouteForCombo(Ao2SourceCombo);
-                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1), zohPrecomp, an4566Span, dacRateCeiling, true, bufferMode == 0);
+                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1), zohPrecomp, an4566Span);
                 if (!plan2.Ok)
                 {
                     BoardDacStatusText.Text = "AO2 (PA5) refused — " + plan2.Refusal;
@@ -4496,8 +4490,9 @@ namespace Enf.OcsFFT.App.Views
             EnfBoardSettings link = app != null && app.Config != null
                 ? app.Config.EnfBoard : new EnfBoardSettings();
 
-            // Reuse the buffer-mode snapshot that set the plan's sample-rate
-            // ceiling; reading WPF controls on the worker is forbidden.
+            // Capture WPF state on the dispatcher. Reading the checkbox (or
+            // its label helper) from the worker throws before any upload.
+            byte bufferMode = BoardDacBufferMode();
             string bufferLabel = BoardDacBufferLabel();
             _boardDacBusy = true;
             SetBoardDacButtonsEnabled(false);

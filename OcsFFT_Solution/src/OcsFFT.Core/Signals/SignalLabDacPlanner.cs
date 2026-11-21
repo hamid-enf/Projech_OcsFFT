@@ -382,40 +382,40 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>Adaptive STM32H743 (N, K, PSC, ARR) LUT point-count solver across 0.1 Hz..1.5 MHz.</summary>
         public static int SolveOptimalPointCount(double timclkHz, double loopHz, double maxFreqHz,
-            int minPointsFloor, double rateCeilingHz = DacClock.MaxHardwareFs)
+            int minPointsFloor)
         {
             int[] candidates = new int[] { 4096, 2048, 2000, 1024, 1000, 512, 500, 256, 250, 200, 128, 120, 100, 80, 64, 50, 48, 40, 32, 24, 20, 16 };
-            int bestN = 0;
-            double bestError = double.PositiveInfinity;
+            int bestN = 16;
+            double bestScore = double.NegativeInfinity;
             int floorPts = Math.Max(16, Math.Min(MaxTablePoints, minPointsFloor));
-            double ceiling = Math.Min(rateCeilingHz, DacClock.MaxHardwareFs);
-            DacClock.DacClockPlan dense = DacClock.SelectQualityLoop(timclkHz, loopHz, 1,
-                MaxTablePoints, ceiling);
-            if (dense.Path != "refused" && dense.LoopLength >= floorPts
-                && (maxFreqHz <= 0 || dense.Fs > 2.12 * maxFreqHz))
-                return dense.LoopLength;
-            // Fallback for a complex recipe needing more harmonic headroom.
-            // Descending candidates: prefer more points/cycle when the clock is
-            // within 50 ppm. Only trade resolution for a meaningfully better
-            // clock when no high-resolution candidate is sufficiently precise.
-            for (int pass = 0; pass < 2; pass++)
+
+            for (int i = 0; i < candidates.Length; i++)
             {
-                for (int i = 0; i < candidates.Length; i++)
+                int n = candidates[i];
+                if (n < floorPts) continue;
+                double fs = n * loopHz;
+                if (fs > DacClock.MaxHardwareFs) continue;
+                if (maxFreqHz > 0.0 && fs <= 2.12 * maxFreqHz) continue;
+                bool inSpec = fs <= DacClock.SpecMaxFs;
+                DacClock.DacClockPlan p = DacClock.Solve(timclkHz, loopHz, n, 1);
+                if (p.Path == "refused") continue;
+
+                // Prioritize in-spec <= 1 MS/s (buffered) when achievable; above 1 MS/s
+                // (unbuffered high-speed mode up to 24 MS/s), favor exact 0-ppm divisors,
+                // richer LUT resolution (higher N, lower ZOH droop), and comfortable settling <= 16 MS/s.
+                double ppmPenalty = Math.Min(5000.0, Math.Abs(p.ErrorPpm));
+                double hsBias = inSpec
+                    ? 100000.0 + Math.Log(n, 2.0) * 5.0
+                    : Math.Log(n, 2.0) * 50.0 - (fs > 16.0e6 ? (fs - 16.0e6) / 100000.0 : 0.0);
+                double score = hsBias - ppmPenalty * 10.0;
+                if (p.Path == "exact") score += 2000.0;
+                if (score > bestScore)
                 {
-                    int n = candidates[i];
-                    if (pass == 0 && n < floorPts) continue;
-                    if (pass == 1 && n >= floorPts) continue;
-                    double fs = n * loopHz;
-                    if (fs > ceiling || (maxFreqHz > 0.0 && fs <= 2.12 * maxFreqHz)) continue;
-                    DacClock.DacClockPlan p = DacClock.Solve(timclkHz, loopHz, n, 1);
-                    if (p.Path == "refused" || p.Fs > ceiling) continue;
-                    if (Math.Abs(p.ErrorPpm) <= 50.0) return n;
-                    if (Math.Abs(p.ErrorPpm) < bestError)
-                    { bestError = Math.Abs(p.ErrorPpm); bestN = n; }
+                    bestScore = score;
+                    bestN = n;
                 }
-                if (bestN != 0) return bestN;
             }
-            return 16; // the caller checks the physical ceiling and refuses if needed
+            return bestN;
         }
 
         private static double[] ApplyZohSincPrecompensation(double[] samples, double loopHz, double fs)
@@ -462,7 +462,7 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>R179/R184: full DAC planner with dual-channel math operation, periodic continuity, and optional DAC output trim.</summary>
-        public static SignalLabDacPlan PlanWithMath(SignalRecipe recipe, SignalLabDacRoute route, SignalLabMathOp mathOp, int requestedPoints, double vrefVolts, bool centerAtHalfVref, bool enforceSeamless = true, double timclkHz = DefaultTimclkHz, DacChannelCal dacCal = null, bool zohSincPrecomp = false, bool an4566LinearSpan = false, double maxOutputFs = DacClock.MaxHardwareFs, bool requireContinuous = false, bool permitHighRate = false)
+        public static SignalLabDacPlan PlanWithMath(SignalRecipe recipe, SignalLabDacRoute route, SignalLabMathOp mathOp, int requestedPoints, double vrefVolts, bool centerAtHalfVref, bool enforceSeamless = true, double timclkHz = DefaultTimclkHz, DacChannelCal dacCal = null, bool zohSincPrecomp = false, bool an4566LinearSpan = false)
         {
             var result = new SignalLabDacPlan
             {
@@ -522,37 +522,21 @@ namespace Enf.OcsFFT.Core.Signals
             int runtFloor = (recipe.RuntEveryNPulses > 1)
                 ? Math.Min(MaxTablePoints, recipe.RuntEveryNPulses * 16)
                 : 16;
-            if (!autoPoints && requestedPoints < runtFloor)
-            {
-                result.Refusal = "The selected table has " + requestedPoints + " points, but this runt pattern needs at least "
-                    + runtFloor + "; choose Auto or explicitly select a larger table.";
-                return result;
-            }
             int effectivePoints = autoPoints
-                ? SolveOptimalPointCount(timclkHz, loopHz, maxFreqHz, runtFloor, maxOutputFs)
-                : requestedPoints;
+                ? SolveOptimalPointCount(timclkHz, loopHz, maxFreqHz, runtFloor)
+                : Math.Max(requestedPoints, runtFloor);
             if (!needsDual && recipe.Kind == SignalRecipeKind.Arbitrary && recipe.Table != null
                 && recipe.Table.Length >= 16 && recipe.Table.Length <= MaxTablePoints)
             {
-                // Arbitrary/IFFT data has an authored length. Never shorten it
-                // behind the user's back: that changes the content and pitch.
+                // Preserve exact sample-for-sample length of an uploaded/IFFT arbitrary LUT
+                // unless hardware DAC settling rate requires scaling it down.
                 effectivePoints = recipe.Table.Length;
             }
-            double maxAllowedFs = permitHighRate ? maxOutputFs : Math.Min(maxOutputFs,
-                (loopHz <= DacClock.SpecMaxFs / 16.0 && (maxFreqHz <= 0.0 || 2.12 * maxFreqHz <= DacClock.SpecMaxFs))
-                    ? DacClock.SpecMaxFs : DacClock.MaxHardwareFs);
+            double maxAllowedFs = (loopHz <= DacClock.SpecMaxFs / 16.0 && (maxFreqHz <= 0.0 || 2.12 * maxFreqHz <= DacClock.SpecMaxFs))
+                ? DacClock.SpecMaxFs
+                : DacClock.MaxHardwareFs;
             if (effectivePoints * loopHz > maxAllowedFs)
             {
-                if (!autoPoints || (recipe.Kind == SignalRecipeKind.Arbitrary
-                    && recipe.Table != null && recipe.Table.Length >= 16))
-                {
-                    result.Refusal = "The explicitly selected/authored " + effectivePoints
-                        + "-point loop at " + loopHz.ToString("0.###", CultureInfo.InvariantCulture)
-                        + " Hz needs " + (effectivePoints * loopHz).ToString("0.###", CultureInfo.InvariantCulture)
-                        + " S/s, above the selected " + maxAllowedFs.ToString("0.###", CultureInfo.InvariantCulture)
-                        + " S/s DAC path. Choose Auto for a generated waveform, a shorter authored loop, or buffer OFF with a high-Z load.";
-                    return result;
-                }
                 int specCap = (int)Math.Floor(maxAllowedFs / loopHz);
                 if (specCap < 16) specCap = 16;
                 if (specCap < effectivePoints) effectivePoints = specCap;
@@ -573,11 +557,6 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             double synthFs = effectivePoints * loopHz;
-            if (effectivePoints > MaxTablePoints || synthFs > maxAllowedFs || synthFs > DacClock.MaxHardwareFs)
-            {
-                result.Refusal = "The selected DAC buffer cannot pace this loop with at least 16 points; choose Auto/shorter table or explicitly switch to unbuffered output with a suitable high-Z load.";
-                return result;
-            }
             SignalRecipe synthRecipe = SignalRecipe.FromDict(recipe.ToDict());
             ApplySampleRateRecursive(synthRecipe, synthFs);
             if (synthRecipe.Kind == SignalRecipeKind.NoiseBand && synthRecipe.NoiseCutoffHz >= synthFs * 0.5)
@@ -686,10 +665,10 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             DacClock.DacClockPlan clock = DacClock.Solve(timclkHz, loopHz, effectivePoints, 1);
-            if (clock.Path == "refused" || clock.Fs > maxOutputFs || clock.Fs > DacClock.MaxHardwareFs)
+            if (clock.Path == "refused")
             {
                 result.ClockPlan = clock;
-                result.Refusal = clock.Path == "refused" ? clock.Refusal : "Actual timer sample rate exceeds the selected DAC buffer ceiling.";
+                result.Refusal = clock.Refusal;
                 return result;
             }
 
@@ -739,11 +718,6 @@ namespace Enf.OcsFFT.Core.Signals
 
             int clipped;
             ushort[] codes = DacClock.EncodeCodes(cmdVolts, vrefVolts, 12, out clipped);
-            if (requireContinuous && !DacClock.HasContinuousCodeSeam(codes))
-            {
-                result.Refusal = "Encoded DAC loop has an abrupt circular DMA wrap; enable seamless closure or edit the waveform. Nothing was uploaded.";
-                return result;
-            }
 
             // R669 (B11): close the loop. Up to here minV/maxV describe
             // the TARGET and the codes describe the pre-compensated
@@ -831,8 +805,7 @@ namespace Enf.OcsFFT.Core.Signals
             string clip = plan.ClippedCount > 0
                 ? (" · CLIPPED " + plan.ClippedCount + "/" + plan.EffectivePoints + " pts")
                 : "";
-            string spec = c.RateAboveSpec
-                ? " · [!] >1 MS/s: analog settling not guaranteed (check buffer mode and pin)" : "";
+            string spec = c.RateAboveSpec ? " · unbuffered HS (>1 MS/s)" : "";
             string seam = " · seam ρ=" + plan.PostSeamRatio.ToString("0.00", CultureInfo.InvariantCulture)
                 + " (" + (plan.ContinuityNote ?? "ok") + ")";
             string routeName = plan.Route == SignalLabDacRoute.SumAB

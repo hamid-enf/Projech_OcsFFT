@@ -2995,11 +2995,8 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     awg_fs_hz[channel] = fs_hz;
     awg_points[channel] = points;   /* R118: the SYNC restart re-arms with this N */
     /* the self-report (his حساب‌ها — every number the engine runs on) */
-    /* K is known to the host's first-return planner, NOT to this DAC
-     * protocol. Fs/N is the TABLE REPEAT frequency; for K>1 the actual
-     * waveform frequency is K*Fs/N. Never label Fs/N as Fout. */
-    ENF_DIAG("DBG awg: ch%u START N=%u PSC=%u ARR=%u fs=%lu Hz tableRepeat=%lu Hz"
-           " (waveform=K*fs/N; K from host) NDTR=%u DOR=%lu TIMx_CNT=%lu BUF=%s%s\n",
+    ENF_DIAG("DBG awg: ch%u START N=%u PSC=%u ARR=%u fs=%lu Hz Fout=%lu Hz"
+           " (Fs/N) NDTR=%u DOR=%lu TIMx_CNT=%lu BUF=%s%s\n",
            (unsigned)channel, (unsigned)points, (unsigned)psc, (unsigned)arr,
            (unsigned long)fs_hz,
            (unsigned long)(fs_hz / points),
@@ -3256,8 +3253,7 @@ static void dac_diag_line(void)
      * DMA re-arm cleared awg_on, or a surviving boot tone hid the AWG line.
      * During high-rate AWG/ADC/LA this is counted but UART-suppressed. */
     ENF_DIAG("DBG awg: health on=%u%u fs=%lu/%lu N=%u/%u udr=%lu/%lu rearmFail=%lu/%lu"
-             " CR=%08lx MCR=%08lx SR=%08lx S2=%lu S3=%lu T7=%08lx T2=%08lx DOR=%lu/%lu"
-             " PSC7=%lu ARR7=%lu PSC2=%lu ARR2=%lu\n",
+             " CR=%08lx MCR=%08lx SR=%08lx S2=%lu S3=%lu T7=%08lx T2=%08lx DOR=%lu/%lu\n",
              (unsigned)awg_on[0], (unsigned)awg_on[1],
              (unsigned long)awg_fs_hz[0], (unsigned long)awg_fs_hz[1],
              (unsigned)awg_points[0], (unsigned)awg_points[1],
@@ -3266,9 +3262,7 @@ static void dac_diag_line(void)
              (unsigned long)DAC1->CR, (unsigned long)DAC1->MCR, (unsigned long)DAC1->SR,
              (unsigned long)DMA1_Stream2->NDTR, (unsigned long)DMA1_Stream3->NDTR,
              (unsigned long)TIM7->CR1, (unsigned long)TIM2->CR1,
-             (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2,
-             (unsigned long)TIM7->PSC, (unsigned long)TIM7->ARR,
-             (unsigned long)TIM2->PSC, (unsigned long)TIM2->ARR);
+             (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2);
     /* P1f (R250): the PWM state rides the same once-per-second line — the
      * bench reads PH10's frequency/duty straight off the registers (the
      * capture tool echoes these DBG lines into its report). */

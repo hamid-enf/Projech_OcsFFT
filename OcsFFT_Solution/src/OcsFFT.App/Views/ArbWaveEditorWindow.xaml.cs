@@ -1401,52 +1401,6 @@ namespace Enf.OcsFFT.App.Views
             return loop;
         }
 
-        // One planning boundary for Compute and Send: the authored table is
-        // never rewritten. Auto grows the closed loop toward 4096 at low f,
-        // then trades points for sample-rate headroom while keeping K cycles.
-        private double[] ResolvePlannedHardwareLoop(double[] table, double target, double timclk,
-            byte bufferMode, out LoopSeam.FirstReturnReport fr, out string note,
-            out DacClock.DacClockPlan plan)
-        {
-            plan = null;
-            double[] loop = ResolveXyAwareLoop(table, 4096, out fr, out note);
-            if (loop == null) return null;
-            // 1 MS/s is the buffer's characterised settling rate, not a
-            // firmware refusal. At >62.5 kHz, a 16-point cycle needs more;
-            // extend the buffered plan only to 2 MS/s and warn explicitly.
-            double maxFs = bufferMode == 0 ? DacClock.MaxHardwareFs
-                : DacClock.BufferedPlanningCeiling(target);
-            if (SelectedDacLutResolution() == 0 && !HasIntactXyArtPair())
-            {
-                plan = DacClock.SelectQualityLoop(timclk, target, fr.Cycles, 4096, maxFs);
-                if (plan.Path == "refused") return null;
-                if (loop.Length != plan.LoopLength)
-                {
-                    // First-return cut established the number of whole cycles;
-                    // periodic interpolation changes only points/cycle, not K/f.
-                    loop = ArbTableOps.ResamplePeriodic(loop, plan.LoopLength);
-                    fr.CutLength = loop.Length;
-                    note += " · Auto " + loop.Length.ToString(CultureInfo.InvariantCulture) + " pts (K="
-                        + fr.Cycles.ToString(CultureInfo.InvariantCulture) + ")";
-                }
-            }
-            else plan = DacClock.Solve(timclk, target, fr.CutLength, fr.Cycles);
-            if (plan.Path == "refused") return null;
-            if (loop.Length > 4096 || plan.Fs > maxFs || plan.Fs > DacClock.MaxHardwareFs)
-            {
-                plan = new DacClock.DacClockPlan { Path = "refused",
-                    Refusal = "Selected loop exceeds the DAC table or sample-rate limit; choose Auto/shorter LUT, or use buffer OFF with a high-Z load." };
-                return null;
-            }
-            if (!LoopSeam.IsSeamless(loop))
-            {
-                plan = new DacClock.DacClockPlan { Path = "refused",
-                    Refusal = "The circular DMA seam has a discontinuity. Close/crossfade the authored loop before sending; no unsafe wrap was uploaded." };
-                return null;
-            }
-            return loop;
-        }
-
         // R230 H7 program estimate: integer timer/loop laws and an ideal
         // zero-order-hold model, using current UI/calibration snapshots.
         // No pin is measured; Send may later use different settings. The
@@ -1486,16 +1440,28 @@ namespace Enf.OcsFFT.App.Views
                 if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
             }
-            // 1) the first-return cut, then an optional periodic hardware-only resample
+            // 1) the seamless loop: the first-return cut (reported, not materialized)
             LoopSeam.FirstReturnReport fr;
             string lutNote;
-            DacClock.DacClockPlan plan;
-            double[] loop = ResolvePlannedHardwareLoop(table, target, timclk, DacBufferMode(),
-                out fr, out lutNote, out plan);
+            double[] loop = ResolveXyAwareLoop(table, DacClock.NdtrMax, out fr, out lutNote);
             if (loop == null)
             {
                 string msg = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
-                    + ": " + (plan != null ? plan.Refusal : "first return is not identifiable; close/crossfade the loop first.");
+                    + (fr.Period <= 0 || fr.Strength <= 0
+                        ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
+                        : " — the content is not stationary enough (strength "
+                            + fr.Strength.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.75)")
+                    + ".";
+                HintText.Text = msg;
+                if (BoardOutText != null) BoardOutText.Text = msg;
+                return;
+            }
+            // 2) the integer clock
+            DacClock.DacClockPlan plan = DacClock.Solve(timclk, target, fr.CutLength, fr.Cycles);
+            if (plan.Path == "refused")
+            {
+                string msg = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
+                    + ": " + plan.Refusal + ".";
                 HintText.Text = msg;
                 if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
@@ -1512,11 +1478,6 @@ namespace Enf.OcsFFT.App.Views
             ushort[] codes = EncodeForPin(loop, vref,
                 out dcOffset, out dacBits, out clipped, out codeMin, out codeMax,
                 activeCal, _editingB ? 1 : 0);
-            if (!DacClock.HasContinuousCodeSeam(codes))
-            {
-                HintText.Text = BoardOutText.Text = "H7 program REFUSED: DAC codes have an abrupt wrap after calibration/clipping.";
-                return;
-            }
             // R666 (SL-05): the staircase numbers now ride the PLAN
             // (plan.ZohGain / ZohDroopDb / ZohPrecompGain / FirstImage*),
             // computed once by the solver that knows fs, so the report and
@@ -1528,14 +1489,13 @@ namespace Enf.OcsFFT.App.Views
                     + " (the period is not a whole number of samples — crossfade first if you need it cleaner)."
                 : "";
             HintText.Text = "H7 PROGRAM for channel " + (_editingB ? "B" : "A") + " — plan preview, not a pin measurement:"
-                + (fr.Path == "xy-closed" ? " XY complete paired table: " : " Effective circular DMA table: ")
+                + (fr.Path == "xy-closed" ? " XY complete paired table: " : " Loop: the first return at ")
                 + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
                 + " points (" + fr.Cycles + (fr.Path == "xy-closed" ? " figure turns)" : " whole cycles)")
                 + (fr.Path == "noop" || fr.Path == "xy-closed"
                     ? " (no per-axis cut)"
                     : ", " + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture) + " dropped")
-                + lutNote + " — the authored table is untouched; Auto may resample the first-return cut periodically for the DAC only. "
-                + "The plan uses the effective table and current DAC calibration. "
+                + " — the authored table is untouched; the plan uses the effective table and current DAC calibration. "
                 + BuildAuthoredRangeNote(Active.Table) + seamNote
                 + " Timer: PSC=" + plan.Psc + ", ARR=" + plan.Arr
                 + " (TIM7 paces DAC A/PA4, TIM2 paces DAC B/PA5 — both APB1 at TIMxCLK)"
@@ -1560,6 +1520,11 @@ namespace Enf.OcsFFT.App.Views
                 + " DMA: circular, half-word, NDTR = " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
                 + " → " + plan.DmaBytes.ToString("N0", CultureInfo.InvariantCulture)
                 + " bytes — the loop replays forever, zero CPU."
+                + (fr.CutLength > 4096
+                    ? " [!] the BOARD's table caps at 4096 points (the R282m wire) — this loop is "
+                        + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                        + "; cut or resample shorter before → DAC."
+                    : "")
                 + (dcShiftEnabled
                     ? " DC shift " + dcOffset.ToString("+0.###;-0.###;0", CultureInfo.InvariantCulture)
                         + " V enabled (midline → Vref/2; midline is (min+max)/2, not the waveform mean)."
@@ -1638,8 +1603,6 @@ namespace Enf.OcsFFT.App.Views
                     + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
                     + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture) + "% FS)"
                     + (clipped > 0 ? " · [!] " + clipped.ToString(CultureInfo.InvariantCulture) + " clipped" : " · 0 clipped")
-                    + (plan.RateAboveSpec && DacBufferMode() == 1
-                        ? " · [!] buffer ON >1 MS/s: analog settling NOT guaranteed" : "")
                     + (fr.CutLength > 4096 ? " · [!] >4096 LUT (select 512..4096 in DAC LUT)" : "");
             }
             // R282ak: the PLAN's audit line — every number the pin will
@@ -1911,30 +1874,48 @@ namespace Enf.OcsFFT.App.Views
             // the seamless loop, capped at the BOARD'S table law (4096)
             LoopSeam.FirstReturnReport fr;
             string lutNote;
-            byte bufferMode = DacBufferMode();
-            DacClock.DacClockPlan plan;
-            double[] loop = ResolvePlannedHardwareLoop(table, target, timclk, bufferMode,
-                out fr, out lutNote, out plan);
+            double[] loop = ResolveXyAwareLoop(table, 4096, out fr, out lutNote);
             if (loop == null)
             {
-                BoardOutText.Text = "Board: channel " + label + " REFUSED — "
-                    + (plan != null ? plan.Refusal : "first return is not identifiable; close/crossfade the loop first.");
+                BoardOutText.Text = "Board: channel " + label + " REFUSED — the first return is not identifiable ("
+                    + (fr.Period > 0 ? "period " + fr.Period.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " samples, strength " + fr.Strength.ToString("0.00", CultureInfo.InvariantCulture)
+                        : "fewer than ~2.5 cycles") + "); SNAP/crossfade the table first.";
                 return;
             }
-            // Compute and Send now share the actual selected buffer-mode rate
-            // ceiling. Buffer ON stays <= 1 MS/s; OFF allows up to the
-            // 24 MS/s unbuffered path only on explicit user selection.
+            if (fr.CutLength > 4096)
+            {
+                BoardOutText.Text = "Board: channel " + label + " REFUSED — the loop is "
+                    + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                    + " points but the board's table is 16..4096 (the R282m wire); cut or resample shorter.";
+                return;
+            }
+            DacClock.DacClockPlan plan = DacClock.Solve(timclk, target, fr.CutLength, fr.Cycles);
+            if (plan.Path == "refused")
+            {
+                BoardOutText.Text = "Board: channel " + label + " REFUSED — " + plan.Refusal;
+                return;
+            }
+            // R282y (his ceiling bench: «نهایتا سیگنالی که میتونیم درست
+            // کنیم 20800 هرتز ... مگه این دک ما تا یک مگا سمپل نباید
+            // بتونه خروج بده پس مشکلش کجاست»): the ceiling WAS this
+            // refusal — the port had no guard of its own (the firmware
+            // paces whatever PSC/ARR it is given), only this editor-side
+            // wall at fs > 1 Msps, and his 48-point loop put 21 kHz just
+            // past it (1.0084 MHz). The 1 Msps number is the OUTPUT
+            // BUFFER's SETTLE spec (AN4566: ~1.7 µs for a full-scale
+            // step), not a pacing limit — the timer is exact at any rate
+            // and small steps settle faster. The instrument's law (the
+            // R282q precedent: accept and NAME, never refuse and hide):
+            // the plan proceeds, and the verdict carries the honest slew
+            // warning with its own numbers. The Compute report keeps its
+            // [!] warning line verbatim.
             double dcOffset;
             int dacBits, clipped, codeMin, codeMax;
             CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
             ushort[] codes = EncodeForPin(loop, vref,
                 out dcOffset, out dacBits, out clipped, out codeMin, out codeMax,
                 activeCal, channelB ? 1 : 0);
-            if (!DacClock.HasContinuousCodeSeam(codes))
-            {
-                BoardOutText.Text = "Board: channel " + label + " REFUSED — encoded DAC codes have an abrupt wrap after calibration/clipping.";
-                return;
-            }
             // R282ah: the pin's own volts + the ZOH number ride the verdict
             // (his >21 kHz attenuation bench needs BOTH on the line: the
             // pin volts are what the scope must read, the ZOH is what the
@@ -1970,6 +1951,7 @@ namespace Enf.OcsFFT.App.Views
             // WPF controls belong to the dispatcher. Snapshot the buffer
             // checkbox before dispatch: reading it in the worker throws a
             // cross-thread exception BEFORE SET_DAC is ever put on the wire.
+            byte bufferMode = DacBufferMode();
             _dacUploadBusy = true;
             SetDacButtonsEnabled(false);
             BoardOutText.Text = "Board: uploading channel " + label + " — "
@@ -2038,7 +2020,7 @@ namespace Enf.OcsFFT.App.Views
                             ? " — [!] fs " + EngineeringFormat.Format(plan.Fs, "Hz")
                                 + (bufferMode == 0
                                     ? " above 1 Msps on the unbuffered path: use a high-Z load"
-                                    : " is above the buffer's characterised 1 MS/s settling rate; timer can run, but pin amplitude/shape must be measured")
+                                    : " is above the DAC's 1 Msps buffered spec — untick \"DAC output buffer ON\" for the unbuffered path")
                             : "");
                 }
                 catch (Exception ex)

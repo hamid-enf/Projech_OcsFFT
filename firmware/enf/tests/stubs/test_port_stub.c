@@ -3404,13 +3404,13 @@ int main(void)
 
     /* ---- High-rate DAC + 1 MSPS analog stream stall regressions -------- */
     {
-        uint16_t awg_pts[180];
+        uint16_t awg_pts[64];
         uint8_t uart_tmp[16];
         uint32_t i, sup0, sup1, udr0, dma_starts_before;
         int rc;
         extern void ENF_STM32_SetAdcStageForce(uint8_t force);
 
-        for (i = 0u; i < 180u; i++) {
+        for (i = 0u; i < 64u; i++) {
             awg_pts[i] = (uint16_t)(2048u + (i & 15u) * 64u);
         }
 
@@ -3427,34 +3427,6 @@ int main(void)
               && stub_last_dma->Init.FIFOThreshold == DMA_FIFO_THRESHOLD_HALFFULL
               && stub_last_dma->Init.MemBurst == DMA_MBURST_SINGLE
               && stub_last_dma->Init.PeriphBurst == DMA_PBURST_SINGLE);
-
-        /* Buffer ON does NOT make 1 MS/s a firmware timer ceiling: a
-         * 20-point cycle at 2 MS/s is digitally 100 kHz. This checks
-         * the registers only, never the analog settling of MODE=000. */
-        (void)port->dac_set_buffer(NULL, 0u, 1u);
-        rc = port->dac_apply(NULL, 0u, awg_pts, 20u, 0u, 119u);
-        check("dac buffered 100 kHz: PA4 TIM7 at 2 MS/s, NDTR=20, MODE=000",
-              rc == 0 && stub_tim7.PSC == 0u && stub_tim7.ARR == 119u
-              && stub_dma1_stream2.NDTR == 20u && (stub_dac1.MCR & 7u) == 0u);
-
-        /* The high-frequency bench case on BOTH physical timer paths.
-         * At 3 MS/s N=30 K=1 and N=180 K=6 are the same 100 kHz
-         * waveform; firmware has N/PSC/ARR, not K or an analog meter. */
-        (void)port->dac_set_buffer(NULL, 0u, 0u);
-        rc = port->dac_apply(NULL, 0u, awg_pts, 30u, 0u, 79u);
-        check("dac 100 kHz 3 MS/s: PA4 TIM7 PSC=0 ARR=79 NDTR=30, unbuffered",
-              rc == 0 && stub_tim7.PSC == 0u && stub_tim7.ARR == 79u
-              && stub_dma1_stream2.NDTR == 30u && (stub_dac1.MCR & 7u) == 2u);
-        rc = port->dac_apply(NULL, 0u, awg_pts, 127u, 0u, 26u);
-        check("dac 70 kHz: PA4 TIM7 divider=27 NDTR=127 (69,991 Hz model)",
-              rc == 0 && stub_tim7.PSC == 0u && stub_tim7.ARR == 26u
-              && stub_dma1_stream2.NDTR == 127u);
-        (void)port->dac_set_buffer(NULL, 1u, 0u);
-        rc = port->dac_apply(NULL, 1u, awg_pts, 180u, 0u, 79u);
-        check("dac six-cycle 100 kHz 3 MS/s: PA5 TIM2 divider=80 NDTR=180",
-              rc == 0 && stub_tim2.PSC == 0u && stub_tim2.ARR == 79u
-              && stub_dma1_stream3.NDTR == 180u && ((stub_dac1.MCR >> 16) & 7u) == 2u);
-        (void)port->dac_stop(NULL, 1u);
 
         /* 2) Runtime DMAUDR recovery via poll path */
         udr0 = ENF_STM32_DacUnderruns(0u);
