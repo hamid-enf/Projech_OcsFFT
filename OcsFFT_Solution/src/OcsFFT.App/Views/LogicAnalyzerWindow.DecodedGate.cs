@@ -31,6 +31,9 @@ namespace Enf.OcsFFT.App.Views
             public string Failure;
         }
         private DecodedGateCondition _gateStart, _gateEnd;
+        // Only post-match presentation sees this filter. The gate scanner
+        // always matches Start/End against the unfiltered decoded stream.
+        private DecodedValueIgnoreFilter _displayIgnore = DecodedValueIgnoreFilter.Parse(null);
         private DecodedIntervalGate _gate;
         private List<GateDecoderJob> _gateJobs;
         private int[] _gateFilters;
@@ -75,6 +78,7 @@ namespace Enf.OcsFFT.App.Views
             _gateFailure = null;
             if (DecodedGateCheck.IsChecked != true)
             {
+                _displayIgnore = DecodedValueIgnoreFilter.Parse(null);
                 if (GateRecordCheck.IsChecked == true)
                 {
                     HintText.Text = "Select Decoded display gate to enable Record.";
@@ -92,6 +96,7 @@ namespace Enf.OcsFFT.App.Views
                 _gateStart = DecodedGateCondition.Parse(GateStartBox.Text, GateFormat(GateStartFormat));
                 _gateEnd = string.IsNullOrWhiteSpace(GateEndBox.Text) ? null
                     : DecodedGateCondition.Parse(GateEndBox.Text, GateFormat(GateEndFormat));
+                _displayIgnore = DecodedValueIgnoreFilter.Parse(GateIgnoreBox.Text);
                 _gateRecord = GateRecordCheck.IsChecked == true;
                 if (_gateRecord && (string.IsNullOrEmpty(_gateFile)
                     || !string.Equals(Path.GetExtension(_gateFile), ".enfla", StringComparison.OrdinalIgnoreCase)))
@@ -122,7 +127,7 @@ namespace Enf.OcsFFT.App.Views
                 _gateRun++;
                 GateStatusText.Text = "Waiting for decoded start";
                 DecodedGateCheck.IsEnabled = GateRecordCheck.IsEnabled = GateChooseFileButton.IsEnabled = false;
-                GateStartBox.IsEnabled = GateEndBox.IsEnabled = false;
+                GateStartBox.IsEnabled = GateEndBox.IsEnabled = GateIgnoreBox.IsEnabled = false;
                 GateStartFormat.IsEnabled = GateEndFormat.IsEnabled = false;
                 DecodeButton.IsEnabled = false;
                 return true;
@@ -137,7 +142,7 @@ namespace Enf.OcsFFT.App.Views
         private void ReleaseDecodedGateControls()
         {
             DecodedGateCheck.IsEnabled = GateRecordCheck.IsEnabled = GateChooseFileButton.IsEnabled = true;
-            GateStartBox.IsEnabled = GateEndBox.IsEnabled = true;
+            GateStartBox.IsEnabled = GateEndBox.IsEnabled = GateIgnoreBox.IsEnabled = true;
             GateStartFormat.IsEnabled = GateEndFormat.IsEnabled = true;
             DecodeButton.IsEnabled = true;
         }
@@ -165,6 +170,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 oldest = _liveRecord.OldestAbsoluteSample;
                 newest = oldest + _liveRecord.Count;
+            }
+            if (_gate != null && _gate.Started && !_gate.RequiresEnd)
+            {
+                if (oldest > _gate.StartSample || newest - _gate.StartSample > LaSessionFile.MaxLaWords)
+                    FailDecodedGate("The displayed interval was evicted or exceeded the 50M-word limit.");
+                else if (_liveRate != _gateRate)
+                    FailDecodedGate("Board sample rate changed during the decoded interval.");
+                return;
             }
             if (oldest > _gateNext || (_gateNext > 0 && oldest > Math.Max(0, _gateNext - Math.Min(65536, Math.Max(128, _gateRate / 100)))))
             {
@@ -296,9 +309,9 @@ namespace Enf.OcsFFT.App.Views
             GateStatusText.Text = "STOP: " + reason;
             if (_liveRunning) StopLive(false);
             LaneChart.ClearAll();
-            string recordNote = _gateRecord ? " No .enfla file was saved." : " Display-only mode; recording was not requested.";
+            string recordNote = _gateRecord ? " No .enfla file was saved." : "";
             HintText.Text = "Decoded display gate stopped with warning: " + reason + recordNote;
-            MessageBox.Show(this, reason + "\n" + recordNote.TrimStart(),
+            MessageBox.Show(this, reason + recordNote,
                 "Decoded LA display gate stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
@@ -420,6 +433,17 @@ namespace Enf.OcsFFT.App.Views
         private void DrainStoppedGate()
         {
             if (_gate == null || _gateFailure != null) return;
+            if (_gate.Started && !_gate.RequiresEnd)
+            {
+                // No End to look for: the already-open interval runs to Stop.
+                // Capacity still bounds what can honestly be published.
+                long oldest, newest;
+                lock (_liveGate)
+                { oldest = _liveRecord.OldestAbsoluteSample; newest = oldest + _liveRecord.Count; }
+                if (oldest > _gate.StartSample || newest - _gate.StartSample > LaSessionFile.MaxLaWords)
+                    _gateFailure = "Decoded interval was evicted or exceeded the 50M-word limit before Stop.";
+                return;
+            }
             while (!_gate.Complete)
             {
                 long oldest, newest;

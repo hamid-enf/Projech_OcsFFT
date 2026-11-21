@@ -60,6 +60,26 @@ class FrozenDecoderGuides(unittest.TestCase):
         self.assertIn('ClickFrozenDecoder(e.GetPosition(this))', read(CHART / 'NativeLogicAnalyzerChart.cs'))
         self.assertIn('if (_frozenAtlas != null) DrawFrozenDecoderGuides(', read(CHART / 'NativeLogicAnalyzerChart.cs'))
 
+    def test_decoded_filter_opens_once_and_ignores_only_published_values(self):
+        core = read(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedValueIgnoreFilter.cs')
+        app = read(APP / 'LogicAnalyzerWindow.xaml.cs')
+        gate = read(APP / 'LogicAnalyzerWindow.DecodedGate.cs')
+        xaml = read(APP / 'LogicAnalyzerWindow.xaml')
+        self.assertIn('GateIgnoreBox', xaml)
+        self.assertIn('DecodedValueIgnoreFilter.Parse(GateIgnoreBox.Text)', gate)
+        self.assertIn('DecodedValueIgnoreFilter.Parse(GateIgnoreBox.Text)', app)
+        self.assertIn('_gate.Started && !_gate.RequiresEnd', gate)
+        self.assertIn('foreach (DecoderInstanceCfg inst in _instances) inst.LastResult = null;', app)
+        self.assertIn('if (_liveDirty && (_gateStart == null || (_gate != null && _gate.Started)))', app)
+        self.assertIn('if (result != null && !_displayIgnore.IsEmpty)', app)
+        self.assertLess(app.index('_displayIgnore.Apply(result)'), app.index('inst.LastResult = result;'))
+        self.assertIn('firstWindowSample += skip;', app)
+        self.assertIn('liveTimeOffset = Math.Max(0.0, firstWindowSample)', app)
+        self.assertIn('DecodedGateCondition.TryReadNumber', core)
+        self.assertIn('result.Annotations.RemoveAll', core)
+        self.assertIn('result.BitAnnotations.RemoveAll', core)
+        self.assertNotIn('_displayIgnore.Apply', gate)  # original stream owns Start/End
+
     def test_frozen_chrome_tracks_encoder_geometry_without_inventing_intervals(self):
         chart = read(CHART / 'NativeLogicAnalyzerChart.FrozenGuides.cs')
         encoder = read(ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs')

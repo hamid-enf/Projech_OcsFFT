@@ -14,7 +14,7 @@ The normal LA decoded gate and the hardware Trigger remain separate. This change
 
 ## Live decoded display gate (independent of Record)
 
-A capped *bit-cell chart guide* does not mean a decoded byte row is missing. The gate now rejects only explicit row/word truncation, using the decoder's actual warning text. It no longer searches for the substring `row` (also present in `Narrow`). When Record is unchecked, a real gate failure explicitly says **display-only; recording was not requested** rather than claiming a file save failed. The first interval remains safety-gated against actual row loss or evicted raw input. An end byte beginning at the exact end of the start match, including at a known seam, is now allowed; genuine overlap is refused. Core self-tests cover both edge cases. This does not change or clear hardware Trigger settings.
+A capped *bit-cell chart guide* does not mean a decoded byte row is missing. The gate now rejects only explicit row/word truncation, using the decoder's actual warning text. It no longer searches for the substring `row` (also present in `Narrow`). When Record is unchecked, a real gate failure reports only the cause; it says nothing about a file save that was never requested. The first interval remains safety-gated against actual row loss or evicted raw input. An end byte beginning at the exact end of the start match, including at a known seam, is now allowed; genuine overlap is refused. Core self-tests cover both edge cases. This does not change or clear hardware Trigger settings.
 
 ## Important limits / validation
 

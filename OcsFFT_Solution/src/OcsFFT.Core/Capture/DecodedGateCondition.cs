@@ -52,7 +52,14 @@ namespace Enf.OcsFFT.Core.Capture
         /// an explicit value do not qualify as a numeric observation.</summary>
         internal bool Matches(CaptureEvent entry)
         {
-            if (!Number.HasValue || entry == null || string.IsNullOrEmpty(entry.Label)
+            ulong value;
+            return Number.HasValue && TryReadNumber(entry, out value) && value == Number.Value;
+        }
+
+        internal static bool TryReadNumber(CaptureEvent entry, out ulong value)
+        {
+            value = 0;
+            if (entry == null || string.IsNullOrEmpty(entry.Label)
                 || !entry.EndSeconds.HasValue || double.IsNaN(entry.EndSeconds.Value)
                 || double.IsInfinity(entry.EndSeconds.Value)
                 || entry.EndSeconds.Value < entry.TimeSeconds)
@@ -65,10 +72,8 @@ namespace Enf.OcsFFT.Core.Capture
                 int end = start;
                 while (end < label.Length && Uri.IsHexDigit(label[end])) end++;
                 if (end == start || end - start > 16) return false;
-                ulong value;
                 return ulong.TryParse(label.Substring(start, end - start),
-                    NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value)
-                    && value == Number.Value;
+                    NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
             }
             return false;
         }

@@ -309,8 +309,8 @@
                              ToolTip="Optional independent raw end, e.g. D1=10. With an end, the range must close within the requested depth." />
                   </WrapPanel>
                   <WrapPanel Margin="0,5,0,0">
-                    <CheckBox x:Name="DecodedGateCheck" Content="Decoded display gate" VerticalAlignment="Center" Margin="0,0,8,0"
-                              ToolTip="Normal Live LA only. Hide all raw samples before the first decoded start match. This is NOT a hardware Trigger." />
+                    <CheckBox x:Name="DecodedGateCheck" Content="Decoded display filter" VerticalAlignment="Center" Margin="0,0,8,0"
+                              ToolTip="Normal Live or finite LA. Start opens the display once; without End it continues to manual Stop. Before Start nothing is published to the chart or normal decoder UI. A minimal matcher still decodes incoming bytes to find Start. Not a hardware Trigger." />
                     <TextBlock Text="start:" VerticalAlignment="Center" />
                     <ComboBox x:Name="GateStartFormat" SelectedIndex="0" Width="76" Margin="3,0,2,0">
                         <ComboBoxItem Content="Text"/><ComboBoxItem Content="Decimal"/><ComboBoxItem Content="Hex"/>
@@ -326,6 +326,13 @@
                     <Button x:Name="GateChooseFileButton" Content="Choose file..." Click="OnChooseGateFile" Margin="0,0,6,0" />
                     <TextBlock x:Name="GateFileText" VerticalAlignment="Center" Text="No file selected" FontSize="10" />
                     <TextBlock x:Name="GateStatusText" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="10" Text="" />
+                  </WrapPanel>
+                  <WrapPanel Margin="0,4,0,0">
+                    <TextBlock Text="Ignore decoded values (display only):" VerticalAlignment="Center" Margin="0,0,7,0" />
+                    <TextBox x:Name="GateIgnoreBox" Width="310" Height="54" AcceptsReturn="True"
+                             TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"
+                             ToolTip="One value per line, with explicit format: Text:A, Decimal:65, Hex:0x41. Text is one byte; numeric values may be wider. Hidden from decoded table, timeline and chart guides; raw waveform remains. Start/End still match the original stream." />
+                    <TextBlock Text="One typed value per line; raw waveform stays intact" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="10" />
                   </WrapPanel>
                   </StackPanel>
                 </Border>

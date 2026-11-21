@@ -44424,6 +44424,33 @@ steps:
                 splitGate.Feed(gateByte(0.011, "uart-rx", "0x69"));
                 SelfTest.Check(!splitGate.Started,
                     "Decoded LA interval: a byte pattern cannot bridge a known raw-data seam");
+                var startOnlyGate = new DecodedIntervalGate(ProtocolPattern.Text("A"), null, 1000.0);
+                startOnlyGate.Feed(gateByte(0.100, "uart-rx", "0x42"));
+                bool firstIgnored = !startOnlyGate.Started;
+                startOnlyGate.Feed(gateByte(0.101, "uart-rx", "0x41"));
+                startOnlyGate.Feed(gateByte(0.102, "uart-rx", "0x41"));
+                SelfTest.Check(firstIgnored && startOnlyGate.Started && !startOnlyGate.Complete
+                    && !startOnlyGate.RequiresEnd && startOnlyGate.StartSample == 101,
+                    "Decoded LA start-only filter opens once and does not re-arm at a later Start");
+                var ignoredBytes = DecodedValueIgnoreFilter.Parse("Text:3\nDecimal:65\nHex:0x42");
+                var displayResult = new DecoderResult();
+                displayResult.Rows.Add(new DecoderRow(0.001, 0.002, "byte", "0x33 '3'", 0));
+                displayResult.Rows.Add(new DecoderRow(0.002, 0.003, "byte", "0x41 'A'", 0));
+                displayResult.Rows.Add(new DecoderRow(0.003, 0.004, "byte", "0x43 'C'", 0));
+                displayResult.Annotations.Add(new DecoderAnnotation(0.001, 0.002, 0, "0x33"));
+                displayResult.Annotations.Add(new DecoderAnnotation(0.002, 0.003, 0, "0x41"));
+                displayResult.Annotations.Add(new DecoderAnnotation(0.003, 0.004, 0, "0x43"));
+                displayResult.BitAnnotations.Add(new DecoderAnnotation(0.0015, 0.0017, 0, "1"));
+                SelfTest.Check(ignoredBytes.Apply(displayResult) == 2
+                    && displayResult.Rows.Count == 1 && displayResult.Rows[0].Text == "0x43 'C'"
+                    && displayResult.Annotations.Count == 1 && displayResult.Annotations[0].Label == "0x43"
+                    && displayResult.BitAnnotations.Count == 0
+                    && !ignoredBytes.Matches("description 65", 0.0, 0.001)
+                    && DecodedValueIgnoreFilter.Parse("Decimal:4660").Matches("0x1234", 0.0, 0.001)
+                    && DecodedValueIgnoreFilter.Parse("Text:3").Matches("0x33", 0.0, 0.001)
+                    && !DecodedValueIgnoreFilter.Parse("Text:3").Matches("0x03", 0.0, 0.001)
+                    && DecodedValueIgnoreFilter.Parse("Decimal:3").Matches("0x03", 0.0, 0.001),
+                    "Decoded LA Ignore hides only explicit matching byte rows and owned chart guides");
                 var numericGate = new DecodedIntervalGate(
                     DecodedGateCondition.Parse("4660", "Decimal"),
                     DecodedGateCondition.Parse("0x5678", "Hex"), 1000.0);

@@ -847,7 +847,7 @@ namespace Enf.OcsFFT.App.Views
             _autoDecodeTimer.Tick += delegate
             {
                 _autoDecodeTimer.Stop();
-                if (_gateStart != null && _liveRunning) return; // dedicated forward scanner owns decoded-gate decisions
+                if (_gateStart != null && _liveRunning && (_gate == null || !_gate.Started)) return; // matcher only before Start
                 if (_capture == null && !_liveRunning) return;
                 if (_decodeInFlight) { _decodeRefreshRequested = true; return; }
                 if (_liveRunning && _liveClock.ElapsedMilliseconds < _liveDecodeNextAllowedMs)
@@ -3772,6 +3772,7 @@ namespace Enf.OcsFFT.App.Views
                     DecodedGateCondition.Parse(GateStartBox.Text, GateFormat(GateStartFormat));
                     if (!string.IsNullOrWhiteSpace(GateEndBox.Text))
                         DecodedGateCondition.Parse(GateEndBox.Text, GateFormat(GateEndFormat));
+                    DecodedValueIgnoreFilter.Parse(GateIgnoreBox.Text);
                     if (GateRecordCheck.IsChecked == true && (string.IsNullOrEmpty(_gateFile)
                         || !string.Equals(System.IO.Path.GetExtension(_gateFile), ".enfla", StringComparison.OrdinalIgnoreCase)))
                         throw new ArgumentException("Choose an .enfla destination before Capture.");
@@ -3798,6 +3799,9 @@ namespace Enf.OcsFFT.App.Views
             }
             int depth = SelectedDepth();
             _finiteGateArmed = DecodedGateCheck.IsChecked == true;
+            _displayIgnore = _finiteGateArmed
+                ? DecodedValueIgnoreFilter.Parse(GateIgnoreBox.Text)
+                : DecodedValueIgnoreFilter.Parse(null);
             if (_finiteGateArmed)
             {
                 _finiteGateStart = DecodedGateCondition.Parse(GateStartBox.Text, GateFormat(GateStartFormat));
@@ -3808,6 +3812,13 @@ namespace Enf.OcsFFT.App.Views
                 _capture = null;
                 ClearFrozenDecoderEvidence();
                 LaneChart.ClearAll(); // a previous capture is not a pre-match preview
+                _decodeRows.Clear(); _rowSources.Clear();
+                _visibleRows.Clear(); _visibleSources.Clear();
+                foreach (DecoderInstanceCfg inst in _instances) inst.LastResult = null;
+                DecodeList.Items.Clear();
+                DecodeCountText.Text = "Waiting for decoded Start";
+                ExportDecodeButton.IsEnabled = false;
+                RebuildTimeline(null);
                 GateStatusText.Text = "Finite decoded settings latched at Capture start";
             }
             uint[] words = null;
@@ -4132,6 +4143,8 @@ namespace Enf.OcsFFT.App.Views
         private void PublishCapture(uint[] words, int depth, string sourceName,
             double? recordRateHz = null, int? recordLanes = null, bool wordsAreUnfiltered = true)
         {
+            if (_gateStart == null && !_finiteGateArmed)
+                _displayIgnore = DecodedValueIgnoreFilter.Parse(null);
             // Re-reading the same raw array retains opaque loaded metadata;
             // a genuinely new capture starts a fresh session configuration.
             if (!_restoringSession && !object.ReferenceEquals(words, _rawWords))
@@ -4630,6 +4643,18 @@ namespace Enf.OcsFFT.App.Views
             ClearFrozenDecoderEvidence();
             LaneChart.SetCaptureSegments(0, 0);
             LaneChart.ClearAll();
+            if (_gateStart != null)
+            {
+                // A previous capture's decoded rows must not remain visible
+                // while the new gate is still waiting for its first Start.
+                _decodeRows.Clear(); _rowSources.Clear();
+                _visibleRows.Clear(); _visibleSources.Clear();
+                foreach (DecoderInstanceCfg inst in _instances) inst.LastResult = null;
+                DecodeList.Items.Clear();
+                DecodeCountText.Text = "Waiting for decoded Start";
+                ExportDecodeButton.IsEnabled = false;
+                RebuildTimeline(null);
+            }
             _liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(LiveTickMs) };
             _liveTimer.Tick += OnLiveTick;
             _liveTimer.Start();
@@ -5049,7 +5074,8 @@ namespace Enf.OcsFFT.App.Views
             AdvanceDecodedGate();
             if (!_liveRunning || _gateFailure != null) return;
             UpdateLiveText();
-            if (_liveDirty && _gateStart == null) ScheduleLiveAutoDecode();
+            if (_liveDirty && (_gateStart == null || (_gate != null && _gate.Started)))
+                ScheduleLiveAutoDecode();
             // R621 (§25.4 item 4): the age only becomes visible if someone
             // repaints it, and the only thing that used to repaint it was
             // a decode -- the very thing the gate is withholding. So the
@@ -5183,7 +5209,9 @@ namespace Enf.OcsFFT.App.Views
             // A live frame is a short tail of the retained record, NOT the
             // limit of zoom-out. The next tick can copy a wider tail, up to
             // the explicit chart budget, without stopping acquisition.
-            LaneChart.SetLiveAvailableSpan(Math.Min(count, LiveChartMaxTailSamples) / rate);
+            long visibleCount = _gateStart != null && _gate != null && _gate.Started
+                ? Math.Max(0L, absoluteBase + count - _gate.StartSample) : count;
+            LaneChart.SetLiveAvailableSpan(Math.Min(visibleCount, LiveChartMaxTailSamples) / rate);
             double t0 = (absoluteBase + count - tail.Length) / rate;
             double end = (absoluteBase + count) / rate;
             double tailSpan = tail.Length / rate;
@@ -5908,6 +5936,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _liveRecord = null;
             _livePushedSamples = 0;
+            _displayIgnore = DecodedValueIgnoreFilter.Parse(null);
             _capture = null;
             _rawWords = null;
             _rawRecordIsUnfiltered = false;
@@ -8108,6 +8137,9 @@ namespace Enf.OcsFFT.App.Views
 
         private string RunDecodersCore()
         {
+            // Decoding the condition itself is unavoidable, but no ordinary
+            // decoder pass may publish pre-Start samples to the table/chart.
+            if (_liveRunning && _gateStart != null && (_gate == null || !_gate.Started)) return null;
             if (_decodeInFlight)
             {
                 _decodeRefreshRequested = true;
@@ -8193,6 +8225,21 @@ namespace Enf.OcsFFT.App.Views
                         windowWords = new uint[wordCount];
                         Array.Copy(words, windowWords, wordCount);
                     }
+                    long firstWindowSample = absoluteBase + heldCount - wordCount;
+                    if (_gateStart != null && _gate != null && _gate.Started
+                        && _gate.StartSample > firstWindowSample)
+                    {
+                        int skip = (int)Math.Min(wordCount, _gate.StartSample - firstWindowSample);
+                        if (wordCount - skip < 2) return null;
+                        var afterStart = new uint[wordCount - skip];
+                        Array.Copy(windowWords, skip, afterStart, 0, afterStart.Length);
+                        windowWords = afterStart;
+                        var clippedSeams = new List<int>();
+                        foreach (int seam in liveSeams)
+                            if (seam > skip && seam < wordCount) clippedSeams.Add(seam - skip);
+                        liveSeams = clippedSeams.ToArray();
+                        firstWindowSample += skip;
+                    }
                     uint[] shown = LogicFilter.Apply(windowWords, ChannelCatalog.DigitalInputCount,
                         _laneMinSamples, 0, 0, liveSeams, out ignoredSuppressed);
                     decodeCapture = new LogicCapture(shown, snapshotRate, lanes)
@@ -8201,7 +8248,7 @@ namespace Enf.OcsFFT.App.Views
                     };
                     // R603 / D2: the dropped samples ARE elapsed stream time.
                     // Count alone froze every decode timestamp after a wrap.
-                    liveTimeOffset = Math.Max(0.0, absoluteBase + heldCount - wordCount) / snapshotRate;
+                    liveTimeOffset = Math.Max(0.0, firstWindowSample) / snapshotRate;
                     liveSnapshot = true;
                 }
             }
@@ -8565,6 +8612,13 @@ namespace Enf.OcsFFT.App.Views
                     if (activityBounded && result != null)
                     {
                         result.Warnings.Add("Activity scan bounded to first 250,000 samples for deep-record UI responsiveness");
+                    }
+                    if (result != null && !_displayIgnore.IsEmpty)
+                    {
+                        int hidden = _displayIgnore.Apply(result);
+                        if (hidden > 0)
+                            notes.Add(decoder.Name + ": " + hidden.ToString(CultureInfo.InvariantCulture)
+                                + " decoded byte row(s) hidden by the display-only Ignore list; raw samples unchanged");
                     }
                 }
                 catch (Exception ex)
