@@ -10270,6 +10270,17 @@ namespace Enf.OcsFFT.App.Views
             public ScpiMeasurement Measure(int channel)
             {
                 RunningMeasurements m = _owner._measurements[channel - 1];
+                // RunningMeasurements returns zeros before the first sample.
+                // SCPI must not report those defaults as a measured 0 V/Hz
+                // for an absent channel or a freshly cleared capture. Its
+                // not-measurable sentinel is generated from NaN by Core.
+                if (m.Count == 0)
+                    return new ScpiMeasurement
+                    {
+                        Count = 0, Mean = double.NaN, Min = double.NaN,
+                        Max = double.NaN, Vpp = double.NaN, Rms = double.NaN,
+                        FrequencyHz = double.NaN
+                    };
                 // The response measures retained samples, not the dial's
                 // next-run setpoint. Stopped live and file windows use the
                 // same rate identity as the on-screen frequency meter.
