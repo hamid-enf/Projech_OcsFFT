@@ -374,7 +374,7 @@
                             <TextBlock Text="DAC LUT:" VerticalAlignment="Center" Margin="8,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <ComboBox x:Name="DacLutResCombo" MinWidth="82" SelectedIndex="0"
-                                      ToolTip="Auto grows a closed loop toward 4096 points at low frequency, then reduces N as needed for the chosen buffered (1 MS/s) or unbuffered (24 MS/s) DAC path. K whole cycles and the frequency stay unchanged. Explicit 512..4096 points are validated, not silently sped beyond the selected rate.">
+                                      ToolTip="Auto grows the closed loop toward 4096 points at low frequency, then reduces N for the DAC rate. Buffer ON aims for the characterised 1 MS/s below 62.5 kHz; higher tones can use up to 2 MS/s with an explicit analog settling warning. Buffer OFF permits up to the unverified 24 MS/s firmware ceiling. K and pitch are preserved; manual LUTs are not silently shortened.">
                                 <ComboBoxItem Content="Auto (loop)" />
                                 <ComboBoxItem Content="512 pts" />
                                 <ComboBoxItem Content="1024 pts" />

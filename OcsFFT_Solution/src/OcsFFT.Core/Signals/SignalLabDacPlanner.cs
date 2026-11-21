@@ -522,14 +522,20 @@ namespace Enf.OcsFFT.Core.Signals
             int runtFloor = (recipe.RuntEveryNPulses > 1)
                 ? Math.Min(MaxTablePoints, recipe.RuntEveryNPulses * 16)
                 : 16;
+            if (!autoPoints && requestedPoints < runtFloor)
+            {
+                result.Refusal = "The selected table has " + requestedPoints + " points, but this runt pattern needs at least "
+                    + runtFloor + "; choose Auto or explicitly select a larger table.";
+                return result;
+            }
             int effectivePoints = autoPoints
                 ? SolveOptimalPointCount(timclkHz, loopHz, maxFreqHz, runtFloor, maxOutputFs)
-                : Math.Max(requestedPoints, runtFloor);
+                : requestedPoints;
             if (!needsDual && recipe.Kind == SignalRecipeKind.Arbitrary && recipe.Table != null
                 && recipe.Table.Length >= 16 && recipe.Table.Length <= MaxTablePoints)
             {
-                // Preserve exact sample-for-sample length of an uploaded/IFFT arbitrary LUT
-                // unless hardware DAC settling rate requires scaling it down.
+                // Arbitrary/IFFT data has an authored length. Never shorten it
+                // behind the user's back: that changes the content and pitch.
                 effectivePoints = recipe.Table.Length;
             }
             double maxAllowedFs = permitHighRate ? maxOutputFs : Math.Min(maxOutputFs,
@@ -537,6 +543,16 @@ namespace Enf.OcsFFT.Core.Signals
                     ? DacClock.SpecMaxFs : DacClock.MaxHardwareFs);
             if (effectivePoints * loopHz > maxAllowedFs)
             {
+                if (!autoPoints || (recipe.Kind == SignalRecipeKind.Arbitrary
+                    && recipe.Table != null && recipe.Table.Length >= 16))
+                {
+                    result.Refusal = "The explicitly selected/authored " + effectivePoints
+                        + "-point loop at " + loopHz.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " Hz needs " + (effectivePoints * loopHz).ToString("0.###", CultureInfo.InvariantCulture)
+                        + " S/s, above the selected " + maxAllowedFs.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " S/s DAC path. Choose Auto for a generated waveform, a shorter authored loop, or buffer OFF with a high-Z load.";
+                    return result;
+                }
                 int specCap = (int)Math.Floor(maxAllowedFs / loopHz);
                 if (specCap < 16) specCap = 16;
                 if (specCap < effectivePoints) effectivePoints = specCap;
@@ -815,7 +831,8 @@ namespace Enf.OcsFFT.Core.Signals
             string clip = plan.ClippedCount > 0
                 ? (" · CLIPPED " + plan.ClippedCount + "/" + plan.EffectivePoints + " pts")
                 : "";
-            string spec = c.RateAboveSpec ? " · unbuffered HS (>1 MS/s)" : "";
+            string spec = c.RateAboveSpec
+                ? " · [!] >1 MS/s: analog settling not guaranteed (check buffer mode and pin)" : "";
             string seam = " · seam ρ=" + plan.PostSeamRatio.ToString("0.00", CultureInfo.InvariantCulture)
                 + " (" + (plan.ContinuityNote ?? "ok") + ")";
             string routeName = plan.Route == SignalLabDacRoute.SumAB

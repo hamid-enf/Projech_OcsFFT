@@ -109,6 +109,17 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>The 12-bit DAC is specified to 1 Msps with its output
         /// buffer enabled (AN4566: full-scale settling ~1.7 µs typ).</summary>
         public const double SpecMaxFs = 1e6;
+        /// <summary>Opt-in-by-frequency buffered planning extension for high
+        /// tones: this is NOT a characterised analog bandwidth. The firmware
+        /// can pace faster, but above 1 MS/s the buffer may not settle.
+        /// Cap at 2 MS/s to permit 70/100 kHz with >=16 points/cycle
+        /// without needlessly driving the buffered analog path at 24 MS/s.</summary>
+        public const double BufferedHighFrequencyFs = 2e6;
+        public static double BufferedPlanningCeiling(double frequencyHz)
+        {
+            return frequencyHz > SpecMaxFs / 16.0
+                ? BufferedHighFrequencyFs : SpecMaxFs;
+        }
         /// <summary>Maximum STM32H743 DAC DMA update rate when the firmware
         /// bypasses the internal output buffer (MODE=010) and enables HFSEL
         /// for APB1=120 MHz (>80 MHz): 24 MS/s (240 MHz / 10), unlocking

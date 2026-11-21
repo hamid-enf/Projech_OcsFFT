@@ -1292,7 +1292,7 @@
                                 <TextBlock Text="Table:" VerticalAlignment="Center" Margin="0,0,4,0"
                                            Foreground="{DynamicResource Brush.TextDim}" />
                                 <ComboBox x:Name="BoardDacPointsCombo" Width="106"
-                                          ToolTip="Auto favors high resolution (up to 4096) at low frequency and reduces the table as the DAC sample-rate ceiling approaches. Buffer ON: &lt;= 1 MS/s; buffer OFF: &lt;= 24 MS/s with a suitable high-Z load. The actual timer rate and encoded wrap are checked before upload.">
+                                          ToolTip="Auto favors high resolution at low frequency. Buffer ON: aim &lt;= 1 MS/s; for tones above 62.5 kHz the timer may run up to 2 MS/s, ABOVE the characterised analog settling rate (measure pin amplitude/shape). Buffer OFF: firmware permits up to 24 MS/s with a suitable high-Z load; not bench-proven. Manual/authored LUTs are refused rather than silently shortened.">
                                     <ComboBoxItem Content="Auto (H743)" IsSelected="True" />
                                     <ComboBoxItem Content="250 pts" />
                                     <ComboBoxItem Content="500 pts" />

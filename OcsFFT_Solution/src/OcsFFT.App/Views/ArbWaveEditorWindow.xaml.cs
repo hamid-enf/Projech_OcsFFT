@@ -1411,7 +1411,11 @@ namespace Enf.OcsFFT.App.Views
             plan = null;
             double[] loop = ResolveXyAwareLoop(table, 4096, out fr, out note);
             if (loop == null) return null;
-            double maxFs = bufferMode == 0 ? DacClock.MaxHardwareFs : DacClock.SpecMaxFs;
+            // 1 MS/s is the buffer's characterised settling rate, not a
+            // firmware refusal. At >62.5 kHz, a 16-point cycle needs more;
+            // extend the buffered plan only to 2 MS/s and warn explicitly.
+            double maxFs = bufferMode == 0 ? DacClock.MaxHardwareFs
+                : DacClock.BufferedPlanningCeiling(target);
             if (SelectedDacLutResolution() == 0 && !HasIntactXyArtPair())
             {
                 plan = DacClock.SelectQualityLoop(timclk, target, fr.Cycles, 4096, maxFs);
@@ -1634,6 +1638,8 @@ namespace Enf.OcsFFT.App.Views
                     + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
                     + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture) + "% FS)"
                     + (clipped > 0 ? " · [!] " + clipped.ToString(CultureInfo.InvariantCulture) + " clipped" : " · 0 clipped")
+                    + (plan.RateAboveSpec && DacBufferMode() == 1
+                        ? " · [!] buffer ON >1 MS/s: analog settling NOT guaranteed" : "")
                     + (fr.CutLength > 4096 ? " · [!] >4096 LUT (select 512..4096 in DAC LUT)" : "");
             }
             // R282ak: the PLAN's audit line — every number the pin will
@@ -2032,7 +2038,7 @@ namespace Enf.OcsFFT.App.Views
                             ? " — [!] fs " + EngineeringFormat.Format(plan.Fs, "Hz")
                                 + (bufferMode == 0
                                     ? " above 1 Msps on the unbuffered path: use a high-Z load"
-                                    : " is above the DAC's 1 Msps buffered spec — untick \"DAC output buffer ON\" for the unbuffered path")
+                                    : " is above the buffer's characterised 1 MS/s settling rate; timer can run, but pin amplitude/shape must be measured")
                             : "");
                 }
                 catch (Exception ex)

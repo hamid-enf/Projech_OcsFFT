@@ -1419,6 +1419,93 @@ namespace Enf.OcsFFT.Core
                 && fastTone.ClockPlan.Fs <= DacClock.MaxHardwareFs
                 && DacClock.HasContinuousCodeSeam(fastTone.Codes),
                 "DAC quality: Signal Lab Auto uses 1000 buffered/near-4096 unbuffered points at 1 kHz without an encoded seam");
+            // Bench-reported 60/70/100 kHz regression: distinguish a
+            // deliberate buffered refusal from a timer error. 3 MS/s is
+            // a sample clock, not necessarily the waveform's frequency.
+            double[] hfTargets = { 60000.0, 70000.0, 100000.0 };
+            for (int hi = 0; hi < hfTargets.Length; hi++)
+            {
+                double hz = hfTargets[hi];
+                DacClock.DacClockPlan on = DacClock.SelectQualityLoop(240000000.0,
+                    hz, 1, 4096, DacClock.SpecMaxFs);
+                DacClock.DacClockPlan bufferedUi = DacClock.SelectQualityLoop(240000000.0,
+                    hz, 1, 4096, DacClock.BufferedPlanningCeiling(hz));
+                DacClock.DacClockPlan off = DacClock.SelectQualityLoop(240000000.0,
+                    hz, 1, 4096, DacClock.MaxHardwareFs);
+                SelfTest.Check((hz == 60000.0 ? on.Path != "refused" : on.Path == "refused")
+                    && bufferedUi.Path != "refused" && bufferedUi.LoopLength >= 16
+                    && bufferedUi.Fs <= DacClock.BufferedPlanningCeiling(hz)
+                    && Math.Abs(bufferedUi.ErrorPpm) < 2000.0
+                    && (hz == 60000.0 || bufferedUi.RateAboveSpec)
+                    && off.Path != "refused" && off.LoopLength >= 16
+                    && off.LoopLength <= 4096 && off.Fs <= DacClock.MaxHardwareFs
+                    && Math.Abs(off.ErrorPpm) < 1000.0
+                    && Math.Abs(off.Cycles * 240000000.0 /
+                        (off.LoopLength * (off.Psc + 1.0) * (off.Arr + 1.0)) - off.Fout) < 1e-7,
+                    "DAC 60/70/100 kHz: hard 1 MS/s spec refusal vs limited buffered 2 MS/s extension and unbuffered register-derived pitch; no pin measurement");
+            }
+            DacClock.DacClockPlan subHz = DacClock.SelectQualityLoop(240000000.0,
+                0.1, 1, 4096, DacClock.SpecMaxFs);
+            DacClock.DacClockPlan ceiling = DacClock.SelectQualityLoop(240000000.0,
+                1500000.0, 1, 4096, DacClock.MaxHardwareFs);
+            DacClock.DacClockPlan beyond = DacClock.SelectQualityLoop(240000000.0,
+                1600000.0, 1, 4096, DacClock.MaxHardwareFs);
+            SelfTest.Check(subHz.Path != "refused" && subHz.LoopLength >= 3900
+                && Math.Abs(subHz.ErrorPpm) <= 50.0
+                && ceiling.Path == "exact" && ceiling.LoopLength == 16
+                && ceiling.Fs == DacClock.MaxHardwareFs && beyond.Path == "refused",
+                "DAC model full requested range: 0.1 Hz dense LUT; 1.5 MHz 16-point unbuffered limit; above-limit refusal");
+            var sourceAtThreeM = new double[180];
+            for (int i = 0; i < sourceAtThreeM.Length; i++)
+                sourceAtThreeM[i] = 1.65 + Math.Sin(2.0 * Math.PI * i / 30.0);
+            LoopSeam.FirstReturnReport hfReturn;
+            double[] hfFirst = LoopSeam.CutToFirstReturn(sourceAtThreeM, 16, 4096, out hfReturn);
+            DacClock.DacClockPlan threeM = DacClock.Solve(240000000.0, 100000.0,
+                hfReturn.CutLength, hfReturn.Cycles);
+            DacClock.DacClockPlan threeM6 = DacClock.Solve(240000000.0, 100000.0, 180, 6);
+            SelfTest.Check(hfFirst != null && hfReturn.Path == "exact"
+                && hfReturn.CutLength == 30 && hfReturn.Cycles == 1
+                && threeM.Path == "exact" && threeM6.Path == "exact"
+                && threeM.Fs == 3000000.0 && threeM6.Fs == 3000000.0
+                && threeM.Fout == threeM6.Fout && threeM.Fout == 100000.0,
+                "DAC 3 MS/s: 30 samples/cycle or 180 samples/6 cycles both produce 100 kHz, not 3 MHz / 180");
+            var hfRecipe = new SignalRecipe { Kind = SignalRecipeKind.Tones,
+                SampleRateHz = 3000000.0, Tones = new List<ToneRecipe>
+                { new ToneRecipe { FrequencyHz = 100000.0, Amplitude = 1.0, Shape = WaveShape.Sine } } };
+            SignalLabDacPlan hfOn = SignalLabDacPlanner.PlanWithMath(hfRecipe,
+                SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 0, 3.3, true,
+                true, 240000000.0, null, false, false, DacClock.BufferedHighFrequencyFs, true);
+            SignalLabDacPlan hfOff = SignalLabDacPlanner.PlanWithMath(hfRecipe,
+                SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 0, 3.3, true,
+                true, 240000000.0, null, false, false, DacClock.MaxHardwareFs, true, true);
+            SignalLabDacPlan hfManual = SignalLabDacPlanner.PlanWithMath(hfRecipe,
+                SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 250, 3.3, true,
+                true, 240000000.0, null, false, false, DacClock.MaxHardwareFs, true, true);
+            SignalLabDacPlan hfThreeM = SignalLabDacPlanner.PlanWithMath(hfRecipe,
+                SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 30, 3.3, true,
+                true, 240000000.0, null, false, false, DacClock.MaxHardwareFs, true, true);
+            hfRecipe.Tones[0].FrequencyHz = 70000.0;
+            SignalLabDacPlan lab70On = SignalLabDacPlanner.PlanWithMath(hfRecipe,
+                SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 0, 3.3, true,
+                true, 240000000.0, null, false, false, DacClock.BufferedHighFrequencyFs, true);
+            SignalLabDacPlan lab70Off = SignalLabDacPlanner.PlanWithMath(hfRecipe,
+                SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 0, 3.3, true,
+                true, 240000000.0, null, false, false, DacClock.MaxHardwareFs, true, true);
+            SelfTest.Check(hfOn.Ok && hfOn.ClockPlan.RateAboveSpec
+                && hfOn.ClockPlan.Fs <= DacClock.BufferedHighFrequencyFs
+                && Math.Abs(hfOn.ClockPlan.Fout - 100000.0) < 1.0
+                && lab70On.Ok && lab70On.ClockPlan.RateAboveSpec
+                && lab70On.ClockPlan.Fs <= DacClock.BufferedHighFrequencyFs
+                && Math.Abs(lab70On.ClockPlan.ErrorPpm) < 1000.0
+                && lab70Off.Ok && Math.Abs(lab70Off.ClockPlan.ErrorPpm) < 1000.0
+                && hfThreeM.Ok && hfThreeM.EffectivePoints == 30
+                && hfThreeM.ClockPlan.Fs == 3000000.0
+                && hfThreeM.ClockPlan.Fout == 100000.0
+                && hfOff.Ok && hfOff.EffectivePoints >= 16
+                && Math.Abs(hfOff.ClockPlan.Fout - 100000.0) < 1.0
+                && DacClock.HasContinuousCodeSeam(hfOff.Codes)
+                && !hfManual.Ok && hfManual.Refusal.Contains("250-point"),
+                "Signal Lab 70/100 kHz: buffered up to 2 MS/s with settling warning, unbuffered timer/encoded seam valid in model; manual overspeed refused instead of silently shortening 250 points");
             DacClock.DacClockPlan dcInv = DacClock.Solve(240000000.0, 1000.0, 1008, 21);
             SelfTest.Check(dcInv.Path == "exact" && dcInv.Psc == 49 && dcInv.Arr == 99
                 && Math.Abs(dcInv.Fs - 48000.0) <= 1e-9,

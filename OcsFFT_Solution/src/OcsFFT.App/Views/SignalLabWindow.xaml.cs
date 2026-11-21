@@ -4457,7 +4457,11 @@ namespace Enf.OcsFFT.App.Views
             bool an4566Span = BoardDacAn4566Check != null && BoardDacAn4566Check.IsChecked == true;
             bool enforceSeamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
             byte bufferMode = BoardDacBufferMode();
-            double dacRateCeiling = bufferMode == 0 ? DacClock.MaxHardwareFs : DacClock.SpecMaxFs;
+            // The 1 MS/s buffered settling spec is not the timer's hard
+            // cutoff. The planner itself keeps <=1 MS/s when possible;
+            // for >62.5 kHz it may use up to 2 MS/s with an analog warning.
+            double dacRateCeiling = bufferMode == 0 ? DacClock.MaxHardwareFs
+                : DacClock.BufferedHighFrequencyFs;
             SignalLabMathOp mathOp = SelectedMathOp();
 
             CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
