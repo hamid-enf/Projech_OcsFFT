@@ -10044,10 +10044,21 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (device == null) return;   // GPT-F06: a device-less run — the machine retired its drain + bundle all the same
                         bool stopConfirmed = false;
+                        bool tailMarkerObserved = false;
                         try
                         {
                         string stopFailure = null;
-                        try { device.Stop(); stopConfirmed = true; }
+                        try
+                        {
+                            // Opt-in RAW capture must stay subscribed while
+                            // the board flushes data after STOP ACK. Legacy
+                            // runs retain their original Stop behaviour.
+                            if (rawArchive != null && device is Enf.OcsFFT.Transport.EnfDevice)
+                                tailMarkerObserved = ((Enf.OcsFFT.Transport.EnfDevice)device)
+                                    .StopAndObserveTail(1500);
+                            else device.Stop();
+                            stopConfirmed = true;
+                        }
                         catch (Exception ex)
                         {
                             stopFailure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
@@ -10197,7 +10208,7 @@ namespace Enf.OcsFFT.App.Views
                             // orphan a writer or let the next Run reuse it.
                             if (rawArchive != null)
                             {
-                                try { rawArchive.CloseAndReport(stopConfirmed); }
+                                try { rawArchive.CloseAndReport(stopConfirmed, tailMarkerObserved); }
                                 catch (Exception ex) { Log.Error("RAW archive completion failed; run is incomplete.", ex); }
                             }
                         }

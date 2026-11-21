@@ -452,6 +452,74 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        private static void CheckArchiveStopMarker()
+        {
+            // Firmware sends its EOS *after* STOP ACK, on the old UDP SID.
+            // A normal Stop retires the SID immediately; the archive opt-in
+            // instead gives that final data packet time to reach its callback.
+            var fake = new FakeEnfBoard();
+            using (var dev = new EnfDevice(fake, fake.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                int codes = 0;
+                dev.RawAdcAvailable += delegate(object sender, EnfRawAdcEventArgs e)
+                { Interlocked.Add(ref codes, e.Codes[0].Length); };
+                dev.Start();
+                ushort flags = (ushort)(1 | (EnfProtocol.FmtI8 << 1));
+                fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
+                    EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, new byte[] { 1, 2 })));
+                using (var ack = new ManualResetEvent(false))
+                {
+                    fake.AfterStopAck = delegate { ack.Set(); }; // after the fake's STOP ACK
+                    Exception senderFailure = null;
+                    var senderThread = new Thread(delegate()
+                    {
+                        try
+                        {
+                            if (!ack.WaitOne(1000)) throw new InvalidOperationException("STOP ACK not observed");
+                            Thread.Sleep(25); // exercise actual post-ACK wait, not a pre-ACK EOS
+                            fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 1),
+                                EnfTestBytes.U32(1000002), new byte[4], EnfProtocol.Chunk(0, new byte[] { 3, 4 })));
+                            fake.PushEos(2, 4, 4);
+                        }
+                        catch (Exception ex) { senderFailure = ex; }
+                    });
+                    senderThread.Start();
+                    bool marker = dev.StopAndObserveTail(1000);
+                    senderThread.Join();
+                    SelfTest.Check(senderFailure == null && marker && Volatile.Read(ref codes) == 4
+                        && dev.LastEndOfSession != null && dev.LastEndOfSession.Sid == 1
+                        && dev.DseqGaps == 0 && dev.State == DeviceState.Idle,
+                        "RAW archive STOP keeps SID and callback live through post-ACK data + same-SID EOS");
+                }
+            }
+            var withoutMarker = new FakeEnfBoard();
+            using (var dev = new EnfDevice(withoutMarker, withoutMarker.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.Start();
+                // A valid-looking END on an unrelated SID must not satisfy
+                // the pending STOP for this run.
+                withoutMarker.AfterStopAck = delegate
+                {
+                    withoutMarker.Source.Raise(EnfTestBytes.Concat(
+                        EnfProtocol.StreamHeader(2, 0, 0),
+                        EnfProtocol.Chunk(EnfProtocol.ChEndOfSession,
+                            EnfTestBytes.Concat(EnfTestBytes.U32(7), EnfTestBytes.U32(7)))));
+                };
+                bool marker = dev.StopAndObserveTail(25);
+                SelfTest.Check(!marker && dev.LastEndOfSession == null
+                    && dev.State == DeviceState.Idle && dev.LastFinals.Valid,
+                    "STOP ACK or foreign-SID EOS never certifies this run's terminal boundary");
+            }
+        }
+
         public static void Run()
         {
             SelfTest.Section("Transport/ENF device (R248)");
@@ -460,6 +528,7 @@ namespace Enf.OcsFFT.Transport
             CheckB3LinkBudgetAndStartFault();
             CheckB1StartupBuffering();
             CheckRawAdcArchiveHandoff();
+            CheckArchiveStopMarker();
 
             var gridParser = new EnfStreamParser();
             gridParser.ConfigureLegacyGrid(1, 3);
@@ -2258,6 +2327,7 @@ namespace Enf.OcsFFT.Transport
         public bool DoubleRespond;   // R62 (S1-16's cache law): re-emit every response twice — the straggler laws must survive it
         public bool CorruptEcho;
         public byte AcqStopStatus = EnfProtocol.StOk; // injected physical STOP refusal
+        public Action AfterStopAck; // optional archive-tail ordering witness
         public byte AcqStartStatus = EnfProtocol.StOk;
         public byte[] AcqStartFaultBody = new byte[0];
         public bool OmitSampleTimeEcho; // old STM32 firmware skips the optional SMP tag
@@ -2602,6 +2672,7 @@ namespace Enf.OcsFFT.Transport
                         AcqStopStatus == EnfProtocol.StOk
                             ? EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000))
                             : new byte[0]);
+                    if (AfterStopAck != null) AfterStopAck();
                     break;
                 case EnfProtocol.CmdSetDac:
                 {

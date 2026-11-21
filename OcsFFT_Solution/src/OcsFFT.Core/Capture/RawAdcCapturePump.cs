@@ -1,6 +1,6 @@
-// Dedicated disk handoff for exact ADC-code blocks. This is deliberately
-// not wired to the Scope yet: the producer must remain subscribed through a
-// verified physical STOP tail before Complete can truthfully close the run.
+// Dedicated disk handoff for exact ADC-code blocks. The Scope's opt-in RAW
+// archive owns it across its STOP/EOS wait; Complete only seals the received
+// file prefix. The physical acquisition tail remains unproven by this seal.
 using System;
 using System.Collections.Generic;
 using System.Threading;

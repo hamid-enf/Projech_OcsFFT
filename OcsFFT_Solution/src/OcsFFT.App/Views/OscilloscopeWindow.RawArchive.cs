@@ -174,10 +174,10 @@ namespace Enf.OcsFFT.App.Views
             public void AbortStart()
             {
                 _board.RawAdcAvailable -= _onFrame;
-                System.Threading.Tasks.Task.Run(delegate { CloseAndReport(false); });
+                System.Threading.Tasks.Task.Run(delegate { CloseAndReport(false, false); });
             }
 
-            public void CloseAndReport(bool stopConfirmed)
+            public void CloseAndReport(bool stopConfirmed, bool tailMarkerObserved)
             {
                 _board.RawAdcAvailable -= _onFrame;
                 lock (_gate)
@@ -186,7 +186,8 @@ namespace Enf.OcsFFT.App.Views
                     while (_inFlight != 0) Monitor.Wait(_gate);
                 }
                 long refused = 0, accepted = 0, written = 0, gapBoundaries = 0;
-                bool allFiles = true;
+                bool allFiles = true, sameChannelCounts = true, estimatedIndex = false;
+                long perChannel = -1, firstIndex = -1;
                 for (int i = 0; i < _pumps.Length; i++)
                 {
                     RawAdcCapturePump pump = _pumps[i];
@@ -204,7 +205,11 @@ namespace Enf.OcsFFT.App.Views
                             RawAdcInspection file = RawAdcJournal.Inspect(_paths[i], null);
                             allFiles &= file.Sealed && file.Samples == pump.WrittenSamples
                                 && file.Channel == _channels[i] && file.ResolutionBits == _bits
-                                && file.CodeBits == (_bits == 8 ? 8 : 16);
+                                && file.CodeBits == (_bits == 8 ? 8 : 16)
+                                && file.SampleRateHz == _rate;
+                            if (perChannel < 0) { perChannel = file.Samples; firstIndex = file.FirstIndex; }
+                            else sameChannelCounts &= file.Samples == perChannel && file.FirstIndex == firstIndex;
+                            estimatedIndex |= file.IndexEstimated;
                             gapBoundaries += file.IndexGaps;
                         }
                         catch (Exception ex)
@@ -223,11 +228,31 @@ namespace Enf.OcsFFT.App.Views
                     failed = _failedSamples;
                     frames = _observedFrames;
                 }
+                EnfSessionFinals finals = _board.LastFinals;
+                EnfEndOfSession eos = _board.LastEndOfSession;
+                // Board finals and EOS are u32 LOW words. Compare only when
+                // the observed per-channel grid fits one word and is not
+                // already inconsistent. A hidden 2^32 wrap remains possible.
+                bool comparable = finals.Valid && perChannel >= 0 && perChannel < (1L << 32)
+                    && finals.Produced >= finals.Dropped
+                    && finals.Sent == finals.Produced - finals.Dropped;
+                bool countMatches = comparable && sameChannelCounts
+                    && perChannel == finals.Sent && perChannel == _board.SamplesEmitted
+                    && (perChannel == 0 ? firstIndex == -1 : firstIndex == 0);
+                bool eosMatches = tailMarkerObserved && eos != null && finals.Valid
+                    && eos.Produced == finals.Produced && eos.Sent == finals.Sent;
                 bool anomalies = failure != null || failed != 0 || refused != 0
-                    || gapBoundaries != 0 || !allFiles || !stopConfirmed
-                    || _board.DseqGaps != 0 || _board.WireGapSamples != 0
-                    || !_board.LastFinals.Valid || _board.LastFinals.Dropped != 0;
-                string result = "RAW ADC archive — " + (anomalies ? "INCOMPLETE / LOSS OBSERVED" : "file prefix verified; PHYSICAL TAIL UNVERIFIED")
+                    || gapBoundaries != 0 || estimatedIndex || !allFiles || !stopConfirmed
+                    || !tailMarkerObserved || !eosMatches || !countMatches
+                    || _board.DseqGaps != 0 || _board.DseqGapsSaturated
+                    || _board.OutOfOrderDatagrams != 0
+                    || _board.AmbiguousSequenceDatagrams != 0 || _board.WireGapSamples != 0
+                    || _board.WireAxisEstimated || _board.MalformedDatagrams != 0
+                    || _board.UnpositionableAxisFrames != 0 || _board.OverflowEvents != 0
+                    || _board.StartupUnbufferedDatagrams != 0 || finals.Dropped != 0;
+                string result = "RAW ADC archive — " + (anomalies
+                    ? "INCOMPLETE / INTEGRITY NOT VERIFIED"
+                    : "file prefix + EOS/u32 counts agree; PHYSICAL TAIL STILL UNPROVEN")
                     + ": " + DirectoryPath + "; frames=" + frames.ToString(CultureInfo.InvariantCulture)
                     + " accepted=" + accepted.ToString(CultureInfo.InvariantCulture)
                     + " written=" + written.ToString(CultureInfo.InvariantCulture)
@@ -235,9 +260,14 @@ namespace Enf.OcsFFT.App.Views
                     + " callback-unaccepted(at least)=" + failed.ToString(CultureInfo.InvariantCulture)
                     + " index-gap-boundaries=" + gapBoundaries.ToString(CultureInfo.InvariantCulture)
                     + " wire-dseq-gaps=" + _board.DseqGaps.ToString(CultureInfo.InvariantCulture)
-                    + " stop-ACK=" + stopConfirmed + " verified-files=" + allFiles
+                    + " stop-ACK=" + stopConfirmed + " eos-observed=" + tailMarkerObserved
+                    + " eos-vs-stop=" + eosMatches
+                    + " board-vs-file-u32=" + (comparable ? (countMatches ? "match" : "MISMATCH") : "unknown")
+                    + " per-channel=" + perChannel.ToString(CultureInfo.InvariantCulture)
+                    + " first-index=" + firstIndex.ToString(CultureInfo.InvariantCulture)
+                    + " index-estimated=" + estimatedIndex + " verified-files=" + allFiles
                     + (failure != null ? " reason=" + failure : "")
-                    + ". No end-to-end lossless claim; UDP STOP tail and board u32 finals are not sufficient proof.";
+                    + ". An EOS + u32 comparison cannot rule out a full counter wrap, physical DMA loss or unobserved UDP loss.";
                 if (anomalies) Enf.OcsFFT.Core.Log.Warn(result);
                 else Enf.OcsFFT.Core.Log.Info(result);
                 _scope.Dispatcher.BeginInvoke(new Action(delegate

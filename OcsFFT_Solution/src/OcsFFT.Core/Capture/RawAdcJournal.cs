@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.Core.Capture
         public long Blocks;
         public long IndexGaps;
         public bool IndexEstimated;
+        public long FirstIndex = -1; // -1 means the file contains no ADC codes
         // Sealed means the FILE ended cleanly. It does not certify that the
         // board sent every sample, the UDP link delivered it, or the Scope
         // consumed the acquisition tail.
@@ -261,6 +262,7 @@ namespace Enf.OcsFFT.Core.Capture
                         size != BlockFixedBytes + count * (codeBits / 8) || first < 0 || first > long.MaxValue - count ||
                         (hasIndex && first < nextIndex) || info.Samples > long.MaxValue - count)
                         throw new InvalidDataException("Invalid ADC block grid or size.");
+                    if (!hasIndex) info.FirstIndex = first;
                     if (hasIndex && first > nextIndex) info.IndexGaps++;
                     info.IndexEstimated |= flags != 0;
                     // Verification-only scans must not allocate a short[]

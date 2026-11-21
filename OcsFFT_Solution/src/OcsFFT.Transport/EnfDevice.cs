@@ -616,6 +616,14 @@ namespace Enf.OcsFFT.Transport
         public string EchoedAcqSummary { get { lock (_gate) { return _echoedAcqSummary; } } }
         private byte _seq = 0x21;             // distinct seqs, cache-law safety
         private byte _sid;                    // 0 = none
+        // A STOP ACK and the session's UDP EOS are different messages. Keep
+        // the live SID until the optional archive caller observes the marker
+        // (or a bounded timeout); notify only AFTER frame callbacks return.
+        private EnfEndOfSession _publishedEndOfSession;
+        public EnfEndOfSession LastEndOfSession
+        {
+            get { lock (_gate) return _publishedEndOfSession; }
+        }
         // START has no known SID until its UDP control response is parsed.
         // Retain bounded, owned datagram copies until then and during ordered
         // replay. The shadow parser forwards control responses immediately;
@@ -755,6 +763,10 @@ namespace Enf.OcsFFT.Transport
         // ---- honesty accounting (read after Stop; parser counters) --------
         public int DseqGaps { get { lock (_gate) { return _parser.DseqGaps; } } }
         public bool DseqGapsSaturated { get { lock (_gate) { return _parser.DseqGapsSaturated; } } }
+        /// <summary>Whole datagrams rejected behind this run's SID ledger.
+        /// A zero gap counter alone cannot license a lossless claim when a
+        /// unique out-of-order packet was discarded.</summary>
+        public int OutOfOrderDatagrams { get { lock (_gate) { return _parser.OutOfOrderDatagrams; } } }
         /// <summary>A presumed gap or ambiguous ordering has made later
         /// absolute indices estimates. False is not proof of continuity.</summary>
         public bool WireAxisEstimated { get { lock (_gate) { return _wireAxisEstimated; } } }
@@ -2125,6 +2137,7 @@ namespace Enf.OcsFFT.Transport
                 // Finals belong to one completed STOP only. Once a fresh
                 // START is attempted, an older response cannot describe it.
                 LastFinals = default(EnfSessionFinals); // START epoch
+                _publishedEndOfSession = null;
                 _lastPreferPackedRaw = preferPackedRaw;
                 _packedRawActive = false;
                 if (preferPackedRaw && _config != null && _config.Transfer == EnfProtocol.TmRaw)
@@ -2277,8 +2290,23 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        public void Stop()
+        public void Stop() { StopCore(false, 0); }
+
+        /// <summary>Opt-in archive STOP: wait off the UI thread for the
+        /// firmware's same-SID UDP END_OF_SESSION after STOP ACK. The SID
+        /// remains live during the wait so late data callbacks can reach
+        /// the archive. False means the marker was not seen before timeout.
+        /// Even true is NOT proof of lossless delivery: compare independent
+        /// counts, sequence gaps, writer verdict and board overflows.</summary>
+        public bool StopAndObserveTail(int timeoutMs)
         {
+            if (timeoutMs < 0) throw new ArgumentOutOfRangeException("timeoutMs");
+            return StopCore(true, timeoutMs);
+        }
+
+        private bool StopCore(bool observeTail, int timeoutMs)
+        {
+            byte stoppingSid;
             lock (_gate)
             {
                 // Never enqueue a second STOP behind the first: it can
@@ -2295,7 +2323,8 @@ namespace Enf.OcsFFT.Transport
                 // attempt STOP once; retain Faulted until Close, and never
                 // promise the board stopped when its acknowledgement is lost.
                 else if (_state != DeviceState.Streaming
-                    && !(_state == DeviceState.Faulted && _sid != 0)) return; // otherwise a no-op
+                    && !(_state == DeviceState.Faulted && _sid != 0)) return false; // otherwise a no-op
+                stoppingSid = _sid;
                 _stopping = true;
                 // Invalidate before waiting: a timeout or failed STOP cannot
                 // leave an earlier session's finals looking current.
@@ -2328,6 +2357,7 @@ namespace Enf.OcsFFT.Transport
                     }
                     throw;
                 }
+                bool markerObserved = false;
                 lock (_gate)
                 {
                     _logicAdcStopUnconfirmed = false;
@@ -2340,11 +2370,29 @@ namespace Enf.OcsFFT.Transport
                         LastFinals.Dropped = ReadU32(response.Body, 8);
                         LastFinals.Valid = true;
                     }
+                    // Firmware flushes the last data, sends the STOP ACK,
+                    // then emits END_OF_SESSION on the same UDP SID. Leave
+                    // the RAW callback live through that bounded interval.
+                    // The marker is signalled only after its datagram's
+                    // receive callbacks have finished, not just parsed.
+                    if (observeTail && stoppingSid != 0 && _state == DeviceState.Streaming)
+                    {
+                        var clock = System.Diagnostics.Stopwatch.StartNew();
+                        while (_publishedEndOfSession == null)
+                        {
+                            long remaining = timeoutMs - clock.ElapsedMilliseconds;
+                            if (remaining <= 0) break;
+                            Monitor.Wait(_gate, (int)remaining);
+                        }
+                        markerObserved = _publishedEndOfSession != null
+                            && _publishedEndOfSession.Sid == stoppingSid;
+                    }
                     _sid = 0;
                     _packedRawActive = false;
                     if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                         _state = DeviceState.Idle;
                 }
+                return markerObserved;
             }
             finally
             {
@@ -2584,6 +2632,7 @@ namespace Enf.OcsFFT.Transport
             EnfStats stats = null;
             List<EnfFftResults> fftEvents = null;
             EnfEndOfSession eos = null;       // GPT-F03: the session's own truth
+            bool eosForLiveSid = false;
             string eosWireLine = null;
             string gapWireLine = null;        // GPT-F01: the wire-hole naming (fires outside the lock)
             string malformedWireLine = null;
@@ -2737,6 +2786,7 @@ namespace Enf.OcsFFT.Transport
                     {
                         eos = _parser.EndOfSession;
                         _parser.EndOfSession = null;
+                        eosForLiveSid = live && eos.Sid == _sid;
                         eosWireLine = "EOS: device produced=" + eos.Produced + " sent=" + eos.Sent
                             + " (u32 low words) — host datagrams=" + _datagramsReceived
                             + " malformed=" + _parser.MalformedDatagrams
@@ -3039,6 +3089,21 @@ namespace Enf.OcsFFT.Transport
                     {
                         FireError("EndOfSessionReceived consumer failed: "
                             + ex.Message, ex);
+                    }
+                }
+                // STOP may now retire the live SID. Publish only after all
+                // callbacks for this accepted marker (and preceding frames
+                // in this datagram) have returned. Never treat a prior SID's
+                // stray EOS as this run's terminal boundary.
+                if (eosForLiveSid)
+                {
+                    lock (_gate)
+                    {
+                        if (_sid == eos.Sid && _state == DeviceState.Streaming)
+                        {
+                            _publishedEndOfSession = eos;
+                            Monitor.PulseAll(_gate);
+                        }
                     }
                 }
                 if (wireTap.Length != 0) PublishWireLine(wireTap, eosWireLine);

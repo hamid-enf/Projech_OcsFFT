@@ -43,7 +43,8 @@ namespace Enf.OcsFFT.Core
                     bool identical = inspection.Sealed && inspection.ResolutionBits == width
                         && inspection.CodeBits == codeBits && inspection.SampleRateHz == 3000000
                         && inspection.Samples == n && inspection.Blocks == 3
-                        && inspection.IndexGaps == 0 && !inspection.IndexEstimated
+                        && inspection.IndexGaps == 0 && inspection.FirstIndex == 0
+                        && !inspection.IndexEstimated
                         && observed.Count == codes.Length;
                     for (int i = 0; i < codes.Length && identical; i++) identical = codes[i] == observed[i];
                     SelfTest.Check(identical,
@@ -66,8 +67,17 @@ namespace Enf.OcsFFT.Core
                     writer.Seal();
                 }
                 RawAdcInspection g = RawAdcJournal.Inspect(gaps, null);
-                SelfTest.Check(g.Sealed && g.IndexGaps == 1 && g.IndexEstimated,
+                SelfTest.Check(g.Sealed && g.IndexGaps == 1 && g.IndexEstimated && g.FirstIndex == 0,
                     "journal retains detected index holes and estimated-axis provenance without inventing samples");
+                string lateStart = Path.Combine(dir, "late-start.enfraw");
+                using (var writer = new RawAdcJournal(lateStart, "CH1", 8, 8, 1000000))
+                {
+                    writer.Append(7, false, new short[] { 17 }, 0, 1);
+                    writer.Seal();
+                }
+                RawAdcInspection late = RawAdcJournal.Inspect(lateStart, null);
+                SelfTest.Check(late.Sealed && late.FirstIndex == 7 && late.IndexGaps == 0,
+                    "a lost initial prefix is named by first index, not hidden by zero internal gaps");
                 bool refused = false;
                 try
                 {
@@ -93,7 +103,8 @@ namespace Enf.OcsFFT.Core
                     catch (ArgumentOutOfRangeException) { rejectedI8 = true; }
                     writer.Seal();
                 }
-                SelfTest.Check(rejectedI8 && RawAdcJournal.Inspect(badI8, null).Samples == 0,
+                SelfTest.Check(rejectedI8 && RawAdcJournal.Inspect(badI8, null).Samples == 0
+                    && RawAdcJournal.Inspect(badI8, null).FirstIndex == -1,
                     "out-of-range I8 code rejects the entire call without writing a valid-looking prefix");
 
                 byte[] intact = File.ReadAllBytes(gaps);

@@ -100,13 +100,24 @@ or ~3.6 GB/10 min for I16, *per channel* (plus overhead and free-space
 margin). This is an additional native code archive, not a replacement for
 `.enflog` replay or a transparent fix for the old Scope renderer.
 
-The physical STOP tail remains **unverified**: `EnfDevice.Stop` invalidates
-its session before a complete UDP end marker has been reconciled. This
-opt-in path cannot recover UDP gaps or prove lossless acquisition yet, and
-it does not remove tap overflow or display lag. Do not call
-`RawAdcJournal.Append` directly from the UDP receiver; the callback only
-enqueues. Next: verified END/session protocol, independent display, and
-long-run CPU-only/disk/link bench. A full queue is an *incomplete run*,
+The opt-in archive STOP now keeps the session SID and RAW callback live for
+up to 1.5 seconds **after STOP ACK** while waiting for the firmware's
+same-SID `END_OF_SESSION` UDP marker. The marker is signalled only after
+receiver callbacks finish. File readback checks CRC, count, first index,
+estimated-index flag and per-channel alignment; the verdict compares the
+per-channel count with the STOP/EOS u32 low words and the transport count.
+Missing EOS, a mismatch, estimated axis or any writer fault yields
+`INCOMPLETE / INTEGRITY NOT VERIFIED`. The ordinary `Stop()` is unchanged.
+
+**Still not end-to-end lossless:** existing firmware exposes only u32 low
+words; a whole unseen wrap or physical DMA loss may evade the comparison.
+UDP delivers neither retransmissions nor a guarantee that missing packets
+can be recovered. A received EOS is stronger tail evidence than a STOP ACK
+alone, but not an independent proof of every physical ADC conversion. This
+path cannot recover UDP gaps, remove tap overflow or fix Scope display lag.
+Do not call `RawAdcJournal.Append` from the UDP receiver; it only enqueues.
+Next: versioned wide board counters/terminal evidence, independent display,
+and long-run CPU-only/disk/link bench. A full queue is an *incomplete run*,
 not a successful request to slow the board.
 
 The existing `.enflog` and `.enfcap` paths are after processing/Scope drain or
