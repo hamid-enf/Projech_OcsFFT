@@ -665,6 +665,7 @@ namespace Enf.OcsFFT.App.Views
         private volatile bool _displayHold;
         private long _holdSamplesAtStart;       // the ring's lifetime input when the freeze began
         private int _holdCapturesAtStart;       // the capture count when the freeze began
+        private bool _stopHoldRefreshPending;   // STOP released HOLD; consumers must await the queued redraw
         private System.Windows.Threading.DispatcherTimer _singleArmTimer;   // R282m: the single's armed watchdog
         private volatile bool _singleRollingPending;   // R269: the one-window rolling single (R282at: volatile)
         // R282at (agent 3 F-08, the self-join law): the single's auto-stop
@@ -7213,10 +7214,16 @@ namespace Enf.OcsFFT.App.Views
                 double t0 = 0.0;
                 long drawn = 0;
                 bool any = false;
+                _deepWindowFullRate = false;
                 for (int ch = 0; ch < _frozenRecord.Length; ch++)
                 {
                     double[] record = _frozenRecord[ch];
-                    if (record == null || record.Length < 2) continue;
+                    if (record == null || record.Length < 2)
+                    {
+                        _deepWindow[ch] = null;
+                        ScopeChart.ClearLine(ch); // a held, then stopped, missing channel cannot survive
+                        continue;
+                    }
                     int pre = _frozenPre[ch];
                     int start, preOut;
                     if (window >= record.Length)
@@ -7245,7 +7252,12 @@ namespace Enf.OcsFFT.App.Views
                         if (preOut < 0) preOut = 0;
                     }
                     int len = (int)Math.Min(window, record.Length - start);
-                    if (len < 2) continue;
+                    if (len < 2)
+                    {
+                        _deepWindow[ch] = null;
+                        ScopeChart.ClearLine(ch);
+                        continue;
+                    }
                     // a fresh array per channel per redraw: a knob turn is
                     // user-paced (no per-tick allocation law to honour) and
                     // every channel's deep window must own its samples
@@ -7271,7 +7283,13 @@ namespace Enf.OcsFFT.App.Views
                         any = true;
                     }
                 }
-                if (!any) return;
+                if (!any)
+                {
+                    DrawMath();  // no stale math from the old held capture
+                    InvalidateSearchForNewWindow();
+                    UpdateCursorReadout();
+                    return;
+                }
                 // the 10-division axis: a record shorter than the window
                 // draws on a partial axis (the right side honestly empty)
                 ScopeChart.SetXRange(t0, t0 + window / _activeSampleRate);
@@ -7298,20 +7316,44 @@ namespace Enf.OcsFFT.App.Views
             double ringFs = MeasurementRateHz();
             long ringWindow = WindowSamples(ringFs);
             if (ringWindow < 2) return;
-            int ch0 = FirstEnabledChannel();
-            if (ch0 < 0) return;
-            var ring = _deepBuffer != null ? _deepBuffer[ch0] : null;
-            if (ring == null || ring.Count < 2) return;
+            // CH1 may be dry while CH2 kept acquiring behind HOLD. The
+            // oldest rule chose the FIRST enabled ring and returned when
+            // it was empty, even though a later channel had a full record.
+            // Each line is anchored at its own newest sample below.
+            long retainedCount = 0;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] != null && _deepBuffer[ch] != null
+                    && _deepBuffer[ch].Count > retainedCount)
+                    retainedCount = _deepBuffer[ch].Count;
+            }
+            if (retainedCount < 2)
+            {
+                _deepWindowFullRate = false;
+                for (int ch = 0; ch < _deepWindow.Length; ch++)
+                {
+                    _deepWindow[ch] = null;
+                    ScopeChart.ClearLine(ch);
+                }
+                DrawMath();
+                InvalidateSearchForNewWindow();
+                UpdateCursorReadout();
+                return;
+            }
             long fullRecordCap = Math.Min(
                 (long)Enf.OcsFFT.App.Controls.NativeScopeChart.MirrorMaxCapacity,
-                (long)ring.Count);
-            long takeWindow = Math.Min(ringWindow, ring.Count);
+                retainedCount);
+            long takeWindow = Math.Min(ringWindow, retainedCount);
             if (takeWindow < 2 || fullRecordCap < 2) return;
             for (int ch = 0; ch < _sources.Length; ch++)
             {
-                if (_sources[ch] == null) continue;
                 var chRing = _deepBuffer[ch];
-                if (chRing == null || chRing.Count < 2) continue;
+                if (_sources[ch] == null || chRing == null || chRing.Count < 2)
+                {
+                    _deepWindow[ch] = null;
+                    ScopeChart.ClearLine(ch);
+                    continue;
+                }
                 int nAll = (int)Math.Min(fullRecordCap, chRing.Count);
                 var fullTail = new double[nAll];
                 int gotAll = chRing.CopyTail(fullTail);
@@ -10317,8 +10359,38 @@ namespace Enf.OcsFFT.App.Views
             RateMantissaSlider.Value = Math.Round(mantissa, 1);
         }
 
+        /// <summary>One deferred, owner-checked reconciliation after Stop
+        /// releases HOLD. The stop path must never synchronously copy a
+        /// multi-million-sample record just to make the button respond.</summary>
+        private void RefreshStoppedHoldView(int stopGeneration, bool stoppedTriggerMode)
+        {
+            if (stopGeneration != _triggerGeneration) return;
+            _stopHoldRefreshPending = false; // only THIS stop can retire its pending consumer gate
+            if (_running || _displayHold || _triggerMode != stoppedTriggerMode
+                || _loadedCapture != null || DisplayMode != 0 || IsChartRenderMuted
+                || _viewLocked) return;
+            // A newer informational hint must not leave the OLD held glass
+            // in place. Reconcile the view, but never overwrite that hint.
+            string currentHint = ConfigHint.Text;
+            RedrawFrozenRecord(); // newest retained record, not the pre-HOLD glass
+            if (_triggerMode && MaskCheck != null && MaskCheck.IsChecked == true)
+            {
+                // Do NOT re-feed the mask action policy on Stop: AUTO's
+                // fallback is not a triggered verdict, and a duplicate
+                // save/log transition must never be invented by a redraw.
+                ScopeChart.ClearPointMarkers("scope.mask-fail");
+                MaskStatusText.Text = "Mask: stopped after HOLD — old failure marks cleared; last verdict was on the live capture.";
+                MaskStatusText.Foreground = Brushes.Gray;
+            }
+            ConfigHint.Text = currentHint; // the Stop/fault reason or a newer user message wins
+        }
+
         private void Stop(string reason)
         {
+            bool heldWithNewData = (_displayHold
+                && (LifetimeSamples() > _holdSamplesAtStart || _captureCount != _holdCapturesAtStart))
+                || _stopHoldRefreshPending; // a second Stop must requeue, not strand the first refresh
+            _stopHoldRefreshPending = false; // a newer Stop owns any earlier queued refresh
             _quickPhaseEpoch++; // discard in-flight fit from the live run
             _quickPhaseHasValue = false;
             System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
@@ -10392,6 +10464,17 @@ namespace Enf.OcsFFT.App.Views
             }
             StopScopeLogger();   // async flush/export off UI thread
             UpdateStatus();
+            if (heldWithNewData)
+            {
+                _stopHoldRefreshPending = true;
+                int stoppedGeneration = _triggerGeneration;
+                bool stoppedTriggerMode = _triggerMode;
+                // A subsequent Run/Clear/file/Stop or mode wins. A newer
+                // status hint is preserved, but cannot strand the old glass.
+                // No synchronous chart rewrite on the stop button's stack.
+                Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                    new Action(() => RefreshStoppedHoldView(stoppedGeneration, stoppedTriggerMode)));
+            }
         }
 
         /// <summary>R5-2 (the audit's 1M-ceiling find): ONE owner for the
@@ -14059,6 +14142,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartSearchScan(bool isLiveRefresh)
         {
+            if (!_running && _stopHoldRefreshPending)
+            {
+                if (SearchStatusText != null)
+                    SearchStatusText.Text = "Search: stopped HOLD view is refreshing — mark again after the redraw.";
+                return;
+            }
             if (_running && _displayHold)
             {
                 // The retained window advances behind the frozen trace.
@@ -15078,6 +15167,7 @@ namespace Enf.OcsFFT.App.Views
         // cooperatively; generation checks still reject any late delivery.
         private void RetireFileViewJobs()
         {
+            _stopHoldRefreshPending = false; // a new file/live/clear owner has its own view
             // The bounded .enflog preview also runs on a worker. A retired
             // screen owner must never be stopped/replaced by its late post.
             _logPreviewGeneration++;
@@ -16865,6 +16955,12 @@ namespace Enf.OcsFFT.App.Views
             // a no-data click must not be overwritten by its previous worker.
             _deepGeneration++;
             _deepResultOwned = false;
+            if (!_running && _stopHoldRefreshPending)
+            {
+                DeepMeasureSummary.Text = "DeepMeasure: stopped HOLD is refreshing the retained window — measure after the redraw.";
+                DeepMeasureList.ItemsSource = null;
+                return;
+            }
             int ch = Math.Max(0, Math.Min(_deepBuffer.Length - 1,   // R253: the two-channel law — the clamp rides the arrays, not a hard-coded 4
                 DeepChannelCombo.SelectedIndex));
             if (_running && _displayHold)
@@ -17143,6 +17239,12 @@ namespace Enf.OcsFFT.App.Views
             t0 = 0.0;
             source = "";
             refusal = null;
+            if (!_running && _stopHoldRefreshPending)
+            {
+                names = new string[0];
+                refusal = "Export: stopped HOLD is refreshing the retained window — export after the redraw.";
+                return new double[0][];
+            }
             if (!_running && _loadedCapture != null && !IsLazyFileCapture)
             {
                 if (_loadedCapture.Samples == null || _loadedCapture.Samples.Length == 0)
@@ -18501,7 +18603,16 @@ namespace Enf.OcsFFT.App.Views
             if (!IsChartRenderMuted && !_displayHold) DrawMaskOverlay();   // frozen glass, live verdict
             int ch = MaskChannelCombo != null ? MaskChannelCombo.SelectedIndex : 0;
             double[] window = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
-            if (window == null || window.Length == 0) return;   // status already says waiting
+            if (window == null || window.Length == 0)
+            {
+                if (!_displayHold)
+                {
+                    ScopeChart.ClearPointMarkers("scope.mask-fail");
+                    MaskStatusText.Text = "Mask: selected channel has no samples in the current window.";
+                    MaskStatusText.Foreground = Brushes.Gray;
+                }
+                return;
+            }
             WaveformMaskResult verdict = null;   // R186: survives the try so the action policy can feed
             try
             {
