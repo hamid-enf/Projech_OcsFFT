@@ -19,8 +19,80 @@ namespace Enf.OcsFFT.Core
             SelfTest.Section("Scope logger audit: real files / recovery / dual channels / FFT");
             string dir = Path.Combine(Path.GetTempPath(), "enf-log-audit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
-            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); OfflineConverter(dir); }
+            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); OfflineConverter(dir); IndexedView(dir); }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+        }
+        private static void IndexedView(string dir)
+        {
+            string path = Path.Combine(dir, "indexed.enflog");
+            double[] block = Enumerable.Range(0, 65536).Select(i => i == 40000 ? -300.0 : (double)i).ToArray();
+            using (var writer = new ScopeSessionWriter(path))
+            {
+                writer.TryAdd(ScopeLogKind.Waveform, 0, block, 100, 1000, "V", "Normal", 10000000);
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 3.0, 4.0 }, 65636, 1000, "V", "Normal", 11000000);
+                writer.TryAdd(ScopeLogKind.Waveform, 1, new[] { 1.0 }, 10, 400, "A", "Normal", 10000000);
+                writer.NoteGap(0, 1, 65638, 1000, "V", 12000000);
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 5.0, 6.0 }, 65639, 1000, "V", "Normal", 12000000);
+                writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 7.0 }, 65641, 2000, "V", "HighRes", 13000000);
+            }
+            var view = ScopeSessionIndexedView.Open(path);
+            SelfTest.Check(view.Epochs.Count == 4 && view.Epochs[0].SampleCount == 65538
+                && view.Epochs[0].Unit == "V" && view.Epochs[1].Unit == "A"
+                && view.Epochs[2].SampleCount == 2 && view.Epochs[3].RateHz == 2000,
+                "index: per-channel epochs split on acquisition gap, grid and rate/mode");
+            var e = view.Epochs[0];
+            var exact = view.ReadRange(e, 65534, 4);
+            var wide = view.View(e, 39999, 3, 4);
+            var envelope = view.View(e, 0, 65538, 64);
+            SelfTest.Check(exact.SequenceEqual(new[] { 65534.0, 65535.0, 3.0, 4.0 })
+                && !wide.IsEnvelope && wide.Values.SequenceEqual(new[] { 39999.0, -300.0, 40001.0 })
+                && envelope.IsEnvelope && envelope.Seconds.Length <= 64
+                && envelope.Values.Contains(-300.0),
+                "index: exact seek across frame boundary and bounded min/max viewport preserves spikes");
+            bool rejected = false;
+            try { view.ReadRange(e, 65537, 2); } catch (ArgumentOutOfRangeException) { rejected = true; }
+            SelfTest.Check(rejected, "index: selection cannot span gap/epoch boundary");
+            var clipped = view.View(e, 2000, 60000, 32);
+            SelfTest.Check(clipped.IsEnvelope && clipped.Seconds.Length <= 32
+                && clipped.Seconds.All(t => t >= 2.0 && t < 62.0)
+                && clipped.Values.Contains(-300.0),
+                "index: bounded viewport clips edges and preserves internal extrema");
+            var play = view.PlayRange(e, 65535, 3);
+            SelfTest.Check(play.Generate(2).SequenceEqual(new[] { 65535.0, 3.0 })
+                && play.Generate(2).SequenceEqual(new[] { 4.0 })
+                && play.Generate(2).Length == 0 && play.SamplesEmitted == 3,
+                "index: finite software source streams the chosen exact range and stops");
+            ((IDisposable)play).Dispose();
+            string saved = Path.Combine(dir, "cut.enflog");
+            view.SaveRange(e, 65535, 3, saved);
+            var cut = ScopeSessionIndexedView.Open(saved);
+            SelfTest.Check(cut.Epochs.Count == 1 && cut.Epochs[0].FirstGridIndex == 65635
+                && cut.ReadRange(cut.Epochs[0], 0, 3).SequenceEqual(new[] { 65535.0, 3.0, 4.0 })
+                && ScopeSessionFormat.Inspect(saved).Complete,
+                "index: cut saves exact original values, grid/unit/rate and sealed CRC frames");
+            byte[] original = File.ReadAllBytes(path);
+            original[100] ^= 0x40;
+            string broken = Path.Combine(dir, "bad-index.enflog"); File.WriteAllBytes(broken, original);
+            rejected = false;
+            try { ScopeSessionIndexedView.Open(broken); } catch (InvalidDataException) { rejected = true; }
+            SelfTest.Check(rejected, "index: opening CRC-corrupted file requires recovery, never silently plays tail");
+            string huge = Path.Combine(dir, "wide-index.enflog");
+            var segment = new double[65536];
+            using (var writer = new ScopeSessionWriter(huge))
+            {
+                segment[0] = -999; writer.TryAdd(ScopeLogKind.Waveform, 0, segment, 0, 1000, "V", "Normal", 1);
+                segment[0] = 0; segment[4464] = 123; // sample 70000, within clipped viewport
+                writer.TryAdd(ScopeLogKind.Waveform, 0, segment, 65536, 1000, "V", "Normal", 2);
+                segment[4464] = 0; segment[20000] = 777; // outside clipped viewport
+                writer.TryAdd(ScopeLogKind.Waveform, 0, segment, 131072, 1000, "V", "Normal", 3);
+            }
+            var wideView = ScopeSessionIndexedView.Open(huge);
+            var projection = wideView.View(wideView.Epochs[0], 100, 131073, 64);
+            SelfTest.Check(projection.IsEnvelope && projection.Seconds.Length <= 64
+                && projection.Seconds.All(t => t >= 0.1 && t < 131.173)
+                && projection.Values.Contains(123) && !projection.Values.Contains(-999)
+                && !projection.Values.Contains(777),
+                "index: large viewport uses bounded tile extrema, clips edge frames and never leaks outside spikes");
         }
         // Unlike the hand-crafted corruption fixture, this exercises the actual
         // front-end, acquisition modes, copied writer buffers, then independent

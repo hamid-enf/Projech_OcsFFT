@@ -263,6 +263,12 @@ namespace Enf.OcsFFT.App.Views
             ScopeSessionSelection.WriteFft(log, ch, scalars, _logFftMetrics[ch], _logFft[ch],
                 snap.SpectrumDb, snap.BinWidthHz, ChannelUnit(ch), snap.Window.ToString(), DateTime.UtcNow.Ticks);
         }
+        private void OnLogBrowseFull(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Native scope session (*.enflog)|*.enflog" };
+            if (dialog.ShowDialog(this) != true) return;
+            new ScopeSessionBrowserWindow(dialog.FileName, _profile) { Owner = this }.Show();
+        }
         private void OnLogOpen(object sender, RoutedEventArgs e)
         {
             if (_scopeLog != null || _logFinalizing) return;

@@ -1820,6 +1820,8 @@
                                                 <ComboBoxItem Content="CH1"/><ComboBoxItem Content="CH2"/><ComboBoxItem Content="CH1 + CH2"/>
                                             </ComboBox>
                                             <Button x:Name="LogOpenButton" Content="Open session…" Click="OnLogOpen" Padding="7,3" Margin="0,0,5,5"/>
+                                            <Button Content="Browse full session…" Click="OnLogBrowseFull" Padding="7,3" Margin="0,0,5,5"
+                                                    ToolTip="File-backed epoch selection, bounded zoom, PC visual play, exact cut and editor handoff."/>
                                             <Button x:Name="LogRecoverButton" Content="Recover interrupted…" Click="OnLogRecover" Padding="7,3" Margin="0,0,0,5"
                                                     ToolTip="Copy checksum-verified frames to a NEW .enflog without changing the original; unknown tail is never invented."/>
                                         </WrapPanel>

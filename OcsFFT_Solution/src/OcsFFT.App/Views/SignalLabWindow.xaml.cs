@@ -2187,6 +2187,13 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Capture file
         // ==================================================================
+        private void OnBrowseScopeSession(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Native scope session (*.enflog)|*.enflog" };
+            if (dialog.ShowDialog(this) != true) return;
+            new ScopeSessionBrowserWindow(dialog.FileName, _profile) { Owner = this }.Show();
+        }
+
         private void OnOpenCapture(object sender, RoutedEventArgs e)
         {
             var dialog = new Microsoft.Win32.OpenFileDialog

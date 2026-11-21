@@ -164,6 +164,14 @@ namespace Enf.OcsFFT.Core.Capture
                 return record;
             }
         }
+        internal static ScopeLogRecord ReadAt(BinaryReader reader, long frameOffset)
+        {
+            if (reader == null || frameOffset < 8) throw new ArgumentOutOfRangeException("frameOffset");
+            reader.BaseStream.Position = 0;
+            bool v2 = ReadHeader(reader);
+            reader.BaseStream.Position = frameOffset;
+            return ReadOne(reader, v2); // recheck CRC on every random-access read
+        }
         private static bool Equal(byte[] a, byte[] b)
         { for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false; return true; }
 
