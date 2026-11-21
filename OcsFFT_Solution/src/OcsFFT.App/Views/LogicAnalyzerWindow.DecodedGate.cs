@@ -48,9 +48,23 @@ namespace Enf.OcsFFT.App.Views
         private DecodedGateCondition _finiteGateStart, _finiteGateEnd;
         private string _finiteGateFile;
 
+        private void RefreshGateRecordChoice()
+        {
+            // Choosing a file is optional for a display-only gate. A stale
+            // "No file selected" label beside a perfectly valid Live filter
+            // makes the separate ring-retention failure look like a file error.
+            if (GateFileText == null || GateChooseFileButton == null) return;
+            bool record = GateRecordCheck != null && GateRecordCheck.IsChecked == true;
+            GateChooseFileButton.IsEnabled = !_liveRunning && record;
+            GateFileText.Text = !record ? "Display only — no file needed"
+                : string.IsNullOrEmpty(_gateFile) ? "Choose .enfla file before Record"
+                : Path.GetFileName(_gateFile);
+            GateFileText.ToolTip = record ? _gateFile : null;
+        }
+
         private void ChooseGateFile(object sender, RoutedEventArgs e)
         {
-            if (_liveRunning) return;
+            if (_liveRunning || GateRecordCheck.IsChecked != true) return;
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
                 Title = "Choose decoded LA record path before starting Live",
@@ -59,8 +73,7 @@ namespace Enf.OcsFFT.App.Views
             };
             if (dialog.ShowDialog(this) != true) return;
             _gateFile = dialog.FileName;
-            GateFileText.Text = Path.GetFileName(_gateFile);
-            GateFileText.ToolTip = _gateFile;
+            RefreshGateRecordChoice();
         }
 
         private static string GateFormat(System.Windows.Controls.ComboBox combo)
@@ -141,7 +154,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void ReleaseDecodedGateControls()
         {
-            DecodedGateCheck.IsEnabled = GateRecordCheck.IsEnabled = GateChooseFileButton.IsEnabled = true;
+            DecodedGateCheck.IsEnabled = GateRecordCheck.IsEnabled = true;
+            RefreshGateRecordChoice();
             GateStartBox.IsEnabled = GateEndBox.IsEnabled = GateIgnoreBox.IsEnabled = true;
             GateStartFormat.IsEnabled = GateEndFormat.IsEnabled = true;
             DecodeButton.IsEnabled = true;
@@ -180,9 +194,16 @@ namespace Enf.OcsFFT.App.Views
                     FailDecodedGate("Board sample rate changed during the decoded interval.");
                 return;
             }
-            if (oldest > _gateNext || (_gateNext > 0 && oldest > Math.Max(0, _gateNext - Math.Min(65536, Math.Max(128, _gateRate / 100)))))
+            int guard = _gateRate > 0 ? DecodedGateRetention.ScanGuardSamples(_gateRate) : 0;
+            if (oldest > _gateNext || (_gateNext > 0 && oldest > Math.Max(0, _gateNext - guard)))
             {
-                FailDecodedGate("Raw input or required decoder look-behind was evicted by the live ring. No first match can be certified.");
+                FailDecodedGate("Decoded " + (_gate != null && _gate.Started ? "End" : "Start")
+                    + " cannot be certified: the live ring rotated past unscanned raw input or its decoder context. "
+                    + "Oldest retained=" + oldest.ToString("N0", CultureInfo.InvariantCulture)
+                    + ", next to scan=" + _gateNext.ToString("N0", CultureInfo.InvariantCulture)
+                    + ", context=" + guard.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples. Lower the capture rate or increase Live memory for temporary backlog "
+                    + "(memory cannot fix a persistently slower decoder). Record requires an unbroken interval.");
                 return;
             }
             if (_gate != null && _gate.Started && DecodedGateRetention.RecordLost(
@@ -203,8 +224,7 @@ namespace Enf.OcsFFT.App.Views
                 _gate = new DecodedIntervalGate(_gateStart, _gateEnd, _gateRate);
             }
             if (_gate == null) return;
-            int owned = Math.Min(262144, Math.Max(1024, _gateRate / 20));
-            int guard = Math.Min(65536, Math.Max(128, _gateRate / 100));
+            int owned = DecodedGateRetention.ScanOwnedSamples(_gateRate);
             if (newest - _gateNext < owned + guard) return;
             long from = Math.Max(oldest, _gateNext - guard);
             long through = _gateNext + owned + guard;
@@ -452,8 +472,8 @@ namespace Enf.OcsFFT.App.Views
                 uint[] words;
                 int[] seams;
                 long[] gaps;
-                int owned = Math.Min(262144, Math.Max(1024, _gateRate / 20));
-                int guard = Math.Min(65536, Math.Max(128, _gateRate / 100));
+                int owned = DecodedGateRetention.ScanOwnedSamples(_gateRate);
+                int guard = DecodedGateRetention.ScanGuardSamples(_gateRate);
                 long through, from, end;
                 lock (_liveGate)
                 {

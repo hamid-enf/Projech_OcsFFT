@@ -3727,6 +3727,11 @@ namespace Enf.OcsFFT.App.Views
             ChooseGateFile(sender, e);
         }
 
+        private void OnGateRecordChanged(object sender, RoutedEventArgs e)
+        {
+            RefreshGateRecordChoice();
+        }
+
         private void OnCapture(object sender, RoutedEventArgs e)
         {
             if (_boardCaptureBusy)

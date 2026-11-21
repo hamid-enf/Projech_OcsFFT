@@ -314,9 +314,10 @@
                     </ComboBox>
                     <TextBox x:Name="GateEndBox" Width="105" Margin="2,0,8,0" ToolTip="First match strictly after start closes the interval. Leave empty for display until manual Stop." />
                     <CheckBox x:Name="GateRecordCheck" Content="Record .enfla" VerticalAlignment="Center" Margin="2,0,5,0"
-                              ToolTip="Optional. Choose a file path before starting Live; automatically saves on end, asks on manual Stop." />
-                    <Button x:Name="GateChooseFileButton" Content="Choose file..." Click="OnChooseGateFile" Margin="0,0,6,0" />
-                    <TextBlock x:Name="GateFileText" VerticalAlignment="Center" Text="No file selected" FontSize="10" />
+                              Checked="OnGateRecordChanged" Unchecked="OnGateRecordChanged"
+                              ToolTip="Optional. Choose a file path before starting Live; automatically saves on end, asks on manual Stop. Display-only needs no file." />
+                    <Button x:Name="GateChooseFileButton" Content="Choose file..." Click="OnChooseGateFile" IsEnabled="False" Margin="0,0,6,0" />
+                    <TextBlock x:Name="GateFileText" VerticalAlignment="Center" Text="Display only — no file needed" FontSize="10" />
                     <TextBlock x:Name="GateStatusText" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="10" Text="" />
                   </WrapPanel>
                   <WrapPanel Margin="0,4,0,0">

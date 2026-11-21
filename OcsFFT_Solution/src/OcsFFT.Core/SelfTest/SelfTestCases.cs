@@ -44345,6 +44345,18 @@ steps:
                 SelfTest.Check(interval.Length == 5 && interval[0] == 7 && interval[4] == 11
                     && refusedEvicted && refusedOversize,
                     "Decoded LA record interval copies exact absolute samples and refuses evicted or oversized intervals");
+                // A once-per-33-ms Live scanner capped at 262,144 words
+                // cannot keep up with even a zero-cost decoder at 48 MS/s:
+                // 1,584,000 raw words arrive between opportunities to scan.
+                // This is a scheduling lower bound, not a throughput claim
+                // for any real protocol decoder or board.
+                int ownedFast = DecodedGateRetention.ScanOwnedSamples(48000000);
+                int guardFast = DecodedGateRetention.ScanGuardSamples(48000000);
+                int ownedSlow = DecodedGateRetention.ScanOwnedSamples(1000000);
+                SelfTest.Check(ownedFast == 4194304 && ownedFast > 48000000 * 33L / 1000L
+                    && ownedSlow == 100000 && ownedSlow > 1000000 * 33L / 1000L
+                    && guardFast == 65536 && ownedFast + 2L * guardFast < 5000000L,
+                    "Decoded gate Live scanner owns more than one UI-tick of input within a bounded raw window");
                 var decodedGate = new DecodedIntervalGate(ProtocolPattern.Text("Hi"),
                     ProtocolPattern.Parse("0x21"), 1000.0);
                 Func<double, string, string, CaptureEvent> gateByte = (time, source, label) =>
