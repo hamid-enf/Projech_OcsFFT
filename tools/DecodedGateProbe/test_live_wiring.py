@@ -43,6 +43,24 @@ class LiveGateWiring(unittest.TestCase):
         self.assertIn('RecordLost(', app)        # Record still refuses truncation
         self.assertIn('next to scan=', app)      # actionable evidence on failure
 
+    def test_100k_capture_routes_to_host_and_live_stop_is_explained(self):
+        ui = UI.read_text(encoding='utf-8-sig')
+        transport = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs').read_text()
+        self.assertIn('bool deepStreamCapture = !useArmedTrigger && depth > effDepthHint;', ui)
+        self.assertIn(': depth > LogicLaws.BoardDepthCeiling(groups, board.Capabilities)', ui)
+        self.assertNotIn('StreamedCaptureFloorSamples', ui + transport)
+        self.assertIn('depth < LogicLaws.MinDepth || depth > LogicLaws.HostFreezeMaximumSamples', transport)
+        self.assertIn('No shorter Capture was substituted.', transport)
+        self.assertIn('STOP-ON-LOSS is ON: the host ring holds ', ui)
+        self.assertIn('state += " [STOP-ON-LOSS: host cap "', ui)
+        self.assertIn('StopLive(true);\n                    string reason = "Live stopped: " + failure', ui)
+        self.assertNotIn('StopLive(freezeAfterPushInterruption);', ui)
+        self.assertIn('decoded rows remain hidden until the first match', APP.read_text())
+        gate = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs').read_text()
+        self.assertIn('if (_liveRunning) StopLive(true);', gate)
+        self.assertIn('"raw Live · decoded matcher failed; ungated decode"', gate)
+        self.assertIn('_displayGateFromSeconds = _gateFailure == null', gate)
+
     def test_instance_latched_and_raw_chart_independent_of_interval_file(self):
         root = ET.parse(XAML).getroot()
         controls = {element.get(NAME): element for element in root.iter() if element.get(NAME)}

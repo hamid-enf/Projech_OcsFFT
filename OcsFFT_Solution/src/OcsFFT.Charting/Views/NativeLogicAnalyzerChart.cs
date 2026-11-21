@@ -740,7 +740,8 @@ namespace Enf.OcsFFT.Charting.Views
             dc.DrawText(F(_words == null ? "NO CAPTURE" : _projecting
                 ? "PROJECTING SOURCE EDGES · previous view deliberately hidden"
                 : _projectionError != null ? _projectionError : _density != null
-                ? "COUNTED EDGE DENSITY · mixed cells are NOT levels or bit times · zoom for exact edges"
+                ? "ZOOMED OUT (not a capture error) · " + (_after - _first).ToString("N0", CultureInfo.InvariantCulture)
+                    + " source samples · counted edges, not bit levels · zoom in for exact steps"
                 : _exact != null ? "EXACT SOURCE EDGES · seam lines break continuity"
                 : "Fewer than two visible samples · zoom out for source evidence",
                 10, _density != null || _projectionError != null ? MarkerA : Dim),

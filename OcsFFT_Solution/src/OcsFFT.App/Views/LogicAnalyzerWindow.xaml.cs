@@ -3007,8 +3007,9 @@ namespace Enf.OcsFFT.App.Views
             DepthReadout.Text = depth.ToString("N0", CultureInfo.InvariantCulture) + " samples · "
                 + (depth * 4L / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MiB · "
                 + FormatSeconds(spent) + " at " + FormatRate(Fs)
-                + (depth > boardMax ? " · single-shot ≤ " + boardMax.ToString("N0", CultureInfo.InvariantCulture)
-                    + "; 1/5/10/20/50 M Capture needs host streaming (lossless not guaranteed)" : string.Empty);
+                + (depth > boardMax ? " · HOST stream Capture (board ring "
+                    + boardMax.ToString("N0", CultureInfo.InvariantCulture)
+                    + "; full requested depth or refuse on loss/unsupported streaming)" : string.Empty);
         }
 
         /// <summary>Fit the whole record (F2 / the Fit button).</summary>
@@ -3288,8 +3289,7 @@ namespace Enf.OcsFFT.App.Views
                     (triggerPattern != null && !triggerPattern.IsEmpty)
                         ? board.CaptureTriggeredRecord(rate, depth, triggerPattern, preTriggerSamples,
                             groups, laneMask, timeoutMs, autoMode)
-                        : depth >= LogicLaws.StreamedCaptureFloorSamples
-                            && depth > LogicLaws.BoardDepthCeiling(groups, board.Capabilities)
+                        : depth > LogicLaws.BoardDepthCeiling(groups, board.Capabilities)
                             ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask)
                             : board.CaptureRecord(rate, depth, 0, 0, 0,
                                 LogicLaws.SettleMsFor(depth, rate), groups, laneMask);
@@ -3490,8 +3490,10 @@ namespace Enf.OcsFFT.App.Views
             _boardCaptureBusy = true;
             _boardCaptureCancel = false;
             _boardCaptureRateHz = rate;
-            bool deepStreamCapture = !useArmedTrigger && depth >= LogicLaws.StreamedCaptureFloorSamples
-                && depth > effDepthHint;
+            // Even the 100k preset exceeds the board's ~65k single-shot
+            // ring. Route EVERY larger request through host accumulation;
+            // a requested depth is never silently clamped to board SRAM.
+            bool deepStreamCapture = !useArmedTrigger && depth > effDepthHint;
             _boardCaptureExpectedSec = useArmedTrigger
                 ? (timeoutMs / 1000.0)
                 : Math.Max(0.05, (deepStreamCapture ? depth : effDepthHint)
@@ -4644,8 +4646,13 @@ namespace Enf.OcsFFT.App.Views
                 + (LogicLaws.IsStm32BoardProfile(board.Capabilities) ? " (Port H)" : " (advertised board profile)");
             HintText.Text = "Live: collecting into a " + BudgetText()
                 + " host-side ring at the requested " + (_liveRate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
-                + " MS/s, " + portLabel + ". Press \u25a0 Stop to freeze the record. "
-                + "Poll gaps are marked; push stops on reported loss. On host overflow the retained queue prefix can drain before the error; the missing suffix is unknown. "
+                + " MS/s, " + portLabel + ". "
+                + (_stopLiveOnOverflow ? "STOP-ON-LOSS is ON: the host ring holds "
+                    + _liveRecord.CapacitySamples.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples (~" + FormatSeconds(_liveRecord.CapacitySamples / (double)_liveRate)
+                    + " at this rate), then Live stops instead of rotating; select Continue for an ongoing view. "
+                    : "Press \u25a0 Stop to freeze the record. ")
+                + "Reported stream gaps are marked; Stop-on-loss stops on them, Continue retains only verified segments. On host overflow the retained queue prefix can drain before the error; the missing suffix is unknown. "
                 + "A zero counter does not prove lossless capture.";
         }
 
@@ -5026,21 +5033,22 @@ namespace Enf.OcsFFT.App.Views
                     if (!_liveRunning) return;
                     bool hadSamples;
                     lock (_liveGate) { hadSamples = _liveRecord != null && _liveRecord.Count > 0; }
-                    StopLive(freezeAfterPushInterruption);
-                    if (freezeAfterPushInterruption)
-                    {
-                        HintText.Text = "Live stopped: " + failure + ". "
-                            + (hadSamples ? "Earlier samples were frozen." : "No earlier samples were available to freeze.")
-                            + " Restart Live after resolving the loss.";
-                    }
-                    else
-                    {
-                        bool named = failure.IndexOf("the port says:", StringComparison.OrdinalIgnoreCase) >= 0;
-                        HintText.Text = "Live stopped \u2014 the board refused: " + failure
-                            + (named
-                                ? " \u2014 that is the board's own step (R171.2), not a guess of this window."
-                                : " (the samples already received are still here).");
-                    }
+                    // A producer failure is not a user-requested discard. The old
+                    // StopLive(false) path left the received samples in the ring
+                    // without publishing a frozen capture, so Stop could not
+                    // decode them. Freeze the real retained samples on *every*
+                    // failure, including an unexpected wire/board exception;
+                    // never imply that the missing suffix was captured.
+                    StopLive(true);
+                    string reason = "Live stopped: " + failure + ". "
+                        + (hadSamples ? "Received samples were frozen for inspection/decode; the run may be incomplete."
+                            : "No samples were received to freeze.")
+                        + (freezeAfterPushInterruption ? " Check the loss policy and stream counters before restarting." : "");
+                    HintText.Text = reason;
+                    // A decoded gate can otherwise leave the last 'watching'
+                    // label visible after an independent transport failure.
+                    if (GateStatusText != null && _gateStart == null && DecodedGateCheck.IsChecked == true)
+                        GateStatusText.Text = reason;
                 }));
             }
         }
@@ -5475,6 +5483,10 @@ namespace Enf.OcsFFT.App.Views
                 : "frozen";
             if (_liveRunning && !_liveFollow)
                 state += " [view paused; End resumes]";
+            if (_liveRunning && _stopLiveOnOverflow)
+                state += " [STOP-ON-LOSS: host cap "
+                    + _liveRecord.CapacitySamples.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples]";
             long ovr = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
             long held, totalReceived, ringDropped;
             int timerRate;

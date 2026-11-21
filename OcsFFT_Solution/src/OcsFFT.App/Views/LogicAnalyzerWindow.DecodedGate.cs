@@ -378,16 +378,22 @@ namespace Enf.OcsFFT.App.Views
                 GateStatusText.Text = _gate.Complete ? "First interval complete · " + _gateSourceLabel
                     : "Start matched · " + _gateSourceLabel + " (region open)";
             }
-            else GateStatusText.Text = "Scanning " + _gateSourceLabel + " (" + _gateNext.ToString("N0", CultureInfo.InvariantCulture) + ")";
+            else
+            {
+                GateStatusText.Text = "Scanning " + _gateSourceLabel + " (" + _gateNext.ToString("N0", CultureInfo.InvariantCulture) + ")";
+                DecodeCountText.Text = "Waiting for Start on " + _gateSourceLabel
+                    + "; decoded rows remain hidden until the first match";
+            }
         }
 
         private void FailDecodedGate(string reason)
         {
             _gateFailure = reason;
             GateStatusText.Text = "STOP: " + reason;
-            if (_liveRunning) StopLive(false);
-            // The raw chart is independent of the match. Even a refused
-            // first match does not erase legitimately retained waveform.
+            if (_liveRunning) StopLive(true);
+            // A matcher failure invalidates the selected interval, not the
+            // real raw samples already received. Freeze them for inspection
+            // and ordinary seam-aware decode; never save a gated .enfla.
             string recordNote = _gateRecord ? " No .enfla file was saved." : "";
             HintText.Text = "Decoded display gate stopped with warning: " + reason + recordNote;
             MessageBox.Show(this, reason + recordNote,
@@ -604,10 +610,12 @@ namespace Enf.OcsFFT.App.Views
             ReleaseDecodedGateControls();
             if (!publish || _gateFailure != null || _gate == null || !_gate.Started)
             {
-                if (publish && _gateFailure == null && _liveRecord != null && _liveRecord.Count > 1)
+                if (publish && _liveRecord != null && _liveRecord.Count > 1)
                 {
-                    // A missing decoded Start does not erase the acquisition.
-                    // There is no selected interval to save or decode.
+                    // No Start: retain raw, but do not publish gated rows.
+                    // Matcher failure: also retain raw, and allow ordinary
+                    // seam-aware frozen decode for troubleshooting instead
+                    // of leaving an apparently empty/un-decodable capture.
                     int[] noMatchSeams; long[] noMatchGaps;
                     uint[] noMatchWords;
                     long noMatchFirst;
@@ -622,9 +630,15 @@ namespace Enf.OcsFFT.App.Views
                     _rawSegmentLength = _rawSegmentOffset = 0;
                     _rawSegmentStarts = noMatchSeams; _rawSegmentGaps = noMatchGaps;
                     _rawStartSample = noMatchFirst;
-                    _displayGateFromSeconds = double.PositiveInfinity;
+                    _displayGateFromSeconds = _gateFailure == null
+                        ? (double?)double.PositiveInfinity : null;
                     _displayGateToSeconds = null;
-                    PublishCapture(noMatchWords, noMatchWords.Length, "raw Live · no decoded Start matched",
+                    // Clear the matcher before PublishCapture can schedule a
+                    // decode. Failed selection must not suppress raw rows.
+                    _gateStart = null;
+                    PublishCapture(noMatchWords, noMatchWords.Length,
+                        _gateFailure == null ? "raw Live · no decoded Start matched"
+                            : "raw Live · decoded matcher failed; ungated decode",
                         recordRateHz: _gateRate > 0 ? _gateRate : _liveRate,
                         recordLanes: _liveLaneExtent);
                     LaneChart.SetDecodedGateOverlay(null, null, 0, null);

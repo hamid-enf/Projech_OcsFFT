@@ -44180,7 +44180,8 @@ steps:
                     && LogicLaws.HostFreezeLimitForDepth(10000000) == 10000000
                     && LogicLaws.HostFreezeLimitForDepth(20000000) == 20000000
                     && LogicLaws.HostFreezeLimitForDepth(50000000) == 50000000
-                    && LogicLaws.StreamedCaptureFloorSamples == 1000000
+                    && LogicLaws.RecordDepthPresets[2] == 100000
+                    && LogicLaws.RecordDepthPresets[2] > LogicLaws.BoardDepthCeiling(LogicLaws.GroupH)
                     && LogicLaws.AcceptPre(47500000, 50000000)
                     && !LogicLaws.AcceptPre(50000000, 50000000)
                     && Math.Abs(LogicLaws.SecondsFor(50000000, 48000000) - 50.0 / 48.0) < 1e-9,

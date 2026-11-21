@@ -156,7 +156,8 @@ class LogicIntegration(unittest.TestCase):
         self.assertEqual(values[-3:], ['10,000,000 (host Live/trigger)',
                                        '20,000,000 (host Live/trigger)',
                                        '50,000,000 (host Live/trigger)'])
-        self.assertIn('ordinary finite untriggered Capture is limited', depth.get('ToolTip', ''))
+        self.assertIn('Even 100,000 exceeds', depth.get('ToolTip', ''))
+        self.assertIn('bool deepStreamCapture = !useArmedTrigger && depth > effDepthHint;', app)
         for name in ('QuickRateCombo', 'RateCombo'):
             combo = next(e for e in root.iter() if e.get(x) == name)
             self.assertNotIn('60 MS/s (Experimental Max Perf)',

@@ -88,23 +88,28 @@ namespace Enf.OcsFFT.Transport
 
         private static void DeepLossHonesty()
         {
-            var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk };
-            using (var device = new EnfDevice(fake, fake.Source, null))
+            // 100k is already larger than the board ring. It must take the
+            // same host stream as 1M, not return a 65,504-sample clamp.
+            foreach (int requested in new[] { 100000, 1000000 })
             {
-                device.Open();
-                Slice(fake, 0, 1, 1, 0);
-                Slice(fake, 66526, 1, 0);
-                int stopsBefore = fake.CommandCount(EnfProtocol.CmdLogicStop);
-                bool rejected = false;
-                try { device.CaptureDeepStreamRecord(1000000, 1000000, LogicLaws.GroupH, 0x0001); }
-                catch (InvalidOperationException ex)
+                var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk };
+                using (var device = new EnfDevice(fake, fake.Source, null))
                 {
-                    rejected = ex.Message.Contains("66526 reported missing samples")
-                        && ex.Message.Contains("Received 3/1000000 contiguous samples")
-                        && ex.Message.Contains("no data is stitched across a gap");
+                    device.Open();
+                    Slice(fake, 0, 1, 1, 0);
+                    Slice(fake, 66526, 1, 0);
+                    int stopsBefore = fake.CommandCount(EnfProtocol.CmdLogicStop);
+                    bool rejected = false;
+                    try { device.CaptureDeepStreamRecord(1000000, requested, LogicLaws.GroupH, 0x0001); }
+                    catch (InvalidOperationException ex)
+                    {
+                        rejected = ex.Message.Contains("66526 reported missing samples")
+                            && ex.Message.Contains("Received 3/" + requested + " contiguous samples")
+                            && ex.Message.Contains("no data is stitched across a gap");
+                    }
+                    SelfTest.Check(rejected && fake.CommandCount(EnfProtocol.CmdLogicStop) > stopsBefore,
+                        "host Capture " + requested + ": reported gap refuses partial record and disarms board");
                 }
-                SelfTest.Check(rejected && fake.CommandCount(EnfProtocol.CmdLogicStop) > stopsBefore,
-                    "deep capture: reported gap discards partial host record and disarms board");
             }
         }
 
@@ -191,6 +196,18 @@ namespace Enf.OcsFFT.Transport
                 SelfTest.Check(finite.FiniteFallback && finite.Triggered && finite.TriggerSampleIndex == 1
                     && finite.Words.Length == 3 && finite.Note.Contains("shorter"),
                     "trigger transport: legacy snapshot is searched and a short post-trigger window is named");
+                bool largeFallbackRefused = false;
+                try
+                {
+                    device.CaptureTriggeredRecord(1000000, 100000, pattern, 1,
+                        LogicLaws.GroupH, 0xFFFF, 60, false);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    largeFallbackRefused = ex.Message.Contains("No shorter Capture was substituted");
+                }
+                SelfTest.Check(largeFallbackRefused,
+                    "trigger transport: old firmware cannot silently return 65k for a 100k Capture");
 
                 fake.LogicFiniteWords = new ushort[16];
                 EnfDevice.EnfLogicCapture normal = device.CaptureTriggeredRecord(

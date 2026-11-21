@@ -175,7 +175,7 @@
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="16,0,6,0" />
                     <ComboBox x:Name="DepthCombo" MinWidth="96" SelectedIndex="2"
                               SelectionChanged="OnDepthChanged"
-                              ToolTip="Requested samples: ordinary finite untriggered Capture is limited by the STM32 Port H 65,504-sample board buffer and says when clamped. Selecting 1/5/10/20/50 M instead uses HOST stream-backed Capture/trigger or Live: unsupported streaming, gaps or stalls refuse the deep Capture rather than silently clamping. At 48 MS/s 10/20/50 M cover 0.208/0.417/1.042 s if the stream is lossless. Large Stop snapshots need substantial PC RAM.">
+                              ToolTip="Requested Capture depth is stored on the PC. Even 100,000 exceeds the STM32 Port H single-shot ring (65,504) and uses continuous HOST streaming. The complete requested interval is returned only if the stream arrives without reported loss; unsupported firmware, gaps or stalls refuse rather than silently clamp. Live uses a separate host ring/memory policy. At 48 MS/s 10/20/50 M cover 0.208/0.417/1.042 s if delivery is lossless.">
                         <ComboBoxItem Content="1,000" />
                         <ComboBoxItem Content="10,000" />
                         <ComboBoxItem Content="100,000" />
@@ -1043,9 +1043,9 @@
                                                ToolTip="What live does when samples are lost - either because the host memory budget filled, or because the board's push stream overran." />
                                     <ComboBox x:Name="DataLossPolicyCombo" MinWidth="168" SelectedIndex="0"
                                               VerticalAlignment="Center" SelectionChanged="OnDataLossPolicyChanged"
-                                              ToolTip="Continue: the loss is counted, a seam is marked so no decoder reads across the hole, and live keeps running. Stop: live ends at the first lost sample, so the record you keep is provably complete. Continue is the right default for an always-on instrument; Stop is the right one when you are about to trust the record.">
+                                              ToolTip="Continue: rotate the oldest host samples when memory fills; reported stream loss is counted and gaps marked. Stop: stop when host retention fills or a loss is reported. At 100 MiB that is about 26.2 million samples, just 0.55 s at 48 MS/s; it may stop before a live decoder completes. Neither mode can recover missing board/link samples. The status names the actual stop reason.">
                                         <ComboBoxItem Content="continue, mark the seam" />
-                                        <ComboBoxItem Content="stop - lose nothing" />
+                                        <ComboBoxItem Content="stop on loss / host ring full" />
                                     </ComboBox>
                                 </StackPanel>
 

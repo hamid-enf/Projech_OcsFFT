@@ -989,9 +989,11 @@ namespace Enf.OcsFFT.Transport
         public EnfLogicCapture CaptureDeepStreamRecord(int rateHz, int depth,
             int groups, ushort laneMask, Func<bool> abort = null)
         {
-            if (depth < LogicLaws.StreamedCaptureFloorSamples || depth > LogicLaws.HostFreezeMaximumSamples)
-                throw new ArgumentOutOfRangeException("depth", "Deep stream Capture requires 1..50 M samples.");
+            if (depth < LogicLaws.MinDepth || depth > LogicLaws.HostFreezeMaximumSamples)
+                throw new ArgumentOutOfRangeException("depth", "Host stream Capture requires 16..50 M samples.");
             int boardDepth = QueryLogicDepthMax(groups);
+            if (depth <= boardDepth)
+                throw new ArgumentOutOfRangeException("depth", "Use the board single-shot path for requests within its buffer.");
             int ringCap = boardDepth > 0 ? Math.Min(65504, boardDepth) : 65504;
             if (ringCap < 16)
                 throw new InvalidOperationException("Logic deep stream: board has no usable Port H ring.");
@@ -1139,7 +1141,14 @@ namespace Enf.OcsFFT.Transport
                 // evidence of old firmware and must not silently fall back.
                 if (!string.IsNullOrEmpty(armRefusal))
                     throw new InvalidOperationException("Logic streaming could not be armed: " + armRefusal);
-                int fallbackDepth = Math.Min(depth, ringCap);
+                if (depth > ringCap)
+                {
+                    try { StopLogic(); } catch { }
+                    throw new InvalidOperationException("Requested triggered Capture needs " + depth
+                        + " samples; this firmware has no streaming and its board ring holds only "
+                        + ringCap + ". No shorter Capture was substituted.");
+                }
+                int fallbackDepth = depth;
                 int fallbackSettle = LogicLaws.SettleMsFor(fallbackDepth, actualRate);
                 EnfLogicCapture finite = CaptureRecord(rateHz, fallbackDepth, 0, 0, 0,
                     fallbackSettle, groups, laneMask, abort);

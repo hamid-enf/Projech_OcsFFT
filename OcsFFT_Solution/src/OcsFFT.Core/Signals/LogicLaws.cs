@@ -26,7 +26,6 @@ namespace Enf.OcsFFT.Core.Signals
         public const int DefaultRateHz = 1000000;
         public const int MinDepth = 16;
         public const int MaxDepth = 262144; // protocol/finite board config, NOT host Live depth
-        public const int StreamedCaptureFloorSamples = 1000000; // opt-in depths at and above 1 M
         public const int HostFreezeDefaultSamples = 5000000;
         public const int HostFreezeMaximumSamples = 50000000;
         /// <summary>UI host-record/trigger ladder; the STM32 single-shot buffer
