@@ -1,4 +1,4 @@
-// Streaming, multi-channel scope session. ENFLOG1: little-endian, append-only.
+// Streaming, multi-channel scope session. ENFLOG2: checksummed, append-only.
 // No Ethernet payloads and no display decimation. All values are IEEE-754 binary64.
 using System;
 using System.Collections.Generic;
@@ -8,7 +8,7 @@ using System.Threading;
 
 namespace Enf.OcsFFT.Core.Capture
 {
-    public enum ScopeLogKind : byte { Waveform = 1, ScopeInput = 2, Measurement = 3, FftDb = 4, Gap = 5 }
+    public enum ScopeLogKind : byte { Waveform = 1, ScopeInput = 2, Measurement = 3, FftDb = 4, Gap = 5, End = 6, FftMetric = 7 }
 
     public sealed class ScopeLogRecord
     {
@@ -23,64 +23,253 @@ namespace Enf.OcsFFT.Core.Capture
         public long Missing; // only for Gap records
     }
 
+    public sealed class ScopeSessionInspection
+    {
+        public long TotalBytes;
+        public long ValidBytes;
+        public long Records;
+        public bool Complete;
+        public bool Recovered;
+        public bool Legacy;
+        public string Warning;
+    }
+
+    /// <summary>ENFLOG2 appends a CRC32 to each length-delimited frame and a completion
+    /// marker on clean Stop. A torn/corrupt frame never enters a verified prefix.
+    /// ENFLOG1 remains readable, but lacks a checksum/completion guarantee.</summary>
     public static class ScopeSessionFormat
     {
         public const int MaxValues = 65536;
-        private static readonly byte[] Magic = Encoding.ASCII.GetBytes("ENFLOG1\n");
-        // Frame: length (int32, excluding length), kind(byte), channel(byte), UTC ticks(int64),
-        // index(int64), rate(float64), missing(int64), unit/name (byte length + UTF8),
-        // value count(int32), count binary64 values. An unfinished tail is rejected.
-        public static void WriteHeader(BinaryWriter w) { w.Write(Magic); }
-        public static void Write(BinaryWriter w, ScopeLogRecord r)
+        private static readonly byte[] Magic1 = Encoding.ASCII.GetBytes("ENFLOG1\n");
+        private static readonly byte[] Magic2 = Encoding.ASCII.GetBytes("ENFLOG2\n");
+        private const int MinBody = 40;
+        private const int MaxBody = MinBody + 510 + MaxValues * 8;
+        private static readonly uint[] CrcTable = BuildCrcTable();
+        private static uint[] BuildCrcTable()
         {
-            if (r == null || r.Channel < 0 || r.Channel > 1 || !Enum.IsDefined(typeof(ScopeLogKind), r.Kind)
-                || r.Values == null || r.Values.Length > MaxValues || r.Missing < 0)
-                throw new ArgumentException("Invalid scope log record");
-            byte[] unit = Encoding.UTF8.GetBytes(r.Unit ?? "");
-            byte[] name = Encoding.UTF8.GetBytes(r.Name ?? "");
-            if (unit.Length > 255 || name.Length > 255) throw new ArgumentException("Scope log label exceeds 255 UTF-8 bytes");
-            int len = checked(1 + 1 + 8 + 8 + 8 + 8 + 1 + unit.Length + 1 + name.Length + 4 + r.Values.Length * 8);
-            w.Write(len);
-            w.Write((byte)r.Kind); w.Write((byte)r.Channel); w.Write(r.UtcTicks);
-            w.Write(r.FirstIndex); w.Write(r.RateHz); w.Write(r.Missing);
-            w.Write((byte)unit.Length); w.Write(unit); w.Write((byte)name.Length); w.Write(name);
-            w.Write(r.Values.Length);
-            foreach (double v in r.Values) w.Write(v);
+            var table = new uint[256];
+            for (uint i = 0; i < 256; i++)
+            {
+                uint c = i;
+                for (int k = 0; k < 8; k++) c = (c & 1) == 0 ? c >> 1 : (c >> 1) ^ 0xEDB88320u;
+                table[i] = c;
+            }
+            return table;
         }
-        public static IEnumerable<ScopeLogRecord> Read(string path)
+        private static uint Update(uint crc, byte[] bytes, int offset, int count)
+        {
+            for (int i = offset; i < offset + count; i++) crc = CrcTable[(crc ^ bytes[i]) & 255] ^ (crc >> 8);
+            return crc;
+        }
+        private sealed class CrcWriteStream : Stream
+        {
+            private readonly Stream _target;
+            private uint _crc = 0xFFFFFFFFu;
+            public CrcWriteStream(Stream target) { _target = target; }
+            public uint Checksum { get { return ~_crc; } }
+            public override void Write(byte[] buffer, int offset, int count)
+            { _crc = Update(_crc, buffer, offset, count); _target.Write(buffer, offset, count); }
+            public override void WriteByte(byte value)
+            { _crc = CrcTable[(_crc ^ value) & 255] ^ (_crc >> 8); _target.WriteByte(value); }
+            public override void Flush() { } // the owning FileStream handles periodic fsync
+            public override bool CanRead { get { return false; } }
+            public override bool CanSeek { get { return false; } }
+            public override bool CanWrite { get { return true; } }
+            public override long Length { get { throw new NotSupportedException(); } }
+            public override long Position { get { throw new NotSupportedException(); } set { throw new NotSupportedException(); } }
+            public override int Read(byte[] b, int o, int c) { throw new NotSupportedException(); }
+            public override long Seek(long o, SeekOrigin origin) { throw new NotSupportedException(); }
+            public override void SetLength(long n) { throw new NotSupportedException(); }
+        }
+        public static void WriteHeader(BinaryWriter w) { w.Write(Magic2); }
+        // Frame: int32 body+CRC length, then kind(byte), channel(byte), UTC ticks(int64),
+        // index(int64), rate(float64), missing(int64), unit/name (byte length+UTF8),
+        // count(int32), binary64 values, CRC32 (little-endian, over body only).
+        public static void Write(BinaryWriter w, ScopeLogRecord record)
+        {
+            if (record == null || record.Channel < 0 || record.Channel > 1
+                || !Enum.IsDefined(typeof(ScopeLogKind), record.Kind) || record.Values == null
+                || record.Values.Length > MaxValues || record.Missing < 0)
+                throw new ArgumentException("Invalid scope log record");
+            byte[] unit = Encoding.UTF8.GetBytes(record.Unit ?? "");
+            byte[] name = Encoding.UTF8.GetBytes(record.Name ?? "");
+            if (unit.Length > 255 || name.Length > 255) throw new ArgumentException("Scope log label exceeds 255 UTF-8 bytes");
+            int body = checked(MinBody + unit.Length + name.Length + record.Values.Length * 8);
+            w.Write(body + 4);
+            var crcStream = new CrcWriteStream(w.BaseStream);
+            using (var frame = new BinaryWriter(crcStream, Encoding.UTF8, true))
+            {
+                frame.Write((byte)record.Kind); frame.Write((byte)record.Channel);
+                frame.Write(record.UtcTicks); frame.Write(record.FirstIndex);
+                frame.Write(record.RateHz); frame.Write(record.Missing);
+                frame.Write((byte)unit.Length); frame.Write(unit);
+                frame.Write((byte)name.Length); frame.Write(name);
+                frame.Write(record.Values.Length);
+                foreach (double value in record.Values) frame.Write(value);
+            }
+            w.Write(crcStream.Checksum);
+        }
+        internal static void WriteEnd(BinaryWriter w, bool recovered)
+        {
+            Write(w, new ScopeLogRecord { Kind = ScopeLogKind.End, Channel = 0, UtcTicks = DateTime.UtcNow.Ticks,
+                FirstIndex = -1, RateHz = 0, Unit = "", Name = recovered ? "recovered_prefix_unknown_tail" : "complete",
+                Values = new double[0] });
+        }
+        private static bool ReadHeader(BinaryReader reader)
+        {
+            byte[] bytes = reader.ReadBytes(8);
+            if (bytes.Length != 8) throw new InvalidDataException("Incomplete session header");
+            if (Equal(bytes, Magic2)) return true;
+            if (Equal(bytes, Magic1)) return false;
+            throw new InvalidDataException("Not an ENFLOG session");
+        }
+        private static ScopeLogRecord ReadOne(BinaryReader reader, bool v2)
+        {
+            var stream = reader.BaseStream;
+            if (stream.Length - stream.Position < 4) throw new InvalidDataException("Incomplete frame length");
+            int size = reader.ReadInt32();
+            int body = size - (v2 ? 4 : 0);
+            if (body < MinBody || body > MaxBody || size > stream.Length - stream.Position)
+                throw new InvalidDataException("Incomplete or oversized session frame");
+            byte[] bytes = reader.ReadBytes(size);
+            if (bytes.Length != size) throw new InvalidDataException("Incomplete session frame");
+            if (v2)
+            {
+                uint expected = BitConverter.ToUInt32(bytes, body);
+                if ((~Update(0xFFFFFFFFu, bytes, 0, body)) != expected)
+                    throw new InvalidDataException("Session frame checksum mismatch");
+            }
+            using (var mem = new MemoryStream(bytes, 0, body, false))
+            using (var r = new BinaryReader(mem, Encoding.UTF8))
+            {
+                var record = new ScopeLogRecord();
+                record.Kind = (ScopeLogKind)r.ReadByte(); record.Channel = r.ReadByte();
+                record.UtcTicks = r.ReadInt64(); record.FirstIndex = r.ReadInt64();
+                record.RateHz = r.ReadDouble(); record.Missing = r.ReadInt64();
+                int unitSize = r.ReadByte();
+                if (unitSize > body - mem.Position) throw new InvalidDataException("Invalid unit length");
+                record.Unit = Encoding.UTF8.GetString(r.ReadBytes(unitSize));
+                int nameSize = r.ReadByte();
+                if (nameSize > body - mem.Position) throw new InvalidDataException("Invalid name length");
+                record.Name = Encoding.UTF8.GetString(r.ReadBytes(nameSize));
+                int count = r.ReadInt32();
+                if (count < 0 || count > MaxValues || body - mem.Position != (long)count * 8
+                    || record.Channel > 1 || !Enum.IsDefined(typeof(ScopeLogKind), record.Kind)
+                    || (!v2 && (record.Kind == ScopeLogKind.End || record.Kind == ScopeLogKind.FftMetric))
+                    || (record.Kind == ScopeLogKind.End && (count != 0 || record.Missing != 0
+                        || (record.Name != "complete" && record.Name != "recovered_prefix_unknown_tail"))))
+                    throw new InvalidDataException("Invalid session record payload");
+                record.Values = new double[count];
+                for (int i = 0; i < count; ++i) record.Values[i] = r.ReadDouble();
+                return record;
+            }
+        }
+        private static bool Equal(byte[] a, byte[] b)
+        { for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false; return true; }
+
+        public static ScopeSessionInspection Inspect(string path)
+        {
+            var result = new ScopeSessionInspection();
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
+            using (var r = new BinaryReader(f, Encoding.UTF8))
+            {
+                result.TotalBytes = f.Length;
+                bool v2 = ReadHeader(r);
+                result.Legacy = !v2;
+                result.ValidBytes = f.Position;
+                long endStart = -1;
+                while (f.Position < f.Length)
+                {
+                    if (result.Complete)
+                    {
+                        result.Complete = false;
+                        result.Recovered = false;
+                        result.ValidBytes = endStart;
+                        result.Warning = "Bytes follow the completion marker";
+                        break;
+                    }
+                    try
+                    {
+                        long frameStart = f.Position;
+                        ScopeLogRecord record = ReadOne(r, v2);
+                        result.ValidBytes = f.Position;
+                        if (record.Kind == ScopeLogKind.End)
+                        { endStart = frameStart; result.Complete = true;
+                            result.Recovered = record.Name == "recovered_prefix_unknown_tail"; }
+                        else result.Records++;
+                    }
+                    catch (InvalidDataException e) { result.Warning = e.Message; break; }
+                    catch (EndOfStreamException) { result.Warning = "Incomplete session frame"; break; }
+                }
+                if (!v2 && result.Warning == null)
+                { result.Complete = true; result.Warning = "Legacy ENFLOG1: no frame checksums or completion marker"; }
+                else if (v2 && result.Warning == null && !result.Complete)
+                    result.Warning = "No completion marker (interrupted run; later values unknown)";
+                if (result.Recovered)
+                    result.Warning = "Recovered verified prefix; unknown tail omitted";
+            }
+            return result;
+        }
+        public static IEnumerable<ScopeLogRecord> Read(string path) { return ReadFrames(path, false); }
+        public static IEnumerable<ScopeLogRecord> ReadRecoverable(string path) { return ReadFrames(path, true); }
+        private static IEnumerable<ScopeLogRecord> ReadFrames(string path, bool recover)
         {
             using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
             using (var r = new BinaryReader(f, Encoding.UTF8))
             {
-                byte[] magic = r.ReadBytes(Magic.Length);
-                if (magic.Length != Magic.Length || !Equal(magic, Magic)) throw new InvalidDataException("Not an ENFLOG1 session");
+                bool v2 = ReadHeader(r), ended = false;
                 while (f.Position < f.Length)
                 {
-                    if (f.Length - f.Position < 4) throw new InvalidDataException("Truncated session frame length");
-                    int len = r.ReadInt32();
-                    if (len < 40 || len > 40 + 510 + MaxValues * 8 || len > f.Length - f.Position)
-                        throw new InvalidDataException("Truncated or invalid session frame");
-                    long end = f.Position + len;
-                    var record = new ScopeLogRecord();
-                    record.Kind = (ScopeLogKind)r.ReadByte(); record.Channel = r.ReadByte();
-                    record.UtcTicks = r.ReadInt64(); record.FirstIndex = r.ReadInt64();
-                    record.RateHz = r.ReadDouble(); record.Missing = r.ReadInt64();
-                    record.Unit = Encoding.UTF8.GetString(r.ReadBytes(r.ReadByte()));
-                    record.Name = Encoding.UTF8.GetString(r.ReadBytes(r.ReadByte()));
-                    int n = r.ReadInt32();
-                    if (n < 0 || n > MaxValues || end - f.Position != (long)n * 8
-                        || record.Channel > 1 || !Enum.IsDefined(typeof(ScopeLogKind), record.Kind))
-                        throw new InvalidDataException("Invalid session record payload");
-                    record.Values = new double[n];
-                    for (int i = 0; i < n; ++i) record.Values[i] = r.ReadDouble();
+                    ScopeLogRecord record;
+                    try { record = ReadOne(r, v2); }
+                    catch (InvalidDataException) { if (recover) yield break; throw; }
+                    catch (EndOfStreamException) { if (recover) yield break; throw new InvalidDataException("Incomplete frame"); }
+                    if (ended) { if (recover) yield break; throw new InvalidDataException("Bytes follow completion marker"); }
+                    if (record.Kind == ScopeLogKind.End) { ended = true; continue; }
                     yield return record;
                 }
+                if (v2 && !ended && !recover) throw new InvalidDataException("No completion marker; use verified-prefix recovery");
             }
         }
-        private static bool Equal(byte[] a, byte[] b)
+        /// <summary>Never modify the source. Copy only checksum-validated complete frames to a NEW
+        /// file, seal with a distinct recovery marker. An unknown crash tail is never invented.</summary>
+        public static ScopeSessionInspection Recover(string source, string destination)
         {
-            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
-            return true;
+            ScopeSessionInspection inspection = Inspect(source);
+            // Rewrapping unchecksummed ENFLOG1 frames as ENFLOG2 would launder
+            // structurally plausible corruption into an apparently verified prefix.
+            if (inspection.Legacy) throw new InvalidDataException("ENFLOG1 has no frame checksums; verified recovery is unavailable");
+            if (inspection.Complete) throw new InvalidOperationException("Source is already complete");
+            if (inspection.Records == 0) throw new InvalidDataException("No verified data frames to recover");
+            if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Recovery must not overwrite the original session");
+            if (File.Exists(destination)) throw new IOException("Recovery destination already exists");
+            string temporary = destination + ".partial-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536))
+                using (var writer = new BinaryWriter(output, Encoding.UTF8, true))
+                {
+                    using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+                    {
+                        long remaining = inspection.ValidBytes;
+                        var buffer = new byte[65536];
+                        while (remaining > 0)
+                        {
+                            int n = input.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+                            if (n <= 0) throw new EndOfStreamException("Source changed during recovery");
+                            output.Write(buffer, 0, n); remaining -= n;
+                        }
+                    }
+                    WriteEnd(writer, true); writer.Flush(); output.Flush(true);
+                }
+                ScopeSessionInspection verified = Inspect(temporary);
+                if (!verified.Complete || !verified.Recovered || verified.Records != inspection.Records)
+                    throw new InvalidDataException("Source changed or recovered copy failed verification");
+                File.Move(temporary, destination); // same directory/volume: publish only verified output
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            return inspection;
         }
     }
 
@@ -95,7 +284,7 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly string _path;
         private readonly long _budget;
         private long _queuedBytes;
-        private readonly long[,] _pending = new long[2, 6];
+        private readonly long[,] _pending = new long[2, 8];
         private readonly long[] _pendingAcquisitionGaps = new long[2];
         private bool _closing;
         private Exception _error;
@@ -114,7 +303,11 @@ namespace Enf.OcsFFT.Core.Capture
             _path = path; _budget = queueBudgetBytes;
             // Open synchronously: an invalid path or locked file must fail before Start claims success.
             using (var f = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
-            using (var w = new BinaryWriter(f, Encoding.UTF8)) ScopeSessionFormat.WriteHeader(w);
+            using (var w = new BinaryWriter(f, Encoding.UTF8, true))
+            {
+                ScopeSessionFormat.WriteHeader(w);
+                w.Flush(); f.Flush(true); // persist magic before claiming the recording is armed
+            }
             _thread = new Thread(WriteLoop) { IsBackground = true, Name = "Scope session writer" };
             _thread.Start();
         }
@@ -133,7 +326,9 @@ namespace Enf.OcsFFT.Core.Capture
         public bool TryAdd(ScopeLogKind kind, int ch, double[] source, long index, double rate,
             string unit, string name, long utcTicks)
         {
-            if (ch < 0 || ch > 1 || kind < ScopeLogKind.Waveform || kind > ScopeLogKind.FftDb
+            if (ch < 0 || ch > 1 || (kind != ScopeLogKind.Waveform && kind != ScopeLogKind.ScopeInput
+                && kind != ScopeLogKind.Measurement && kind != ScopeLogKind.FftDb
+                && kind != ScopeLogKind.FftMetric)
                 || source == null || source.Length > ScopeSessionFormat.MaxValues)
                 throw new ArgumentException("Invalid channel or block (split at 65536 values)");
             if (source.Length == 0) return true;
@@ -211,6 +406,7 @@ namespace Enf.OcsFFT.Core.Capture
                             flushedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                         }
                     }
+                    ScopeSessionFormat.WriteEnd(w, false);
                     w.Flush(); f.Flush(true);
                 }
             }
@@ -226,8 +422,9 @@ namespace Enf.OcsFFT.Core.Capture
                     {
                         if (_pendingAcquisitionGaps[ch] > 0)
                             FlushAcquisitionGap(ch, DateTime.UtcNow.Ticks, -1, 0, "");
-                        for (int kind = 1; kind <= 4; ++kind)
-                            if (_pending[ch, kind] > 0)
+                        for (int kind = 1; kind <= 7; ++kind)
+                            if (kind != (int)ScopeLogKind.Gap && kind != (int)ScopeLogKind.End
+                                && _pending[ch, kind] > 0)
                                 AddPending(ch, (ScopeLogKind)kind, DateTime.UtcNow.Ticks, -1, 0, "");
                     }
                     _closing = true;
