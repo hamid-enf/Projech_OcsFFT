@@ -442,8 +442,8 @@
                                         Foreground="{DynamicResource Brush.Text}" />
                             </Border>
                             <Border x:Name="TabLoggerUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent" Margin="0,4,2,4">
-                                <Button x:Name="TabLoggerButton" MinHeight="26" MinWidth="78" Padding="5,0" Click="OnSelectTabLogger"
-                                        Content="DATA LOGGER" Background="Transparent" BorderThickness="0"
+                                <Button x:Name="TabLoggerButton" MinHeight="26" MinWidth="60" Padding="5,0" Click="OnSelectTabLogger"
+                                        Content="LOGGER" Background="Transparent" BorderThickness="0"
                                         Foreground="{DynamicResource Brush.Text}" />
                             </Border>
                         </StackPanel>

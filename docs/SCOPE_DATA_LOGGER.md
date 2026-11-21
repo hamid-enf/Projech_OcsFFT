@@ -1,6 +1,6 @@
 # Scope DATA LOGGER (first implementation)
 
-The scope's old toolbar `RECORDER` and the `DMM + LOGGER` group under the measurement panel have been removed. The new **DATA LOGGER** tab follows FFT in the right-hand dock. The old `.enfcap` *reader* remains, to keep previously recorded files usable; the old single-channel recorder and DMM CSV writer are not wired to the scope anymore.
+The scope's old toolbar `RECORDER` and the `DMM + LOGGER` group under the measurement panel have been removed. The new **LOGGER** tab (DATA LOGGER panel) follows FFT in the right-hand dock. The old `.enfcap` *reader* remains, to keep previously recorded files usable; the old single-channel recorder and DMM CSV writer are not wired to the scope anymore.
 
 ## What is recorded
 
