@@ -10,6 +10,7 @@ class FakeText { public string Text = ""; }
 class FakeCombo { public object SelectedItem; }
 static class EngineeringFormat { public static string Format(double x, string u) { return x.ToString(CultureInfo.InvariantCulture)+u; } }
 static class MsoUnifiedChart { public const int AnalogCount=4, FirstMathSlot=20, MathCount=6; }
+static class NativeMsoUnifiedChart { public const int AnalogCount=4, FirstMathSlot=20, MathCount=6; }
 
 class ChartHarness
 {

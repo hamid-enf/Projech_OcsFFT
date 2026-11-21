@@ -16,9 +16,9 @@ def contracts(app, chart):
         ('midline uses unit-aware helper', 'string tagText = FormatMidlineTag(slot, cfg.Label, midVolts);' in chart),
         ('calculator labels run in enum order', 'for (int k = 0; k < MathOpLabels.Length; k++) cbOp.Items.Add(MathOpLabels[k]);' in app
          and 'cardState.Op = (MsoMathOp)idx;' in app),
-        ('math results reach display', 'card.ImpactText.Text = res.Impact.SummaryText;' in app
-         and 'MsoChart.SetMathSlotData(card.MathIndex, res.Samples, fs, badge);' in app),
-        ('cursor refreshes after math evaluation', 'card.ImpactText.Text = res.Impact.SummaryText;\n                    }\n                }\n            }\n            SyncCursorReferenceScale();' in app),
+        ('math results reach display', 'if (card.ImpactText != null && summary != null) card.ImpactText.Text = summary;' in app
+         and 'MsoChart.SetMathSlotData(card.MathIndex, job.Output, fs, badge);' in app),
+        ('cursor refreshes after math evaluation', 'if (card.ImpactText != null && summary != null) card.ImpactText.Text = summary;\n            }\n            SyncCursorReferenceScale();' in app),
     ]
 
 
@@ -34,8 +34,8 @@ def main():
         ('nudged custom math scale is generic', 'app', 'card.VdivCombo.Text = FormatMathScale(card.VoltsPerDiv);', 'card.VdivCombo.Text = FormatScaleVolts(card.VoltsPerDiv);'),
         ('midline uses unit-aware helper', 'chart', 'string tagText = FormatMidlineTag(slot, cfg.Label, midVolts);', 'string tagText = cfg.Label;'),
         ('calculator labels run in enum order', 'app', 'cardState.Op = (MsoMathOp)idx;', 'cardState.Op = (MsoMathOp)0;'),
-        ('math results reach display', 'app', 'card.ImpactText.Text = res.Impact.SummaryText;', 'card.ImpactText.Text = "";'),
-        ('cursor refreshes after math evaluation', 'app', 'card.ImpactText.Text = res.Impact.SummaryText;\n                    }\n                }\n            }\n            SyncCursorReferenceScale();', 'card.ImpactText.Text = res.Impact.SummaryText;\n                    }\n                }\n            }\n            /* no cursor refresh */'),
+        ('math results reach display', 'app', 'if (card.ImpactText != null && summary != null) card.ImpactText.Text = summary;', 'if (card.ImpactText != null && summary != null) card.ImpactText.Text = "";'),
+        ('cursor refreshes after math evaluation', 'app', 'if (card.ImpactText != null && summary != null) card.ImpactText.Text = summary;\n            }\n            SyncCursorReferenceScale();', 'if (card.ImpactText != null && summary != null) card.ImpactText.Text = summary;\n            }\n            /* no cursor refresh */'),
     ]
     for expected, where, old, new in negatives:
         text=app if where=='app' else chart

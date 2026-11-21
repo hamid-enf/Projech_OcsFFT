@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / MsoMathEngine.cs
 // ---------------------------------------------------------------------------
 // R180 — DYNAMIC CROSS-DOMAIN MSO MATH & CHANGE ANALYTICS ENGINE.
@@ -123,12 +123,15 @@ namespace Enf.OcsFFT.Core.Signals
             if (!Coherent) return "MIXED UNITS (not a quantity)";
             if (DisplayScaled) return "display-scaled (no unit)";
             if (VoltExponent == 0 && SecondExponent == 0) return "1";
-            string num = Part("V", VoltExponent > 0 ? VoltExponent : 0)
-                + Part("s", SecondExponent > 0 ? SecondExponent : 0);
-            string den = Part("V", VoltExponent < 0 ? -VoltExponent : 0)
-                + Part("s", SecondExponent < 0 ? -SecondExponent : 0);
+            string numV = Part("V", VoltExponent > 0 ? VoltExponent : 0);
+            string numS = Part("s", SecondExponent > 0 ? SecondExponent : 0);
+            string denV = Part("V", VoltExponent < 0 ? -VoltExponent : 0);
+            string denS = Part("s", SecondExponent < 0 ? -SecondExponent : 0);
+            string num = numV.Length > 0 && numS.Length > 0 ? numV + "*" + numS : numV + numS;
+            string den = denV.Length > 0 && denS.Length > 0 ? denV + "*" + denS : denV + denS;
             if (num.Length == 0) num = "1";
-            return den.Length == 0 ? num : (num + "/" + den);
+            return den.Length == 0 ? num : (num + "/"
+                + (denV.Length > 0 && denS.Length > 0 ? "(" + den + ")" : den));
         }
 
         private static string Part(string name, int exponent)

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // Enf.OcsFFT — App / Views / MixedSignalWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R167 / R177 / R179 / R180: UNIFIED MIXED-SIGNAL OSCILLOSCOPE (MSO) —
@@ -2401,6 +2401,10 @@ namespace Enf.OcsFFT.App.Views
             // like `produced` and filled in the same order, so stage k
             // can only ever read units that stage k-1 already wrote.
             var producedUnits = new Dictionary<int, MsoMathUnit>();
+            // Provenance is part of a stage's output, not merely its own
+            // card text: M2 = integral(M1) must not erase the fact that M1
+            // was built from a repeated/decimated foreign grid.
+            var producedGridNotes = new Dictionary<int, string>();
             for (int i = 0; i < jobs.Length; i++)
             {
                 MathEvalJob job = jobs[i];
@@ -2410,6 +2414,9 @@ namespace Enf.OcsFFT.App.Views
                     double[] upstream;
                     vecA = produced.TryGetValue(job.AMathIndex, out upstream) && upstream != null
                         ? MsoMathEngine.AlignAnalogLength(upstream, n) : null;
+                    string inherited;
+                    if (producedGridNotes.TryGetValue(job.AMathIndex, out inherited))
+                        job.ANote = inherited;
                 }
                 double[] vecB = job.VecB;
                 if (job.NeedsB && job.BMathIndex >= 0)
@@ -2417,6 +2424,9 @@ namespace Enf.OcsFFT.App.Views
                     double[] upstream;
                     vecB = produced.TryGetValue(job.BMathIndex, out upstream) && upstream != null
                         ? MsoMathEngine.AlignAnalogLength(upstream, n) : null;
+                    string inherited;
+                    if (producedGridNotes.TryGetValue(job.BMathIndex, out inherited))
+                        job.BNote = inherited;
                 }
                 // Repeating source samples changes the physical time axis of
                 // derivatives/integrals. A provenance note alone cannot
@@ -2489,6 +2499,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 produced[job.MathIndex] = job.Output;
                 producedUnits[job.MathIndex] = job.OutputUnit;
+                if (job.Output != null)
+                    producedGridNotes[job.MathIndex] = job.ANote == null ? job.BNote
+                        : (job.BNote == null ? job.ANote : job.ANote + " " + job.BNote);
             }
         }
 
@@ -3874,9 +3887,13 @@ namespace Enf.OcsFFT.App.Views
                 parts.Add("V@D" + (rising ? "\u2191" : "\u2193") + " midpoint estimate = "
                     + EngineeringFormat.Format(rep.MeanAnalogAtEdgeV, "V")
                     + " [" + EngineeringFormat.Format(rep.MinAnalogAtEdgeV, "V")
-                    + " .. " + EngineeringFormat.Format(rep.MaxAnalogAtEdgeV, "V") + "]"
-                    + (rep.CaptureAlignment.AbsoluteDelayIsMeasurable ? "" : " (cross-domain timing unverified)"));
+                    + " .. " + EngineeringFormat.Format(rep.MaxAnalogAtEdgeV, "V") + ", n="
+                    + rep.StrobeVoltageCount + "/" + rep.SelectedDigitalEdges + "]");
             }
+            else if (rep.SelectedDigitalEdges > 0)
+                parts.Add(rep.CaptureAlignment.AbsoluteDelayIsMeasurable
+                    ? "V@D unavailable: no valid analog samples at the selected digital midpoints"
+                    : "V@D unavailable: analog/digital time origin not proved");
 
             CorrelationText.Text = string.Join("   |   ", parts.ToArray());
         }

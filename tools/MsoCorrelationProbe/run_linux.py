@@ -48,9 +48,11 @@ internal sealed class CorrelationUiBlock {
     dll = out / 'MsoCorrelationProbe.exe'
     if dll.exists():
         dll.unlink()
-    cmd = [str(a.dotnet), str(a.csc), '-nologo', '-nostdlib+', '-langversion:7.3',
+    cmd = [str(a.dotnet), str(a.csc), '-nologo', '-noconfig', '-nostdlib+', '-langversion:7.3',
            '-target:exe', '-warnaserror+', '-out:' + str(dll)]
-    cmd += ['-r:' + str(a.refs / (x + '.dll')) for x in ('mscorlib', 'System', 'System.Core')]
+    # A modern Roslyn targeting the Linux runtime needs System.Private.CoreLib
+    # and the runtime facades, not just the three .NET Framework names.
+    cmd += ['-r:' + str(x) for x in sorted(a.refs.glob('*.dll'))]
     cmd += ['-r:' + str(out / 'Enf.OcsFFT.Core.dll'), str(HERE / 'Program.cs'), str(generated)]
     subprocess.run(cmd, cwd=ROOT, check=True)
     (out / 'MsoCorrelationProbe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions': {

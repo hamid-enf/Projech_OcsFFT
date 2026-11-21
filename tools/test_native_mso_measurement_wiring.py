@@ -50,10 +50,11 @@ class NativeWorkbenches(unittest.TestCase):
 
     def test_fake_board_echo_and_decoded_range_warning(self):
         fake = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs').read_text()
-        test = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport/LogicTriggerTransportTests.cs').read_text()
+        device = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs').read_text()
         decoded = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/ProtocolTriggerRange.cs').read_text()
         self.assertIn('EnfProtocol.TlvU32(0x57, (uint)LogicLaws.PortHByteSamples)', fake)
-        self.assertIn('device.QueryLogicDepthMax(LogicLaws.GroupH) == LogicLaws.PortHByteSamples', test)
+        self.assertIn('return probe.DepthMax;', device)
+        self.assertIn('int boardDepth = QueryLogicDepthMax(groups);', device)
         self.assertIn('if (nextEnd < ends.Count)', decoded)
         self.assertNotIn('for (int i = nextEnd; i < ends.Count; i++)', decoded)
 

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // Enf.OcsFFT — Core / Signals / MixedCapture.cs
 // ---------------------------------------------------------------------------
 // R167 (Epoch 4.7, gap L6): the MIXED SIGNAL VIEW's data contract —
@@ -619,6 +619,10 @@ namespace Enf.OcsFFT.Core.Signals
         public double MeanAnalogAtEdgeV;
         public double MinAnalogAtEdgeV;
         public double MaxAnalogAtEdgeV;
+        /// <summary>How many selected digital edges had an analog sample
+        /// interval on an evidenced common time axis (may be less than
+        /// SelectedDigitalEdges when a measured offset shifts out of view).</summary>
+        public int StrobeVoltageCount;
 
         /// <summary>R668 (MS-10): the capture's own alignment claim,
         /// copied here so a report can be read without the capture.
@@ -784,8 +788,22 @@ namespace Enf.OcsFFT.Core.Signals
                             // Use the midpoint as an explicit estimate, never
                             // pretend analog amplitude reveals the digital instant.
                             digEdgeTimes.Add((i - 0.5) / fs);
-                            if (analog != null && i < analog.Length)
-                                strobeVoltages.Add(0.5 * analog[i - 1] + 0.5 * analog[i]);
+                            // B's origin is OffsetSeconds after A's origin.
+                            // A voltage at the digital edge requires a proved
+                            // A/B relation and analog samples bracketing that
+                            // instant; equal array lengths are not evidence.
+                            if (analog != null && capture.Alignment.AbsoluteDelayIsMeasurable)
+                            {
+                                double atA = i - 0.5 + capture.Alignment.OffsetSeconds * fs;
+                                if (atA >= 0.0 && atA <= analog.Length - 1.0)
+                                {
+                                    int lo = (int)atA;
+                                    int hi = Math.Min(lo + 1, analog.Length - 1);
+                                    double fraction = atA - lo;
+                                    strobeVoltages.Add((1.0 - fraction) * analog[lo]
+                                        + fraction * analog[hi]);
+                                }
+                            }
                         }
                         prev = cur;
                     }
@@ -797,6 +815,7 @@ namespace Enf.OcsFFT.Core.Signals
                     double span = digEdgeTimes[digEdgeTimes.Count - 1] - digEdgeTimes[0];
                     if (span > 0) r.DigitalFreqHz = (digEdgeTimes.Count - 1) / span;
                 }
+                r.StrobeVoltageCount = strobeVoltages.Count;
                 if (strobeVoltages.Count > 0)
                 {
                     double sMin = strobeVoltages[0], sMax = strobeVoltages[0], sSum = 0.0;
@@ -856,7 +875,11 @@ namespace Enf.OcsFFT.Core.Signals
                         int dCount = 0, unpaired = 0, leading = 0;
                         for (int di = 0; di < digEdgeTimes.Count; di++)
                         {
-                            double td = digEdgeTimes[di];
+                            // Convert the digital clock's local time into A's
+                            // frame before searching. Unknown offsets remain
+                            // grid arithmetic only and are withheld below.
+                            double td = digEdgeTimes[di] + (capture.Alignment.AbsoluteDelayIsMeasurable
+                                ? capture.Alignment.OffsetSeconds : 0.0);
                             while (ai + 1 < analogRisings.Count && analogRisings[ai + 1] <= td) ai++;
                             // Two candidates: the rise at or before td (when
                             // there is one) and the next rise after it. The

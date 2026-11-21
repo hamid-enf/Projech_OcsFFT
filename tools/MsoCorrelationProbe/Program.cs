@@ -1,4 +1,4 @@
-﻿// Synthetic data through actual MixedCapture/MixedCorrelationMath product DLL.
+// Synthetic data through actual MixedCapture/MixedCorrelationMath product DLL.
 // It does not validate physical time alignment or real signal measurements.
 using System;
 using System.Reflection;
@@ -23,13 +23,15 @@ internal static class MsoCorrelationProbe
         Check("unknown origin never leaks a physical delay even when index pairs exist",
             clean.MatchedDelayCount == 2 && !clean.DelayIsMeasured
             && double.IsNaN(clean.MeanDelaySec) && double.IsNaN(clean.MinDelaySec)
-            && double.IsNaN(clean.MaxDelaySec) && Near(clean.MeanAnalogAtEdgeV, 0));
+            && double.IsNaN(clean.MaxDelaySec) && double.IsNaN(clean.MeanAnalogAtEdgeV)
+            && clean.StrobeVoltageCount == 0);
         var proved = new MixedCapture(new[] { a }, words, 4, 1,
             TimeAlignment.SameAcquisition(4, "synthetic shared buffer"));
         var measured = MixedCorrelationMath.Analyze(proved, 0, 0, true);
         Check("proved origin: midpoint estimate, floor, and complete edge census",
             measured.DelayIsMeasured && measured.MatchedDelayCount == 2
             && measured.SelectedDigitalEdges == 2 && measured.UnpairedDigitalEdges == 0
+            && measured.StrobeVoltageCount == 2 && Near(measured.MeanAnalogAtEdgeV, 0)
             && Near(measured.MeanDelaySec, 0) && measured.DelayFloorSeconds >= 0.125);
         uint[] leadingWords = { 0, 1, 1, 0, 0, 1, 1, 0 };
         var leading = MixedCorrelationMath.Analyze(
@@ -39,6 +41,24 @@ internal static class MsoCorrelationProbe
             leading.DelayIsMeasured && leading.MatchedDelayCount == 2
             && leading.LeadingDigitalEdges == 2 && leading.UnpairedDigitalEdges == 0
             && Near(leading.MeanDelaySec, -0.25));
+        var calibrated = new MixedCapture(new[] { a }, leadingWords, 4, 1,
+            TimeAlignment.MeasuredOffset(0.5, 0.01, "synthetic B origin 2 samples after A"));
+        var shifted = MixedCorrelationMath.Analyze(calibrated, 0, 0, true);
+        Check("calibrated origin offset enters both edge pairs and V@D sampling",
+            shifted.DelayIsMeasured && shifted.CaptureAlignment.Relation == TimeOriginRelation.MeasuredOffset
+            && shifted.MatchedDelayCount == 2 && shifted.StrobeVoltageCount == 2
+            && Near(shifted.MeanDelaySec, 0.25) && Near(shifted.MeanAnalogAtEdgeV, 1));
+        var negativeOffset = MixedCorrelationMath.Analyze(new MixedCapture(new[] { a }, words, 4, 1,
+            TimeAlignment.MeasuredOffset(-0.5, 0.01, "synthetic B before A")), 0, 0, true);
+        Check("negative offset shifts selected edge outside the analog record, not to zero volts",
+            negativeOffset.StrobeVoltageCount == 1 && negativeOffset.SelectedDigitalEdges == 2
+            && Near(negativeOffset.MeanAnalogAtEdgeV, 0)
+            && negativeOffset.MatchedDelayCount == 2 && Near(negativeOffset.MeanDelaySec, -0.5));
+        var outOfRange = MixedCorrelationMath.Analyze(new MixedCapture(new[] { a }, words, 4, 1,
+            TimeAlignment.MeasuredOffset(50, 0.01, "synthetic out-of-view B")), 0, 0, true);
+        Check("disjoint calibrated windows refuse V@D rather than clamping to a boundary",
+            outOfRange.SelectedDigitalEdges == 2 && outOfRange.StrobeVoltageCount == 0
+            && double.IsNaN(outOfRange.MeanAnalogAtEdgeV) && !outOfRange.DelayIsMeasured);
         uint[] hidden = { 0, 0, 128, 128, 0, 0, 128, 128 };
         var narrow = MixedCorrelationMath.Analyze(Capture(a, hidden, 1), 0, 7, true);
         Check("a lane outside the capture extent is unavailable, not a hidden bit measurement",
@@ -118,9 +138,14 @@ internal static class MsoCorrelationProbe
             && !normal.Contains("\u0394t(A") && !normal.Contains("n=2"));
         ui._capture = proved;
         string physical = ui.Render();
-        Check("proved origin: UI includes estimate, floor and pairing census",
+        Check("proved origin: UI includes estimate, floor, pairing and V@D census",
             physical.Contains("\u0394t(A") && physical.Contains("n=2/2")
-            && physical.Contains("floor") && physical.Contains("indistinguishable from zero"));
+            && physical.Contains("V@D") && physical.Contains("floor")
+            && physical.Contains("indistinguishable from zero"));
+        ui._capture = new MixedCapture(new[] { a }, words, 4, 1,
+            TimeAlignment.MeasuredOffset(50, 0.01, "synthetic out-of-view B"));
+        Check("out-of-view calibrated strobe is explicitly unavailable on the UI",
+            ui.Render().Contains("V@D unavailable: no valid analog samples"));
         double[] oneRise = new double[48]; uint[] manyEdges = new uint[48];
         for (int i = 0; i < 48; i++)
         { oneRise[i] = i < 10 ? -1 : 1; manyEdges[i] = (uint)((i & 1) != 0 ? 1 : 0); }

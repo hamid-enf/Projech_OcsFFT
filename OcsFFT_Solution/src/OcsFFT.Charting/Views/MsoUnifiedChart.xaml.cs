@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Charting / Views / MsoUnifiedChart.xaml.cs
 // ---------------------------------------------------------------------------
 // R180 — LEGACY MSO SURFACE (not instantiated by MixedSignalWindow).
@@ -40,6 +40,7 @@ using SciChart.Data.Model;
 
 namespace Enf.OcsFFT.Charting.Views
 {
+    [Obsolete("Legacy SciChart MSO surface; the active MixedSignalWindow uses NativeMsoUnifiedChart. Retained for historical probes and external compatibility.")]
     public partial class MsoUnifiedChart : UserControl, IZoomableChart, IVerticalPanChart
     {
         public const int AnalogCount = 4;

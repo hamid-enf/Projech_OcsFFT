@@ -34,14 +34,21 @@ internal static class Program
         Check(Same(oldD.Samples,5.0/3,5.0/3,2.5), "legacy normalized derivative stays numerically unchanged");
         Check(Same(oldI.Samples,-2,-2,0), "legacy normalized integral stays numerically unchanged");
         Check(oldD.Impact.SummaryText.ToLowerInvariant().Contains("display") && oldI.Impact.SummaryText.ToLowerInvariant().Contains("display"), "legacy calculus discloses display normalization");
-        Check(d10.Samples!=null && d10.Impact.SummaryText.Contains("[A]/s") && i2.Samples!=null && i2.Impact.SummaryText.Contains("[A]*s"), "physical calculus labels units relative to A, not assumed volts");
+        Check(d10.Samples!=null && d10.Unit.Symbol()=="V/s" && d10.Impact.SummaryText.Contains("V/s")
+            && i2.Samples!=null && i2.Unit.Symbol()=="V*s" && i2.Impact.SummaryText.Contains("V*s"),
+            "physical calculus tracks the actual input dimension through derivative/integral");
+        Check(new MsoMathUnit(-1, -1, false, true).Symbol() == "1/(V*s)"
+            && new MsoMathUnit(1, 1, false, true).Symbol() == "V*s",
+            "compound units separate products and group composite denominators");
         var a=new[]{1.0,2.0,3.0}; var b=new[]{2.0,4.0,5.0};
         var add=MsoMathEngine.Evaluate(a,b,MsoMathOp.Add,10);
         var mul=MsoMathEngine.Evaluate(a,b,MsoMathOp.Multiply,10);
         var div=MsoMathEngine.Evaluate(a,b,MsoMathOp.Divide,10);
         Check(Same(add.Samples,3,6,8) && Same(mul.Samples,2,8,15) && Same(div.Samples,.5,.5,.6), "legacy add multiply divide values stay unchanged");
-        Check(!mul.Impact.SummaryText.Contains(" V") && !mul.Impact.SummaryText.Contains("dB") && mul.Impact.SummaryText.Contains("[A]*[B]"), "multiply does not label product volts or compare incompatible units");
-        Check(!div.Impact.SummaryText.Contains(" V") && !div.Impact.SummaryText.Contains("dB") && div.Impact.SummaryText.Contains("[A]/[B]"), "divide does not label ratio volts or compare incompatible units");
+        Check(mul.Unit.Symbol()=="V^2" && mul.Impact.SummaryText.Contains("V^2")
+            && !mul.Impact.SummaryText.Contains("dB"), "multiply tracks volts squared without comparing incompatible units");
+        Check(div.Unit.Symbol()=="1" && div.Impact.SummaryText.Contains("RMS ")
+            && !div.Impact.SummaryText.Contains("dB"), "divide tracks cancelled volts as dimensionless");
         Check(Unavailable(MsoMathEngine.Evaluate(a,new[]{1.0,0.0,1.0},MsoMathOp.Divide,10)), "division by zero still refuses");
         Check(Unavailable(MsoMathEngine.Evaluate(a,new[]{1.0,double.PositiveInfinity,1.0},MsoMathOp.Add,10)), "nonfinite B still refuses");
         Check(Unavailable(MsoMathEngine.Evaluate(a,b,(MsoMathOp)777,10)), "unknown operations remain unavailable");

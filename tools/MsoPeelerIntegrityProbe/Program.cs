@@ -63,11 +63,20 @@ internal static class Program
         }
         return bestF;
     }
+    private static MethodInfo ToneLockMethod()
+    {
+        // The production type has both a four-argument compatibility overload
+        // and a five-argument quality overload. Name-only GetMethod is ambiguous.
+        return typeof(MsoSignalPeeler).GetMethod("LockToneFrequencyHz",
+            BindingFlags.NonPublic | BindingFlags.Static, null,
+            new[] { typeof(double[]), typeof(double), typeof(double), typeof(double) }, null);
+    }
+
     private static void ToneCase(string name, int n, double fs, double target, double unwanted,
                                  double amp, double lo, double hi)
     {
         var input = Wave(n, fs, target, unwanted, amp);
-        MethodInfo method = typeof(MsoSignalPeeler).GetMethod("LockToneFrequencyHz", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo method = ToneLockMethod();
         if (method == null) throw new Exception("Product tone-lock method missing");
         double oracle = FullRateOracle(input, fs, lo, hi);
         var sw = Stopwatch.StartNew();
@@ -108,7 +117,7 @@ internal static class Program
 
             // Sweep fractional long-record bins; the full-record peak is known
             // analytically because the second sine lies well outside this band.
-            var lockMethod = typeof(MsoSignalPeeler).GetMethod("LockToneFrequencyHz", BindingFlags.NonPublic | BindingFlags.Static);
+            var lockMethod = ToneLockMethod();
             int longBad = 0; string longExample = ""; const int longN = 524289; const double longFs = 200000;
             for (int k = 0; k < 40; k++)
             {
