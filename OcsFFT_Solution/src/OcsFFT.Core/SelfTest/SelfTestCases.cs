@@ -44414,7 +44414,8 @@ steps:
                 numericGate.Feed(gateByte(0.025, "parallel", "0x5678"));
                 SelfTest.Check(noProseNumber && numericGate.Complete && numericGate.StartSample == 20
                     && numericGate.EndExclusiveSample == 27
-                    && DecodedGateCondition.Parse("H", "Text").Bytes.Bytes[0] == 0x48,
+                    && DecodedGateCondition.Parse("H", "Text").Bytes.Bytes[0] == 0x48
+                    && DecodedGateCondition.Parse("سلام", "Text").Bytes.Bytes.Length == 8,
                     "Decoded LA gate: text, decimal and wide hex values use explicit decoded row values");
                 SelfTest.Check(LiveRecord.BudgetBytes.Length == 4
                     && LiveRecord.BudgetBytes[0] == 100L * 1024 * 1024

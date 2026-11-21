@@ -41,6 +41,9 @@ namespace Enf.OcsFFT.App.Views
         private string _gateFile;
         private bool _gateRecord;
         private string _gateFailure;
+        private bool _finiteGateArmed, _finiteGateRecord;
+        private DecodedGateCondition _finiteGateStart, _finiteGateEnd;
+        private string _finiteGateFile;
 
         private void OnChooseGateFile(object sender, RoutedEventArgs e)
         {
@@ -301,17 +304,14 @@ namespace Enf.OcsFFT.App.Views
         // not after a pre-match frame has already reached the chart.
         private bool TryPublishFiniteGate(uint[] raw, string source, int lanes, double rate)
         {
-            if (DecodedGateCheck.IsChecked != true) return false;
+            if (!_finiteGateArmed) return false;
             try
             {
-                if (TriggerCheck.IsChecked == true || RawEventCheck.IsChecked == true)
-                    throw new InvalidOperationException("The decoded gate is normal LA; disable Trigger/HOST raw events for this capture (settings are preserved).");
-                DecodedGateCondition start = DecodedGateCondition.Parse(GateStartBox.Text, GateFormat(GateStartFormat));
-                DecodedGateCondition end = string.IsNullOrWhiteSpace(GateEndBox.Text) ? null
-                    : DecodedGateCondition.Parse(GateEndBox.Text, GateFormat(GateEndFormat));
-                bool record = GateRecordCheck.IsChecked == true;
-                if (record && (string.IsNullOrEmpty(_gateFile)
-                    || !string.Equals(Path.GetExtension(_gateFile), ".enfla", StringComparison.OrdinalIgnoreCase)))
+                DecodedGateCondition start = _finiteGateStart;
+                DecodedGateCondition end = _finiteGateEnd;
+                bool record = _finiteGateRecord;
+                if (record && (string.IsNullOrEmpty(_finiteGateFile)
+                    || !string.Equals(Path.GetExtension(_finiteGateFile), ".enfla", StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("Choose an .enfla destination before Capture.");
                 if (raw == null || raw.Length < 2 || raw.Length > LaSessionFile.MaxLaWords)
                     throw new InvalidOperationException("Finite decoded input is empty or over the .enfla 50M-word ceiling.");
@@ -369,6 +369,7 @@ namespace Enf.OcsFFT.App.Views
                     _capture = null;
                     GateStatusText.Text = "No decoded start match in finite capture";
                     HintText.Text = GateStatusText.Text;
+                    _finiteGateArmed = false;
                     return true;
                 }
                 long endSample = gate.Complete ? gate.EndExclusiveSample : raw.Length;
@@ -394,11 +395,11 @@ namespace Enf.OcsFFT.App.Views
                 LaneChart.SetViewWindow(0, selected.Length / rate, false);
                 if (save)
                 {
-                    LaSessionDocument document = BuildLaSessionDocument(Path.GetFileNameWithoutExtension(_gateFile));
+                    LaSessionDocument document = BuildLaSessionDocument(Path.GetFileNameWithoutExtension(_finiteGateFile));
                     document.Config["decoded_gate.start_sample"] = gate.StartSample.ToString(CultureInfo.InvariantCulture);
                     document.Config["decoded_gate.complete"] = gate.Complete ? "true" : "false";
-                    LaSessionFile.Save(_gateFile, document);
-                    GateStatusText.Text = "Saved " + Path.GetFileName(_gateFile);
+                    LaSessionFile.Save(_finiteGateFile, document);
+                    GateStatusText.Text = "Saved " + Path.GetFileName(_finiteGateFile);
                 }
                 else GateStatusText.Text = "First decoded interval displayed";
             }
@@ -410,6 +411,7 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = GateStatusText.Text;
                 MessageBox.Show(this, ex.Message, "Finite decoded LA gate", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
+            _finiteGateArmed = false;
             return true;
         }
 

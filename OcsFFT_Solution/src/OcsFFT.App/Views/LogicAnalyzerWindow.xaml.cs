@@ -3756,6 +3756,7 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Cancelling board capture\u2026";
                 return;
             }
+            _finiteGateArmed = false;
             if (DecodedGateCheck.IsChecked == true)
             {
                 try
@@ -3788,11 +3789,17 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int depth = SelectedDepth();
-            if (DecodedGateCheck.IsChecked == true)
+            _finiteGateArmed = DecodedGateCheck.IsChecked == true;
+            if (_finiteGateArmed)
             {
+                _finiteGateStart = DecodedGateCondition.Parse(GateStartBox.Text, GateFormat(GateStartFormat));
+                _finiteGateEnd = string.IsNullOrWhiteSpace(GateEndBox.Text) ? null
+                    : DecodedGateCondition.Parse(GateEndBox.Text, GateFormat(GateEndFormat));
+                _finiteGateRecord = GateRecordCheck.IsChecked == true;
+                _finiteGateFile = _gateFile;
                 _capture = null;
                 LaneChart.ClearAll(); // a previous capture is not a pre-match preview
-                GateStatusText.Text = "Waiting for finite decoded start";
+                GateStatusText.Text = "Finite decoded settings latched at Capture start";
             }
             uint[] words = null;
             string sourceName = "";
@@ -6761,6 +6768,12 @@ namespace Enf.OcsFFT.App.Views
         private void OnPageSettingChanged(object sender, RoutedEventArgs e)
         {
             if (_loadingEditor) return;
+            if (_boardCaptureBusy && _finiteGateArmed)
+            {
+                _boardCaptureCancel = true;
+                HintText.Text = "Decoded finite Capture cancelled: decoder settings changed during acquisition.";
+                return;
+            }
             if (_liveRunning && _gateStart != null)
             {
                 FailDecodedGate("Decoder settings changed during the decoded scan. Restart Live with the new settings.");

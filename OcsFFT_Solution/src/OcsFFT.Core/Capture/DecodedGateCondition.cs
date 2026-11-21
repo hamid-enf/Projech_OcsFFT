@@ -19,7 +19,16 @@ namespace Enf.OcsFFT.Core.Capture
         public static DecodedGateCondition Parse(string text, string format)
         {
             if (string.IsNullOrEmpty(text)) throw new ArgumentException("A decoded condition is required.");
-            if (format == "Text") return new DecodedGateCondition { Bytes = ProtocolPattern.Text(text) };
+            if (format == "Text")
+            {
+                // Latin-1 keeps the existing byte-search contract. Unicode
+                // text outside one-byte range is encoded as UTF-8 wire bytes.
+                bool wide = false;
+                foreach (char c in text) if (c > 255) { wide = true; break; }
+                return new DecodedGateCondition { Bytes = wide
+                    ? new ProtocolPattern { Bytes = new System.Text.UTF8Encoding(false, true).GetBytes(text) }
+                    : ProtocolPattern.Text(text) };
+            }
             ulong value;
             if (format == "Decimal")
             {
