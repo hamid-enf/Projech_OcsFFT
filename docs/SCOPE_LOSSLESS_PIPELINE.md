@@ -1,0 +1,93 @@
+# Scope acquisition integrity — implementation contract (in progress)
+
+Baseline checkpoint: `72804e1` on `arena/5dc8dd3f-projech-ocsfft`.
+This document is a plan and an acceptance contract, **not** a declaration that
+Scope currently provides lossless acquisition.
+
+## Evidence and requirements
+
+`report.txt`, run `22:27:01–22:37:59`, one channel, ADC 8-bit, 3 MS/s RAW:
+Scope backlog reached 16.69 million samples / 5.6 s; the tap/staging account
+reported 160,307,942 overflow-dropped samples, 69 first-index gaps / 1,840,102
+estimated gap samples, and 2,466 UDP dseq gaps. The 15,945,929 staged samples
+at Stop were undrained and the acquisition tail was explicitly unverified.
+Board `dropped=0` measures a different boundary. Prior/later manual Stop/Run
+sequences are separate runs and must not be merged into one total.
+
+Policy: keep *every original ADC code* for each requested RAW run, at each
+supported resolution 8–16 bits. Display latency is preferable to sample loss.
+Render min/max is an optional derived view, never the authoritative archive.
+ADC `MINMAX`/`AVG` transport modes and software PeakDetect are not equivalent
+to RAW preservation. Conversion to volts, calibration and engineering units
+happens **after** the original codes have been preserved, and existing numeric
+algorithms must not be silently rewritten. A relative error target of
+0.00001% (= 1e-7) applies to well-conditioned *software computations* with an
+explicit absolute tolerance near zero; it cannot guarantee physical accuracy
+of an uncalibrated ADC or voltage reference. Raw-code roundtrip is bit-exact.
+
+## Four coordinated workstreams
+
+1. **Capture/retention.** On the ENF receiver path, enqueue received signed
+   codes plus the actual wire sample index, channel, width/rate, and estimated
+   axis flag before any engineering-unit conversion or UI work. Make the
+   receive-side handoff bounded and measurable; put disk I/O on a separate
+   writer thread. A full queue or failed write must **fail the integrity
+   verdict loudly** rather than drop old or new samples and declare success.
+   Disk and RAM have finite capacities: a continuous source cannot be
+   *guaranteed* lossless indefinitely without usable device flow control or
+   proven capacity/rate limits. Do not block UDP reception on a slow disk and
+   call the resulting kernel packet losses "lossless".
+2. **Independent presentation.** Reuse the existing pixel-budget min/max
+   fold and restrict how often a CPU-only chart is refreshed; do not run a
+   second full-rate min/max pass on the socket thread. The display may lag;
+   the archive and all quantitative calculations continue on original data.
+   Show the exact acquisition-vs-view watermark and separate loss counters.
+3. **Lifecycle.** Stop production, receive/verify the physical tail, flush
+   and seal the writer, validate the file and its counts, *then* retire the
+   run. Prevent a later Run from taking ownership of an unverified older
+   run. An intentional Stop changes where the run ends; it does not waive
+   the pending-data integrity requirement.
+4. **Link/host integrity.** Observe the actual OS UDP socket buffer, packet
+   sequence gaps, board finals, tap overflow, writer refusal, and verified
+   file counts per run. Fix the measured ingress bottleneck. Where lossless
+   continuous acquisition cannot be shown over UDP, provide a recoverable
+   transport/firmware credit or retransmission protocol, or refuse the rate.
+
+### Delivery gates
+
+- For each resolution 8, 9, ..., 16: edge-value and randomized signed code
+  sequences survive archive->readback *exactly*, preserving order, width,
+  index and channel. Truncated/corrupt headers and blocks are rejected; a
+  file ending without a seal is incomplete. Min/max display and analyzer
+  settings do not change archive bytes.
+- Long-run tests at each advertised channel count/rate on the target CPU-only
+  machine, under screen redraws and controlled GC/disk stalls: board loss,
+  UDP gaps, tap/staging loss, writer refusal all zero; no hidden unverified
+  tail; recorded counts match the independently confirmed source grid.
+- If any premise fails, return an explicit **INCOMPLETE/LOSS OBSERVED**
+  verdict and never advertise a zero-loss run. A clean file seal alone is
+  not proof of physical delivery. Deliberately stop/restart during backlog.
+- With/without graphics acceleration, compare capture counters independently
+  of frame rate. GPU effects on UI are empirical; GPU presence does not
+  provide UDP recovery or accelerate existing CPU min/max automatically.
+
+## Current implementation status
+
+The first, isolated foundation is `RawAdcJournal` in Core: a versioned
+one-channel-per-file, little-endian signed-code journal, metadata and per-block
+CRC32, bounded 8192-sample blocks, exact index/estimated-axis flags, end seal
+and streaming verifier. It tests all integer widths 8–16, corruption,
+truncation, discontinuities and block boundaries. In an 8-bit wire run, signed
+I8 codes are stored as their **unscaled integer**, not preconverted to volts
+or multiplied by 256. For 9–16-bit runs, the decoder's signed 16-bit
+representation is stored exactly, including left alignment where applicable.
+At present this is an **offline storage primitive only**: not wired to the ENF
+receiver, not asynchronous, and not a solution for existing Scope drops.
+The writer deliberately makes no lossless claim. Never call it directly from
+the UDP receive callback. The next milestone is a bounded, observable capture
+handoff on that boundary, then lifecycle wiring and bench verification.
+
+The existing `.enflog` and `.enfcap` paths are after processing/Scope drain or
+have bounded queues; neither can be used as evidence that the original ADC
+codes survived tap or UDP losses. Do not silently replace their calibrated
+file formats with `.enfraw` or treat the new file as a drop-in viewer format.

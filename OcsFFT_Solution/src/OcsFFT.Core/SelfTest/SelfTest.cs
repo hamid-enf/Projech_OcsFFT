@@ -218,6 +218,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Five fronts: cursors, table ops, patterns, continuation (R584)", FiveFrontBatteryTests.Run);
             RunCase("Live ingest triple buffer (R588)", LiveIngestBufferTests.Run);
             RunCase("Recorder write pump: pumped == direct (R667/B5)", RecorderWritePumpTests.Run);
+            RunCase("Raw ADC journal: bit-exact signed codes (8-16 bit)", RawAdcJournalTests.Run);
             RunCase("Conditioned metric provenance (R646/MM-01, MM-06)", ConditionedMetricTests.Run);
             RunCase("Seam-safe decoded rows (R646/A-PC-06, B-7)", SeamSafeRowsTests.Run);
             RunCase("Runs that crossed a capture gap (R651/A-PC-09)", SeamRunsTests.Run);
