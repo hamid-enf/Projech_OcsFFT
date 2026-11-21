@@ -637,13 +637,14 @@ namespace Enf.OcsFFT.App.Views
         // task joins it before it closes the device border).
         private Task _stoppingTriggerTask;
 
-        // R106 (E1.5): history ring + segmented acquisition state. The two
-        // dictionaries carry per-entry provenance that the dense Core entry
-        // cannot: which scope channels the dense arrays map back to, and the
-        // trigger offset inside the window (for an honest t0 on reload).
+        // R106 (E1.5): history ring + segmented acquisition state. The
+        // sidecars carry per-entry provenance that the dense Core entry
+        // cannot: channel map, trigger offset and decimation group centre.
         private readonly HistoryStore _history = new HistoryStore(100);
         private readonly Dictionary<int, int> _historyTriggerOffsets = new Dictionary<int, int>();
         private readonly Dictionary<int, int[]> _historyChannelMap = new Dictionary<int, int[]>();
+        private readonly Dictionary<int, double> _historyGroupCenters = new Dictionary<int, double>();
+        private double _displayGroupCenterSeconds; // belongs to the current window, not the next live run
         private string _historyListSignature;   // R665: the ring composition the list was built from
         private bool _historyListRebuilding;    // R665: a rebuild's Clear() is not a user deselect
         private bool _segmented;
@@ -2130,7 +2131,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
                 int pre = ch < _frozenPre.Length ? _frozenPre[ch] : 0;
                 double t0 = -pre / _activeSampleRate + XPosSeconds(ch)
-                    + TriggeredGroupCentreSeconds();   // R637 (C05): the same corrected origin the capture drew at
+                    + _displayGroupCenterSeconds;   // capture-owned, even after a newer run
                 ScopeChart.SetLineData(ch, Transform(ch, window), _activeSampleRate, t0,
                     _profile.ScopeMaxPointsPerRender);
                 any = true;
@@ -6977,6 +6978,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 return;
             }
+            // Live capture stamps its own centroid once. A replay has
+            // already restored its stored offset (or neutral zero for an
+            // older session); it must not borrow the most recent run's D.
+            if (requireRunning) _displayGroupCenterSeconds = TriggeredGroupCentreSeconds();
             // DrawMask can synchronously Stop on a failed capture, releasing
             // HOLD mid-method. That must not turn this already-held frame
             // into a partially redrawn one on its way out.
@@ -7070,7 +7075,7 @@ namespace Enf.OcsFFT.App.Views
                     // R267: the channel's X position rides the window's t0
                     // (the second selector of the position pair).
                     double t0 = -pre / _activeSampleRate + XPosSeconds(ch)
-                        + TriggeredGroupCentreSeconds();   // R637 (C05): the group's CENTRE instant, not its first raw sample
+                        + _displayGroupCenterSeconds;   // the owning capture's group centre
                     ScopeChart.SetLineData(ch, view, _activeSampleRate, t0,
                         _profile.ScopeMaxPointsPerRender);
                 }
@@ -7131,7 +7136,7 @@ namespace Enf.OcsFFT.App.Views
 
             int preForRange = result.Triggered ? result.TriggerIndexInWindow : 0;
             double rangeStart = -preForRange / _activeSampleRate
-                + TriggeredGroupCentreSeconds();   // R637 (C05): the frame rides the same corrected origin as the trace
+                + _displayGroupCenterSeconds;   // frame and trace share the capture's corrected origin
             _lastWindowT0 = rangeStart;   // stage 4.9: export/DeepMeasure window origin
             _lastWindowSpanSeconds = maxWindowLength / Math.Max(1e-9, _activeSampleRate);   // R268: the single's on-screen guarantee
             if (display == 0)
@@ -7288,7 +7293,7 @@ namespace Enf.OcsFFT.App.Views
                         ScopeChart.SetLineData(ch, Transform(ch, slice),
                             _activeSampleRate,
                             -preOut / _activeSampleRate + XPosSeconds(ch)
-                                + TriggeredGroupCentreSeconds(),   // R637 (C05): the frozen record is the SAME decimated capture
+                                + _displayGroupCenterSeconds,   // frozen record owns the offset
                             _profile.ScopeMaxPointsPerRender);
                     }
                     _deepWindow[ch] = slice;   // the consumers ride the DRAWN window
@@ -7297,7 +7302,7 @@ namespace Enf.OcsFFT.App.Views
                     if (!any)
                     {
                         t0 = -preOut / _activeSampleRate
-                            + TriggeredGroupCentreSeconds();   // R637 (C05)
+                            + _displayGroupCenterSeconds;   // same owner as the line
                         drawn = len;
                         any = true;
                     }
@@ -7703,6 +7708,7 @@ namespace Enf.OcsFFT.App.Views
                         : ""));
             _historyChannelMap[entry.Id] = map.ToArray();
             _historyTriggerOffsets[entry.Id] = offset;
+            _historyGroupCenters[entry.Id] = TriggeredGroupCentreSeconds();
 
             var captured = new TriggeredCaptureResult
             {
@@ -7874,6 +7880,7 @@ namespace Enf.OcsFFT.App.Views
                     + " · " + result.Windows[triggerChannel].Length.ToString(CultureInfo.InvariantCulture) + " smp");
             _historyChannelMap[entry.Id] = map.ToArray();
             _historyTriggerOffsets[entry.Id] = offset;
+            _historyGroupCenters[entry.Id] = TriggeredGroupCentreSeconds();
         }
 
         private static void EnqueueBounded(Queue<double> queue, double sample, int capacity)
@@ -7989,11 +7996,13 @@ namespace Enf.OcsFFT.App.Views
         /// read.</summary>
         private void PruneHistorySidecars()
         {
-            if (_historyChannelMap.Count == 0 && _historyTriggerOffsets.Count == 0) return;
+            if (_historyChannelMap.Count == 0 && _historyTriggerOffsets.Count == 0
+                && _historyGroupCenters.Count == 0) return;
             var live = new HashSet<int>();
             foreach (HistoryEntry entry in _history.Entries()) live.Add(entry.Id);
             PruneByLiveIds(_historyChannelMap, live);
             PruneByLiveIds(_historyTriggerOffsets, live);
+            PruneByLiveIds(_historyGroupCenters, live);
         }
 
         private static void PruneByLiveIds<T>(Dictionary<int, T> map, HashSet<int> live)
@@ -8063,6 +8072,9 @@ namespace Enf.OcsFFT.App.Views
             ShowHistoryChannels(windows); // saved channels win over the last run's hidden lines
             int offset;
             if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = -1;
+            double savedCentre;
+            _displayGroupCenterSeconds = _historyGroupCenters.TryGetValue(entry.Id, out savedCentre)
+                ? savedCentre : 0; // old session/entry: provenance unknown, never reuse last live D
             _activeSampleRate = entry.SampleRateHz;
             _runAcqCensusToken = "";   // R282am: a replay carries no live acquisition law
             // R665: -1 IS THE CONTAINER'S "NO TRIGGER" SENTINEL, and the
@@ -8127,6 +8139,7 @@ namespace Enf.OcsFFT.App.Views
             _history.Clear();
             _historyTriggerOffsets.Clear();
             _historyChannelMap.Clear();
+            _historyGroupCenters.Clear();
             _historyListSignature = null;   // R665: the ring is empty; the next refresh must rebuild
             RefreshHistoryList();
             ConfigHint.Text = "History cleared.";
@@ -8237,6 +8250,7 @@ namespace Enf.OcsFFT.App.Views
             _history.Clear();
             _historyTriggerOffsets.Clear();
             _historyChannelMap.Clear();
+            _historyGroupCenters.Clear();
             _historyListSignature = null;   // R665: a session refill is a new ring
             for (int captureIndex = 0; captureIndex < document.Captures.Count; captureIndex++)
             {
@@ -8248,6 +8262,7 @@ namespace Enf.OcsFFT.App.Views
                         : "session");
                 _historyChannelMap[entry.Id] = map;
                 _historyTriggerOffsets[entry.Id] = capture.TriggerIndex;
+                _historyGroupCenters[entry.Id] = capture.GroupCenterSeconds;
             }
             RefreshHistoryList();
             HistoryEntry mostRecent = _history.MostRecent;
@@ -8422,8 +8437,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 int offset;
                 if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = -1;
+                double centre;
+                if (!_historyGroupCenters.TryGetValue(entry.Id, out centre)) centre = 0;
                 document.Captures.Add(new SessionCapture
                 {
+                    GroupCenterSeconds = centre,
                     Label = entry.Label,
                     SampleRateHz = entry.SampleRateHz,
                     CreatedUtc = entry.CapturedUtc,
@@ -13594,6 +13612,7 @@ namespace Enf.OcsFFT.App.Views
         /// denotes an empty file or display-only sparse preview.</summary>
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            _displayGroupCenterSeconds = 0; // an .enfcap is not the last live decimation group
             RetireDeepMeasureForNewOwner();
             InvalidateSearchForNewWindow();
             for (int ch = 0; ch < _deepWindow.Length; ch++)
@@ -16726,6 +16745,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void ResetDisplayBuffers()
         {
+            _displayGroupCenterSeconds = 0;
             InvalidateSearchForNewWindow();
             if (_persistRings != null)
             {

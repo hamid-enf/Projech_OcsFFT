@@ -53,11 +53,14 @@ class Pane
     private readonly HistoryStore _history = new HistoryStore(100);
     private readonly Dictionary<int, int> _historyTriggerOffsets = new Dictionary<int, int>();
     private readonly Dictionary<int, int[]> _historyChannelMap = new Dictionary<int, int[]>();
+    private readonly Dictionary<int, double> _historyGroupCenters = new Dictionary<int, double>();
     private string _historyListSignature, _lastTriggerStatus;
     private readonly object[] _sources = new object[2];
     public Label ConfigHint = new Label();
     public int Applied;
     public double[][] Visible;
+    private double _displayGroupCenterSeconds;
+    public double ReplayCentre { get { return _displayGroupCenterSeconds; } }
     public int Retained { get { return _history.Count; } }
     private void ApplySessionConfig(Dictionary<string, object> config) { Applied++; }
     private void RefreshHistoryList() { }
@@ -67,6 +70,7 @@ class Pane
         // The actual replay mapping, extracted from LoadHistoryEntry.
         /* REPLAY */
         Visible = windows;
+        /* CENTRE LOAD */
     }
     public void Open() { OnOpenSession(null, null); }
     /* HELPER */
@@ -80,11 +84,11 @@ class Program
         if (!ok) throw new Exception("FAIL: " + label);
         Console.WriteLine("PASS: " + label);
     }
-    private static void Save(string path, string[] names, double[][] channels)
+    private static void Save(string path, string[] names, double[][] channels, double groupCentre = 0)
     {
         var d = new SessionDocument();
         d.Captures.Add(new SessionCapture { SampleRateHz = 1000,
-            ChannelNames = names, Channels = channels });
+            ChannelNames = names, Channels = channels, GroupCenterSeconds = groupCentre });
         SessionFile.Save(path, d);
         Check(SessionFile.Load(path).Captures[0].Channels.Length == channels.Length,
             "Core accepts structurally valid " + channels.Length + "-channel session");
@@ -95,10 +99,12 @@ class Program
         try
         {
             var pane = new Pane();
-            Save(path, new[] { "CH2", "CH1" }, new[] { new double[] { 2 }, new double[] { 1 } });
+            Save(path, new[] { "CH2", "CH1" }, new[] { new double[] { 2 }, new double[] { 1 } }, 0.00025);
             CurrentFile = path; pane.Open();
             Check(pane.Visible != null && pane.Visible[0][0] == 1 && pane.Visible[1][0] == 2,
                 "valid out-of-order named channels replay on their matching traces");
+            Check(pane.ReplayCentre == 0.00025,
+                "session metadata passes through the real import handler to the replay time owner");
             int count = pane.Retained, applied = pane.Applied;
             Save(path, new[] { "CH1", "CH1" }, new[] { new double[] { 1 }, new double[] { 9 } });
             pane.Open();
@@ -139,7 +145,12 @@ class Program
     replay_start = 'var windows = new double[_sources.Length][];'
     replay = replay_start + text.split(replay_start, 1)[1].split('ShowHistoryChannels(windows)', 1)[0]
     assert 'windows[ch] = entry.Channels[i]' in replay, 'actual replay assignment changed'
-    program = program.replace('/* HANDLER */', handler).replace('/* HELPER */', helper).replace('/* REPLAY */', replay)
+    centre_start = 'double savedCentre;'
+    centre_load = centre_start + text.split('private void LoadHistoryEntry(', 1)[1].split(
+        centre_start, 1)[1].split('_activeSampleRate = entry.SampleRateHz;', 1)[0]
+    assert '_historyGroupCenters.TryGetValue(entry.Id, out savedCentre)' in centre_load
+    program = program.replace('/* HANDLER */', handler).replace('/* HELPER */', helper).replace(
+        '/* REPLAY */', replay).replace('/* CENTRE LOAD */', centre_load)
     with tempfile.TemporaryDirectory(prefix='scope-session-map-') as tmp:
         out = Path(tmp)
         (out / 'Program.cs').write_text(program)

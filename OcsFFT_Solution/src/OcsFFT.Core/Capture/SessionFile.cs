@@ -63,6 +63,10 @@ namespace Enf.OcsFFT.Core.Capture
         public double[][] Channels;
         /// <summary>Global offset of the trigger sample, or -1.</summary>
         public int TriggerIndex = -1;
+        /// <summary>Optional time offset between the first raw sample of a
+        /// decimation group and its centre. Zero for legacy/undecimated
+        /// captures; never infer it from a later run's settings.</summary>
+        public double GroupCenterSeconds;
         public CaptureAnnotations Annotations;
     }
 
@@ -137,6 +141,10 @@ namespace Enf.OcsFFT.Core.Capture
                     { "channel_counts", counts },
                     { "trigger_index", (long)capture.TriggerIndex }
                 };
+                // Optional schema-1 extension: preserve old session bytes
+                // exactly for an undecimated capture (or a legacy reader).
+                if (capture.GroupCenterSeconds != 0)
+                    header["group_center_seconds"] = capture.GroupCenterSeconds;
                 if (capture.Annotations != null && capture.Annotations.Count > 0)
                 {
                     // Data-integrity rule: annotations must lie inside the
@@ -312,6 +320,15 @@ namespace Enf.OcsFFT.Core.Capture
                         TriggerIndex = Dicts.AsInt(entry, "trigger_index", -1)
                     };
                     if (double.IsNaN(capture.SampleRateHz) || double.IsInfinity(capture.SampleRateHz) || capture.SampleRateHz <= 0) throw Corrupt("capture sample rate must be positive and finite");
+                    object centreRaw;
+                    if (entry.TryGetValue("group_center_seconds", out centreRaw))
+                    {
+                        if (!(centreRaw is double) && !(centreRaw is int) && !(centreRaw is long))
+                            throw Corrupt("group centre must be a number");
+                        capture.GroupCenterSeconds = Dicts.AsDouble(entry, "group_center_seconds", 0.0);
+                        if (!ValidGroupCenter(capture.GroupCenterSeconds, capture.SampleRateHz))
+                            throw Corrupt("group centre must be finite and within half a sample period");
+                    }
 
                     object countsRaw;
                     if (!entry.TryGetValue("channel_counts", out countsRaw)) throw Corrupt("channel_counts missing");
@@ -451,6 +468,14 @@ namespace Enf.OcsFFT.Core.Capture
         // ------------------------------------------------------------------
         // helpers (private per class, the standing rule)
         // ------------------------------------------------------------------
+        private static bool ValidGroupCenter(double centre, double rate)
+        {
+            // A boxcar's centroid lies in the first half of its output
+            // period. Reject foreign/nonfinite metadata, not the samples.
+            return !double.IsNaN(centre) && !double.IsInfinity(centre)
+                && centre >= 0 && centre <= 0.5 / rate;
+        }
+
         private static int CheckedChannelCount(object raw)
         {
             long count;
@@ -488,6 +513,8 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 throw new ArgumentException("Session capture sample rate must be positive and finite.");
             }
+            if (!ValidGroupCenter(capture.GroupCenterSeconds, capture.SampleRateHz))
+                throw new ArgumentException("Session group centre must be finite and within half a sample period.");
             int longest = 0;
             foreach (double[] channel in capture.Channels)
             {

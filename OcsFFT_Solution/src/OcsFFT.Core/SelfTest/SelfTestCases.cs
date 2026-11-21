@@ -18899,6 +18899,36 @@ namespace Enf.OcsFFT.Core
 
                 SessionFile.Save(path, document);
                 SessionDocument loaded = SessionFile.Load(path);
+                SelfTest.Check(loaded.Captures[0].GroupCenterSeconds == 0,
+                    "legacy capture without group-centre metadata uses a neutral zero offset");
+                // A low-rate capture carries the centroid of its ORIGINAL
+                // decimation group; a later run cannot supply that value.
+                string centrePath = Path.Combine(dir, "centred.enfsession");
+                double groupCentre = 36.0 / (2.0 * 3700.0); // D=37, output 100 Hz
+                var centred = new SessionDocument();
+                centred.Captures.Add(new SessionCapture
+                {
+                    SampleRateHz = 100.0, Channels = new[] { new double[] { 1, 2 } },
+                    TriggerIndex = 1, GroupCenterSeconds = groupCentre
+                });
+                SessionFile.Save(centrePath, centred);
+                SelfTest.Check(SessionFile.Load(centrePath).Captures[0].GroupCenterSeconds == groupCentre,
+                    "group-centre seconds survive a session round trip without using live decimation settings");
+                byte[] centreBytes = File.ReadAllBytes(centrePath);
+                int centreHeaderLength = BitConverter.ToInt32(centreBytes, 8);
+                var centreHeader = (Dictionary<string, object>)Json.Read(
+                    new System.Text.UTF8Encoding(false).GetString(centreBytes, 12, centreHeaderLength));
+                var centreEntry = (Dictionary<string, object>)((object[])centreHeader["captures"])[0];
+                centreEntry["group_center_seconds"] = 0.02; // > half a 100 Hz period
+                string invalidCentrePath = Path.Combine(dir, "invalid-centre.enfsession");
+                WritePatchedSessionHeader(invalidCentrePath, centreBytes, centreHeaderLength, centreHeader);
+                SelfTest.Check(ThrowsInvalidData(invalidCentrePath),
+                    "corrupt group-centre metadata is rejected despite unchanged payload/checksum");
+                centred.Captures[0].GroupCenterSeconds = double.NaN;
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    SessionFile.Save(Path.Combine(dir, "nonfinite-centre.enfsession"), centred);
+                }, "save refuses a non-finite group centre before writing a session");
 
                 bool bits = loaded.Captures.Count == 2
                     && loaded.Captures[0].Channels.Length == 2
