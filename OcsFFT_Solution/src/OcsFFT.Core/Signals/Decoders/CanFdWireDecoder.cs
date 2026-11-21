@@ -403,7 +403,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 ParseOutcome outcome = ParseFrame(feed, runs[i].StartSample,
                     fs, arbitration, dataRate);
                 result.Rows.Add(new DecoderRow(outcome.StartSeconds,
-                    outcome.EndSeconds, outcome.Kind, outcome.Text));
+                    outcome.EndSeconds, outcome.Kind, outcome.Text)
+                    { Diagnostic = outcome.Text.StartsWith("CAN FD frame incomplete", StringComparison.Ordinal)
+                        ? DecoderRowDiagnostic.Incomplete : DecoderRowDiagnostic.Unspecified });
                 result.Annotations.Add(new DecoderAnnotation(
                     outcome.StartSeconds, outcome.EndSeconds, rx.Value,
                     outcome.Kind == "error" ? "ERR" : "CANFD"));
@@ -414,6 +416,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     ? Math.Max(i + 1, feed.RunIndex)
                     : Resync(runs, feed.RunIndex, spbArbitration);
             }
+            result.AssignUnknownRowLanes(config.LaneOf(RxPin));
             return result;
         }
 

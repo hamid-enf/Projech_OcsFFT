@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - Core / Signals / Decoders / ModbusDecoder.cs
 // ---------------------------------------------------------------------------
 // R155 (Epoch 4.7): MODBUS over the shared UART byte engine (the L1 gap,
@@ -252,10 +252,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // Framing-error bytes (stop low) are excluded - unreliable;
             // parity-flagged bytes stay in - the CRC verdict decides.
             var clean = new List<UartByte>();
+            int badStopCount = 0;
             foreach (UartByte item in all)
             {
                 if (item.StopHigh) clean.Add(item);
+                else if (result.CountsSample(item.StartSample)) badStopCount++;
             }
+            if (badStopCount > 0)
+                result.AddCountedWarning("Modbus RTU: ", badStopCount,
+                    " byte(s) with low stop bits excluded; CRC of a shortened frame is not a wire verdict.");
             // R104 (S17b2-05, his V2 audit): the spec fixes t3.5 = 1.75 ms
             // for baud > 19200 (the boundary is STRICT: at 19200 exactly
             // the classic 3.5 x 11-bit char times keep holding).
@@ -293,7 +298,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     double startSeconds = clean[i].StartSample / fs;
                     double endSeconds = clean[j].EndSample / fs;
                     result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
-                        "RTU frame may be incomplete at capture discontinuity", lane));
+                        "RTU frame may be incomplete at capture discontinuity", lane)
+                        { Diagnostic = DecoderRowDiagnostic.Incomplete });
                     result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                 }
                 else
@@ -572,6 +578,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                     "ASCII frame: odd hex digit count (" + digits.Count + ")", lane));
+                result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
+                return;
+            }
+            // The decoded gate reserves context for the largest legal 256-byte
+            // Modbus ADU (512 hex characters plus colon/CRLF). Never declare
+            // an oversized, out-of-window line a verified LRC-OK frame.
+            if (digits.Count > 512)
+            {
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
+                    "ASCII frame exceeds 256 bytes (" + (digits.Count / 2) + " bytes)", lane));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                 return;
             }

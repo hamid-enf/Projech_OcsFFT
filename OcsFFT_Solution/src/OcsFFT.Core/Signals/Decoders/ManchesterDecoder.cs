@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / Decoders / ManchesterDecoder.cs
 // ---------------------------------------------------------------------------
 // R177 (decoder wave 2): the Manchester line-code decoder — the L1 tail's
@@ -291,11 +291,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     value = (value << 1) | bits[k + j];
                 }
-                double startSeconds = Math.Max(0.0, (mids[k] - spb / 2.0) / fs);
-                // the row never runs past the capture end (a burst that
-                // reaches the last sample ends AT it, honestly)
+                double rawStart = (mids[k] - spb / 2.0) / fs;
+                // Never hide a negative, capture-truncated start behind the
+                // clamp when a complete observed byte was required.
                 double expectedEnd = (mids[k + 7] + spb / 2.0) / fs;
-                if (requireCompleteSpan && (startSeconds < 0.0 || expectedEnd > captureEnd)) continue;
+                if (requireCompleteSpan && (rawStart < 0.0 || expectedEnd > captureEnd)) continue;
+                double startSeconds = Math.Max(0.0, rawStart);
                 double endSeconds = Math.Min(expectedEnd, captureEnd);
                 string text = "0x" + value.ToString("X2", CultureInfo.InvariantCulture);
                 if (value >= 0x20 && value <= 0x7E)

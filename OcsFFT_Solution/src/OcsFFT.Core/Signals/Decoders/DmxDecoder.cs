@@ -201,8 +201,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 var lateErrors = new List<int[]>();   // { start, length }
                 if (slotCount > MaxSlots)
                 {
-                    // the 513th slot completed: refuse it loudly, keep 512
+                    // Keep the 513th position as an error marker, and count
+                    // ALL surplus slots rather than silently discarding 514+.
                     lateErrors.Add(new[] { byteValues[MaxSlots + 1][1] });
+                    if (result.CountsSample(byteValues[MaxSlots + 1][1]))
+                        result.AddCountedWarning("DMX: ", slotCount - MaxSlots,
+                            " slot(s) beyond the 512-slot universe were observed but not listed.");
                 }
                 if (byteValues.Count == 0)
                 {
@@ -282,6 +286,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (fault.Kind == "dmx-error" && markedErrors.Add(fault.StartSeconds))
                     result.Annotations.Add(new DecoderAnnotation(fault.StartSeconds,
                         fault.StartSeconds, dmx.Value, "ERR"));
+            result.AssignUnknownRowLanes(config.LaneOf(DmxPin));
             return result;
         }
 

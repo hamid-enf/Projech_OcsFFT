@@ -36,7 +36,9 @@ class LiveGateWiring(unittest.TestCase):
         app = APP.read_text(encoding='utf-8-sig')
         core = CORE.read_text(encoding='utf-8-sig')
         self.assertEqual(2, app.count('int owned = DecodedGateRetention.ScanOwnedSamples(_gateRate);'))
-        self.assertEqual(2, app.count('DecodedGateRetention.ScanGuardSamples(_gateRate)'))
+        self.assertEqual(1, app.count('int guard = GateScanGuard(_gateRate,'))
+        self.assertIn('guard = GateScanGuard(_gateRate > 0 ? _gateRate : _liveRate,', app)
+        self.assertIn('DecodedGateRetention.ScanGuardSamples(rate)', app)
         self.assertNotIn('Math.Min(262144, Math.Max(1024, _gateRate / 20))', app)
         self.assertIn('Math.Min(4194304, Math.Max(1024, sampleRateHz / 10))', core)
         self.assertIn('oldest > _gateNext', app)  # never skip unscanned input
@@ -92,7 +94,9 @@ class LiveGateWiring(unittest.TestCase):
         self.assertLess(ui.index('foreach (DecoderRow row in result.Rows)',
                                  ui.index('private void ApplyDecodePass(')),
                         ui.index('RestrictDecodedResultToGate(result);'))
-        self.assertIn('pin.Value >= 0 && pin.Value < NativeLogicAnalyzerChart.LaneCount', ui)
+        # A skipped RX byte must not blank the neighbouring TX/clock/CS lane.
+        self.assertIn('? 1u << row.Lane : 0u;', ui)
+        self.assertNotIn('mask |= 1u << pin.Value;', ui)
         self.assertIn('LaneChart.SetIgnoredDecodedSpans(ignoredSpans);', ui)
         self.assertIn('SetDecodedGateOverlay(_displayGateFromSeconds, _displayGateToSeconds,', app)
         self.assertIn('if (skip.Lane == lane && hoverTime >= skip.StartSeconds', chart)

@@ -225,6 +225,39 @@ namespace Enf.OcsFFT.Core.Capture
             }
         }
 
+        /// <summary>A retry explicitly covered a previously missing interval.
+        /// Subtract it from recorded gaps, preserving uncovered portions.
+        /// This is separate from Extend: the forward cursor must never move
+        /// backwards just to let an old hole be decoded.</summary>
+        public DecodeSnapshot CoverGap(long start, long end)
+        {
+            lock (_writeGate)
+            {
+                if (start < 0 || end < start || end > _decodedThrough)
+                    throw new ArgumentOutOfRangeException("end");
+                if (start == end) return Snapshot;
+                for (int i = _gapStarts.Count - 1; i >= 0; i--)
+                {
+                    long lo = _gapStarts[i], hi = _gapEnds[i];
+                    if (end <= lo || start >= hi) continue;
+                    if (start <= lo && end >= hi)
+                    {
+                        _gapStarts.RemoveAt(i);
+                        _gapEnds.RemoveAt(i);
+                    }
+                    else if (start <= lo) _gapStarts[i] = end;
+                    else if (end >= hi) _gapEnds[i] = start;
+                    else
+                    {
+                        _gapEnds[i] = start;
+                        _gapStarts.Insert(i + 1, end);
+                        _gapEnds.Insert(i + 1, hi);
+                    }
+                }
+                return Publish();
+            }
+        }
+
         /// <summary>Build the frozen view and swap it in. The ONLY place a
         /// reader-visible object is created, and it is created complete:
         /// no reader can ever observe a half-filled snapshot because no

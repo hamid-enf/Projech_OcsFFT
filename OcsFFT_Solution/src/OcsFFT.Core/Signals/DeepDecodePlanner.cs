@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / DeepDecodePlanner.cs
 // ---------------------------------------------------------------------------
 // R603 — THE DEEP-RECORD DECODE PLANNER.
@@ -503,7 +503,9 @@ namespace Enf.OcsFFT.Core.Signals
                 DecodeWindow w = all[first + i];
                 plan.Add(new DecodeWindow(w.Start, w.End, w.OwnedStart, w.OwnedEnd, i));
             }
-            plan.Complete = take == all.Count;
+            // A pass reaching the final window is not a full-record pass
+            // when it resumed in the middle of a segmented sweep.
+            plan.Complete = first == 0 && take == all.Count;
             plan.CoveredStartSample = all[first].OwnedStart;
             plan.CoveredEndSample = all[first + take - 1].OwnedEnd;
             if (first + take >= all.Count)

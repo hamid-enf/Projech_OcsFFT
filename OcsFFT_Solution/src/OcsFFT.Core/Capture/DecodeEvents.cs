@@ -110,7 +110,14 @@ namespace Enf.OcsFFT.Core.Capture
                         || row.Kind == "rtu" || row.Kind == "rtu-tx"
                         || row.Kind == "ascii" || row.Kind == "ascii-tx"
                         || row.Kind == "lin" || row.Kind == "can" || row.Kind == "canfd"
-                        || row.Kind == "bus" || row.Stream == "i2c",
+                        || row.Kind == "bus" || row.Stream == "i2c"
+                        || row.Kind == "ps2-byte" || row.Kind == "i2s-word"
+                        || row.Kind == "jtag-ir" || row.Kind == "jtag-dr"
+                        || row.Kind == "jtag-reset" || row.Kind == "jtag-resync"
+                        || row.Kind == "dmx-frame" || row.Kind == "dmx-slot"
+                        || row.Kind == "smbus" || row.Kind == "smbus-empty"
+                        || row.Kind == "nec-frame" || row.Kind == "nec-repeat"
+                        || (source == "1-Wire" && (row.Kind == "reset" || row.Kind == "byte")),
                     // Scope the actually observed CS assertion to this caller's
                     // decoder result, not to an estimated bit boundary. An
                     // explicit scope keeps multiple instances apart even when

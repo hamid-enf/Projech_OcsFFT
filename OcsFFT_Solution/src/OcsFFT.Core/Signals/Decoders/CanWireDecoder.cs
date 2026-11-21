@@ -274,13 +274,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 ParseOutcome outcome = ParseFrame(bits, i, fs);
                 result.Rows.Add(new DecoderRow(outcome.StartSeconds, outcome.EndSeconds,
-                    outcome.Kind, outcome.Text));
+                    outcome.Kind, outcome.Text)
+                    { Diagnostic = outcome.Text.StartsWith("CAN frame incomplete", StringComparison.Ordinal)
+                        ? DecoderRowDiagnostic.Incomplete : DecoderRowDiagnostic.Unspecified });
                 result.Annotations.Add(new DecoderAnnotation(outcome.StartSeconds,
                     outcome.EndSeconds, rx.Value,
                     outcome.Kind == "error" ? "ERR" : "CAN"));
                 i = outcome.ErrorPosition >= 0 ? Resync(bits, outcome.ErrorPosition)
                     : outcome.NextIndex;
             }
+            result.AssignUnknownRowLanes(config.LaneOf(RxPin));
             return result;
         }
 

@@ -121,7 +121,7 @@ namespace Enf.OcsFFT.Core.Signals
             new EnfBitGuideEntry("SMBus", EnfBitCellEvidence.Measured,
                 "the I2C layer below it draws the cells from the observed SCL edges"),
             new EnfBitGuideEntry("PS/2", EnfBitCellEvidence.Measured,
-                "eleven cells per word, bounded by the observed falling clock edges"),
+                "ten data/parity/stop cells per word; start is not drawn, bounded by observed clock edges"),
             new EnfBitGuideEntry("I2S", EnfBitCellEvidence.Measured,
                 "each sample bit is bounded by the observed SCK edges around it"),
             new EnfBitGuideEntry("JTAG", EnfBitCellEvidence.Measured,

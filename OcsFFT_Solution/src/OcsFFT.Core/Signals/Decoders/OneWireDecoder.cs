@@ -168,6 +168,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     sampleOffset, resetSeconds, resetSamples, segment == 0, result);
                 segmentStart = segmentEnd;
             }
+            result.AssignUnknownRowLanes(config.LaneOf(DioPin));
             return result;
         }
 
@@ -181,7 +182,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             long byteStart, long lastEnd, int bitCount)
         {
             string text = "byte incomplete (" + bitCount + " of 8 bits)";
-            result.Rows.Add(new DecoderRow(byteStart / fs, lastEnd / fs, "error", text));
+            result.Rows.Add(new DecoderRow(byteStart / fs, lastEnd / fs, "error", text)
+                { Diagnostic = DecoderRowDiagnostic.Incomplete });
             result.Annotations.Add(new DecoderAnnotation(byteStart / fs, lastEnd / fs, lane, "ERR"));
         }
 
@@ -214,7 +216,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (bitCount > 0) AddIncomplete(result, lane, fs, byteStart, lastBitEnd, bitCount);
                     else if (aligned)
                     {
-                        result.Rows.Add(new DecoderRow(run.Start / fs, run.End / fs, "error", "incomplete low pulse at capture boundary"));
+                        result.Rows.Add(new DecoderRow(run.Start / fs, run.End / fs, "error", "incomplete low pulse at capture boundary")
+                            { Diagnostic = DecoderRowDiagnostic.Incomplete });
                         result.Annotations.Add(new DecoderAnnotation(run.Start / fs, run.End / fs, lane, "ERR"));
                     }
                     bitCount = 0; current = 0;
@@ -257,7 +260,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         string verdict = completeWindow && !ambiguous ? "no presence"
                             : "presence unknown (observation incomplete)";
                         result.Rows.Add(new DecoderRow(run.Start / fs, run.End / fs, "error",
-                            "reset " + resetUsWhole + " us \u2014 " + verdict));
+                            "reset " + resetUsWhole + " us \u2014 " + verdict)
+                            { Diagnostic = completeWindow && !ambiguous
+                                ? DecoderRowDiagnostic.Fault : DecoderRowDiagnostic.Incomplete });
                         result.Annotations.Add(new DecoderAnnotation(run.Start / fs, run.End / fs, lane, "ERR"));
                     }
                     continue;
@@ -271,7 +276,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (bitCount > 0) AddIncomplete(result, lane, fs, byteStart, lastBitEnd, bitCount);
                     else
                     {
-                        result.Rows.Add(new DecoderRow(run.Start / fs, run.End / fs, "error", "slot incomplete at capture boundary"));
+                        result.Rows.Add(new DecoderRow(run.Start / fs, run.End / fs, "error", "slot incomplete at capture boundary")
+                            { Diagnostic = DecoderRowDiagnostic.Incomplete });
                         result.Annotations.Add(new DecoderAnnotation(run.Start / fs, run.End / fs, lane, "ERR"));
                     }
                     bitCount = 0; current = 0;

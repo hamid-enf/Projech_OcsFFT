@@ -1,4 +1,4 @@
-﻿// Expensive, attribution-preserving protocol chrome is assembled only from
+// Expensive, attribution-preserving protocol chrome is assembled only from
 // a completed *frozen* decoder pass, never on the 33 ms Live repaint path.
 using System;
 using System.Collections.Generic;
@@ -116,7 +116,9 @@ namespace Enf.OcsFFT.App.Views
 
         private static bool HasExplicitDecodeError(DecoderRow row)
         {
-            if (row == null) return false;
+            if (row == null || row.Diagnostic == DecoderRowDiagnostic.Incomplete
+                || row.Diagnostic == DecoderRowDiagnostic.Resynchronised) return false;
+            if (row.Diagnostic == DecoderRowDiagnostic.Fault) return true;
             if (string.Equals(row.Kind, "error", StringComparison.OrdinalIgnoreCase)
                 || row.Kind.EndsWith("-error", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(row.Kind, "ps2-desync", StringComparison.OrdinalIgnoreCase)) return true;
@@ -163,10 +165,17 @@ namespace Enf.OcsFFT.App.Views
                     && (lower.Contains("guide") || lower.Contains("annotation") || lower.Contains("bit")))
                     _frozenGuideCaveats.Add(owner + ": " + warning);
             }
+            // A legacy ERR annotation at the same point as an explicitly
+            // incomplete row must not paint that capture boundary red.
+            var incompletePoints = new HashSet<Tuple<int, double>>();
+            foreach (DecoderRow row in result.Rows)
+                if (row != null && row.Diagnostic == DecoderRowDiagnostic.Incomplete)
+                    incompletePoints.Add(Tuple.Create(row.Lane, row.StartSeconds));
             foreach (DecoderAnnotation a in result.Annotations)
             {
                 if (a == null || double.IsNaN(a.StartSeconds) || double.IsInfinity(a.StartSeconds)) continue;
                 bool error = string.Equals(a.Label, "ERR", StringComparison.OrdinalIgnoreCase);
+                if (error && incompletePoints.Contains(Tuple.Create(a.Lane, a.StartSeconds))) continue;
                 if (a.Lane < 0 || a.Lane >= capture.LaneCount) continue;
                 if (!error && (double.IsNaN(a.EndSeconds) || double.IsInfinity(a.EndSeconds)
                     || a.EndSeconds < a.StartSeconds)) continue;
@@ -208,14 +217,15 @@ namespace Enf.OcsFFT.App.Views
                     fragment.End = Math.Max(fragment.End, row.EndSeconds);
                     fragment.Words++;
                 }
-                if (!HasExplicitDecodeError(row) || double.IsNaN(row.StartSeconds)
-                    || double.IsInfinity(row.StartSeconds)) continue;
+                bool incomplete = row.Diagnostic == DecoderRowDiagnostic.Incomplete;
+                if (!incomplete && !HasExplicitDecodeError(row)) continue;
+                if (double.IsNaN(row.StartSeconds) || double.IsInfinity(row.StartSeconds)) continue;
                 int lane = row.Lane >= 0 && row.Lane < capture.LaneCount ? row.Lane : -1;
-                // A textual error is a point at the DECODER'S own row start,
-                // never a made-up full-frame rectangle or an invented pin.
+                // Incomplete observation is advisory, not a verified protocol
+                // fault. Its amber point never uses the renderer's red ERR brush.
                 OfferFrozenEvidence(new LaneBand(lane, row.StartSeconds, row.StartSeconds,
-                    row.Text, BandErrorColor, true, job.BandTrack, owner,
-                    false, job.BandTrack, true));
+                    row.Text, incomplete ? Color.FromRgb(0xD9, 0xA3, 0x32) : BandErrorColor,
+                    !incomplete, job.BandTrack, owner, false, job.BandTrack, !incomplete));
             }
             foreach (ObservedCsFragment fragment in cs.Values)
             {

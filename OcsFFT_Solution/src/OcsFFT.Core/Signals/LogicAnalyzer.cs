@@ -23,6 +23,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using Enf.OcsFFT.Core.Channels;
+using Enf.OcsFFT.Core.Capture;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -84,6 +85,17 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>Number of samples.</summary>
         public int SampleCount { get { return Words.Length; } }
+
+        /// <summary>Time on the same axis as CSV/VCD: acquisition time only
+        /// when all intervening gaps are known; otherwise retained time.</summary>
+        public double SampleIndexToTimeSeconds(long sample)
+        {
+            if (sample < 0 || sample >= SampleCount) throw new ArgumentOutOfRangeException("sample");
+            int[] seams = LogicFilter.BuildSeamIndexArray(
+                SampleCount, SegmentLength, SegmentOffset, SegmentStarts);
+            long[] gaps = LogicGap.Aligned(seams, SegmentGapSamples) ? SegmentGapSamples : null;
+            return LogicGap.AxisIndex(StartSampleIndex, (int)sample, seams, gaps) / SampleRateHz;
+        }
 
         /// <summary>Level (0/1) of a lane at a sample.
         ///

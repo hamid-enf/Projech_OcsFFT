@@ -23689,6 +23689,13 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "uart bytes: a low stop bit is reported honestly (StopHigh false) - the corruption is never silent",
                 "items " + bad.Count);
 
+            // A rejected UART byte must also be visible to the framing layer.
+            DecoderResult modbusBadStop = new ModbusRtuDecoder().Decode(
+                new LogicCapture(badStop, fs, lanes), SerialConfig(0, baud));
+            SelfTest.Check(modbusBadStop.Error == null
+                && modbusBadStop.Warnings.Exists(w => w.Contains("low stop bits excluded")),
+                "v14 old LA-16: RTU reports the stop-low byte excluded before CRC framing");
+
             // ---- the checksums -------------------------------------------------
             var digits = new List<int>();
             foreach (char ch in "123456789") digits.Add(ch);
@@ -23838,6 +23845,14 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && asciiRows.Rows[0].Text == "ASCII addr 1 · read holding registers (0x03) · 7 bytes · LRC OK",
                 "ascii golden: ':0103006B0003' + LRC 0x8E + CRLF -> one LRC-OK row",
                 asciiRows.Error ?? ("rows " + asciiRows.Rows.Count));
+            string oversizedAscii = ":" + new string('0', 514) + "\r\n";
+            DecoderResult oversizedAsciiRows = asciiDecoder.Decode(
+                new LogicCapture(SerialWords(oversizedAscii.Select(ch => (int)ch).ToArray()), fs, lanes),
+                SerialConfig(0, baud));
+            SelfTest.Check(oversizedAsciiRows.Error == null && oversizedAsciiRows.Rows.Count == 1
+                && oversizedAsciiRows.Rows[0].Kind == "error"
+                && oversizedAsciiRows.Rows[0].Text.Contains("exceeds 256 bytes"),
+                "v14 old LA-04: ASCII longer than the bounded gate frame cannot report LRC OK");
             var asciiTwice = new List<uint>(SerialWords(asciiWire.ToArray()));
             for (int idle = 0; idle < 100; idle++) asciiTwice.Add(1u);
             asciiTwice.AddRange(SerialWords(asciiWire.ToArray()));
@@ -24417,7 +24432,9 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(intr.Error == null && intr.Rows.Count == 3
                 && intr.Rows[0].Kind == "reset"
                 && intr.Rows[1].Kind == "error" && intr.Rows[1].Text == "byte incomplete (3 of 8 bits)"
-                && intr.Rows[2].Kind == "error" && intr.Rows[2].Text == "reset 500 us \u2014 presence unknown (observation incomplete)",
+                && intr.Rows[1].Diagnostic == DecoderRowDiagnostic.Incomplete
+                && intr.Rows[2].Kind == "error" && intr.Rows[2].Text == "reset 500 us \u2014 presence unknown (observation incomplete)"
+                && intr.Rows[2].Diagnostic == DecoderRowDiagnostic.Incomplete,
                 "onewire interrupted byte: 3 slots then a new reset -> the incomplete-bit row; a short capture tail cannot prove no presence");
 
             // A known acquisition seam is not a legal 1-Wire bit, reset, or
@@ -24833,7 +24850,8 @@ VAL_ 300 Bbb 0 ""x"" ;
             DecoderResult incResult = can.Decode(new LogicCapture(partial, fs, lanes), CanConfig(bitrate));
             SelfTest.Check(incResult.Error == null && incResult.Rows.Count == 1
                 && incResult.Rows[0].Kind == "error"
-                && incResult.Rows[0].Text == "CAN frame incomplete - the capture ends in the data field",
+                && incResult.Rows[0].Text == "CAN frame incomplete - the capture ends in the data field"
+                && incResult.Rows[0].Diagnostic == DecoderRowDiagnostic.Incomplete,
                 "can incomplete: the capture ends mid-data -> the honest row naming the field",
                 incResult.Error ?? incResult.Rows[0].Text);
             var quiet = new uint[2000];
@@ -30376,6 +30394,15 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && universe.Rows[513].Text == "slot 513 \u2014 the DMX universe is 512",
                 "dmx: slot 513 is refused LOUDLY and the frame keeps 512 - the error row lands AFTER the slots (chronological)",
                 universe.Error ?? ("" + universe.Rows.Count));
+
+            var tooMany = new List<int[]>();
+            var surplus = new int[515];
+            AppendDmxFrame(tooMany, 0x00, surplus);
+            DecoderResult overUniverse = dmx.Decode(
+                new LogicCapture(DmxWords(tooMany), fs, lanes), DmxConfig("250000"));
+            SelfTest.Check(overUniverse.Error == null && overUniverse.Rows.Count == 514
+                && overUniverse.Warnings.Exists(w => w.Contains("3 slot(s) beyond")),
+                "v14 old LA-15: DMX counts every extra slot, not just slot 513");
 
             var broken = new List<int[]>();
             broken.Add(new[] { 1, 200 });
@@ -44754,6 +44781,15 @@ steps:
                     && !boundaryEvents[2].EndIsExclusive
                     && rowGate.Complete && rowGate.EndExclusiveSample == 14,
                     "v14 decoder-row UART half-open end reaches gate; SPI edge end remains inclusive");
+                var extraBoundaries = new DecoderResult();
+                extraBoundaries.Rows.Add(new DecoderRow(.010, .014, "dmx-slot", "slot 1 = 7", 2));
+                extraBoundaries.Rows.Add(new DecoderRow(.010, .014, "byte", "0x07", 3));
+                extraBoundaries.Rows.Add(new DecoderRow(.010, .014, "spi-miso", "0x07", 4));
+                List<CaptureEvent> dmxEvents = DecodeEvents.FromDecoderResult("DMX512", extraBoundaries);
+                List<CaptureEvent> wireEvents = DecodeEvents.FromDecoderResult("1-Wire", extraBoundaries);
+                SelfTest.Check(dmxEvents[0].EndIsExclusive && !dmxEvents[1].EndIsExclusive
+                    && !dmxEvents[2].EndIsExclusive && wireEvents[1].EndIsExclusive,
+                    "v14 old LA-17: DMX slot and 1-Wire byte are half-open; SPI edge remains inclusive");
                 SelfTest.Check(earlyGate && decodedGate.Started && decodedGate.Complete
                     && decodedGate.StartSample == 10 && decodedGate.EndExclusiveSample == 15,
                     "Decoded LA interval: start on one active source, no mixed-source words, end after a gap",
@@ -46673,6 +46709,167 @@ steps:
         private static bool Speaks(bool subsampled, int drawn, int offered)
         {
             return subsampled && drawn > 0 && offered > drawn;
+        }
+    }
+
+    internal static class AgentV14NewLogicTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Agent v14 new LA regressions");
+                // Agent v14 (2026-11): regressions for the new LA-01..09 findings.
+                int longRtuGuard = DecodedGateRetention.ScanFrameGuard(1000000, 9600, 256, 11);
+                bool cannotCertify = false;
+                try { DecodedGateRetention.ScanFrameGuard(20000000, 9600, 256, 11); }
+                catch (InvalidOperationException) { cannotCertify = true; }
+                SelfTest.Check(longRtuGuard > 262144 && cannotCertify,
+                    "v14 old LA-04: long Modbus gate spans get real context or refuse explicitly");
+                DeepDecodePlan resumedSweep = DeepDecodePlanner.BuildSweep(
+                    10000, 1024, 128, new long[] { 5000 }, 2, 5100, 0);
+                SelfTest.Check(resumedSweep.Count > 0 && resumedSweep.CoveredStartSample > 0
+                    && !resumedSweep.Complete,
+                    "v14 old LA-22: a segmented mid-record sweep is not complete");
+                var parallelIgnored = new DecoderResult();
+                parallelIgnored.Rows.Add(new DecoderRow(0.0, 0.001, "bus", "0xAA", 0)
+                    { OwnedLaneMask = 0xFF });
+                for (int dataLane = 0; dataLane < 8; dataLane++)
+                    parallelIgnored.BitAnnotations.Add(new DecoderAnnotation(0.0, 0.001,
+                        dataLane, "1"));
+                parallelIgnored.BitAnnotations.Add(new DecoderAnnotation(0.0, 0.001, 8, "clock"));
+                DecodedValueIgnoreFilter.Parse("Hex:0xAA").Apply(parallelIgnored);
+                SelfTest.Check(parallelIgnored.Rows.Count == 0
+                    && parallelIgnored.BitAnnotations.Count == 1
+                    && parallelIgnored.BitAnnotations[0].Lane == 8,
+                    "v14 new LA-02: parallel value owns D0..D7, not its clock");
+                var twoWay = new DecoderResult();
+                twoWay.Rows.Add(new DecoderRow(0, 0.001, "rx", "0x00", 0));
+                twoWay.Rows.Add(new DecoderRow(0, 0.001, "tx", "0x55", 1));
+                twoWay.BitAnnotations.Add(new DecoderAnnotation(0, 0.001, 1, "1"));
+                DecodedValueIgnoreFilter.Parse("Hex:0x00").Apply(twoWay);
+                SelfTest.Check(twoWay.Rows.Count == 1 && twoWay.Rows[0].Lane == 1
+                    && twoWay.BitAnnotations.Count == 1,
+                    "v14 new LA-02: one direction's skip cannot remove its neighbour");
+
+                var twinCfg = new HwDecodeConfig { Protocol = HwProtocol.Uart,
+                    DataLane = 0, Slot = 0, Bits = 8, SamplesPerBit = 10 };
+                var twin = new HardwareDecodeTwin();
+                var twinRun = new HardwareDecodeTwin();
+                SelfTest.Check(twin.Configure(twinCfg, 7) == ""
+                    && twinRun.Configure(twinCfg, 7) == ""
+                    && twin.Configure(new HwDecodeConfig { Protocol = HwProtocol.I2c,
+                        Slot = 1, ClockLane = 1, DataLane = 0 }, 7) != "",
+                    "v14 new LA-01: unsupported twin protocol refuses before it can fabricate UART frames");
+                SelfTest.Check(Math.Abs(DecodeBudget.Needed(new[] { twinCfg }, 8) - 5.0) < 1e-12
+                    && Math.Abs(DecodeBudget.Needed(new[] {
+                        new HwDecodeConfig { Protocol = HwProtocol.Spi,
+                            ClockLane = 0, DataLane = 1, Bits = 8 }
+                    }, 8) - 0.5) < 1e-12,
+                    "v14 new LA-04: timed work is not discounted by the RLE mean run");
+                SelfTest.Check(DecodeBudget.VoteSpan(10) == 2
+                    && DecodeBudget.VoteSpan(208) == DecodeBudget.VoteSpanMax
+                    && DecodeBudget.VoteSpan(3.9) == 0,
+                    "v14 new LA-01/04: vote law floors quarter cell and caps at 32 samples");
+                var words55 = new List<int>();
+                for (int i = 0; i < 10; i++) words55.Add(1);
+                for (int i = 0; i < 10; i++) words55.Add(0);
+                for (int bit = 0; bit < 8; bit++)
+                    for (int i = 0; i < 10; i++) words55.Add((0x55 >> bit) & 1);
+                for (int i = 0; i < 10; i++) words55.Add(1);
+                var oneAtTime = new List<HwDecodeFrame>();
+                var runFrames = new List<HwDecodeFrame>();
+                for (int i = 0; i < words55.Count; i++) twin.Feed(words55[i], oneAtTime, 16);
+                for (int i = 0; i < words55.Count; i += 10)
+                    twinRun.FeedRun(words55[i], 10, runFrames, 16);
+                SelfTest.Check(oneAtTime.Count == 1 && runFrames.Count == 1
+                    && oneAtTime[0].Value == 0x55 && runFrames[0].Value == 0x55
+                    && oneAtTime[0].StartSample == runFrames[0].StartSample,
+                    "v14 new LA-01: UART FeedRun consumes every bit centre in a constant run");
+                twin.Reset();
+                var noiseFrames = new List<HwDecodeFrame>();
+                for (int i = 0; i < 10; i++) twin.Feed(1, noiseFrames, 16);
+                twin.Feed(0, noiseFrames, 16);
+                for (int i = 0; i < 110; i++) twin.Feed(1, noiseFrames, 16);
+                SelfTest.Check(noiseFrames.Count == 0,
+                    "v14 new LA-01: a one-sample low glitch is not a UART start bit");
+
+                var session = new IncrementalDecodeSession();
+                session.NoteStreamSamples(100);
+                DecodeSnapshot partial = session.Extend(delegate(long at)
+                {
+                    return new DecodeStep { ConsumedThrough = 30, GapStart = at, GapEnd = at };
+                });
+                DecodeSnapshot completed = session.Extend(delegate(long at)
+                {
+                    return new DecodeStep { ConsumedThrough = 100, GapStart = at, GapEnd = at };
+                });
+                SelfTest.Check(partial.Coverage == 0.3 && !partial.Complete
+                    && completed.Coverage == 1.0 && completed.Complete,
+                    "v14 new LA-03: an undecoded tail can later be covered");
+                session.Reset();
+                session.NoteStreamSamples(100);
+                session.Extend(delegate(long at) { return new DecodeStep
+                    { ConsumedThrough = 100, GapStart = 20, GapEnd = 60 }; });
+                DecodeSnapshot splitGap = session.CoverGap(30, 50);
+                SelfTest.Check(splitGap.GapCount == 2 && splitGap.GapSamples == 20
+                    && splitGap.GapStart(0) == 20 && splitGap.GapEnd(0) == 30
+                    && splitGap.GapStart(1) == 50 && splitGap.GapEnd(1) == 60
+                    && Math.Abs(splitGap.Coverage - 0.8) < 1e-12,
+                    "v14 new LA-03: retry clears only the covered part of an old gap");
+                session.Reset();
+                SelfTest.Check(session.Snapshot.GapCount == 0,
+                    "v14 new LA-03: reset removes old gap ownership");
+
+                uint[] seamWords = new uint[20];
+                for (int i = 9; i < 10; i++) seamWords[i] = 15u;
+                var seamSpikes = LogicSpikeCensus.Analyze(seamWords,
+                    seamWords.Length, 4, 3, new[] { 10 });
+                SelfTest.Check(seamSpikes.TotalSpikes == 0
+                    && seamSpikes.CoincidentSpikes == 0,
+                    "v14 new LA-05: a DMA seam cannot close a one-sample spike");
+                var burst = new uint[200];
+                for (int i = 0; i < burst.Length; i++)
+                    burst[i] = (i < 60 || i >= 140 || ((i / 20) & 1) == 1) ? 1u : 0u;
+                var dutyCapture = new LogicCapture(burst, 1000000, 1);
+                double recordDuty = LaneMeasurements.Measure(dutyCapture, 0).DutyCyclePercent;
+                double windowDuty = LaneMeasurements.MeasureRange(dutyCapture, 0, 0, 199).DutyCyclePercent;
+                SelfTest.Check(!double.IsNaN(recordDuty) && Math.Abs(recordDuty - windowDuty) < 1e-10,
+                    "v14 new LA-09: full-range duty ignores idle outside complete cycles");
+                var fakeRepeat = new uint[25000];
+                for (int i = 0; i < fakeRepeat.Length; i++)
+                    fakeRepeat[i] = (i < 100 || (i >= 9100 && i < 13600)
+                        || i >= 22600) ? 1u : 0u;
+                var irConfig = new DecoderConfig();
+                irConfig.MapPin(NecIrDecoder.IrPin, 0);
+                DecoderResult irResult = new NecIrDecoder().Decode(
+                    new LogicCapture(fakeRepeat, 1000000, 1), irConfig);
+                SelfTest.Check(irResult.Error == null
+                    && !irResult.Rows.Exists(row => row.Kind == "nec-repeat"),
+                    "v14 old LA-09: a 4.5 ms space without trailing burst is not an IR repeat");
+                var i2cLaneCfg = new DecoderConfig();
+                i2cLaneCfg.MapPin(I2cDecoder.SclPin, I2cPattern.SclBit);
+                i2cLaneCfg.MapPin(I2cDecoder.SdaPin, I2cPattern.SdaBit);
+                var i2cLaneResult = new I2cDecoder().Decode(
+                    new LogicCapture(I2cPattern.ToWords(0xA0, new byte[] { 0x55 }, 4),
+                        400000, 2), i2cLaneCfg);
+                SelfTest.Check(i2cLaneResult.Error == null && i2cLaneResult.Rows.Count >= 2
+                    && i2cLaneResult.Rows.TrueForAll(row => row.Lane == I2cPattern.SdaBit),
+                    "v14 new LA-07: every I2C control/data row owns SDA");
+                var jtagLaneCfg = new DecoderConfig();
+                jtagLaneCfg.MapPin(JtagDecoder.TckPin, 0);
+                jtagLaneCfg.MapPin(JtagDecoder.TmsPin, 1);
+                jtagLaneCfg.MapPin(JtagDecoder.TdiPin, 2);
+                jtagLaneCfg.MapPin(JtagDecoder.TdoPin, 2);
+                SelfTest.Check(new JtagDecoder().Decode(new LogicCapture(new uint[32], 1000000, 3),
+                    jtagLaneCfg).Error != null,
+                    "v14 old LA-11: TDI and TDO cannot claim two observations of one lane");
+                var shifted = new LogicCapture(new uint[] { 0, 1, 1, 0 }, 1000000, 1)
+                    { StartSampleIndex = 5000 };
+                string shiftedVcd = VcdExport.Export(shifted);
+                SelfTest.Check(shiftedVcd.Contains("#5000\n0!\n")
+                    && shiftedVcd.Contains("#5001\n1!\n")
+                    && Math.Abs(LaneMeasurements.Measure(shifted, 0).FirstEdgeSeconds - 0.005001) < 1e-12,
+                    "v14 new LA-08/09: VCD initial vector and edge time use acquisition origin");
+
         }
     }
 

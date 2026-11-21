@@ -219,6 +219,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 AppendTransaction(transaction, fs, pecOn, sda.Value, result);
             }
+            result.AssignUnknownRowLanes(config.LaneOf(SdaPin));
             return result;
         }
 

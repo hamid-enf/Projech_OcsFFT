@@ -303,6 +303,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The spectrum mask (R197)", SpectrumMaskTests.Run);
             Area("Logic analyzer & decoders");
             RunCase("Logic analyzer", LogicAnalyzerTests.Run);
+            RunCase("Agent v14 new LA regressions", AgentV14NewLogicTests.Run);
             RunCase("Logic Analyzer board profile and stored width", LogicBoardProfileTests.Run);
             RunCase("Gap length and the elapsed export axis (R647/B05)", GapAxisTests.Run);
             RunCase("UART decoder", UartTests.Run);

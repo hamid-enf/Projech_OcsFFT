@@ -1,0 +1,79 @@
+"""Source-level wiring guards for v14 LA UI changes (not a WPF runtime test)."""
+import pathlib
+import unittest
+import xml.etree.ElementTree as ET
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+APP = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views'
+UI = (APP / 'LogicAnalyzerWindow.xaml.cs').read_text(encoding='utf-8-sig')
+XAML = APP / 'LogicAnalyzerWindow.xaml'
+
+
+class NewLogicWiring(unittest.TestCase):
+    def test_skip_keeps_bus_ownership_through_window_merge_and_live_offset(self):
+        self.assertEqual(UI.count('OwnedLaneMask = row.OwnedLaneMask'), 2)
+        mask = UI[UI.index('foreach (DecoderRow row in result.Rows)', UI.index('private void ApplyDecodePass(')):
+                  UI.index('int hidden = _displayIgnore.Apply(result);')]
+        self.assertIn('? 1u << row.Lane : 0u', mask)
+        self.assertNotIn('mask |= 1u << pin.Value', mask)
+        self.assertIn('row.OwnedLaneMask != 0 ? row.OwnedLaneMask', mask)
+
+    def test_coverage_uses_consumed_end_not_total(self):
+        method = UI[UI.index('private void NoteDecodePassR682e('):UI.index('private void UpdateDecodeCoverageText(')]
+        self.assertIn('plan.CoveredEndSample', method)
+        self.assertNotIn('plan.TotalSamples', method)
+        self.assertIn('plan.CoveredStartSample', method)
+        self.assertIn('ReferenceEquals(capture.Words, _decodeSessionWords)', method)
+
+    def test_status_does_not_release_live_scheduler(self):
+        method = UI[UI.index('private string DescribeDecodeOffload('):UI.index('private readonly LogicDecodeScheduler _decodeScheduler')]
+        self.assertNotIn('_decodeScheduler.ReleaseAll()', method)
+        self.assertIn('new LogicDecodeScheduler()', method)
+
+    def test_live_arm_failure_undoes_only_newly_acquired_mode(self):
+        method = UI[UI.index('private void StartLive()'):UI.index('private void LiveLoop(')]
+        self.assertIn('if (!ArmDecodedGate())', method)
+        self.assertIn('_liveClock.Stop()', method)
+        self.assertIn('_liveIngest = null;', method)
+        self.assertIn('if (enabledMaxPerfForLive)', method)
+        self.assertIn('TryApplyHardwareMaxPerf(false', method)
+
+    def test_long_modbus_frame_context_is_used_for_both_scan_paths(self):
+        gate = (APP / 'LogicAnalyzerWindow.DecodedGate.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('job.Decoder is ModbusRtuDecoder ? 256', gate)
+        self.assertIn('job.Decoder is ModbusAsciiDecoder ? 515', gate)
+        self.assertIn('DecodedGateRetention.ScanFrameGuard(rate, baud, bytes, bits)', gate)
+        self.assertIn('GateScanGuard((int)rate, _finiteGateJob)', gate)
+        self.assertIn('int guard = GateScanGuard(_gateRate,', gate)
+
+    def test_filter_debounces_and_counts_in_single_pass(self):
+        handler = UI[UI.index('private void OnDecodeFilterChanged('):UI.index('private void OnDecodeRowSelected(')]
+        self.assertIn('_decodeFilterTimer.Start()', handler)
+        self.assertNotIn('RebuildDecodeTable()', handler)
+        table = UI[UI.index('private void RebuildDecodeTable('):UI.index('private static bool RowMatches(')]
+        self.assertEqual(table.count('for (int rowIndex = 0; rowIndex < _decodeRows.Count; rowIndex++)'), 1)
+        self.assertIn('matched > _visibleRows.Count', table)
+        self.assertIn('_decodeFilterTimer.Stop()', UI[UI.index('private void OnAnalyzerClosed('):])
+
+    def test_incomplete_rows_do_not_use_red_error_overlay(self):
+        guides = (APP / 'LogicAnalyzerWindow.FrozenGuides.cs').read_text(encoding='utf-8-sig')
+        self.assertIn('row.Diagnostic == DecoderRowDiagnostic.Incomplete', guides)
+        self.assertIn('incompletePoints.Contains(Tuple.Create(a.Lane, a.StartSeconds))', guides)
+        self.assertIn('incomplete ? Color.FromRgb(0xD9, 0xA3, 0x32) : BandErrorColor', guides)
+        self.assertEqual(UI.count('Diagnostic = row.Diagnostic'), 2)
+
+    def test_onewire_round_trips_settings_and_panel_is_type_based(self):
+        ET.parse(XAML)
+        xaml = XAML.read_text(encoding='utf-8-sig')
+        for name in ('OneWireOptionsPanel', 'OneWireSlotBox', 'OneWireResetBox', 'BaudLabel'):
+            self.assertIn('x:Name="' + name + '"', xaml)
+        self.assertIn('selected is OneWireDecoder', UI)
+        self.assertIn('config.SetOption(OneWireDecoder.SlotOption, OneWireSlotBox.Text.Trim())', UI)
+        self.assertIn('config.SetOption(OneWireDecoder.ResetOption, OneWireResetBox.Text.Trim())', UI)
+        self.assertIn('config.Option(OneWireDecoder.SlotOption, "70")', UI)
+        self.assertIn('config.Option(OneWireDecoder.ResetOption, "480")', UI)
+        self.assertNotIn('DecoderCombo.SelectedIndex == 3 ? Visibility.Visible', UI)
+
+
+if __name__ == '__main__':
+    unittest.main()

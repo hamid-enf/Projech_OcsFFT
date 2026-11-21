@@ -1791,7 +1791,17 @@ uint8_t ENF_DecodeCheckBudget(const ENF_DecodeCtx *ctx, uint32_t rate_hz,
          * mean run length. Nothing here is credited to a timed engine,
          * so the number this returns is pessimistic by construction -
          * which is the only safe direction for a refusal to lean. */
-        need += ((uint64_t)ENF_DecodeWorkUnits(&s->cfg) << 16) / mean_run;
+        /* Timed engines walk every sample even when the raw input is RLE.
+         * Crediting them for a long mean run underestimates CPU cost and
+         * lets the board arm a configuration the host correctly refuses. */
+        if (s->cfg.proto == ENF_DEC_PROTO_UART
+            || s->cfg.proto == ENF_DEC_PROTO_MANCHESTER
+            || s->cfg.proto == ENF_DEC_PROTO_ONEWIRE
+            || s->cfg.proto == ENF_DEC_PROTO_NEC) {
+            need += (uint64_t)ENF_DecodeWorkUnits(&s->cfg) << 16;
+        } else {
+            need += ((uint64_t)ENF_DecodeWorkUnits(&s->cfg) << 16) / mean_run;
+        }
     }
     if (out_need_q16 != NULL) {
         *out_need_q16 = (uint32_t)(need > 0xFFFFFFFFu ? 0xFFFFFFFFu : need);

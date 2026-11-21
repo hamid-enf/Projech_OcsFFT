@@ -720,7 +720,7 @@
                          label above control, two cells per row: no long
                          horizontal strip to widen the panel). -->
                     <StackPanel Width="104" Margin="0,0,10,6">
-                        <TextBlock Text="baud" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBlock x:Name="BaudLabel" Text="baud" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
                         <TextBox x:Name="BaudBox" MinWidth="72" Text="9600" />
                     </StackPanel>
                     <StackPanel Width="104" Margin="0,0,10,6">
@@ -764,6 +764,17 @@
                             <ComboBoxItem Content="classic (1.x)" />
                             <ComboBoxItem Content="enhanced (2.x)" />
                         </ComboBox>
+                    </StackPanel>
+                </WrapPanel>
+                <!-- One-Wire timings: standard/overdrive share the same decoder. -->
+                <WrapPanel x:Name="OneWireOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <StackPanel Width="112" Margin="0,0,10,6">
+                        <TextBlock Text="slot (µs)" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="OneWireSlotBox" MinWidth="72" Text="70" />
+                    </StackPanel>
+                    <StackPanel Width="112" Margin="0,0,10,6">
+                        <TextBlock Text="reset (µs)" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="OneWireResetBox" MinWidth="72" Text="480" />
                     </StackPanel>
                 </WrapPanel>
                 <!-- SPI options (stage 6.4) — visible only when SPI is selected.

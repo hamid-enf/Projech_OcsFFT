@@ -281,6 +281,8 @@ namespace Enf.OcsFFT.App.Views
         // subset (table<->chart sync + filter + export).
         private readonly List<DecoderRow> _decodeRows = new List<DecoderRow>();
         private readonly List<DecoderRow> _visibleRows = new List<DecoderRow>();
+        private readonly DispatcherTimer _decodeFilterTimer = new DispatcherTimer
+            { Interval = TimeSpan.FromMilliseconds(200) };
         private bool _rebuildingTable;
         // D-1 (R282.56, the digital round — his order): the simultaneous
         // decoder STACK state. The editor (decoder combo + pin map + option
@@ -842,6 +844,13 @@ namespace Enf.OcsFFT.App.Views
             if (TriggerPreBox != null) TriggerPreBox.TextChanged += OnTriggerPreTextChanged;
             SyncQuickTriggerBadge();
 
+            // TextChanged may fire for every keystroke; a bounded debounce
+            // prevents repeatedly materialising 5,000 table items mid-typing.
+            _decodeFilterTimer.Tick += delegate
+            {
+                _decodeFilterTimer.Stop();
+                if (!_analyzerClosed && DecodeList != null) RebuildDecodeTable();
+            };
             // D-3 (his order: the stack is ALWAYS ON — put a protocol on some
             // inputs and it works, immediately, and keeps working; add another
             // beside it, it works beside it too): every option/pin/instance change
@@ -1045,6 +1054,11 @@ namespace Enf.OcsFFT.App.Views
         private string BuildEdgeStoreCensusR682d(uint[] words)
         {
             if (words == null || words.Length < 2) return string.Empty;
+            // This store has no discontinuity marker. Decline the derived
+            // statistic instead of counting a DMA seam as sixteen edges.
+            if (LogicFilter.BuildSeamIndexArray(words.Length, _rawSegmentLength,
+                    _rawSegmentOffset, _rawSegmentStarts).Length > 0)
+                return " · edge-store estimate unavailable across DMA seams";
             try
             {
                 _edgeStore.Reset();
@@ -4613,6 +4627,7 @@ namespace Enf.OcsFFT.App.Views
             _liveRequestedDepth = SelectedDepth();   // R174.1: the depth applies to LIVE too
             _liveRequestedRate = (int)Math.Round(Fs);
             _liveRate = _liveRequestedRate;         // R174.4: so does the rate
+            bool enabledMaxPerfForLive = false;
             if ((IsMaxPerfActive() || _liveRate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
             {
                 string mpLiveNote;
@@ -4624,8 +4639,22 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "Live refused: MAXPERF not confirmed." + mpLiveNote;
                     return;
                 }
+                enabledMaxPerfForLive = true;
             }
-            if (!ArmDecodedGate()) { _liveRecord = null; return; }
+            if (!ArmDecodedGate())
+            {
+                _liveRecord = null;
+                _liveIngest = null;
+                _liveClock.Stop();
+                // Only roll back an exclusive mode acquired by THIS attempt.
+                if (enabledMaxPerfForLive)
+                {
+                    string rollbackNote;
+                    if (!TryApplyHardwareMaxPerf(false, out rollbackNote))
+                        HintText.Text += " MAXPERF rollback unconfirmed; disarm/reconnect before retry." + rollbackNote;
+                }
+                return;
+            }
             double existingFrom, existingTo;
             if (!_userPinnedLiveZoom && _capture != null && LaneChart.TryGetViewWindow(out existingFrom, out existingTo) && existingTo > existingFrom)
             {
@@ -6733,45 +6762,34 @@ namespace Enf.OcsFFT.App.Views
             if (UartOptionsPanel == null || SpiOptionsPanel == null
                 || I2sOptionsPanel == null || ManchesterOptionsPanel == null
                 || SmbusOptionsPanel == null || CanFdOptionsPanel == null
-                || LinOptionsPanel == null) return;
-            // R155: the serial options panel (baud/bits/parity) also feeds the
-            // Modbus RTU/ASCII decoders - the shared UART byte engine.
+                || LinOptionsPanel == null || OneWireOptionsPanel == null
+                || BaudLabel == null) return;
             int serialDecoderIndex = DecoderCombo.SelectedIndex;
-            // R155c: LIN (index 7) and R156: CAN (index 9) take their
-            // baud/bit rate from the same panel; R177: Manchester (index
-            // 11) takes its BIT RATE from the baud box (the data bits /
-            // parity / stop boxes are irrelevant to it - the hint says so).
-            bool serialOptions = serialDecoderIndex == 1
-                || serialDecoderIndex == 4 || serialDecoderIndex == 5
-                || serialDecoderIndex == 7 || serialDecoderIndex == 9
-                || serialDecoderIndex == 11;
-            UartOptionsPanel.Visibility =
-                serialOptions ? Visibility.Visible : Visibility.Collapsed;
-            SpiOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
-            ParallelOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 6 ? Visibility.Visible : Visibility.Collapsed;
-            // R87 (S17b4-02): the LIN options own their panel (index 7) —
-            // the length/checksum door the report asked for.
-            LinOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 7 ? Visibility.Visible : Visibility.Collapsed;
-            // R177 (decoder wave 2): the three new panels.
-            I2sOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 10 ? Visibility.Visible : Visibility.Collapsed;
-            ManchesterOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 11 ? Visibility.Visible : Visibility.Collapsed;
-            SmbusOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 12 ? Visibility.Visible : Visibility.Collapsed;
-            NecOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 14 ? Visibility.Visible : Visibility.Collapsed;
-            Ps2OptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 13 ? Visibility.Visible : Visibility.Collapsed;
-            DmxOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 15 ? Visibility.Visible : Visibility.Collapsed;
-            JtagOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 16 ? Visibility.Visible : Visibility.Collapsed;
-            CanFdOptionsPanel.Visibility =
-                DecoderCombo.SelectedIndex == 17 ? Visibility.Visible : Visibility.Collapsed;
+            IDecoder selected = serialDecoderIndex >= 0 && serialDecoderIndex < _decoders.Length
+                ? _decoders[serialDecoderIndex] : null;
+            bool serialOptions = selected is UartDecoder || selected is ModbusRtuDecoder
+                || selected is ModbusAsciiDecoder || selected is LinDecoder
+                || selected is CanWireDecoder || selected is ManchesterDecoder;
+            UartOptionsPanel.Visibility = serialOptions ? Visibility.Visible : Visibility.Collapsed;
+            SpiOptionsPanel.Visibility = selected is SpiDecoder ? Visibility.Visible : Visibility.Collapsed;
+            ParallelOptionsPanel.Visibility = selected is ParallelBusDecoder ? Visibility.Visible : Visibility.Collapsed;
+            LinOptionsPanel.Visibility = selected is LinDecoder ? Visibility.Visible : Visibility.Collapsed;
+            OneWireOptionsPanel.Visibility = selected is OneWireDecoder ? Visibility.Visible : Visibility.Collapsed;
+            I2sOptionsPanel.Visibility = selected is I2sDecoder ? Visibility.Visible : Visibility.Collapsed;
+            ManchesterOptionsPanel.Visibility = selected is ManchesterDecoder ? Visibility.Visible : Visibility.Collapsed;
+            SmbusOptionsPanel.Visibility = selected is SmbusDecoder ? Visibility.Visible : Visibility.Collapsed;
+            NecOptionsPanel.Visibility = selected is NecIrDecoder ? Visibility.Visible : Visibility.Collapsed;
+            Ps2OptionsPanel.Visibility = selected is Ps2Decoder ? Visibility.Visible : Visibility.Collapsed;
+            DmxOptionsPanel.Visibility = selected is DmxDecoder ? Visibility.Visible : Visibility.Collapsed;
+            JtagOptionsPanel.Visibility = selected is JtagDecoder ? Visibility.Visible : Visibility.Collapsed;
+            CanFdOptionsPanel.Visibility = selected is CanFdWireDecoder ? Visibility.Visible : Visibility.Collapsed;
+            BaudLabel.Text = selected is CanWireDecoder || selected is ManchesterDecoder
+                ? "bitrate" : "baud";
+            bool serialFraming = selected is UartDecoder || selected is ModbusRtuDecoder
+                || selected is ModbusAsciiDecoder;
+            DataBitsCombo.IsEnabled = StopBitsCombo.IsEnabled = ParityCombo.IsEnabled = serialFraming;
+            string fixedFraming = serialFraming ? null : "This decoder fixes its framing; only the rate applies.";
+            DataBitsCombo.ToolTip = StopBitsCombo.ToolTip = ParityCombo.ToolTip = fixedFraming;
             // D-1: a type change harvests the OUTGOING type first (the
             // panels still hold its values at this moment), then the pin map
             // rebuilds for the new type (defaults: required = consecutive
@@ -6798,11 +6816,15 @@ namespace Enf.OcsFFT.App.Views
                 _loadingEditor = true;
                 try
                 {
-                    int type = DecoderCombo.SelectedIndex;
-                    if (type == 9) BaudBox.Text = "125000";
-                    else if (type == 11) BaudBox.Text = "100000";
-                    else if (type == 7) BaudBox.Text = LinDecoder.BaudAuto;
-                    else if (type == 1 || type == 4 || type == 5) BaudBox.Text = "9600";
+                    if (selected is CanWireDecoder) BaudBox.Text = "125000";
+                    else if (selected is ManchesterDecoder) BaudBox.Text = "100000";
+                    else if (selected is LinDecoder) BaudBox.Text = LinDecoder.BaudAuto;
+                    else if (serialFraming) BaudBox.Text = "9600";
+                    if (selected is OneWireDecoder)
+                    {
+                        OneWireSlotBox.Text = "70";
+                        OneWireResetBox.Text = "480";
+                    }
                 }
                 finally { _loadingEditor = false; }
             }
@@ -7216,7 +7238,8 @@ namespace Enf.OcsFFT.App.Views
                     merged.Rows.Add(new DecoderRow(row.StartSeconds + shift,
                         row.EndSeconds + shift, row.Kind, row.Text, row.Lane, row.Stream,
                         row.TransactionStartSeconds.HasValue
-                            ? (double?)(row.TransactionStartSeconds.Value + shift) : null));
+                            ? (double?)(row.TransactionStartSeconds.Value + shift) : null)
+                        { OwnedLaneMask = row.OwnedLaneMask, Diagnostic = row.Diagnostic });
                 }
                 for (int i = 0; i < part.Annotations.Count; i++)
                 {
@@ -7327,7 +7350,7 @@ namespace Enf.OcsFFT.App.Views
         // survives the pass.
         private readonly IncrementalDecodeSession _decodeSession =
             new IncrementalDecodeSession();
-        private long _decodeSessionStream;
+        private uint[] _decodeSessionWords;
 
         /// <summary>
         /// R682e (B06): fold the pass that just finished into the session.
@@ -7345,17 +7368,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (capture == null || capture.SampleCount <= 0) return;
                 long total = capture.SampleCount;
-                if (total != _decodeSessionStream)
+                if (!object.ReferenceEquals(capture.Words, _decodeSessionWords))
                 {
                     // A different record: a session that carried the old
                     // one's cursor forward would report coverage of a
                     // stream that no longer exists.
                     _decodeSession.Reset();
-                    _decodeSessionStream = total;
+                    _decodeSessionWords = capture.Words;
                 }
                 _decodeSession.NoteStreamSamples(total);
-                long covered = plan != null && plan.TotalSamples > 0
-                    ? plan.TotalSamples : total;
+                long covered = plan == null ? 0 : plan.CoveredEndSample;
                 if (covered > total) covered = total;
                 _decodeSession.Extend(delegate(long resumeAt)
                 {
@@ -7364,11 +7386,12 @@ namespace Enf.OcsFFT.App.Views
                     {
                         ConsumedThrough = covered,
                         Frames = null,
-                        // The tail the plan never reached. Start == End
-                        // when the plan covered everything, which the
-                        // session reads as "no gap".
-                        GapStart = covered,
-                        GapEnd = total
+                        // Only the unexamined PREFIX of a newest-window
+                        // plan is a gap. An unexamined tail stays pending,
+                        // so a later sweep can actually cover it.
+                        GapStart = resumeAt,
+                        GapEnd = plan != null && plan.CoveredStartSample > resumeAt
+                            ? plan.CoveredStartSample : resumeAt
                     };
                 });
             }
@@ -7389,20 +7412,20 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             string text = plan.Describe();
-            // R682e (B06): the session's answer, which is about the whole
-            // stream. Read with no lock -- the snapshot is immutable and
-            // published complete, which is the property the row asked for
-            // and the reason this costs nothing on the UI thread.
+            // The immutable snapshot covers this frozen record, or the current
+            // Live window (not the entire lifetime of a rolling capture).
             DecodeSnapshot snap = _decodeSession.Snapshot;
             if (snap != null && snap.StreamSamples > 0)
             {
-                text += " \u00b7 stream "
+                text += (_liveRunning ? " \u00b7 live snapshot " : " \u00b7 stream ")
                     + (snap.Coverage * 100.0).ToString("0.#", CultureInfo.InvariantCulture)
                     + "% decoded";
                 if (!snap.Complete)
                 {
-                    text += " (" + snap.GapSamples.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples never looked at)";
+                    long pending = snap.StreamSamples - snap.DecodedThrough;
+                    text += " (" + pending.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples pending, " + snap.GapSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples skipped before the decoded window)";
                 }
             }
             if (_lastDecodeWindowsRun > 0)
@@ -7949,14 +7972,15 @@ namespace Enf.OcsFFT.App.Views
             // accounting is real: the board has MaxSlots engines, and a
             // sentence that only ever asks "would ONE of these fit" can
             // promise a decoder the board has no slot left to run.
-            _decodeScheduler.ReleaseAll();
+            var estimate = new LogicDecodeScheduler();
             int slot;
             string refusal;
-            if (_decodeScheduler.TryAdmit(config, rateHz, 1.0, out slot, out refusal))
+            if (estimate.TryAdmit(config, rateHz, 1.0, out slot, out refusal))
             {
-                return line + DescribeDecodeSlotsR682e();
+                return line + " — standalone estimate: " + DecodeBudget.Describe(new[] { config }, rateHz, 1.0)
+                    + DescribeDecodeSlotsR682e();
             }
-            // ReleaseAll above leaves ActiveConfigs empty on refusal.
+            // Keep the actual scheduler and its active slots untouched.
             // Diagnose the actual candidate instead of an empty budget.
             double max = DecodeBudget.MaxRate(new[] { config }, 1.0);
             return line + " \u2014 " + (refusal ?? "the core cannot run it at this rate")
@@ -8081,7 +8105,8 @@ namespace Enf.OcsFFT.App.Views
                 shifted.Rows.Add(new DecoderRow(row.StartSeconds + offsetSeconds,
                     row.EndSeconds + offsetSeconds, row.Kind, row.Text, row.Lane, row.Stream,
                     row.TransactionStartSeconds.HasValue
-                        ? (double?)(row.TransactionStartSeconds.Value + offsetSeconds) : null));
+                        ? (double?)(row.TransactionStartSeconds.Value + offsetSeconds) : null)
+                    { OwnedLaneMask = row.OwnedLaneMask, Diagnostic = row.Diagnostic });
             }
             foreach (DecoderAnnotation annotation in source.Annotations)
             {
@@ -8498,7 +8523,10 @@ namespace Enf.OcsFFT.App.Views
                 {
                     try { pass.Spikes = LogicSpikeCensus.Analyze(pass.Capture.Words,
                         pass.Capture.SampleCount, pass.Capture.LaneCount,
-                        LogicSpikeCensus.DefaultMaxSpikeSamples); }
+                        LogicSpikeCensus.DefaultMaxSpikeSamples,
+                        LogicFilter.BuildSeamIndexArray(pass.Capture.SampleCount,
+                            pass.Capture.SegmentLength, pass.Capture.SegmentOffset,
+                            pass.Capture.SegmentStarts)); }
                     catch (Exception) { /* advisory cannot invalidate decoded rows */ }
                 }
                 for (int ji = 0; ji < pass.Jobs.Count; ji++)
@@ -8663,6 +8691,14 @@ namespace Enf.OcsFFT.App.Views
                     {
                         SeamSafeRows.EnforceAndReport(decodeTarget, result);
                     }
+                    if (!liveSnapshot && result != null && result.Rows.Count > 16384)
+                    {
+                        int omitted = result.Rows.Count - 16384;
+                        result.Rows.RemoveRange(16384, omitted);
+                        result.Warnings.Add("Frozen decode result retained the earliest 16,384 rows for "
+                            + decoder.Name + "; " + omitted.ToString("N0", CultureInfo.InvariantCulture)
+                            + " later row(s) are NOT available in table/export. Select a smaller capture to inspect them.");
+                    }
                     if (liveSnapshot && result != null)
                     {
                         if (decodeCapture.SegmentStarts == null || decodeCapture.SegmentStarts.Length == 0)
@@ -8705,28 +8741,11 @@ namespace Enf.OcsFFT.App.Views
                         {
                             if (row == null || !_displayIgnore.Matches(row.Text,
                                 row.StartSeconds, row.EndSeconds)) continue;
-                            // Mask the whole selected decoder frame: a clock,
-                            // chip-select, or data lane left behind would
-                            // still draw the ignored transaction on the raw
-                            // chart. The capture itself is not rewritten.
-                            uint mask = row.Lane >= 0 && row.Lane < NativeLogicAnalyzerChart.LaneCount
-                                ? 1u << row.Lane : 0u;
-                            if (job.Config != null)
-                                foreach (KeyValuePair<string, int> pin in job.Config.PinMap)
-                                    if (pin.Value >= 0 && pin.Value < NativeLogicAnalyzerChart.LaneCount)
-                                        mask |= 1u << pin.Value;
-                            if (job.Parallel != null && job.Config != null)
-                            {
-                                int? d0 = job.Config.LaneOf(ParallelBusDecoder.D0Pin);
-                                int width;
-                                if (d0.HasValue && int.TryParse(
-                                    job.Config.Option(ParallelBusDecoder.WidthOption, "8"),
-                                    NumberStyles.Integer, CultureInfo.InvariantCulture, out width)
-                                    && width >= 1 && width <= 16)
-                                    for (int dataLane = d0.Value; dataLane < d0.Value + width
-                                        && dataLane < NativeLogicAnalyzerChart.LaneCount; dataLane++)
-                                        mask |= 1u << dataLane;
-                            }
+                            // Hide only the value's OWN data wire. Clock/CS and
+                            // other directions may carry an unignored transaction.
+                            uint mask = row.OwnedLaneMask != 0 ? row.OwnedLaneMask
+                                : row.Lane >= 0 && row.Lane < NativeLogicAnalyzerChart.LaneCount
+                                    ? 1u << row.Lane : 0u;
                             for (int lane = 0; lane < NativeLogicAnalyzerChart.LaneCount; lane++)
                                 if ((mask & (1u << lane)) != 0)
                                     ignoredSpans.Add(new DecodedSkipRegion(lane,
@@ -9243,6 +9262,12 @@ namespace Enf.OcsFFT.App.Views
                 config.SetOption(LinDecoder.ChecksumOption,
                     LinChecksumCombo.SelectedIndex == 1 ? "enhanced" : "classic");
             }
+            OneWireDecoder oneWire = decoder as OneWireDecoder;
+            if (oneWire != null)
+            {
+                config.SetOption(OneWireDecoder.SlotOption, OneWireSlotBox.Text.Trim());
+                config.SetOption(OneWireDecoder.ResetOption, OneWireResetBox.Text.Trim());
+            }
             CanWireDecoder canWire = decoder as CanWireDecoder;
             if (canWire != null)
             {
@@ -9501,6 +9526,8 @@ namespace Enf.OcsFFT.App.Views
                     ? LinDecoder.BaudAuto : "9600"));
             // R87 (S17b4-02): the LIN options restore (a missing key keeps
             // the panel's current value — the LoadEditor law).
+            OneWireSlotBox.Text = config.Option(OneWireDecoder.SlotOption, "70");
+            OneWireResetBox.Text = config.Option(OneWireDecoder.ResetOption, "480");
             LinLengthBox.Text = config.Option(LinDecoder.LengthOption, LinLengthBox.Text);
             string linChecksum = config.Option(LinDecoder.ChecksumOption, "classic");
             LinChecksumCombo.SelectedIndex = linChecksum == "enhanced" ? 1 : 0;
@@ -9823,6 +9850,11 @@ namespace Enf.OcsFFT.App.Views
                         .Append(res.Rows[res.Rows.Count - 1].EndSeconds.ToString("F6", CultureInfo.InvariantCulture))
                         .Append(" s");
                 }
+                // Activity may intentionally scan only the first 250k samples;
+                // the edge cache below, in contrast, covers the entire record.
+                if (decoder is ActivityDecoder && !_liveRunning && _capture != null
+                    && _capture.SampleCount > 250000)
+                    sb.Append(" · Activity span: first 250,000 samples; edge counts: entire record");
                 // its measurements: the edge ledger of its own pins
                 if (decoder != null && decoder.Pins != null)
                 {
@@ -9882,23 +9914,15 @@ namespace Enf.OcsFFT.App.Views
             string filter = DecodeFilterBox != null ? DecodeFilterBox.Text : "";
             filter = (filter ?? "").Trim();
             const int tableCap = 5000;   // display cap only — export ignores it
-            // Count the matches first so the overflow note is honest even
-            // when the render loop stops at the cap.
+            // One matching pass counts all retained rows while only the first
+            // tableCap matching items are materialised on the UI thread.
             int matched = 0;
-            foreach (DecoderRow row in _decodeRows)
-            {
-                if (filter.Length == 0 || RowMatches(row, filter)) matched++;
-            }
-            bool overflow = false;
             for (int rowIndex = 0; rowIndex < _decodeRows.Count; rowIndex++)
             {
                 DecoderRow row = _decodeRows[rowIndex];
-                if (_visibleRows.Count >= tableCap)
-                {
-                    overflow = true;
-                    break;
-                }
                 if (filter.Length > 0 && !RowMatches(row, filter)) continue;
+                matched++;
+                if (_visibleRows.Count >= tableCap) continue;
                 _visibleRows.Add(row);
                 _visibleSources.Add(rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "");
                 DecodeList.Items.Add(new DecodeRowItem(
@@ -9912,11 +9936,11 @@ namespace Enf.OcsFFT.App.Views
                         + " \u00b7 " + _decodeSourceActual,
                     row.Text));
             }
-            if (overflow)
+            if (matched > _visibleRows.Count)
             {
                 DecodeList.Items.Add(new DecodeRowItem("…", "…", "…", "…", "…",
                     "… and " + (matched - _visibleRows.Count).ToString("N0", CultureInfo.InvariantCulture)
-                    + " more matching rows (Export writes them all)"));
+                    + " more matching retained rows (Export includes all retained rows)"));
             }
             DecodeCountText.Text = filter.Length == 0
                 ? _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows"
@@ -10738,6 +10762,7 @@ namespace Enf.OcsFFT.App.Views
         {
             Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested -= OnCrossWindowNavigate;
             _analyzerClosed = true;
+            _decodeFilterTimer.Stop();
             if (_finiteGateScanCancellation != null) _finiteGateScanCancellation.Cancel();
             _boardMonitorTimer.Stop();
             _boardMonitorTimer.Tick -= OnBoardMonitorTick;
@@ -11065,7 +11090,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             double record = _capture.SampleCount / _capture.SampleRateHz;
-            double window = Math.Max(record * 1e-3, Math.Min(record, 1.0 / Math.Max(1.0, Fs) * 2000.0));
+            double window = Math.Max(record * 1e-3, Math.Min(record, 2000.0 / _capture.SampleRateHz));
             if (LaneChart.TryGetViewWindow(out double from, out double to) && to > from)
             {
                 window = Math.Min(record, to - from);
@@ -11101,7 +11126,7 @@ namespace Enf.OcsFFT.App.Views
             if (HintText != null)
             {
                 HintText.Text = allPassed
-                    ? "Decoder self-check: the builders and the decoders agree (UART, I2C, SPI 0/0 and 1/1)."
+                    ? "Decoder self-check: 3 of 18 decoders checked (UART, I2C, SPI 0/0 and 1/1); others are not covered by this button."
                     : "Decoder self-check found a MISMATCH — see the message.";
             }
             MessageBox.Show(report, "Decoder self-check (no hardware)",
@@ -11151,8 +11176,9 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnDecodeFilterChanged(object sender, TextChangedEventArgs e)
         {
-            if (_rebuildingTable || DecodeList == null) return;
-            RebuildDecodeTable();
+            if (_rebuildingTable || DecodeList == null || _analyzerClosed) return;
+            _decodeFilterTimer.Stop();
+            _decodeFilterTimer.Start();
         }
 
         private void OnDecodeRowSelected(object sender, SelectionChangedEventArgs e)
@@ -11163,7 +11189,8 @@ namespace Enf.OcsFFT.App.Views
             // Zoom the chart to the frame: span + 75% padding each side
             // (never thinner than 10 samples so a zero-span row stays readable).
             DecoderRow row = _visibleRows[index];
-            double span = Math.Max(row.EndSeconds - row.StartSeconds, 10.0 / Fs);
+            double span = Math.Max(row.EndSeconds - row.StartSeconds,
+                10.0 / (_capture == null ? Fs : _capture.SampleRateHz));
             double pad = 0.75 * span;
             LaneChart.SetViewWindow(row.StartSeconds - pad, row.EndSeconds + pad);
         }
@@ -11260,17 +11287,18 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             string filter = (DecodeFilterBox.Text ?? "").Trim();
             var sb = new StringBuilder();
-            sb.AppendLine("start_s,end_s,dur_s,kind,src,text");
+            sb.AppendLine("start_s,end_s,dur_s,kind,src,lane,text");
             int written = 0;
             for (int rowIndex = 0; rowIndex < _decodeRows.Count; rowIndex++)
             {
                 DecoderRow row = _decodeRows[rowIndex];
                 if (filter.Length > 0 && !RowMatches(row, filter)) continue;
-                sb.Append(row.StartSeconds.ToString("F6", CultureInfo.InvariantCulture)).Append(',');
-                sb.Append(row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture)).Append(',');
-                sb.Append((row.EndSeconds - row.StartSeconds).ToString("F6", CultureInfo.InvariantCulture)).Append(',');
+                sb.Append(row.StartSeconds.ToString("R", CultureInfo.InvariantCulture)).Append(',');
+                sb.Append(row.EndSeconds.ToString("R", CultureInfo.InvariantCulture)).Append(',');
+                sb.Append((row.EndSeconds - row.StartSeconds).ToString("R", CultureInfo.InvariantCulture)).Append(',');
                 sb.Append(EscapeCsv(row.Kind)).Append(',');
                 sb.Append(EscapeCsv(rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "")).Append(',');
+                sb.Append(row.Lane.ToString(CultureInfo.InvariantCulture)).Append(',');
                 sb.AppendLine(EscapeCsv(row.Text));
                 written++;
             }

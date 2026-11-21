@@ -662,10 +662,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     pendingBitStart = -1;
                     launchStart = -1;
                     transactionStart = null; // never carry a CS identity over a gap
-                    // transactionStartSample is NOT cleared here: the seam
-                    // destroys the CS identity for framing, but the chunk
-                    // being walked really did start where it started, and
-                    // that is the anchor its count is owned by.
+                    // Neither the count nor its owner may cross the seam.
+                    if (transactionWords > 0 && result.CountsSample(
+                            transactionStartSample >= 0 ? transactionStartSample : i - 1))
+                        result.AddCountedWarning("SPI: ", transactionWords,
+                            " word(s) in a CS transaction interrupted by a DMA gap; its full length is unknown.");
+                    transactionWords = 0;
+                    transactionStartSample = -1;
                     // R621 (§25.4 item 3) -- THE SEAM THAT ENDED THE DECODE.
                     //
                     // This used to set a latch, `unalignedWithoutCs`, that was

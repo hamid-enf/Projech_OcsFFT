@@ -228,6 +228,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (result.BitAnnotations.Count >= ObservedClockBitGuide.MaxAnnotations)
                 result.Warnings.Add("I2S bit guides are capped at the first "
                     + ObservedClockBitGuide.MaxAnnotations + "; later cells may be missing, even in Live.");
+            result.AssignUnknownRowLanes(config.LaneOf(SdPin));
             return result;
 
             void SampleWord(int sampleEdge, bool tied)

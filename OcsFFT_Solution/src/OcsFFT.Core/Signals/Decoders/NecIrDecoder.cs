@@ -196,20 +196,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (!afterShort)
                 {
-                    // no burst-shaped low follows: a repeat (the space merges
-                    // with the idle) or a refusal, never a data frame
-                    if (spaceMicros >= rspaceLo)
-                    {
-                        int endSample = space.Start + Math.Min(space.Length, rspaceSamples);
-                        result.Rows.Add(new DecoderRow(start / fs, endSample / fs,
-                            "nec-repeat", "repeat"));
-                        result.Annotations.Add(new DecoderAnnotation(start / fs,
-                            endSample / fs, ir.Value, "repeat"));
-                    }
-                    else
-                    {
-                        AddError(result, runs, i + 1, "bad leader space " + Ms(space.Length, fs), fs);
-                    }
+                    // A repeat requires the observed short trailing burst.
+                    // A long space followed by another leader is NOT one.
+                    AddError(result, runs, i + 1,
+                        "repeat missing trailing burst or bad leader space " + Ms(space.Length, fs), fs);
                     i += 2;
                     continue;
                 }
@@ -326,6 +316,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (fault.Kind == "nec-error" && markedErrors.Add(fault.StartSeconds))
                     result.Annotations.Add(new DecoderAnnotation(fault.StartSeconds,
                         fault.StartSeconds, ir.Value, "ERR"));
+            result.AssignUnknownRowLanes(config.LaneOf(IrPin));
             return result;
         }
 

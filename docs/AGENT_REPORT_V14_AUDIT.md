@@ -56,3 +56,69 @@
 - `python -m unittest tools.DecodedGateProbe.test_live_wiring tools.NativeChartProbe.test_logic_integration tools.NativeChartProbe.test_frozen_decoder_guides tools.NativeChartProbe.test_v14_closure_guards -q`: **31/0**؛ این‌ها عمدتاً guard متن سورس‌اند. `git diff --check` موفق.
 - Windows Core self-test گزارش‌شدهٔ کاربر **7588/0 مربوط به قبل از v14** است. WPF، fault injection مخصوص Live/UI، board، benchmark idle/soak، round-trip انتخاب interval و Stop Live async هنوز آزمون نشده‌اند.
 - برچسب شدت/درصدهای گزارش دوم به‌صورت پیش‌فرض پذیرفته نشده‌اند؛ به‌ویژه «۱۰۰٪»، throughput و ادعای scheduler/renderer بدون مسیر runtime نیاز به شاهد مستقل دارند.
+
+## پیوست: بازبینی نسخهٔ تازهٔ گزارش بر مبنای HEAD `6e7e639` (۲۰۲۶-۱۱-۱۶)
+
+**دو مجموعهٔ هم‌نام را با هم قاطی نکنید:** ۹ شناسهٔ «تازه» در خطوط ۱–۲۲۷ گزارش دربارهٔ twin/Skip/session و زمان‌اند؛ ۲۴ شناسهٔ «قدیمی» در خطوط ۲۲۸–۱۲۵۵ دربارهٔ UI/gate/دیکودرهاست و به snapshot تاریخی `6380a4d` اشاره می‌کند. جدول زیر نتیجهٔ تغییرات *ثبت‌نشدهٔ فعلی* روی این شاخه است. «اصلاح موضعی» یعنی سورس و تست مربوطه تغییر کرده‌اند، **نه** اینکه کل محصول روی ویندوز/برد تأیید شده باشد. بخش‌های تاریخی سند بالا (از جمله 780/0 و 7588/0) گزارش اجرای قدیمی هستند، نه نتیجهٔ نهایی این پیوست.
+
+### یافته‌های تازه (LA-01..09 خطوط ۱–۲۲۷)
+
+| یافته | وضع فعلی و شاهد | باقیمانده |
+|---|---|---|
+| LA-01 | **اصلاح موضعی**: `HardwareDecodeTwin.Configure` پروتکل غیر SPI/UART را رد می‌کند؛ `FeedRun` برای UART همهٔ نمونه‌ها را مصرف می‌کند، start در مرکز بازتأیید و vote/hold/long flag در `HardwareDecode.cs` افزوده شده؛ آزمون Feed/FeedRun و گلیچ در `AgentV14NewLogicTests`. | هنوز آزمون تفاضلی bit-for-bit با C، نرخ‌های fractional، back-to-back و fault queue نداریم؛ twin فقط دو موتور را مدل می‌کند و با همهٔ پروتکل‌های firmware یکسان نیست. |
+| LA-02 | **اصلاح موضعی**: `DecoderRow.OwnedLaneMask` برای ParallelBus، `DecodedValueIgnoreFilter` و mask همان سطر در UI؛ mask در merge و live offset حفظ می‌شود. تست Core ماسک هشت‌لاین و مسیر دوطرفه؛ guard UI. | تصویر WPF با موج‌های هم‌زمان SPI/I²C/ParallelBus اجرا نشده؛ مالکیت مشترک clock عمداً blank نمی‌شود. |
+| LA-03 | **اصلاح موضعی/مشروط**: `NoteDecodePassR682e` از `CoveredEndSample` و `CoveredStartSample` استفاده می‌کند؛ session با هویت آرایهٔ words ریست می‌شود؛ `CoverGap` بازهٔ retry را از gap کم می‌کند؛ تست pending/split/reset. | تابع `CoverGap` باید توسط مصرف‌کنندهٔ واقعی پس از retry فراخوانی شود؛ هویت آرایه فقط در طول عمر همان آرایه معتبر است، نه شناسهٔ persist شدهٔ capture یا Live rolling. |
+| LA-04 | **اصلاح موضعی**: scheduler در تابع توصیفی release نمی‌شود و تخمین روی نمونهٔ محلی است؛ firmware هزینهٔ UART/Manchester/1-Wire/NEC timed را با meanRun تقسیم نمی‌کند، مثل host؛ تست عددی Core و firmware. | مقایسهٔ سرتاسری تمام configها و اندازه‌گیری چرخهٔ CPU برد انجام نشده؛ تخمین UI «standalone» است نه رزرو واقعی slot. |
+| LA-05 | **مهار موضعی**: UI سرشماری edge store را برای capture دارای seam صریحاً غیرفعال می‌کند (خود store هنوز API seam-aware ندارد)؛ spike census seamها را جدا می‌کند و UI آن‌ها را می‌فرستد؛ تست spike جدا. | بازپخش/سرشماری edge store چندقطعه‌ای و آزمون رکورد واقعی DMA روی برد باقی است. |
+| LA-06 | **اصلاح موضعی**: شکست `ArmDecodedGate` تایمر، ingest و حالت MAXPERF تازه‌فعال‌شده را rollback می‌کند؛ guard سورس. | fault injection با UI/board اجرا نشده. |
+| LA-07 | **اصلاح موضعی**: lane داده برای ۱۰ دیکودر و activity ردیف‌ها را پر می‌کند؛ assert I²C/JTAG. | `AssignUnknownRowLanes` در انتهای decode، نه قرارداد سازندهٔ `DecoderRow`، اجرا می‌شود؛ مسیرهای early return/error و همهٔ نوع ردیف‌ها با waveform واقعی آزمون نشده‌اند. |
+| LA-08 | **اصلاح موضعی**: `$dumpvars` در VCD با زمان نمونهٔ آغاز capture نوشته می‌شود و متن UI هم همان محور را می‌گوید؛ تست #5000/#5001. | مشاهدهٔ فایل در viewer واقعی انجام نشده. |
+| LA-09 | **اصلاح موضعی/با قرارداد**: زمان edge از `SampleIndexToTimeSeconds` می‌آید؛ `MeasureRange` در چرخه‌های کامل از rising-to-rising و در رکورد بی‌چرخه از همان قرارداد `Measure` استفاده می‌کند؛ نشانگر trigger با نرخ capture مقیاس می‌شود؛ assert full range. | پنجرهٔ ناقصِ فاقد چرخه عمداً duty را از نسبت نمونه‌ها (و frequency نامعلوم) می‌گیرد؛ UI marker روی رکوردهای segment-gap آزمایش بصری نشده. |
+
+### یافته‌های قدیمی (LA-01..24 خطوط ۲۲۸–۱۲۵۵)
+
+| شناسه | وضعیت در کد فعلی، و محدودیت صریح |
+|---|---|
+| LA-01 | **بخشی**: سطرهای Frozen *پس از* decode هر instance به ۱۶٬۳۸۴ محدود و حذف از جدول/export با شمارش هشدار داده می‌شود؛ حافظهٔ ساخت خود decoder و guideها هنوز می‌تواند قبل از clamp بزرگ شود؛ پروفایل ۵۰M نداریم. |
+| LA-02 | **اصلاح موضعی**: dispatch پنل بر اساس نوع decoder است، serial framing بی‌اثر disabled و baud/bitrate جدا است؛ تست wiring/XAML، نه تعامل WPF. |
+| LA-03 | **اصلاح موضعی**: slot/reset در XAML و harvest/restore گزینه‌های 1-Wire هستند؛ demo overdrive + restore session روی WPF تست نشده. |
+| LA-04 | **باز**: پنجرهٔ finite/live و guard محدودند (`DecodedGateRetention`, `DecodeGateBatch`)، فریم طولانی Modbus/UART ممکن است هیچ row کاملی ندهد؛ متن «No Start» اکنون احتمال پنجرهٔ کوتاه را می‌گوید، اما اثبات coverage و redesign پنجره هنوز نیاز است. |
+| LA-05 | **باز**: `FrozenGuides.OfferFrozenEvidence` هنوز سهم ثابت `MaxFrozenGuides / Jobs.Count` و ریزسقف word/bit/error دارد؛ علت omissions در مسیرهای دیگر گزارش می‌شود، اما starvation عادلانه‌سازی نشده. |
+| LA-06 | **باز**: `FinishDecodedGate` از `pending.Wait(10000)` و `DrainStoppedGate` از `GetAwaiter().GetResult()` روی Stop استفاده می‌کنند؛ cancel/generation guard finite به‌تنهایی این دو را async نمی‌کند. |
+| LA-07 | **بخشی**: CSV اکنون از `R` به‌جای F6 و ستون `lane` استفاده می‌کند؛ ستون instance و EndIsExclusive/اندیس صحیح سمپل و round-trip CSV نداریم؛ export فقط ردیف‌های **retained** را می‌نویسد. |
+| LA-08 | **اصلاح موضعی**: انتخاب ردیف، GoToMatch و zoom capture frozen از نرخ خود capture استفاده می‌کنند؛ تست WPF با تغییر rate نمایش لازم است. |
+| LA-09 | **اصلاح + تست**: NEC repeat ناقص بی‌trailing burst رد می‌شود؛ fixture مستقل با leader+4.5ms+leader اضافه شد. |
+| LA-10 | **بخشی**: Manchester از عبور seam به‌عمد خودداری می‌کند (phase/byte alignment نامعلوم)، بنابراین دادهٔ بعد از seam هنوز decode نمی‌شود؛ گارد `rawStart < 0` پیش از clamp اصلاح شد؛ fixture seam/phase مستقل باز است. |
+| LA-11 | **اصلاح + تست**: TDI=TDO رد می‌شود؛ guard عمومی تمام roleها در `RebuildPinMap` هنوز در همهٔ پروتکل‌ها پیاده نشده. |
+| LA-12 | **اصلاح موضعی**: lane برای ده decoder گزارش تازه و activity پر می‌شود؛ همان محدودیت early-return/constructor در LA-07 تازه. |
+| LA-13 | **اصلاح موضعی**: متن PS/2 در `BitGuideCoverage` با تعداد سلول رسم‌شده هماهنگ است؛ سنجش گرافیکی انجام نشده. |
+| LA-14 | **باز/بخشی**: `FrozenGuides.HasExplicitDecodeError` هنوز heuristics متنی/Kind دارد و تمایز سه‌حالتهٔ error/truncation/resync در قرارداد typed overlay نیست؛ متن بعضی decoderها اصلاح شده، نه کل ماتریس. |
+| LA-15 | **اصلاح + تست**: DMX تعداد *همهٔ* slotهای مازاد را هشدار می‌دهد، با fixture ۵۱۵ slot؛ فقط slot 513 به‌عنوان row خطا نگه داشته می‌شود. |
+| LA-16 | **اصلاح موضعی**: Modbus RTU/ASCII و LIN stop-low حذف‌شده را می‌شمارند/هشدار می‌دهند؛ RTU fixture افزوده؛ fixtures مستقل ASCII/LIN هنوز باز است. |
+| LA-17 | **بخشی + تست**: فهرست دستی DecodeEvents برای DMX/I²S/JTAG/PS2/NEC/SMBus/1-Wire گسترش یافته و مرزهای UART/SPI/DMX/1-Wire تست شده‌اند؛ انتقال `EndIsExclusive` به قرارداد خود `DecoderRow` انجام نشده و احتمال kind جاافتاده باقی است. |
+| LA-18 | **اصلاح متن**: دکمهٔ self-check دامنهٔ سه decoder را نام می‌برد، نه «همه»؛ matrix همهٔ ۱۸ decoder را اجرا نمی‌کند. |
+| LA-19 | **باز**: هر تغییر متن فیلتر جدول را دوبار تا سقف ردیف‌های retained مرور می‌کند؛ debounce/cancellation نشده. |
+| LA-20 | **اصلاح موضعی**: SPI شمارش transaction را در seam قطع و طول نامعلوم را هشدار می‌دهد؛ fixture اختصاصی transaction دوطرف seam لازم است. |
+| LA-21 | **باز/ریسک**: مالکیت merge هنوز با `Math.Floor(seconds*rate+0.5)` است؛ start/end سمپل صحیح و بدون اعشار در `DecoderRow` وجود ندارند. |
+| LA-22 | **باز/latent**: قرارداد `DeepDecodePlan.Complete` در sweep segmentدار بازنگری نشده، مسیر مطرح‌شده در گزارش عملاً قابل‌دسترسی نیست؛ بی‌دلیل true فرض نشود. |
+| LA-23 | **بخشی**: سقف‌های live/frozen/guide/table/export و وضعیت «retained» در UI صریح‌تر شده‌اند؛ یک قرارداد quota یکپارچه هنوز وجود ندارد. |
+| LA-24 | **اصلاح متن**: صفحهٔ Activity پیشوند ۲۵۰k را از edge ledger کل رکورد جدا نام می‌برد؛ آزمون رندر WPF باز است. |
+
+### بازتولید و حد اطمینان
+
+- Core دستی با Roslyn/.NET Framework 4.7.2 reference assemblies کامپایل شد؛ `V14Runner.exe 'Logic analyzer & decoders'` پس از این تغییرات **798/0**؛ `Capture & session` پس از تازه‌ترین تغییرات **1351/0**. این **build واقعی WPF نیست**.
+- `python -m unittest tools.DecodedGateProbe.test_live_wiring tools.DecodedGateProbe.test_v14_new_logic_wiring tools.NativeChartProbe.test_logic_integration tools.NativeChartProbe.test_frozen_decoder_guides tools.NativeChartProbe.test_v14_closure_guards -q`: پس از آخرین ویرایش guard UI **36/0**. XML XAML و tree-sitter برای code-behind بدون خطا؛ tree-sitter روی `SelfTestCases.cs` به‌علت واژهٔ C# `partial` به‌عنوان identifier خطای parser می‌دهد، با وجود موفقیت کامپایل Roslyn.
+- `firmware/enf/tests/run.sh`: host عادی/ASan **776/776**، FFTA عادی/ASan **205/205** و CMSIS **208/208**. Port stub عادی **369/369**؛ port stub ASan نخست **368/369** در تست نامرتبط DAC high-rate و اجرای مجدد همان باینری **369/369**؛ نوسان را نباید موفقیت کامل پایدار خواند. برد/USB و اندازه‌گیری کارایی انجام نشده.
+- Windows Core **7625/0** که کاربر برای SMP تأیید کرد **برای این اصلاحات LA نیست**. نتیجهٔ مثبت Core، Python و host C جای WPF/board/soak را نمی‌گیرد.
+
+## دور تکمیلی به درخواست «همه رو ببند» (همان شاخه، ۲۰۲۶-۱۱-۱۶)
+
+این بخش جدیدتر از جدول‌های بالا است؛ status قدیمی LA-04/14/19/22 و اعداد آزمون قبلی را با این بخش بخوانید. **همهٔ یافته‌ها بسته نیستند**: بستن صوری بدون build/اجرای WPF یا آزمون روی برد، خلاف معیار اثبات گزارش است.
+
+- **قدیمی LA-04، بخش پنجرهٔ بلند:** `DecodedGateRetention.ScanFrameGuard` از نرخ/baud/framing و طول استاندارد RTU (۲۵۶ بایت) یا ASCII (۵۱۵ کاراکتر با `:` و CRLF) guard می‌سازد؛ finite و live و drain همان محاسبه را مصرف می‌کنند. اگر context بیش از ۴٬۱۹۴٬۳۰۴ نمونه شود به‌جای «No Start» مبهم، gate صریحاً رد می‌شود. `ModbusAsciiDecoder` اکنون فریم بزرگ‌تر از ۲۵۶ بایت را LRC-OK نمی‌خواند. تست محاسبه/رد و fixture ASCII بزرگ افزوده شد. **هنوز باز:** همهٔ decoderها قرارداد maximum-frame ندارند؛ throughput Live با guard بزرگ و رفتار UX روی WPF آزمون نشده؛ فریمِ غیر استاندارد یا decoder بدون طول معلوم هنوز تضمین هم‌ارزی پنجره ندارد.
+- **قدیمی LA-14، بخش provenance:** `DecoderRowDiagnostic` به ردیف‌های incomplete CAN/CAN-FD/1-Wire/Modbus RTU اعمال و هنگام merge/offset/lane-assignment حفظ می‌شود. FrozenGuides برای این ردیف‌ها نقطهٔ کهربایی غیرخطا می‌کشد و ERR annotation هم‌زمان را قرمز نمی‌کند؛ assertions CAN و 1-Wire و guard منبع اضافه شد. **هنوز باز:** سایر decoderهای دارای پیام truncation/resync هنوز type نشده‌اند؛ visual/density WPF اجرا نشده و heuristic متنی باقی است.
+- **قدیمی LA-19، اصلاح موضعی:** فیلتر جدول ۲۰۰ms debounce دارد، پس از Close timer خاموش می‌شود و شمارش/ساخت ۵۰۰۰ آیتم با یک pass روی ردیف‌های retained انجام می‌شود؛ guard wiring پاس. **هنوز باز:** benchmark UI واقعی و virtualisation جدول انجام نشده.
+- **قدیمی LA-22، اصلاح احتیاطی:** `BuildSweep` فقط اگر از window صفر شروع کرده و همهٔ windowهای رکورد را گرفته باشد `Complete` است؛ آزمون sweep segmentدار از میانه اضافه شد. ادعای شکست runtime گزارش برای مسیر قبلی همچنان latent است.
+- **قدیمی LA-01/05/06/07/10/11/17/21/23 و تازه LA-01/03/05:** محدودیت‌های جدول‌های بالا باقی‌اند. به‌خصوص سقف Frozen پس از تولید اعمال می‌شود، `FinishDecodedGate` هنوز synchronous Wait/Drain دارد، سهمیهٔ Frozen هنوز سهم ثابت دارد و قرارداد سمپل صحیح/EndIsExclusive هنوز در سازندهٔ همهٔ DecoderRowها نیست. این‌ها را با تغییر متن «closed» نکردیم.
+
+آزمون پس از تغییرات این دور: Roslyn Core موفق؛ `Logic analyzer & decoders` **801/0** و `Capture & session` **1351/0**؛ پنج ماژول Python wiring/chart **39/0**؛ XML XAML و parsing فایل‌های code-behind بدون خطا، `git diff --check` موفق. **این‌ها build/اجرای WPF یا تست برد نیستند.** آزمون host C از دور پیشین 776/776 و نوسان port-stub sanitizer همان‌طور که بالاتر آمده است.

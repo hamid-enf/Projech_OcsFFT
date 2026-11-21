@@ -24,6 +24,23 @@ namespace Enf.OcsFFT.Core.Capture
             return Math.Min(65536, Math.Max(128, sampleRateHz / 100));
         }
 
+        /// <summary>Context for a bounded serial frame in a stateless batch
+        /// decoder. Include one character of margin for framing and rounding;
+        /// never quietly claim to scan a frame that cannot fit the raw window.</summary>
+        public static int ScanFrameGuard(int sampleRateHz, long baud, int bytes, int bitsPerChar)
+        {
+            if (sampleRateHz <= 0 || baud <= 0 || bytes <= 0 || bitsPerChar <= 0)
+                throw new ArgumentOutOfRangeException("baud");
+            double needed = Math.Ceiling((bytes + 1.0) * bitsPerChar * sampleRateHz / baud) + 2.0;
+            const int maxGuard = 4194304; // at most 16 MiB on each side
+            if (needed > maxGuard)
+                throw new InvalidOperationException("The decoded frame requires "
+                    + needed.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+                    + " context samples, above the 4,194,304-sample scan guard. "
+                    + "This baud/rate/frame configuration cannot be certified by the decoded gate.");
+            return Math.Max(ScanGuardSamples(sampleRateHz), (int)needed);
+        }
+
         /// <summary>Only Record promises a complete start-to-end raw interval.
         /// Display-only may continue as the ring rotates older samples away.</summary>
         public static bool RecordLost(bool record, long start, long oldest, long newest, long maximum)

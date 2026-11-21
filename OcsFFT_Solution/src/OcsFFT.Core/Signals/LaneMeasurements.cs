@@ -359,9 +359,9 @@ namespace Enf.OcsFFT.Core.Signals
                 report.DutyResolutionPercent = double.NaN;
             }
             report.FirstEdgeSeconds = report.EdgeCount > 0
-                ? firstEdge / fs : double.NaN;
+                ? capture.SampleIndexToTimeSeconds(firstEdge) : double.NaN;
             report.LastEdgeSeconds = report.EdgeCount > 0
-                ? lastEdge / fs : double.NaN;
+                ? capture.SampleIndexToTimeSeconds(lastEdge) : double.NaN;
             return report;
         }
 
@@ -496,9 +496,9 @@ namespace Enf.OcsFFT.Core.Signals
                 report.DutyResolutionPercent = double.NaN;
             }
             report.FirstEdgeSeconds = edges.Count > 0
-                ? edges.Indices[0] / fs : double.NaN;
+                ? capture.SampleIndexToTimeSeconds(edges.Indices[0]) : double.NaN;
             report.LastEdgeSeconds = edges.Count > 0
-                ? edges.Indices[edges.Count - 1] / fs : double.NaN;
+                ? capture.SampleIndexToTimeSeconds(edges.Indices[edges.Count - 1]) : double.NaN;
             return report;
         }
 
@@ -514,10 +514,9 @@ namespace Enf.OcsFFT.Core.Signals
         ///   * NaN = not measurable — a window with no complete period has no
         ///     frequency (not 0 Hz), a window with no complete high pulse has
         ///     no high statistics (not 0 s);
-        ///   * the DUTY of a window is the WINDOW'S OWN proportion (high
-        ///     samples / window samples), because that is the question a
-        ///     window asks; the record's duty keeps the rise-to-rise span law
-        ///     (R149). Both carry the count's own resolution.</summary>
+        ///   * duty uses complete rising-to-rising cycles when present (the
+        ///     same R149 law as Measure); otherwise the window's high fraction
+        ///     is a fallback, labelled by its finite-sample resolution.</summary>
         public static LaneMeasurementReport MeasureRange(LogicCapture capture, int lane,
                                                           int firstSample, int lastSample)
         {
@@ -628,14 +627,48 @@ namespace Enf.OcsFFT.Core.Signals
             report.PeriodMaxSeconds = MaxOf(periods);
             report.PeriodMeanSeconds = MeanOf(periods);
             report.PeriodStdSeconds = StdOf(periods);
-            long spanSamples = i1 - i0 + 1;
-            report.DutyCyclePercent = 100.0 * highSamples / spanSamples;
+            // When the window contains complete rising-to-rising cycles,
+            // use exactly the same duty law as Measure. Idle before/after a
+            // burst is not part of a cycle. Do not join cycles across gaps.
+            long dutySpan = 0, dutyHigh = 0;
+            int firstRiseInEpoch = -1;
+            int riseEpoch = -1;
+            for (int e = 0; e < edgeSamples.Count; e++)
+            {
+                if (!edgeRising[e]) continue;
+                if (riseEpoch != edgeEpoch[e])
+                {
+                    firstRiseInEpoch = edgeSamples[e];
+                    riseEpoch = edgeEpoch[e];
+                }
+                else if (edgeSamples[e] > firstRiseInEpoch)
+                {
+                    // Incremental intervals are disjoint: the next cycle
+                    // starts at the previous rise, not the first rise.
+                    int prevRise = firstRiseInEpoch;
+                    for (int i = prevRise; i < edgeSamples[e]; i++)
+                        if ((capture.Words[i] & (1u << lane)) != 0) dutyHigh++;
+                    dutySpan += edgeSamples[e] - prevRise;
+                    firstRiseInEpoch = edgeSamples[e];
+                }
+            }
+            long spanSamples = dutySpan > 0 ? dutySpan : i1 - i0 + 1;
+            report.DutyCyclePercent = 100.0 * (dutySpan > 0 ? dutyHigh : highSamples) / spanSamples;
             report.DutyResolutionPercent = 100.0 / spanSamples;
-            report.FrequencyHz = periods.Count > 0
-                ? 1.0 / MeanOf(periods)
-                : double.NaN;
-            report.FirstEdgeSeconds = edgeSamples.Count > 0 ? edgeSamples[0] / fs : double.NaN;
-            report.LastEdgeSeconds = edgeSamples.Count > 0 ? edgeSamples[edgeSamples.Count - 1] / fs : double.NaN;
+            bool wholeRecord = i0 == 0 && i1 == n - 1;
+            if (wholeRecord && periods.Count == 0)
+            {
+                // A full-range query must agree with Measure: no complete
+                // cycle means duty is undefined and frequency is zero.
+                report.FrequencyHz = 0.0;
+                report.DutyCyclePercent = double.NaN;
+                report.DutyResolutionPercent = double.NaN;
+            }
+            else
+                report.FrequencyHz = periods.Count > 0
+                    ? 1.0 / MeanOf(periods) : double.NaN;
+            report.FirstEdgeSeconds = edgeSamples.Count > 0 ? capture.SampleIndexToTimeSeconds(edgeSamples[0]) : double.NaN;
+            report.LastEdgeSeconds = edgeSamples.Count > 0 ? capture.SampleIndexToTimeSeconds(edgeSamples[edgeSamples.Count - 1]) : double.NaN;
             return report;
         }
 
@@ -752,8 +785,8 @@ namespace Enf.OcsFFT.Core.Signals
                 report.DutyCyclePercent = double.NaN;
                 report.DutyResolutionPercent = double.NaN;
             }
-            report.FirstEdgeSeconds = globalFirstEdge >= 0 ? globalFirstEdge / fs : double.NaN;
-            report.LastEdgeSeconds = globalLastEdge >= 0 ? globalLastEdge / fs : double.NaN;
+            report.FirstEdgeSeconds = globalFirstEdge >= 0 ? capture.SampleIndexToTimeSeconds(globalFirstEdge) : double.NaN;
+            report.LastEdgeSeconds = globalLastEdge >= 0 ? capture.SampleIndexToTimeSeconds(globalLastEdge) : double.NaN;
             return report;
         }
 

@@ -305,7 +305,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 BusSpan span = spans[k];
                 string text = FormatValue(span.Value, width, format)
                     + (span.Uncertain ? " [uncertain: clock/data transition]" : "");
-                result.Rows.Add(new DecoderRow(span.Start / fs, span.End / fs, "bus", text, d0.Value));
+                result.Rows.Add(new DecoderRow(span.Start / fs, span.End / fs, "bus", text, d0.Value)
+                { OwnedLaneMask = (uint)mask << d0.Value });
                 result.Annotations.Add(new DecoderAnnotation(span.Start / fs, span.End / fs, d0.Value, text));
             }
             if (capped && result.Rows.Count > 0)

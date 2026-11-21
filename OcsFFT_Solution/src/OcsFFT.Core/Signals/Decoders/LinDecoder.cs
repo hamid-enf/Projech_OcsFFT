@@ -344,13 +344,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 long bound = Math.Min(nextBreak, segmentEnd);
                 bool interrupted = segmentEnd < capture.SampleCount && nextBreak >= segmentEnd;
                 var frameBytes = new List<UartByte>();
+                int badStopCount = 0;
                 while (byteCursor < items.Count && items[byteCursor].StartSample <= breaks[b])
                     byteCursor++;
                 while (byteCursor < items.Count && items[byteCursor].StartSample < bound)
                 {
                     UartByte item = items[byteCursor++];
                     if (item.StopHigh) frameBytes.Add(item);
+                    else if (result.CountsSample(item.StartSample)) badStopCount++;
                 }
+                if (badStopCount > 0)
+                    result.AddCountedWarning("LIN: ", badStopCount,
+                        " byte(s) with low stop bits excluded; frame length/checksum may be incomplete.");
                 if (lengthAuto && interrupted)
                 {
                     // AUTO derives length from the entire break-to-break

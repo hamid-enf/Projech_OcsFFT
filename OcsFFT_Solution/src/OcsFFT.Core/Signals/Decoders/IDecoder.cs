@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / Decoders / IDecoder.cs
 // ---------------------------------------------------------------------------
 // Stage 6.1: the protocol-decoder EXTENSION POINT (the Saleae HLA model as
@@ -151,6 +151,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         }
     }
 
+    /// <summary>Evidence provenance for diagnostic rows. Incomplete data is
+    /// not a verified protocol fault, even when a legacy decoder uses kind=error.</summary>
+    public enum DecoderRowDiagnostic { Unspecified, Fault, Incomplete, Resynchronised }
+
     /// <summary>One decoded row for the tabular view.</summary>
     public sealed class DecoderRow
     {
@@ -166,6 +170,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// -1 = unassigned (the adapter then falls back to the annotation
         /// map — the single-lane protocols, unchanged).</summary>
         public readonly int Lane;
+        /// <summary>Data lanes collectively owned by this value (parallel bus).
+        /// Zero means only Lane owns it; clocks and other directions are not owned.</summary>
+        public uint OwnedLaneMask;
+        public DecoderRowDiagnostic Diagnostic;
         /// <summary>R103 (S17b-02, his V2 audit): the logical byte STREAM
         /// the row belongs to — the event SOURCE when set. I2C's address
         /// and data rows carry two KINDS (the DecodeTrigger address arm and
@@ -235,6 +243,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
     public sealed class DecoderResult
     {
         public readonly List<DecoderRow> Rows = new List<DecoderRow>();
+
+        /// <summary>Place legacy unmapped rows on the decoder's observed data
+        /// lane without touching annotations or logical stream identity.</summary>
+        public void AssignUnknownRowLanes(int? dataLane)
+        {
+            if (!dataLane.HasValue || dataLane.Value < 0) return;
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                DecoderRow row = Rows[i];
+                if (row == null || row.Lane >= 0) continue;
+                Rows[i] = new DecoderRow(row.StartSeconds, row.EndSeconds,
+                    row.Kind, row.Text, dataLane.Value, row.Stream,
+                    row.TransactionStartSeconds) { OwnedLaneMask = row.OwnedLaneMask,
+                        Diagnostic = row.Diagnostic };
+            }
+        }
         public readonly List<DecoderAnnotation> Annotations = new List<DecoderAnnotation>();
         /// <summary>Optional fine-grained bit-cell overlays, kept separate so
         /// protocol word annotation counts and table semantics remain unchanged.</summary>
@@ -619,7 +643,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     : "—";
                 result.Rows.Add(new DecoderRow(first, last, "activity",
                     "D" + lane + ": " + stats.EdgeCount + " edges · " + stats.RisingCount + "↑ " + stats.FallingCount
-                    + "↓ · f ≈ " + frequency));
+                    + "↓ · f ≈ " + frequency, lane));
                 if (stats.EdgeCount > 0)
                 {
                     result.Annotations.Add(new DecoderAnnotation(first, last, lane,

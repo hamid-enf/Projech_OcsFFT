@@ -78,10 +78,12 @@ namespace Enf.OcsFFT.Core.Capture
             var spans = new Dictionary<int, RowIndex>();
             foreach (DecoderRow row in hidden)
             {
-                RowIndex index;
-                if (!spans.TryGetValue(row.Lane, out index))
-                    spans.Add(row.Lane, index = new RowIndex());
-                index.Rows.Add(row);
+                uint lanes = row.OwnedLaneMask;
+                if (lanes == 0) lanes = row.Lane >= 0 && row.Lane < 32 ? 1u << row.Lane : 0;
+                if (lanes == 0) AddHiddenSpan(spans, -1, row);
+                else
+                    for (int lane = 0; lane < 32; lane++)
+                        if ((lanes & (1u << lane)) != 0) AddHiddenSpan(spans, lane, row);
             }
             foreach (RowIndex index in spans.Values)
             {
@@ -96,6 +98,14 @@ namespace Enf.OcsFFT.Core.Capture
             result.Annotations.RemoveAll(a => Suppress(a, spans));
             result.BitAnnotations.RemoveAll(a => Suppress(a, spans));
             return hidden.Count;
+        }
+
+        private static void AddHiddenSpan(Dictionary<int, RowIndex> spans, int lane, DecoderRow row)
+        {
+            RowIndex index;
+            if (!spans.TryGetValue(lane, out index))
+                spans.Add(lane, index = new RowIndex());
+            index.Rows.Add(row);
         }
 
         private bool Suppress(DecoderAnnotation a, Dictionary<int, RowIndex> spans)

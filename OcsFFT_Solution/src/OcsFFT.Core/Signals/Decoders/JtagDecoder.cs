@@ -168,6 +168,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
 
+            if (tdi.HasValue && tdo.HasValue && tdi.Value == tdo.Value)
+            {
+                result.Error = "JTAG TDI and TDO must map to distinct physical lanes.";
+                return result;
+            }
             double fs = capture.SampleRateHz;
             uint[] words = capture.Words;
 
@@ -375,6 +380,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 result.Warnings.Add("JTAG bit guides are capped at the first "
                     + ObservedClockBitGuide.MaxAnnotations.ToString(CultureInfo.InvariantCulture)
                     + "; later cells may be missing, even in Live.");
+            result.AssignUnknownRowLanes(config.LaneOf(TdoPin) ?? config.LaneOf(TdiPin) ?? config.LaneOf(TmsPin));
             return result;
         }
 

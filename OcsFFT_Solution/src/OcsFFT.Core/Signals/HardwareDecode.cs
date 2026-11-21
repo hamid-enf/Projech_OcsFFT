@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / HardwareDecode.cs
 // ---------------------------------------------------------------------------
 // R604 — THE HOST TWIN of the decoders that now run on the board, and the
@@ -326,12 +326,10 @@ namespace Enf.OcsFFT.Core.Signals
         }
     }
 
-    /// <summary>The host's copy of the board's decoders, bit for bit.
-    ///
-    /// <para>This is not a convenience re-implementation: it is the
-    /// REFERENCE the device is checked against. firmware/enf/tests runs
-    /// the C and this runs the C#, both against the arithmetic in
-    /// tools/mirrors/mirror_r604_digital_bandwidth.py.</para></summary>
+    /// <summary>A host simulator for SPI and UART only. Other firmware
+    /// engines must be used on the board; Configure rejects them explicitly.
+    /// These two implementations need independent differential testing against
+    /// the firmware before a byte-for-byte parity guarantee can be made.</summary>
     public sealed class HardwareDecodeTwin
     {
         public const int Slots = 4;
@@ -357,6 +355,11 @@ namespace Enf.OcsFFT.Core.Signals
             // permanently-zero number that looked like state.
             public long RxAtQ16;
             public long RxNextQ16;
+            public long RxFrameEnd;
+            public bool RxHolding;
+            public int VoteSpan;
+            public int VoteOnes;
+            public int VoteTotal;
             public int RxBits;
             public int RxValue;
             public long RxStart;
@@ -385,6 +388,12 @@ namespace Enf.OcsFFT.Core.Signals
             string no = cfg.Refusal(boardLanes);
             if (no.Length != 0) return no;
             if (cfg.Slot < 0 || cfg.Slot >= Slots) return "no such decoder slot";
+            // This simulation implements only SPI and UART. The firmware supports
+            // more protocols, but treating them as UART fabricates valid-looking
+            // frames. Never claim this is a twin of an engine we do not model.
+            if (cfg.Protocol != HwProtocol.None && cfg.Protocol != HwProtocol.Spi
+                && cfg.Protocol != HwProtocol.Uart)
+                return "the host twin does not implement " + cfg.Protocol + "; use the board decoder";
             _slots[cfg.Slot] = cfg.Protocol == HwProtocol.None
                 ? null
                 : new SlotState { Cfg = cfg };
@@ -418,9 +427,13 @@ namespace Enf.OcsFFT.Core.Signals
                 // and this twin could only express one. Eight bits were
                 // shifted into ShiftMiso and dropped, in both languages,
                 // since R604.
-                int got = s.Cfg.Protocol == HwProtocol.Spi
-                    ? FeedSpi(s, word, _scratch)
-                    : FeedUart(s, word, _scratch);
+                int got;
+                switch (s.Cfg.Protocol)
+                {
+                    case HwProtocol.Spi: got = FeedSpi(s, word, _scratch); break;
+                    case HwProtocol.Uart: got = FeedUart(s, word, _scratch); break;
+                    default: throw new InvalidOperationException("Unsupported host decode protocol");
+                }
                 for (int k = 0; k < got; k++)
                 {
                     HwDecodeFrame frame = _scratch[k];
@@ -547,6 +560,14 @@ namespace Enf.OcsFFT.Core.Signals
             HwDecodeFrame frame = new HwDecodeFrame();
             bool rx = Lane(word, c.DataLane);
             if (!s.HavePrev) { s.PrevData = rx; s.HavePrev = true; return 0; }
+            if (s.RxHolding)
+            {
+                s.RxAt++;
+                if (s.RxAt < s.RxFrameEnd) { s.PrevData = rx; return 0; }
+                // Just like firmware, the sample ending the hold may also
+                // carry the start edge of the next back-to-back frame.
+                s.RxHolding = false;
+            }
             if (!s.RxBusy)
             {
                 if (s.PrevData && !rx)
@@ -563,6 +584,10 @@ namespace Enf.OcsFFT.Core.Signals
                     // and returned bit 6 in bit 7's place.
                     s.RxAtQ16 = 0;
                     s.RxNextQ16 = c.ResolvedCellQ16 + (c.ResolvedCellQ16 >> 1);
+                    s.RxFrameEnd = c.ResolvedCellQ16 * (2L + c.Bits) / BitCell.Q16;
+                    s.VoteSpan = (int)Math.Min(DecodeBudget.VoteSpanMax,
+                        (c.ResolvedCellQ16 / 4) / BitCell.Q16);
+                    s.VoteOnes = s.VoteTotal = 0;
                 }
                 s.PrevData = rx;
                 return 0;
@@ -570,7 +595,27 @@ namespace Enf.OcsFFT.Core.Signals
             s.PrevData = rx;
             s.RxAt++;
             s.RxAtQ16 += BitCell.Q16;
-            if (s.RxAtQ16 < s.RxNextQ16) return 0;
+            // A falling edge is not a start bit until its centre is still low.
+            long half = (c.ResolvedCellQ16 / 2 + BitCell.Q16 / 2) / BitCell.Q16;
+            if (s.RxAt == half && rx) { s.RxBusy = false; return 0; }
+            long centre = (s.RxNextQ16 + BitCell.Q16 / 2) / BitCell.Q16;
+            if (s.VoteSpan == 0)
+            {
+                if (s.RxAt < centre) return 0;
+            }
+            else
+            {
+                long open = Math.Max(1, centre - s.VoteSpan);
+                if (s.RxAt < open) return 0;
+                if (s.RxAt <= centre + s.VoteSpan)
+                {
+                    s.VoteTotal++;
+                    if (rx) s.VoteOnes++;
+                    if (s.RxAt < centre + s.VoteSpan) return 0;
+                }
+                if (s.VoteTotal != 0) rx = 2 * s.VoteOnes > s.VoteTotal;
+                s.VoteTotal = s.VoteOnes = 0;
+            }
             if (s.RxBits < c.Bits)
             {
                 if (rx) s.RxValue |= (1 << s.RxBits);
@@ -579,12 +624,16 @@ namespace Enf.OcsFFT.Core.Signals
                 return 0;
             }
             frame.StartSample = s.RxStart;
-            frame.DurationSamples = Clamp16(_index - s.RxStart + 1);
+            frame.Flags = rx ? 0 : HwDecodeFrame.FlagFraming;
+            // A vote closes after the centre; the frame's duration still
+            // describes the centre, not the width of the voting window.
+            frame.DurationSamples = ClampDuration(s.RxStart + centre > _index
+                ? _index - s.RxStart + 1 : centre + 1, ref frame.Flags);
             frame.Slot = c.Slot;
             frame.Kind = HwFrameKind.Data;
             frame.Value = s.RxValue;
-            frame.Flags = rx ? 0 : HwDecodeFrame.FlagFraming;
             s.RxBusy = false;
+            s.RxHolding = s.RxAt < s.RxFrameEnd;
             scratch[0] = frame;
             return 1;
         }
@@ -623,16 +672,32 @@ namespace Enf.OcsFFT.Core.Signals
         /// capacity refused is counted as a drop, exactly as the firmware's
         /// ENF_DecodeFeedRun counts it, so the two never disagree.</para>
         /// </summary>
+        private bool HasTimedSlot()
+        {
+            for (int i = 0; i < Slots; i++)
+                if (_slots[i] != null && _slots[i].Cfg.Protocol == HwProtocol.Uart) return true;
+            return false;
+        }
+
         public int FeedRun(int word, long run, IList<HwDecodeFrame> sink, int capacity)
         {
             if (run <= 0) return 0;
             // Feed reports through the sink, not a return value, so count
             // the difference rather than inventing a second contract.
             int before = sink == null ? 0 : sink.Count;
-            Feed(word, sink, capacity);
-            int n = (sink == null ? 0 : sink.Count) - before;
-            _index += run - 1;      // Feed already advanced it by one
-            return n;
+            // Timed UART can cross multiple bit centres in one constant run.
+            // Until a verified event-skip implementation exists, advance its
+            // state at every sample. Exactness matters more than RLE speed.
+            if (HasTimedSlot())
+            {
+                for (long i = 0; i < run; i++) Feed(word, sink, capacity);
+            }
+            else
+            {
+                Feed(word, sink, capacity);
+                _index += run - 1;
+            }
+            return (sink == null ? 0 : sink.Count) - before;
         }
     }
 

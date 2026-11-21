@@ -271,6 +271,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (fault.Kind == "ps2-desync" && markedErrors.Add(fault.StartSeconds))
                     result.Annotations.Add(new DecoderAnnotation(fault.StartSeconds,
                         fault.StartSeconds, dat.Value, "ERR"));
+            result.AssignUnknownRowLanes(config.LaneOf(DatPin));
             return result;
         }
 

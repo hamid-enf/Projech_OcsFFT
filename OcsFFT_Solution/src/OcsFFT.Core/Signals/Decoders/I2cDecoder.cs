@@ -150,6 +150,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 result.Annotations.Add(new DecoderAnnotation(item.StartSample / fs,
                     item.EndSample / fs, sda.Value, baseText));
             }
+            result.AssignUnknownRowLanes(config.LaneOf(SdaPin));
             return result;
         }
     }

@@ -3455,6 +3455,15 @@ static void r605_digital_fleet_tests(void)
               need == (uint32_t)(2u * ENF_DEC_WU_PER_SLOT + ENF_DEC_WU_VOTE) * R605_Q16);
         }
         ENF_DecodeReset(&ctx);
+        uart.slot = 0u;
+        ENF_DecodeConfigure(&ctx, &uart);
+        {
+            uint32_t need = 0u;
+            ENF_DecodeCheckBudget(&ctx, 20000000u, 8u, &need);
+            check("v14 LA-04: timed UART keeps its full per-sample cost on an RLE run",
+                  need == (uint32_t)(ENF_DEC_WU_PER_SLOT + ENF_DEC_WU_VOTE) * R605_Q16);
+        }
+        ENF_DecodeReset(&ctx);
         check("R605 D8: an empty configuration costs nothing and is never refused",
               ENF_DecodeCheckBudget(&ctx, 20000000u, 1u, NULL) == ENF_ST_OK);
         check("R605 D8: and a null context is a parameter error, not a crash",

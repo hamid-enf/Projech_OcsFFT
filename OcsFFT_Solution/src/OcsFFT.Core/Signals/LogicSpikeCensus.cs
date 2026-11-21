@@ -97,7 +97,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Walks every enabled lane once. O(samples * lanes), no
         /// allocation per sample.</summary>
         public static Census Analyze(uint[] words, int sampleCount, int laneCount,
-            int maxSpikeSamples)
+            int maxSpikeSamples, int[] seams = null)
         {
             if (words == null) throw new ArgumentNullException("words");
             if (laneCount < 1 || laneCount > 32)
@@ -127,18 +127,21 @@ namespace Enf.OcsFFT.Core.Signals
                 if (sampleCount == 0) { lc.ShortestRun = 0; continue; }
 
                 int runStart = 0;
+                int segmentStart = 0;
+                int seamAt = 0;
                 int previous = (int)((words[0] >> lane) & 1u);
                 for (int i = 1; i <= sampleCount; i++)
                 {
+                    bool seam = seams != null && seamAt < seams.Length && i == seams[seamAt];
                     int level = i < sampleCount ? (int)((words[i] >> lane) & 1u) : -1;
-                    if (level == previous) continue;
+                    if (level == previous && !seam) continue;
                     int runLength = i - runStart;
                     lc.Runs++;
                     if (runLength < lc.ShortestRun) lc.ShortestRun = runLength;
                     // The first and last runs are clipped by the window, so
                     // their shortness is an artefact of where we cut. Only
                     // interior runs are evidence.
-                    bool interior = runStart > 0 && i < sampleCount;
+                    bool interior = runStart > segmentStart && i < sampleCount && !seam;
                     if (interior)
                     {
                         if (runLength < census.ShortestInteriorRun)
@@ -159,6 +162,7 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     runStart = i;
                     previous = level;
+                    if (seam) { segmentStart = i; seamAt++; }
                 }
                 if (lc.ShortestRun == long.MaxValue) lc.ShortestRun = 0;
                 lc.SpikesPerMillion = sampleCount > 0

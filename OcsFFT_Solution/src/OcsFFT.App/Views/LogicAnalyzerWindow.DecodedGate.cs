@@ -234,6 +234,28 @@ namespace Enf.OcsFFT.App.Views
             DecodeButton.IsEnabled = true;
         }
 
+        private static int GateScanGuard(int rate, GateDecoderJob job)
+        {
+            int guard = DecodedGateRetention.ScanGuardSamples(rate);
+            if (job == null || job.Config == null) return guard;
+            int bytes = job.Decoder is ModbusRtuDecoder ? 256
+                : job.Decoder is ModbusAsciiDecoder ? 515
+                : job.Decoder is UartDecoder ? 1 : 0;
+            if (bytes == 0) return guard;
+            long baud;
+            int dataBits, stopBits;
+            if (!long.TryParse(job.Config.Option("baud", "9600"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out baud) || baud <= 0
+                || !int.TryParse(job.Config.Option("data-bits", "8"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out dataBits) || dataBits < 5 || dataBits > 8
+                || !int.TryParse(job.Config.Option("stop-bits", "1"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out stopBits) || stopBits < 1 || stopBits > 2)
+                return guard; // the decoder itself will give the precise invalid-option error
+            int bits = 1 + dataBits + stopBits
+                + (job.Config.Option("parity", "none") == "none" ? 0 : 1);
+            return DecodedGateRetention.ScanFrameGuard(rate, baud, bytes, bits);
+        }
+
         private void AdvanceDecodedGate()
         {
             if (_gateStart == null || !_liveRunning || _gateFailure != null || _liveRecord == null) return;
@@ -267,7 +289,14 @@ namespace Enf.OcsFFT.App.Views
                     FailDecodedGate("Board sample rate changed during the decoded interval.");
                 return;
             }
-            int guard = _gateRate > 0 ? DecodedGateRetention.ScanGuardSamples(_gateRate) : 0;
+            int guard = 0;
+            try
+            {
+                if (_gateRate > 0 || _liveRate > 0)
+                    guard = GateScanGuard(_gateRate > 0 ? _gateRate : _liveRate,
+                        _gateJobs == null || _gateJobs.Count == 0 ? null : _gateJobs[0]);
+            }
+            catch (InvalidOperationException ex) { FailDecodedGate(ex.Message); return; }
             if (oldest > _gateNext || (_gateNext > 0 && oldest > Math.Max(0, _gateNext - guard)))
             {
                 FailDecodedGate("Decoded " + (_gate != null && _gate.Started ? "End" : "Start")
@@ -487,7 +516,7 @@ namespace Enf.OcsFFT.App.Views
                     _rawSegmentOffset, _rawSegmentStarts);
                 int[] filters = (int[])_laneMinSamples.Clone();
                 int owned = Math.Min(262144, Math.Max(1024, (int)rate / 20));
-                int guard = Math.Min(65536, Math.Max(128, (int)rate / 100));
+                int guard = GateScanGuard((int)rate, _finiteGateJob);
                 for (long cursor = 0; cursor < raw.Length && !gate.Complete; )
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
@@ -523,7 +552,8 @@ namespace Enf.OcsFFT.App.Views
                         recordRateHz: rate, recordLanes: lanes);
                     publishedRaw = true;
                     LaneChart.SetDecodedGateOverlay(null, null, 0, null);
-                    GateStatusText.Text = "No Start on " + _gateSourceLabel + "; all raw lanes remain visible";
+                    GateStatusText.Text = "No Start on " + _gateSourceLabel
+                        + "; raw lanes remain visible. A frame longer than the bounded decoder window may be invisible; inspect the ordinary decoder rows.";
                     _finiteGateArmed = false;
                     return true;
                 }
@@ -618,7 +648,8 @@ namespace Enf.OcsFFT.App.Views
                 int[] seams;
                 long[] gaps;
                 int owned = DecodedGateRetention.ScanOwnedSamples(_gateRate);
-                int guard = DecodedGateRetention.ScanGuardSamples(_gateRate);
+                int guard = GateScanGuard(_gateRate,
+                    _gateJobs == null || _gateJobs.Count == 0 ? null : _gateJobs[0]);
                 long through, from, end;
                 lock (_liveGate)
                 {
@@ -704,7 +735,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (publish)
                     GateStatusText.Text = _gateFailure == null
-                        ? "No decoded Start on " + _gateSourceLabel + "; raw traces retained"
+                        ? "No decoded Start on " + _gateSourceLabel
+                            + "; raw traces retained. Long frames may exceed the bounded scan window; inspect ordinary decoder rows."
                         : "Stopped: " + _gateFailure;
                 _gateStart = null;
                 return true;

@@ -329,7 +329,9 @@ namespace Enf.OcsFFT.Core.Capture
             writer.Write("$enddefinitions $end\n");
 
             // ---- the initial vector, then CHANGES ONLY --------------------
-            writer.Write("#0\n");
+            writer.Write('#');
+            writer.Write(Timestamp(0, timing).ToString(CultureInfo.InvariantCulture));
+            writer.Write('\n');
             for (int lane = 0; lane < capture.LaneCount; lane++)
             {
                 if (!Shown(laneMask, lane)) continue;
