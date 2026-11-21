@@ -10266,7 +10266,13 @@ namespace Enf.OcsFFT.App.Views
 
             public void Run()
             {
-                if (!_owner._running) _owner.StartRolling();
+                // Remote Run starts the mode selected on the workbench,
+                // exactly like the Run button. Starting Rolling directly
+                // silently overrode Triggered/AUTO and skipped the button's
+                // pending Single / file-preview retirement bookkeeping.
+                // Keep the idempotent SCPI Run contract: do not toggle an
+                // already-running scope into Stop.
+                if (!_owner._running) _owner.OnRunStop(null, null);
             }
 
             public void Stop()
