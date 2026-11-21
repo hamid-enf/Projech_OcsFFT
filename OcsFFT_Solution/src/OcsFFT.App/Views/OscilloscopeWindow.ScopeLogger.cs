@@ -167,7 +167,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     session.Complete();
                     message = "Native session sealed: " + session.Path + " · "
+                        + (session.WrittenValues == long.MaxValue ? "≥" : "")
                         + session.WrittenValues.ToString("N0", CultureInfo.InvariantCulture) + " values; "
+                        + (session.RefusedValues == long.MaxValue ? "≥" : "")
                         + session.RefusedValues.ToString("N0", CultureInfo.InvariantCulture)
                         + " refused (gap-marked). Convert it separately below, whenever you want.";
                 }
@@ -216,9 +218,11 @@ namespace Enf.OcsFFT.App.Views
                     log.TryAdd(ScopeLogKind.Measurement, ch, new[] { values[i] }, -1, 1, unit, LogMetricNames[i], ticks);
                 }
             }
-            LogStatus.Text = "Recording · " + log.WrittenValues.ToString("N0", CultureInfo.InvariantCulture)
+            LogStatus.Text = "Recording · " + (log.WrittenValues == long.MaxValue ? "≥" : "")
+                + log.WrittenValues.ToString("N0", CultureInfo.InvariantCulture)
                 + " values · backlog " + (log.QueuedBytes / 1048576.0).ToString("F1", CultureInfo.InvariantCulture)
-                + " MiB · refused " + log.RefusedValues.ToString("N0", CultureInfo.InvariantCulture)
+                + " MiB · refused " + (log.RefusedValues == long.MaxValue ? "≥" : "")
+                + log.RefusedValues.ToString("N0", CultureInfo.InvariantCulture)
                 + (log.Error == null ? "" : " · WRITER ERROR: " + log.Error);
         }
         private void LogAcquiredStream(int ch, double[] values, long index, double rate, long gap, string provenance)

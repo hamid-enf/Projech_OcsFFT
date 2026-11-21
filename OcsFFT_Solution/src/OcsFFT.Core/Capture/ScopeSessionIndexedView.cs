@@ -79,7 +79,9 @@ namespace Enf.OcsFFT.Core.Capture
                     f.Position += size;
                     if (record.Kind == ScopeLogKind.Gap)
                     {
-                        if (record.Name == "acquisition_gap" || record.Name == "writer_backpressure_Waveform")
+                        if (record.Name == "acquisition_gap" || record.Name == "acquisition_gap_at_least"
+                            || record.Name == "writer_backpressure_Waveform"
+                            || record.Name == "writer_backpressure_Waveform_at_least")
                             active[record.Channel] = null;
                         continue;
                     }
@@ -232,7 +234,11 @@ namespace Enf.OcsFFT.Core.Capture
                     for (int i = 0; i < visible.Count; i += tilesPerBin)
                     {
                         double min = double.PositiveInfinity, max = double.NegativeInfinity;
-                        long minAt = start, maxAt = start;
+                        // A bin with only NaN/Infinity still occupies its own
+                        // recorded time. Reusing the viewport's first sample
+                        // for every empty bin folds a long invalid interval
+                        // into one x position and misorders later evidence.
+                        long minAt = Math.Max(start, visible[i].LocalStart), maxAt = minAt;
                         for (int j = i; j < Math.Min(visible.Count, i + tilesPerBin); j++)
                         {
                             var tile = visible[j];

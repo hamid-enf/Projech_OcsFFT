@@ -78,6 +78,44 @@ namespace Enf.OcsFFT.Core
                     .Sum(r => r.Missing);
                 SelfTest.Check(marked == bounded.RefusedValues,
                     "session: all refused values are counted in the per-stream gap ledger");
+                SelfTest.Check(ScopeSessionWriter.SaturatingCount(long.MaxValue - 2, 7) == long.MaxValue
+                    && ScopeSessionWriter.SaturatingCount(7, 9) == 16,
+                    "session: acquisition/backpressure counters saturate rather than wrap a gap negative");
+                string maximumGap = Path.Combine(dir, "max-gap.enflog");
+                using (var writer = new ScopeSessionWriter(maximumGap))
+                {
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 1.0 }, 0, 1000, "V", "Sample", ticks);
+                    writer.NoteGap(0, long.MaxValue, -1, 1000, "V", ticks);
+                    writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 2.0 }, 1, 1000, "V", "Sample", ticks);
+                }
+                var maxRecords = ScopeSessionFormat.Read(maximumGap).ToArray();
+                var maxView = ScopeSessionIndexedView.Open(maximumGap);
+                SelfTest.Check(maxRecords.Length == 3
+                    && maxRecords[1].Kind == ScopeLogKind.Gap
+                    && maxRecords[1].Missing == long.MaxValue
+                    && maxRecords[1].Name == "acquisition_gap_at_least"
+                    && maxView.Epochs.Count == 2,
+                    "session: at-least gap sentinel survives file and splits the indexed waveform epoch");
+                // Recompute a VALID CRC after forging a negative gap. This
+                // is not a checksum failure: the reader must reject the
+                // impossible semantic payload itself.
+                byte[] forged = File.ReadAllBytes(maximumGap);
+                int gapStart = 8 + 4 + BitConverter.ToInt32(forged, 8);
+                int gapSize = BitConverter.ToInt32(forged, gapStart);
+                Array.Copy(BitConverter.GetBytes(-1L), 0, forged, gapStart + 30, 8);
+                uint crc = 0xFFFFFFFFu;
+                for (int i = gapStart + 4; i < gapStart + gapSize; i++)
+                {
+                    crc ^= forged[i];
+                    for (int bit = 0; bit < 8; bit++)
+                        crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+                }
+                Array.Copy(BitConverter.GetBytes(~crc), 0, forged, gapStart + 4 + gapSize - 4, 4);
+                string malformed = Path.Combine(dir, "negative-gap.enflog");
+                File.WriteAllBytes(malformed, forged);
+                var negative = ScopeSessionFormat.Inspect(malformed);
+                SelfTest.Check(!negative.Complete && negative.Warning.Contains("Invalid session record payload"),
+                    "session: even CRC-valid negative gap counts cannot masquerade as a verified file");
             }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }

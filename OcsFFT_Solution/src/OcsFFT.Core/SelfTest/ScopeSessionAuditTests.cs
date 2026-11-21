@@ -93,6 +93,25 @@ namespace Enf.OcsFFT.Core
                 && projection.Values.Contains(123) && !projection.Values.Contains(-999)
                 && !projection.Values.Contains(777),
                 "index: large viewport uses bounded tile extrema, clips edge frames and never leaks outside spikes");
+            // Rare but real: an external/math source can persist a long
+            // invalid interval. Wide indexed projection must not give all
+            // its empty bins the viewport's first timestamp.
+            string invalid = Path.Combine(dir, "invalid-wide.enflog");
+            var nan = Enumerable.Repeat(double.NaN, 65536).ToArray();
+            using (var writer = new ScopeSessionWriter(invalid))
+            {
+                writer.TryAdd(ScopeLogKind.Waveform, 0, nan, 0, 1000, "V", "Normal", 1);
+                writer.TryAdd(ScopeLogKind.Waveform, 0, nan, 65536, 1000, "V", "Normal", 2);
+                var tail = (double[])nan.Clone(); tail[tail.Length - 1] = 42;
+                writer.TryAdd(ScopeLogKind.Waveform, 0, tail, 131072, 1000, "V", "Normal", 3);
+            }
+            var invalidView = ScopeSessionIndexedView.Open(invalid);
+            var emptyBins = invalidView.View(invalidView.Epochs[0], 0, 196608, 16);
+            var gapTimes = emptyBins.Seconds.Where((t, i) => double.IsNaN(emptyBins.Values[i])).ToArray();
+            SelfTest.Check(emptyBins.IsEnvelope && emptyBins.Values.Contains(42)
+                && gapTimes.Length > 1 && gapTimes.Distinct().Count() > 1
+                && emptyBins.Seconds.Zip(emptyBins.Seconds.Skip(1), (a, b) => a <= b).All(x => x),
+                "index: all-invalid wide bins keep distinct monotonically increasing source times");
         }
         // Unlike the hand-crafted corruption fixture, this exercises the actual
         // front-end, acquisition modes, copied writer buffers, then independent

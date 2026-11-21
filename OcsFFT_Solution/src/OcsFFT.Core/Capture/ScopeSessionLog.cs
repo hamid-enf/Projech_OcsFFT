@@ -154,7 +154,8 @@ namespace Enf.OcsFFT.Core.Capture
                 record.Name = Encoding.UTF8.GetString(r.ReadBytes(nameSize));
                 int count = r.ReadInt32();
                 if (count < 0 || count > MaxValues || body - mem.Position != (long)count * 8
-                    || record.Channel > 1 || !Enum.IsDefined(typeof(ScopeLogKind), record.Kind)
+                    || record.Missing < 0 || record.Channel > 1
+                    || !Enum.IsDefined(typeof(ScopeLogKind), record.Kind)
                     || (!v2 && (record.Kind == ScopeLogKind.End || record.Kind == ScopeLogKind.FftMetric))
                     || (record.Kind == ScopeLogKind.End && (count != 0 || record.Missing != 0
                         || (record.Name != "complete" && record.Name != "recovered_prefix_unknown_tail"))))
@@ -303,6 +304,13 @@ namespace Enf.OcsFFT.Core.Capture
         public long RefusedValues { get { return Interlocked.Read(ref _refused); } }
         public long QueuedBytes { get { lock (_gate) return _queuedBytes; } }
         public string Error { get { lock (_gate) return _error == null ? null : _error.Message; } }
+        // long.MaxValue is an at-least count: never let a pressure or gap
+        // ledger wrap negative and silently erase a real discontinuity.
+        internal static long SaturatingCount(long current, long incoming)
+        {
+            if (current < 0 || incoming < 0) throw new ArgumentOutOfRangeException("incoming");
+            return incoming > long.MaxValue - current ? long.MaxValue : current + incoming;
+        }
         public ScopeSessionWriter(string path, long queueBudgetBytes = 64L * 1024 * 1024)
         {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Choose a session path");
@@ -326,7 +334,7 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 if (_closing || _error != null) return;
                 // Disk pressure must not make the gap ledger itself unbounded.
-                _pendingAcquisitionGaps[ch] += missing;
+                _pendingAcquisitionGaps[ch] = SaturatingCount(_pendingAcquisitionGaps[ch], missing);
                 if (_queuedBytes + 1200 <= _budget)
                     FlushAcquisitionGap(ch, utcTicks, index, rate, unit);
             }
@@ -348,8 +356,8 @@ namespace Enf.OcsFFT.Core.Capture
                     + (_pending[ch, (int)kind] > 0 ? 600 : 0);
                 if (_queuedBytes + size + ledgerBytes > _budget)
                 {
-                    _pending[ch, (int)kind] += source.Length;
-                    Interlocked.Add(ref _refused, source.Length);
+                    _pending[ch, (int)kind] = SaturatingCount(_pending[ch, (int)kind], source.Length);
+                    Interlocked.Exchange(ref _refused, SaturatingCount(_refused, source.Length));
                     return false;
                 }
                 if (_pendingAcquisitionGaps[ch] > 0)
@@ -368,7 +376,9 @@ namespace Enf.OcsFFT.Core.Capture
         {
             _queue.Enqueue(new ScopeLogRecord { Kind = ScopeLogKind.Gap, Channel = ch,
                 UtcTicks = ticks, FirstIndex = index, RateHz = rate, Unit = unit,
-                Name = "acquisition_gap", Missing = _pendingAcquisitionGaps[ch], Values = new double[0] });
+                Name = _pendingAcquisitionGaps[ch] == long.MaxValue
+                    ? "acquisition_gap_at_least" : "acquisition_gap",
+                Missing = _pendingAcquisitionGaps[ch], Values = new double[0] });
             _pendingAcquisitionGaps[ch] = 0;
             _queuedBytes += 600;
             Monitor.Pulse(_gate);
@@ -377,7 +387,9 @@ namespace Enf.OcsFFT.Core.Capture
         {
             _queue.Enqueue(new ScopeLogRecord { Kind = ScopeLogKind.Gap, Channel = ch,
                 UtcTicks = ticks, FirstIndex = index, RateHz = rate, Unit = unit,
-                Name = "writer_backpressure_" + kind, Missing = _pending[ch, (int)kind], Values = new double[0] });
+                Name = "writer_backpressure_" + kind
+                    + (_pending[ch, (int)kind] == long.MaxValue ? "_at_least" : ""),
+                Missing = _pending[ch, (int)kind], Values = new double[0] });
             _queuedBytes += 600;
             _pending[ch, (int)kind] = 0;
         }
@@ -405,7 +417,7 @@ namespace Enf.OcsFFT.Core.Capture
                         if (item != null)
                         {
                             ScopeSessionFormat.Write(w, item);
-                            Interlocked.Add(ref _written, item.Values.Length);
+                            Interlocked.Exchange(ref _written, SaturatingCount(_written, item.Values.Length));
                         }
                         if (System.Diagnostics.Stopwatch.GetTimestamp() - flushedAt
                             >= System.Diagnostics.Stopwatch.Frequency)
