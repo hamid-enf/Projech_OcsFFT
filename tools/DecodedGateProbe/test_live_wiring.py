@@ -77,7 +77,8 @@ class LiveGateWiring(unittest.TestCase):
         self.assertIn('SliceAbsolute(_gate.StartSample, selectedAfter,', app)
         self.assertIn('SaveGateInterval(_gateFile, selected, selectedSeams,', app)
         self.assertIn('Words = words,', app)  # interval argument, not the full raw window
-        self.assertIn('if (!publishedRaw) { _capture = null; LaneChart.ClearAll(); }', app)
+        self.assertIn('if (!publishedRaw) RestorePreviousFiniteGateDisplay();', app)
+        self.assertNotIn('if (!publishedRaw) { _capture = null; LaneChart.ClearAll(); }', app)
 
     def test_ignore_masks_chart_before_interval_result_filter_and_hover(self):
         app = APP.read_text(encoding='utf-8-sig')

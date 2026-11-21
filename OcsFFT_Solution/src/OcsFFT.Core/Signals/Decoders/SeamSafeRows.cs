@@ -124,7 +124,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             SeamSafeVerdict verdict = Enforce(capture, result);
             if (result != null && verdict.Seams > 0)
             {
-                result.Warnings.Add(verdict.Sentence);
+                if (verdict.Refused)
+                    result.AddCountedWarning(new[] { "Refused ", " row(s), ",
+                        " word annotation(s) and ", " bit cell(s) that spanned one of ",
+                        " capture discontinuity/ies: the samples on the two sides were never adjacent on the wire. Nothing was stitched across the gap." },
+                        new long[] { verdict.RowsDropped, verdict.AnnotationsDropped,
+                            verdict.BitCellsDropped, verdict.Seams });
+                else
+                    result.AddCountedWarning("This capture has ", verdict.Seams,
+                        " discontinuity/ies; no decoded row crossed one.");
             }
             return verdict;
         }

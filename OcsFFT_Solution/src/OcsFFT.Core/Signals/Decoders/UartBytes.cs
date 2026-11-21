@@ -333,7 +333,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (owner == null || owner.CountsSample(start)) drops.Note(start);
                     s = segmentEnd; idleRun = -1; continue;
                 }
-                if (capture.Level(lane, (int)centre) != 0)
+                if (SampleBit(capture, lane, centre, voteD, segmentStart, segmentEnd) != 0)
                 {
                     s++;
                     continue;
@@ -410,7 +410,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 long resume;
                 if (stopHigh)
                 {
-                    resume = (long)Math.Floor(frameEnd);
+                    // Search after the observed last stop centre, not after
+                    // the nominal bit end: a slightly fast sender can put
+                    // the next start before that end.
+                    resume = (long)Math.Ceiling(start +
+                        (baseOffset + stopBits - 1) * spb + 0.5) + 1;
                 }
                 else
                 {
@@ -468,12 +472,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         + "decoded and produce no row. Sampling across that boundary would "
                         + "invent a byte, so the refusal stands -- but the bytes are missing "
                         + "from this listing, and a decode window cut elsewhere can re-frame "
-                        + "the same tail into a byte that IS shown. The first begins at "
-                        + "sample ",
-                    ". Widen the capture past the last frame, or compare the two windows "
+                        + "the same tail into a byte that IS shown. "
+                        + "Widen the capture past the last frame, or compare the two windows "
                         + "before trusting a byte at a boundary."
                 },
-                new long[] { drops.Count, drops.FirstStartSample });
+                new long[] { drops.Count });
         }
 
         internal static void AddDiscontinuityWarning(LogicCapture capture, DecoderResult result)
@@ -514,11 +517,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             DecoderResult result)
         {
             if (capture == null || result == null || items == null || baud <= 0) return;
+            AddBitAnnotationsAtSamplesPerBit(capture, lane, capture.SampleRateHz / baud,
+                dataBits, stopBits, parity, items, result);
+        }
+
+        // LIN can measure a fractional cell width from its SYNC field. Do
+        // not round that measurement to an integer baud for guide geometry.
+        public static void AddBitAnnotationsAtSamplesPerBit(LogicCapture capture, int lane,
+            double samplesPerBit, int dataBits, int stopBits, string parity,
+            IList<UartByte> items, DecoderResult result)
+        {
+            if (capture == null || result == null || items == null || items.Count == 0 || !(samplesPerBit > 0)
+                || double.IsNaN(samplesPerBit) || double.IsInfinity(samplesPerBit)) return;
             AddDiscontinuityWarning(capture, result);
             DeclareInferredBitCells(result);
             const int MaxBitAnnotations = 8192;
             double fs = capture.SampleRateHz;
-            double samplesPerBit = fs / baud;
             int voteD = (int)Math.Floor(samplesPerBit / 4.0);
             bool hasParity = parity != "none";
             int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,

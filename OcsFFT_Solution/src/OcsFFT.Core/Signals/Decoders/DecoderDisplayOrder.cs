@@ -28,7 +28,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             count = Math.Max(0, count);
             bool clipped = Trim(result.Rows, count);
             clipped = Trim(result.Annotations, count) || clipped;
-            clipped = Trim(result.BitAnnotations, count) || clipped;
+            // Bit cells outnumber words (up to 32 per word). Keep guides
+            // aligned with the retained row timeline, not merely the last
+            // count cells, while imposing a separate finite memory budget.
+            if (result.Rows.Count > 0)
+            {
+                double firstRow = result.Rows[0].StartSeconds;
+                int before = result.BitAnnotations.Count;
+                result.BitAnnotations.RemoveAll(a => a.StartSeconds < firstRow);
+                clipped = clipped || result.BitAnnotations.Count != before;
+            }
+            int guideCap = count > int.MaxValue / 32 ? int.MaxValue : count * 32;
+            clipped = Trim(result.BitAnnotations, guideCap) || clipped;
             return clipped;
         }
 

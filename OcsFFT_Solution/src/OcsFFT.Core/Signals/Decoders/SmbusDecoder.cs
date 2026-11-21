@@ -143,7 +143,6 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             bool pecOn = pec == "on";
 
             double fs = capture.SampleRateHz;
-            double captureEnd = (capture.SampleCount - 1) / fs;
 
             List<I2cItem> items = I2cBytes.Extract(capture, scl.Value, sda.Value);
             I2cBytes.AddBitAnnotations(capture, scl.Value, sda.Value, items, result);
@@ -171,6 +170,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     if (current != null)
                     {
+                        current.LastSample = item.ConditionSample;
                         transactions.Add(current);   // no STOP: still judged, honestly
                     }
                     current = new Transaction();
@@ -188,6 +188,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 else if (item.Kind == I2cItem.KindByte && current != null)
                 {
+                    current.LastSample = Math.Max(current.LastSample, (long)Math.Ceiling(item.EndSample));
+                    // A read terminates with a deliberate NACK from the master.
+                    // A NACK on the address, or on a write's data, is different.
+                    if (!item.Acked && (item.IsAddress
+                        || (current.Segments.Count > 0 && current.Segments[current.Segments.Count - 1].Rw == 0)))
+                        current.UnexpectedNacks++;
                     if (item.IsAddress)
                     {
                         Segment segment = new Segment();
@@ -211,18 +217,24 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
             foreach (Transaction transaction in transactions)
             {
-                AppendTransaction(transaction, fs, captureEnd, pecOn, sda.Value, result);
+                AppendTransaction(transaction, fs, pecOn, sda.Value, result);
             }
             return result;
         }
 
         private static void AppendTransaction(Transaction transaction, double fs,
-            double captureEnd, bool pecOn, int sdaLane, DecoderResult result)
+            bool pecOn, int sdaLane, DecoderResult result)
         {
             double startSeconds = transaction.StartSample / fs;
             double endSeconds = transaction.HasStop
                 ? (transaction.StopSample + 1) / fs
-                : captureEnd;
+                : Math.Max(transaction.StartSample + 1, transaction.LastSample) / fs;
+            if (transaction.Segments.Count == 0)
+            {
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "smbus-empty",
+                    "Empty START/STOP" + (transaction.HasStop ? "" : " · no STOP"), sdaLane));
+                return;
+            }
 
             // peel the PEC: the last byte of the whole transaction (only
             // when there is at least one data byte — Quick Command has
@@ -233,11 +245,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 payload += segment.Data.Count - 1;
             }
-            if (pecOn && transaction.Segments.Count > 0 && payload >= 1)
-            {
-                pecByte = transaction.Segments[transaction.Segments.Count - 1]
-                    .Data[transaction.Segments[transaction.Segments.Count - 1].Data.Count - 1];
-            }
+            Segment lastSegment = transaction.Segments[transaction.Segments.Count - 1];
+            if (pecOn && payload >= 1 && lastSegment.Data.Count >= 2)
+                pecByte = lastSegment.Data[lastSegment.Data.Count - 1];
 
             var views = new List<List<int>>();
             var message = new List<int>();
@@ -327,7 +337,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     {
                         text = "Block Write 0x" + Hex2(address) + " cmd 0x"
                             + Hex2(payloadBytes[0]) + " · "
-                            + count.ToString(CultureInfo.InvariantCulture) + " bytes";
+                            + count.ToString(CultureInfo.InvariantCulture) + " bytes: "
+                            + FormatBytes(payloadBytes, 2);
                         annotation = "Block Write 0x" + Hex2(address);
                     }
                     else
@@ -369,7 +380,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (read.Count == 1 + count)
                     {
                         text = "Block Read 0x" + Hex2(address) + " cmd 0x" + Hex2(written[0])
-                            + " · " + count.ToString(CultureInfo.InvariantCulture) + " bytes";
+                            + " · " + count.ToString(CultureInfo.InvariantCulture) + " bytes: "
+                            + FormatBytes(read, 1);
                         annotation = "Block Read 0x" + Hex2(address);
                     }
                     else
@@ -418,6 +430,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
             }
 
+            if (!transaction.HasStop) text += " · no STOP";
+            if (transaction.UnexpectedNacks > 0)
+                text += " · NACK on address/write data (" + transaction.UnexpectedNacks
+                    .ToString(CultureInfo.InvariantCulture) + ")";
             string reserved = ReservedName(address);
             if (reserved != null
                 && !text.StartsWith("Host Notify", StringComparison.Ordinal)
@@ -430,6 +446,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 recognized ? "smbus" : "smbus-unrecognized", text));
             result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds,
                 sdaLane, annotation));
+            if ((pecByte != null && !pecOk) || transaction.UnexpectedNacks > 0 || !transaction.HasStop)
+                result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds,
+                    sdaLane, "ERR"));
+        }
+
+        private static string FormatBytes(List<int> bytes, int from)
+        {
+            var parts = new List<string>();
+            for (int i = from; i < bytes.Count; i++) parts.Add(Hex2(bytes[i]));
+            return string.Join(" ", parts.ToArray());
         }
 
         /// <summary>A little-endian 16-bit word at the given offset.</summary>
@@ -473,6 +499,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             public long StartSample;
             public long StopSample;
             public bool HasStop;
+            public long LastSample;
+            public int UnexpectedNacks;
             public readonly List<Segment> Segments = new List<Segment>();
         }
     }

@@ -113,8 +113,40 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        private static void StopFailureHonesty()
+        {
+            var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk,
+                LogicStopStatus = EnfProtocol.StBusy };
+            var pattern = new LogicPattern();
+            pattern.SetLane(0, LogicQualifier.Rising);
+            using (var device = new EnfDevice(fake, fake.Source, null))
+            {
+                device.Open();
+                // A Normal trigger times out without a matching edge; STOP
+                // still has to be confirmed even though no row was produced.
+                Slice(fake, 0, 0, 0);
+                bool unconfirmed = false;
+                try
+                {
+                    device.CaptureTriggeredRecord(1000000, 16, pattern, 0,
+                        LogicLaws.GroupH, 0xFFFF, 60, false);
+                }
+                catch (EnfDevice.LogicStopUnconfirmedException ex)
+                {
+                    unconfirmed = ex.Message.Contains("LOGIC_STOP unconfirmed");
+                }
+                SelfTest.Check(unconfirmed && fake.CommandCount(EnfProtocol.CmdLogicStop) > 0,
+                    "trigger transport: failed STOP ACK refuses a clean disarm and returns a typed uncertainty");
+                fake.LogicStopStatus = EnfProtocol.StOk;
+                device.StopLogic();
+                SelfTest.Check(fake.CommandCount(EnfProtocol.CmdLogicStop) > 1,
+                    "trigger transport: a later successful STOP can confirm disarm");
+            }
+        }
+
         public static void Run()
         {
+            StopFailureHonesty();
             DecodeOwnershipAndCounters();
             DeepLossHonesty();
             var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk };

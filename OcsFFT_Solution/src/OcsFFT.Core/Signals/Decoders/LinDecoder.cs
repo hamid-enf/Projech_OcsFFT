@@ -206,7 +206,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // available and tolerates a configured rate up to ~10% off.
             double assumedSamplesPerBit = fs / baud;
             List<long> dominant = FindDominantRuns(capture, rx.Value, seams,
-                10.0 * assumedSamplesPerBit);
+                10.0 * (baudAuto ? fs / 20000.0 : assumedSamplesPerBit));
             LinSyncBaud.Measurement measured = null;
             string baudNote = string.Empty;
             foreach (long runEnd in dominant)
@@ -318,6 +318,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
 
+            if (baudNote.Length > 0) result.Warnings.Add("LIN rate: " + baudNote.Trim());
             List<long> breaks = FindBreaks(capture, rx.Value, samplesPerBit, seams);
             // A LIN BREAK supplies its own resynchronization anchor; the
             // frame loop below accepts only bytes after that observed break
@@ -333,6 +334,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             UartBytes.AddDiscontinuityWarning(capture, result);
             bool enhanced = checksumMode == "enhanced";
 
+            int byteCursor = 0; // byte supply is chronological; never rescan old frames
             for (int b = 0; b < breaks.Count; b++)
             {
                 int segmentStart, segmentEnd;
@@ -342,12 +344,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 long bound = Math.Min(nextBreak, segmentEnd);
                 bool interrupted = segmentEnd < capture.SampleCount && nextBreak >= segmentEnd;
                 var frameBytes = new List<UartByte>();
-                foreach (UartByte item in items)
+                while (byteCursor < items.Count && items[byteCursor].StartSample <= breaks[b])
+                    byteCursor++;
+                while (byteCursor < items.Count && items[byteCursor].StartSample < bound)
                 {
-                    if (!item.StopHigh) continue;          // framing-error byte: unreliable
-                    if (item.StartSample <= breaks[b]) continue;
-                    if (item.StartSample >= bound) break;
-                    frameBytes.Add(item);
+                    UartByte item = items[byteCursor++];
+                    if (item.StopHigh) frameBytes.Add(item);
                 }
                 if (lengthAuto && interrupted)
                 {
@@ -387,8 +389,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     continue;
                 }
                 int used = need;
-                UartBytes.AddBitAnnotations(capture, rx.Value, baud, 8, 1,
-                    "none", frameBytes.GetRange(0, used), result);
+                UartBytes.AddBitAnnotationsAtSamplesPerBit(capture, rx.Value,
+                    samplesPerBit, 8, 1, "none", frameBytes.GetRange(0, used), result);
                 int extra = frameBytes.Count - need;
                 int sync = frameBytes[0].Value;
                 int pid = frameBytes[1].Value;
@@ -417,21 +419,27 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     continue;
                 }
                 int frameId = pid & 0x3F;
-                int wantChecksum = Lin.Checksum(enhanced, pid, data);
+                // LIN diagnostics (0x3C/0x3D) always use classic checksum
+                // even when the network's ordinary frames use enhanced.
+                bool frameEnhanced = enhanced && frameId != 0x3C && frameId != 0x3D;
+                string frameChecksumMode = frameEnhanced ? "enhanced" : "classic";
+                int wantChecksum = Lin.Checksum(frameEnhanced, pid, data);
                 string head = "LIN id 0x" + frameId.ToString("X2", CultureInfo.InvariantCulture)
                     + " \u00b7 PID 0x" + pid.ToString("X2", CultureInfo.InvariantCulture)
-                    + " \u00b7 " + frameLength + " data bytes \u00b7 ";
+                    + " \u00b7 " + frameLength + " data bytes ["
+                    + string.Join(" ", data.ConvertAll(v => v.ToString("X2", CultureInfo.InvariantCulture)).ToArray())
+                    + "] \u00b7 ";
                 if (wantChecksum == checksum)
                 {
                     result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "lin",
-                        head + checksumMode + " checksum OK"));
+                        head + frameChecksumMode + " checksum OK"));
                     result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds,
                         rx.Value, "PID 0x" + pid.ToString("X2", CultureInfo.InvariantCulture)));
                 }
                 else
                 {
                     result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
-                        head + checksumMode + " checksum error (want 0x"
+                        head + frameChecksumMode + " checksum error (want 0x"
                         + wantChecksum.ToString("X2", CultureInfo.InvariantCulture)
                         + ", got 0x" + checksum.ToString("X2", CultureInfo.InvariantCulture) + ")"));
                     result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds,

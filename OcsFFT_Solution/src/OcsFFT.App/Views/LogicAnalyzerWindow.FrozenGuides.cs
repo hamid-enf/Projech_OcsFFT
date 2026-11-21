@@ -1,4 +1,4 @@
-// Expensive, attribution-preserving protocol chrome is assembled only from
+﻿// Expensive, attribution-preserving protocol chrome is assembled only from
 // a completed *frozen* decoder pass, never on the 33 ms Live repaint path.
 using System;
 using System.Collections.Generic;
@@ -117,14 +117,19 @@ namespace Enf.OcsFFT.App.Views
         private static bool HasExplicitDecodeError(DecoderRow row)
         {
             if (row == null) return false;
-            if (string.Equals(row.Kind, "error", StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(row.Kind, "error", StringComparison.OrdinalIgnoreCase)
+                || row.Kind.EndsWith("-error", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(row.Kind, "ps2-desync", StringComparison.OrdinalIgnoreCase)) return true;
             string text = (row.Text ?? "").ToLowerInvariant();
             if (text.Length == 0 || text.Contains("no error") || text.Contains("0 error")
                 || text.Contains("error-free")) return false;
             return text.Contains("error") || text.Contains("invalid")
                 || text.Contains("failed") || text.Contains("crc mismatch")
                 || text.Contains("checksum mismatch") || text.Contains("bad crc")
-                || text.Contains("bad pec") || text.StartsWith("err ", StringComparison.Ordinal);
+                || text.Contains("bad pec") || text.Contains("pec bad")
+                || text.Contains("checksum bad") || text.Contains("crc bad")
+                || text.Contains("bad parity") || text.Contains("no ack")
+                || text.StartsWith("err ", StringComparison.Ordinal);
         }
 
         private void RecordFrozenDecoderFailure(DecodePassJob job, string reason)
@@ -164,7 +169,7 @@ namespace Enf.OcsFFT.App.Views
                 bool error = string.Equals(a.Label, "ERR", StringComparison.OrdinalIgnoreCase);
                 if (a.Lane < 0 || a.Lane >= capture.LaneCount) continue;
                 if (!error && (double.IsNaN(a.EndSeconds) || double.IsInfinity(a.EndSeconds)
-                    || a.EndSeconds <= a.StartSeconds)) continue;
+                    || a.EndSeconds < a.StartSeconds)) continue;
                 OfferFrozenEvidence(new LaneBand(a.Lane, a.StartSeconds,
                     error ? a.StartSeconds : a.EndSeconds, a.Label, error ? BandErrorColor : color,
                     error, job.BandTrack, owner, false, job.BandTrack, error));
@@ -174,7 +179,7 @@ namespace Enf.OcsFFT.App.Views
                 if (a == null || a.Lane < 0 || a.Lane >= capture.LaneCount
                     || double.IsNaN(a.StartSeconds) || double.IsInfinity(a.StartSeconds)
                     || double.IsNaN(a.EndSeconds) || double.IsInfinity(a.EndSeconds)
-                    || a.EndSeconds <= a.StartSeconds) continue;
+                    || a.EndSeconds < a.StartSeconds) continue;
                 OfferFrozenEvidence(new LaneBand(a.Lane, a.StartSeconds, a.EndSeconds,
                     a.Label, color, false, job.BandTrack, owner, true, job.BandTrack));
             }
@@ -258,12 +263,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnFrozenDecoderClicked(int lane, int instance, double start, string source)
         {
-            if (instance >= 0 && instance < _instances.Count) SelectDecoderPage(instance);
+            if (instance >= 0 && instance < _instances.Count) SelectDecoderPage(instance, false);
+            var ownedRows = instance >= 0 && instance < _instances.Count
+                && _instances[instance].LastResult != null
+                ? new HashSet<DecoderRow>(_instances[instance].LastResult.Rows)
+                : null;
             for (int i = 0; i < _visibleRows.Count; i++)
             {
                 if (instance < 0 || instance >= _instances.Count
-                    || _instances[instance].LastResult == null
-                    || !_instances[instance].LastResult.Rows.Contains(_visibleRows[i])
+                    || ownedRows == null
+                    || !ownedRows.Contains(_visibleRows[i])
                     || (Math.Abs(_visibleRows[i].StartSeconds - start) > 1e-9
                         && (!_visibleRows[i].TransactionStartSeconds.HasValue
                             || Math.Abs(_visibleRows[i].TransactionStartSeconds.Value - start) > 1e-9))

@@ -9,7 +9,7 @@
 // The contract, standards-pinned (the sources):
 //   * ISO 11898-1:2015 frame layout (CiA "CAN FD — the basic idea";
 //     ST AN5348; Wikipedia "CAN FD"): SOF | ID11 | RRS | IDE |
-//     [SRR | ID18 | RRS | r1] | FDF(recessive) | res(dominant) | BRS |
+//     [SRR | ID18 | RRS] | FDF(recessive) | res(dominant) | BRS |
 //     ESI | DLC4 | data 0..64 | stuff count | CRC-17/21 | CRC
 //     delimiter | ACK slot | ACK delimiter | EOF(7x1).
 //   * BRS is RECESSIVE when the second (faster) rate applies, and the
@@ -232,6 +232,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 while (RunIndex < _runs.Count
                     && Offset >= _runs[RunIndex].Length)
                 {
+                    if (_runs[RunIndex].SeamEnded)
+                        throw new IncompleteException("capture gap");
                     RunIndex++;
                     Offset = 0;
                     _segmentBase = -1;   // a new run begins a new segment
@@ -405,7 +407,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 result.Annotations.Add(new DecoderAnnotation(
                     outcome.StartSeconds, outcome.EndSeconds, rx.Value,
                     outcome.Kind == "error" ? "ERR" : "CANFD"));
-                i = Resync(runs, feed.RunIndex, spbArbitration);
+                // A verified frame already consumed its EOF. Start the
+                // next search from the parser's actual position, not after
+                // another EOF-shaped run that may belong to the next frame.
+                i = outcome.Kind == "canfd"
+                    ? Math.Max(i + 1, feed.RunIndex)
+                    : Resync(runs, feed.RunIndex, spbArbitration);
             }
             return result;
         }
@@ -484,8 +491,6 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     frameId = (frameId << 18) | ext;
                     Take(feed, stuffed, ref stuffCount, ref run, ref last, 1,
                         "arbitration");                          // RRS
-                    Take(feed, stuffed, ref stuffCount, ref run, ref last, 1,
-                        "arbitration");                          // r1
                 }
                 int fdf = TakeInt(feed, stuffed, ref stuffCount, ref run,
                     ref last, 1, "control");

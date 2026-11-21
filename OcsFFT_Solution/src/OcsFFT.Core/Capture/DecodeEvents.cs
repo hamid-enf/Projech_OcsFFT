@@ -103,6 +103,14 @@ namespace Enf.OcsFFT.Core.Capture
                     // this mapping was built for).
                     Source = row.Stream ?? (string.IsNullOrWhiteSpace(row.Kind) ? source : row.Kind),
                     Label = label,
+                    // These decoder row ends already represent the first
+                    // sample outside the byte/frame. SPI edge timestamps,
+                    // in contrast, are inclusive and retain the +1 law.
+                    EndIsExclusive = row.Kind == "uart-rx" || row.Kind == "uart-tx"
+                        || row.Kind == "rtu" || row.Kind == "rtu-tx"
+                        || row.Kind == "ascii" || row.Kind == "ascii-tx"
+                        || row.Kind == "lin" || row.Kind == "can" || row.Kind == "canfd"
+                        || row.Kind == "bus" || row.Stream == "i2c",
                     // Scope the actually observed CS assertion to this caller's
                     // decoder result, not to an estimated bit boundary. An
                     // explicit scope keeps multiple instances apart even when

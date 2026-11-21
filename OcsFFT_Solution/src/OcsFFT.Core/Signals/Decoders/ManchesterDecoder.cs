@@ -166,8 +166,6 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + "after a gap neither bit phase nor byte alignment is known, so later data is withheld. "
                     + "Missing duration is not known.");
             }
-            DecodeLane(capture, rx.Value, "byte", convention, startMode, bitrate, firstSeam, result);
-
             int? tx = config.LaneOf(TxPin);
             if (tx != null)
             {
@@ -177,8 +175,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         + (capture.LaneCount - 1) + " lanes.";
                     return result;
                 }
-                DecodeLane(capture, tx.Value, "byte", convention, startMode, bitrate, firstSeam, result);
+                if (tx.Value == rx.Value)
+                {
+                    result.Error = "Manchester RX and TX must be different physical lanes.";
+                    return result;
+                }
             }
+            // Validate both pins before producing any rows (all-or-nothing).
+            DecodeLane(capture, rx.Value, "byte", "manchester-rx", convention, startMode, bitrate, firstSeam, result);
+            if (tx != null)
+                DecodeLane(capture, tx.Value, "byte", "manchester-tx", convention, startMode, bitrate, firstSeam, result);
             return result;
         }
 
@@ -187,7 +193,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// bits into MSB-first bytes. Partial bytes are never invented. The
         /// configured start phase is reapplied after an idle resync.</summary>
         private static void DecodeLane(LogicCapture capture, int lane, string kind,
-            string convention, string startMode, long bitrate, int firstSeam, DecoderResult result)
+            string stream, string convention, string startMode, long bitrate, int firstSeam, DecoderResult result)
         {
             double fs = capture.SampleRateHz;
             double spb = fs / bitrate;
@@ -238,7 +244,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     bits.Add(bit);
                     mids.Add(i);
-                    nextMid += spb;
+                    // Lock the predicted midpoint to the observed transition,
+                    // otherwise even a 1% clock offset walks out of tolerance.
+                    nextMid = i + spb;
                 }
                 else if (Math.Abs(i - (nextMid - spb / 2.0)) <= tolerance)
                 {
@@ -248,7 +256,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     EmitBurst(bits, mids, spb, fs,
                         firstSeam < n ? Math.Min(i / fs, firstSeam / fs) : captureEnd,
-                        kind, lane, result, firstSeam < n);
+                        kind, stream, lane, result, firstSeam < n);
                     bits.Clear();
                     mids.Clear();
                     if (startMode == "boundary")
@@ -267,13 +275,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             EmitBurst(bits, mids, spb, fs,
                 firstSeam < n ? firstSeam / fs : captureEnd,
-                kind, lane, result, firstSeam < n);
+                kind, stream, lane, result, firstSeam < n);
         }
 
         /// <summary>Emit every COMPLETE byte of one burst (MSB-first) and
         /// drop the honest partial remainder.</summary>
         private static void EmitBurst(List<int> bits, List<long> mids, double spb,
-            double fs, double captureEnd, string kind, int lane, DecoderResult result,
+            double fs, double captureEnd, string kind, string stream, int lane, DecoderResult result,
             bool requireCompleteSpan)
         {
             for (int k = 0; k + 8 <= bits.Count; k += 8)
@@ -283,7 +291,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     value = (value << 1) | bits[k + j];
                 }
-                double startSeconds = (mids[k] - spb / 2.0) / fs;
+                double startSeconds = Math.Max(0.0, (mids[k] - spb / 2.0) / fs);
                 // the row never runs past the capture end (a burst that
                 // reaches the last sample ends AT it, honestly)
                 double expectedEnd = (mids[k + 7] + spb / 2.0) / fs;
@@ -294,7 +302,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     text += " '" + (char)value + "'";
                 }
-                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, text));
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, text, lane,
+                    stream));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, text));
             }
         }

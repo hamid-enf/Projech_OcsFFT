@@ -117,6 +117,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
             List<DmxRun> runs = BuildRuns(capture, dmx.Value);
             uint[] words = capture.Words;
+            int[] captureSeams = SeamRuns.SeamsOf(capture);
 
             // R655 (R-06): the asynchronous bit cells for every kept byte
             // of every frame, handed to the shared UART builder once at the
@@ -141,7 +142,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     break;   // the break itself is cut - nothing follows
                 }
                 DmxRun mab = runs[i + 1];
-                if (mab.Level != 1 || mab.Length < mabSamples)
+                if (mab.SeamEnded || mab.Level != 1 || mab.Length < mabSamples)
                 {
                     AddRow(result.Rows, runs[i], "MAB too short", fs);
                     i += 2;
@@ -169,13 +170,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     bool bad = false;
                     for (int k = 0; k < 8; k++)
                     {
-                        int? bit = SampleBit(words, dmx.Value, runs[j], k, spb);
+                        int? bit = SampleBit(words, dmx.Value, runs[j], k, spb,
+                            SeamRuns.SegmentEndAfter(captureSeams, runs[j].Start, words.Length));
                         if (bit == null) { cut = true; break; }
                         data |= bit.Value << k;
                     }
                     if (cut) break;
-                    int? stop1 = SampleBit(words, dmx.Value, runs[j], 8, spb);
-                    int? stop2 = SampleBit(words, dmx.Value, runs[j], 9, spb);
+                    int slotEnd = SeamRuns.SegmentEndAfter(captureSeams, runs[j].Start, words.Length);
+                    int? stop1 = SampleBit(words, dmx.Value, runs[j], 8, spb, slotEnd);
+                    int? stop2 = SampleBit(words, dmx.Value, runs[j], 9, spb, slotEnd);
                     if (stop1 == null || stop2 == null) { cut = true; break; }
                     if (stop1.Value != 1 || stop2.Value != 1)
                     {
@@ -203,7 +206,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (byteValues.Count == 0)
                 {
-                    // only a break + MAB, no bytes: nothing to show
+                    if (failedSlot == 0)
+                        result.Rows.Add(new DecoderRow(failStart / fs,
+                            (failStart + failLength) / fs, "dmx-error", "SC: stop bit low"));
+                    // No verified start code means there is no DMX frame.
                     i += 2;
                     continue;
                 }
@@ -267,6 +273,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 UartBytes.AddBitAnnotations(capture, dmx.Value, (long)Math.Round(baud),
                     8, 2, "none", cells, result);
             }
+            // Surface typed decoder faults on the actual wire, not just in
+            // the text table. The point marker is never a fabricated frame.
+            var markedErrors = new HashSet<double>();
+            foreach (DecoderAnnotation a in result.Annotations)
+                if (a.Label == "ERR") markedErrors.Add(a.StartSeconds);
+            foreach (DecoderRow fault in result.Rows)
+                if (fault.Kind == "dmx-error" && markedErrors.Add(fault.StartSeconds))
+                    result.Annotations.Add(new DecoderAnnotation(fault.StartSeconds,
+                        fault.StartSeconds, dmx.Value, "ERR"));
             return result;
         }
 
@@ -274,10 +289,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// bit begins at the given run, on the given lane; null when off
         /// the capture end.</summary>
         private static int? SampleBit(uint[] words, int lane, DmxRun startRun,
-            int k, double spb)
+            int k, double spb, int segmentEnd)
         {
             int centre = (int)Math.Round(startRun.Start + (1.5 + k) * spb);
-            if (centre < 0 || centre >= words.Length)
+            if (centre < 0 || centre >= segmentEnd)
             {
                 return null;
             }

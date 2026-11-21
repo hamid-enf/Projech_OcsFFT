@@ -60,22 +60,44 @@ namespace Enf.OcsFFT.Core.Capture
         {
             value = 0;
             if (entry == null || string.IsNullOrEmpty(entry.Label)
-                || !entry.EndSeconds.HasValue || double.IsNaN(entry.EndSeconds.Value)
-                || double.IsInfinity(entry.EndSeconds.Value)
-                || entry.EndSeconds.Value < entry.TimeSeconds)
+                || (entry.EndSeconds.HasValue && (double.IsNaN(entry.EndSeconds.Value)
+                    || double.IsInfinity(entry.EndSeconds.Value)
+                    || entry.EndSeconds.Value < entry.TimeSeconds))) return false;
+            // An uncertain bit, a CRC/form error or a framing/parity error is
+            // not a verified value even if its diagnostic contains 0xNN.
+            string label = entry.Label.Trim();
+            if (label.IndexOf("uncertain:", StringComparison.OrdinalIgnoreCase) >= 0
+                || label.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0
+                || label.IndexOf("bad", StringComparison.OrdinalIgnoreCase) >= 0
+                || label.IndexOf("NO ACK", StringComparison.OrdinalIgnoreCase) >= 0)
                 return false;
-            string label = entry.Label;
-            for (int i = 0; i + 2 < label.Length; i++)
+            // Only an explicit leading numeric token qualifies. Never pick
+            // an address, DLC or CRC embedded in descriptive prose.
+            if (label.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
             {
-                if (label[i] != '0' || (label[i + 1] != 'x' && label[i + 1] != 'X')) continue;
-                int start = i + 2;
-                int end = start;
+                int end = 2;
                 while (end < label.Length && Uri.IsHexDigit(label[end])) end++;
-                if (end == start || end - start > 16) return false;
-                return ulong.TryParse(label.Substring(start, end - start),
-                    NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
+                return end > 2 && end - 2 <= 16
+                    && ulong.TryParse(label.Substring(2, end - 2),
+                        NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
             }
-            return false;
+            if (label.StartsWith("0b", StringComparison.OrdinalIgnoreCase))
+            {
+                int end = 2;
+                while (end < label.Length && (label[end] == '0' || label[end] == '1'))
+                {
+                    if (end - 2 >= 64) return false;
+                    value = (value << 1) | (ulong)(uint)(label[end++] - '0');
+                }
+                return end > 2 && (end == label.Length || !char.IsLetterOrDigit(label[end]));
+            }
+            int decimalEnd = 0;
+            while (decimalEnd < label.Length && label[decimalEnd] >= '0'
+                && label[decimalEnd] <= '9') decimalEnd++;
+            return decimalEnd > 0
+                && (decimalEnd == label.Length || !char.IsLetterOrDigit(label[decimalEnd]))
+                && ulong.TryParse(label.Substring(0, decimalEnd),
+                    NumberStyles.None, CultureInfo.InvariantCulture, out value);
         }
     }
 }

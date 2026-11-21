@@ -99,7 +99,11 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     if (scl == sda) continue;
                     ProtocolGuess i2c = ScoreI2c(capture, scl, sda, edges[scl], edges[sda]);
-                    if (i2c != null) guesses.Add(i2c);
+                    if (i2c != null)
+                    {
+                        guesses.Add(i2c);
+                        claimed[scl] = claimed[sda] = true;
+                    }
                 }
             }
 

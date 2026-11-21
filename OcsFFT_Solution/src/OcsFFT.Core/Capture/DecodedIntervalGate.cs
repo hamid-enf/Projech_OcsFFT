@@ -1,4 +1,4 @@
-// Host-side LA display/record interval decision. Not a hardware trigger.
+﻿// Host-side LA display/record interval decision. Not a hardware trigger.
 using System;
 using System.Collections.Generic;
 
@@ -21,7 +21,8 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly DecodedGateCondition _start;
         private readonly DecodedGateCondition _end;
         private readonly double _rate;
-        private readonly List<Run> _runs = new List<Run>();
+        private readonly Dictionary<string, Run> _runs = new Dictionary<string, Run>();
+        public int ActiveStreamCount { get { return _runs.Count; } }
         private readonly int _keep;
 
         public ProtocolMatch StartMatch { get; private set; }
@@ -64,20 +65,13 @@ namespace Enf.OcsFFT.Core.Capture
         public bool Feed(CaptureEvent entry)
         {
             if (Complete || entry == null || entry.Kind != DecodeEvents.Kind) return false;
-            Run run = null;
-            foreach (Run candidate in _runs)
-            {
-                if (candidate.Source == entry.Source && candidate.Lane == entry.Lane
-                    && candidate.Frame == entry.FrameGroup)
-                {
-                    run = candidate;
-                    break;
-                }
-            }
-            if (run == null)
+            string key = entry.Lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + ":" + entry.Source;
+            Run run;
+            if (!_runs.TryGetValue(key, out run) || run.Frame != entry.FrameGroup)
             {
                 run = new Run { Source = entry.Source, Lane = entry.Lane, Frame = entry.FrameGroup };
-                _runs.Add(run);
+                _runs[key] = run; // a closed CS frame cannot reappear chronologically
             }
             run.Events.Add(entry);
             if (run.Events.Count > _keep) run.Events.RemoveAt(0);
@@ -88,7 +82,8 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 if (!condition.Matches(entry)) return false;
                 return Accept(new ProtocolMatch { StartSeconds = entry.TimeSeconds,
-                    EndSeconds = entry.EndSeconds.Value });
+                    EndSeconds = entry.EndSeconds ?? entry.TimeSeconds,
+                    EndIsExclusive = entry.EndIsExclusive });
             }
             if (!string.IsNullOrEmpty(pattern.Source) && pattern.Source != entry.Source) return false;
             // Reuse the established parser, temporal wall and scoped matching
@@ -119,7 +114,8 @@ namespace Enf.OcsFFT.Core.Capture
             if (match.StartSeconds + 1e-7 / _rate < StartMatch.EndSeconds) return false;
             EndMatch = match;
             EndExclusiveSample = Math.Max(StartSample + 1L,
-                (long)Math.Ceiling(match.EndSeconds * _rate - 1e-7) + 1L);
+                (long)Math.Ceiling(match.EndSeconds * _rate - 1e-7)
+                    + (match.EndIsExclusive ? 0L : 1L));
             return true;
         }
     }

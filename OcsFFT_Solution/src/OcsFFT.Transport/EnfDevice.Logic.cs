@@ -496,17 +496,32 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        /// <summary>Stop it (the record stays readable).</summary>
+        /// <summary>A STOP attempt without an OK reply cannot certify that DMA is off.</summary>
+        public sealed class LogicStopUnconfirmedException : InvalidOperationException
+        {
+            public LogicStopUnconfirmedException(Exception cause)
+                : base("LOGIC_STOP unconfirmed: " + cause.Message, cause) { }
+        }
+
+        /// <summary>Stop it (the record stays readable). A failed acknowledgement
+        /// remains distinguishable even when capture was cancelled.</summary>
         public void StopLogic()
         {
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStop, new byte[0],
-                _options.CommandTimeoutMs, 2);
-            _logicPushActive = false;
-            lock (_logicPushGate)
+            try
             {
-                Monitor.PulseAll(_logicPushGate);
+                EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStop, new byte[0],
+                    _options.CommandTimeoutMs, 2);
+                RequireOk(response, "LOGIC_STOP");
             }
-            RequireOk(response, "LOGIC_STOP");
+            catch (Exception ex)
+            {
+                throw new LogicStopUnconfirmedException(ex);
+            }
+            finally
+            {
+                _logicPushActive = false;
+                lock (_logicPushGate) Monitor.PulseAll(_logicPushGate);
+            }
         }
 
         /// <summary>One run-length block.</summary>
@@ -1202,7 +1217,11 @@ namespace Enf.OcsFFT.Transport
                     ushort[] chunk = pushActive
                         ? WaitDequeueLogicStreamPush(20, out dropped, out chunkRate)
                         : ReadLogicStreamSlice(236, out dropped, out chunkRate);
-                    if (chunkRate > 0) actualRate = (int)chunkRate;
+                    // Collector stores earlier samples in one unsegmented
+                    // timeline. A mid-capture rate change cannot be described
+                    // by its single ActualRateHz: discard rather than lie.
+                    if (chunkRate > 0 && chunkRate != (uint)actualRate)
+                        throw new InvalidOperationException("Triggered logic stream changed sample rate during capture.");
 
                     // Older push firmware may join pre- and post-overrun RLE
                     // runs inside one payload. There is no capability bit to
@@ -1238,7 +1257,9 @@ namespace Enf.OcsFFT.Transport
             }
             finally
             {
-                try { StopLogic(); } catch { }
+                // Never present a triggered result as safely disarmed if the
+                // board did not confirm STOP; caller can retry before re-arm.
+                StopLogic();
             }
 
             if (abort != null && abort()) return null;

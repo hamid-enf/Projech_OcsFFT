@@ -47,6 +47,11 @@ namespace Enf.OcsFFT.App.Views
         private string _gateSourceLabel;
         private uint _gateLaneMask;
         private bool _finiteGateArmed, _finiteGateRecord;
+        private bool _finiteGateScanBusy;
+        private int _finiteGateScanGeneration;
+        private System.Threading.CancellationTokenSource _finiteGateScanCancellation;
+        private DecodedValueIgnoreFilter _finitePreviousIgnore;
+        private double? _finitePreviousFrom, _finitePreviousTo;
         private GateDecoderJob _finiteGateJob;
         private DecodedGateCondition _finiteGateStart, _finiteGateEnd;
         private string _finiteGateFile;
@@ -100,6 +105,21 @@ namespace Enf.OcsFFT.App.Views
                     throw new ArgumentException("Selected " + decoder.Name + " pin " + pin.Role
                         + " is not on an active capture lane.");
                 mask |= 1u << lane.Value;
+            }
+            if (decoder is ParallelBusDecoder)
+            {
+                int? d0 = config.LaneOf(ParallelBusDecoder.D0Pin);
+                int width;
+                if (!d0.HasValue || !int.TryParse(config.Option(ParallelBusDecoder.WidthOption, "8"),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out width)
+                    || width < 1 || width > 16 || d0.Value + width > lanes)
+                    throw new ArgumentException("Parallel gate data width is outside active lanes.");
+                for (int dataLane = d0.Value; dataLane < d0.Value + width; dataLane++)
+                {
+                    if (dataLane >= _laneOn.Length || !_laneOn[dataLane])
+                        throw new ArgumentException("Parallel gate needs active data lane D" + dataLane + ".");
+                    mask |= 1u << dataLane;
+                }
             }
             if (mask == 0) throw new ArgumentException("Selected decoder has no active mapped lane.");
             _gateLaneMask = mask;
@@ -340,7 +360,7 @@ namespace Enf.OcsFFT.App.Views
                         long sample = (long)Math.Floor(entry.TimeSeconds * rate + 0.001);
                         if (sample < begin || sample >= through) continue;
                         // Never accept a possibly unfinished row at the look-ahead edge.
-                        if (entry.EndSeconds.HasValue && entry.EndSeconds.Value * rate >= from + words.Length)
+                        if (entry.EndSeconds.HasValue && entry.EndSeconds.Value * rate > from + words.Length + 1e-7)
                             continue;
                         if (entry.FrameGroup == null) entry.FrameGroup = job.Scope;
                         batch.Events.Add(entry);
@@ -405,10 +425,16 @@ namespace Enf.OcsFFT.App.Views
             if (result == null || !_displayGateFromSeconds.HasValue) return;
             double first = _displayGateFromSeconds.Value;
             double last = _displayGateToSeconds ?? double.PositiveInfinity;
-            // A partly overlapping frame is not a verified in-range byte.
-            result.Rows.RemoveAll(row => row == null || row.StartSeconds < first || row.EndSeconds > last);
-            result.Annotations.RemoveAll(a => a == null || a.StartSeconds < first || a.EndSeconds > last);
-            result.BitAnnotations.RemoveAll(a => a == null || a.StartSeconds < first || a.EndSeconds > last);
+            // Decimal seconds reconstructed from a sample boundary can differ
+            // by a few ulps. Admit only a sub-sample rounding error, never an
+            // actually preceding/following whole sample.
+            double epsilon = _captureRate > 0 ? 1e-7 / _captureRate : 1e-12;
+            result.Rows.RemoveAll(row => row == null || row.StartSeconds < first - epsilon
+                || row.EndSeconds > last + epsilon);
+            result.Annotations.RemoveAll(a => a == null || a.StartSeconds < first - epsilon
+                || a.EndSeconds > last + epsilon);
+            result.BitAnnotations.RemoveAll(a => a == null || a.StartSeconds < first - epsilon
+                || a.EndSeconds > last + epsilon);
         }
 
         private void SaveGateInterval(string file, uint[] words, int[] seams,
@@ -432,9 +458,13 @@ namespace Enf.OcsFFT.App.Views
 
         // Finite Capture/synthetic Capture: decide before the first publish,
         // not after a pre-match frame has already reached the chart.
-        private bool TryPublishFiniteGate(uint[] raw, string source, int lanes, double rate)
+        private async Task<bool> TryPublishFiniteGate(uint[] raw, string source, int lanes, double rate)
         {
             if (!_finiteGateArmed) return false;
+            _finiteGateScanBusy = true;
+            int generation = ++_finiteGateScanGeneration;
+            var cancellation = new System.Threading.CancellationTokenSource();
+            _finiteGateScanCancellation = cancellation;
             bool publishedRaw = false;
             try
             {
@@ -460,6 +490,7 @@ namespace Enf.OcsFFT.App.Views
                 int guard = Math.Min(65536, Math.Max(128, (int)rate / 100));
                 for (long cursor = 0; cursor < raw.Length && !gate.Complete; )
                 {
+                    cancellation.Token.ThrowIfCancellationRequested();
                     long through = Math.Min(raw.Length, cursor + owned);
                     long from = Math.Max(0, cursor - guard);
                     long after = Math.Min(raw.Length, through + guard);
@@ -467,8 +498,10 @@ namespace Enf.OcsFFT.App.Views
                     Array.Copy(raw, from, slice, 0, slice.Length);
                     var localSeams = allSeams.Where(v => v > from && v < after)
                         .Select(v => (int)(v - from)).ToArray();
-                    GateScanBatch batch = Task.Run(() => DecodeGateBatch(slice, localSeams, from,
-                        cursor, through, (int)rate, lanes, filters, jobs)).GetAwaiter().GetResult();
+                    GateScanBatch batch = await Task.Run(() => DecodeGateBatch(slice, localSeams, from,
+                        cursor, through, (int)rate, lanes, filters, jobs));
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (_analyzerClosed || generation != _finiteGateScanGeneration) return true;
                     if (batch.Failure != null) throw new InvalidOperationException(batch.Failure);
                     int si = 0;
                     foreach (CaptureEvent entry in batch.Events)
@@ -526,15 +559,41 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else GateStatusText.Text = "Raw chart with framed decoded interval · " + _gateSourceLabel;
             }
+            catch (OperationCanceledException)
+            {
+                if (!_analyzerClosed && generation == _finiteGateScanGeneration)
+                {
+                    RestorePreviousFiniteGateDisplay();
+                    GateStatusText.Text = "Finite decoded scan cancelled; prior capture retained.";
+                }
+            }
             catch (Exception ex)
             {
-                if (!publishedRaw) { _capture = null; LaneChart.ClearAll(); }
+                if (_analyzerClosed || generation != _finiteGateScanGeneration) return true;
+                // Acquisition/decode failure is transactional: the prior raw
+                // capture and chart are still the active document.
+                if (!publishedRaw) RestorePreviousFiniteGateDisplay();
                 GateStatusText.Text = "Finite decoded gate refused: " + ex.Message;
                 HintText.Text = GateStatusText.Text;
                 MessageBox.Show(this, ex.Message, "Finite decoded LA gate", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
-            _finiteGateArmed = false;
+            finally
+            {
+                if (object.ReferenceEquals(_finiteGateScanCancellation, cancellation))
+                    _finiteGateScanCancellation = null;
+                cancellation.Dispose();
+                _finiteGateScanBusy = false;
+                if (generation == _finiteGateScanGeneration) _finiteGateArmed = false;
+            }
             return true;
+        }
+
+        private void RestorePreviousFiniteGateDisplay()
+        {
+            _finiteGateArmed = false;
+            _displayIgnore = _finitePreviousIgnore;
+            _displayGateFromSeconds = _finitePreviousFrom;
+            _displayGateToSeconds = _finitePreviousTo;
         }
 
         private void DrainStoppedGate()
@@ -640,7 +699,7 @@ namespace Enf.OcsFFT.App.Views
                         _gateFailure == null ? "raw Live · no decoded Start matched"
                             : "raw Live · decoded matcher failed; ungated decode",
                         recordRateHz: _gateRate > 0 ? _gateRate : _liveRate,
-                        recordLanes: _liveLaneExtent);
+                        recordLanes: _liveLaneExtent, preserveGateDisplay: _gateFailure == null);
                     LaneChart.SetDecodedGateOverlay(null, null, 0, null);
                 }
                 if (publish)

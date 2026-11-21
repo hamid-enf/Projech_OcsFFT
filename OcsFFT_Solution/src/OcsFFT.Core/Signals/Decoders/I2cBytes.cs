@@ -103,6 +103,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int value = 0;
             int firstRise = 0;
             int lastHighLen = 0;      // R662: the last completed SCL high phase
+            int highRun = capture.Level(scl, 0) == 1 ? 1 : 0;
+            // Every SCL run is walked once. Condition detection only needs
+            // a look-ahead when SDA actually changes while SCL stays high.
+            int clockStopThrough = -1;
+            bool clockStopsCached = false;
 
             int i = 1;
             while (i < n)
@@ -119,18 +124,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     bitCount = 0;
                     value = 0;
                     lastHighLen = 0;   // R662: a new segment, a new clock
+                    highRun = 0;
+                    clockStopThrough = -1;
                     i = segmentStart + 1;
                     continue;
                 }
-                if (capture.Level(scl, i) == 0 && capture.Level(scl, i - 1) == 1)
-                {
-                    int run = 0;
-                    for (int j = i - 1; j >= segmentStart && capture.Level(scl, j) == 1; j--)
-                    {
-                        run++;
-                    }
-                    lastHighLen = run;      // R662: the clock's own scale
-                }
+                int sclNow = capture.Level(scl, i);
+                int sclBefore = capture.Level(scl, i - 1);
+                if (sclNow == 0 && sclBefore == 1)
+                    lastHighLen = highRun; // R662: the clock's own scale
+                highRun = sclNow == 1 ? (sclBefore == 1 ? highRun + 1 : 1) : 0;
                 bool sclBothHigh = capture.Level(scl, i - 1) == 1
                     && capture.Level(scl, i) == 1;
                 bool sdaFalls = capture.Level(sda, i - 1) == 1
@@ -170,19 +173,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // Both halves are CAUSAL, which is why the same law now
                 // runs on the board (i2c_feed) instead of a lookahead
                 // the streaming engine could never have.
-                int highRun = 0;
-                for (int j = i - 1; j >= segmentStart && capture.Level(scl, j) == 1; j--)
+                int margin = Math.Max(2, lastHighLen / 2);
+                bool sclPaused = false;
+                if (sclBothHigh && (sdaFalls || sdaRises))
                 {
-                    highRun++;
+                    if (i > clockStopThrough)
+                    {
+                        int j = i;
+                        while (j < segmentEnd && capture.Level(scl, j) == 1) j++;
+                        clockStopThrough = j;
+                        clockStopsCached = j == segmentEnd;
+                    }
+                    sclPaused = highRun - 1 >= margin || clockStopsCached;
                 }
-                int margin = lastHighLen / 2;
-                if (margin < 2) margin = 2;
-                bool clockStops = true;
-                for (int j = i; j < segmentEnd; j++)
-                {
-                    if (capture.Level(scl, j) == 0) { clockStops = false; break; }
-                }
-                bool sclPaused = sclBothHigh && (highRun >= margin || clockStops);
                 if (sclPaused && sdaFalls)          // START / RESTART
                 {
                     items.Add(new I2cItem(

@@ -159,6 +159,9 @@ namespace Enf.OcsFFT.Core.Capture
     {
         public double StartSeconds;
         public double EndSeconds;
+        /// <summary>Metadata from the final matched decoder byte. False for
+        /// legacy/event-source spans whose end names the last observation.</summary>
+        public bool EndIsExclusive;
         /// <summary>The decode stream it belongs to (row kind: uart-rx...).</summary>
         public string Source;
         public int? Lane;
@@ -391,6 +394,7 @@ namespace Enf.OcsFFT.Core.Capture
                         {
                             StartSeconds = starts[filled % n],
                             EndSeconds = ends,
+                            EndIsExclusive = entry.EndIsExclusive,
                             Source = runSource,
                             Lane = runLane,
                             ByteCount = n
@@ -513,6 +517,7 @@ namespace Enf.OcsFFT.Core.Capture
                     if (slot == _length) slot = 0;
                 }
                 matches.Add(new ProtocolMatch { StartSeconds = _starts[_next], EndSeconds = end,
+                    EndIsExclusive = entry.EndIsExclusive,
                     Source = entry.Source, Lane = entry.Lane, ByteCount = _length });
             }
         }

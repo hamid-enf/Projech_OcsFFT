@@ -106,6 +106,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             foreach (DecoderRow row in result.Rows)
             {
                 if (!string.Equals(row.Kind, rowKind, StringComparison.Ordinal)) continue;
+                // BREAK and framing/parity failures are not verified bytes,
+                // even when their diagnostic text begins with the target hex.
+                if (protocol == DecodeTriggerProtocol.UartByte
+                    && (row.Text == null || !row.Text.StartsWith("0x", StringComparison.Ordinal)
+                        || row.Text.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0))
+                    continue;
                 if (target >= 0
                     && !row.Text.StartsWith(formatted, StringComparison.Ordinal))
                 {

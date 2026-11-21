@@ -201,6 +201,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             var consumed = new HashSet<int>();
             int bitCount = 0, current = 0;
+            int bytesSinceReset = 0;
             long byteStart = 0, lastBitEnd = 0;
             for (int r = 0; r < runs.Count; r++)
             {
@@ -224,6 +225,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     if (bitCount > 0) AddIncomplete(result, lane, fs, byteStart, lastBitEnd, bitCount);
                     bitCount = 0; current = 0; aligned = true;
+                    bytesSinceReset = 0;
                     double windowEnd = run.End + resetSamples;
                     bool completeWindow = windowEnd <= segmentEnd;
                     bool ambiguous = false;
@@ -239,7 +241,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         }
                         double duration = (candidate.End - candidate.Start) / fs;
                         if (duration >= resetSeconds) { ambiguous = true; break; }
-                        if (duration >= PresenceMinSeconds) { presence = r2; break; }
+                        if (duration >= Math.Min(PresenceMinSeconds, resetSeconds * 0.1)) { presence = r2; break; }
                     }
                     int resetUsWhole = (int)Math.Round(lengthSeconds * 1e6);
                     if (presence >= 0)
@@ -283,7 +285,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (bitCount == 8)
                 {
                     int value = current & 0xFF;
-                    string command = OneWire.CommandName(value);
+                    // A ROM opcode is only a command immediately after Reset;
+                    // subsequent payload bytes may coincidentally equal 0x33.
+                    string command = bytesSinceReset++ == 0 ? OneWire.CommandName(value) : null;
                     string text = command != null
                         ? "0x" + value.ToString("X2", CultureInfo.InvariantCulture) + " '" + command + "'"
                         : "0x" + value.ToString("X2", CultureInfo.InvariantCulture);

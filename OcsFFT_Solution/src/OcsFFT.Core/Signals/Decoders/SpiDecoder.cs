@@ -932,7 +932,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + "first words, in order. Narrow the gate to list a later part of "
                     + "the transfer.");
             }
-            if (longestTransactionWords > 0)
+            if (transactionsSeen > 0 && longestTransactionWords > 0)
             {
                 // Not a warning: a MEASUREMENT, which this decoder has
                 // never reported. "The CS frame held N words" is the only
@@ -1004,14 +1004,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (droppedPartialWords > 0)
             {
                 result.AddCountedWarning(
-                    "SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": ",
-                    droppedPartialWords,
-                    " transaction(s) ended mid-word; "
-                    + droppedPartialBits.ToString(CultureInfo.InvariantCulture)
-                    + " sampled bit(s) were discarded and produce no row. "
-                    + "The board's decoder reports these as a CS-break word, "
-                    + "so the same capture yields a different row count "
-                    + "depending on where it was decoded.");
+                    new string[] { "SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": ",
+                        " transaction(s) ended mid-word; ",
+                        " sampled bit(s) were discarded and produce no row. "
+                            + "The board's decoder reports these as a CS-break word, "
+                            + "so the same capture yields a different row count "
+                            + "depending on where it was decoded." },
+                    new long[] { droppedPartialWords, droppedPartialBits });
             }
             if (samplingTransitions > 0)
             {

@@ -2002,6 +2002,7 @@ namespace Enf.OcsFFT.Transport
         // Scripted logic replies used by LogicTriggerTransportTests. They
         // exercise the real command/response parser, not physical hardware.
         public byte LogicStreamArmStatus = EnfProtocol.StBadCmd;
+        public byte LogicStopStatus = EnfProtocol.StOk; // scripted STOP ACK fault injection
         public bool DecodeSupported;
         public bool DecodeStatsSupported;
         public bool DecodeArmed;
@@ -2519,8 +2520,10 @@ namespace Enf.OcsFFT.Transport
                     break;
                 }
                 case EnfProtocol.CmdLogicArm:
-                case EnfProtocol.CmdLogicStop:
                     Respond(cmd, seq, EnfProtocol.StOk, new byte[0]);
+                    break;
+                case EnfProtocol.CmdLogicStop:
+                    Respond(cmd, seq, LogicStopStatus, new byte[0]);
                     break;
                 case EnfProtocol.CmdLogicBlock:
                 {

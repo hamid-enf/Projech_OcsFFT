@@ -161,6 +161,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 result.Error = "The clock and TMS lanes must differ.";
                 return result;
             }
+            if ((tdi.HasValue && (tdi.Value == tck.Value || tdi.Value == tms.Value))
+                || (tdo.HasValue && (tdo.Value == tck.Value || tdo.Value == tms.Value)))
+            {
+                result.Error = "TCK/TMS and mapped data lanes must not overlap.";
+                return result;
+            }
 
             double fs = capture.SampleRateHz;
             uint[] words = capture.Words;
@@ -184,19 +190,24 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             if (rising.Count >= 2)
             {
-                int minPeriod = int.MaxValue;
+                var periods = new List<int>();
                 for (int e = 1; e < rising.Count; e++)
                 {
                     int segmentStart, segmentEnd;
                     LogicFilter.SegmentBoundsAt(words.Length, rising[e], seams, out segmentStart, out segmentEnd);
                     if (rising[e - 1] < segmentStart) continue;
                     int period = rising[e] - rising[e - 1];
-                    if (period < minPeriod) minPeriod = period;
+                    periods.Add(period);
                 }
-                if (minPeriod < 4)
+                // One short glitch must not reject a well-sampled clock.
+                // A lower quartile still refuses a sustained too-fast clock.
+                periods.Sort();
+                int periodEstimate = periods.Count == 0 ? int.MaxValue
+                    : periods[periods.Count < 4 ? periods.Count / 2 : periods.Count / 4];
+                if (periodEstimate < 4)
                 {
                     result.Error = "the TCK is too fast for this rate (a period spans "
-                        + minPeriod.ToString(CultureInfo.InvariantCulture)
+                        + periodEstimate.ToString(CultureInfo.InvariantCulture)
                         + " sample(s) \u2014 4+ needed).";
                     return result;
                 }
@@ -384,7 +395,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (haveTdo) text += (haveTdi ? " · " : ", ") + "TDO " + tdoHex;
             result.Rows.Add(new DecoderRow(startEdge / fs, (endEdge + 1) / fs,
                 isIr ? "jtag-ir" : "jtag-dr", text + uncertainty));
-            string label = which + " " + (haveTdi ? tdiHex : tdoHex) + uncertainty;
+            string label = which + (haveTdi || haveTdo
+                ? " " + (haveTdi ? tdiHex : tdoHex) : " (no TDI/TDO)") + uncertainty;
             result.Annotations.Add(new DecoderAnnotation(startEdge / fs,
                 (endEdge + 1) / fs, tmsLane, label));
             tdiBits.Clear();

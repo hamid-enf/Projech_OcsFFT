@@ -66,9 +66,12 @@ class FrozenDecoderGuides(unittest.TestCase):
         self.assertIn('return record && (oldest > start || newest - start > maximum);', policy)
         self.assertIn('return Math.Max(start, Math.Max(oldest, after - maximum));', policy)
         self.assertIn('DecodedGateRetention.RecordLost(_gateRecord', gate)
-        self.assertIn('DecodedGateRetention.FirstVisible(_gateRecord', gate)
-        self.assertIn('int maximum = _gateRecord ? (int)LaSessionFile.MaxLaWords : _liveFreezeLimitSamples;', gate)
-        self.assertIn('if (_gateRecord || _gate == null || !_gate.Started) LaneChart.ClearAll();', gate)
+        self.assertIn('DecodedGateRetention.RecordLost(_gateRecord', gate)
+        # Display always uses the bounded retained tail; a Record is sliced
+        # separately from Start..End, never from that display tail.
+        self.assertIn('int maximum = _liveFreezeLimitSamples;', gate)
+        self.assertIn('selected = _liveRecord.SliceAbsolute(_gate.StartSample, selectedAfter,', gate)
+        self.assertIn('SaveGateInterval(_gateFile, selected, selectedSeams,', gate)
         self.assertNotIn('The first decoded interval exceeded retained capacity or the 50,000,000-word .enfla limit.', gate)
 
     def test_decoded_filter_opens_once_and_ignores_only_published_values(self):
@@ -80,11 +83,14 @@ class FrozenDecoderGuides(unittest.TestCase):
         self.assertIn('DecodedValueIgnoreFilter.Parse(GateIgnoreBox.Text)', gate)
         self.assertIn('DecodedValueIgnoreFilter.Parse(GateIgnoreBox.Text)', app)
         self.assertIn('_gate.Started && !_gate.RequiresEnd', gate)
-        self.assertIn('foreach (DecoderInstanceCfg inst in _instances) inst.LastResult = null;', app)
-        self.assertIn('if (_liveDirty && (_gateStart == null || (_gate != null && _gate.Started)))', app)
+        self.assertIn('foreach (DecoderInstanceCfg inst in _instances)', app)
+        self.assertIn('inst.LastResult = null;', app)
+        self.assertIn('inst.LastResultCapture = null;', app)
+        self.assertIn('if (_liveDirty && (_gateStart == null || (_gate != null && _gate.Started)', app)
+        self.assertIn('|| !_displayIgnore.IsEmpty))', app)
         self.assertIn('if (result != null && !_displayIgnore.IsEmpty)', app)
         self.assertLess(app.index('_displayIgnore.Apply(result)'), app.index('inst.LastResult = result;'))
-        self.assertIn('firstWindowSample += skip;', app)
+        self.assertIn('long firstWindowSample = absoluteBase + heldCount - wordCount;', app)
         self.assertIn('liveTimeOffset = Math.Max(0.0, firstWindowSample)', app)
         self.assertIn('DecodedGateCondition.TryReadNumber', core)
         self.assertIn('result.Annotations.RemoveAll', core)
@@ -124,7 +130,8 @@ class FrozenDecoderGuides(unittest.TestCase):
         self.assertIn('error ? a.StartSeconds : a.EndSeconds', logic)
         self.assertIn('if (a.Lane < 0 || a.Lane >= capture.LaneCount) continue;', logic)
         self.assertIn('lane >= 0 && _visibleRows[i].Lane >= 0', logic)  # guard against wrong-lane table selection
-        self.assertIn('!_instances[instance].LastResult.Rows.Contains(_visibleRows[i])', logic)
+        self.assertIn('!ownedRows.Contains(_visibleRows[i])', logic)
+        self.assertIn('SelectDecoderPage(instance, false)', logic)
 
 
 if __name__ == '__main__':

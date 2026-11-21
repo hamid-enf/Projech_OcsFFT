@@ -162,12 +162,35 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 NecRun space = runs[i + 1];
                 double spaceMicros = Micros(space.Length, fs);
-                bool afterShort = i + 2 < runs.Count && runs[i + 2].Level == 0
+                bool afterShort = !space.SeamEnded && i + 2 < runs.Count && runs[i + 2].Level == 0
                     && Micros(runs[i + 2].Length, fs) < leaderLo;
                 bool inFspace = spaceMicros >= fspaceLo && spaceMicros <= fspaceHi;
+                bool repeatSpace = spaceMicros >= rspaceLo && spaceMicros <= RspaceUs * (1 + tol);
+                if (repeatSpace && afterShort && !space.SeamEnded
+                    && !runs[i + 2].SeamEnded)
+                {
+                    NecRun tail = runs[i + 2];
+                    double tailUs = Micros(tail.Length, fs);
+                    if (tailUs >= burstLo && tailUs <= burstHi)
+                    {
+                        int endSample = tail.Start + tail.Length;
+                        result.Rows.Add(new DecoderRow(start / fs, endSample / fs,
+                            "nec-repeat", "repeat"));
+                        result.Annotations.Add(new DecoderAnnotation(start / fs,
+                            endSample / fs, ir.Value, "repeat"));
+                        i += 3;
+                        continue;
+                    }
+                }
                 if (afterShort && !inFspace)
                 {
                     AddError(result, runs, i + 1, "bad leader space " + Ms(space.Length, fs), fs);
+                    i += 2;
+                    continue;
+                }
+                if (space.SeamEnded)
+                {
+                    AddError(result, runs, i + 1, "cut at a capture gap", fs);
                     i += 2;
                     continue;
                 }
@@ -213,6 +236,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (j + 1 >= runs.Count) { failure = "cut"; break; }
                     NecRun bitSpace = runs[j + 1];
                     double bitMicros = Micros(bitSpace.Length, fs);
+                    if (bitSpace.SeamEnded)
+                    {
+                        failure = "cut at a capture gap";
+                        offender = j + 1;
+                        break;
+                    }
                     if (bitSpace.Level != 1)
                     {
                         failure = "erratic bit space " + Ms(bitSpace.Length, fs);
@@ -245,7 +274,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     else
                     {
                         double trailingMicros = Micros(runs[j].Length, fs);
-                        if (runs[j].Level != 0 || trailingMicros < burstLo || trailingMicros > burstHi)
+                        if (runs[j].SeamEnded)
+                        {
+                            failure = "cut at a capture gap";
+                            offender = j;
+                        }
+                        else if (runs[j].Level != 0 || trailingMicros < burstLo || trailingMicros > burstHi)
                         {
                             failure = "missing trailing burst (" + Ms(runs[j].Length, fs) + ")";
                             offender = j;
@@ -283,6 +317,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     ir.Value, Hex(addr) + ":" + Hex(cmd)));
                 i = j + 1;
             }
+            // Surface typed decoder faults on the actual wire, not just in
+            // the text table. The point marker is never a fabricated frame.
+            var markedErrors = new HashSet<double>();
+            foreach (DecoderAnnotation a in result.Annotations)
+                if (a.Label == "ERR") markedErrors.Add(a.StartSeconds);
+            foreach (DecoderRow fault in result.Rows)
+                if (fault.Kind == "nec-error" && markedErrors.Add(fault.StartSeconds))
+                    result.Annotations.Add(new DecoderAnnotation(fault.StartSeconds,
+                        fault.StartSeconds, ir.Value, "ERR"));
             return result;
         }
 

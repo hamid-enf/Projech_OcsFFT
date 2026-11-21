@@ -259,13 +259,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     {
                         channel = wordWs == 1 ? "L" : "R";
                     }
-                    string hex = "0x" + value.ToString("X", CultureInfo.InvariantCulture);
+                    string hex = "0x" + unchecked((uint)value).ToString("X", CultureInfo.InvariantCulture);
+                    int signedValue = (value << (32 - wordBits)) >> (32 - wordBits);
                     string uncertainty = wordUncertain ? " [uncertain: clock/data or WS transition]" : "";
                     result.Rows.Add(new DecoderRow(startRise / fs, (lastRise + 1) / fs,
                         "i2s-word", channel + " " + hex + " · "
-                        + value.ToString(CultureInfo.InvariantCulture) + uncertainty));
+                        + signedValue.ToString(CultureInfo.InvariantCulture) + uncertainty));
                     result.Annotations.Add(new DecoderAnnotation(startRise / fs,
-                        (lastRise + 1) / fs, sd.Value, channel + " " + hex + uncertainty));
+                        (lastRise + 1) / fs, sd.Value, channel + " " + hex
+                            + (wordUncertain ? "?" : "")));
                     if (!wordUncertain && ObservedClockBitGuide.SameSegment(capture, wordEdges[0],
                         wordEdges[wordBits - 1], seams))
                     {

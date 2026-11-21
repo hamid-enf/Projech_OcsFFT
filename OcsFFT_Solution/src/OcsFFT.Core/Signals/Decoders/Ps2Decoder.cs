@@ -122,19 +122,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 result.Warnings.Add("PS/2 capture has discontinuities: partial frames stop at seams; later frame alignment is uncertain and missing time is unknown.");
             if (falling.Count >= 2)
             {
-                int minPeriod = int.MaxValue;
+                var periods = new List<int>();
                 int rateSeam = 0;
                 for (int e = 1; e < falling.Count; e++)
                 {
                     while (rateSeam < seams.Length && seams[rateSeam] <= falling[e - 1]) rateSeam++;
                     if (rateSeam < seams.Length && seams[rateSeam] <= falling[e]) continue;
                     int period = falling[e] - falling[e - 1];
-                    if (period < minPeriod) minPeriod = period;
+                    periods.Add(period);
                 }
-                if (minPeriod < 4)
+                periods.Sort();
+                int periodEstimate = periods.Count == 0 ? int.MaxValue
+                    : periods[periods.Count < 4 ? periods.Count / 2 : periods.Count / 4];
+                if (periodEstimate < 4)
                 {
                     result.Error = "the clock is too fast for this rate (a period spans "
-                        + minPeriod.ToString(CultureInfo.InvariantCulture)
+                        + periodEstimate.ToString(CultureInfo.InvariantCulture)
                         + " sample(s) \u2014 4+ needed).";
                     return result;
                 }
@@ -259,6 +262,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (result.BitAnnotations.Count >= ObservedClockBitGuide.MaxAnnotations)
                 result.Warnings.Add("PS/2 bit guides are capped at the first "
                     + ObservedClockBitGuide.MaxAnnotations + "; later cells may be missing, even in Live.");
+            // Surface typed decoder faults on the actual wire, not just in
+            // the text table. The point marker is never a fabricated frame.
+            var markedErrors = new HashSet<double>();
+            foreach (DecoderAnnotation a in result.Annotations)
+                if (a.Label == "ERR") markedErrors.Add(a.StartSeconds);
+            foreach (DecoderRow fault in result.Rows)
+                if (fault.Kind == "ps2-desync" && markedErrors.Add(fault.StartSeconds))
+                    result.Annotations.Add(new DecoderAnnotation(fault.StartSeconds,
+                        fault.StartSeconds, dat.Value, "ERR"));
             return result;
         }
 

@@ -79,6 +79,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// <summary>"read holding registers (0x03)" / "unknown function (0x41)".</summary>
         public static string FunctionText(int functionCode)
         {
+            if (functionCode >= 0x80 && functionCode <= 0xFF)
+                return "exception to " + FunctionText(functionCode & 0x7F);
             string name;
             switch (functionCode)
             {
@@ -151,6 +153,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
             int? tx = config.LaneOf(TxPin);
+            if (tx == rx)
+            {
+                result.Error = "RX and TX must be different physical lanes.";
+                return result;
+            }
             if (tx != null && (tx.Value < 0 || tx.Value >= capture.LaneCount))
             {
                 result.Error = TxPin + " lane " + tx.Value + " is outside this capture's 0.."
@@ -286,7 +293,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     double startSeconds = clean[i].StartSample / fs;
                     double endSeconds = clean[j].EndSample / fs;
                     result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
-                        "RTU frame may be incomplete at capture discontinuity"));
+                        "RTU frame may be incomplete at capture discontinuity", lane));
                     result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                 }
                 else
@@ -323,18 +330,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (count < 4)
             {
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
-                    "RTU frame too short (" + count + " bytes)"));
+                    "RTU frame too short (" + count + " bytes)", lane));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                 return;
             }
             if (count > 256)
             {
-                result.Rows.Add(new DecoderRow(startSeconds,
-                    items[from + 255].EndSample / fs, "error",
-                    "RTU frame exceeds 256 bytes — split"));
+                // One diagnostic and one bounded stack frame per group,
+                // even for millions of bytes without an idle interval.
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
+                    "RTU frame exceeds 256 bytes (" + count + " bytes)" , lane));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds,
-                    items[from + 255].EndSample / fs, lane, "ERR"));
-                JudgeRtu(items, from + 256, to, fs, lane, kind, result);
+                    endSeconds, lane, "ERR"));
                 return;
             }
             int addr = items[from].Value;
@@ -351,7 +358,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (want == got)
             {
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
-                    head + "CRC OK"));
+                    head + "CRC OK", lane));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane,
                     addr.ToString("X2", CultureInfo.InvariantCulture) + " "
                     + function.ToString("X2", CultureInfo.InvariantCulture)));
@@ -360,7 +367,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                     head + "CRC error (want 0x" + want.ToString("X4", CultureInfo.InvariantCulture)
-                    + ", got 0x" + got.ToString("X4", CultureInfo.InvariantCulture) + ")"));
+                    + ", got 0x" + got.ToString("X4", CultureInfo.InvariantCulture) + ")", lane));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
             }
         }
@@ -398,6 +405,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
+            result.RestrictCountsTo(config.CountedOwnedStart, config.CountedOwnedEnd);
 
             int? rx = config.LaneOf(RxPin);
             if (rx == null)
@@ -412,6 +420,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
             int? tx = config.LaneOf(TxPin);
+            if (tx == rx)
+            {
+                result.Error = "RX and TX must be different physical lanes.";
+                return result;
+            }
             if (tx != null && (tx.Value < 0 || tx.Value >= capture.LaneCount))
             {
                 result.Error = TxPin + " lane " + tx.Value + " is outside this capture's 0.."
@@ -469,23 +482,37 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     i++;
                     continue;
                 }
+                if (!items[i].StopHigh) { i++; continue; }
                 int startIdx = i;
                 int segmentStart, segmentEnd;
                 LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)items[i].StartSample,
                     seams, out segmentStart, out segmentEnd);
                 int j = i + 1;
                 bool closed = false;
+                int badStop = -1;
                 while (j < items.Count && items[j].StartSample < segmentEnd)
                 {
+                    if (!items[j].StopHigh) { badStop = j; break; }
                     int v = items[j].Value;
                     if (v == 0x3A) break;          // a ':' restarts the frame
                     if (v == 0x0D && j + 1 < items.Count
                         && items[j + 1].StartSample < segmentEnd && items[j + 1].Value == 0x0A)
                     {
+                        if (!items[j + 1].StopHigh) { badStop = j + 1; break; }
                         closed = true;
                         break;
                     }
                     j++;
+                }
+                if (badStop >= 0)
+                {
+                    double startTime = items[startIdx].StartSample / fs;
+                    double endTime = items[badStop].EndSample / fs;
+                    result.Rows.Add(new DecoderRow(startTime, endTime, "error",
+                        "ASCII frame: UART stop bit low", lane));
+                    result.Annotations.Add(new DecoderAnnotation(startTime, endTime, lane, "ERR"));
+                    i = badStop + 1;
+                    continue;
                 }
                 if (!closed)
                 {
@@ -507,7 +534,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     result.Rows.Add(new DecoderRow(items[startIdx].StartSample / fs,
                         errorEnd / fs, "error", interrupted
                             ? "ASCII frame interrupted by capture discontinuity"
-                            : "ASCII frame: missing CRLF (unterminated)"));
+                            : "ASCII frame: missing CRLF (unterminated)", lane));
                     result.Annotations.Add(new DecoderAnnotation(
                         items[startIdx].StartSample / fs,
                         errorEnd / fs, lane, "ERR"));
@@ -536,7 +563,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         ? " '" + (char)digit + "'" : "";
                     result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                         "ASCII frame: non-hex byte 0x"
-                        + digit.ToString("X2", CultureInfo.InvariantCulture) + printable));
+                        + digit.ToString("X2", CultureInfo.InvariantCulture) + printable, lane));
                     result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                     return;
                 }
@@ -544,7 +571,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (digits.Count % 2 != 0)
             {
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
-                    "ASCII frame: odd hex digit count (" + digits.Count + ")"));
+                    "ASCII frame: odd hex digit count (" + digits.Count + ")", lane));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                 return;
             }
@@ -556,7 +583,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (data.Count < 3)
             {
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
-                    "ASCII frame too short (" + data.Count + " bytes)"));
+                    "ASCII frame too short (" + data.Count + " bytes)", lane));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                 return;
             }
@@ -574,7 +601,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (want == got)
             {
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
-                    head + "LRC OK"));
+                    head + "LRC OK", lane));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane,
                     addr.ToString("X2", CultureInfo.InvariantCulture) + " "
                     + function.ToString("X2", CultureInfo.InvariantCulture)));
@@ -583,7 +610,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
                     head + "LRC error (want 0x" + want.ToString("X2", CultureInfo.InvariantCulture)
-                    + ", got 0x" + got.ToString("X2", CultureInfo.InvariantCulture) + ")"));
+                    + ", got 0x" + got.ToString("X2", CultureInfo.InvariantCulture) + ")", lane));
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
             }
         }

@@ -92,12 +92,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             public readonly int Level;
             public readonly long StartSample;
             public readonly long EndSample;
+            public readonly bool SeamAfter;
 
-            public CanBit(int level, long startSample, long endSample)
+            public CanBit(int level, long startSample, long endSample, bool seamAfter = false)
             {
                 Level = level;
                 StartSample = startSample;
                 EndSample = endSample;
+                SeamAfter = seamAfter;
             }
         }
 
@@ -147,6 +149,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 _frameStart = frameStart;
             }
 
+            private void CheckNext(string field)
+            {
+                if (Index >= _bits.Count) throw new IncompleteException(field);
+                if (Index > _frameStart && _bits[Index - 1].SeamAfter)
+                    throw new IncompleteException("capture gap");
+            }
+
             public int[] Take(int count, string field)
             {
                 var output = new int[count];
@@ -154,7 +163,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     if (Stuffing && Run == 5)
                     {
-                        if (Index >= _bits.Count) throw new IncompleteException(field);
+                        CheckNext(field);
                         int stuffBit = _bits[Index].Level;
                         if (stuffBit == Last)
                         {
@@ -172,7 +181,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         Last = stuffBit;
                         Run = 1;
                     }
-                    if (Index >= _bits.Count) throw new IncompleteException(field);
+                    CheckNext(field);
                     int level = _bits[Index].Level;
                     output[n] = level;
                     Kept.Add(level);
@@ -195,7 +204,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 var output = new int[count];
                 for (int n = 0; n < count; n++)
                 {
-                    if (Index >= _bits.Count) throw new IncompleteException(field);
+                    CheckNext(field);
                     output[n] = _bits[Index].Level;
                     Index++;
                 }
@@ -204,6 +213,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
             public void StopStuffing()
             {
+                // Dynamic stuffing includes the very last CRC sequence bit.
+                // If it completes a five-run, the complementary wire bit
+                // precedes the (unstuffed) CRC delimiter.
+                if (Stuffing && Run == 5)
+                {
+                    CheckNext("CRC stuff");
+                    if (_bits[Index].Level == Last) throw new StuffException((int)(Index - _frameStart));
+                    Index++;
+                }
                 Stuffing = false;
             }
         }
@@ -294,12 +312,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 int j = i;
                 while (j < segEnd && (((words[j] & mask) != 0u) ? 1 : 0) == level) j++;
                 long length = j - i;
-                int k = Math.Max(1, (int)Math.Round(length / samplesPerBit));
+                long estimated = Math.Max(1L, (long)Math.Round(length / samplesPerBit));
+                int k = (int)Math.Min(level == 1 ? 16L : 32L, estimated);
                 for (long b = 0; b < k; b++)
                 {
-                    long start = i + (b * length) / k;
-                    long end = i + ((b + 1) * length) / k;
-                    bits.Add(new CanBit(level, start, end));
+                    // Preserve the leading EOF/IFS bit times exactly;
+                    // aggregate only the far idle tail, never stretch the
+                    // first seven EOF cells to cover an entire idle run.
+                    long start = estimated > k && b > 0
+                        ? i + (long)Math.Round(b * samplesPerBit)
+                        : i + (b * length) / k;
+                    long end = estimated > k && b < k - 1
+                        ? i + (long)Math.Round((b + 1) * samplesPerBit)
+                        : i + ((b + 1) * length) / k;
+                    bits.Add(new CanBit(level, start, end,
+                        b == k - 1 && SeamRuns.EndsAtSeam(seams, j, n)));
                 }
                 i = j;
             }

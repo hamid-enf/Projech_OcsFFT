@@ -117,6 +117,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + " but this capture has " + capture.LaneCount + " lanes.";
                 return result;
             }
+            if (clk != null && clk.Value >= d0.Value && clk.Value < d0.Value + width)
+            {
+                result.Error = "The clock lane must differ from all bus data lanes.";
+                return result;
+            }
             if (enable != null && ((enable.Value >= d0.Value && enable.Value < d0.Value + width)
                 || (clk != null && enable.Value == clk.Value)))
             {
@@ -191,8 +196,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     seamCursor++;
                     if (activeStart >= 0)
                     {
-                        spans.Add(new BusSpan(activeStart, i, activeValue, activeUncertain));
+                        if (spans.Count < RowCap)
+                            spans.Add(new BusSpan(activeStart, i, activeValue, activeUncertain));
+                        else capped = true;
                         activeStart = -1;
+                        if (capped) break;
                     }
                 }
                 bool observed = clk == null;
@@ -215,8 +223,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     || ((((words[i] >> enable.Value) & 1u) != 0u) == (enableLevel == "high"));
                 if (!enabled && activeStart >= 0)
                 {
-                    spans.Add(new BusSpan(activeStart, i, activeValue, activeUncertain));
+                    if (spans.Count < RowCap)
+                        spans.Add(new BusSpan(activeStart, i, activeValue, activeUncertain));
+                    else capped = true;
                     activeStart = -1;
+                    if (capped) break;
                 }
                 if (!observed || !enabled) continue;
                 int value = (int)((words[i] >> d0.Value) & mask);
@@ -245,6 +256,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         }
                     }
                 }
+                else if (clk != null && result.CountsSample(i))
+                    omittedGuides += width;
                 // A bus level changing in the sampling interval is visible,
                 // but the physical order of clock and data is not. Separate
                 // certainty changes even for equal adjacent sampled values.
@@ -253,14 +266,23 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (uncertain) coincidentDataEdges++;
                 if (activeStart < 0 || value != activeValue || uncertain != activeUncertain)
                 {
-                    if (activeStart >= 0) spans.Add(new BusSpan(activeStart, i, activeValue, activeUncertain));
+                    if (activeStart >= 0)
+                    {
+                        if (spans.Count < RowCap)
+                            spans.Add(new BusSpan(activeStart, i, activeValue, activeUncertain));
+                        else capped = true;
+                    }
                     if (spans.Count >= RowCap) { capped = true; break; }
                     activeStart = i;
                     activeValue = value;
                     activeUncertain = uncertain;
                 }
             }
-            if (!capped && activeStart >= 0) spans.Add(new BusSpan(activeStart, n, activeValue, activeUncertain));
+            if (!capped && activeStart >= 0)
+            {
+                if (spans.Count < RowCap) spans.Add(new BusSpan(activeStart, n, activeValue, activeUncertain));
+                else capped = true;
+            }
 
             // R655 (R-06): the cells the guide refused, named.
             // R627: omitted cells are a COUNT -- they add across merged
@@ -283,7 +305,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 BusSpan span = spans[k];
                 string text = FormatValue(span.Value, width, format)
                     + (span.Uncertain ? " [uncertain: clock/data transition]" : "");
-                result.Rows.Add(new DecoderRow(span.Start / fs, span.End / fs, "bus", text));
+                result.Rows.Add(new DecoderRow(span.Start / fs, span.End / fs, "bus", text, d0.Value));
                 result.Annotations.Add(new DecoderAnnotation(span.Start / fs, span.End / fs, d0.Value, text));
             }
             if (capped && result.Rows.Count > 0)

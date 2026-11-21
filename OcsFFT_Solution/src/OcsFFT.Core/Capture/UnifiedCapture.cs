@@ -66,6 +66,10 @@ namespace Enf.OcsFFT.Core.Capture
         /// covers [TimeSeconds..EndSeconds] — a protocol frame, a region, a violation
         /// window. R98; the file key "end" is additive, schema stays 2.</summary>
         public double? EndSeconds;
+        /// <summary>In-memory decoder metadata: EndSeconds is the first
+        /// sample AFTER the word, not the last observed edge. Not a session
+        /// serialization change; ordinary timeline spans are unchanged.</summary>
+        public bool EndIsExclusive;
         /// <summary>"trigger" | "decode" | "measurement" | "annotation" | "error" | "user" (extensible).</summary>
         public string Kind;
         /// <summary>What produced it ("uart", "spi", "user", ...).</summary>

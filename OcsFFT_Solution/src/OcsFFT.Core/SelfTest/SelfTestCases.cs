@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -12194,6 +12194,22 @@ namespace Enf.OcsFFT.Core
                     "LA display: capped full-duplex rows and guides keep the newest time on both lanes");
             }
 
+            {
+                var manyCells = new DecoderResult();
+                for (int t = 0; t < 3; t++)
+                {
+                    manyCells.Rows.Add(new DecoderRow(t, t + 1, "uart-rx", "byte"));
+                    for (int b = 0; b < 10; b++)
+                        manyCells.BitAnnotations.Add(new DecoderAnnotation(t + b / 10.0,
+                            t + (b + 1) / 10.0, 0, "bit"));
+                }
+                DecoderDisplayOrder.KeepLatest(manyCells, 2);
+                SelfTest.Check(manyCells.Rows.Count == 2
+                    && manyCells.BitAnnotations.Count == 20
+                    && manyCells.BitAnnotations[0].StartSeconds == 1,
+                    "v14 Live row cap retains all bit guides for retained bytes, not just two bits");
+            }
+
             // SPI cell boundaries come from observed launch-clock edges,
             // not CS framing or sample spacing extrapolated into an unknown future.
             {
@@ -24200,9 +24216,22 @@ VAL_ 300 Bbb 0 ""x"" ;
                 new LogicCapture(LinWire(new[] { frame }), fs, lanes), LinConfig(baud));
             SelfTest.Check(golden.Error == null && golden.Rows.Count == 1
                 && golden.Rows[0].Kind == "lin"
-                && golden.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes \u00b7 classic checksum OK",
+                && golden.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes [2A 01] \u00b7 classic checksum OK",
                 "lin golden: break + 55 + 50 + 2A 01 + ck -> one OK row (kind + text)",
                 golden.Error ?? ("rows " + golden.Rows.Count));
+            int[] diagnostic = { 0x55, Lin.ProtectedId(0x3C), 0x2A, 0x01,
+                Lin.Checksum(false, Lin.ProtectedId(0x3C), new[] { 0x2A, 0x01 }) };
+            DecoderResult diag = lin.Decode(new LogicCapture(
+                LinWire(new[] { diagnostic }), fs, lanes), LinConfig(baud, "enhanced"));
+            SelfTest.Check(diag.Error == null && diag.Rows.Count == 1
+                && diag.Rows[0].Kind == "lin" && diag.Rows[0].Text.Contains("classic checksum OK"),
+                "v14 LIN diagnostic PID 0x3C uses classic checksum even in enhanced mode");
+            DecoderResult auto20k = lin.Decode(new LogicCapture(
+                LinWire(new[] { frame }, 650, 50), fs, lanes), LinConfigText(20000, "auto"));
+            SelfTest.Check(auto20k.Error == null && auto20k.Rows.Count == 1
+                && auto20k.Rows[0].Kind == "lin",
+                "v14 LIN auto finds 13-bit BREAK at 20 kbaud (not the 9600 fallback floor)",
+                auto20k.Error ?? (auto20k.Rows.Count > 0 ? auto20k.Rows[0].Text : "no row"));
             var linGapped = new LogicCapture(LinWire(new[] { frame, frame }), fs, lanes)
                 { SegmentStarts = new[] { 500 } };
             DecoderResult linSplit = lin.Decode(linGapped, LinConfig(baud));
@@ -24234,7 +24263,7 @@ VAL_ 300 Bbb 0 ""x"" ;
             DecoderResult enhanced = lin.Decode(
                 new LogicCapture(LinWire(new[] { enhFrame }), fs, lanes), LinConfig(baud, "enhanced"));
             SelfTest.Check(enhanced.Error == null && enhanced.Rows.Count == 1
-                && enhanced.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes \u00b7 enhanced checksum OK",
+                && enhanced.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes [2A 01] \u00b7 enhanced checksum OK",
                 "lin enhanced: the enhanced option folds the PID into the checksum");
             int[] badSync = { 0x54, 0x50, 0x2A, 0x01, ckClassic };
             DecoderResult syncErr = lin.Decode(
@@ -24263,7 +24292,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                 new LogicCapture(LinWire(new[] { badCk }), fs, lanes), LinConfig(baud));
             SelfTest.Check(ckErr.Error == null && ckErr.Rows.Count == 1
                 && ckErr.Rows[0].Kind == "error"
-                && ckErr.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes \u00b7 classic checksum error (want 0xD4, got 0xD5)",
+                && ckErr.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes [2A 01] \u00b7 classic checksum error (want 0xD4, got 0xD5)",
                 "lin checksum error: a flipped byte -> want/got - never dropped");
             int[] shortFrame = { 0x55, 0x50, 0x2A };
             DecoderResult shortRows = lin.Decode(
@@ -24306,7 +24335,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                 LinConfigLength(baud, "auto"));
             bool auto4Ok = auto4.Error == null && auto4.Rows.Count == 1
                 && auto4.Rows[0].Kind == "lin"
-                && auto4.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 4 data bytes \u00b7 classic checksum OK";
+                && auto4.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 4 data bytes [11 22 33 44] \u00b7 classic checksum OK";
             DecoderResult autoFixed = lin.Decode(
                 new LogicCapture(LinWire(new[] { frameAuto4 }), fs, lanes), LinConfig(baud));
             bool fixedTrap = autoFixed.Error == null && autoFixed.Rows.Count == 2
@@ -24350,6 +24379,13 @@ VAL_ 300 Bbb 0 ""x"" ;
                     }
                 }
             }
+            DecoderResult repeatedOpcode = wire.Decode(new LogicCapture(
+                OneWireWire(500, 100, new[] { 0x33, 0x33 }, new int[0]), fs, lanes),
+                WireConfig());
+            SelfTest.Check(repeatedOpcode.Error == null && repeatedOpcode.Rows.Count >= 3
+                && repeatedOpcode.Rows[1].Text.Contains("read ROM")
+                && repeatedOpcode.Rows[2].Text == "0x33",
+                "v14 1-Wire: payload byte 0x33 after ROM command is data, not another command");
             SelfTest.Check(demoOk,
                 "onewire golden: reset+presence, 0x33 'read ROM', the 8 ROM bytes (the last equals RomCrc8 of the first seven - the self-consistency pin)",
                 demo.Error ?? ("rows " + demo.Rows.Count));
@@ -24463,7 +24499,8 @@ VAL_ 300 Bbb 0 ""x"" ;
         /// <summary>A LIN wire: per frame, a break (breakSamples of low), a
         /// 2-bit delimiter, then 8N1 bytes at 10 samples per bit; a 100-sample
         /// idle lead, 2 idle bits between frames, a 100-sample tail.</summary>
-        private static uint[] LinWire(int[][] frames, int breakSamples = 130)
+        private static uint[] LinWire(int[][] frames, int breakSamples = 130,
+            int bitSamples = 10)
         {
             var levels = new List<int>();
             for (int i = 0; i < 100; i++) levels.Add(1);
@@ -24471,10 +24508,10 @@ VAL_ 300 Bbb 0 ""x"" ;
             {
                 if (f > 0)
                 {
-                    for (int i = 0; i < 20; i++) levels.Add(1);
+                    for (int i = 0; i < 2 * bitSamples; i++) levels.Add(1);
                 }
                 for (int i = 0; i < breakSamples; i++) levels.Add(0);
-                for (int i = 0; i < 20; i++) levels.Add(1);
+                for (int i = 0; i < 2 * bitSamples; i++) levels.Add(1);
                 foreach (int value in frames[f])
                 {
                     var bits = new List<int> { 0 };
@@ -24482,7 +24519,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                     bits.Add(1);
                     foreach (int bit in bits)
                     {
-                        for (int r = 0; r < 10; r++) levels.Add(bit);
+                        for (int r = 0; r < bitSamples; r++) levels.Add(bit);
                     }
                 }
             }
@@ -24659,8 +24696,39 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "can golden: std 0x123, 8 zero bytes - a stuffing workhorse (14 stuff bits on the wire) -> one OK row with the payload",
                 goldenResult.Error ?? ("rows " + goldenResult.Rows.Count));
             SelfTest.Check(goldenResult.Rows[0].StartSeconds == 100e-6
-                && goldenResult.Rows[0].EndSeconds == 0.001074,
-                "can golden: the span runs from the SOF (100 us in) to the last EOF bit (0.001074 s)");
+                && goldenResult.Rows[0].EndSeconds == 0.001076,
+                "can golden: the EOF ends at the first seven observed bit cells (1076 us), not an idle-run averaged 1074 us");
+
+            // Seek a valid frame whose LAST CRC bit makes a five-run;
+            // the synthetic wire must include the stuff bit BEFORE the
+            // recessive delimiter. No fixture/decoder collusion on this edge.
+            int crcStuffId = -1;
+            for (int id = 0; id < 2048 && crcStuffId < 0; id++)
+            {
+                var positions = new List<int>();
+                List<int> stuffed = StuffBits(FrameBits(id, false, false, 0,
+                    new int[0], -1), positions);
+                if (positions.Count > 0 && positions[positions.Count - 1] == stuffed.Count - 1)
+                    crcStuffId = id;
+            }
+            var crcTailFixture = new CanFixture { Id = crcStuffId, Dlc = 0 };
+            DecoderResult crcTailDecoded = can.Decode(
+                new LogicCapture(CanWireLevel(new[] { crcTailFixture }), fs, lanes),
+                CanConfig(bitrate));
+            SelfTest.Check(crcStuffId >= 0 && crcTailDecoded.Rows.Count == 1
+                && crcTailDecoded.Rows[0].Kind == "can"
+                && crcTailDecoded.Rows[0].Text.Contains("CRC OK"),
+                "v14 classic CAN: complementary stuff after the final CRC bit precedes delimiter",
+                crcTailDecoded.Rows.Count > 0 ? crcTailDecoded.Rows[0].Text : "no row");
+
+            uint[] seamWire = CanWireLevel(new[] { golden, golden });
+            DecoderResult seamCan = can.Decode(new LogicCapture(seamWire, fs, lanes)
+                { SegmentStarts = new[] { 500 } }, CanConfig(bitrate));
+            SelfTest.Check(seamCan.Error == null && !seamCan.Rows.Exists(row =>
+                    row.Kind == "can" && row.StartSeconds < 0.0005)
+                && seamCan.Rows.Exists(row => row.Kind == "can"
+                    && row.StartSeconds > 0.0005),
+                "v14 classic CAN: a frame cut at a seam cannot borrow later bits; next intact frame still decodes");
 
             // ---- R76 (S17b-01 + S17b4-01, his V2 audit): the poison
             // boundary. A clean five-run (0x1F's own five 1s) met by
@@ -24891,6 +24959,12 @@ VAL_ 300 Bbb 0 ""x"" ;
                 stuffed.Add(bit);
                 if (bit == last) run++;
                 else { run = 1; last = bit; }
+            }
+            // ISO CAN stuffing continues through the LAST CRC sequence bit.
+            if (run == 5)
+            {
+                stuffed.Add(1 - last);
+                stuffPositions.Add(stuffed.Count - 1);
             }
             return stuffed;
         }
@@ -26416,6 +26490,16 @@ VAL_ 300 Bbb 0 ""x"" ;
                 DecodeTriggerProtocol.UartByte, "48", 0);
             SelfTest.Check(hit != null && hit.SampleIndex == 30 && hit2 != null && hit2.SampleIndex == 30,
                 "trigger UART: case/format-insensitive value ('0X48', '48') -> 30");
+
+            uint[] framingWire = UartTests.BuildStream(
+                UartTests.StreamBits(new[] { 0x48 }, 8, "none", 1, 3, 2), 100000.0, fs);
+            for (int sample = 120; sample < 130; sample++) framingWire[sample] &= ~1u;
+            var framingCapture = new LogicCapture(framingWire, fs, 10);
+            SelfTest.Check(DecodeTrigger.FindFirst(framingCapture, uartConfig,
+                    DecodeTriggerProtocol.UartByte, "any", 0) == null
+                && DecodeTrigger.FindFirst(framingCapture, uartConfig,
+                    DecodeTriggerProtocol.UartByte, "0x48", 0) == null,
+                "v14 decoded UART trigger refuses a framing-error byte, even for any or matching hex");
 
             // ---- L3: trigger-on-decode, I2C ------------------------------
             uint[] bus = I2cTests.TwoTransactions(0, 1, true);
@@ -28644,6 +28728,13 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && philips.Rows[3].Text == "R 0xDEF \u00b7 3567",
                 "i2s philips: two stereo word pairs, MSB-first, WS low = left",
                 philips.Error ?? ("rows " + philips.Rows.Count));
+            DecoderResult signedI2s = i2s.Decode(new LogicCapture(
+                I2sWire(new[] { new[] { 0, 0x8000 }, new[] { 1, 0xFFFF } },
+                    "i2s", 16, 0, 0), fs, lanes), I2sConfig("i2s", 16));
+            SelfTest.Check(signedI2s.Error == null && signedI2s.Rows.Count == 2
+                && signedI2s.Rows[0].Text.Contains("· -32768")
+                && signedI2s.Rows[1].Text.Contains("· -1"),
+                "v14 I2S 16-bit negative words are sign-extended in decimal without losing hex");
             SelfTest.Check(philips.Rows[0].Kind == "i2s-word"
                 && Math.Abs(philips.Rows[0].StartSeconds - 95e-6) < 1e-12
                 && Math.Abs(philips.Rows[0].EndSeconds - 246e-6) < 1e-12,
@@ -28687,7 +28778,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && leftNative.Rows[1].Text == "R 0x5678 \u00b7 22136"
                 && leftAsI2s.Error == null && leftAsI2s.Rows.Count == 2
                 && leftAsI2s.Rows[0].Text == "R 0x2468 \u00b7 9320"
-                && leftAsI2s.Rows[1].Text == "L 0xACF0 \u00b7 44272",
+                && leftAsI2s.Rows[1].Text == "L 0xACF0 \u00b7 -21264",
                 "i2s delay proof B + the LJ channel map: a left-built wire reads itself exactly, and read as i2s = every word one bit LATE (0x1234 -> 0x2468) with the channels swapped");
 
             // ---- I2S: padding ignored, partial never invented ----------------
@@ -28876,6 +28967,36 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(stopSample > 0 && smbusLostStop.Error == null && smbusLostStop.Rows.Count == 0,
                 "LA audit: SMBus drops an open transaction when the missing STOP is the last seam",
                 "stop=" + stopSample + ", rows=" + smbusLostStop.Rows.Count);
+            uint[] noStopWire = new uint[stopSample];
+            Array.Copy(smbusGapWire, noStopWire, noStopWire.Length);
+            DecoderResult noStopResult = smbus.Decode(new LogicCapture(noStopWire, fs, lanes), SmbusConfig(false));
+            SelfTest.Check(noStopResult.Error == null && noStopResult.Rows.Count == 1
+                && noStopResult.Rows[0].Text.Contains("no STOP")
+                && noStopResult.Rows[0].EndSeconds < noStopWire.Length / fs
+                && noStopResult.Annotations.Exists(a => a.Label == "ERR"),
+                "v14 SMBus missing STOP ends at last observed byte and has explicit error annotation");
+            uint[] emptyWire = I2cWire(new int[][][] { new int[0][] });
+            DecoderResult emptySmbus = smbus.Decode(new LogicCapture(emptyWire, fs, lanes), SmbusConfig(false));
+            SelfTest.Check(emptySmbus.Rows.Count == 1
+                && emptySmbus.Rows[0].Kind == "smbus-empty"
+                && !emptySmbus.Rows[0].Text.Contains("0x00"),
+                "v14 SMBus empty START/STOP never invents general call address");
+            DecoderResult emptyRead = smbus.Decode(new LogicCapture(I2cWire(
+                new int[][][] { new[] { new[] { 0x50, 0, 0x07 }, new[] { 0x50, 1 } } }), fs, lanes),
+                SmbusConfig(true));
+            SelfTest.Check(emptyRead.Error == null && emptyRead.Rows.Count == 1
+                && !emptyRead.Rows[0].Text.Contains("PEC")
+                && emptyRead.Rows[0].Kind == "smbus-unrecognized",
+                "v14 SMBus repeated START with empty final segment cannot peel its address as PEC");
+            uint[] nackWire = (uint[])smbusGapWire.Clone();
+            I2cItem firstAddress = completeItems.Find(item => item.Kind == I2cItem.KindByte && item.IsAddress);
+            int ackSample = (int)firstAddress.EndSample - 1;
+            for (int sample = ackSample; sample < ackSample + 5; sample++) nackWire[sample] |= 2u;
+            DecoderResult nackResult = smbus.Decode(new LogicCapture(nackWire, fs, lanes), SmbusConfig(false));
+            SelfTest.Check(nackResult.Rows.Count == 1
+                && nackResult.Rows[0].Text.Contains("NACK on address")
+                && nackResult.Annotations.Exists(a => a.Label == "ERR"),
+                "v14 SMBus address NACK is reported explicitly; read-end NACK is not a blanket error");
             int smbusCrossed = 0;
             for (int seam = 1; seam < smbusGapWire.Length; seam++)
             {
@@ -28920,8 +29041,8 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && vocab.Rows[4].Text == "Read Byte 0x50 cmd 0x07 = 0x2A"
                 && vocab.Rows[5].Text == "Write Word 0x50 cmd 0x01 = 0x0242 (578)"
                 && vocab.Rows[6].Text == "Process Call 0x50 cmd 0x07 write 0x012A (298) read 0x0100 (256)"
-                && vocab.Rows[7].Text == "Block Write 0x50 cmd 0x02 \u00b7 3 bytes"
-                && vocab.Rows[8].Text == "Block Read 0x50 cmd 0x02 \u00b7 3 bytes"
+                && vocab.Rows[7].Text == "Block Write 0x50 cmd 0x02 \u00b7 3 bytes: 11 22 33"
+                && vocab.Rows[8].Text == "Block Read 0x50 cmd 0x02 \u00b7 3 bytes: 11 22 33"
                 && vocab.Rows[9].Kind == "smbus-unrecognized"
                 && vocab.Rows[9].Text == "Unrecognized 0x50 \u00b7 4 bytes",
                 "smbus vocabulary: Quick/Send/Receive/Write-Byte, Read-Byte, Write-Word, Process Call, Block Write/Read - and a count MISMATCH is honestly unrecognized, never guessed",
@@ -29845,10 +29966,10 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && repeats.Rows[2].Kind == "nec-repeat"
                 && repeats.Annotations[1].Label == "repeat"
                 && Math.Abs((repeats.Rows[1].EndSeconds - repeats.Rows[1].StartSeconds)
-                    - (9000 + 2250) / fs) < 1e-12
+                    - (9000 + 2250 + 560) / fs) < 1e-12
                 && Math.Abs((repeats.Rows[2].EndSeconds - repeats.Rows[2].StartSeconds)
-                    - (9000 + 2250) / fs) < 1e-12,
-                "nec: the repeat code - the space MERGES with the idle on a real line, so a repeat is 'a leader with no burst after it', and its row covers the nominal 9 ms + 2.25 ms",
+                    - (9000 + 2250 + 560) / fs) < 1e-12,
+                "v14 NEC repeat: observed 9 ms leader, 2.25 ms space and 560 us trailing burst (both repeat rows)",
                 repeats.Error ?? ("" + repeats.Rows.Count));
 
             var extended = new List<int[]>();
@@ -29949,6 +30070,12 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && Math.Abs(eKey.BitAnnotations[0].EndSeconds - 650 / fs) < 1e-12
                 && eKey.BitAnnotations[9].Label == "STOP=1",
                 "ps2 bit guides: sampled values between observed clock rises; no guessed start cell");
+            uint[] ps2Glitch = Ps2Words(new int[][] { new[] { 0x24, -1, 1 } }, 0);
+            ps2Glitch[501] |= 1u;
+            ps2Glitch[502] &= ~1u;
+            DecoderResult glitchPs2 = ps2.Decode(new LogicCapture(ps2Glitch, fs, lanes), Ps2Config());
+            SelfTest.Check(glitchPs2.Error == null,
+                "v14 PS/2 one short clock glitch does not refuse the entire well-sampled capture");
             var splitPs2 = new LogicCapture(Ps2Words(new int[][] { new[] { 0x24, -1, 1 } }, 0), fs, lanes)
             { SegmentStarts = new[] { 950 } };
             DecoderResult splitPs2Result = ps2.Decode(splitPs2, Ps2Config());
@@ -30100,6 +30227,7 @@ VAL_ 300 Bbb 0 ""x"" ;
             AppendSeg(segs, 1, 2000);
             AppendSeg(segs, 0, 9000);
             AppendSeg(segs, 1, 2250);
+            AppendSeg(segs, 0, 560); // NEC repeat ends with a burst, not idle
         }
 
         private static uint[] NecWords(List<int[]> segs)
@@ -30319,6 +30447,16 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "jtag: the classic session - resync on the reset burst, IR shift, DR shift, and the IR span runs first-shift-edge to EXIT edge",
                 session.Error ?? ("" + session.Rows.Count));
 
+            uint[] jtagGlitch = (uint[])classic.Clone();
+            int firstTckRise = -1;
+            for (int i = 1; i < jtagGlitch.Length; i++)
+                if ((jtagGlitch[i - 1] & 1u) == 0 && (jtagGlitch[i] & 1u) != 0)
+                { firstTckRise = i; break; }
+            if (firstTckRise >= 0 && firstTckRise + 2 < jtagGlitch.Length)
+            { jtagGlitch[firstTckRise + 1] &= ~1u; jtagGlitch[firstTckRise + 2] |= 1u; }
+            DecoderResult glitchJtag = jtag.Decode(new LogicCapture(jtagGlitch, fs, lanes), JtagConfig());
+            SelfTest.Check(firstTckRise >= 0 && glitchJtag.Error == null,
+                "v14 JTAG one short TCK glitch cannot reject the entire capture");
             DecoderResult tdoOnly = jtag.Decode(
                 new LogicCapture(classic, fs, lanes), JtagConfigNoTdi());
             SelfTest.Check(tdoOnly.Error == null && tdoOnly.Rows.Count == 3
@@ -30408,6 +30546,10 @@ VAL_ 300 Bbb 0 ""x"" ;
                 new LogicCapture(classic, fs, lanes), JtagConfigSameLane());
             DecoderResult walkOnly = jtag.Decode(
                 new LogicCapture(classic, fs, lanes), JtagConfigWalkOnly());
+            SelfTest.Check(walkOnly.Error == null
+                && walkOnly.Annotations.TrueForAll(a => !a.Label.Contains("0x00"))
+                && walkOnly.Annotations.Exists(a => a.Label.Contains("no TDI/TDO")),
+                "v14 JTAG without mapped data never invents a 0x00 value");
             SelfTest.Check(tooFast.Error != null && tooFast.Error.IndexOf("4+ needed") >= 0
                 && sameLane.Error != null && sameLane.Error.IndexOf("must differ") >= 0
                 && walkOnly.Error == null && walkOnly.Rows.Count == 3
@@ -34767,6 +34909,10 @@ steps:
                 noSwitchResult.Error ?? (noSwitchResult.Rows.Count > 0
                     ? noSwitchResult.Rows[0].Text : "no rows"));
 
+            SelfTest.Check(FdFields(0x1ABCDE, true, 3,
+                new int[] { 0xDE, 0xAD, 0x01 }, true, true).Count == 65,
+                "v14 CAN FD extended: 29-bit arbitration has RRS then FDF, no extra r1 bit");
+
             // ---- extended + ESI error-passive ------------------------------
             var extData = new int[] { 0xDE, 0xAD, 0x01 };
             FdWire ext = FdWireBits(0x1ABCDE, true, 3, extData, true, true);
@@ -34921,7 +35067,6 @@ steps:
                 bits.Add(1);                                       // IDE
                 AppendBits(bits, id & 0x3FFFF, 18);
                 bits.Add(0);                                       // RRS
-                bits.Add(0);                                       // r1
             }
             else
             {
@@ -34971,8 +35116,8 @@ steps:
             var fieldAt = new List<int>();
             List<int> stuffed = FdStuff(fields, positions, fieldAt);
             // the BRS field index: std = 16 (SOF+ID11+RRS+IDE+FDF+res),
-            // ext = 36 (34 header bits, then FDF+res)
-            int head = ext ? 36 : 16;
+            // ext = 35 (33 header bits, then FDF+res)
+            int head = ext ? 35 : 16;
             int idxBrs = fieldAt[head];
             var wire = new FdWire();
             wire.StuffCount = positions.Count;
@@ -44520,12 +44665,59 @@ steps:
                     new CaptureEvent { TimeSeconds = time, EndSeconds = time + 0.001,
                         Kind = DecodeEvents.Kind, Source = source, FrameGroup = source,
                         Lane = 0, Label = label };
+                var scopedGate = new DecodedIntervalGate(ProtocolPattern.Text("Hi"), null, 1000);
+                for (int frame = 0; frame < 100000; frame++)
+                {
+                    CaptureEvent e = gateByte(frame * 0.002, "spi-mosi", "0x48");
+                    e.FrameGroup = "cs-" + frame.ToString(CultureInfo.InvariantCulture);
+                    scopedGate.Feed(e);
+                }
+                SelfTest.Check(scopedGate.ActiveStreamCount == 1 && !scopedGate.Started,
+                    "v14 SPI gate: 100k CS frames keep only the active stream, never combine frames");
+                var nextByte = gateByte(200, "spi-mosi", "0x69");
+                nextByte.FrameGroup = "cs-99999";
+                scopedGate.Feed(nextByte);
+                SelfTest.Check(scopedGate.Started,
+                    "v14 SPI gate: adjacent words inside one CS frame still match");
                 decodedGate.Feed(gateByte(0.010, "uart-rx", "0x48"));
                 decodedGate.Feed(gateByte(0.011, "spi-mosi", "0x69"));
                 bool earlyGate = !decodedGate.Started;
                 decodedGate.Feed(gateByte(0.012, "uart-rx", "0x69"));
                 decodedGate.Gap();
                 decodedGate.Feed(gateByte(0.013, "uart-rx", "0x21"));
+                var exclusiveGate = new DecodedIntervalGate(
+                    DecodedGateCondition.Parse("0x48", "Hex"),
+                    DecodedGateCondition.Parse("0x69", "Hex"), 1000.0);
+                CaptureEvent exclusiveStart = gateByte(0.010, "uart-rx", "0x48");
+                exclusiveStart.EndIsExclusive = true;
+                CaptureEvent exclusiveEnd = gateByte(0.013, "uart-rx", "0x69");
+                exclusiveEnd.EndSeconds = 0.014;
+                exclusiveEnd.EndIsExclusive = true;
+                exclusiveGate.Feed(exclusiveStart);
+                exclusiveGate.Feed(exclusiveEnd);
+                SelfTest.Check(exclusiveGate.Complete && exclusiveGate.EndExclusiveSample == 14,
+                    "v14 UART gate end 14 is already half-open; no fifteenth raw word is recorded");
+                var exclusiveTextGate = new DecodedIntervalGate(ProtocolPattern.Text("H"),
+                    ProtocolPattern.Text("i"), 1000.0);
+                exclusiveTextGate.Feed(exclusiveStart);
+                exclusiveTextGate.Feed(exclusiveEnd);
+                SelfTest.Check(exclusiveTextGate.Complete
+                    && exclusiveTextGate.EndExclusiveSample == 14,
+                    "v14 scoped text match preserves UART end-exclusive metadata through matcher");
+                var boundaryRows = new DecoderResult();
+                boundaryRows.Rows.Add(new DecoderRow(0.010, 0.011, "uart-rx", "0x48", 0));
+                boundaryRows.Rows.Add(new DecoderRow(0.013, 0.014, "uart-rx", "0x69", 0));
+                boundaryRows.Rows.Add(new DecoderRow(0.013, 0.014, "spi-mosi", "0x69", 1));
+                List<CaptureEvent> boundaryEvents = DecodeEvents.FromDecoderResult("wire", boundaryRows);
+                var rowGate = new DecodedIntervalGate(ProtocolPattern.Text("H"),
+                    ProtocolPattern.Text("i"), 1000.0);
+                rowGate.Feed(boundaryEvents[0]);
+                rowGate.Feed(boundaryEvents[1]);
+                SelfTest.Check(boundaryEvents.Count == 3
+                    && boundaryEvents[0].EndIsExclusive && boundaryEvents[1].EndIsExclusive
+                    && !boundaryEvents[2].EndIsExclusive
+                    && rowGate.Complete && rowGate.EndExclusiveSample == 14,
+                    "v14 decoder-row UART half-open end reaches gate; SPI edge end remains inclusive");
                 SelfTest.Check(earlyGate && decodedGate.Started && decodedGate.Complete
                     && decodedGate.StartSample == 10 && decodedGate.EndExclusiveSample == 15,
                     "Decoded LA interval: start on one active source, no mixed-source words, end after a gap",
@@ -44592,9 +44784,33 @@ steps:
                     && !DecodedValueIgnoreFilter.Parse("Text:3").Matches("0x03", 0.0, 0.001)
                     && DecodedValueIgnoreFilter.Parse("Decimal:3").Matches("0x03", 0.0, 0.001),
                     "Decoded LA Ignore hides only explicit matching byte rows and owned chart guides");
+                var adjacent = new DecoderResult();
+                adjacent.Rows.Add(new DecoderRow(0.0, 0.001, "byte", "0x42", 0));
+                adjacent.Rows.Add(new DecoderRow(0.001, 0.002, "byte", "0x41", 0));
+                adjacent.Annotations.Add(new DecoderAnnotation(0.0, 0.001, 0, "0x42"));
+                adjacent.Annotations.Add(new DecoderAnnotation(0.001, 0.002, 0, "0x41"));
+                adjacent.BitAnnotations.Add(new DecoderAnnotation(0.0005, 0.001, 0, "0"));
+                adjacent.BitAnnotations.Add(new DecoderAnnotation(0.001, 0.0015, 0, "1"));
+                DecodedValueIgnoreFilter.Parse("Hex:0x41").Apply(adjacent);
+                SelfTest.Check(adjacent.Rows.Count == 1 && adjacent.Annotations.Count == 1
+                    && adjacent.BitAnnotations.Count == 1
+                    && adjacent.BitAnnotations[0].StartSeconds == 0.0005,
+                    "v14 Ignore: half-open adjacent word and bit cell survive next ignored byte");
                 var numericGate = new DecodedIntervalGate(
                     DecodedGateCondition.Parse("4660", "Decimal"),
                     DecodedGateCondition.Parse("0x5678", "Hex"), 1000.0);
+                var decimalGate = new DecodedIntervalGate(
+                    DecodedGateCondition.Parse("42", "Decimal"), null, 1000.0);
+                decimalGate.Feed(gateByte(0.015, "parallel", "42"));
+                var binaryGate = new DecodedIntervalGate(
+                    DecodedGateCondition.Parse("42", "Decimal"), null, 1000.0);
+                binaryGate.Feed(gateByte(0.015, "parallel", "0b00101010"));
+                var uncertainGate = new DecodedIntervalGate(
+                    DecodedGateCondition.Parse("42", "Decimal"), null, 1000.0);
+                uncertainGate.Feed(gateByte(0.015, "parallel", "0x2A [uncertain: clock]") );
+                uncertainGate.Feed(gateByte(0.016, "uart-rx", "0x2A — framing error"));
+                SelfTest.Check(decimalGate.Started && binaryGate.Started && !uncertainGate.Started,
+                    "v14 numeric gate: parallel decimal/binary accepted; uncertain and framing-error values rejected");
                 numericGate.Feed(gateByte(0.019, "parallel", "lane D0: 4660"));
                 bool noProseNumber = !numericGate.Started;
                 numericGate.Feed(gateByte(0.020, "parallel", "0x1234 (4660)"));

@@ -77,6 +77,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
             int? tx = config.LaneOf(TxPin);
+            if (tx == rx)
+            {
+                result.Error = "RX and TX must be different physical lanes.";
+                return result;
+            }
             if (tx != null && (tx.Value < 0 || tx.Value >= capture.LaneCount))
             {
                 result.Error = TxPin + " lane " + tx.Value + " is outside this capture's 0.."
@@ -166,7 +171,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         text += " — parity error (want " + item.WantParity
                             + ", got " + item.ParityBit + ")";
                     }
-                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, text));
+                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, text, lane));
                     result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, hex));
                 }
                 else
@@ -181,13 +186,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         && (item.ParityBit < 0 || item.ParityBit == 0);
                     if (isBreak)
                     {
-                        result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, "BREAK"));
+                        result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind, "BREAK", lane));
                         result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "BREAK"));
                     }
                     else
                     {
                         result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
-                            hex + " — framing error (stop bit low)"));
+                            hex + " — framing error (stop bit low)", lane));
                         result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
                     }
                 }

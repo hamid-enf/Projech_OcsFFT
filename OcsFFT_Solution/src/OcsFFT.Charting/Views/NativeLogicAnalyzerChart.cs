@@ -1,4 +1,4 @@
-// Logic Analyzer's primary renderer. No SciChart surface, series, axis or annotation.
+﻿// Logic Analyzer's primary renderer. No SciChart surface, series, axis or annotation.
 // Geometry is projected by Charting.Native from retained source words; a dense
 // interval is explicitly counted density, never a fabricated step waveform.
 using System;
@@ -802,6 +802,17 @@ namespace Enf.OcsFFT.Charting.Views
             dc.DrawText(F(label, 9, brush), new Point(end + 4, y - 7));
         }
 
+        private readonly Dictionary<Color, Brush> _bandBrushes = new Dictionary<Color, Brush>();
+        private Brush BandBrush(Color color)
+        {
+            Brush cached;
+            if (_bandBrushes.TryGetValue(color, out cached)) return cached;
+            var brush = new SolidColorBrush(Color.FromArgb(185, color.R, color.G, color.B));
+            brush.Freeze();
+            if (_bandBrushes.Count < 64) _bandBrushes[color] = brush;
+            return brush;
+        }
+
         private void DrawBands(DrawingContext dc, int[] rows, Rect plot)
         {
             int offered = 0;
@@ -856,16 +867,23 @@ namespace Enf.OcsFFT.Charting.Views
                     double x0 = Math.Max(plot.Left, X(band.StartSeconds));
                     double x1 = Math.Min(plot.Right, X(band.EndSeconds));
                     if (x1 <= x0) x1 = x0 + 1;
-                    var bandBrush = new SolidColorBrush(Color.FromArgb(185, band.Color.R,
-                        band.Color.G, band.Color.B)); bandBrush.Freeze();
-                    dc.DrawRectangle(band.IsError ? Error : bandBrush,
+                    dc.DrawRectangle(band.IsError ? Error : BandBrush(band.Color),
                         band.IsError ? ErrorPen : null,
                         new Rect(x0, y, Math.Max(1,x1-x0), bandHeight));
                     if (x1-x0 > 40 && bandHeight >= 10 && !string.IsNullOrEmpty(band.Label)
                         && (!band.IsBitCell || DecoderBandPolicy.ShowBitValue(band, _options, _valuesOn)))
-                        dc.DrawText(F(band.Label, 9, Text), new Point(x0+3,y));
+                    {
+                        double labelWidth = Math.Max(1, x1 - x0 - 6);
+                        var text = F(band.Label, 9, Text);
+                        text.MaxTextWidth = labelWidth;
+                        text.Trimming = TextTrimming.CharacterEllipsis;
+                        dc.PushClip(new RectangleGeometry(new Rect(x0, y,
+                            Math.Max(1, x1 - x0), bandHeight)));
+                        dc.DrawText(text, new Point(x0 + 3, y));
+                        dc.Pop();
+                    }
                     if (band.IsBitCell && DecoderBandPolicy.ShowBitGrid(band, _options, _gridOn)
-                        && x0 >= plot.Left && x0 <= plot.Right)
+                        && band.StartSeconds >= _from && x0 >= plot.Left && x0 <= plot.Right)
                         dc.DrawLine(GridPen, new Point(x0, y), new Point(x0, y+h*.34));
                     BandsDrawn++;
                     }

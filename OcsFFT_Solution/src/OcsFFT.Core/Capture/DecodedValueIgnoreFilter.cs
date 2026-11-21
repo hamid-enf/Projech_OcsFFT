@@ -116,12 +116,16 @@ namespace Enf.OcsFFT.Core.Capture
                 if (index.MaxEnd[mid] <= a.StartSeconds) lo = mid + 1;
                 else hi = mid;
             }
-            for (int i = lo; i < index.Rows.Count && index.Rows[i].StartSeconds <= a.EndSeconds; i++)
+            bool point = a.EndSeconds <= a.StartSeconds;
+            for (int i = lo; i < index.Rows.Count
+                && index.Rows[i].StartSeconds < (point ? a.StartSeconds + 1e-15 : a.EndSeconds); i++)
             {
                 DecoderRow row = index.Rows[i];
-                // Shared endpoints do not suppress an adjacent word; a point
-                // annotation exactly at the byte's start belongs to that byte.
-                if (row.EndSeconds > a.StartSeconds || row.StartSeconds == a.StartSeconds)
+                // Half-open intervals: sharing an endpoint does not own the
+                // adjacent word's bit cell. Point labels belong to the row
+                // beginning at that point, or containing it.
+                if (point ? row.StartSeconds <= a.StartSeconds && row.EndSeconds > a.StartSeconds
+                    : row.EndSeconds > a.StartSeconds)
                     return true;
             }
             return false;
