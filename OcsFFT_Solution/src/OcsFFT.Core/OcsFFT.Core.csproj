@@ -25,6 +25,10 @@
     <Reference Include="System.Web.Extensions" Condition="'$(TargetFramework)' == 'net472'" />
     <!-- Exact clock-grid boundaries use the framework's in-box BigInteger. -->
     <Reference Include="System.Numerics" Condition="'$(TargetFramework)' == 'net472'" />
+    <!-- XLSX offline exporter uses the Framework ZIP/XML APIs, no NuGet dependency. -->
+    <Reference Include="System.IO.Compression" Condition="'$(TargetFramework)' == 'net472'" />
+    <Reference Include="System.IO.Compression.FileSystem" Condition="'$(TargetFramework)' == 'net472'" />
+    <Reference Include="System.Xml" Condition="'$(TargetFramework)' == 'net472'" />
     <!-- R282at-B34: the host identity line's WMI sweep (the Claude report's
          D4 — the startup log names the GPU/driver it runs on). -->
     <Reference Include="System.Management" Condition="'$(TargetFramework)' == 'net472'" />

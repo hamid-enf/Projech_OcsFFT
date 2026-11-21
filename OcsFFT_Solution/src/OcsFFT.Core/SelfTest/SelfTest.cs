@@ -429,6 +429,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Data/session container (E1.6)", SessionFileTests.Run);
             RunCase("Data/golden capture corpus (A2)", GoldenCorpusTests.Run);
             RunCase("Exports/MATLAB mat (E3.5)", MatExportTests.Run);
+            RunCase("Scope session multi-stream logger", ScopeSessionLogTests.Run);
             RunCase("Exports/VCD (E3.5)", VcdExportTests.Run);
             Area("Platform & system");
             RunCase("Enums", EnumTests.Run);

@@ -129,6 +129,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnExternalLiveFftResultPublished(int channel, ScopeTapHub.LiveFftChannelSnapshot snap)
         {
             if (_scopeFftClosed || snap == null) return;
+            LogScopeFft(channel, snap); // enqueue only; no disk or export on the FFT worker
             if (Dispatcher.CheckAccess())
                 UpdateScopeFftSnapshotUi(channel, snap);
             else
@@ -345,9 +346,7 @@ namespace Enf.OcsFFT.App.Views
             if (Interlocked.CompareExchange(ref _scopeFftBusy, 1, 0) != 0)
                 return;
 
-            // Keep spectrum arrays only if charts are actually rendered somewhere
-            bool needSpectrumArray = cfg.RenderCharts;
-
+            // Preserve bins only for visible FFT previews or individually logged channels.
             Task.Run(delegate
             {
                 try
@@ -461,7 +460,7 @@ namespace Enf.OcsFFT.App.Views
                             NoiseFloorDb = res.NoiseFloorDb,
                             DcOffsetV = res.DcOffset,
                             RmsV = res.TotalRms,
-                            SpectrumDb = needSpectrumArray ? res.Db : null,
+                            SpectrumDb = (cfg.RenderCharts || WantsLogFftSpectrum(ch)) ? res.Db : null,
                             Sequence = Interlocked.Increment(ref _scopeFftSeq),
                             TimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp(),
                             StatusNote = res.NonFiniteSamples > 0

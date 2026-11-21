@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -861,7 +861,7 @@ namespace Enf.OcsFFT.App.Views
         // R235 (the researched gap list): THE VERTICAL CHANNEL — the
         // per-channel front end (probe -> coupling -> BW limit -> invert)
         // and the ENVELOPE acquisition. Everything downstream (chart,
-        // cursors, DMM, measurements, recorder, deep buffer, X-Y,
+        // cursors, measurements, session logger, deep buffer, X-Y,
         // persistence, math) sees the CONDITIONED volts.
         private ScopeChannel[] _chanCfg;
         private ScopeAcquisition.StreamEnvelope[] _envelopes;   // R26/V2 S6-02: the sliding-window min/max envelope
@@ -999,7 +999,7 @@ namespace Enf.OcsFFT.App.Views
         private int _readoutDueMs = 66;   // R282at-B3: the ADAPTIVE due interval (max(66, 3x the last measured read) — a heavy readout backs off instead of starving the render)
         // R282at-B3 (the meter-window memo): ONE ring-tail copy per channel
         // per readout refresh — the refresh's owner bumps the stamp; the
-        // DMM + the stats probe + the stats rows share the same array.
+        // The stats probe and rows share the same array.
         private long _meterWinStamp;
         private long[] _meterWinCacheStamp;
         private double[][] _meterWinCache;
@@ -1036,37 +1036,6 @@ namespace Enf.OcsFFT.App.Views
         private readonly int[] _frozenDrawnStart = new int[ChannelCatalog.AnalogInputCount];
         private int _deepGeneration;   // guards async DeepMeasure results
 
-        // R192 (batch 2, gaps A4+A5): the DMM face + the disk logger.
-        private readonly DispatcherTimer _dmmTimer;
-        private readonly DiskLogger _dmmLogger = new DiskLogger();
-
-        // Stage 4.7: deep memory — streaming disk recording + big-file lazy open.
-        private DeepRecorder _recorder;
-        // R667 (B5): the recorder's writes leave this thread. _recorder
-        // stays the identity of the recording (the R282at A6 disarm law
-        // compares against it by reference and must not change); the pump
-        // is the only thing that CALLS it once a recording is armed.
-        private Enf.OcsFFT.Core.Capture.RecorderWritePump _recorderPump;
-        // R667 (B5): samples the disk could not take. Never zero by
-        // assumption -- a recording that lost data under pressure says so
-        // on the status line and in the file's own gap ledger.
-        private long _recPumpRefusedSamples;
-        private int _recChannel;
-        // R30/V2 S7-03: the segmented recording — a .enfcap carries ONE
-        // sample grid, so a mid-run rate change ROLLS to a fresh file.
-        // The arm-time name is the base; the rolls hang off it as
-        // -part2, -part3, …; the stop hint reports the whole run.
-        private string _recBasePath;
-        private int _recSegment = 1;
-        private long _recSamplesAll;
-        // R30/V2 S7-03: the recorded grid's OWN identity — the rate AND
-        // the geometry that shaped the samples (the mode's reshaping,
-        // the decimator, the average depth). A same-rate mode change
-        // (Sample -> PeakDetect) keeps the clock but changes what an
-        // index IS; the roll's verdict rides all four.
-        private AcquireMode _recAcqMode;
-        private int _recDecim = 1;
-        private int _recDepth;
         private const long BigFileLazySamples = 4000000;   // > 4 M samples: header-only open
         private string _loadedBigPath;
         private long _loadedBigCount;
@@ -1751,14 +1720,7 @@ namespace Enf.OcsFFT.App.Views
             _statusTimer.Tick += OnStatusTick;
             _statusTimer.Start();
 
-            // R192: the DMM logger's one-row-per-second heartbeat. The
-            // SelectedIndex lives HERE, not in the XAML (the R59b lesson:
-            // setting it in markup fires SelectionChanged during
-            // InitializeComponent).
-            DmmChannelCombo.SelectedIndex = 0;
-            _dmmTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };   // R282at-B6: the Background default starves under the render load
-            _dmmTimer.Tick += OnDmmLogTick;
-
+            InitializeScopeLogger();
             CompositionTarget.Rendering += OnCompositionFrame;
             // R152: the board's faults come through the app session
             // (the device is borrowed per run now — one stable
@@ -2902,6 +2864,7 @@ namespace Enf.OcsFFT.App.Views
             MeasureTab.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
             TabHistory.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
             if (TabFft != null) TabFft.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
+            if (TabLogger != null) TabLogger.Visibility = index == 5 ? Visibility.Visible : Visibility.Collapsed;
             if (index == 3) RefreshHistoryList();   // R106: rebuild on open
             if (index == 4) RefreshScopeFftTabUi();
             TabChannelsButton.FontWeight = index == 0 ? FontWeights.Bold : FontWeights.Normal;
@@ -2909,6 +2872,7 @@ namespace Enf.OcsFFT.App.Views
             TabMeasureButton.FontWeight = index == 2 ? FontWeights.Bold : FontWeights.Normal;
             TabHistoryButton.FontWeight = index == 3 ? FontWeights.Bold : FontWeights.Normal;
             if (TabFftButton != null) TabFftButton.FontWeight = index == 4 ? FontWeights.Bold : FontWeights.Normal;
+            if (TabLoggerButton != null) TabLoggerButton.FontWeight = index == 5 ? FontWeights.Bold : FontWeights.Normal;
             // R75: the themed accent underline (active tab).
             if (TabChannelsUnderline != null)
             {
@@ -2918,6 +2882,7 @@ namespace Enf.OcsFFT.App.Views
                 TabHistoryUnderline.BorderBrush = index == 3 ? TabAccentBrush : Brushes.Transparent;
                 if (TabFftUnderline != null)
                     TabFftUnderline.BorderBrush = index == 4 ? TabAccentBrush : Brushes.Transparent;
+                if (TabLoggerUnderline != null) TabLoggerUnderline.BorderBrush = index == 5 ? TabAccentBrush : Brushes.Transparent;
             }
         }
 
@@ -8395,7 +8360,7 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("panel.tab"))
             {
                 int tabIndex = (int)CfgDouble(config, "panel.tab", 2);
-                if (tabIndex >= 0 && tabIndex <= 4) SelectOptionsTab(tabIndex);
+                if (tabIndex >= 0 && tabIndex <= 5) SelectOptionsTab(tabIndex);
             }
             // R28/V2 S5-06: the acquisition front end comes back with the
             // session. Every read is ContainsKey-guarded (a schema-1 file
@@ -10351,7 +10316,7 @@ namespace Enf.OcsFFT.App.Views
                 // through the fault line.
                 ConfigHint.Text = "Stopping — the session closes in the background; a new Run waits for it.";
             }
-            FinalizeRecording();   // stage 4.7: keep the data, close the file
+            StopScopeLogger();   // async flush/export off UI thread
             UpdateStatus();
         }
 
@@ -12193,6 +12158,9 @@ namespace Enf.OcsFFT.App.Views
             long tapSubscriptionEpoch = observeTapFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
             long frontEndRevision = observeTapFrontEnd ? _chanCfg[ch].BeginFrontEndObservation() : 1L;
             chunk = _chanCfg[ch].Process(chunk);
+            // Analysis-grade scope input, after coupling and quantity conversion, before
+            // acquisition-mode reshaping. Never Ethernet payload or chart min/max buckets.
+            LogScopeInput(ch, chunk, geo.ActiveSampleRate);
             ChannelFrontEndState observedFrontEnd = null;
             if (observeTapFrontEnd)
                 _chanCfg[ch].TryCompleteFrontEndObservation(frontEndRevision, out observedFrontEnd);
@@ -12288,7 +12256,7 @@ namespace Enf.OcsFFT.App.Views
             // the hole shut and the FFT block / STFT frame drew a fabricated
             // phase jump the mirror itself would never draw.
             long wireStart = 0;   // R177b: initialized at the declaration (the hint below re-assigns inside a bare if)
-            long recGap = 0;   // R27/V2 S6-01: the REAL hole this chunk rides behind (output grid), for the recorder's ledger
+            long recGap = 0;   // acquired-grid gap for the session
             // R65 (the seam's children): the chunk's OWN continuity
             // verdict — ANY discontinuity (a hole the anchor named, a
             // grid rebase, a chunk lost downstream) is a seam. Both
@@ -12369,7 +12337,7 @@ namespace Enf.OcsFFT.App.Views
                         long missing = rawStart - _tapRawWireEnd[ch];
                         long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;
                         ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);
-                        recGap = gapOut;   // R27/V2 S6-01: the recorder's own ledger sees the same verdict (one law, one arithmetic)
+                        recGap = gapOut;
                         seamR65 = true;   // R65: the hole is the seam's own name
                         wireStart = _tapWireEnd[ch] + gapOut;
                     }
@@ -12406,214 +12374,22 @@ namespace Enf.OcsFFT.App.Views
             // all ride data).
             if (chunk.Length == 0 && frontEndHadSamples && observedFrontEnd == null && ScopeTapHub.HasSubscribers)
                 ScopeTapHub.TryMarkFrontEndUnverified(tapContext.Producer, ch, tapSubscriptionEpoch);
-            if (chunk.Length == 0) return chunk;
+            if (chunk.Length == 0)
+            {
+                // A mode can emit nothing at a real wire hole. Preserve the gap
+                // even though this slice has no waveform payload to enqueue.
+                var emptyLog = _scopeLog;
+                if (recGap > 0 && emptyLog != null && _logWave[ch])
+                    emptyLog.NoteGap(ch, recGap, haveWireStart ? wireStart : -1,
+                        rate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
+                return chunk;
+            }
 
-            // E-1 (the audit's F-03): capture ONCE — the check, the
-            // Append and the failure path must all see the SAME
-            // instance. The old shape re-read the FIELD in the catch:
-            // after the UI's FinalizeRecording disarmed it, the catch
-            // handed FinalizeRecordingCore(null) (SamplesWritten read
-            // before any null guard), and after a quick re-arm it
-            // finalized SOMEONE ELSE'S new recording.
-            // R30/V2 S7-03: THE SINGLE-RATE LAW. A .enfcap carries ONE
-            // sample grid (the recorder's own header comment: a
-            // single-rate law, like the dial) — but the run's ACQUIRED
-            // rate can change mid-recording: a mode switch halves
-            // HighRes, the dial moves, the decimator changes, and the
-            // old recorder kept appending to the SAME file — one
-            // sample_rate in the header, TWO grids in the payload (his
-            // file then played every post-change sample at the wrong
-            // speed). THE LAW: when the recorded channel's acquired
-            // rate no longer matches the file's own rate, the recorder
-            // ROLLS — the current file finalizes CLEAN on its own
-            // grid, and a fresh segment (-part2, -part3, …) opens
-            // stamped with the NEW rate and the hub's own current
-            // provenance (the drain tick restamps it on every geometry
-            // change — exactly what the analyzers see). No sample ever
-            // lands on the wrong grid; the stop hint names the run.
-            DeepRecorder recRoll = _recorder;
-            if (recRoll != null && ch == _recChannel
-                && (recRoll.SampleRateHz != rate
-                    || _recAcqMode != geo.AcquireMode
-                    || _recDecim != geo.DecimFactor
-                    || _recDepth != geo.AvgCount))
-            {
-                if (_recSegment < 1) _recSegment = 1;
-                int r30Next = _recSegment + 1;
-                string r30Base = _recBasePath != null ? _recBasePath : recRoll.Path;
-                string r30SegPath = System.IO.Path.Combine(
-                    System.IO.Path.GetDirectoryName(r30Base),
-                    System.IO.Path.GetFileNameWithoutExtension(r30Base)
-                    + "-part" + r30Next.ToString(CultureInfo.InvariantCulture)
-                    + System.IO.Path.GetExtension(r30Base));
-                double r30OldRate = recRoll.SampleRateHz;
-                DeepRecorder r30Fresh = null;   // R33b: the try/catch leaves the correlation (recRoll != null => assigned) invisible to definite-assignment analysis — the null seed is the compiler's own idiom
-                try
-                {
-                    r30Fresh = new DeepRecorder(r30SegPath, rate,
-                        "scope-record/CH" + (_recChannel + 1),
-                        ScopeTapHub.Current.Provenance);
-                }
-                catch (Exception r30Ex)
-                {
-                    // the segment could not open (disk full, bad path):
-                    // disarm the recording HONESTLY and keep this chunk
-                    // OUT of it — never keep appending to the wrong
-                    // grid, never drop the chunk from the tap/chart.
-                    if (ReferenceEquals(_recorder, recRoll)) _recorder = null;
-                    DeepRecorder r30Failed = recRoll;
-                    // R667 (B5): FinalizeRecordingCore drains and disposes
-                    // the pump; it must still be there when the marshal
-                    // runs, so nothing is cleared here.
-                    string r30Why = r30Ex.Message;
-                    string r30SegName = System.IO.Path.GetFileName(r30SegPath);
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        FinalizeRecordingCore(r30Failed);
-                        ConfigHint.Text = "Recording stopped: the acquired rate changed to "
-                            + FormatRate(rate) + "S/s and the next segment (" + r30SegName
-                            + ") could not start — " + r30Why;
-                    }));
-                    recRoll = null;
-                }
-                if (recRoll != null)
-                {
-                    // a stop that landed between the read and the swap
-                    // owns the OLD instance — the fresh segment dies
-                    // unopened rather than reviving a stopped recording.
-                    if (ReferenceEquals(_recorder, recRoll))
-                    {
-                        // R667 (B5): the pump belongs to the SEGMENT, not
-                        // to the run. Drain and retire the old one before
-                        // the old recorder closes -- closing a file with a
-                        // writer thread still holding queued samples for it
-                        // would lose exactly the tail the roll was supposed
-                        // to preserve. The drain is bounded; whatever it
-                        // cannot place is counted, never assumed written.
-                        var rollPump = _recorderPump;
-                        if (rollPump != null)
-                        {
-                            _recorderPump = null;
-                            try
-                            {
-                                // Refusals were already counted into
-                                // _recPumpRefusedSamples at the moment they
-                                // happened; the roll only has to place the
-                                // backlog before the file closes.
-                                rollPump.Complete(5000);
-                            }
-                            catch (Exception rollEx)
-                            {
-                                Core.Log.Error("Recorder write pump failed while rolling a segment: "
-                                    + rollEx.Message);
-                            }
-                        }
-                        _recSamplesAll += recRoll.SamplesWritten;
-                        recRoll.Close();   // the old segment finalizes CLEAN — its own grid, its own truth
-                        _recSegment = r30Next;
-                        _recAcqMode = geo.AcquireMode;
-                        _recDecim = geo.DecimFactor;
-                        _recDepth = geo.AvgCount;
-                        _recorder = r30Fresh;
-                        _recorderPump = new Enf.OcsFFT.Core.Capture.RecorderWritePump(r30Fresh);
-                        recRoll = r30Fresh;
-                        double r30From = r30OldRate;
-                        int r30SegIndex = r30Next;
-                        string r30SegName = System.IO.Path.GetFileName(r30SegPath);
-                        Dispatcher.BeginInvoke(new Action(delegate
-                        {
-                            ConfigHint.Text = "Recording: the acquired rate changed ("
-                                + FormatRate(r30From) + " -> " + FormatRate(rate)
-                                + "S/s) — rolled to segment " + r30SegIndex
-                                + " (" + r30SegName + "); every file stays single-rate.";
-                        }));
-                    }
-                    else
-                    {
-                        r30Fresh.Dispose();   // keep the data — the stop owns the run
-                    }
-                }
-            }
-            DeepRecorder recCapture = recRoll != null ? recRoll : _recorder;
-            if (recCapture != null && ch == _recChannel)
-            {
-                try
-                {
-                    // R27/V2 S6-01: the recorder's honest ledger — a REAL
-                    // hole is noted BEFORE the Append that follows it, in
-                    // the recorded stream's OWN grid (gapOut — the same
-                    // output count the tap heard). The payload stays
-                    // contiguous (the format's law); the header carries
-                    // [[index, missing]…] + the exact total, so the count
-                    // law holds: recorded + holes = the stream's own
-                    // produced count. A rebased ledger (rate/ratio change)
-                    // and a ledger-less source note NOTHING — the S7-03
-                    // class, never a fabricated hole.
-                    // R667 (B5): through the pump when this is the run's
-                    // own recorder -- the hole and the samples share ONE
-                    // queue, so the ledger entry still lands between the
-                    // appends it belongs between. A rolled segment that
-                    // the pump does not own (recRoll, mid-roll) is still
-                    // written directly: it is a fresh file with no
-                    // backlog, and inventing a second pump for it would
-                    // put two threads inside one DeepRecorder.
-                    var recPump = _recorderPump;
-                    if (recPump != null && ReferenceEquals(recCapture, _recorder))
-                    {
-                        if (recGap > 0) recPump.NoteGap(recGap);
-                        long recRefused = recPump.TryAppend(chunk, chunk.Length);
-                        if (recRefused > 0)
-                        {
-                            // The disk could not keep up and the backlog
-                            // budget is full. This is REAL LOSS and it is
-                            // named: the hole goes into the recorder's own
-                            // ledger so the file says where it is, and the
-                            // run counter says how much.
-                            recPump.NoteGap(recRefused);
-                            System.Threading.Interlocked.Add(ref _recPumpRefusedSamples, recRefused);
-                        }
-                    }
-                    else
-                    {
-                        if (recGap > 0) recCapture.NoteGap(recGap);
-                        recCapture.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform
-                    }
-                }
-                catch (Exception recEx)
-                {
-                    // R282at A6 (the marshal list; the 17-row matrix's
-                    // record row: "the ceiling failure marshals both"):
-                    // the drain owns the run's recorder — it disarms NOW
-                    // (no further Append, no second failure, no second
-                    // marshal), and the UI half (the finalize + the texts
-                    // + the button) crosses via the file's own marshal
-                    // shape. E-1: disarm ONLY when the field still names
-                    // THIS recording (ReferenceEquals — a newer recording
-                    // that started meanwhile is not touched, and an
-                    // already-handed-over one is never re-finalized: its
-                    // owner closes it).
-                    if (ReferenceEquals(_recorder, recCapture))
-                    {
-                        _recorder = null;
-                        DeepRecorder failed = recCapture;   // the captured instance — never the field
-                        string why = recEx.Message;
-                        Dispatcher.BeginInvoke(new Action(delegate
-                        {
-                            FinalizeRecordingCore(failed);
-                            ConfigHint.Text = "Recording stopped: " + why;
-                        }));
-                    }
-                    else
-                    {
-                        // the field no longer names this instance — the
-                        // UI's finalize (Stop/close) or a newer recording
-                        // owns it. Name the fault, never re-finalize
-                        // someone else's recorder.
-                        Core.Log.Error("Recorder append fault on a recording already handed over — not re-finalized (the owner closes it): "
-                            + recEx.Message);
-                    }
-                }
-            }
+            // The same full-precision acquired values used by measurements and FFT,
+            // before display-only Transform() / renderer density reduction.
+            if (_scopeLog != null && _logWave[ch])
+                LogAcquiredStream(ch, chunk, haveWireStart ? wireStart : -1, rate, recGap,
+                    "acquired_" + geo.AcquireMode + "_D" + geo.DecimFactor + "_N" + geo.AvgCount);
 
             // R257 (the live tap): the analyzer windows (FFT/STFT) read the
             // scope's live stream through the ScopeTapHub — with no taker
@@ -15538,176 +15314,6 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Stage 4.7: streaming disk recording (deep memory)
         // ==================================================================
-        private void OnRecordDisk(object sender, RoutedEventArgs e)
-        {
-            if (_recorder != null)
-            {
-                FinalizeRecording();
-                return;
-            }
-            if (ModeCombo.SelectedIndex != 0)
-            {
-                ConfigHint.Text = "Disk recording runs in Rolling mode — switch the mode first.";
-                return;
-            }
-
-            var dialog = new Microsoft.Win32.SaveFileDialog
-            {
-                Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*",
-                FileName = "recording-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".enfcap"
-            };
-            if (dialog.ShowDialog(this) != true) return;
-
-            if (!_running)
-            {
-                StartRolling();
-                if (!_running) return;   // start failed — hint already shown
-            }
-
-            _recChannel = Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, RecChannelCombo.SelectedIndex));   // R253
-            // R30/V2 S7-03: the disabled-channel refusal. The drain skips
-            // a disabled channel's chunks entirely (`if (_enable[ch]
-            // .IsChecked != true) continue`) — the old path armed the
-            // recorder anyway and wrote a ZERO-sample file with a
-            // straight face, no warning, no samples, ever.
-            if (_recChannel == 0 ? Ch1Enable.IsChecked != true : Ch2Enable.IsChecked != true)
-            {
-                ConfigHint.Text = "CH" + (_recChannel + 1).ToString(CultureInfo.InvariantCulture)
-                    + " is DISABLED — enable it (or pick the other channel) before recording.";
-                return;
-            }
-            try
-            {
-                // R282as (the exactly-2x fix): the recording is stamped
-                // with the ACQUIRED stream's rate — a HighRes recording
-                // appends the halved stream, and the old grid-rate stamp
-                // played it 2x fast. (A mode switch mid-recording is a
-                // header-vs-stream divergence the format cannot express —
-                // the recorder is a single-rate law, like the dial.)
-                // R27/V2 S6-01: the arm-time provenance rides the header
-                // too (the GPT-F05 contract the tap header and
-                // CaptureFile.Save already carry) — what the recorded
-                // samples ARE: the acquire mode, the decimator, the
-                // average depth. A PeakDetect/HighRes/Average recording
-                // is never read as a raw waveform again; the same one
-                // builder as the tap (one law, one build site).
-                _recorder = new DeepRecorder(dialog.FileName, MeasurementRateHz(),
-                    "scope-record/CH" + (_recChannel + 1),
-                    BuildTapProvenance(MeasurementRateHz(), _acquireMode, _decimFactor));
-                // R30/V2 S7-03: the segment state — the arm-time name is
-                // the base every roll hangs off; the run's own counters.
-                // R667 (B5): the acquisition drain no longer waits for the
-                // disk. It hands samples to a bounded queue; one writer
-                // thread owns every DeepRecorder call, in stream order, so
-                // the file is byte-identical and the producer's worst case
-                // is a queue copy instead of a syscall against a device
-                // whose latency nothing here can bound.
-                _recorderPump = new Enf.OcsFFT.Core.Capture.RecorderWritePump(_recorder);
-                System.Threading.Interlocked.Exchange(ref _recPumpRefusedSamples, 0L);
-                _recBasePath = dialog.FileName;
-                _recSegment = 1;
-                _recSamplesAll = 0;
-                _recAcqMode = _acquireMode;
-                _recDecim = _decimFactor;
-                _recDepth = _avgCount;
-            }
-            catch (Exception ex)
-            {
-                ConfigHint.Text = "Could not start recording: " + ex.Message;
-                return;
-            }
-            RecordButton.Content = "Stop rec";
-            ConfigHint.Text = "Recording CH" + (_recChannel + 1) + " raw samples to disk (streaming)…";
-            UpdateStatus();
-        }
-
-        private void FinalizeRecording()
-        {
-            if (_recorder == null) return;
-            DeepRecorder rec = _recorder;
-            _recorder = null;   // R282at A6: disarm FIRST — the drain's failure path relies on the immediate null
-            FinalizeRecordingCore(rec);
-        }
-
-        /// <summary>R282at A6: the finalize's UI half — the UI paths (Stop,
-        /// the window close) call it through FinalizeRecording, the drain's
-        /// ceiling-failure marshal calls it directly with the disarmed
-        /// recorder. DeepRecorder's own lock guards the Close; the texts
-        /// and the button are UI-owned.</summary>
-        private void FinalizeRecordingCore(DeepRecorder rec)
-        {
-            if (rec == null) return;   // E-1 (F-03): the marshal path can no longer hand null — the guard stays, the class dies here
-            // R667 (B5): DRAIN UNDER PRESSURE, the third thing the row
-            // names. Stopping a recording whose writer is still behind
-            // must not truncate it silently, and must not hang the UI
-            // either. Five seconds is the budget; whatever is still owed
-            // after that is REPORTED, and the recording closes as an
-            // honest prefix whose header describes what actually reached
-            // the file.
-            var finPump = _recorderPump;
-            string drainNote = null;
-            if (finPump != null)
-            {
-                _recorderPump = null;
-                try
-                {
-                    long owed = finPump.QueuedSamples;
-                    bool drained = finPump.Complete(5000);
-                    if (!drained)
-                    {
-                        drainNote = "the disk did not keep up: "
-                            + finPump.QueuedSamples.ToString("N0", CultureInfo.InvariantCulture)
-                            + " of " + owed.ToString("N0", CultureInfo.InvariantCulture)
-                            + " queued sample(s) were not written";
-                    }
-                    else if (finPump.RefusedSamples > 0)
-                    {
-                        drainNote = finPump.RefusedSamples.ToString("N0", CultureInfo.InvariantCulture)
-                            + " sample(s) were refused while the write queue was full "
-                            + "(peak backlog "
-                            + finPump.PeakQueuedSamples.ToString("N0", CultureInfo.InvariantCulture)
-                            + "); the holes are in the file\u0027s gap ledger";
-                    }
-                }
-                catch (Exception pumpEx)
-                {
-                    drainNote = "the recorder\u0027s writer failed: " + pumpEx.Message;
-                }
-            }
-            long samples = rec.SamplesWritten;
-            string fileName = Path.GetFileName(rec.Path);
-            // R30/V2 S7-03: the run's own totals — the last segment's
-            // numbers plus every rolled segment before it (the roll
-            // banked each one's count at its Close).
-            _recSamplesAll += samples;
-            long r30All = _recSamplesAll;
-            int r30Segs = _recSegment;
-            samples = r30All;
-            try
-            {
-                rec.Close();
-            }
-            catch (Exception ex)
-            {
-                ConfigHint.Text = "Recording finalize failed: " + ex.Message;
-            }
-            RecordButton.Content = "Record…";
-            string note = "recorded " + samples.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples (" + (samples * 8 / 1048576.0).ToString("F1", CultureInfo.InvariantCulture)
-                + " MB) → " + fileName
-                + (r30Segs > 1
-                    ? " (" + r30Segs.ToString(CultureInfo.InvariantCulture) + " segments — a mid-run rate change rolled the file; every segment is single-rate)"
-                    : "")
-                + " — reopen with Open .enfcap…";
-            // R667 (B5): the pressure verdict is part of the sentence, not
-            // a log line nobody reads.
-            if (drainNote != null) note = note + "  ·  " + drainNote;
-            ConfigHint.Text = ConfigHint.Text != null && ConfigHint.Text.Length > 0
-                ? ConfigHint.Text + "  ·  " + note
-                : note;
-            UpdateStatus();
-        }
-
         /// <summary>R251e: the largest live tap backlog, in samples — the
         /// drain-health half of the status readout (buf grows = the pull
         /// is not keeping up; buf ~ 0 with a low FPS = the bottleneck is
@@ -16395,43 +16001,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 suffix += "  |  HOLD (display frozen, acquisition running)";
             }
-            // R667 (B5): the recorder's write backlog, on the same line as
-            // the live tap's. A recording whose queue is climbing is a
-            // recording about to lose data, and the only moment that
-            // information is useful is WHILE it is happening -- a note in
-            // the finalize sentence arrives after the samples are gone.
-            var recPumpStat = _recorderPump;
-            if (recPumpStat != null)
+            var scopeSession = _scopeLog;
+            if (scopeSession != null)
             {
-                long refusedSoFar = System.Threading.Interlocked.Read(ref _recPumpRefusedSamples);
-                suffix += "  |  rec queue "
-                    + recPumpStat.QueuedSamples.ToString("N0", CultureInfo.InvariantCulture)
-                    + " (peak " + recPumpStat.PeakQueuedSamples.ToString("N0", CultureInfo.InvariantCulture) + ")";
-                if (refusedSoFar > 0)
-                {
-                    suffix += " \u00b7 DISK BEHIND: "
-                        + refusedSoFar.ToString("N0", CultureInfo.InvariantCulture)
-                        + " sample(s) refused and recorded as holes";
-                }
-                // R667 (B5): the NEAR-MISSES, which are the only warning
-                // that arrives before data is lost. A stall is an append
-                // that found the queue full and had to wait for the
-                // writer: nothing was dropped, but the acquisition thread
-                // was held up by the disk, which is the very thing the
-                // pump exists to prevent. Stalls climbing while refusals
-                // sit at zero means the budget is about to run out, and a
-                // status line that waits for the first lost sample to say
-                // so is a status line that reports history.
-                long recStalls = recPumpStat.StallEvents;
-                if (recStalls > 0)
-                {
-                    suffix += " \u00b7 " + recStalls.ToString("N0", CultureInfo.InvariantCulture)
-                        + " writer stall(s)";
-                }
-                if (recPumpStat.Faulted)
-                {
-                    suffix += " \u00b7 WRITER FAULTED";
-                }
+                suffix += "  |  log queue "
+                    + (scopeSession.QueuedBytes / 1048576.0).ToString("F1", CultureInfo.InvariantCulture)
+                    + " MiB";
+                long lost = scopeSession.RefusedValues;
+                if (lost > 0) suffix += " · DISK BEHIND: " + lost.ToString("N0", CultureInfo.InvariantCulture)
+                    + " values refused (gap-marked)";
+                if (scopeSession.Error != null) suffix += " · WRITER ERROR: " + scopeSession.Error;
             }
             if (_rateEpochs != null && _rateEpochs.MarkCount > 1)
             {
@@ -16526,11 +16105,7 @@ namespace Enf.OcsFFT.App.Views
                           + "  |  buf " + FormatRate(LiveBacklog()) + " · vis " + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch · ser " + FormatRate(ScopeChart.MaxStreamPoints()) + "/ch"
                         : "idle")
                     + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "")
-                    + RunStateSegment()   // R654 (F4 + F5)
-                    + (_recorder != null
-                        ? "  |  rec CH" + (_recChannel + 1) + " "
-                          + (_recorder.BytesWritten / 1048576.0).ToString("F1", CultureInfo.InvariantCulture) + " MB"
-                        : "");
+                    + RunStateSegment();   // R654 (F4 + F5)
             }
 
             if (_running && HasDeviceIndexIntegrityAnomaly())
@@ -18126,85 +17701,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // R192 (batch 2, gaps A4+A5): THE DMM + LOGGER. The meter rides the
-        // same A/B gate as the statistics panel; the engine (Core/
-        // Signals/DmmAnalysis) computes the true AC RMS — never the
-        // sine-assumption Vpp/(2√2) — plus the mid-crossing frequency
-        // and the event counter. The logger (Core/Signals/DiskLogger)
-        // writes one UTC 'Z' row per second, flushed per row, rotating at
-        // the cap: the 24/7 data logger the scan found in TiePie/Pico.
+        // A/B cursor-gated statistics; the removed DMM logger does not own this gate.
         // ==================================================================
-        private void UpdateDmmPanel()
-        {
-            if (DmmReadoutText == null || DmmGateText == null) return;
-            DmmReading reading = DmmGateReading();
-            if (reading == null)
-            {
-                DmmGateText.Text = DisplayMode != 0 ? "gate — (Y-T only)" : "gate —";
-                DmmReadoutText.Text = "—";
-                return;
-            }
-            // R282g: the label keeps the RAW cursor span (the user always
-            // sees where the cursors ARE) and names the fallback when the
-            // reading is riding the whole-window gate law instead — judged
-            // against the SELECTED channel's own meter window (the rolling
-            // ring's tail or the static capture), never a stale _lastWindow.
-            int meterCh = Math.Max(0, DmmChannelCombo == null
-                ? 0 : DmmChannelCombo.SelectedIndex);
-            if (meterCh > 3) meterCh = 0;
-            double meterT0, meterSpan, gateA, gateB;
-            double[] meterWin = MeterWindowCached(meterCh, out meterT0, out meterSpan);   // R282at-B3: the memo (one copy per refresh)
-            bool cursorGate = meterWin != null
-                && TryGetGateSeconds(meterT0, meterSpan, out gateA, out gateB);
-            // R663 (the option-audit round — the same cure the statistics
-            // gate got): the label named the RAW cursor span even when the
-            // reading had been computed over a clamped slice of it. A pair
-            // that merely OVERLAPS the window passes TryGetGateSeconds and
-            // GateWindow then clamps it inside — measured, cursors at
-            // [-10 .. 0.001] s over a 10 ms window printed a 10.001000 s
-            // gate beside a reading that covered 1.01 ms. The effective
-            // gate is the intersection with the meter window; when it
-            // differs from the cursors the label says so.
-            double dmmGateLo = Math.Min(_cursorTimeA, _cursorTimeB);
-            double dmmGateHi = Math.Max(_cursorTimeA, _cursorTimeB);
-            bool dmmGateClipped = false;
-            if (cursorGate && meterSpan > 0.0)
-            {
-                double dmmWinHi = meterT0 + meterSpan;
-                if (dmmGateLo < meterT0) { dmmGateLo = meterT0; dmmGateClipped = true; }
-                if (dmmGateHi > dmmWinHi) { dmmGateHi = dmmWinHi; dmmGateClipped = true; }
-            }
-            DmmGateText.Text = "gate "
-                + dmmGateLo.ToString("0.######", CultureInfo.InvariantCulture)
-                + " .. " + dmmGateHi.ToString("0.######", CultureInfo.InvariantCulture)
-                + " s" + (cursorGate ? "" : "  (reading: full window)")
-                + (dmmGateClipped ? " (the effective gate — the cursors reach outside the window)" : "");
-            string freqText = double.IsNaN(reading.FrequencyHz)
-                ? "—"
-                : reading.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture);
-            DmmReadoutText.Text =
-                "Vdc  " + reading.Vdc.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
-                + "   Vac  " + reading.Vac.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
-                + "\n" +
-                "Vrms " + reading.Vrms.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
-                + "   Vpp  " + reading.Vpp.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
-                + "\n" +
-                // R663: the face printed a METER frequency and a COUNTER
-                // rate as two bare numbers of the same kind, and they
-                // disagree by construction (R5-1 gave them different jobs:
-                // "the COUNTER counts, the METER measures"). Measured on
-                // ONE unchanged 1 kHz tone: over a 10 ms gate the counter
-                // reads 900/s or 1000/s purely from where the gate starts
-                // (a whole edge, 10%); over a 2.5-cycle triggered window
-                // it swings 800..1200/s while the meter holds 1000.000 Hz
-                // throughout. Neither is wrong — the face now names which
-                // question each one answers.
-                "f    " + freqText + " Hz (median period)"
-                + "   edges " + reading.CounterEdges.ToString(CultureInfo.InvariantCulture)
-                + " = " + reading.CounterHz.ToString("0.###", CultureInfo.InvariantCulture)
-                + "/s (edges over the gate — a count, not a period)";
-        }
-
         /// <summary>R282g (the gate law): the measurement panels' gate —
         /// the A/B cursor span when it is REAL (at least one sample wide
         /// and actually over the displayed window), otherwise the WHOLE
@@ -18410,182 +17908,6 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             return null;
-        }
-
-        /// <summary>The meter reading over the selected channel's gate,
-        /// or null when there is nothing honest to show (no window, no
-        /// Y-T view, or a gate that misses every sample).</summary>
-        private DmmReading DmmGateReading()
-        {
-            if (DisplayMode != 0) return null;
-            int ch = Math.Max(0, DmmChannelCombo == null ? 0 : DmmChannelCombo.SelectedIndex);
-            if (ch > 3) ch = 0;
-            if (_activeSampleRate <= 0) return null;
-            // R282g: the meter rides the gate law — a degenerate/missing
-            // cursor gate reads the WHOLE window (see TryGetGateSeconds) —
-            // and its window is the METER window: the static capture when
-            // there is one, else the rolling ring's newest visible window
-            // (a live rolling run left the meter at "—" before).
-            double winT0, winSpan;
-            double[] window = MeterWindowCached(ch, out winT0, out winSpan);   // R282at-B8 (agent 2): the B3 memo's own law — this call was the third 8 MB ring copy per refresh
-            if (window == null || window.Length == 0) return null;
-            double meterRate = MeterWindowRate(ch);
-            double a, b;
-            TryGetGateSeconds(winT0, winSpan, out a, out b);
-            try
-            {
-                int i0, i1;
-                MeasurementMath.GateWindow(meterRate, window.Length,
-                    a - winT0, b - winT0, out i0, out i1);
-                int count = i1 - i0 + 1;
-                if (count < 1) return null;
-                if (i0 == 0 && count == window.Length)
-                {
-                    // R282at-B3: the no-gate law's whole-window read — the
-                    // copy was the whole window again (4 MB at the 5 s
-                    // window, on top of the meter window's own copy).
-                    // Analyze is a pure single pass; the window rides as-is.
-                    return DmmAnalysis.Analyze(window, meterRate);
-                }
-                var gated = new double[count];
-                Array.Copy(window, i0, gated, 0, count);
-                return DmmAnalysis.Analyze(gated, meterRate);
-            }
-            catch (ArgumentException)
-            {
-                return null;   // the gate misses every sample — honest empties
-            }
-        }
-
-        private void OnDmmChannelChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (DmmReadoutText == null) return;   // during InitializeComponent (R59b)
-            BumpMeterWindow();   // R282at-B3: a one-shot refresh of its own — fresh window, not the tick's
-            UpdateDmmPanel();
-        }
-
-        private void OnDmmLogBrowse(object sender, RoutedEventArgs e)
-        {
-            var dialog = new Microsoft.Win32.SaveFileDialog
-            {
-                Title = "The DMM log file",
-                Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
-                AddExtension = true,
-                DefaultExt = ".csv"
-            };
-            if (dialog.ShowDialog(this) == true)
-            {
-                DmmLogPathBox.Text = dialog.FileName;
-            }
-        }
-
-        private void OnDmmLogToggle(object sender, RoutedEventArgs e)
-        {
-            if (_dmmLogger.IsStarted)
-            {
-                StopDmmLogger();
-                return;
-            }
-            double capMb;
-            if (!double.TryParse(DmmLogCapBox.Text.Trim(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out capMb))
-            {
-                capMb = -1;   // the engine's own refusal names the problem
-            }
-            try
-            {
-                _dmmLogger.Start(DmmLogPathBox.Text.Trim(), new[]
-                    { "vdc", "vac", "vrms", "vpp", "freq", "edges" }, capMb);
-            }
-            catch (ArgumentException ex)
-            {
-                DmmLogStatusText.Text = ex.Message;
-                return;
-            }
-            catch (System.IO.IOException ex)
-            {
-                DmmLogStatusText.Text = "log start failed: " + ex.Message;
-                return;
-            }
-            DmmLogButton.Content = "Stop";
-            DmmLogPathBox.IsEnabled = false;
-            DmmLogCapBox.IsEnabled = false;
-            DmmLogStatusText.Text = "logging — 1 row/s, flushed per row";
-            _dmmTimer.Start();
-            OnDmmLogTick(null, EventArgs.Empty);   // the first row lands NOW
-        }
-
-        private void StopDmmLogger()
-        {
-            if (_dmmTimer != null) _dmmTimer.Stop();
-            if (!_dmmLogger.IsStarted) return;
-            try
-            {
-                _dmmLogger.Stop();
-            }
-            catch (System.IO.IOException ex)
-            {
-                DmmLogStatusText.Text = "log stop failed: " + ex.Message;
-                return;   // the logger may still be started - keep "Stop"
-            }
-            // the toggle's other half: a stopped logger must LOOK stopped,
-            // or the next click on the still-"Stop" button RESTARTS it
-            // (and truncates the log) - the joint round's first catch
-            DmmLogButton.Content = "Start";
-            DmmLogPathBox.IsEnabled = true;
-            DmmLogCapBox.IsEnabled = true;
-            DmmLogStatusText.Text = "stopped — " + _dmmLogger.RowsWritten.ToString(
-                "N0", CultureInfo.InvariantCulture) + " rows in "
-                + _dmmLogger.FilesWritten.ToString(CultureInfo.InvariantCulture)
-                + (FilesWord(_dmmLogger.FilesWritten)) + " ("
-                + _dmmLogger.CurrentPath + ")";
-        }
-
-        private static string FilesWord(int files)
-        {
-            return files == 1 ? " file" : " files";
-        }
-
-        private void OnDmmLogTick(object sender, EventArgs e)
-        {
-            if (!_dmmLogger.IsStarted) return;
-            DmmReading reading = DmmGateReading();
-            if (reading == null)
-            {
-                DmmLogStatusText.Text = "logging — no window in the gate, row skipped";
-                return;
-            }
-            try
-            {
-                _dmmLogger.Log(new[]
-                {
-                    reading.Vdc.ToString("0.000000", CultureInfo.InvariantCulture),
-                    reading.Vac.ToString("0.000000", CultureInfo.InvariantCulture),
-                    reading.Vrms.ToString("0.000000", CultureInfo.InvariantCulture),
-                    reading.Vpp.ToString("0.000000", CultureInfo.InvariantCulture),
-                    double.IsNaN(reading.FrequencyHz)
-                        ? "nan"
-                        : reading.FrequencyHz.ToString("0.000000", CultureInfo.InvariantCulture),
-                    reading.CounterEdges.ToString(CultureInfo.InvariantCulture)
-                });
-            }
-            catch (ArgumentException ex)
-            {
-                DmmLogStatusText.Text = ex.Message;
-                return;
-            }
-            catch (System.IO.IOException ex)
-            {
-                DmmLogStatusText.Text = "log write failed: " + ex.Message + " — stopped";
-                StopDmmLogger();
-                return;
-            }
-            BumpMeterWindow();   // R282at-B3: the logged row owns its moment — fresh window, not the tick's
-            UpdateDmmPanel();   // the meter stays honest with the logged row
-            DmmLogStatusText.Text = "logging — " + _dmmLogger.RowsWritten.ToString(
-                "N0", CultureInfo.InvariantCulture) + " rows, "
-                + (_dmmLogger.BytesWritten / 1024).ToString("N0", CultureInfo.InvariantCulture)
-                + " KiB in " + _dmmLogger.CurrentPath;
         }
 
         /// <summary>Refresh the statistics rows for the A/B gate over the raw
@@ -20180,7 +19502,6 @@ namespace Enf.OcsFFT.App.Views
             if (CursorReadoutText == null) return;
             BumpMeterWindow();   // R282at-B3: this call OWNS a refresh — the panels below share one window per channel
             UpdateStatsPanel();   // R104: the gated statistics ride every cursor/window refresh
-            UpdateDmmPanel();     // R192: the DMM face rides the same refreshes
             if (DisplayMode != 0)
             {
                 CursorReadoutText.Text = "";   // cursors are a Y-T concept
@@ -22492,18 +21813,13 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;   // R152: the session outlives this window
             Enf.OcsFFT.App.Services.BoardSession.CalibrationChanged -= OnBoardCalibrationChanged;
-            // R282at part B (the stop-path matrix, row 10): the close path
-            // does not funnel through Stop() — the drain's retire signal
-            // goes out HERE, BEFORE FinalizeRecording, so the worker's
-            // in-flight recorder Append can never race the .enfcap header
-            // close (bounded: one slice; the recorder's own lock
-            // serializes whatever is already inside).
+            // Retire drain before handing the session to its async finalizer.
             System.Threading.Interlocked.Increment(ref _drainGeneration);
             _fileZoomPyramidClosed = true;
             RetireFileViewJobs();   // a closed window owns no file jobs or cached results
             _fileZoomPyramid.Dispose();
             RetireReferenceRead();   // a closed window owns no reference read or late delivery
-            FinalizeRecording();   // stage 4.7: never lose a recording on close
+            StopScopeLogger();   // async flush/export off UI thread
             StopRunDevice();       // R115: never leak a device on close
             // R8-2 (the audit's close-path item): the close path NEVER
             // blocks the UI on the board's teardown — the old
@@ -22524,7 +21840,7 @@ namespace Enf.OcsFFT.App.Views
             // (the dwell tick re-arms the settle timer; the re-arm tick
             // even calls RestartAfterTeardown, safe today only by the
             // _running side-effect ordering below, never by law). The
-            // stream/status timers and the DMM logger's tick were already
+            // stream/status timers and the session logger's tick were already
             // stopped here; these five join them.
             _rearmTimer.Stop();
             _timebaseSettleTimer.Stop();
@@ -22533,7 +21849,6 @@ namespace Enf.OcsFFT.App.Views
             if (_autoTimer != null) _autoTimer.Stop();
             if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
             if (_singleArmTimer != null) _singleArmTimer.Stop();
-            StopDmmLogger();       // R192: never leak the CSV logger on close
             _running = false;
             _stopTriggered = true;
             _streamTimer.Stop();
