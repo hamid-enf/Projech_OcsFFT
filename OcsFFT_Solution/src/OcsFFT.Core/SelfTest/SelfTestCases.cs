@@ -22933,6 +22933,27 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && ScopeFileTriggerSource.Refusal(-1) != null,
                 "mono .enfcap/reference alignment accepts CH1 only; CH2 or an unselected source is refused");
 
+            double[] refEdge = { -1, -1, 1, -1 };
+            SelfTest.Check(ReferenceTriggerScan.FirstHit(refEdge,
+                    new EdgeStreamTrigger(0, TriggerEdge.Rising), new int[0], CancellationToken.None) == 2
+                && ReferenceTriggerScan.FirstHit(refEdge,
+                    new EdgeStreamTrigger(0, TriggerEdge.Rising), new[] { 2 }, CancellationToken.None) == -1
+                && ReferenceTriggerScan.FirstHit(new[] { -1.0, -1.0 },
+                    new EdgeStreamTrigger(0, TriggerEdge.Rising), new int[0], CancellationToken.None) == -1,
+                "reference scan: first reported edge, no invented crossing across a declared seam, no-hit cached as -1");
+            bool refCancelled = false;
+            using (var cancelRef = new CancellationTokenSource())
+            {
+                cancelRef.Cancel();
+                try
+                {
+                    ReferenceTriggerScan.FirstHit(refEdge,
+                        new EdgeStreamTrigger(0, TriggerEdge.Rising), new int[0], cancelRef.Token);
+                }
+                catch (OperationCanceledException) { refCancelled = true; }
+            }
+            SelfTest.Check(refCancelled, "reference scan: cancellation is observed before feeding any sample");
+
             const double fs = 100000.0;
             double[] square = new double[1000];
             for (int i = 0; i < square.Length; i++)

@@ -1083,6 +1083,17 @@ namespace Enf.OcsFFT.App.Views
         private bool _refReadPending;                     // UI-owned, including a queued delivery
         private System.Threading.CancellationTokenSource _refReadCts;
         private readonly object _refReadCtsGate = new object();
+        // Full-rate reference alignment is a separate worker from file I/O.
+        // The UI owns its identity/cache and only a matching completion draws.
+        private int _refAlignGeneration;
+        private CancellationTokenSource _refAlignCts;
+        private double[] _refAlignSamples;
+        private int[] _refAlignSeams;
+        private double _refAlignFs;
+        private string _refAlignFingerprint;
+        private long _refAlignHit;
+        private string _refAlignFailure;
+        private bool _refAlignPending, _refAlignReady;
 
         // Stage 4.9: export + reference overlay.
         private int _exportGeneration;
@@ -17288,6 +17299,10 @@ namespace Enf.OcsFFT.App.Views
         // owns disposal; the shared gate serializes disposal with Cancel.
         private void RetireReferenceRead()
         {
+            RetireReferenceAlignment();
+            _refAlignSamples = null;
+            _refAlignSeams = null;
+            _refAlignReady = false;
             _refReadGeneration++;
             _refReadPending = false;
             lock (_refReadCtsGate)
@@ -18807,6 +18822,81 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void RetireReferenceAlignment()
+        {
+            _refAlignGeneration++;
+            _refAlignPending = false;
+            var old = _refAlignCts;
+            _refAlignCts = null;
+            if (old != null)
+            {
+                // The worker owns Dispose. Cancellation can race its exit.
+                try { old.Cancel(); } catch (ObjectDisposedException) { }
+            }
+        }
+
+        private void StartReferenceAlignment(double[] samples, int[] seams, double fs, string fingerprint)
+        {
+            RetireReferenceAlignment();
+            _refAlignSamples = samples;
+            _refAlignSeams = seams;
+            _refAlignFs = fs;
+            _refAlignFingerprint = fingerprint;
+            _refAlignReady = false;
+            _refAlignFailure = null;
+            string parseError = null;
+            IStreamTrigger trigger = BuildMonoFileTrigger(fs, ref parseError); // panel is UI-owned
+            if (trigger == null || parseError != null)
+            {
+                _refAlignHit = -1;
+                _refAlignFailure = parseError ?? "The current trigger family could not be built.";
+                _refAlignReady = true; // cache the refusal for this exact identity
+                return;
+            }
+            int generation = _refAlignGeneration;
+            var cts = new CancellationTokenSource();
+            _refAlignCts = cts;
+            _refAlignPending = true;
+            Task.Run(() =>
+            {
+                long hit = -1;
+                string failure = null;
+                bool cancelled = false;
+                try
+                {
+                    hit = ReferenceTriggerScan.FirstHit(samples, trigger, seams, cts.Token);
+                }
+                catch (OperationCanceledException) { cancelled = true; }
+                catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException || ex is InvalidDataException)
+                {
+                    failure = ex.Message;
+                }
+                finally { cts.Dispose(); }
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (generation != _refAlignGeneration) return;
+                    if (cancelled || !object.ReferenceEquals(samples, _refSamples)
+                        || !object.ReferenceEquals(seams, _refSeams) || fs != _refFs
+                        || ModeCombo.SelectedIndex != 1 || fingerprint != FileTriggerFingerprint())
+                    {
+                        RetireReferenceAlignment();
+                        // If the panel changed without a capture, start the
+                        // NEW question rather than leaving a stale pending job.
+                        if (_refSamples != null && _refIndices == null
+                            && ModeCombo.SelectedIndex == 1 && !_displayHold)
+                            DrawReference();
+                        return;
+                    }
+                    _refAlignCts = null;
+                    _refAlignPending = false;
+                    _refAlignHit = hit;
+                    _refAlignFailure = failure;
+                    _refAlignReady = true;
+                    if (!_displayHold) DrawReference(); // HOLD keeps the old glass until release
+                }));
+            });
+        }
+
         private void DrawReference()
         {
             _refTriggerNote = null;
@@ -18868,32 +18958,25 @@ namespace Enf.OcsFFT.App.Views
             double t0 = 0.0;
             if (ModeCombo.SelectedIndex == 1 && _refSamples.Length > 1)
             {
-                string parseError = null;
-                IStreamTrigger trigger = BuildMonoFileTrigger(_refFs, ref parseError);
-                long t = -1;
-                if (trigger != null && parseError == null)
+                string fingerprint = FileTriggerFingerprint();
+                if (!object.ReferenceEquals(_refAlignSamples, _refSamples)
+                    || !object.ReferenceEquals(_refAlignSeams, _refSeams)
+                    || _refAlignFs != _refFs || _refAlignFingerprint != fingerprint
+                    || (!_refAlignReady && !_refAlignPending))
+                    StartReferenceAlignment(_refSamples, _refSeams, _refFs, fingerprint);
+                if (_refAlignPending)
                 {
-                    try
-                    {
-                        // Never carry trigger state across this reference's
-                        // declared seams; a delayed rule reports its own
-                        // crossing position, not this confirmation index.
-                        var segmented = new SegmentedTrigger(trigger, _refSamples.Length, _refSeams);
-                        for (int i = 0; i < _refSamples.Length && t < 0; i++)
-                        {
-                            long hit = segmented.Feed(i, _refSamples[i]);
-                            if (hit >= 0) t = hit;
-                        }
-                    }
-                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
-                    {
-                        t = -1;
-                        _refTriggerNote = "Reference trigger scan refused: " + ex.Message;
-                    }
+                    // A pending question cannot be drawn at t=0 as if it
+                    // were an unaligned answer. Re-renders await ONE worker.
+                    ScopeChart.ClearLine(4);
+                    _refDisplayNote = "Reference: scanning full-rate trigger in the background; overlay pending.";
+                    UpdateTraceNotices();
+                    return;
                 }
-                else _refTriggerNote = "Reference trigger scan refused: "
-                    + (parseError ?? "The current trigger family could not be built.");
-                if (t >= 0)
+                if (_refAlignFailure != null)
+                    _refTriggerNote = "Reference trigger scan refused: " + _refAlignFailure;
+                long t = _refAlignHit;
+                if (t >= 0 && _refTriggerNote == null)
                 {
                     long window = WindowSamples(_refFs);
                     long wPre = window / 2;
@@ -18909,6 +18992,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+            else if (_refAlignPending) RetireReferenceAlignment();
 
             // A refused alignment is not a zero-time reference. Do not hand
             // an observed non-finite value to the chart or leave an old line.

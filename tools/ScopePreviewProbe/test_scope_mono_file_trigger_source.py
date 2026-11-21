@@ -23,7 +23,9 @@ class MonoFileTriggerSource(unittest.TestCase):
                         wrapper.index('return BuildFileTrigger('))
         full = method('private void DisplayLoadedCapture()', 'private void OnStatusTick(')
         lazy = SCOPE.split('private void StartLazyTriggerScan(', 1)[1][:3500]
-        reference = method('private void DrawReference()', 'private void OnDisplayHold(')
+        # The reference's comparator now builds on the UI before a worker
+        # walks it; DrawReference consumes only the cached identity/result.
+        reference = method('private void StartReferenceAlignment(', 'private void DrawReference()')
         for body in (full, lazy, reference):
             self.assertIn('BuildMonoFileTrigger(', body)
 
