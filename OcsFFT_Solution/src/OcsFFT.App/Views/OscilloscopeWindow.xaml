@@ -1800,28 +1800,18 @@
                                         </Expander>
                                     </StackPanel>
                                 </GroupBox>
-                                <GroupBox Header="OUTPUT · combine any formats" Margin="0,0,0,6">
-                                    <StackPanel Margin="6">
-                                        <WrapPanel>
-                                            <CheckBox x:Name="LogNative" Content="Native .enflog" IsChecked="True" Margin="0,0,12,4"/>
-                                            <CheckBox x:Name="LogCsv" Content="Text CSV" Margin="0,0,12,4"/>
-                                            <CheckBox x:Name="LogExcel" Content="Excel XLSX" Margin="0,0,12,4"/>
-                                            <CheckBox x:Name="LogMat" Content="MATLAB MAT" Margin="0,0,0,4"/>
-                                        </WrapPanel>
-                                        <TextBlock Text="One file per selected format: .enflog, .csv, .xlsx and .mat. Excel puts more rows in additional sheets INSIDE the same workbook; MAT contains its metadata inside the same file. No application-imposed total export size limit. Conversions run after Stop and can be cancelled while keeping .enflog; very large exports may take a long time or run out of disk space."
-                                                   FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"/>
-                                    </StackPanel>
-                                </GroupBox>
-                                <GroupBox Header="RECORDING" Margin="0,0,0,6">
+                                <GroupBox Header="RECORDING · native session only" Margin="0,0,0,6">
                                     <StackPanel Margin="6">
                                         <WrapPanel>
                                             <TextBox x:Name="LogPath" Width="215" MinWidth="170" Margin="0,0,5,5"/>
                                             <Button Content="Browse…" Click="OnLogBrowse" Padding="7,3" Margin="0,0,5,5"/>
                                             <Button x:Name="LogToggle" Content="Start recording" Click="OnLogToggle" Padding="8,3" Margin="0,0,0,5"/>
                                         </WrapPanel>
+                                        <TextBlock Text="Start/Stop writes only one full-precision .enflog. No CSV, Excel or MAT work runs at Stop. Convert a sealed session separately below."
+                                                   FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"/>
                                     </StackPanel>
                                 </GroupBox>
-                                <GroupBox Header="REPLAY &amp; RECOVERY">
+                                <GroupBox Header="REPLAY &amp; RECOVERY" Margin="0,0,0,6">
                                     <StackPanel Margin="6">
                                         <WrapPanel>
                                             <TextBlock Text="Preview:" VerticalAlignment="Center" Margin="0,0,5,5"/>
@@ -1835,7 +1825,36 @@
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>
-                                <TextBlock x:Name="LogStatus" Text="Idle · choose streams and an output." TextWrapping="Wrap" Margin="5,8,5,4" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"/>
+                                <GroupBox Header="OFFLINE FORMAT CONVERTER · one file per job" Margin="0,0,0,6">
+                                    <StackPanel Margin="6">
+                                        <TextBlock Text="Source: a sealed .enflog (or a separately recovered .enflog). Conversion runs on a worker; recording and scope controls stay independent."
+                                                   TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,4"/>
+                                        <WrapPanel>
+                                            <TextBlock Text="Input:" Width="48" VerticalAlignment="Center" Margin="0,0,0,5"/>
+                                            <TextBox x:Name="LogConvertSourcePath" Width="225" Margin="0,0,5,5"/>
+                                            <Button x:Name="LogConvertBrowseSource" Content="Browse…" Click="OnLogConvertBrowseSource" Padding="7,3" Margin="0,0,0,5"/>
+                                        </WrapPanel>
+                                        <WrapPanel>
+                                            <TextBlock Text="Format:" Width="48" VerticalAlignment="Center" Margin="0,0,0,5"/>
+                                            <ComboBox x:Name="LogConvertFormat" Width="111" SelectedIndex="0" Margin="0,0,5,5">
+                                                <ComboBoxItem Content="Text CSV"/>
+                                                <ComboBoxItem Content="Excel XLSX"/>
+                                                <ComboBoxItem Content="MATLAB MAT"/>
+                                            </ComboBox>
+                                            <TextBlock Text="Output:" VerticalAlignment="Center" Margin="0,0,5,5"/>
+                                            <TextBox x:Name="LogConvertDestinationPath" Width="177" Margin="0,0,5,5"/>
+                                            <Button x:Name="LogConvertBrowseDestination" Content="Browse…" Click="OnLogConvertBrowseDestination" Padding="7,3" Margin="0,0,0,5"/>
+                                        </WrapPanel>
+                                        <WrapPanel>
+                                            <Button x:Name="LogConvertToggle" Content="Start conversion" Click="OnLogConvertToggle" Padding="9,3" Margin="0,0,6,5"/>
+                                            <TextBlock Text="CSV, one multi-sheet XLSX or one MAT with embedded metadata; no size cap imposed by the app."
+                                                       Width="250" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"/>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="LogConvertStatus" Text="Idle · select a completed native session, one format, and a new output path."
+                                                   TextWrapping="Wrap" Margin="0,3,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"/>
+                                    </StackPanel>
+                                </GroupBox>
+                                <TextBlock x:Name="LogStatus" Text="Idle · choose streams and a native recording path." TextWrapping="Wrap" Margin="5,5,5,4" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"/>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

@@ -18,26 +18,29 @@ namespace Enf.OcsFFT.Core.Capture
         // Rows are independently addressable. FFT index is bin index; FFT rate is bin width (Hz),
         // waveform rate is samples/s. Gap rows carry missing values, never fabricated zero samples.
         public static void CsvFile(string source, string destination,
-            CancellationToken cancellation = default(CancellationToken))
+            CancellationToken cancellation = default(CancellationToken), Action<long> progress = null)
         {
             if (File.Exists(destination)) throw new IOException("CSV output already exists: " + destination);
             string staged = destination + ".partial-" + Guid.NewGuid().ToString("N");
             try
             {
+                long written = 0;
                 using (var w = new StreamWriter(new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536), new UTF8Encoding(false)))
                 {
                     w.WriteLine("utc_iso,channel,kind,name,unit,first_index,offset,rate_hz,value,missing");
                     foreach (var r in ScopeSessionFormat.Read(source))
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        if (r.Kind == ScopeLogKind.Gap) { Row(w, r, -1, double.NaN); continue; }
+                        if (r.Kind == ScopeLogKind.Gap) { Row(w, r, -1, double.NaN); written++; continue; }
                         for (int i = 0; i < r.Values.Length; i++)
                         {
                             if ((i & 4095) == 0) cancellation.ThrowIfCancellationRequested();
                             Row(w, r, i, r.Values[i]);
+                            if ((++written & 65535) == 0 && progress != null) progress(written);
                         }
                     }
                 }
+                if (progress != null) progress(written);
                 cancellation.ThrowIfCancellationRequested();
                 File.Move(staged, destination);
             }
@@ -210,13 +213,13 @@ namespace Enf.OcsFFT.Core.Capture
         // miMATRIX elements small avoids MAT v5's 2 GiB-per-variable limit,
         // without imposing an artificial limit on the total file.
         public static int MatFiles(string source, string destination,
-            CancellationToken cancellation = default(CancellationToken))
+            CancellationToken cancellation = default(CancellationToken), Action<long> progress = null)
         {
             if (File.Exists(destination)) throw new IOException("MAT output already exists: " + destination);
             string staged = destination + ".partial-" + Guid.NewGuid().ToString("N");
             try
             {
-                long count = 0;
+                long count = 0, writtenValues = 0;
                 using (var w = new BinaryWriter(new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536)))
                 {
                     WriteMatHeader(w);
@@ -224,7 +227,10 @@ namespace Enf.OcsFFT.Core.Capture
                     {
                         cancellation.ThrowIfCancellationRequested();
                         WriteMatrix(w, "r" + (++count).ToString("D8", Inv), r.Values);
+                        writtenValues += r.Values.Length;
+                        if ((count & 15) == 0 && progress != null) progress(writtenValues);
                     }
+                    if (progress != null) progress(writtenValues);
                     WriteByteMatrix(w, "meta_schema", Encoding.UTF8.GetBytes(
                         "utc_ticks,utc_iso,channel,kind,name,unit,first_index,rate_hz,missing"));
                     long ordinal = 0;
@@ -235,7 +241,9 @@ namespace Enf.OcsFFT.Core.Capture
                             + ",CH" + (r.Channel + 1) + "," + r.Kind + "," + Csv(r.Name) + "," + Csv(r.Unit)
                             + "," + r.FirstIndex.ToString(Inv) + "," + Num(r.RateHz) + "," + r.Missing.ToString(Inv);
                         WriteByteMatrix(w, "m" + (++ordinal).ToString("D8", Inv), Encoding.UTF8.GetBytes(metadata));
+                        if ((ordinal & 15) == 0 && progress != null) progress(-ordinal);
                     }
+                    if (progress != null && ordinal > 0) progress(-ordinal);
                     if (ordinal != count) throw new InvalidDataException("Session changed during MAT export");
                 }
                 cancellation.ThrowIfCancellationRequested();

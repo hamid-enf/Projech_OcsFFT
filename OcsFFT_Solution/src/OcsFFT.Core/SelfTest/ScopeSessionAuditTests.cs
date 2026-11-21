@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.Core
             SelfTest.Section("Scope logger audit: real files / recovery / dual channels / FFT");
             string dir = Path.Combine(Path.GetTempPath(), "enf-log-audit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
-            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); }
+            try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); OfflineConverter(dir); }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }
         // Unlike the hand-crafted corruption fixture, this exercises the actual
@@ -342,6 +342,68 @@ namespace Enf.OcsFFT.Core
                 var cell = xml.SelectSingleNode("//s:sheetData/s:row[" + (dataRow + 1) + "]/s:c[9]/s:v", ns);
                 return cell == null ? null : cell.InnerText;
             }
+        }
+        private static void OfflineConverter(string dir)
+        {
+            string folder = Path.Combine(dir, "offline-converter");
+            Directory.CreateDirectory(folder);
+            string source = CreateFixture(folder);
+            byte[] original = File.ReadAllBytes(source);
+            string stem = Path.Combine(folder, "converted");
+            long calls = 0;
+            foreach (ScopeSessionOutputFormat format in new[] { ScopeSessionOutputFormat.Csv,
+                ScopeSessionOutputFormat.Excel, ScopeSessionOutputFormat.Mat })
+            {
+                string target = stem + ScopeSessionConversion.Extension(format);
+                ScopeSessionInspection info = ScopeSessionConversion.Convert(source, target, format,
+                    default(CancellationToken), (done, total) => calls++);
+                SelfTest.Check(info.Complete && !info.Recovered && File.Exists(target),
+                    "audit: offline " + format + " conversion from a sealed native session publishes one file");
+            }
+            SelfTest.Check(calls > 0 && Directory.GetFiles(folder).Length == 4
+                && File.ReadAllBytes(source).SequenceEqual(original),
+                "audit: independent offline conversions produce exactly four files without changing native source");
+            string active = Path.Combine(folder, "still-recording.enflog");
+            using (var live = new ScopeSessionWriter(active))
+            {
+                live.TryAdd(ScopeLogKind.Waveform, 0, new[] { 3.0 }, 0, 1000, "V", "live", 1);
+                bool unsealedRefused = false;
+                try { ScopeSessionConversion.Convert(active, Path.Combine(folder, "premature.csv"), ScopeSessionOutputFormat.Csv); }
+                catch (InvalidDataException) { unsealedRefused = true; }
+                ScopeSessionConversion.Convert(source, Path.Combine(folder, "while-live.csv"), ScopeSessionOutputFormat.Csv);
+                live.TryAdd(ScopeLogKind.Waveform, 0, new[] { 4.0 }, 1, 1000, "V", "live", 2);
+                SelfTest.Check(unsealedRefused && !File.Exists(Path.Combine(folder, "premature.csv"))
+                    && ScopeSessionFormat.Read(source).Count() == 12,
+                    "audit: offline conversion works while another native writer records; the active file is refused");
+            }
+            SelfTest.Check(ScopeSessionFormat.Read(active).Where(r => r.Kind == ScopeLogKind.Waveform)
+                .SelectMany(r => r.Values).SequenceEqual(new[] { 3.0, 4.0 }),
+                "audit: simultaneous conversion does not alter the active writer's sample values");
+            bool wrongExtension = false;
+            try { ScopeSessionConversion.Convert(source, Path.Combine(folder, "wrong.mat"), ScopeSessionOutputFormat.Excel); }
+            catch (ArgumentException) { wrongExtension = true; }
+            SelfTest.Check(wrongExtension && !File.Exists(Path.Combine(folder, "wrong.mat")),
+                "audit: format selector and destination extension must agree");
+            bool collision = false;
+            try { ScopeSessionConversion.Convert(source, stem + ".csv", ScopeSessionOutputFormat.Csv); }
+            catch (IOException) { collision = true; }
+            SelfTest.Check(collision && File.ReadAllBytes(source).SequenceEqual(original),
+                "audit: converter refuses existing output without replacing data");
+            string broken = Path.Combine(folder, "broken.enflog");
+            File.WriteAllBytes(broken, original.Take(original.Length - 3).ToArray());
+            bool refused = false;
+            string wrong = Path.Combine(folder, "broken.xlsx");
+            try { ScopeSessionConversion.Convert(broken, wrong, ScopeSessionOutputFormat.Excel); }
+            catch (InvalidDataException) { refused = true; }
+            SelfTest.Check(refused && !File.Exists(wrong)
+                && Directory.GetFiles(folder, "*.partial-*").Length == 0,
+                "audit: converter rejects interrupted source before creating any output");
+            string restored = Path.Combine(folder, "restored.enflog");
+            ScopeSessionFormat.Recover(broken, restored);
+            var recovered = ScopeSessionConversion.Convert(restored, Path.Combine(folder, "restored.csv"),
+                ScopeSessionOutputFormat.Csv);
+            SelfTest.Check(recovered.Recovered && File.ReadAllLines(Path.Combine(folder, "restored.csv")).Length > 1,
+                "audit: verified recovered native prefix can be converted independently and stays marked recovered");
         }
         private static int WorkbookRows(string path, int sheetNumber = 1)
         {
