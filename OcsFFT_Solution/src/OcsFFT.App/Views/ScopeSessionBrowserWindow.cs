@@ -12,7 +12,7 @@ using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.App.Controls;
-using Enf.OcsFFT.Charting.Views; // AxisTickStyle only; no SciChart control in this browser
+using ChartAxisTickStyle = Enf.OcsFFT.Charting.Views.AxisTickStyle;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -81,7 +81,7 @@ namespace Enf.OcsFFT.App.Views
                 var epoch = Epoch;
                 if (epoch == null) return; _start.Text = "0";
                 _count.Text = epoch.SampleCount.ToString(CultureInfo.InvariantCulture);
-                _chart.SetAxisStyle("Time within epoch (s)", epoch.Unit == "A" ? "Current (A)" : "Voltage (V)", AxisTickStyle.Si, AxisTickStyle.Si);
+                _chart.SetAxisStyle("Time within epoch (s)", epoch.Unit == "A" ? "Current (A)" : "Voltage (V)", ChartAxisTickStyle.Si, ChartAxisTickStyle.Si);
                 RefreshSelection(); };
             _chart.UserViewChanged += (s, e) => { ++_viewGeneration; _viewDebounce.Stop(); _viewDebounce.Start(); };
             _viewDebounce.Tick += (s, e) => { _viewDebounce.Stop(); RefreshViewport(); };

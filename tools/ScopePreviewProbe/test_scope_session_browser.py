@@ -8,6 +8,11 @@ native = (root / 'OcsFFT.App/Controls/NativeScopeChart.cs').read_text()
 signal = (root / 'OcsFFT.App/Views/SignalLabWindow.xaml').read_text()
 assert 'private readonly NativeScopeChart _chart' in browser
 assert 'private readonly SimpleLineChart _chart' not in browser
+# Controls also defines AxisTickStyle (for NativeLinePlot). The native scope
+# API takes Charting.Views.AxisTickStyle: disambiguate both builds explicitly.
+assert 'using ChartAxisTickStyle = Enf.OcsFFT.Charting.Views.AxisTickStyle;' in browser
+assert 'ChartAxisTickStyle.Si, ChartAxisTickStyle.Si' in browser
+assert 'Enf.OcsFFT.Charting.Views.AxisTickStyle xTicks' in native
 assert '_chart.SetCaptureSparseData(0, window.Seconds, window.Values)' in browser
 assert '_session.View(epoch, start, count, 2048)' in browser
 assert 'SetResourceReference(StyleProperty, "WindowStyle")' in browser
