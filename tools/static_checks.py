@@ -35702,7 +35702,10 @@ def check_r22_lazy_scan_round():
         bft = scope[bft_start:bft_end if bft_end > 0 else bft_start + 12000]
         fp = scope[fp_start:fp_end if fp_end > 0 else fp_start + 4000]
         controls = set(_re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*(?:Box|Combo))\b", bft))
-        controls.discard("TrigChannelCombo")   # the channel picker is NOT a file-scan input (single-channel file)
+        # BuildFileTrigger is shared with Search & Mark; the mono-file
+        # wrapper separately guards the selected source. The picker now
+        # participates in the lazy file scan's cache key as well.
+        controls.add("TrigChannelCombo")
         if not controls:
             problems.append("the BuildFileTrigger control extraction found NOTHING (R22) -- the coverage law went blind")
         missing = sorted(c for c in controls if c not in fp)

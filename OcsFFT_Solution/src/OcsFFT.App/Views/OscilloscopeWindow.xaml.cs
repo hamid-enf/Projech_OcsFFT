@@ -13522,7 +13522,7 @@ namespace Enf.OcsFFT.App.Views
                 // EdgeTrigger.Find by the self-test).
                 string parseError = null;
                 int t = -1;
-                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+                IStreamTrigger fileTrigger = BuildMonoFileTrigger(fs, ref parseError);
                 if (fileTrigger != null && parseError == null)
                 {
                     try
@@ -13641,6 +13641,17 @@ namespace Enf.OcsFFT.App.Views
             {
                 UpdateStatus();
             }
+        }
+
+        /// <summary>Only the file/reference paths use this source gate.
+        /// Live captured CH2 and its Search & Mark path still use the
+        /// shared BuildFileTrigger comparator on their actual CH2 data.</summary>
+        private IStreamTrigger BuildMonoFileTrigger(double fs, ref string parseError)
+        {
+            string refusal = ScopeFileTriggerSource.Refusal(
+                TrigChannelCombo == null ? -1 : TrigChannelCombo.SelectedIndex);
+            if (refusal != null) { parseError = refusal; return null; }
+            return BuildFileTrigger(fs, ref parseError);
         }
 
         /// <summary>R180/R256: the file path honours the coupling — and
@@ -14916,7 +14927,7 @@ namespace Enf.OcsFFT.App.Views
         {
             return string.Join("|", new object[]
             {
-                TrigTypeCombo.SelectedIndex,
+                TrigTypeCombo.SelectedIndex, TrigChannelCombo.SelectedIndex,
                 TrigLevelBox.Text, TrigEdgeCombo.SelectedIndex, TrigCouplingCombo.SelectedIndex,
                 TrigRejectBox.Text, TrigLowerBox.Text, TrigUpperBox.Text,
                 PulseMinBox.Text, PulseMaxBox.Text, TrigHoldoffBox.Text,
@@ -15065,7 +15076,7 @@ namespace Enf.OcsFFT.App.Views
             string path = _loadedBigPath;
             CaptureFile.CaptureHeaderInfo expectedHeader = _loadedBigHeader;
             string parseError = null;
-            IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+            IStreamTrigger fileTrigger = BuildMonoFileTrigger(fs, ref parseError);
             try
             {
                 if (fileTrigger == null || parseError != null)
@@ -18833,7 +18844,7 @@ namespace Enf.OcsFFT.App.Views
             if (ModeCombo.SelectedIndex == 1 && _refSamples.Length > 1)
             {
                 string parseError = null;
-                IStreamTrigger trigger = BuildFileTrigger(_refFs, ref parseError);
+                IStreamTrigger trigger = BuildMonoFileTrigger(_refFs, ref parseError);
                 long t = -1;
                 if (trigger != null && parseError == null)
                 {
@@ -20340,6 +20351,11 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ApplyTriggerOptionsLive();
                 }
+                // A reference is mono even alongside a live CH2 trace:
+                // changing the source must remove a formerly aligned
+                // reference now, not on some later capture.
+                if (ReferenceEquals(sender, TrigChannelCombo) && _refSamples != null)
+                    DrawReference();
                 return;
             }
             string stoppedErr;
@@ -20349,6 +20365,14 @@ namespace Enf.OcsFFT.App.Views
                 UpdateStatus();
             }
             ConfigChanged();
+            if (ReferenceEquals(sender, TrigChannelCombo))
+            {
+                // A stopped file will not acquire another frame. Rebuild
+                // its alignment (and its reference) immediately, including
+                // the lazy scan's source-keyed refusal/cache decision.
+                if (_loadedCapture != null) DisplayLoadedCapture();
+                else if (_refSamples != null) DrawReference();
+            }
         }
 
         /// <summary>R259 + real-time re-arm: re-read the trigger panel while

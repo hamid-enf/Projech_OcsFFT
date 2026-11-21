@@ -22928,6 +22928,11 @@ VAL_ 300 Bbb 0 ""x"" ;
         {
             SelfTest.Section("Scope triggers - rule streams, the combo & zones (E4.7)");
 
+            SelfTest.Check(ScopeFileTriggerSource.Refusal(0) == null
+                && ScopeFileTriggerSource.Refusal(1) != null
+                && ScopeFileTriggerSource.Refusal(-1) != null,
+                "mono .enfcap/reference alignment accepts CH1 only; CH2 or an unselected source is refused");
+
             const double fs = 100000.0;
             double[] square = new double[1000];
             for (int i = 0; i < square.Length; i++)
