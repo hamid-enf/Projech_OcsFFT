@@ -144,11 +144,47 @@ words; a whole unseen wrap or physical DMA loss may evade the comparison.
 UDP delivers neither retransmissions nor a guarantee that missing packets
 can be recovered. A received EOS is stronger tail evidence than a STOP ACK
 alone, but not an independent proof of every physical ADC conversion. This
-path cannot recover UDP gaps, remove tap overflow or fix Scope display lag.
-Do not call `RawAdcJournal.Append` from the UDP receiver; it only enqueues.
-Next: versioned wide board counters/terminal evidence, independent display,
-and long-run CPU-only/disk/link bench. A full queue is an *incomplete run*,
-not a successful request to slow the board.
+path cannot recover UDP gaps or remove tap overflow. Do not call
+`RawAdcJournal.Append` from the UDP receiver; it only enqueues. A full queue
+is an *incomplete run*, not a successful request to slow the board.
+
+### Bounded board catch-up and shared-grid Scope alignment (current branch)
+
+For hardware ADC, `ENF_Poll` still first services the UART and sends at most
+2048 grid samples in its ordinary batch. If a **full second batch** is
+already staged, the first TX advanced the cursor, and under 1.5 ms has
+elapsed in this poll, it may send **one** more batch. A failed TX leaves the
+cursor for retry; the non-ADC pattern source, STOP flush and the unit of
+board `produced/sent/dropped` are unchanged. This removes the hard
+2048-samples-per-poll throughput ceiling when board/lwIP has actual spare
+capacity. It does **not** increase 100BASE-TX capacity, add recovery, or
+prove the 2-channel 16-bit demand sustainable. Firmware host/port tests
+include backpressure, timer expiry, ring overrun and accounting; only the
+real board can establish the new sustainable rate.
+
+The live Scope drain now bounds ENF sibling turns against the existing
+**wire-grid** cursor, not delivered-count totals. When one channel's index
+jumps or its processing falls behind, its older sibling is given priority
+without discarding or relabelling a sample. The native rolling renderer
+snapshots both board-channel heads in one brief gate and uses the **same
+absolute right edge** for their windows. A channel with unavailable recent
+samples shows an honest blank tail rather than a privately shifted waveform.
+Synthetic sources and the math line keep independent anchors; user channel
+X-position offsets remain intentional and separate. The UDP receive thread
+runs `AboveNormal` (not real-time) so a CPU-only chart fold has less chance
+of letting the finite kernel socket buffer overflow; this cannot recover an
+already-lost datagram or make an oversubscribed link sustainable. Existing render min/max
+and full-precision calculation paths are unchanged. This addresses a
+presentation/alignment mechanism; it cannot reconstruct codes that the board
+or UDP never delivered. A 2-second host UI freeze or a sustained ingress
+shortfall still requires measured improvement, not a claim of verified
+losslessness.
+
+Next for an end-to-end guarantee: independently measured capacity at each
+advertised configuration, versioned wide counters/physical tail evidence,
+and recoverable delivery/flow control for any configuration whose sink can
+fall behind. Continuous, unpausable ADC sampling through best-effort UDP and
+finite RAM cannot be promised lossless at arbitrary load.
 
 The existing `.enflog` and `.enfcap` paths are after processing/Scope drain or
 have bounded queues; neither can be used as evidence that the original ADC

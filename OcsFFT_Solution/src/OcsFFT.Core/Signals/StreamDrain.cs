@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / StreamDrain.cs
 // ---------------------------------------------------------------------------
 // R251b (the drain law): the live tick's PULL BUDGET. The scope's stream
@@ -182,6 +182,25 @@ namespace Enf.OcsFFT.Core.Signals
         /// (including one-tick stall spikes) keeps the base box; a debt
         /// deeper than DebtBacklogTicks budgets deepens it while the debt
         /// lasts. Degenerate inputs keep the safe base — never throws.</summary>
+        /// <summary>Bound a shared-ADC channel's next pull by its TRUE
+        /// wire-grid lead over the least advanced channel. A gap can move
+        /// this cursor without changing the number of delivered samples;
+        /// sample-count fairness alone cannot heal that misalignment. The
+        /// lagging sibling must actually have data, otherwise the leader
+        /// keeps moving and no existing samples are discarded.</summary>
+        public static int SharedGridAllowance(long wireCursor, long leastWireCursor,
+            int slice, bool siblingCanCatchUp)
+        {
+            if (slice < 0) throw new ArgumentOutOfRangeException("slice");
+            if (wireCursor < 0 || leastWireCursor < 0)
+                throw new ArgumentOutOfRangeException("wireCursor", "ADC grid indices must be nonnegative.");
+            if (!siblingCanCatchUp || wireCursor <= leastWireCursor) return slice;
+            // Both cursors are nonnegative, so their ordered difference is
+            // representable even when the run is near Int64.MaxValue.
+            long lead = wireCursor - leastWireCursor;
+            return lead >= slice ? 0 : slice - (int)lead;
+        }
+
         public static double TimeBoxFraction(long backlogSamples, int pointsPerTick)
         {
             if (pointsPerTick <= 0) return BaseTimeBoxFraction;

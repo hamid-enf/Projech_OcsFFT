@@ -11198,7 +11198,7 @@ namespace Enf.OcsFFT.App.Views
                 // channel's catch-up pull masked the gate for the ahead
                 // channel served after it: his bench held lock=4.0kS for
                 // SIX seconds with both channels pulling equal rates).
-                long fairLockMin = LockstepMinPulled();
+                long fairLockMin = LockstepMinWireIndex();
                 for (int fr = 0; fr < roundCount; fr++)
                 {
                     if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the gate rides the fair pass too
@@ -11208,12 +11208,12 @@ namespace Enf.OcsFFT.App.Views
                     int fairWant = _drainRoundSliceLen;
                     if (_drainRoundLockstep[fairCh])
                     {
-                        long fairSkew = _chanPulledTotal[fairCh] - fairLockMin;
-                        if (fairSkew > 0 && LockstepSiblingCanCatchUp(fairCh))
+                        long fairCursor = LockstepWireIndex(fairCh);
+                        if (fairCursor > fairLockMin)
                         {
-                            fairWant -= (int)Math.Min(fairSkew,
-                                (long)_drainRoundSliceLen);
-                            if (fairWant <= 0)
+                            fairWant = StreamDrain.SharedGridAllowance(fairCursor,
+                                fairLockMin, fairWant, LockstepSiblingCanCatchUp(fairCh));
+                            if (fairWant == 0)
                             {
                                 _drainYieldCount++;   // the honest yield (census yld=)
                                 continue;
@@ -11305,7 +11305,7 @@ namespace Enf.OcsFFT.App.Views
                     // fair pass) — every lockstep channel's allowance is
                     // measured against the same pre-rotation min, so the
                     // serving order can no longer mask the skew.
-                    long rotLockMin = LockstepMinPulled();
+                    long rotLockMin = LockstepMinWireIndex();
                     for (int rr = 0; rr < roundCount; rr++)
                     {
                         int r = (_drainRoundHead + rr) % roundCount;
@@ -11335,12 +11335,12 @@ namespace Enf.OcsFFT.App.Views
                         int wantLen = _drainRoundSliceLen;
                         if (_drainRoundLockstep[roundCh])
                         {
-                            long skew = _chanPulledTotal[roundCh] - rotLockMin;
-                            if (skew > 0 && LockstepSiblingCanCatchUp(roundCh))
+                            long cursor = LockstepWireIndex(roundCh);
+                            if (cursor > rotLockMin)
                             {
-                                wantLen -= (int)Math.Min(skew,
-                                    (long)_drainRoundSliceLen);
-                                if (wantLen <= 0)
+                                wantLen = StreamDrain.SharedGridAllowance(cursor,
+                                    rotLockMin, wantLen, LockstepSiblingCanCatchUp(roundCh));
+                                if (wantLen == 0)
                                 {
                                     _drainYieldCount++;   // the honest yield (census yld=)
                                     continue;
@@ -11443,7 +11443,7 @@ namespace Enf.OcsFFT.App.Views
                         // WAITING, not stuck (the one-slice era could not
                         // reach this state; the census must not name it).
                         || (_drainRoundLockstep[stuckCh]
-                            && _chanPulledTotal[stuckCh] > LockstepMinPulled()))
+                            && LockstepWireIndex(stuckCh) > LockstepMinWireIndex()))
                     {
                         // R282ap (the heal names itself — his death run
                         // carried stuck=1 for 55 straight censuses and the
@@ -11479,8 +11479,10 @@ namespace Enf.OcsFFT.App.Views
                                     : "?")
                                 + " buffered but pulled nothing (pulled="
                                 + _chanPulledTotal[stuckCh].ToString("N0", CultureInfo.InvariantCulture)
-                                + ", lockstep min="
-                                + LockstepMinPulled().ToString("N0", CultureInfo.InvariantCulture) + ").");
+                                + ", count min="
+                                + LockstepMinPulled().ToString("N0", CultureInfo.InvariantCulture)
+                                + ", wire=" + LockstepWireIndex(stuckCh).ToString("N0", CultureInfo.InvariantCulture)
+                                + ", wire min=" + LockstepMinWireIndex().ToString("N0", CultureInfo.InvariantCulture) + ").");
                         }
                         _drainStuckTicks[stuckCh]++;
                     }
@@ -11862,14 +11864,38 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>R251s (the lockstep ledger): the least-drained LOCKSTEP
-        /// channel's cumulative pull — the floor the ledger gate compares
-        /// against. Called once per slice decision over the registered
-        /// lockstep channels only (typically 3): a few compares, no
-        /// allocation. The board's own law, mirrored: one grid position is
-        /// one instant of EVERY channel, so no trace may lead the slowest
-        /// by more than the one slice the deficit tick already owes
-        /// it.</summary>
+        // The draw clock is the physical ADC grid, not how many samples
+        // happened to arrive on each channel. A board/UDP gap can make
+        // pulled totals equal while the actual positions are far apart;
+        // the old count-only allowance kept paying both channels equally
+        // and the older one never caught up without Stop/Run. Use each
+        // source's already-maintained segment cursor. No source is advanced
+        // or dropped to manufacture synchronization.
+        private long LockstepWireIndex(int ch)
+        {
+            var staged = _sources[ch] as PumpedSampleSource;
+            if (staged != null) return staged.EmitWireIndex;
+            var direct = _sources[ch] as DeviceStreamSource;
+            return direct != null ? direct.EmitWireIndex : _chanPulledTotal[ch];
+        }
+
+        private long LockstepMinWireIndex()
+        {
+            long min = long.MaxValue;
+            for (int r = 0; r < _drainRoundChannels.Count; r++)
+            {
+                int ch = _drainRoundChannels[r];
+                if (_drainRoundLockstep[ch])
+                {
+                    long index = LockstepWireIndex(ch);
+                    if (index < min) min = index;
+                }
+            }
+            return min == long.MaxValue ? 0 : min;
+        }
+
+        /// <summary>Run-cumulative count-only census, retained to show
+        /// throughput separately from true wire-grid alignment.</summary>
         private long LockstepMinPulled()
         {
             long min = long.MaxValue;
@@ -13121,7 +13147,28 @@ namespace Enf.OcsFFT.App.Views
                 // duration can no longer skew CH2's edge (the 100-122 ms
                 // «یک‌دهم تا یک‌پونزده» offset). EndStreamRenderPass also
                 // latches the xs= meter.
-                if (!ChartSinkOff) ScopeChart.BeginStreamRenderPass();   // R282at-B46: the bisect guard
+                if (!ChartSinkOff)
+                {
+                    // Only channels of THIS live ENF device share an ADC
+                    // clock. An independent source or the math line must
+                    // never borrow the board's X anchor. Sample indices
+                    // remain untouched; a delayed channel shows a blank
+                    // tail instead of a privately shifted waveform.
+                    int sharedGridMask = 0;
+                    if (_runDevice is Enf.OcsFFT.Transport.EnfDevice && _sources != null)
+                    {
+                        for (int ch = 0; ch < _sources.Length && ch < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount; ch++)
+                        {
+                            if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
+                            var stage = _sources[ch] as PumpedSampleSource;
+                            var direct = _sources[ch] as DeviceStreamSource;
+                            if ((stage != null && stage.IsFromDevice(_runDevice))
+                                || (direct != null && direct.IsFromDevice(_runDevice)))
+                                sharedGridMask |= 1 << ch;
+                        }
+                    }
+                    ScopeChart.BeginStreamRenderPass(sharedGridMask);
+                }
                 try
                 {
                     if (!ChartSinkOff)

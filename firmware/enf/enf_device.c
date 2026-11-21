@@ -217,8 +217,26 @@ void ENF_Poll(ENF_Device *dev)
                 avail = (avail / k) * k;
                 if (avail > ENF_POLL_BATCH_MAX)
                     avail = (ENF_POLL_BATCH_MAX / k) * k;
-                if (avail != 0u)
-                    ENF_StreamDataBatch(dev, dev->pack_pos, avail, 0);
+                if (avail != 0u) {
+                    uint64_t before = dev->pack_pos;
+                    ENF_StreamDataBatch(dev, before, avail, 0);
+                    /* A saturated two-channel RAW stream can leave more than
+                     * one batch in SDRAM every poll. Previously a poll sent
+                     * exactly one batch regardless of its backlog: a fixed
+                     * per-poll ceiling could turn a recoverable burst into
+                     * permanent DMA overwrite. Allow ONE extra bounded
+                     * catch-up batch, but only when the first made progress,
+                     * a full second batch is waiting, and the UART command
+                     * plane still has time to service STOP. No recursion,
+                     * no free-running loop, no cursor advance on TX refusal.
+                     * Re-sample the ADC cursor on the next poll, as before. */
+                    if (dev->streaming && dev->pack_pos > before
+                        && dev->produced - dev->pack_pos >= ENF_POLL_BATCH_MAX
+                        && dev->port->now_us(dev->port->ctx) - now < 1500ull) {
+                        ENF_StreamDataBatch(dev, dev->pack_pos,
+                                            ENF_POLL_BATCH_MAX, 0);
+                    }
+                }
             }
         } else {
             /* A-FW-04 (R661): an EXACT counter, not a re-derived estimate. */

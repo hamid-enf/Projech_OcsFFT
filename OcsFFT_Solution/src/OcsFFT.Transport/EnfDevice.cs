@@ -248,6 +248,13 @@ namespace Enf.OcsFFT.Transport
                     _consecutiveReceiveFaults = 0;
                     _thread = new Thread(ReceiveLoop);
                     _thread.IsBackground = true;
+                    // The socket has a finite OS buffer even at its requested
+                    // 16 MiB. A CPU-heavy chart fold must not pre-empt the
+                    // only reader until the kernel silently drops UDP. Keep
+                    // receive above UI/worker priority, never real-time;
+                    // it still yields on blocking ReceiveFrom and the
+                    // measured callback/queue work retains its own bounds.
+                    _thread.Priority = ThreadPriority.AboveNormal;
                     _thread.Name = "ENF stream plane (UDP " + _listenPort + ")";
                     _thread.Start();
                     _started = true;

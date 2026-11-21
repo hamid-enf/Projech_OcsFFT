@@ -189,6 +189,12 @@ namespace Enf.OcsFFT.App.Controls
         private double _passMinAnchor = double.PositiveInfinity;
         private double _passMaxAnchor = double.NegativeInfinity;
         private double _lastPassAnchorSpreadSeconds;
+        // Rolling ENF ADC channels share one physical sample grid. Snapshot
+        // their newest X together; render every participating line against
+        // the SAME right edge. A lagging line ends in an honest blank, not a
+        // private, shifted window that makes two frequencies look out of sync.
+        private int _passSharedMask;
+        private double _passSharedRight;
 
         // Axis & viewport state
         private string _xTitle = "Time (s)";
@@ -984,8 +990,49 @@ namespace Enf.OcsFFT.App.Controls
 
         public void BeginStreamRenderPass()
         {
+            _passSharedMask = 0;
             _passMinAnchor = double.PositiveInfinity;
             _passMaxAnchor = double.NegativeInfinity;
+        }
+
+        /// <summary>One atomic read of the shared ADC grid's visible heads.
+        /// The chart does not guess which lines belong to the board; the
+        /// caller supplies their mask. No samples are skipped, relabelled or
+        /// moved, and non-board lines retain their independent clock.</summary>
+        public void BeginStreamRenderPass(int sharedAdcMask)
+        {
+            BeginStreamRenderPass();
+            if (sharedAdcMask == 0) return;
+            for (int i = 0; i < LineCount; i++) Monitor.Enter(_mirrorGates[i]);
+            try
+            {
+                double newestX = double.NegativeInfinity;
+                int validMask = 0;
+                for (int i = 0; i < LineCount; i++)
+                {
+                    if ((sharedAdcMask & (1 << i)) == 0 || !_gridUniform[i]
+                        || _gridTotal[i] < 2) continue;
+                    List<MirrorEpoch> epochs = _mirrorEpochs[i];
+                    if (epochs == null || epochs.Count == 0) continue;
+                    MirrorEpoch newest = epochs[epochs.Count - 1];
+                    if (!(newest.Dx > 0)) continue;
+                    double x = newest.X0 + (_gridTotal[i] - 1 - newest.Start) * newest.Dx;
+                    if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                    if (x > newestX) newestX = x;
+                    validMask |= 1 << i;
+                }
+                // Until TWO heads exist, preserve the existing one-line
+                // behavior. Never borrow an anchor from a previous Run.
+                if ((validMask & (validMask - 1)) != 0)
+                {
+                    _passSharedRight = newestX;
+                    _passSharedMask = validMask;
+                }
+            }
+            finally
+            {
+                for (int i = LineCount - 1; i >= 0; i--) Monitor.Exit(_mirrorGates[i]);
+            }
         }
 
         public void RenderStreamWindow(int line, double windowSeconds, double endOffsetSeconds, int budget, int sincFactor)
@@ -1026,7 +1073,8 @@ namespace Enf.OcsFFT.App.Controls
                 if (newest.Dx <= 0) return;
                 latestX = newest.X0 + ((total - 1) - newest.Start) * newest.Dx;
 
-                double rightEdge = latestX - endOffsetSeconds;
+                double rightEdge = ((_passSharedMask & (1 << line)) != 0
+                    ? _passSharedRight : latestX) - endOffsetSeconds;
                 double leftEdge = rightEdge - windowSeconds;
                 if (rightEdge <= leftEdge) return;
                 bucketLeftX = leftEdge;
@@ -1157,6 +1205,7 @@ namespace Enf.OcsFFT.App.Controls
 
         public void EndStreamRenderPass()
         {
+            _passSharedMask = 0;
             _streamPassEverRan = true;
             if (!double.IsInfinity(_passMinAnchor) && !double.IsInfinity(_passMaxAnchor) && _passMaxAnchor >= _passMinAnchor)
             {

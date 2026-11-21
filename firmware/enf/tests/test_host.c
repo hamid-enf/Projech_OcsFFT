@@ -4402,10 +4402,10 @@ static void r661_ring_lap_bench(void)
                 overruns++;
             }
         }
-        /* Two polls per lap drain at most 2 x ENF_POLL_BATCH_MAX = 4096
-         * of the 8192 the DMA just wrote, so the ring really is outrun
-         * and the overwrite path really is exercised. */
-        for (poll = 0; poll < 2; poll++) {
+        /* One poll per 8192-sample lap can send at most TWO 2048-sample
+         * batches. The ring is still outrun, so the overwrite path is
+         * exercised even with bounded catch-up enabled. */
+        for (poll = 0; poll < 1; poll++) {
             mock_now_us += 500ull;
             ENF_Poll(&dev);
             if (dev.pack_pos != dev.sent + dev.dropped) broken++;
@@ -4455,6 +4455,51 @@ static void r661_ring_lap_bench(void)
                  == dev.pack_pos - (s_before + d_before));
     }
 
+    engine_detach_wide();
+}
+
+/* A bounded catch-up is only a throughput opportunity, never permission
+ * to monopolise the UART or to pretend a failed UDP send was delivered. */
+static void adc_bounded_catchup_bench(void)
+{
+    uint8_t payload[64];
+    uint16_t n;
+    dev_reset();
+    engine_attach_wide();
+    mock_now_us = 1000ull;
+    mock_now_advance_us = 0ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 70u, payload, n);
+    feed_cmd(ENF_CMD_START, 71u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 3u * ENF_POLL_BATCH_MAX;
+    eng_lost64_val = 0u;
+    mock_now_advance_us = 1501ull;
+    ENF_Poll(&dev);
+    mock_now_advance_us = 0ull;
+    check("ADC catch-up: expired UART time guard permits only one batch",
+          dev.sent > 0u && dev.sent <= ENF_POLL_BATCH_MAX
+          && dev.pack_pos == dev.sent && dev.dropped == 0u);
+    engine_detach_wide();
+
+    dev_reset();
+    engine_attach_wide();
+    mock_now_us = 1000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 72u, payload, n);
+    feed_cmd(ENF_CMD_START, 73u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 3u * ENF_POLL_BATCH_MAX;
+    eng_lost64_val = 0u;
+    mock_send_fail_next = 1;
+    ENF_Poll(&dev);
+    check("ADC catch-up: TX backpressure holds cursor and emits no second batch",
+          dev.sent == 0u && dev.pack_pos == 0u && dev.dropped == 0u);
+    ENF_Poll(&dev);
+    check("ADC catch-up: retry delivers original grid, bounded to two batches",
+          dev.sent > ENF_POLL_BATCH_MAX
+          && dev.sent <= 2u * ENF_POLL_BATCH_MAX
+          && dev.pack_pos == dev.sent && dev.dropped == 0u);
     engine_detach_wide();
 }
 
@@ -6528,9 +6573,10 @@ int main(void)
         ENF_Poll(&dev);
         check("engine: produced == the engine's write cursor (no time math)",
               dev.produced == 5000u && dev.dropped == 0u);
-        check("engine: the send batch is budget-capped, the rest is held",
-              dev.sent >= 1600u && dev.sent <= 2048u &&
-              dev.pack_pos == dev.sent);
+        check("engine: bounded second batch repays backlog without losing the tail",
+              dev.sent > ENF_POLL_BATCH_MAX
+              && dev.sent <= 2u * ENF_POLL_BATCH_MAX
+              && dev.pack_pos == dev.sent && dev.produced == 5000u);
         {
             int found = 0;
             for (i = 0; i < dg_count && !found; i++) {
@@ -6608,9 +6654,10 @@ int main(void)
         ENF_Poll(&dev);
         check("3ch: produced == the engine cursor; no loss",
               dev.produced == 4096u && dev.dropped == 0u);
-        check("3ch: sent counts GRID samples (the budget caps it, not x3)",
-              dev.sent >= 1600u && dev.sent <= 2048u &&
-              dev.pack_pos == dev.sent);
+        check("3ch: catch-up sends at most two bounded GRID batches (not x3)",
+              dev.sent > ENF_POLL_BATCH_MAX
+              && dev.sent <= 2u * ENF_POLL_BATCH_MAX
+              && dev.pack_pos == dev.sent);
         {
             /* one datagram, chunks CH=0/1/2, each carrying ITS channel */
             int ok_vals = 1;
@@ -9542,6 +9589,7 @@ int main(void)
     r662_afw05_budget_tests();
     r662_b12_pool_tests();
     r661_ring_lap_bench();
+    adc_bounded_catchup_bench();
     r661_refusal_evidence_tests();
     scope_stop_restart_recovery_tests();
     r661_paced_counter_tests();

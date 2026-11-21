@@ -2246,6 +2246,19 @@ namespace Enf.OcsFFT.Core
                     "the lockstep ledger: the cure — the same stalls, the same budgets, but the leaders may hold at most ONE standing slice over the least-drained channel: the deficit caps at " + newMaxSpread.ToString(CultureInfo.InvariantCulture) + " slices for the whole run (never compounds) and the starving channel keeps every slice it was owed (" + newPull[2].ToString(CultureInfo.InvariantCulture) + " slices — the fair-share floor holds)");
             }
 
+            // Two board channels can deliver the same COUNT but different
+            // GRID positions after a packet hole. Count-based fairness
+            // grants both a slice forever; the true-grid allowance instead
+            // lets the older channel consume its intact backlog first.
+            SelfTest.Check(StreamDrain.SharedGridAllowance(16384, 0, 4096, true) == 0
+                && StreamDrain.SharedGridAllowance(0, 0, 4096, true) == 4096
+                && StreamDrain.SharedGridAllowance(16384, 12288, 4096, true) == 0
+                && StreamDrain.SharedGridAllowance(16384, 14336, 4096, true) == 2048,
+                "ADC dual-channel alignment: equal delivered counts cannot hide a wire-index hole; the laggard catches up without dropping/repositioning a code");
+            SelfTest.Check(StreamDrain.SharedGridAllowance(16384, 0, 4096, false) == 4096
+                && StreamDrain.SharedGridAllowance(long.MaxValue, long.MaxValue - 1, 4096, true) == 4095,
+                "ADC alignment: a dry sibling cannot freeze the live channel, and Int64 grid limits cannot wrap the allowance");
+
             // --- R282at A3 (the retirement): the R251e render-density law
             //     and the R251f flow census rode StreamEnvelope — the pair
             //     decimator the rolling path abandoned at R282y (channels)
