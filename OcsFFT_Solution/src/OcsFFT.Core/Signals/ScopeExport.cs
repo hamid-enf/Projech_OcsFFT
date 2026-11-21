@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / ScopeExport.cs
 // ---------------------------------------------------------------------------
 // Stage 4.9: data export for the OSCILLOSCOPE — the live rolling buffers,
@@ -20,7 +20,10 @@
 // -pre/fs for a trigger-centred window).
 //
 // JSON: `enf-scope-export` version 1 — schema, created_utc, sample_rate,
-// t0_s, source, channels[{name, full_count, samples[]}].
+// t0_s, source, channels[{name, full_count, samples[]}]. Unlike the
+// house CONFIG writer's legacy bare NaN/Infinity literals, an exported
+// JSON document must be valid for strict third-party JSON readers: reject
+// non-finite emitted samples and origin before writing any bytes.
 //
 // R67 (S8-03 — the streaming twin): the string twins used to build the
 // WHOLE document in memory (ToCsv reserved 32*rows*channels bytes of
@@ -129,6 +132,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (writer == null) throw new ArgumentNullException("writer");
             int rows = Validate(channels, channelNames, sampleRateHz);
+            RequireFiniteJsonNumbers(channels, t0Seconds); // no partial or non-standard JSON
             // The document's own head, at Json.Write's exact indentation.
             writer.Write('{');
             writer.Write('\n'); IndentR67(writer, 1);
@@ -191,6 +195,28 @@ namespace Enf.OcsFFT.Core.Signals
             writer.Write('\n'); IndentR67(writer, 0);
             writer.Write('}');
             writer.Write('\n');
+        }
+
+        /// <summary>Refuse non-standard JSON numbers before opening an export
+        /// file or writing any bytes. Only the common END-aligned tail is
+        /// emitted; a discarded prefix is not part of the JSON document.
+        /// CSV/MAT retain their own gap representations.</summary>
+        public static void RequireFiniteJsonNumbers(double[][] channels, double t0Seconds)
+        {
+            if (double.IsNaN(t0Seconds) || double.IsInfinity(t0Seconds))
+                throw new ArgumentOutOfRangeException("t0Seconds", "JSON scope export needs a finite time origin.");
+            int rows = RowCount(channels);
+            if (rows == 0)
+                throw new ArgumentException("JSON scope export needs at least one nonempty channel.", "channels");
+            for (int c = 0; c < channels.Length; c++)
+            {
+                for (int i = channels[c].Length - rows; i < channels[c].Length; i++)
+                {
+                    double sample = channels[c][i];
+                    if (double.IsNaN(sample) || double.IsInfinity(sample))
+                        throw new ArgumentException("JSON scope export cannot represent a non-finite sample; use CSV/MAT or a finite window.", "channels");
+                }
+            }
         }
 
         /// <summary>The END-aligned row count (minimum channel length).</summary>

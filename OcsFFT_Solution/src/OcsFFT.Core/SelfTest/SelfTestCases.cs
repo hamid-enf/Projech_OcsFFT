@@ -10326,6 +10326,32 @@ namespace Enf.OcsFFT.Core
                 delegate { ScopeExport.ToCsv(new double[][] { new double[] { 1.0 } }, new[] { "CH1" }, 0.0, 0.0); },
                 "fs <= 0 rejected");
 
+            // JSON is a strict interchange format, unlike the legacy
+            // config writer's bare NaN/Infinity literals. Refuse a gap
+            // BEFORE the stream writes a document head (and the App checks
+            // before opening/truncating the destination file).
+            var jsonGapWriter = new System.IO.StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+            bool jsonGapRefused = false;
+            try
+            {
+                ScopeExport.WriteJson(jsonGapWriter,
+                    new[] { new[] { 1.0, double.NaN } }, new[] { "CH1" }, 1000, 0, "gap");
+            }
+            catch (ArgumentException) { jsonGapRefused = true; }
+            SelfTest.Check(jsonGapRefused && jsonGapWriter.ToString().Length == 0,
+                "JSON refuses a NaN gap without writing a partial document");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { ScopeExport.ToJson(new[] { new[] { double.PositiveInfinity } }, new[] { "CH1" }, 1000, 0, "invalid"); },
+                "JSON refuses an infinite sample");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { ScopeExport.ToJson(new[] { new[] { 1.0 } }, new[] { "CH1" }, 1000, double.NaN, "invalid t0"); },
+                "JSON refuses an invalid time origin");
+            string finiteTailJson = ScopeExport.ToJson(
+                new[] { new[] { double.NaN, 1.0, 2.0 }, new[] { 3.0, 4.0 } },
+                new[] { "CH1", "CH2" }, 1000, 0, "finite common tail");
+            SelfTest.Check(Json.Read(finiteTailJson) != null && !finiteTailJson.Contains("NaN"),
+                "JSON permits a finite exported tail when the discarded prefix contains a gap");
+
             // --------------------------------------------------------------
             // R67 (S8-03 — the streaming twin): the string twins DELEGATE
             // through a StringWriter to the same row loop — byte-identity

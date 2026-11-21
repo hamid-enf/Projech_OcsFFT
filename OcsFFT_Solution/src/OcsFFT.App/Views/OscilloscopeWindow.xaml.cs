@@ -17463,6 +17463,10 @@ namespace Enf.OcsFFT.App.Views
                 }
                 try
                 {
+                    // Scan JSON's emitted tail on the worker BEFORE opening
+                    // the destination: a NaN gap must neither create invalid
+                    // JSON nor truncate an existing file on refusal.
+                    if (json) ScopeExport.RequireFiniteJsonNumbers(snapshot, origin);
                     // R67 (S8-03): the STREAMING twin — the document never
                     // materialises (the old path built the whole text in
                     // RAM: a 320 MB StringBuilder preallocation at the 2ch
