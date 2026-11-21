@@ -665,6 +665,7 @@ namespace Enf.OcsFFT.Transport
         // ---- GPT-F01: the continuity ledger (the honest sample axis) ------
         private long _sessionWireIndex;       // the axis frames land on: emitted + wire gaps
         private bool _wireAxisEstimated;       // sticky: a guessed gap/order affects later absolute indices
+        private bool _runIntegrityFaultAnnounced; // one alert per START; no inferred sample count
         private long _wireGapSamples;         // sum of positioned or estimated axis jumps
         private long _unpositionableAxisFrames, _unpositionableAxisSamples;
         private double _boardRateHz;          // the echoed cfg->rate — the firmware's own tstamp grid
@@ -946,6 +947,12 @@ namespace Enf.OcsFFT.Transport
             for (int i = 0; i < list.Length; i++) snapshot[i] = (EventHandler<EnfRawAdcEventArgs>)list[i];
             _rawAdcHandlerSnapshot = snapshot;
         }
+        /// <summary>Optional fail-fast archive notification: a nonzero board
+        /// STATS drop or missing UDP dseq for the active SID was observed.
+        /// Control-SID overflow events are NOT attributable to a particular
+        /// Run and are intentionally not used. One alert per run. A callback
+        /// must schedule Stop on another thread, never call Stop here.</summary>
+        public event Action<string> RunIntegrityFaultObserved;
         public long RawAdcHandlerFaults { get { return Interlocked.Read(ref _rawAdcHandlerFaults); } }
         /// <summary>Data callback exceptions since this device was created,
         /// not a lost-sample count. long.MaxValue is a lower bound.</summary>
@@ -2207,6 +2214,8 @@ namespace Enf.OcsFFT.Transport
                     _fractionalGapAnnounced = false;
                     _sessionWireIndex = 0;
                     _wireAxisEstimated = false;
+                    _runIntegrityFaultAnnounced = false;
+                    LastStatsValue = null; // do not reuse a preceding Run's STATS
                     _wireGapSamples = 0;
                     _prevDataT = 0;
                     _prevDataTValid = false;
@@ -2630,6 +2639,7 @@ namespace Enf.OcsFFT.Transport
             List<PendingFrame> frames = null;
             List<EnfCtlResponse> responses = null;
             EnfStats stats = null;
+            string runIntegrityFault = null;
             List<EnfFftResults> fftEvents = null;
             EnfEndOfSession eos = null;       // GPT-F03: the session's own truth
             bool eosForLiveSid = false;
@@ -2729,6 +2739,7 @@ namespace Enf.OcsFFT.Transport
                     // ONCE per session on the wire.
                     int malformedBefore = _parser.MalformedDatagrams;
                     int garbageBefore = _parser.Garbage;
+                    int gapsBefore = _parser.DseqGaps;
                     bool accepted = _parser.Feed(dgram, length);
                     bool ambiguous = !accepted && _parser.LastRejectedAmbiguous;
                     // A valid-header, malformed packet for this live SID may
@@ -2769,6 +2780,20 @@ namespace Enf.OcsFFT.Transport
                         stats = _parser.Stats[_parser.Stats.Count - 1];
                         _parser.Stats.Clear();
                         LastStatsValue = stats;
+                    }
+                    // An explicit loss report must not wait until the user
+                    // manually stops a run that is already incomplete. This
+                    // alert is OPTIONAL and sent only once per live SID; it
+                    // never halts the receive thread or discards this frame.
+                    if (live && !_runIntegrityFaultAnnounced)
+                    {
+                        bool sameSid = accepted && _parser.LastAccepted != null
+                            && _parser.LastAccepted.Sid == _sid;
+                        if (sameSid && stats != null && stats.Dropped != 0)
+                            runIntegrityFault = "board STATS reports dropped ADC grid samples";
+                        else if (sameSid && _parser.DseqGaps > gapsBefore)
+                            runIntegrityFault = "session UDP sequence gap (data delivery uncertain)";
+                        if (runIntegrityFault != null) _runIntegrityFaultAnnounced = true;
                     }
                     if (_parser.FftResults.Count > 0)
                     {
@@ -3058,6 +3083,21 @@ namespace Enf.OcsFFT.Transport
                 foreach (PendingFrame frame in frames)
                 {
                     EmitFrame(frame);
+                }
+            }
+            if (runIntegrityFault != null)
+            {
+                Action<string> observer = RunIntegrityFaultObserved;
+                if (observer != null)
+                {
+                    foreach (Action<string> callback in observer.GetInvocationList())
+                    {
+                        try { callback(runIntegrityFault); }
+                        catch (Exception ex)
+                        {
+                            Enf.OcsFFT.Core.Log.Error("Run-integrity observer fault; the run remains incomplete.", ex);
+                        }
+                    }
                 }
             }
             if (fftEvents != null)

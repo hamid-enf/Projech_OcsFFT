@@ -14,6 +14,26 @@ at Stop were undrained and the acquisition tail was explicitly unverified.
 Board `dropped=0` measures a different boundary. Prior/later manual Stop/Run
 sequences are separate runs and must not be merged into one total.
 
+**New real-board evidence (two OTHER, separate Runs; 2 ch, 16-bit RAW,
+requested dial 3.00 M, silicon-clamped grid ~1.79 MS/s/ch):**
+
+| Run | Board produced/sent/dropped (one shared grid) | Wire gaps | File samples/ch | Writer refused | Interpretation |
+| --- | --- | --- | --- | --- | --- |
+| A | 164,808,939 / 147,683,107 / **17,125,832** | **485 dseq** | 147,517,934 | 0 | Both board-origin and downstream/link loss observed. STOP ACK and EOS arrived. The 165,173 difference between `sent` and file/ch is another boundary, not a number to add uncritically to the board drop. |
+| B | 15,534,075 / 13,986,034 / **1,548,041** | 0 dseq | 13,986,034 | 0 | **Board-side loss despite zero wire gaps.** Files exactly match the board's sent u32 count, not its produced count. |
+
+Both files per Run sealed/CRC-verified; their initial index is zero, but
+internal index gaps and estimated indices remain. OS UDP receive buffer
+read-back was 16,777,216 B; receive error count zero. Writer queue peak/ch
+was 423,575 samples in A, 7,470 in B; neither Run had queue refusal.
+The app's tap/staging overflow was zero in both reported teardown snapshots,
+but their displayed view had staged undrained samples and indices reflecting
+upstream gaps. At this two-channel 16-bit configuration the board sent
+~6.4 MB/s and produced ~10% more grids than it sent: a larger host FIFO
+cannot cure a sustained board send deficit, nor can `wire=0g` certify RAW
+completeness. Do NOT merge these counters with the older 1 ch 8-bit Run or
+claim the original 3 MS/s/8-bit question has been tested by this fixture.
+
 Policy: keep *every original ADC code* for each requested RAW run, at each
 supported resolution 8–16 bits. Display latency is preferable to sample loss.
 Render min/max is an optional derived view, never the authoritative archive.
@@ -92,8 +112,9 @@ tab: check the archive box and enter an existing directory before Run.
 The archive subscribes before START, creates a unique subfolder per Run and
 one `.enfraw` per channel, and keeps its subscriber alive through the STOP
 attempt. The background teardown waits for the writer and verifies the file
-CRC/count/index ledger, then logs `INCOMPLETE / LOSS OBSERVED` or `file prefix
-verified; PHYSICAL TAIL UNVERIFIED`. A queue refusal requests a controlled
+CRC/count/index ledger, then logs `INCOMPLETE / INTEGRITY NOT VERIFIED` or
+`file prefix + EOS/u32 counts agree; PHYSICAL TAIL STILL UNPROVEN`. A queue
+refusal requests a controlled
 Scope stop; it is never counted as a successful lossless run. No archive is
 started unless requested. For 3 MS/s, budget at least ~1.8 GB/10 min for I8
 or ~3.6 GB/10 min for I16, *per channel* (plus overhead and free-space
@@ -111,7 +132,12 @@ UDP receive-buffer size, receive errors since arming and each writer's peak
 queued samples for a hardware-only diagnosis (all-channel accepted/written
 sums are labelled separately from per-channel samples). Missing EOS, a
 mismatch, estimated axis or any writer fault yields
-`INCOMPLETE / INTEGRITY NOT VERIFIED`. The ordinary `Stop()` is unchanged.
+`INCOMPLETE / INTEGRITY NOT VERIFIED`. For opt-in RAW Runs, the first
+nonzero dropped-grid STATS or session dseq hole now requests
+an immediate controlled Stop (after the current receive callback), rather
+than knowingly running on and accumulating millions more dropped codes.
+Previously accepted codes still drain to disk; the final verdict stays
+incomplete. The ordinary `Stop()` and non-archive Runs are unchanged.
 
 **Still not end-to-end lossless:** existing firmware exposes only u32 low
 words; a whole unseen wrap or physical DMA loss may evade the comparison.

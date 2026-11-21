@@ -48,6 +48,7 @@ namespace Enf.OcsFFT.App.Views
             private readonly int _receiveErrorsAtArm;
             private readonly object _gate = new object();
             private readonly EventHandler<EnfRawAdcEventArgs> _onFrame;
+            private readonly Action<string> _onIntegrityFault;
             private int _inFlight;
             private bool _closing;
             private long _failedSamples;
@@ -80,10 +81,14 @@ namespace Enf.OcsFFT.App.Views
                         catch { journal.Dispose(); throw; }
                     }
                     _onFrame = OnRawFrame;
+                    _onIntegrityFault = delegate(string reason) { Fail(reason, 0); };
                     board.RawAdcAvailable += _onFrame;
+                    board.RunIntegrityFaultObserved += _onIntegrityFault;
                 }
                 catch
                 {
+                    if (_onFrame != null) board.RawAdcAvailable -= _onFrame;
+                    if (_onIntegrityFault != null) board.RunIntegrityFaultObserved -= _onIntegrityFault;
                     foreach (RawAdcCapturePump pump in _pumps)
                         if (pump != null) pump.Dispose();
                     throw;
@@ -175,12 +180,14 @@ namespace Enf.OcsFFT.App.Views
             // never an unattended task on the UI's START-failure stack.
             public void AbortStart()
             {
+                _board.RunIntegrityFaultObserved -= _onIntegrityFault;
                 _board.RawAdcAvailable -= _onFrame;
                 System.Threading.Tasks.Task.Run(delegate { CloseAndReport(false, false); });
             }
 
             public void CloseAndReport(bool stopConfirmed, bool tailMarkerObserved)
             {
+                _board.RunIntegrityFaultObserved -= _onIntegrityFault;
                 _board.RawAdcAvailable -= _onFrame;
                 lock (_gate)
                 {
@@ -270,7 +277,7 @@ namespace Enf.OcsFFT.App.Views
                     + " wire-dseq-gaps=" + _board.DseqGaps.ToString(CultureInfo.InvariantCulture)
                     + " stop-ACK=" + stopConfirmed + " eos-observed=" + tailMarkerObserved
                     + " eos-vs-stop=" + eosMatches
-                    + " board-vs-file-u32=" + (comparable ? (countMatches ? "match" : "MISMATCH") : "unknown")
+                    + " board-SENT-vs-file-u32=" + (comparable ? (countMatches ? "match" : "MISMATCH") : "unknown")
                     + " per-channel=" + perChannel.ToString(CultureInfo.InvariantCulture)
                     + " board-finals-valid=" + finals.Valid
                     + " board-produced/sent/dropped-u32="

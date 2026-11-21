@@ -426,6 +426,57 @@ namespace Enf.OcsFFT.Transport
                             "RAW" + bits + ": signed ADC extrema survive real ENF parser and archive exactly");
                     }
                 }
+                // Fail-fast is a notification, not a missing-code estimator:
+                // STATS with board drop and a later dseq hole alert only once
+                // per START; the receiver must still deliver accepted frames.
+                var lossBoard = new FakeEnfBoard();
+                using (var lossDevice = new EnfDevice(lossBoard, lossBoard.Source, null))
+                {
+                    lossDevice.Open();
+                    var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    lossDevice.Configure(req, EnfProtocol.TmRaw, 1);
+                    int alerts = 0, delivered = 0;
+                    string firstReason = null;
+                    lossDevice.RunIntegrityFaultObserved += delegate(string reason)
+                    {
+                        firstReason = reason;
+                        Interlocked.Increment(ref alerts);
+                    };
+                    lossDevice.DataAvailable += delegate { Interlocked.Increment(ref delivered); };
+                    lossDevice.Start();
+                    lossBoard.PushData(DatagramWithDseq(0, 1000000UL));
+                    lossBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, 1),
+                        EnfProtocol.Chunk(EnfProtocol.ChStats,
+                            EnfTestBytes.Concat(EnfTestBytes.U32(16), EnfTestBytes.U32(15),
+                                EnfTestBytes.U32(1), EnfTestBytes.U32(1)))));
+                    lossBoard.PushData(DatagramWithDseq(3, 1000032UL));
+                    SelfTest.Check(Volatile.Read(ref alerts) == 1 && firstReason != null
+                        && firstReason.Contains("dropped") && Volatile.Read(ref delivered) == 2
+                        && lossDevice.DseqGaps == 1 && lossDevice.LastStats != null
+                        && lossDevice.LastStats.Dropped == 1u,
+                        "RAW fail-fast observes a board drop once, still delivers later accepted codes and counts the separate UDP hole");
+                    lossDevice.Stop();
+                }
+                var gapBoard = new FakeEnfBoard();
+                using (var gapDevice = new EnfDevice(gapBoard, gapBoard.Source, null))
+                {
+                    gapDevice.Open();
+                    var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    gapDevice.Configure(req, EnfProtocol.TmRaw, 1);
+                    int gapAlerts = 0;
+                    gapDevice.RunIntegrityFaultObserved += delegate(string reason)
+                    {
+                        if (reason.Contains("sequence gap")) Interlocked.Increment(ref gapAlerts);
+                    };
+                    gapDevice.Start();
+                    gapBoard.PushData(DatagramWithDseq(0, 1000000UL));
+                    gapBoard.PushData(DatagramWithDseq(2, 1000032UL));
+                    SelfTest.Check(gapAlerts == 1 && gapDevice.DseqGaps == 1,
+                        "RAW fail-fast sees a session UDP dseq gap without waiting for EOS");
+                    gapDevice.Stop();
+                }
                 var aggregateBoard = new FakeEnfBoard();
                 using (var aggregate = new EnfDevice(aggregateBoard, aggregateBoard.Source, null))
                 {
