@@ -7102,7 +7102,12 @@ namespace Enf.OcsFFT.App.Views
                 // capture ("trigger freq/duty flickers between 0 and a
                 // real number" — ENF's log). The scope's frequency counter
                 // counts edges continuously; now so do we.
-                _measurements[ch].ResetRecord();
+                // A replay is a NEW data owner, not a continuation of the
+                // last live run's crossing rings. Keep ResetRecord's
+                // run-continuous edges for real captures only; a saved
+                // window starts an independent measurement epoch.
+                if (requireRunning) _measurements[ch].ResetRecord();
+                else _measurements[ch].Reset();
                 // R260 (the frequency-clock law): the window feeds at its
                 // TRUE stream position — the crossings carry real absolute
                 // indices, so cross-window spans include the re-arm gap
@@ -7130,8 +7135,11 @@ namespace Enf.OcsFFT.App.Views
                 // real event — one triggered record — and the record's
                 // own Vpp (ResetRecord + this window, R256) is what the
                 // trend point means.
-                _acqStats[ch].Add(_measurements[ch].Vpp);
-                _trendRing[ch].Add(_measurements[ch].Vpp);
+                if (requireRunning)
+                {
+                    _acqStats[ch].Add(_measurements[ch].Vpp);
+                    _trendRing[ch].Add(_measurements[ch].Vpp);
+                }
             }
 
             int preForRange = result.Triggered ? result.TriggerIndexInWindow : 0;
@@ -18829,7 +18837,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_displayHold)
                     MaskStatusText.Text = "LIVE behind HOLD — " + MaskStatusText.Text;
-                FeedMaskVerdict(ch, verdict);   // R186: actions stay live, marks stay frozen
+                // A stored history window may be judged for a visible
+                // PASS/FAIL, but it is NOT a new acquisition event. Feeding
+                // its verdict would increment the run's policy counters
+                // and could auto-save/log a failure while stopped.
+                if (_running) FeedMaskVerdict(ch, verdict);   // HOLD is still live
             }
         }
 
