@@ -45,7 +45,7 @@ namespace Enf.OcsFFT.App.Views
         private DecodedGateCondition _finiteGateStart, _finiteGateEnd;
         private string _finiteGateFile;
 
-        private void OnChooseGateFile(object sender, RoutedEventArgs e)
+        private void ChooseGateFile(object sender, RoutedEventArgs e)
         {
             if (_liveRunning) return;
             var dialog = new Microsoft.Win32.SaveFileDialog

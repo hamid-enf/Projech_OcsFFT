@@ -50,11 +50,14 @@ namespace Enf.OcsFFT.Charting.Views
         public readonly string Source;
         /// <summary>True for a decoder-produced single bit-cell annotation.</summary>
         public readonly bool IsBitCell;
+        /// <summary>Decoder row supplied an error at this exact instant; not
+        /// a fabricated frame span. Unassigned lanes use Lane = -1.</summary>
+        public readonly bool IsEventMarker;
         /// <summary>Owner in the decoder stack; -1 uses the chart-wide defaults.</summary>
         public readonly int DecoderInstance;
         public LaneBand(int lane, double startSeconds, double endSeconds, string label, Color color,
             bool isError = false, int track = 0, string source = null, bool isBitCell = false,
-            int decoderInstance = -1)
+            int decoderInstance = -1, bool isEventMarker = false)
         {
             Lane = lane;
             StartSeconds = startSeconds;
@@ -65,6 +68,7 @@ namespace Enf.OcsFFT.Charting.Views
             Track = Math.Max(0, track);
             Source = source ?? string.Empty;
             IsBitCell = isBitCell;
+            IsEventMarker = isEventMarker;
             DecoderInstance = decoderInstance;
         }
     }

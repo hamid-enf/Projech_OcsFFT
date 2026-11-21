@@ -1082,6 +1082,10 @@
                              view on screen is allowed to claim, which end of the wire
                              actually produced it, and - when the request was refused -
                              what was asked for and why it could not be served. -->
+                        <TextBlock x:Name="FrozenDecoderStatusText" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text=""
+                                   ToolTip="After Stop: explicit decoder-owned frame/bit boundaries, error events, coverage and any missing/capped guides. Nothing is inferred across a raw gap." />
                         <TextBlock x:Name="DecodeViewText" VerticalAlignment="Center" Margin="16,0,0,0"
                                    FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Brush.TextDim}" Text="view: decoded rows · host"

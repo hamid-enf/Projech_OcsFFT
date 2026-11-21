@@ -697,6 +697,7 @@ namespace Enf.OcsFFT.App.Views
             // R80: clicking an inline band selects its decode row (and the
             // row-selection handler zooms the chart to that frame).
             LaneChart.DecoderBandClicked += OnBandClicked;
+            LaneChart.FrozenDecoderClicked += OnFrozenDecoderClicked;
             LaneChart.BandViewRendered += delegate { UpdateChartDensityStatus(); };
             DecoderWordSpansCheck.Checked += OnDecoderGuideOptionsChanged;
             DecoderWordSpansCheck.Unchecked += OnDecoderGuideOptionsChanged;
@@ -3748,6 +3749,13 @@ namespace Enf.OcsFFT.App.Views
             });
         }
 
+        // XAML's lexical handler guards inspect this paired file. The
+        // decoded gate implementation itself stays in its own partial.
+        private void OnChooseGateFile(object sender, RoutedEventArgs e)
+        {
+            ChooseGateFile(sender, e);
+        }
+
         private void OnCapture(object sender, RoutedEventArgs e)
         {
             if (_boardCaptureBusy)
@@ -3798,6 +3806,7 @@ namespace Enf.OcsFFT.App.Views
                 _finiteGateRecord = GateRecordCheck.IsChecked == true;
                 _finiteGateFile = _gateFile;
                 _capture = null;
+                ClearFrozenDecoderEvidence();
                 LaneChart.ClearAll(); // a previous capture is not a pre-match preview
                 GateStatusText.Text = "Finite decoded settings latched at Capture start";
             }
@@ -4184,6 +4193,7 @@ namespace Enf.OcsFFT.App.Views
             DecodeCountText.Text = "0 rows";
             ExportDecodeButton.IsEnabled = false;
             LaneChart.ClearDecoderBands();
+            ClearFrozenDecoderEvidence();
 
             FillLaneStatistics();
             HintText.Text = "Captured " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
@@ -4617,6 +4627,7 @@ namespace Enf.OcsFFT.App.Views
             // the chart goes to its live shape: the whole view is the window
             // on the newest samples, and the record grows under it
             _capture = null;
+            ClearFrozenDecoderEvidence();
             LaneChart.SetCaptureSegments(0, 0);
             LaneChart.ClearAll();
             _liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(LiveTickMs) };
@@ -5867,8 +5878,9 @@ namespace Enf.OcsFFT.App.Views
             // guessed, so the exports may draw a real axis with it.
             _rawStartSample = droppedPlusSkipped;
             ReadLaneSetup();
-            _deferAutoDecodeOnce = words.Length > 250000
-                && (DecodePanel == null || DecodePanel.Visibility != Visibility.Visible);
+            // The expensive exact atlas is post-Stop work. Do not hide it
+            // behind the decoder-panel toggle for a stopped live record.
+            _deferAutoDecodeOnce = false;
             PublishCapture(words, words.Length, source, recordLanes: _liveLaneExtent);
             double recordSpan = words.Length / Fs;
             if (recordSpan > 0.0)
@@ -5916,6 +5928,7 @@ namespace Enf.OcsFFT.App.Views
                 SyncHardwareLaCapabilities();
             }
             LaneChart.ClearAll();
+            ClearFrozenDecoderEvidence();
             RebuildTimeline(null);
             DecodeList.Items.Clear();
             _decodeRows.Clear();
@@ -8434,6 +8447,7 @@ namespace Enf.OcsFFT.App.Views
             bool liveSnapshot = pass.LiveSnapshot;
             // StartedMs includes worker time; a separate stopwatch limited to
             // this method understated the decode cost by orders of magnitude.
+            BeginFrozenDecoderPass(pass);
             var allBands = new List<LaneBand>();
             var bitBands = new List<LaneBand>();
             var timeline = new List<KeyValuePair<string, DecoderResult>>();
@@ -8487,6 +8501,7 @@ namespace Enf.OcsFFT.App.Views
                     // identical, and the other instances still decode.
                     failCount++;
                     inst.LastResult = null;
+                    RecordFrozenDecoderFailure(job, job.Failure.Message);
                     summary.Append(decoder.Name).Append(" threw \u2014 ")
                         .Append(job.Failure.Message).Append(" \u00b7 ");
                     continue;
@@ -8567,6 +8582,7 @@ namespace Enf.OcsFFT.App.Views
                     // the rest of the pipeline its work.
                     failCount++;
                     inst.LastResult = null;   // R117: its window says so honestly
+                    RecordFrozenDecoderFailure(job, ex.Message);
                     summary.Append(decoder.Name).Append(" threw — ").Append(ex.Message).Append(" · ");
                     continue;
                 }
@@ -8575,6 +8591,7 @@ namespace Enf.OcsFFT.App.Views
                 if (result.Error != null)
                 {
                     failCount++;   // the honest error — the OTHER instances still decode
+                    RecordFrozenDecoderFailure(job, result.Error);
                     summary.Append(decoder.Name).Append(": ").Append(result.Error).Append(" · ");
                     continue;
                 }
@@ -8588,6 +8605,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Color color = InstancePalette[colorIndex % InstancePalette.Length];
                 colorIndex++;
+                AddFrozenDecoderEvidence(job, result, decodeCapture, color);
                 foreach (DecoderRow row in result.Rows)
                 {
                     _decodeRows.Add(row);
@@ -8696,6 +8714,7 @@ namespace Enf.OcsFFT.App.Views
             }
             ApplyDecoderGuideOptions();
             LaneChart.SetDecoderBands(allBands);
+            FinishFrozenDecoderPass(pass);
             RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);
             RefreshPageSummary();   // R123: the selected page's summary re-reads its own result
             // R707: fold the duplicates (several instances of one decoder
@@ -8773,7 +8792,9 @@ namespace Enf.OcsFFT.App.Views
                 + (LaneChart.BandDensityGapRefusals > 0
                     ? " · " + LaneChart.BandDensityGapRefusals.ToString("N0", CultureInfo.InvariantCulture)
                       + " seam-crossing band(s) excluded" : "")
-                + ". Zoom for exact bands; full rows remain in the table.";
+                + (LaneChart.HasFrozenDecoderBands
+                    ? ". Zoom for exact owned guides; the table shows only the most recent decode pass."
+                    : ". Zoom for exact bands; full rows remain in the table.");
             DecodeChartDensityText.ToolTip = DescribeBandBudgetR714();
         }
 

@@ -162,15 +162,16 @@ class LogicIntegration(unittest.TestCase):
         self.assertIn('LaneChart.SelectedSnapLane = LaneCombo.SelectedIndex;', code)
         self.assertIn('DecoderBandDensityProjection.Build(', native)
         self.assertNotIn('SciChart', native.split('using System;', 1)[-1])
-        self.assertIn('public sealed class NativeLogicAnalyzerChart : FrameworkElement, IZoomableChart, IVerticalPanChart', native)
+        self.assertIn('public sealed partial class NativeLogicAnalyzerChart : FrameworkElement, IZoomableChart, IVerticalPanChart', native)
         # Every LA call site must bind to the new control, rather than
         # quietly dropping a method/event behind an empty compatibility shim.
         sources = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views').glob('LogicAnalyzerWindow*.cs')
         used = set().union(*(set(re.findall(r'\bLaneChart\.([A-Za-z_]\w*)', p.read_text(encoding='utf-8-sig')))
                              for p in sources))
         self.assertGreaterEqual(len(used), 35)
+        native_parts = native + (ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeLogicAnalyzerChart.FrozenGuides.cs').read_text()
         missing = sorted(name for name in used if not re.search(
-            r'public\s+[^;\n]+\b' + name + r'\b', native))
+            r'public\s+[^;\n]+\b' + name + r'\b', native_parts))
         self.assertEqual([], missing)
 
     def test_dense_decode_overlay_counts_errors_instead_of_uniformly_sampling(self):

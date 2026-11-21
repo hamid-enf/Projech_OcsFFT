@@ -12,7 +12,7 @@ using Enf.OcsFFT.Charting.Native;
 
 namespace Enf.OcsFFT.Charting.Views
 {
-    public sealed class NativeLogicAnalyzerChart : FrameworkElement, IZoomableChart, IVerticalPanChart
+    public sealed partial class NativeLogicAnalyzerChart : FrameworkElement, IZoomableChart, IVerticalPanChart
     {
         public const int LaneCount = 16;
         private const int MaxBoxes = 240;
@@ -133,7 +133,8 @@ namespace Enf.OcsFFT.Charting.Views
         private double T(double x) { Rect r = Plot; return _from + (x - r.Left) / r.Width * (_to - _from); }
         private double Last { get { return _t0 + (_words == null || _rate <= 0 ? 0 : (_words.Length - 1) / _rate); } }
         private void InvalidateProjection()
-        { _generation++; _projectionDirty = true; _exact = null; _density = null; InvalidateVisual(); }
+        { _generation++; _projectionDirty = true; _exact = null; _density = null;
+          _frozenView = null; InvalidateVisual(); }
         private int[] Rows()
         {
             var result = new List<int>();
@@ -266,13 +267,17 @@ namespace Enf.OcsFFT.Charting.Views
         { if (id >= 0 && id < _regions.Count) { _regions[id] = null; InvalidateVisual(); } }
         public void ClearMeasureRegions() { _regions.Clear(); InvalidateVisual(); }
         public void SetDecoderGuideOptions(bool grid, bool values, bool words)
-        { _gridOn = grid; _valuesOn = values; _wordsOn = words; InvalidateVisual(); }
+        { _gridOn = grid; _valuesOn = values; _wordsOn = words; _frozenView = null; InvalidateVisual(); }
         public void SetDecoderInstanceGuideOptions(IList<DecoderGuideOptions> options)
         { _options.Clear(); if (options != null) foreach (var item in options)
-          _options.Add(item == null ? null : new DecoderGuideOptions(item.WordSpans, item.BitGrid, item.BitValues)); InvalidateVisual(); }
-        public void SetDecoderBands(IList<LaneBand> bands) { _bands = bands; BandsOffered = bands == null ? 0 : bands.Count; InvalidateVisual(); }
+          _options.Add(item == null ? null : new DecoderGuideOptions(item.WordSpans, item.BitGrid, item.BitValues));
+          _frozenView = null; InvalidateVisual(); }
+        public void SetDecoderBands(IList<LaneBand> bands)
+        { _bands = bands; BandsOffered = _frozenAtlas != null ? _frozenAtlas.Count
+            : bands == null ? 0 : bands.Count; InvalidateVisual(); }
         public void ClearDecoderBands()
-        { _bands = null; BandsOffered = 0; BandsDrawn = BandDensityStarts = BandDensityErrors = BandDensityGapRefusals = 0;
+        { _bands = null; _frozenAtlas = null; _frozenView = null; _frozenGapTimes = null;
+          BandsOffered = 0; BandsDrawn = BandDensityStarts = BandDensityErrors = BandDensityGapRefusals = 0;
           BandDensityActive = false; InvalidateVisual(); QueueStatus(); }
         public int BandsOffered { get; private set; }
         public int BandsDrawn { get; private set; }
@@ -607,7 +612,8 @@ namespace Enf.OcsFFT.Charting.Views
                 }
                 DrawSampleLevelLabels(dc, lane, y, h, plot);
             }
-            DrawBands(dc, rows, plot);
+            if (_frozenAtlas != null) DrawFrozenDecoderGuides(dc, rows, plot);
+            else DrawBands(dc, rows, plot);
             DrawHoverRun(dc, rows, h, plot);
             foreach (MeasureSpan region in _regions) if (region != null && region.B >= _from && region.A <= _to)
                 dc.DrawRectangle(Glass, GridPen, new Rect(X(region.A), plot.Top,
@@ -901,6 +907,10 @@ namespace Enf.OcsFFT.Charting.Views
                 detail += "\nDigital widths, not analog pulse duty or proof of every clock edge.";
                 if (complete) detail += "\nPair arrows below: schematic, not time-scaled.";
             }
+            // Decoder ownership comes from explicitly supplied post-stop
+            // evidence. Unknown lane stays unknown; never guess a physical pin.
+            if (_frozenAtlas != null)
+                detail += FrozenDecoderReadout(lane, _t0 + index / _rate);
             // Immediate in-chart readout, like the former LA chart;
             // WPF ToolTip's dwell delay hid these values in practice.
             if (_hoverReadout != detail || _hoverPairComplete != pairComplete)
@@ -991,6 +1001,8 @@ namespace Enf.OcsFFT.Charting.Views
             double x=e.GetPosition(this).X;
             if (_dragKind>=2 && _dragKind<=4)
             { Action handler=MeasureRegionChanged; if (handler!=null) handler(); }
+            else if (_dragKind==5 && Math.Abs(x-_pressX)<3 && _frozenAtlas!=null)
+            { ClickFrozenDecoder(e.GetPosition(this)); }
             else if (_dragKind==5 && Math.Abs(x-_pressX)<3 && _bands!=null && !BandDensityActive)
             { double t=T(x); int[] rows=VisibleRows(); int row=(int)((e.GetPosition(this).Y-Plot.Top)/(Plot.Height/Math.Max(1,rows.Length)));
               if (row>=0 && row<rows.Length)

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // Viewport policy for decoder bands. It filters per instance and never
 // joins a run over an unobserved interval. Pure data; WPF paints the result.
 // =====================================================================
@@ -32,6 +32,7 @@ namespace Enf.OcsFFT.Charting.Views
             bool grid, bool values, bool words)
         {
             if (band == null) return false;
+            if (band.IsEventMarker) return true; // error evidence is never hidden by word/bit guide toggles
             DecoderGuideOptions option = Options(band, options);
             return band.IsBitCell
                 ? ShowBitGrid(band, options, grid) || ShowBitValue(band, options, values)
