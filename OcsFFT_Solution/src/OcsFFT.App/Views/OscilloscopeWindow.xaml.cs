@@ -4780,13 +4780,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_sources[ch] == null)
                 {
-                    if (display == 0 && !IsChartRenderMuted) ScopeChart.ClearLine(ch);
+                    if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     continue;
                 }
                 double[] chunk = _sources[ch].Generate(n);
                 if (chunk == null || chunk.Length == 0)
                 {
-                    if (display == 0 && !IsChartRenderMuted) ScopeChart.ClearLine(ch);
+                    if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     continue;
                 }
                 _chanCfg[ch].SetSampleRate(_activeSampleRate);
@@ -4884,7 +4884,7 @@ namespace Enf.OcsFFT.App.Views
                         double t0 = -sweepPre / acqRate + XPosSeconds(ch);
                         ScopeChart.SetLineData(ch, view, acqRate, t0, _profile.ScopeMaxPointsPerRender);
                     }
-                    else if (!IsChartRenderMuted)
+                    else if (!IsChartRenderMuted && !_displayHold)
                     {
                         ScopeChart.ClearLine(ch);
                     }
@@ -4897,12 +4897,12 @@ namespace Enf.OcsFFT.App.Views
                 int preRef = Math.Max(0, Math.Min(_preSamples, n - 1));
                 _lastWindowT0 = sweepRate > 0 ? -preRef / sweepRate : 0.0;
                 _lastWindowSpanSeconds = sweepRate > 0 ? n / sweepRate : 0;
-                if (display == 0 && !IsChartRenderMuted && !_viewLocked && _lastWindowSpanSeconds > 0)
+                if (display == 0 && !IsChartRenderMuted && !_viewLocked && !_displayHold && _lastWindowSpanSeconds > 0)
                 {
                     ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
                 }
                 _captureCount++;
-                RefreshOrInvalidateSearchForNewWindow(false);
+                if (!_displayHold) RefreshOrInvalidateSearchForNewWindow(false);
             }
             _lastTriggerStatus = "AUTO (free-run)";
             // If the operator switched to Runt/Glitch before any window was captured (or before manually
@@ -4941,7 +4941,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();
             }
-            UpdateTriggerLevelMarker();   // R664: AUTO is still waiting for that level — show it
+            if (!_displayHold) UpdateTriggerLevelMarker();   // HOLD retains the frozen guide
             UpdateStatus();
         }
 
@@ -6287,6 +6287,7 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateTriggerLevelMarker()
         {
             if (!_uiReady || ScopeChart == null || _vdiv == null || _position == null || _chanCfg == null) return;   // during InitializeComponent
+            if (_running && _displayHold) return;   // AUTO fit or a knob change must not move a frozen guide
             bool wanted = _triggerMode && DisplayMode == 0;
             if (!wanted)
             {
@@ -6911,6 +6912,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 return;
             }
+            // DrawMask can synchronously Stop on a failed capture, releasing
+            // HOLD mid-method. That must not turn this already-held frame
+            // into a partially redrawn one on its way out.
+            bool holdThisCapture = _displayHold;
 
             bool publishTriggeredTap = requireRunning && producer != null && ScopeTapHub.HasSubscribers;
             // One small identity shared by the channels of this display; do
@@ -6925,9 +6930,11 @@ namespace Enf.OcsFFT.App.Views
                     ScopeTapHub.TrySetProvenance(producer,
                         BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1));
             }
-            ApplyGraticule();
+            // HOLD freezes the complete glass, not just the channel lines.
+            // The capture still owns its retained windows, meters and taps.
+            if (!_displayHold) ApplyGraticule();
             int display = DisplayMode;
-            if (display == 1) ScopeChart.SetAxisAutoRange(true, true);
+            if (display == 1 && !_displayHold) ScopeChart.SetAxisAutoRange(true, true);
 
             int maxWindowLength = 1;
             var persistWindows = new List<double[]>();
@@ -6938,7 +6945,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] window = ch < result.Windows.Length ? result.Windows[ch] : null;
                 if (window == null || window.Length == 0 || _sources[ch] == null)
                 {
-                    if (display == 0 && !IsChartRenderMuted) ScopeChart.ClearLine(ch);
+                    if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     continue;
                 }
                 if (window.Length > maxWindowLength) maxWindowLength = window.Length;
@@ -7061,7 +7068,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 // R66: while the user inspects the captured buffer the live
                 // window writes are suspended (the badge shows ZOOMED).
-                if (!IsChartRenderMuted && !_viewLocked)
+                if (!IsChartRenderMuted && !_viewLocked && !_displayHold)
                 {
                     ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
                 }
@@ -7105,22 +7112,27 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             UpdateStatus();
-            // R654 (F5): a held readout keeps describing the trace that is
-            // on screen. A frozen trace under live numbers is a lie with
-            // two sources.
-            if (!_displayHold) UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
-            if (display == 0 && !IsChartRenderMuted) DrawReference();   // stage 4.9: overlay on the triggered grid
-            if (display == 0 && !IsChartRenderMuted) DrawMath();        // R104: the math channel rides the same grid
-            if (display == 0) DrawMask();        // R123 (E3.1 UI): mask verdict runs even when render is hidden!
-            // R261: the zoom panel follows triggered captures too (was
-            // rolling-only). R663: so do the acquisition strip, the Vpp
-            // trend and Ref A — DrawTrend/DrawRefA had exactly ONE call
-            // site, inside an overlay refresh that opened with
-            // «if (!_running || _triggerMode) return;», so line 6 was
-            // dead in the mode where an acquisition is a physical event.
-            UpdateAnalysisOverlays();
-            UpdateTriggerLevelMarker();   // R664 row "Trigger channel": mark the level this window was caught at
-            RefreshOrInvalidateSearchForNewWindow(false);
+            // HOLD keeps the channel, X axis, reference, Math, trend/zoom,
+            // guide and search marks from the SAME frozen capture. The
+            // retained window and meter above still advance. In particular
+            // DrawReference/DrawMath must not redraw from the new window
+            // on top of the old CH1/CH2 lines.
+            if (!_displayHold)
+            {
+                UpdateCursorReadout();
+                if (display == 0 && !IsChartRenderMuted) DrawReference();
+                if (display == 0 && !IsChartRenderMuted) DrawMath();
+            }
+            // The mask is an acquisition policy, not merely an overlay:
+            // keep evaluating its stop/save/log actions during HOLD. Its
+            // chart writes are separately held inside DrawMask.
+            if (display == 0) DrawMask();
+            if (!holdThisCapture && !_displayHold)
+            {
+                UpdateAnalysisOverlays();
+                UpdateTriggerLevelMarker();
+                RefreshOrInvalidateSearchForNewWindow(false);
+            }
         }
 
         /// <summary>R278 (his Single verdict: the s/div knob must move a
@@ -13869,12 +13881,13 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateSearchLiveBadge()
         {
             if (SearchLiveBadge == null) return;
-            bool liveBadge = _liveSearchActive && _running && _triggerMode;
+            bool liveBadge = _liveSearchActive && _running && _triggerMode && !_displayHold;
             SearchLiveBadge.Visibility = liveBadge ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void RefreshOrInvalidateSearchForNewWindow(bool immediate)
         {
+            if (_running && _displayHold) return;   // marks still belong to the frozen glass
             long nowTicks = MonoClock.Ticks;
             if (immediate || MonoClock.MsBetween(_lastSignalStatsTicks, nowTicks) >= 180.0)
             {
@@ -13980,6 +13993,15 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartSearchScan(bool isLiveRefresh)
         {
+            if (_running && _displayHold)
+            {
+                // The retained window advances behind the frozen trace.
+                // Do not mark those newer hits on the held glass; a release
+                // explicitly refreshes the live search against the new view.
+                if (!isLiveRefresh && SearchStatusText != null)
+                    SearchStatusText.Text = "Search: HOLD freezes the trace; release Hold to search the latest captured window.";
+                return;
+            }
             if (_running && !_triggerMode)
             {
                 _liveSearchActive = false;
@@ -14247,8 +14269,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
+                    if (generation != _searchGeneration) return;   // superseded, cannot clear a newer scan's busy flag
                     _liveSearchBusy = false;
-                    if (generation != _searchGeneration) return;   // superseded
                     ApplySearchResult(result, fs, scan, searchChannel, seams.Length, scanned, viewLength);
                     if (_liveSearchPending && _liveSearchActive && DisplayMode == 0 && _deepWindowFullRate && (!_running || _triggerMode))
                     {
@@ -18365,7 +18387,7 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>The per-window hook: evaluate + verdict text (cheap) +
         /// a THROTTLED marker refresh — never a full overlay rebuild.</summary>
-        private void DrawMask()
+        private void DrawMask(bool forceMarkers = false)
         {
             if (MaskCheck == null || MaskCheck.IsChecked != true) return;   // off — already cleared
             if (DisplayMode != 0)
@@ -18384,7 +18406,7 @@ namespace Enf.OcsFFT.App.Views
                 MaskStatusText.Foreground = Brushes.IndianRed;
                 return;
             }
-            if (!IsChartRenderMuted) DrawMaskOverlay();   // signature-guarded no-op when unchanged
+            if (!IsChartRenderMuted && !_displayHold) DrawMaskOverlay();   // frozen glass, live verdict
             int ch = MaskChannelCombo != null ? MaskChannelCombo.SelectedIndex : 0;
             double[] window = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
             if (window == null || window.Length == 0) return;   // status already says waiting
@@ -18435,7 +18457,8 @@ namespace Enf.OcsFFT.App.Views
                     MaskStatusText.Foreground = Brushes.IndianRed;
                 }
 
-                if (!IsChartRenderMuted && MonoClock.DueSince(_lastMaskMarkerTicks, MaskMarkerRefreshSeconds * 1000.0))
+                if (!IsChartRenderMuted && !_displayHold
+                    && (forceMarkers || MonoClock.DueSince(_lastMaskMarkerTicks, MaskMarkerRefreshSeconds * 1000.0)))
                 {
                     _lastMaskMarkerTicks = MonoClock.Ticks;
                     ScopeChart.ClearPointMarkers("scope.mask-fail");
@@ -18461,7 +18484,9 @@ namespace Enf.OcsFFT.App.Views
             }
             if (verdict != null)
             {
-                FeedMaskVerdict(ch, verdict);   // R186: every verdict feeds the action policy
+                if (_displayHold)
+                    MaskStatusText.Text = "LIVE behind HOLD — " + MaskStatusText.Text;
+                FeedMaskVerdict(ch, verdict);   // R186: actions stay live, marks stay frozen
             }
         }
 
@@ -18939,6 +18964,12 @@ namespace Enf.OcsFFT.App.Views
             if (!_displayHold)
             {
                 _displayHold = true;
+                // Any search already scanning the pre-HOLD capture must
+                // not post markers over a glass whose owner just changed.
+                _searchGeneration++;
+                _liveSearchBusy = false;
+                _liveSearchPending = false;
+                UpdateSearchLiveBadge();
                 _holdSamplesAtStart = LifetimeSamples();
                 _holdCapturesAtStart = _captureCount;
                 if (HoldButton != null) HoldButton.Content = "Held";
@@ -18954,6 +18985,16 @@ namespace Enf.OcsFFT.App.Views
                 int caps = _captureCount - _holdCapturesAtStart;
                 _displayHold = false;
                 if (HoldButton != null) HoldButton.Content = "Hold";
+                // The retained window advanced behind HOLD. In triggered
+                // Y-T there may be no next capture for a long time: make
+                // the glass and the consumer window agree on release now.
+                if (_running && _triggerMode && DisplayMode == 0 && !IsChartRenderMuted)
+                {
+                    if (!_viewLocked && _lastWindowSpanSeconds > 0)
+                        ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
+                    RedrawTriggeredVertical();
+                    RefreshOrInvalidateSearchForNewWindow(true);
+                }
                 ConfigHint.Text = "Hold released — "
                     + (grew > 0
                         ? grew.ToString("N0", CultureInfo.InvariantCulture) + " samples arrived while frozen"
@@ -18962,6 +19003,8 @@ namespace Enf.OcsFFT.App.Views
                         ? " and " + caps.ToString(CultureInfo.InvariantCulture) + " capture(s) landed behind it"
                         : "")
                     + ". The display is live again.";
+                if (_running && _triggerMode && DisplayMode == 0 && !IsChartRenderMuted)
+                    DrawMask(true);   // latest held verdict + markers; any Stop action owns the final hint
             }
             UpdateStatus();
         }
