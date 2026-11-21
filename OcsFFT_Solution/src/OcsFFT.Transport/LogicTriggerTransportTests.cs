@@ -144,8 +144,90 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        private static void PollGapCannotBecomeContiguousWords()
+        {
+            var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk };
+            using (var device = new EnfDevice(fake, fake.Source, null))
+            {
+                device.Open();
+                string reason; bool push;
+                device.TryArmLogicStream(out reason, out push);
+                Slice(fake, 0, 1, 0);
+                uint dropped, rate;
+                ushort[] first = device.ReadLogicStreamSlice(236, out dropped, out rate);
+                fake.LogicPollSkipBeforeNextBlock = 1;
+                Slice(fake, 0, 1, 1);
+                bool refused = false;
+                try { device.ReadLogicStreamSlice(236, out dropped, out rate); }
+                catch (System.IO.InvalidDataException ex) { refused = ex.Message.Contains("sequence gap"); }
+                SelfTest.Check(first.Length == 2 && refused && device.LogicPollBlockGaps == 1,
+                    "poll sequence hole refuses next block even when dropped prefix is zero");
+                fake.LogicPollReplyTooShort = true;
+                bool malformed = false;
+                try { device.ReadLogicStreamSlice(236, out dropped, out rate); }
+                catch (System.IO.InvalidDataException) { malformed = true; }
+                SelfTest.Check(malformed, "OK poll reply shorter than mandatory loss prefix cannot report an empty clean stream");
+                device.StopLogic();
+            }
+            var wrap = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk,
+                LogicPollFirstSequence = ushort.MaxValue };
+            using (var device = new EnfDevice(wrap, wrap.Source, null))
+            {
+                device.Open();
+                string reason; bool push;
+                device.TryArmLogicStream(out reason, out push);
+                uint dropped, rate;
+                Slice(wrap, 0, 1);
+                ushort[] before = device.ReadLogicStreamSlice(236, out dropped, out rate);
+                Slice(wrap, 0, 0);
+                ushort[] after = device.ReadLogicStreamSlice(236, out dropped, out rate);
+                wrap.LogicPollSkipBeforeNextBlock = ushort.MaxValue;
+                Slice(wrap, 0, 1);
+                bool duplicate = false;
+                try { device.ReadLogicStreamSlice(236, out dropped, out rate); }
+                catch (System.IO.InvalidDataException ex) { duplicate = ex.Message.Contains("Duplicate"); }
+                SelfTest.Check(before.Length == 1 && after.Length == 1 && duplicate,
+                    "poll 65535-to-zero wrap is contiguous; duplicate block is not replayed");
+                device.StopLogic();
+            }
+        }
+
+        private static void LostArmAckRequiresConfirmedStop()
+        {
+            foreach (bool stream in new[] { false, true })
+            foreach (bool stopOk in new[] { false, true })
+            {
+                var fake = new FakeEnfBoard { LogicStreamArmStatus = EnfProtocol.StOk,
+                    LogicArmDropAck = !stream, LogicStreamArmDropAck = stream,
+                    LogicStopStatus = stopOk ? EnfProtocol.StOk : EnfProtocol.StBusy };
+                using (var device = new EnfDevice(fake, fake.Source,
+                    new EnfDeviceOptions { CommandTimeoutMs = 30 }))
+                {
+                    device.Open();
+                    bool unconfirmed = false, timedOut = false;
+                    try
+                    {
+                        if (stream)
+                        { string reason; bool push; device.TryArmLogicStream(out reason, out push); }
+                        else device.ArmLogic();
+                    }
+                    catch (EnfDevice.LogicStopUnconfirmedException) { unconfirmed = true; }
+                    catch (TimeoutException) { timedOut = true; }
+                    var commands = fake.CommandSequence();
+                    int stop = commands.IndexOf(EnfProtocol.CmdLogicStop);
+                    int lastArm = commands.LastIndexOf(stream
+                        ? EnfProtocol.CmdLogicStreamArm : EnfProtocol.CmdLogicArm);
+                    SelfTest.Check(stop > lastArm && (stopOk ? timedOut : unconfirmed),
+                        "logic ARM lost ACK: STOP attempted before return, uncertainty preserved ("
+                        + (stream ? "stream" : "finite") + ", stop " + (stopOk ? "OK" : "refused") + ")");
+                }
+            }
+        }
+
         public static void Run()
         {
+            LostArmAckRequiresConfirmedStop();
+            PollGapCannotBecomeContiguousWords();
             StopFailureHonesty();
             DecodeOwnershipAndCounters();
             DeepLossHonesty();

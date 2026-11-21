@@ -98,6 +98,8 @@ namespace Enf.OcsFFT.App.Views
         private DispatcherTimer _liveTimer;
         private System.Threading.Thread _liveWorker;
         private volatile bool _liveStop;
+        private volatile bool _livePolicyStopped; // retention cap reached; UI completes the freeze
+        private bool _liveStopCompletionQueued;
         private volatile bool _liveDirty;
         private bool _liveRunning;
         private volatile bool _logicStopUnconfirmed;
@@ -207,6 +209,7 @@ namespace Enf.OcsFFT.App.Views
         // metadata is reset, so a frozen live start can never leak into
         // a loaded file or a board capture.
         private long _rawStartSample;
+        private long? _rawElapsedStartSample; // null = legacy; -1 = unknown pre-tail duration
         // R667 (B05): the MEASURED hole in front of each published burst,
         // lined up with _rawSegmentStarts entry for entry. Null means
         // nobody measured; LogicGap.Unknown in a slot means that one seam
@@ -692,6 +695,8 @@ namespace Enf.OcsFFT.App.Views
             NecToleranceBox.TextChanged += OnPageSettingText;
             DmxBaudBox.TextChanged += OnPageSettingText;
             ParallelWidthBox.TextChanged += OnPageSettingText;
+            OneWireSlotBox.TextChanged += OnPageSettingText;
+            OneWireResetBox.TextChanged += OnPageSettingText;
             FdArbBox.TextChanged += OnPageSettingText;
             FdDataBox.TextChanged += OnPageSettingText;
             SmbusPecCheck.Checked += OnPageSettingChanged;
@@ -879,24 +884,8 @@ namespace Enf.OcsFFT.App.Views
                 string summary = RunDecodersCore();
                 if (summary != null) HintText.Text = summary;
             };
-            BaudBox.TextChanged += delegate { ScheduleAutoDecode(); };
-            DataBitsCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            StopBitsCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            ParityCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            CpolCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            CphaCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            BitOrderCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            I2sFormatCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            I2sBitsBox.TextChanged += delegate { ScheduleAutoDecode(); };
-            ManchesterConventionCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            ManchesterStartCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            SmbusPecCheck.Checked += delegate { ScheduleAutoDecode(); };
-            SmbusPecCheck.Unchecked += delegate { ScheduleAutoDecode(); };
-            NecToleranceBox.TextChanged += delegate { ScheduleAutoDecode(); };
-            NecActiveLevelCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
-            DmxBaudBox.TextChanged += delegate { ScheduleAutoDecode(); };
-            FdArbBox.TextChanged += delegate { ScheduleAutoDecode(); };
-            FdDataBox.TextChanged += delegate { ScheduleAutoDecode(); };
+            // Page controls are already routed through OnPageSetting* above;
+            // those handlers harvest the instance and schedule one decode.
         }
 
         // ==================================================================
@@ -3752,6 +3741,7 @@ namespace Enf.OcsFFT.App.Views
                         _rawSegmentStarts = null;
             _rawSegmentGaps = null;
                         _rawStartSample = 0;
+                        _rawElapsedStartSample = null;
                         if (!await TryPublishFiniteGate(words, sourceName, lanes, actualRate))
                             PublishCapture(words, depth, sourceName, recordLanes: lanes);
                         return;
@@ -3785,6 +3775,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 _boardCaptureCancel = true;
                 HintText.Text = "Cancelling board capture\u2026";
+                return;
+            }
+            // Commands are serialized individually, but SET_LOGIC -> ARM ->
+            // STOP is one lease. Never reconfigure the same board while its
+            // Live worker still owns it (including the stopping interval).
+            if (_liveRunning || _liveStartPending || _liveBoardOpening
+                || (_liveWorker != null && _liveWorker.IsAlive))
+            {
+                HintText.Text = "Capture refused: stop Live and wait for its receive worker to exit first.";
                 return;
             }
             _finiteGateArmed = false;
@@ -4151,6 +4150,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentStarts = null;
             _rawSegmentGaps = null;
             _rawStartSample = 0;
+            _rawElapsedStartSample = null;
             if (!await TryPublishFiniteGate(words, sourceName,
                 recordLanes ?? ChannelCatalog.DigitalInputCount, Fs))
                 PublishCapture(words, depth, sourceName, recordLanes: recordLanes);
@@ -4201,7 +4201,8 @@ namespace Enf.OcsFFT.App.Views
                 SegmentOffset = _rawSegmentOffset,
                 SegmentStarts = _rawSegmentStarts,
                 SegmentGapSamples = _rawSegmentGaps,
-                StartSampleIndex = _rawStartSample
+                StartSampleIndex = _rawStartSample,
+                ElapsedStartSampleIndex = _rawElapsedStartSample
             };
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             // Null falls back to uniform seams; an explicit empty array means
@@ -4552,6 +4553,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartLive()
         {
+            if (_boardCaptureBusy || _finiteGateScanBusy || _captureAfterOpen)
+            {
+                HintText.Text = "Live refused: a finite capture or its decoded scan still owns this session.";
+                return;
+            }
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null || !ConfirmPreviousLogicStop(board)) return;
             if (_offlineCaptureLaneCount != 0)
@@ -4616,6 +4622,7 @@ namespace Enf.OcsFFT.App.Views
             _lastDecodeCompletedMs = 0L;
             _lastStalenessPaintMs = 0L;
             _liveStop = false;
+            _livePolicyStopped = false;
             _liveDirty = false;
             _livePushedSamples = 0;
             _liveRequestedDepth = SelectedDepth();   // R174.1: the depth applies to LIVE too
@@ -4678,6 +4685,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentStarts = null;
             _rawSegmentGaps = null;
             _rawStartSample = 0;
+            _rawElapsedStartSample = null;
             ReadLaneSetup();
             if (SourceCombo.SelectedIndex != BoardSourceIndex)
             {
@@ -4730,6 +4738,15 @@ namespace Enf.OcsFFT.App.Views
                     : "Press \u25a0 Stop to freeze the record. ")
                 + "Reported stream gaps are marked; Stop-on-loss stops on them, Continue retains only verified segments. On host overflow the retained queue prefix can drain before the error; the missing suffix is unknown. "
                 + "A zero counter does not prove lossless capture.";
+        }
+
+        private void NoteLiveIngestRefusal(long refused)
+        {
+            System.Threading.Interlocked.Add(ref _liveIngestRefused, refused);
+            if (_stopLiveOnOverflow)
+                throw new InvalidOperationException("Host ingest budget refused "
+                    + refused.ToString(CultureInfo.InvariantCulture)
+                    + " sample(s); Stop-on-loss froze only the accepted prefix");
         }
 
         /// <summary>The worker: continuous circular-DMA stream on R185+ firmware
@@ -4900,8 +4917,12 @@ namespace Enf.OcsFFT.App.Views
                                     // actual rate paired with the block that
                                     // established it, published lock-free.
                                     if (actualRate > 0)
+                                    {
+                                        if (actualRate != (uint)_liveRate)
+                                            throw new InvalidOperationException("Live stream block rate differs from the configured rate; retained words cannot share one time axis.");
                                         System.Threading.Interlocked.Exchange(
                                             ref _liveActualRateLatch, (int)actualRate);
+                                    }
                                     // R623 (audit #7): these samples are ALREADY
                                     // IN HAND -- the board produced them and the
                                     // reply is parsed. Gating the write on
@@ -4920,7 +4941,7 @@ namespace Enf.OcsFFT.App.Views
                                             isSeam, isSeam ? pendingGapSamples : LogicGap.Unknown);
                                         if (isSeam) pendingGapSamples = LogicGap.Unknown;
                                         if (refusedNow > 0)
-                                            System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
+                                            NoteLiveIngestRefusal(refusedNow);
                                     }
                                     _liveDirty = true;
                                 }
@@ -4962,6 +4983,13 @@ namespace Enf.OcsFFT.App.Views
                                         out dropped, out actualRate, out packedPoll);
                                     if (packedPoll && span != null && span.Length > 0)
                                         _livePackedPollObserved = true;
+                                    if (dropped > 0 && _stopLiveOnOverflow)
+                                    {
+                                        System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
+                                        throw new InvalidOperationException("poll stream reported "
+                                            + dropped.ToString(CultureInfo.InvariantCulture)
+                                            + " missing sample(s); Stop-on-loss refused the following payload");
+                                    }
                                     if (span == null || span.Length == 0)
                                     {
                                         if (dropped > 0)
@@ -4999,8 +5027,12 @@ namespace Enf.OcsFFT.App.Views
                                     }
                                     // R588: same lock-free hand-off as the push leg.
                                     if (actualRate > 0)
+                                    {
+                                        if (actualRate != (uint)_liveRate)
+                                            throw new InvalidOperationException("Live stream block rate differs from the configured rate; retained words cannot share one time axis.");
                                         System.Threading.Interlocked.Exchange(
                                             ref _liveActualRateLatch, (int)actualRate);
+                                    }
                                     // R623 (audit #7): these samples are ALREADY
                                     // IN HAND -- the board produced them and the
                                     // reply is parsed. Gating the write on
@@ -5019,7 +5051,7 @@ namespace Enf.OcsFFT.App.Views
                                             isSeam, isSeam ? pendingGapSamples : LogicGap.Unknown);
                                         if (isSeam) pendingGapSamples = LogicGap.Unknown;
                                         if (refusedNow > 0)
-                                            System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
+                                            NoteLiveIngestRefusal(refusedNow);
                                     }
                                     _liveDirty = true;
                                     // A reply shorter than 4096 is NOT proof
@@ -5095,7 +5127,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             long refusedNow = _liveIngest.Write(words, words.Length, true);
                             if (refusedNow > 0)
-                                System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
+                                NoteLiveIngestRefusal(refusedNow);
                             _liveIngest.Flush();
                         }
                         DrainLiveIngest(false);
@@ -5121,6 +5153,7 @@ namespace Enf.OcsFFT.App.Views
                     // failure, including an unexpected wire/board exception;
                     // never imply that the missing suffix was captured.
                     StopLive(true);
+                    if (_liveRunning) return; // joined later; not frozen yet
                     string reason = "Live stopped: " + failure + ". "
                         + (hadSamples ? "Received samples were frozen for inspection/decode; the run may be incomplete."
                             : "No samples were received to freeze.")
@@ -5138,6 +5171,13 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_liveRecord == null) return;
             if (_gateStart != null) DrainLiveIngest(true);
+            if (_livePolicyStopped && _liveRunning)
+            {
+                StopLive(true);
+                if (!_liveRunning)
+                    HintText.Text = "Stop-on-loss: retention budget reached; the held prefix was frozen without ring rotation. Inspect any refused suffix in the integrity counters.";
+                return;
+            }
             AdvanceDecodedGate();
             if (!_liveRunning || _gateFailure != null) return;
             UpdateLiveText();
@@ -5539,9 +5579,26 @@ namespace Enf.OcsFFT.App.Views
                     // seam was Unknown and the elapsed axis could never be
                     // real -- not because nobody measured the hole, but
                     // because the measurement died in the ingest buffer.
-                    if (isSeam && LogicGap.IsKnown(missing))
-                        record.MarkNextAppendDiscontinuous(missing);
-                    record.Append(words, count, isSeam);
+                    int accepted = count;
+                    if (_stopLiveOnOverflow)
+                    {
+                        long room = record.CapacitySamples - record.Count;
+                        accepted = _livePolicyStopped || room <= 0 ? 0
+                            : (int)Math.Min(room, (long)count);
+                        if (accepted < count)
+                            System.Threading.Interlocked.Add(ref _liveIngestRefused, count - accepted);
+                        if (accepted < count || accepted >= room)
+                        {
+                            _livePolicyStopped = true;
+                            _liveStop = true;
+                        }
+                    }
+                    if (accepted > 0)
+                    {
+                        if (isSeam && LogicGap.IsKnown(missing))
+                            record.MarkNextAppendDiscontinuous(missing);
+                        record.Append(words, accepted, isSeam);
+                    }
                 });
             }
             finally
@@ -5884,10 +5941,26 @@ namespace Enf.OcsFFT.App.Views
             }
             if (!workerExited)
             {
-                // Stopping is an ownership state, not a finished capture.
-                // Keep Live/rate/session guards engaged until a later Stop
-                // confirms the producer exited; never freeze a moving ring.
-                HintText.Text = "Live is still stopping; the worker owns the record. Retry Stop after the board call returns.";
+                // Keep ownership while the worker is active. Its completion
+                // is posted back automatically; a user need not guess when
+                // to press Stop a second time. Join only off the dispatcher.
+                if (!_liveStopCompletionQueued)
+                {
+                    _liveStopCompletionQueued = true;
+                    System.Threading.Thread stoppedWorker = _liveWorker;
+                    bool publishWhenDone = publish;
+                    System.Threading.Tasks.Task.Run(delegate
+                    {
+                        stoppedWorker.Join();
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            _liveStopCompletionQueued = false;
+                            if (!_analyzerClosed && object.ReferenceEquals(_liveWorker, stoppedWorker)
+                                && _liveRunning) StopLive(publishWhenDone);
+                        }));
+                    });
+                }
+                HintText.Text = "Live is still stopping; the worker owns the record. The frozen prefix will publish when it exits.";
                 return;
             }
             // R588: once the producer thread really has exited, this thread is
@@ -5909,13 +5982,16 @@ namespace Enf.OcsFFT.App.Views
                 // the same total the integrity line already uses.
                 if (_liveIngest != null)
                 {
+                    // With the producer joined, recycle ready blocks first.
+                    // A final partial fill may need a replacement block to
+                    // publish; draining releases one without allocating or
+                    // falsely reporting recoverable samples as lost.
+                    DrainLiveIngest(true);
                     long stranded = _liveIngest.PendingFillSamples;
                     if (!_liveIngest.Flush() && stranded > 0)
-                    {
                         System.Threading.Interlocked.Add(ref _liveIngestRefused, stranded);
-                    }
+                    DrainLiveIngest(true);
                 }
-                DrainLiveIngest(true);
             }
             _liveRunning = false;
             _decodeSessionVersion++;
@@ -5939,6 +6015,7 @@ namespace Enf.OcsFFT.App.Views
             long held;
             long wrapped;
             long[] snapshotGaps;
+            long elapsedStart;
             lock (_liveGate)
             {
                 held = _liveRecord.Count;
@@ -5947,6 +6024,7 @@ namespace Enf.OcsFFT.App.Views
                     ? _liveRecord.Snapshot(out burstStarts)
                     : _liveRecord.Tail((int)FreezeMax, out burstStarts);
                 snapshotGaps = _liveRecord.SegmentGapsFor(words.Length);
+                elapsedStart = _liveRecord.ElapsedSliceStartSample(words.Length);
             }
             string source = (_liveStreamGapless ? "live circular-DMA stream record \u2014 " : "live board record \u2014 ")
                 + words.Length.ToString("N0", CultureInfo.InvariantCulture) + " newest samples of "
@@ -5977,6 +6055,7 @@ namespace Enf.OcsFFT.App.Views
             // the first published sample sits, and it is MEASURED, not
             // guessed, so the exports may draw a real axis with it.
             _rawStartSample = droppedPlusSkipped;
+            _rawElapsedStartSample = elapsedStart;
             ReadLaneSetup();
             // The expensive exact atlas is post-Stop work. Do not hide it
             // behind the decoder-panel toggle for a stopped live record.
@@ -6028,6 +6107,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentStarts = null;
             _rawSegmentGaps = null;
             _rawStartSample = 0;
+            _rawElapsedStartSample = null;
             _pendingTriggerMarkerSec = null;
             _pendingTriggerMarkerLabel = null;
             if (_autoDecodeTimer != null) _autoDecodeTimer.Stop();
@@ -6819,6 +6899,16 @@ namespace Enf.OcsFFT.App.Views
                         OneWireSlotBox.Text = "70";
                         OneWireResetBox.Text = "480";
                     }
+                    // A new decoder type must not inherit a previous page's
+                    // stale text when its config has not yet stored a key.
+                    if (selected is CanFdWireDecoder)
+                    { FdArbBox.Text = "500000"; FdDataBox.Text = "2000000"; }
+                    if (selected is DmxDecoder) DmxBaudBox.Text = "250000";
+                    if (selected is SpiDecoder) SpiBitsBox.Text = "8";
+                    if (selected is I2sDecoder) I2sBitsBox.Text = "16";
+                    if (selected is NecIrDecoder) NecToleranceBox.Text = "25";
+                    if (selected is ParallelBusDecoder) ParallelWidthBox.Text = "8";
+                    if (selected is LinDecoder) LinLengthBox.Text = "auto";
                 }
                 finally { _loadingEditor = false; }
             }
@@ -7068,7 +7158,10 @@ namespace Enf.OcsFFT.App.Views
             windowsRun = 1;
             guardLengthFrames = 0;
             if (capture == null) return null;
-            if (plan == null || plan.Count <= 1)
+            // One planned window can still own only a suffix of a large
+            // capture. Run its exact slice/ownership path; only a missing
+            // plan means a truly unplanned full-record decode.
+            if (plan == null)
             {
                 DecoderResult single = InvokeDecoder(decoder, parallel, liveSpi,
                     capture, config, availableLanes);
@@ -9547,8 +9640,8 @@ namespace Enf.OcsFFT.App.Views
                     ? LinDecoder.BaudAuto : "9600"));
             // R87 (S17b4-02): the LIN options restore (a missing key keeps
             // the panel's current value — the LoadEditor law).
-            OneWireSlotBox.Text = config.Option(OneWireDecoder.SlotOption, "70");
-            OneWireResetBox.Text = config.Option(OneWireDecoder.ResetOption, "480");
+            OneWireSlotBox.Text = config.Option(OneWireDecoder.SlotOption, OneWireSlotBox.Text);
+            OneWireResetBox.Text = config.Option(OneWireDecoder.ResetOption, OneWireResetBox.Text);
             LinLengthBox.Text = config.Option(LinDecoder.LengthOption, LinLengthBox.Text);
             string linChecksum = config.Option(LinDecoder.ChecksumOption, "classic");
             LinChecksumCombo.SelectedIndex = linChecksum == "enhanced" ? 1 : 0;
@@ -10398,6 +10491,7 @@ namespace Enf.OcsFFT.App.Views
                 _rawSegmentStarts = document.SegmentStarts == null
                     ? new int[0] : (int[])document.SegmentStarts.Clone();
                 _rawStartSample = 0;   // R647 (B05): a replayed file does not know where it sat in an acquisition
+                _rawElapsedStartSample = null;
                 _rawSegmentGaps = null;   // R667 (B05): nor how long its seams were
                 _pendingTriggerMarkerSec = null;
                 _pendingTriggerMarkerLabel = null;
@@ -11004,6 +11098,20 @@ namespace Enf.OcsFFT.App.Views
         /// change rows preserve those samples, which may already be filtered;
         /// boundary indices are comments, with unknown missing duration. Shift
         /// selects a downsampled grid with stride written into the header.</summary>
+        private string ExportAxisDescription(bool vcd)
+        {
+            int[] seams = LogicFilter.BuildSeamIndexArray(_capture.SampleCount,
+                _capture.SegmentLength, _capture.SegmentOffset, _capture.SegmentStarts);
+            long origin = _capture.AxisStartSampleIndex;
+            if (seams.Length == 0 && origin == 0)
+                return "No visible gaps and origin zero: retained and elapsed time coincide.";
+            if (LogicGap.AxisIsElapsed(origin, seams, _capture.SegmentGapSamples))
+                return vcd ? "Elapsed acquisition axis: X spans measured gaps."
+                    : "Measured origin/gaps: time is elapsed acquisition time.";
+            return vcd ? "Retained-sample axis: X marks symbolic gaps of unknown elapsed duration."
+                : "Unmeasured origin or gap: time is retained-sample time.";
+        }
+
         private void OnExportRecordCsv(object sender, RoutedEventArgs e)
         {
             if (_capture == null)
@@ -11014,7 +11122,7 @@ namespace Enf.OcsFFT.App.Views
             bool uniform = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = uniform ? "Export displayed capture (uniform grid)" : "Export displayed capture (per change)",
+                Title = uniform ? "Export displayed capture (retained-sample stride)" : "Export displayed capture (per change)",
                 Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
                 FileName = uniform ? "record-grid.csv" : "record.csv"
             };
@@ -11027,8 +11135,10 @@ namespace Enf.OcsFFT.App.Views
                         LogicCsvExport.StrideFor(_capture.SampleCount, 200000), csvMask, CurrentBoardCapabilities())
                     : LogicCsvExport.SaveRunLength(dialog.FileName, _capture, csvMask, CurrentBoardCapabilities());
                 HintText.Text = "Record written: " + rows.ToString("N0", CultureInfo.InvariantCulture)
-                    + (uniform ? " row(s) on a downsampled uniform grid" : " row(s), one per change or known segment start")
-                    + " of the selected lanes. Other bits are masked; filters may have changed samples. Known boundaries are comment indices; gap markers are not saved with real duration, and time is retained-sample time.";
+                    + (uniform ? " row(s) at uniform retained-sample stride (plus final sample)"
+                        : " row(s), one per change or known segment start")
+                    + " of the selected lanes. Other bits are masked; filters may have changed samples. "
+                    + ExportAxisDescription(false) + " Header comments describe measured gaps.";
             }
             catch (Exception ex)
             {
@@ -11133,15 +11243,17 @@ namespace Enf.OcsFFT.App.Views
         private void OnCheckDecoders(object sender, RoutedEventArgs e)
         {
             string report;
+            bool completed = false;
             try
             {
                 report = DecoderRoundTrip.RunMatrix();
+                completed = true;
             }
             catch (Exception ex)
             {
                 report = "The decoder self-check could not run: " + ex.Message;
             }
-            bool allPassed = report.IndexOf("[FAIL]", StringComparison.Ordinal) < 0;
+            bool allPassed = completed && report.IndexOf("[FAIL]", StringComparison.Ordinal) < 0;
             Enf.OcsFFT.Core.Log.Info("decoder round trip: "
                 + (allPassed ? "all agree" : "MISMATCH") );
             if (HintText != null)
@@ -11186,7 +11298,8 @@ namespace Enf.OcsFFT.App.Views
                     + " (" + vcdShown.ToString(CultureInfo.InvariantCulture) + " of "
                     + _capture.LaneCount + " lanes @ "
                     + _capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " Hz). Filters may have changed samples; gap markers are not saved with real duration. X marks unknown intervals on the retained-sample axis; viewers may ignore comments.";
+                    + " Hz). Filters may have changed samples. "
+                    + ExportAxisDescription(true) + " Viewers may ignore comments.";
             }
             catch (Exception ex)
             {
@@ -11403,7 +11516,7 @@ namespace Enf.OcsFFT.App.Views
             for (int s = 0; s < total; s++)
             {
                 int bit = (int)Math.Floor(s / spb);
-                if (bit < bits.Count && bits[bit] == 1) words[s] = 1u << lane;
+                if (bit >= bits.Count || bits[bit] == 1) words[s] = 1u << lane;
             }
             return words;
         }

@@ -66,6 +66,14 @@ namespace Enf.OcsFFT.Core.Signals
         /// later than that, and the ring counted exactly how much
         /// later.</summary>
         public long StartSampleIndex;
+        /// <summary>Optional elapsed origin. Null preserves the older
+        /// StartSampleIndex contract; -1 explicitly means a previous gap had
+        /// unknown duration, so exports must use retained time instead.</summary>
+        public long? ElapsedStartSampleIndex;
+        public long AxisStartSampleIndex
+        {
+            get { return ElapsedStartSampleIndex ?? StartSampleIndex; }
+        }
 
         public LogicCapture(uint[] words, double sampleRateHz, int laneCount)
         {
@@ -94,7 +102,7 @@ namespace Enf.OcsFFT.Core.Signals
             int[] seams = LogicFilter.BuildSeamIndexArray(
                 SampleCount, SegmentLength, SegmentOffset, SegmentStarts);
             long[] gaps = LogicGap.Aligned(seams, SegmentGapSamples) ? SegmentGapSamples : null;
-            return LogicGap.AxisIndex(StartSampleIndex, (int)sample, seams, gaps) / SampleRateHz;
+            return LogicGap.AxisIndex(AxisStartSampleIndex, (int)sample, seams, gaps) / SampleRateHz;
         }
 
         /// <summary>Level (0/1) of a lane at a sample.

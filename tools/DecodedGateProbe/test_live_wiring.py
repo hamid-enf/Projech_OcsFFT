@@ -55,7 +55,7 @@ class LiveGateWiring(unittest.TestCase):
         self.assertIn('No shorter Capture was substituted.', transport)
         self.assertIn('STOP-ON-LOSS is ON: the host ring holds ', ui)
         self.assertIn('state += " [STOP-ON-LOSS: host cap "', ui)
-        self.assertIn('StopLive(true);\n                    string reason = "Live stopped: " + failure', ui)
+        self.assertIn('StopLive(true);\n                    if (_liveRunning) return; // joined later; not frozen yet\n                    string reason = "Live stopped: " + failure', ui)
         self.assertNotIn('StopLive(freezeAfterPushInterruption);', ui)
         self.assertIn('decoded rows remain hidden until the first match', APP.read_text())
         gate = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs').read_text()

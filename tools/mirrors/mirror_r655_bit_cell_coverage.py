@@ -128,7 +128,8 @@ IMPL = {
 }
 
 MEASURED_CALL = re.compile(r"ObservedClockBitGuide\.TryAdd\s*\(")
-DERIVED_CALL = re.compile(r"UartBytes\.AddBitAnnotations\s*\(")
+# LIN uses the sample-period sibling; both builders emit derived cells.
+DERIVED_CALL = re.compile(r"UartBytes\.AddBitAnnotations(?:AtSamplesPerBit)?\s*\(")
 RAW_ADD = re.compile(r"BitAnnotations\.Add\s*\(")
 
 BODIES = {}

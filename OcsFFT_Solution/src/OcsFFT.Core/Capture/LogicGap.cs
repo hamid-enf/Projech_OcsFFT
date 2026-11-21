@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Capture / LogicGap.cs
 // ---------------------------------------------------------------------------
 // R647 (B05): HOW LONG WAS THE HOLE?
@@ -73,6 +73,7 @@ namespace Enf.OcsFFT.Core.Capture
         /// unmeasured hole would be wrong while looking exact.</summary>
         public static bool AxisIsElapsed(long startSampleIndex, int[] seams, long[] gaps)
         {
+            if (startSampleIndex < 0) return false; // prior origin is unknown
             if (seams == null || seams.Length == 0) return startSampleIndex > 0;
             return AllKnown(seams, gaps);
         }
@@ -87,6 +88,8 @@ namespace Enf.OcsFFT.Core.Capture
                     "A record cannot start before the acquisition did.");
             if (sample < 0)
                 throw new ArgumentOutOfRangeException("sample", "A sample index starts at zero.");
+            if (sample > long.MaxValue - startSampleIndex)
+                throw new NotSupportedException("The acquisition index exceeds the 64-bit sample axis.");
             long total = startSampleIndex + sample;
             if (Aligned(seams, gaps))
             {

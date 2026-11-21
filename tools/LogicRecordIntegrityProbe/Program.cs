@@ -169,6 +169,7 @@ internal static class LogicRecordIntegrityProbe
         Check(Refused(16, 5, 5, -1, 0, "index"), "overlap in a later record block is refused instead of replayed");
         Check(Refused(16, 5, 0, 1, 0, "index"), "a first record block at the wrong index is refused");
         Check(Refused(16, 5, 5, 0, 2000000, "rate"), "a rate transition within one finite record is refused");
+        Check(Refused(16, 5, 0, 0, 2000000, "rate"), "a first block at 2 MHz after a 1 MHz configuration is refused, not relabelled");
         Check(Refused(17, 0, -1, 0, 0, "depth"), "block beyond requested record depth is refused rather than cropped");
         board = Board(5, 5, -1, 0, 0);
         using (var dev = Open(board))

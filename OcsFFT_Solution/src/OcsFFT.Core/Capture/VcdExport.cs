@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Capture / VcdExport.cs
 // ---------------------------------------------------------------------------
 // R126 (Epoch 3.5, A1 — the FPGA path): the VCD (Value Change Dump)
@@ -174,9 +174,9 @@ namespace Enf.OcsFFT.Core.Capture
         {
             bool hasSeams = seams.Length > 0;
             long[] gaps = GapsFor(capture, seams);
-            long startIndex = capture.StartSampleIndex;
-            if (startIndex < 0)
+            if (capture.StartSampleIndex < 0)
                 throw new NotSupportedException("A record cannot start before the acquisition did.");
+            long startIndex = capture.AxisStartSampleIndex;
             bool elapsed = LogicGap.AxisIsElapsed(startIndex, seams, gaps);
             double period = 1.0 / capture.SampleRateHz;
             // An X placeholder needs at least one representable tick strictly

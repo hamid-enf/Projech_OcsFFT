@@ -65,14 +65,10 @@ namespace Enf.OcsFFT.Core.Capture
             var hidden = new List<DecoderRow>();
             foreach (DecoderRow row in result.Rows)
                 if (row != null && Matches(row.Text, row.StartSeconds, row.EndSeconds)) hidden.Add(row);
-            if (hidden.Count == 0)
-            {
-                // Some decoders emit an explicit numeric guide without a
-                // corresponding row. Do not leak that value onto the chart.
-                result.Annotations.RemoveAll(a => a != null && Matches(a.Label, a.StartSeconds, a.EndSeconds));
-                result.BitAnnotations.RemoveAll(a => a != null && Matches(a.Label, a.StartSeconds, a.EndSeconds));
-                return 0;
-            }
+            // A guide's printed label is not a verified decoded value. Only
+            // hide annotations owned by an actual ignored row; a guide with
+            // no matching row remains a measurement/diagnostic, not payload.
+            if (hidden.Count == 0) return 0;
             // Fast path for common byte/bit labels, and a per-lane interval
             // lookup for bit cells that contain only "0" or "1".
             var spans = new Dictionary<int, RowIndex>();
@@ -111,7 +107,6 @@ namespace Enf.OcsFFT.Core.Capture
         private bool Suppress(DecoderAnnotation a, Dictionary<int, RowIndex> spans)
         {
             if (a == null) return false;
-            if (Matches(a.Label, a.StartSeconds, a.EndSeconds)) return true;
             RowIndex own, unknown;
             return (spans.TryGetValue(a.Lane, out own) && Intersects(a, own))
                 || (spans.TryGetValue(-1, out unknown) && Intersects(a, unknown));

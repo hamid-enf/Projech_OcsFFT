@@ -12451,6 +12451,48 @@ namespace Enf.OcsFFT.Core
                         "R623: a final Flush that cannot publish reports the stranded samples",
                         "pending " + r623pending + " published " + r623published);
 
+                    // A4: an allocation budget is not a payload-occupancy
+                    // budget. Many one-word seams must not allocate a block
+                    // per seam. A rejected write's own measured incoming gap
+                    // and its refused payload must both reach the next seam.
+                    var small = new LiveIngestBuffer(128, 16, 2);
+                    small.Write(new uint[16], 16, false);
+                    small.Write(new uint[16], 16, false);
+                    long lost = small.Write(new uint[4], 4, true, 7);
+                    small.DrainTo(delegate(uint[] w, int n, bool isBreak, long gap) { });
+                    small.Write(new uint[1], 1, false);
+                    small.DrainTo(delegate(uint[] w, int n, bool isBreak, long gap) { });
+                    small.Flush();
+                    long resumedGap = LogicGap.Unknown;
+                    small.DrainTo(delegate(uint[] w, int n, bool isBreak, long gap)
+                    { if (isBreak && n == 1) resumedGap = gap; });
+                    SelfTest.Check(lost == 4 && resumedGap == 11
+                        && small.AllocatedBlocks * small.BlockSamples * 4 <= small.HardBudgetBytes,
+                        "A4: refused incoming measured gap plus payload reaches resume without allocation over budget",
+                        "lost=" + lost + " seam=" + resumedGap + " blocks=" + small.AllocatedBlocks);
+                    var unknownIngest = new LiveIngestBuffer(128, 16, 2);
+                    unknownIngest.Write(new uint[16], 16, false);
+                    unknownIngest.Write(new uint[16], 16, false);
+                    unknownIngest.Write(new uint[4], 4, true, LogicGap.Unknown);
+                    unknownIngest.DrainTo(delegate(uint[] w, int n, bool isBreak, long gap) { });
+                    unknownIngest.Write(new uint[1], 1, false);
+                    unknownIngest.DrainTo(delegate(uint[] w, int n, bool isBreak, long gap) { });
+                    unknownIngest.Flush();
+                    long unknownGap = 0;
+                    unknownIngest.DrainTo(delegate(uint[] w, int n, bool isBreak, long gap)
+                    { if (isBreak) unknownGap = gap; });
+                    SelfTest.Check(unknownGap == LogicGap.Unknown,
+                        "A4: unknown wire hole plus measured refused suffix stays unknown");
+                    var partial = new LiveIngestBuffer(128, 16, 2);
+                    partial.Write(new uint[16], 16, false);
+                    partial.Write(new uint[4], 4, false);
+                    bool blockedFlush = !partial.Flush();
+                    partial.DrainTo(delegate(uint[] w, int n, bool isBreak, long gap) { });
+                    bool recoveredFlush = partial.Flush();
+                    long deliveredTail = partial.DrainTo(delegate(uint[] w, int n, bool isBreak, long gap) { });
+                    SelfTest.Check(blockedFlush && recoveredFlush && deliveredTail == 4,
+                        "A4: draining the ready prefix makes final partial fill publishable without loss");
+
                     // #7: the law in Core terms -- a buffer accepts a slice
                     // whatever a caller's stop flag says. The window's three
                     // write sites are pinned by the mirror; this pins that
@@ -20794,8 +20836,15 @@ namespace Enf.OcsFFT.Core
                 && ProtocolMatcher.ParseLabelByte("0x1F done") == 0x1F
                 && !ProtocolMatcher.ParseLabelByte("no hex").HasValue
                 && !ProtocolMatcher.ParseLabelByte("0x").HasValue
-                && !ProtocolMatcher.ParseLabelByte("0x123").HasValue,
+                && !ProtocolMatcher.ParseLabelByte("0x123").HasValue
+                && !ProtocolMatcher.ParseLabelByte("0x01ZZ").HasValue,
                 "label bytes: the first 0xNN token; no token / bare 0x / 3+ digits -> null");
+
+            SelfTest.Check(!ProtocolMatcher.ParseLabelByte("0x48 'H' — parity error (want 0, got 1)").HasValue
+                && !ProtocolMatcher.ParseLabelByte("ASCII frame: non-hex byte 0x48 'H'").HasValue
+                && !ProtocolMatcher.ParseLabelByte("ASCII addr 1 · function (0x48) · LRC OK").HasValue
+                && ProtocolMatcher.ParseLabelByte("0x48 'H'") == 0x48,
+                "D1: diagnostic hex cannot become a verified Text byte");
 
             // ---- the decoded fixture: 'Hi ENF' @ 100 kbaud on lane 0 ------
             byte[] message = { 0x48, 0x69, 0x20, 0x45, 0x4E, 0x46 };
@@ -23734,6 +23783,18 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && rtuRows.Rows[2].Text == "RTU frame too short (2 bytes)",
                 "rtu golden: query CRC OK, response CRC OK, the 2-byte run honestly too short",
                 rtuRows.Error ?? ("rows " + rtuRows.Rows.Count));
+            var parityRtuConfig = SerialConfig(0, baud);
+            parityRtuConfig.SetOption(ModbusRtuDecoder.ParityOption, "even");
+            DecoderResult parityRtu = rtu.Decode(new LogicCapture(
+                SerialEvenParityWords(wire.ToArray(), 1), fs, lanes), parityRtuConfig);
+            SelfTest.Check(parityRtu.Error == null && parityRtu.Rows.Count == 1
+                && parityRtu.Rows[0].Kind == "error"
+                && parityRtu.Rows[0].Diagnostic == DecoderRowDiagnostic.Fault
+                && parityRtu.Rows[0].Text.Contains("CRC OK")
+                && parityRtu.Rows[0].Text.Contains("UART parity error")
+                && parityRtu.CountedWarnings.Count > 0,
+                "D1: CRC-OK RTU data with a flipped UART parity bit remains a diagnostic, not verified payload",
+                parityRtu.Error ?? ("rows=" + parityRtu.Rows.Count));
             SelfTest.Check(rtuRows.Rows[0].StartSeconds == 100e-6 && rtuRows.Rows[0].EndSeconds == 900e-6
                 && rtuRows.Rows[1].StartSeconds == 2700e-6 && rtuRows.Rows[1].EndSeconds == 5200e-6
                 && rtuRows.Rows[2].StartSeconds == 7000e-6 && rtuRows.Rows[2].EndSeconds == 7200e-6,
@@ -23853,6 +23914,18 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && oversizedAsciiRows.Rows[0].Kind == "error"
                 && oversizedAsciiRows.Rows[0].Text.Contains("exceeds 256 bytes"),
                 "v14 old LA-04: ASCII longer than the bounded gate frame cannot report LRC OK");
+            var parityAsciiConfig = SerialConfig(0, baud);
+            parityAsciiConfig.SetOption(ModbusAsciiDecoder.ParityOption, "even");
+            DecoderResult parityAscii = asciiDecoder.Decode(new LogicCapture(
+                SerialEvenParityWords(asciiWire.ToArray(), 2), fs, lanes), parityAsciiConfig);
+            SelfTest.Check(parityAscii.Error == null && parityAscii.Rows.Count == 1
+                && parityAscii.Rows[0].Kind == "error"
+                && parityAscii.Rows[0].Diagnostic == DecoderRowDiagnostic.Fault
+                && parityAscii.Rows[0].Text.Contains("LRC OK")
+                && parityAscii.Rows[0].Text.Contains("UART parity error")
+                && parityAscii.CountedWarnings.Count > 0,
+                "D1: LRC-OK ASCII data with a flipped UART parity bit remains a diagnostic, not verified payload",
+                parityAscii.Error ?? ("rows=" + parityAscii.Rows.Count));
             var asciiTwice = new List<uint>(SerialWords(asciiWire.ToArray()));
             for (int idle = 0; idle < 100; idle++) asciiTwice.Add(1u);
             asciiTwice.AddRange(SerialWords(asciiWire.ToArray()));
@@ -23959,6 +24032,23 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && clockedRows.Rows[3].Text == "0xFF" && clockedRows.Rows[3].StartSeconds == 450e-6,
                 "parallel clocked: sampled on the clock's rising edges (the 6.1 edge rule) -> 0x00, 0xA5, 0x5A, 0xFF",
                 clockedRows.Error ?? ("rows " + clockedRows.Rows.Count));
+            // F-12: the report's proposed defect is false. Once the guide
+            // cap is full, the else-if branch counts a whole strobe. Keep an
+            // executable regression so a future refactor cannot silently
+            // stop counting omitted cells at the cap.
+            var cappedClock = new uint[2204];
+            for (int i = 0; i < cappedClock.Length; i++)
+                cappedClock[i] = 0xA5u | ((i & 1) != 0 ? 1u << 8 : 0u);
+            DecoderResult guideCap = bus.Decode(new LogicCapture(cappedClock, fs, lanes), clockedConfig);
+            long guideOmitted = 0;
+            foreach (CountedWarning warning in guideCap.CountedWarnings)
+                if (warning.Segments[0].StartsWith("Parallel bus bit guides omitted", StringComparison.Ordinal))
+                    guideOmitted += warning.Counts[0];
+            SelfTest.Check(guideCap.Error == null
+                && guideCap.BitAnnotations.Count == ObservedClockBitGuide.MaxAnnotations
+                && guideOmitted >= 8L * 50L,
+                "F-12: parallel guide cap counts omitted cells after 8192, not a silent truncate",
+                "guides=" + guideCap.BitAnnotations.Count + " omitted=" + guideOmitted);
             // A retained seam is not a continuous bus observation. Even
             // equal values must have separate spans, and a clock change
             // across the seam is not a sampling edge.
@@ -24174,6 +24264,30 @@ VAL_ 300 Bbb 0 ""x"" ;
                     words[i] = bit == 0 ? 0u : 1u;
                 }
             }
+            return words;
+        }
+
+        // A real 8E1 waveform, with exactly one corrupted parity bit while
+        // all eight data bits and CRC/LRC bytes remain intact.
+        private static uint[] SerialEvenParityWords(int[] bytes, int badByte)
+        {
+            var bits = new List<int> { 1, 1, 1 };
+            for (int b = 0; b < bytes.Length; b++)
+            {
+                bits.Add(0);
+                int ones = 0;
+                for (int k = 0; k < 8; k++)
+                {
+                    int bit = (bytes[b] >> k) & 1;
+                    bits.Add(bit);
+                    ones += bit;
+                }
+                bits.Add((ones & 1) ^ (b == badByte ? 1 : 0));
+                bits.Add(1);
+            }
+            bits.Add(1); bits.Add(1);
+            var words = new uint[bits.Count * 10];
+            for (int i = 0; i < words.Length; i++) words[i] = (uint)bits[i / 10];
             return words;
         }
 
@@ -44843,13 +44957,18 @@ steps:
                 displayResult.Annotations.Add(new DecoderAnnotation(0.002, 0.003, 0, "0x41"));
                 displayResult.Annotations.Add(new DecoderAnnotation(0.003, 0.004, 0, "0x43"));
                 displayResult.BitAnnotations.Add(new DecoderAnnotation(0.0015, 0.0017, 0, "1"));
+                displayResult.BitAnnotations.Add(new DecoderAnnotation(0.002, 0.0025, 1, "0x41"));
                 var guideOnly = new DecoderResult();
                 guideOnly.Annotations.Add(new DecoderAnnotation(0.010, 0.011, 0, "0x41"));
-                bool guideHidden = ignoredBytes.Apply(guideOnly) == 0 && guideOnly.Annotations.Count == 0;
-                SelfTest.Check(guideHidden && ignoredBytes.Apply(displayResult) == 2
+                guideOnly.BitAnnotations.Add(new DecoderAnnotation(0.010, 0.011, 1, "0b1"));
+                bool guideRetained = ignoredBytes.Apply(guideOnly) == 0
+                    && DecodedValueIgnoreFilter.Parse("Decimal:1").Apply(guideOnly) == 0
+                    && guideOnly.Annotations.Count == 1 && guideOnly.BitAnnotations.Count == 1;
+                SelfTest.Check(guideRetained && ignoredBytes.Apply(displayResult) == 2
                     && displayResult.Rows.Count == 1 && displayResult.Rows[0].Text == "0x43 'C'"
                     && displayResult.Annotations.Count == 1 && displayResult.Annotations[0].Label == "0x43"
-                    && displayResult.BitAnnotations.Count == 0
+                    && displayResult.BitAnnotations.Count == 1
+                    && displayResult.BitAnnotations[0].Lane == 1
                     && !ignoredBytes.Matches("description 65", 0.0, 0.001)
                     && DecodedValueIgnoreFilter.Parse("Decimal:4660").Matches("0x1234", 0.0, 0.001)
                     && DecodedValueIgnoreFilter.Parse("Text:3").Matches("0x33", 0.0, 0.001)

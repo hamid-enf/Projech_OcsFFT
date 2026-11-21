@@ -249,8 +249,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             UartBytes.AddFrameDropWarning(result, lane, drops);
             UartBytes.AddBitAnnotations(capture, lane, baud, dataBits, stopBits,
                 parity, all, result);
-            // Framing-error bytes (stop low) are excluded - unreliable;
-            // parity-flagged bytes stay in - the CRC verdict decides.
+            // Stop-low bytes cannot be framed. Parity-failed bytes remain
+            // available for a separate CRC calculation, but CRC of the data
+            // bits is never proof the physical parity bit was correct.
             var clean = new List<UartByte>();
             int badStopCount = 0;
             foreach (UartByte item in all)
@@ -327,6 +328,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int count = to - from + 1;
             double startSeconds = items[from].StartSample / fs;
             double endSeconds = items[to].EndSample / fs;
+            int badParityCount = 0;
+            for (int k = from; k <= to; k++)
+                if (items[k].ParityBit != items[k].WantParity
+                    && result.CountsSample(items[k].StartSample)) badParityCount++;
+            if (badParityCount > 0)
+                result.AddCountedWarning("Modbus RTU: ", badParityCount,
+                    " UART byte(s) had a parity error; CRC checks data bits only.");
             // R282a (the external audit's F-02): this guard used to sit
             // BELOW the items[from + 1] read — a stray SINGLE byte (its
             // own silence group on the lane) THREW instead of judging,
@@ -363,11 +371,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int got = items[to - 1].Value | (items[to].Value << 8);   // little-endian
             if (want == got)
             {
-                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
-                    head + "CRC OK", lane));
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds,
+                    badParityCount > 0 ? "error" : kind,
+                    head + "CRC OK" + (badParityCount > 0
+                        ? " · UART parity error (CRC does not certify parity)" : ""), lane)
+                    { Diagnostic = badParityCount > 0
+                        ? DecoderRowDiagnostic.Fault : DecoderRowDiagnostic.Unspecified });
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane,
-                    addr.ToString("X2", CultureInfo.InvariantCulture) + " "
-                    + function.ToString("X2", CultureInfo.InvariantCulture)));
+                    badParityCount > 0 ? "ERR" : addr.ToString("X2", CultureInfo.InvariantCulture)
+                        + " " + function.ToString("X2", CultureInfo.InvariantCulture)));
             }
             else
             {
@@ -478,6 +490,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             UartBytes.AddFrameDropWarning(result, lane, drops);
             UartBytes.AddBitAnnotations(capture, lane, baud, dataBits, stopBits,
                 parity, items, result);
+            int parityFailures = 0;
+            foreach (UartByte item in items)
+                if (item.ParityBit != item.WantParity && result.CountsSample(item.StartSample))
+                    parityFailures++;
+            if (parityFailures > 0)
+                result.AddCountedWarning("Modbus ASCII: ", parityFailures,
+                    " UART byte(s) had a parity error; LRC checks data bits only.");
             int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
                 capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
             int i = 0;
@@ -552,14 +571,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     digits.Add(items[k].Value);
                 }
+                bool frameParityBad = false;
+                for (int k = startIdx; k <= j + 1; k++)
+                    if (items[k].ParityBit != items[k].WantParity) frameParityBad = true;
                 JudgeAscii(digits, items[startIdx].StartSample / fs,
-                    items[j + 1].EndSample / fs, lane, kind, result);
+                    items[j + 1].EndSample / fs, lane, kind, result, frameParityBad);
                 i = j + 2;
             }
         }
 
         private static void JudgeAscii(List<int> digits, double startSeconds,
-            double endSeconds, int lane, string kind, DecoderResult result)
+            double endSeconds, int lane, string kind, DecoderResult result, bool parityBad)
         {
             foreach (int digit in digits)
             {
@@ -616,11 +638,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 + " · " + data.Count + " bytes · ";
             if (want == got)
             {
-                result.Rows.Add(new DecoderRow(startSeconds, endSeconds, kind,
-                    head + "LRC OK", lane));
+                result.Rows.Add(new DecoderRow(startSeconds, endSeconds,
+                    parityBad ? "error" : kind,
+                    head + "LRC OK" + (parityBad
+                        ? " · UART parity error (LRC does not certify parity)" : ""), lane)
+                    { Diagnostic = parityBad
+                        ? DecoderRowDiagnostic.Fault : DecoderRowDiagnostic.Unspecified });
                 result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane,
-                    addr.ToString("X2", CultureInfo.InvariantCulture) + " "
-                    + function.ToString("X2", CultureInfo.InvariantCulture)));
+                    parityBad ? "ERR" : addr.ToString("X2", CultureInfo.InvariantCulture)
+                        + " " + function.ToString("X2", CultureInfo.InvariantCulture)));
             }
             else
             {

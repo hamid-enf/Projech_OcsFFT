@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Capture / DecodeEvents.cs
 // ---------------------------------------------------------------------------
 // Epoch 1.2: the decoder -> event adapter. Protocol decoders already
@@ -222,6 +222,7 @@ namespace Enf.OcsFFT.Core.Capture
                 }
                 stored.Lane = entry.Lane;
                 stored.FrameGroup = entry.FrameGroup;
+                stored.EndIsExclusive = entry.EndIsExclusive;
                 added++;
             }
             return added;

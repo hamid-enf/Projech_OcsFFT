@@ -692,6 +692,15 @@ namespace Enf.OcsFFT.App.Views
             }
             if (publish && _gateFailure == null)
             {
+                if (_gate == null && _liveRecord != null && _liveRecord.Count > 0)
+                {
+                    // Stop may arrive before the first Live tick allocated
+                    // the matcher. The now-frozen ingest still has real input.
+                    _gateRate = _liveRate;
+                    if (_gateRate > 0)
+                        _gate = new DecodedIntervalGate(_gateStart, _gateEnd, _gateRate);
+                    else _gateFailure = "No valid sample rate for the final decoded gate scan.";
+                }
                 if (System.Threading.Interlocked.Read(ref _liveIngestRefused) > 0)
                     _gateFailure = "Host ingest refused raw samples before Stop.";
                 try { if (_gateFailure == null) DrainStoppedGate(); }
@@ -716,6 +725,7 @@ namespace Enf.OcsFFT.App.Views
                             after - _liveFreezeLimitSamples);
                         noMatchWords = _liveRecord.SliceAbsolute(noMatchFirst, after,
                             _liveFreezeLimitSamples, out noMatchSeams, out noMatchGaps);
+                        _rawElapsedStartSample = _liveRecord.ElapsedSliceStartSample(noMatchWords.Length);
                     }
                     _rawSegmentLength = _rawSegmentOffset = 0;
                     _rawSegmentStarts = noMatchSeams; _rawSegmentGaps = noMatchGaps;
@@ -762,12 +772,7 @@ namespace Enf.OcsFFT.App.Views
                     int maximum = _liveFreezeLimitSamples;
                     first = Math.Max(oldest, after - maximum);
                     words = _liveRecord.SliceAbsolute(first, after, maximum, out seams, out gaps);
-                    if (save)
-                    {
-                        long selectedAfter = _gate.Complete ? _gate.EndExclusiveSample : after;
-                        selected = _liveRecord.SliceAbsolute(_gate.StartSample, selectedAfter,
-                            (int)LaSessionFile.MaxLaWords, out selectedSeams, out _);
-                    }
+                    _rawElapsedStartSample = _liveRecord.ElapsedSliceStartSample(words.Length);
                 }
                 _rawSegmentLength = _rawSegmentOffset = 0;
                 _rawSegmentStarts = seams;
@@ -784,6 +789,14 @@ namespace Enf.OcsFFT.App.Views
                 LaneChart.SetViewWindow(0, words.Length / (double)_gateRate, false);
                 if (save)
                 {
+                    // Extraction/file errors must not suppress the already
+                    // verified raw publication. The producer is joined and
+                    // the retained record no longer changes underneath us.
+                    long selectedAfter = _gate.Complete ? _gate.EndExclusiveSample
+                        : _liveRecord.NewestAbsoluteSampleExclusive;
+                    lock (_liveGate)
+                        selected = _liveRecord.SliceAbsolute(_gate.StartSample, selectedAfter,
+                            (int)LaSessionFile.MaxLaWords, out selectedSeams, out _);
                     SaveGateInterval(_gateFile, selected, selectedSeams, _gateRate, _liveLaneExtent,
                         _gate.StartSample, _gate.Complete);
                     GateStatusText.Text = "Saved selected interval · " + Path.GetFileName(_gateFile);

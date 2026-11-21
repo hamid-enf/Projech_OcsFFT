@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Capture / LogicCsvExport.cs
 // ---------------------------------------------------------------------------
 // R159 (the Logic Analyzer gap he named: «خروجی رکورد خام»). VCD exists and
@@ -56,9 +56,9 @@ namespace Enf.OcsFFT.Core.Capture
             public static CsvAxis For(LogicCapture capture, int[] seams)
             {
                 var axis = new CsvAxis();
-                axis.Start = capture.StartSampleIndex;
-                if (axis.Start < 0)
+                if (capture.StartSampleIndex < 0)
                     throw new NotSupportedException("A record cannot start before the acquisition did.");
+                axis.Start = capture.AxisStartSampleIndex;
                 axis.Seams = seams;
                 axis.Gaps = LogicGap.Aligned(seams, capture.SegmentGapSamples)
                     ? capture.SegmentGapSamples : null;
@@ -248,7 +248,10 @@ namespace Enf.OcsFFT.Core.Capture
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
             {
                 CsvAxis axis = CsvAxis.For(capture, seams);
-                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture), laneMask, caps, seams, axis);
+                Header(writer, capture, "uniform stride in retained sample indices "
+                    + stride.ToString(CultureInfo.InvariantCulture)
+                    + " (last retained sample also included; elapsed time need not be uniform)",
+                    laneMask, caps, seams, axis);
                 for (long i = 0; i < capture.SampleCount; i += stride)
                 {
                     Row(writer, capture, (int)i, laneMask, wordMask, axis);

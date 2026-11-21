@@ -78,6 +78,7 @@ namespace Enf.OcsFFT.Core.Capture
                 int end = 2;
                 while (end < label.Length && Uri.IsHexDigit(label[end])) end++;
                 return end > 2 && end - 2 <= 16
+                    && (end == label.Length || (!char.IsLetterOrDigit(label[end]) && label[end] != '_'))
                     && ulong.TryParse(label.Substring(2, end - 2),
                         NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
             }

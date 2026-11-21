@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Capture / ProtocolMatcher.cs
 // ---------------------------------------------------------------------------
 // R117 (Epoch 2.5): protocol SEARCH + protocol TRIGGER over the Event
@@ -615,6 +615,21 @@ namespace Enf.OcsFFT.Core.Capture
         public static byte? ParseLabelByte(string label)
         {
             if (label == null) return null;
+            // A printed payload in a diagnostic is not a verified byte. In
+            // particular a UART parity failure and an ASCII non-hex frame
+            // used to satisfy Text Start/End through their 0xNN prose.
+            // Keep these rows visible as barriers, not successful matches.
+            if (label.IndexOf("parity error", StringComparison.OrdinalIgnoreCase) >= 0
+                || label.IndexOf("non-hex byte", StringComparison.OrdinalIgnoreCase) >= 0
+                || label.IndexOf("framing error", StringComparison.OrdinalIgnoreCase) >= 0
+                || label.IndexOf("[uncertain:", StringComparison.OrdinalIgnoreCase) >= 0)
+                return null;
+            // Frame summaries may print function IDs, addresses or CRCs as
+            // 0xNN in the middle of prose. Only a row whose first token is a
+            // byte (plus the legacy ACK prefix) can contribute to Text search.
+            if (!label.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+                && !label.StartsWith("ACK 0x", StringComparison.OrdinalIgnoreCase))
+                return null;
             // Keep the observed SPI value visible in the event database, but
             // do not promote an explicitly uncertain word or a non-eight-bit
             // SPI word into a byte match or sew a sequence across it.
@@ -641,7 +656,9 @@ namespace Enf.OcsFFT.Core.Capture
                     j++;
                 }
                 if (digits == 0) continue;             // a bare "0x" — keep scanning
-                if (j < label.Length && IsHexDigit(label[j])) continue;   // 3+ digits: not our format
+                if (j < label.Length && (IsHexDigit(label[j])
+                    || char.IsLetterOrDigit(label[j]) || label[j] == '_'))
+                    continue; // 3+ digits or malformed 0x01ZZ: not a byte token
                 return (byte)value;
             }
             return null;

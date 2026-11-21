@@ -55,6 +55,15 @@ namespace Enf.OcsFFT.Core.Capture
         // said otherwise — which is the normal case, because a readout
         // dead time is not measurable from this side of the cable.
         private readonly List<long> _burstGapsAbs = new List<long>();
+        // Gaps evicted with their seam cannot vanish from the time origin.
+        // Unknown poisons the elapsed axis even if every visible seam is known.
+        private long _prunedGapSamples;
+
+        private static long AddElapsedGap(long total, long gap)
+        {
+            return total < 0 || gap < 0 || gap > long.MaxValue - total
+                ? LogicGap.Unknown : total + gap;
+        }
         private long _pendingMissing = LogicGap.Unknown;
         private int _head;          // samples consumed at the FRONT of _chunks[0]
         private long _count;
@@ -163,6 +172,7 @@ namespace Enf.OcsFFT.Core.Capture
             _chunkCounts.Clear();
             _burstStartsAbs.Clear();
             _burstGapsAbs.Clear();
+            _prunedGapSamples = 0;
             _pendingMissing = LogicGap.Unknown;
             _head = 0;
             _count = 0;
@@ -178,6 +188,7 @@ namespace Enf.OcsFFT.Core.Capture
         public void MarkNextAppendDiscontinuous()
         {
             _pendingDiscontinuity = true;
+            _pendingMissing = LogicGap.Unknown; // a newly unknown hole poisons any earlier count
         }
 
         /// <summary>R647 (B05): the same mark, WITH the number of samples
@@ -191,8 +202,9 @@ namespace Enf.OcsFFT.Core.Capture
             if (missingSamples < LogicGap.Unknown)
                 throw new ArgumentOutOfRangeException("missingSamples",
                     "A gap is either a non-negative sample count or LogicGap.Unknown.");
+            _pendingMissing = _pendingDiscontinuity
+                ? AddElapsedGap(_pendingMissing, missingSamples) : missingSamples;
             _pendingDiscontinuity = true;
-            _pendingMissing = missingSamples;
         }
 
         /// <summary>Append one block. Returns the number of samples that had
@@ -211,12 +223,16 @@ namespace Enf.OcsFFT.Core.Capture
             if (words == null || count <= 0) return 0;
             if (count > words.Length) count = words.Length;
             if (count <= 0) return 0; // an empty append must not consume a pending gap
-            isDiscontinuity = isDiscontinuity || _pendingDiscontinuity;
+            bool explicitGap = _pendingDiscontinuity;
+            isDiscontinuity = isDiscontinuity || explicitGap;
             _pendingDiscontinuity = false;
             long pendingMissing = _pendingMissing;
             _pendingMissing = LogicGap.Unknown;
             _totalAppended += count;
             long burstStartAbs = _dropped + _count;
+            // An ordinary first burst has no preceding hole. An explicitly
+            // marked pre-first gap remains unknown unless its count was given.
+            if (burstStartAbs == 0 && !explicitGap) pendingMissing = 0;
             if (isDiscontinuity || _count == 0)
             {
                 if (_burstStartsAbs.Count == 0 || _burstStartsAbs[_burstStartsAbs.Count - 1] < burstStartAbs)
@@ -278,6 +294,13 @@ namespace Enf.OcsFFT.Core.Capture
             }
             if (dropIdx > 0)
             {
+                for (int i = 0; i < dropIdx; i++)
+                {
+                    long gap = i < _burstGapsAbs.Count ? _burstGapsAbs[i] : LogicGap.Unknown;
+                    // The initial ordinary burst carries zero; an explicitly
+                    // marked unknown pre-first gap must remain unknown.
+                    _prunedGapSamples = AddElapsedGap(_prunedGapSamples, gap);
+                }
                 _burstStartsAbs.RemoveRange(0, dropIdx);
                 _burstGapsAbs.RemoveRange(0, Math.Min(dropIdx, _burstGapsAbs.Count));
             }
@@ -341,6 +364,21 @@ namespace Enf.OcsFFT.Core.Capture
             if (sliceLength <= 0) return _dropped + _count;
             long want = Math.Min((long)sliceLength, _count);
             return _dropped + (_count - want);
+        }
+
+        /// <summary>Elapsed acquisition index of a retained tail's first
+        /// word, or LogicGap.Unknown if any earlier seam lost its duration.
+        /// Unlike SliceStartSample, includes measured gaps already evicted
+        /// from the ring as well as seams cropped out of this tail.</summary>
+        public long ElapsedSliceStartSample(int sliceLength)
+        {
+            long start = SliceStartSample(sliceLength);
+            long missing = _prunedGapSamples;
+            for (int i = 0; i < _burstStartsAbs.Count && _burstStartsAbs[i] <= start; i++)
+                missing = AddElapsedGap(missing,
+                    i < _burstGapsAbs.Count ? _burstGapsAbs[i] : LogicGap.Unknown);
+            return missing < 0 || start > long.MaxValue - missing
+                ? LogicGap.Unknown : start + missing;
         }
 
         /// <summary>Drop the OLDEST samples until the record fits the budget.

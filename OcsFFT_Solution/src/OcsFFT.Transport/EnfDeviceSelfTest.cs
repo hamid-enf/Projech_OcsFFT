@@ -2086,6 +2086,8 @@ namespace Enf.OcsFFT.Transport
         // exercise the real command/response parser, not physical hardware.
         public byte LogicStreamArmStatus = EnfProtocol.StBadCmd;
         public byte LogicStopStatus = EnfProtocol.StOk; // scripted STOP ACK fault injection
+        public bool LogicArmDropAck; // execute ARM but withhold every ACK (including retries)
+        public bool LogicStreamArmDropAck;
         public bool DecodeSupported;
         public bool DecodeStatsSupported;
         public bool DecodeArmed;
@@ -2107,6 +2109,11 @@ namespace Enf.OcsFFT.Transport
         // The same fixture exercises poll and autonomous push expansion.
         public bool LogicStreamPackedMode;
         public ushort LogicStreamPushFirstSeq;
+        private ushort _logicPollFakeSeq;
+        private uint _logicPollFakeFirst;
+        public ushort LogicPollSkipBeforeNextBlock; // inject a sequence hole
+        public ushort LogicPollFirstSequence; // wrap boundary in synthetic poll
+        public bool LogicPollReplyTooShort; // OK without mandatory loss prefix
         public readonly Queue<KeyValuePair<uint, ushort[]>> LogicStreamSlices =
             new Queue<KeyValuePair<uint, ushort[]>>();
         public ushort[] LogicFiniteWords = new ushort[0];
@@ -2579,6 +2586,8 @@ namespace Enf.OcsFFT.Transport
                 }
                 case EnfProtocol.CmdLogicStreamArm:
                 {
+                    _logicPollFakeSeq = LogicPollFirstSequence;
+                    _logicPollFakeFirst = 0;
                     bool push = payload.Length > 0 && payload[0] != 0
                         && LogicStreamPushMode && LogicStreamArmStatus == EnfProtocol.StOk;
                     Respond(cmd, seq, LogicStreamArmStatus,
@@ -2606,15 +2615,27 @@ namespace Enf.OcsFFT.Transport
                 }
                 case EnfProtocol.CmdLogicStreamRead:
                 {
+                    if (LogicPollReplyTooShort)
+                    { Respond(cmd, seq, EnfProtocol.StOk, new byte[] { 0 }); break; }
                     if (DecodeArmed)
                     { Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]); break; }
                     KeyValuePair<uint, ushort[]> slice = LogicStreamSlices.Count > 0
                         ? LogicStreamSlices.Dequeue()
                         : new KeyValuePair<uint, ushort[]>(0, new ushort[0]);
+                    byte[] pollBlock = LogicStreamPackedMode
+                        ? FakePackedLogicBlock(slice.Value, _logicPollFakeFirst)
+                        : FakeLogicBlock(slice.Value, _logicPollFakeFirst, false);
+                    if (pollBlock.Length > 0)
+                    {
+                        _logicPollFakeSeq += LogicPollSkipBeforeNextBlock;
+                        LogicPollSkipBeforeNextBlock = 0;
+                        pollBlock[0] = (byte)_logicPollFakeSeq;
+                        pollBlock[1] = (byte)(_logicPollFakeSeq >> 8);
+                        _logicPollFakeSeq++;
+                    }
+                    _logicPollFakeFirst += slice.Key + (uint)(slice.Value == null ? 0 : slice.Value.Length);
                     Respond(cmd, seq, EnfProtocol.StOk, EnfTestBytes.Concat(
-                        EnfTestBytes.U32(slice.Key), LogicStreamPackedMode
-                            ? FakePackedLogicBlock(slice.Value, 0)
-                            : FakeLogicBlock(slice.Value, 0, false)));
+                        EnfTestBytes.U32(slice.Key), pollBlock));
                     break;
                 }
                 case EnfProtocol.CmdLogicArm:
@@ -3074,6 +3095,9 @@ namespace Enf.OcsFFT.Transport
 
         private void Respond(byte cmd, byte seq, byte status, byte[] body)
         {
+            if ((cmd == EnfProtocol.CmdLogicArm && LogicArmDropAck)
+                || (cmd == EnfProtocol.CmdLogicStreamArm && LogicStreamArmDropAck))
+                return;
             byte respCmd = (byte)(cmd | 0x80);   // the response mirrors cmd | 0x80
             Source.Raise(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
                 EnfProtocol.CtlResponseChunk(respCmd, seq, status, body)));

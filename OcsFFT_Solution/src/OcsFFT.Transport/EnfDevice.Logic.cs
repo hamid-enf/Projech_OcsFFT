@@ -18,6 +18,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Enf.OcsFFT.Core.Devices;
 using System.Globalization;
 using System.Threading;
@@ -249,13 +250,21 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Start the port's logic engine.</summary>
         public void ArmLogic()
         {
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicArm, new byte[0],
-                _options.CommandTimeoutMs, 2);
-            if (response != null && response.Status != EnfProtocol.StOk)
+            EnfCtlResponse response;
+            try { response = SendCommand(EnfProtocol.CmdLogicArm, new byte[0],
+                _options.CommandTimeoutMs, 2); }
+            catch (Exception)
             {
-                throw new InvalidOperationException(DescribeArmRefusal(response));
+                // A missing ACK is NOT evidence that ARM was not executed.
+                // If STOP cannot be acknowledged, propagate that stronger
+                // uncertainty instead of permitting another acquisition.
+                StopLogic();
+                throw;
             }
-            RequireOk(response, "LOGIC_ARM");
+            if (response == null)
+            { StopLogic(); throw new TimeoutException("LOGIC_ARM had no acknowledgement; STOP confirmed, no capture published."); }
+            if (response.Status != EnfProtocol.StOk)
+                throw new InvalidOperationException(DescribeArmRefusal(response));
         }
 
         /// <summary>R171.2 (his bench: "status 0x06 overrun" and nothing to act
@@ -554,6 +563,23 @@ namespace Enf.OcsFFT.Transport
         /// must configure decode at the applied sample rate before this
         /// command, then StopLogic/disarm its slots when the session ends.
         /// No legacy retry silently changes the ownership contract.</summary>
+        private EnfCtlResponse SendLogicStreamArm(byte[] payload)
+        {
+            EnfCtlResponse reply;
+            try { reply = SendCommand(EnfProtocol.CmdLogicStreamArm,
+                payload, _options.CommandTimeoutMs, 2); }
+            catch (Exception)
+            {
+                // SendCommand throws on lost ACK before callers enter
+                // their normal finally/Stop blocks. STOP must be confirmed.
+                StopLogic();
+                throw;
+            }
+            if (reply == null)
+            { StopLogic(); throw new TimeoutException("LOGIC_STREAM_ARM had no acknowledgement; STOP confirmed."); }
+            return reply;
+        }
+
         public bool TryArmLogicDecodeOnly(out string refusalDetail)
         {
             refusalDetail = null;
@@ -562,8 +588,7 @@ namespace Enf.OcsFFT.Transport
                 refusalDetail = "raw push owns this device; stop it before a decoded-only capture";
                 return false;
             }
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStreamArm,
-                new byte[] { 0 }, _options.CommandTimeoutMs, 2);
+            EnfCtlResponse response = SendLogicStreamArm(new byte[] { 0 });
             if (response == null || response.Status != EnfProtocol.StOk)
             {
                 refusalDetail = response == null ? "non-push STREAM_ARM timed out"
@@ -583,13 +608,11 @@ namespace Enf.OcsFFT.Transport
             ResetLogicPushQueue();
 
             // 1) Request R186 autonomous UDP push mode (payload = { 1 })
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[] { 1 },
-                _options.CommandTimeoutMs, 2);
+            EnfCtlResponse response = SendLogicStreamArm(new byte[] { 1 });
             if (response != null && response.Status == EnfProtocol.StBadLen)
             {
                 // R185 firmware accepted only len == 0 -> fall back cleanly
-                response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[0],
-                    _options.CommandTimeoutMs, 2);
+                response = SendLogicStreamArm(new byte[0]);
             }
             if (response != null && response.Status == EnfProtocol.StOk)
             {
@@ -604,14 +627,12 @@ namespace Enf.OcsFFT.Transport
             if (response != null
                 && (response.Status == EnfProtocol.StBusy || response.Status == EnfProtocol.StOrder))
             {
-                try { StopLogic(); } catch { }
+                StopLogic(); // no second ARM unless STOP is acknowledged
                 ResetLogicPushQueue();
-                response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[] { 1 },
-                    _options.CommandTimeoutMs, 2);
+                response = SendLogicStreamArm(new byte[] { 1 });
                 if (response != null && response.Status == EnfProtocol.StBadLen)
                 {
-                    response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[0],
-                        _options.CommandTimeoutMs, 2);
+                    response = SendLogicStreamArm(new byte[0]);
                 }
                 if (response != null && response.Status == EnfProtocol.StOk)
                 {
@@ -897,9 +918,7 @@ namespace Enf.OcsFFT.Transport
             RequireOk(response, "LOGIC_STREAM_READ");
             byte[] body = response.Body;
             if (body == null || body.Length < 4)
-            {
-                return new ushort[0];
-            }
+                throw new InvalidDataException("LOGIC_STREAM_READ OK reply lacks the 4-byte loss prefix; continuity cannot be certified.");
             droppedSamples = ReadU32(body, 0);
             if (body.Length == 4)
             {
@@ -919,10 +938,22 @@ namespace Enf.OcsFFT.Transport
             if (_logicPollLastBlockSeq >= 0)
             {
                 ushort seqDelta = unchecked((ushort)(blk.Header.Seq - _logicPollLastBlockSeq));
-                if (seqDelta > 1)
+                if (seqDelta != 1)
                 {
-                    Interlocked.Add(ref _logicPollBlockGaps, (long)(seqDelta - 1));
-                    Interlocked.Increment(ref _logicPollBlockGapEvents);
+                    if (seqDelta > 1 && seqDelta < 0x8000)
+                    {
+                        Interlocked.Add(ref _logicPollBlockGaps, (long)(seqDelta - 1));
+                        Interlocked.Increment(ref _logicPollBlockGapEvents);
+                    }
+                    // No samples-per-block guarantee exists: even a single
+                    // skipped block has an UNKNOWN duration. Never return its
+                    // successor to a deep/trigger/Live consumer as contiguous
+                    // words. Duplicate/late blocks are not new evidence.
+                    throw new InvalidDataException(seqDelta == 0
+                        ? "Duplicate logic poll block refused; no samples appended."
+                        : seqDelta >= 0x8000
+                            ? "Late/out-of-order logic poll block refused; no samples appended."
+                            : "Logic poll block sequence gap: unknown number of samples lost; this run cannot be joined.");
                 }
             }
             _logicPollLastBlockSeq = blk.Header.Seq;
@@ -992,7 +1023,7 @@ namespace Enf.OcsFFT.Transport
             int floor = Math.Max(LogicLaws.SettleMsFor(depth, rateHz),
                 LogicLaws.SettleMsFor(depth, actualRate));
             if (settleMs < floor) settleMs = floor;
-            result.Words = PullRecord(depth, settleMs, ref result.Note, abort);
+            result.Words = PullRecord(depth, settleMs, actualRate, ref result.Note, abort);
             return result;
         }
 
@@ -1025,7 +1056,7 @@ namespace Enf.OcsFFT.Transport
             {
                 // Even a lost ARM ACK may have started the hardware. Disarm
                 // before reporting failure; never fall back to a short shot.
-                try { StopLogic(); } catch { }
+                StopLogic(); // STOP uncertainty is stronger than an unsupported-stream refusal
                 throw new InvalidOperationException("Deep Capture requires continuous logic streaming; "
                     + (string.IsNullOrEmpty(refusal) ? "this firmware does not support STREAM_ARM."
                         : refusal));
@@ -1377,7 +1408,7 @@ namespace Enf.OcsFFT.Transport
                 session.ActualRateHz > 0 ? session.ActualRateHz : LogicLaws.StandardMinRateHz);
             if (settleMs < floor) settleMs = floor;
             string note = null;
-            ushort[] words = PullRecord(session.Depth, settleMs, ref note, abort);
+            ushort[] words = PullRecord(session.Depth, settleMs, session.ActualRateHz, ref note, abort);
             return new EnfLogicCapture
             {
                 RequestedDepth = session.RequestedDepth,
@@ -1415,10 +1446,10 @@ namespace Enf.OcsFFT.Transport
             return unchecked(first - _logicPushExpectedSample) >= 0x80000000u;
         }
 
-        private ushort[] PullRecord(int depth, int settle, ref string note, Func<bool> abort)
+        private ushort[] PullRecord(int depth, int settle, int expectedRateHz, ref string note, Func<bool> abort)
         {
             bool empty = false;
-            ushort[] words = PullOnce(depth, settle, out empty, abort);
+            ushort[] words = PullOnce(depth, settle, expectedRateHz, out empty, abort);
             if (words.Length != 0)
             {
                 AppendIncompleteRecordNote(words.Length, depth, ref note);
@@ -1429,7 +1460,7 @@ namespace Enf.OcsFFT.Transport
             if (longer > 60000) longer = 60000;
             if (longer <= settle) longer = settle + 100;
             if (abort != null && abort()) return words;
-            words = PullOnce(depth, longer, out empty, abort);
+            words = PullOnce(depth, longer, expectedRateHz, out empty, abort);
             if (words.Length != 0)
             {
                 note = "the first pull came back empty (the stop beat the DMA's first sample) — "
@@ -1472,7 +1503,7 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        private ushort[] PullOnce(int depth, int settle, out bool empty, Func<bool> abort)
+        private ushort[] PullOnce(int depth, int settle, int expectedRateHz, out bool empty, Func<bool> abort)
         {
             empty = false;
             if (abort != null && abort()) return new ushort[0];
@@ -1486,12 +1517,13 @@ namespace Enf.OcsFFT.Transport
                 // state the board can LEAVE — a STOP clears it. (His bench read
                 // 0x03, which no retry can fix; this is the neighbouring class,
                 // and one round trip is cheap next to a dead capture.)
-                if (armEx.Message.IndexOf("0x05", StringComparison.OrdinalIgnoreCase) < 0
+                if (armEx is LogicStopUnconfirmedException
+                    || armEx.Message.IndexOf("0x05", StringComparison.OrdinalIgnoreCase) < 0
                     && armEx.Message.IndexOf("0x04", StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     throw;
                 }
-                try { StopLogic(); } catch (Exception) { }
+                StopLogic(); // retry only after confirmed disarm
                 ArmLogic();
             }
             if (settle > 0) SettleSleep(Math.Min(settle, 30000), abort);
@@ -1542,6 +1574,8 @@ namespace Enf.OcsFFT.Transport
                     throw new InvalidOperationException("Logic block exceeds the requested record depth; the record was discarded.");
                 if (block.Header.Samples > 0)
                 {
+                    if (expectedRateHz > 0 && block.Header.RateHz != (uint)expectedRateHz)
+                        throw new InvalidOperationException("Logic block rate differs from SET_LOGIC echo; the capture was discarded rather than relabelled.");
                     if (observedRecordRate != 0 && block.Header.RateHz != observedRecordRate)
                         throw new InvalidOperationException("Logic record block rate changed within the capture; the record was discarded.");
                     observedRecordRate = block.Header.RateHz;

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Capture / LiveIngestBuffer.cs
 // ---------------------------------------------------------------------------
 // R588 — his standing order, unchanged since the logic-analyzer rounds:
@@ -181,7 +181,18 @@ namespace Enf.OcsFFT.Core.Capture
         /// in samples, or LogicGap.Unknown. Producer thread only, like
         /// _nextIsSeam beside it — the two always travel together, because a
         /// seam without its size is the defect this row is about.</summary>
-        private long _pendingMissing = LogicGap.Unknown;
+        private const long NoPendingGap = -2;
+        private long _pendingMissing = NoPendingGap;
+
+        private static long CombineGap(long previous, long incoming)
+        {
+            if (previous == NoPendingGap) return incoming;
+            if (incoming == NoPendingGap) return previous;
+            if (!LogicGap.IsKnown(previous) || !LogicGap.IsKnown(incoming))
+                return LogicGap.Unknown;
+            return incoming > long.MaxValue - previous
+                ? LogicGap.Unknown : previous + incoming;
+        }
 
         // Shared counters (Interlocked; readable from any thread).
         private long _totalWritten;
@@ -372,19 +383,26 @@ namespace Enf.OcsFFT.Core.Capture
                 // refusal below) already knows its own size; one handed in
                 // from the device knows the firmware's. Whichever opened
                 // THIS seam owns the number, and _pendingMissing holds it.
-                long holeHere = LogicGap.IsKnown(missingSamples)
-                    ? missingSamples : _pendingMissing;
+                long holeHere = CombineGap(_pendingMissing,
+                    isDiscontinuity ? missingSamples : NoPendingGap);
+                // A pending seam produced by a known refusal can also meet a
+                // new unknown source gap. The combined duration is unknown.
                 if (_fill.Count > 0)
                 {
-                    if (!PublishFill(true, holeHere)) return RefuseAll(count);
+                    if (!PublishFill(true, holeHere == NoPendingGap ? LogicGap.Unknown : holeHere))
+                    {
+                        _pendingMissing = holeHere;
+                        return RefuseAll(count);
+                    }
                 }
                 else
                 {
                     _fill.IsSeam = true;
-                    _fill.MissingSamples = holeHere;
+                    _fill.MissingSamples = holeHere == NoPendingGap
+                        ? LogicGap.Unknown : holeHere;
                 }
                 _nextIsSeam = false;
-                _pendingMissing = LogicGap.Unknown;
+                _pendingMissing = NoPendingGap;
             }
 
             long refused = 0;
@@ -420,8 +438,7 @@ namespace Enf.OcsFFT.Core.Capture
                 // KNOWS how big it is -- it is the count it just refused.
                 // Marking that seam Unknown threw away a measurement taken
                 // three lines earlier.
-                _pendingMissing = LogicGap.IsKnown(_pendingMissing)
-                    ? _pendingMissing + refused : refused;
+                _pendingMissing = CombineGap(_pendingMissing, refused);
                 // R611: the same law as RefuseAll. This path is the common
                 // one -- a write that is PARTLY accepted and then hits the
                 // budget -- and it was the quietest, because the caller sees
@@ -470,8 +487,7 @@ namespace Enf.OcsFFT.Core.Capture
             _nextIsSeam = true;   // R611: the hole must be visible downstream
             // R667 (B05): and the hole's SIZE is known here too -- this call
             // refused exactly `count` samples.
-            _pendingMissing = LogicGap.IsKnown(_pendingMissing)
-                ? _pendingMissing + count : count;
+            _pendingMissing = CombineGap(_pendingMissing, count);
             return count;
         }
 
@@ -491,14 +507,13 @@ namespace Enf.OcsFFT.Core.Capture
 
             lock (_gate)
             {
-                // The budget counts what the consumer still owes us, plus the
-                // block we are about to hand over.
-                long pendingBytes = Interlocked.Read(ref _pendingSamples) * BytesPerSample;
+                // The hard budget is ALLOCATED storage, not occupied words:
+                // seam-heavy traffic can queue many nearly-empty arrays.
+                // Count free, fill, ready and checked-out consumer blocks.
                 bool mustGrow = _free.Count == 0;
                 if (mustGrow)
                 {
-                    long afterGrowth = pendingBytes + (long)_blockSamples * BytesPerSample;
-                    if (afterGrowth > _hardBudgetBytes)
+                    if (_allocatedBlocks >= _hardBudgetBytes / ((long)_blockSamples * BytesPerSample))
                     {
                         return false;       // refuse rather than OOM — and say so
                     }
@@ -665,8 +680,12 @@ namespace Enf.OcsFFT.Core.Capture
             // reset therefore carries a MEASURED gap, not Unknown -- except
             // on the armed path, where `discarded` is 0 and the seam is the
             // start of the record rather than a hole in it.
-            _pendingMissing = discarded > 0 ? discarded : LogicGap.Unknown;
-            _fill.ResetFor(true, _pendingMissing);
+            _pendingMissing = discarded > 0 ? discarded : NoPendingGap;
+            if (_fill == null)
+            {
+                lock (_gate) { _fill = _free.Pop(); }
+            }
+            _fill.ResetFor(true, discarded > 0 ? discarded : LogicGap.Unknown);
             return discarded;
         }
 
