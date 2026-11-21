@@ -931,6 +931,7 @@ namespace Enf.OcsFFT.App.Views
         private double[][] _mathTickBuf;        // per channel, grown geometrically, reused
         private int[] _mathTickLen;             // the filled prefix length per channel
         private string[] _mathTickNames;        // "CH1"/"CH2", parallel to the buffers
+        private bool _mathUsesExplicitChannel; // false for a bare constant's all-channel fallback
         private int _mathFailStreak;            // consecutive failed evaluates (240 ticks ~ 2 s disables)
         // R255-b (BUG-016, the math time-alignment law): the math channel is
         // fed through per-channel PENDING QUEUES with ABSOLUTE sample numbers
@@ -20066,6 +20067,7 @@ namespace Enf.OcsFFT.App.Views
                 mask[ch] = Core.Signals.MathEngine.ReferencesName(formula, name);
                 if (mask[ch]) any = true;
             }
+            _mathUsesExplicitChannel = any;
             if (!any)
             {
                 for (int ch = 0; ch < mask.Length; ch++) mask[ch] = true;
@@ -20181,6 +20183,30 @@ namespace Enf.OcsFFT.App.Views
             baseIndex = 0;
             int[] pendLen = _mathPendLen;
             if (pendLen == null || _mathFormula == null) return NoMathSamples;
+            bool[] uses = MathUsesChannels();
+            if (_mathUsesExplicitChannel)
+            {
+                // No output exists for CH1+CH2 while CH2 has no pending
+                // sample. Let CH1's bounded queue wait: handing CH1 alone
+                // to EvaluateCommonPrefix throws "Unknown identifier CH2"
+                // every tick, and the 240-failure circuit breaker silently
+                // deletes the user's formula before CH2 can recover.
+                // A bare constant still uses the existing all-channel
+                // fallback, where one available stream is sufficient.
+                for (int ch = 0; ch < uses.Length; ch++)
+                {
+                    if (!uses[ch])
+                    {
+                        // A formula edit may retire CH2 while CH2 produces
+                        // no further chunk. MathTickAdd cannot clear that
+                        // old queue if it is never called again; do it at
+                        // the pairing boundary before CH2's old anchor
+                        // holds a CH1-only formula back indefinitely.
+                        pendLen[ch] = 0;
+                    }
+                    else if (pendLen[ch] <= 0) return NoMathSamples;
+                }
+            }
 
             // R664 (row "Filter presets"): size the warm-up ONCE per
             // (formula, rate) pair, not once per tick — the answer only
@@ -20227,7 +20253,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (pendLen[ch] <= 0) continue;
                 long skip = start - _mathPendStart[ch];
-                if (skip >= pendLen[ch]) continue;   // entirely stale — dropped below
+                if (skip >= pendLen[ch])
+                {
+                    // This queue contains no sample at/after the latest
+                    // operand's anchor. Drop only its stale tail and WAIT
+                    // for the named operand to arrive; evaluating the
+                    // remaining channel alone would throw and eventually
+                    // trip the formula-off circuit breaker.
+                    if (_mathUsesExplicitChannel && uses[ch])
+                    {
+                        pendLen[ch] = 0;
+                        return NoMathSamples;
+                    }
+                    continue;   // constant fallback: other live channels can supply its clock
+                }
                 int avail = pendLen[ch] - (int)skip;
                 if (avail < common) common = avail;
             }
