@@ -29504,7 +29504,7 @@ def check_r282am_round():
                         "and the replay path (found %d)" % scope.count('_runAcqCensusToken = "";'))
     if scope.count('_runAcqCensusToken = " adc="') != 1:
         problems.append("the token's builder must exist exactly once")
-    for token in ('+ AdcResolutionBits().ToString(CultureInfo.InvariantCulture) + "b/"',
+    for token in ('+ reqBits.ToString(CultureInfo.InvariantCulture) + "b/"',
                   '? (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"',
                   'Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)'):
         if token not in scope:

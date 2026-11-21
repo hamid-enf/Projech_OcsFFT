@@ -30,6 +30,9 @@ class AutoSmpWiring(unittest.TestCase):
                      if node.get('{%s}Name' % ns['x']) == 'AdcSampleTimeCombo')
         self.assertEqual(combo.attrib['IsEnabled'], 'False')
         self.assertEqual(len(list(combo)), 8)
+        xaml = (APP / 'OscilloscopeWindow.xaml').read_text(encoding='utf-8-sig')
+        self.assertLess(xaml.index('ExpertSampleTimeExpander'), xaml.index('<!-- Row 3: Rate dial -->'))
+        self.assertLess(xaml.index('AdcResolutionCombo'), xaml.index('ExpertSampleTimeExpander'))
 
     def test_owner_auto_and_manual_are_distinct(self):
         ui = (APP / 'OscilloscopeWindow.xaml.cs').read_text(encoding='utf-8-sig')
@@ -44,6 +47,13 @@ class AutoSmpWiring(unittest.TestCase):
         self.assertIn('if (!HasUsableSampleTimeControl()) return 85;', ui)
         self.assertIn('_sampleTimeSupportAtLastUiSync != firmwareSupport', ui)
         self.assertIn('IsKnownEnfH743(DeviceCapabilities caps)', core)
+        self.assertIn('string.Equals(caps.DeviceId, "STM32H743IIT6"', core)
+        run = ui[ui.index('private bool TryBuildSources('):]
+        self.assertLess(run.index('BoardSession.EnsureOpen(link)'), run.index('long linkBudgetBps = ActiveTransportLinkBudgetBps();'))
+        configured_at = run.index('board.Configure(request, xferMode, xferK, packedRawPref);')
+        old_flash_at = run.index('if (HasKnownH743() && board.SampleTimeControlSupported == false)', configured_at)
+        self.assertLess(configured_at, old_flash_at)
+        self.assertLess(old_flash_at, run.index('board.Start(packedRawRequested);'))
         self.assertIn('rawRateHz <= MaxRateHz(rung, resolutionBits) * 0.95', core)
         self.assertIn('ApertureMinus3DbHz(rung) >= rawRateHz * 0.6', core)
 

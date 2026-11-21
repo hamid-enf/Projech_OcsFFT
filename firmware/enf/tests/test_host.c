@@ -324,8 +324,15 @@ static ENF_Port mock_port = {
     NULL,                         /* channel-selective ADC mask hook */
     NULL,                         /* fast RAW block packer */
     NULL,                         /* DAC output buffer hook */
-    0u                            /* no shared TIM1 on the mock port */
+    0u,                           /* no shared TIM1 on the mock port */
+    NULL                          /* no ADC silicon revision on mock */
 };
+
+static uint32_t mock_adc_revision(void *ctx)
+{
+    (void)ctx;
+    return 0x1003u; /* Rev Y: the converter uses the full 36 MHz */
+}
 
 static uint32_t mock_vref_uv_ret = 3284000u;
 static uint32_t mock_vref_measure(void *ctx)
@@ -6752,6 +6759,27 @@ int main(void)
                       | ((uint32_t)b[offs[14] + 4] << 16)
                       | ((uint32_t)b[offs[14] + 5] << 24)) == ENF_LINK_BUDGET_BPS);
         }
+        /* The new GET_INFO revision is opt-in: generic/old ports above
+         * omit it; an STM32 port names its silicon before the first SET. */
+        mock_port.adc_revision = mock_adc_revision;
+        dev_reset();
+        feed_cmd(ENF_CMD_GET_INFO, 27, NULL, 0);
+        {
+            const uint8_t *b = dg_store[dg_count - 1] + 18;
+            uint16_t len = (uint16_t)(dg_len[dg_count - 1] - 18);
+            uint16_t off = 0;
+            int found = 0;
+            while (off + 2 <= len) {
+                if (b[off] == ENF_TAG_ADC_REVISION && b[off + 1] == 4u) {
+                    found = b[off + 2] == 0x03u && b[off + 3] == 0x10u
+                         && b[off + 4] == 0u && b[off + 5] == 0u;
+                    break;
+                }
+                off = (uint16_t)(off + 2 + b[off + 1]);
+            }
+            check("info: optional silicon revision 0x1003 announced before START", found);
+        }
+        mock_port.adc_revision = NULL;
         /* R282a (the external audit's F-01, ASan-proven): a version
          * string of 17+ chars used to write 8 bytes past v[16] on
          * EVERY connect. The repo's own "-p1f-parity" tag (23 chars)
@@ -8059,7 +8087,8 @@ int main(void)
                 NULL,        /* + engine_set_channels */
                 NULL,        /* + engine_sample_raw_block */
                 NULL,        /* + dac_set_buffer */
-                0u           /* + shared TIM1 capability */
+                0u,          /* + shared TIM1 capability */
+                NULL          /* + ADC silicon revision */
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8225,7 +8254,8 @@ int main(void)
                 NULL,        /* + engine_set_channels */
                 NULL,        /* + engine_sample_raw_block */
                 NULL,        /* + dac_set_buffer */
-                0u           /* + shared TIM1 capability */
+                0u,          /* + shared TIM1 capability */
+                NULL          /* + ADC silicon revision */
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8257,7 +8287,8 @@ int main(void)
                 NULL,        /* + engine_set_channels */
                 NULL,        /* + engine_sample_raw_block */
                 NULL,        /* + dac_set_buffer */
-                0u           /* + shared TIM1 capability */
+                0u,          /* + shared TIM1 capability */
+                NULL          /* + ADC silicon revision */
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;

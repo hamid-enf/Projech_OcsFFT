@@ -148,7 +148,7 @@ print("== M3. THE CENSUS TOKEN — the run's own acquisition law ==")
 scope = read(SCOPE_PATH)
 builder_ok = (scope.count('private string _runAcqCensusToken = "";') == 1
               and scope.count('_runAcqCensusToken = " adc="') == 1
-              and '+ AdcResolutionBits().ToString(CultureInfo.InvariantCulture) + "b/"' in scope
+              and '+ reqBits.ToString(CultureInfo.InvariantCulture) + "b/"' in scope
               and '? (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"' in scope
               and 'Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)' in scope)
 

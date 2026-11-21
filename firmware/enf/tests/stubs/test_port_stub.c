@@ -573,6 +573,9 @@ int main(void)
             port->engine_stop(NULL);
             for (r = 0; r < 2u; r++) {
                 stub_hal_revision = r == 0u ? REV_ID_Y : 0x2003u;
+                snprintf(name, sizeof(name), "engine: GET_INFO revision hook names Rev-%s", r ? "V" : "Y");
+                check(name, port->adc_revision != NULL
+                            && port->adc_revision(NULL) == stub_hal_revision);
                 for (k = 0; k < sizeof(bits) / sizeof(bits[0]); k++) {
                     uint32_t want = fields[k];
                     int started;
@@ -659,6 +662,8 @@ int main(void)
          * the refusal names its stage. */
         port->engine_stop(NULL);
         stub_hal_revision = 0x2003u;
+        check("engine: Rev V cannot arm 16-bit @ 3 MS/s even at shortest 1.5 c",
+              port->engine_start(NULL, 3000000u, 16u, 15u) == -1);
         check("engine: Rev V's 18 MHz kernel refuses 16-bit @ 2.0 MS/s (the 2x law)",
               port->engine_start(NULL, 2000000u, 16u, 85u) == -1);
         check("engine: Rev V still arms 16-bit @ 1.0 MS/s (ceiling 1,058,823)",
@@ -678,6 +683,9 @@ int main(void)
                   vfault.revision == 0x2003u);
         }
         stub_hal_revision = REV_ID_Y;
+        check("engine: Rev Y arms 16-bit @ 3 MS/s with 2.5 c (ceiling 3,272,727)",
+              port->engine_start(NULL, 3000000u, 16u, 25u) == 0);
+        port->engine_stop(NULL);
         check("engine: Rev Y keeps the published 36 MHz ceiling (2,117,647)",
               port->engine_start(NULL, 2117647u, 16u, 85u) == 0 &&
               port->engine_start(NULL, 2117648u, 16u, 85u) == -1);

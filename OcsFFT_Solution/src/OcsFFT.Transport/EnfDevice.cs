@@ -1105,6 +1105,18 @@ namespace Enf.OcsFFT.Transport
                 // The revision cache is process-wide. An earlier board's
                 // 36 MHz proof cannot authorize a new board's first Run.
                 AdcSampleTimeTable.ResetSiliconRevision();
+                if (AdcSampleTimeTable.IsKnownEnfH743(_caps))
+                {
+                    List<KeyValuePair<byte, byte[]>> infoTlvs;
+                    byte[] revisionBytes;
+                    if (EnfProtocol.TryParseTlvs(info.Body, 0, info.Body.Length, out infoTlvs)
+                        && EnfProtocol.TryFindTlv(infoTlvs, EnfProtocol.TagAdcRevision, out revisionBytes)
+                        && revisionBytes.Length == 4)
+                    {
+                        uint revision = ReadU32(revisionBytes, 0);
+                        if (revision != 0) AdcSampleTimeTable.SetSiliconRevision(revision);
+                    }
+                }
                 _packedRawWidths = ReadPackedRawWidths(info.Body);
             }
             catch (Exception)

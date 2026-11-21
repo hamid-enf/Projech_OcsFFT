@@ -171,7 +171,7 @@
                             <TextBlock Text="ADC:" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <ComboBox x:Name="AdcResolutionCombo" MinWidth="66" SelectedIndex="4" SelectionChanged="OnAdcResolutionChanged" FontSize="11"
-                                      ToolTip="ADC sampling resolution (8/10/12/14/16 bits).">
+                                      ToolTip="ADC resolution (8/10/12/14/16 bits). Once the STM32 board is connected, Advanced ADC · SMP (Auto / Manual) appears immediately below this row.">
                                 <ComboBoxItem Content="8 bit" />
                                 <ComboBoxItem Content="10 bit" />
                                 <ComboBoxItem Content="12 bit" />
@@ -246,6 +246,35 @@
                             </ComboBox>
                         </WrapPanel>
                     </Border>
+
+                    <!-- STM32H743-only advanced acquisition aperture. This drawer is
+                         collapsed until an identified H743 session exists; Auto is
+                         the default and the manual ladder never applies to FPGA. -->
+                    <Expander x:Name="ExpertSampleTimeExpander" Header="Advanced ADC · SMP (Auto / Manual)"
+                              Visibility="Collapsed" IsExpanded="False" Margin="0,0,0,4">
+                        <StackPanel Margin="8,4,8,8">
+                            <CheckBox x:Name="AdcSampleAutoCheck" Content="Auto · follow raw sample rate and resolution"
+                                      IsChecked="True" Click="OnAdcSampleAutoChanged"
+                                      ToolTip="Choose the longest aperture meeting conversion headroom and aperture bandwidth at the raw ADC rate. Source impedance is unknown: high-impedance inputs may need a longer manual aperture and lower sample rate." />
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock Text="Manual sampling aperture:" VerticalAlignment="Center" Margin="0,0,5,0" />
+                                <ComboBox x:Name="AdcSampleTimeCombo" MinWidth="96" SelectedIndex="2" IsEnabled="False"
+                                          SelectionChanged="OnAdcSampleTimeChanged" FontSize="11"
+                                          ToolTip="STM32H743 ADC SMP register, in ADC-clock cycles; not the interval between acquired samples.">
+                                    <ComboBoxItem Content="1.5 c" />
+                                    <ComboBoxItem Content="2.5 c" />
+                                    <ComboBoxItem Content="8.5 c" />
+                                    <ComboBoxItem Content="16.5 c" />
+                                    <ComboBoxItem Content="32.5 c" />
+                                    <ComboBoxItem Content="64.5 c" />
+                                    <ComboBoxItem Content="387.5 c" />
+                                    <ComboBoxItem Content="810.5 c" />
+                                </ComboBox>
+                            </WrapPanel>
+                            <TextBlock x:Name="AdcSampleTimeStatusText" Margin="0,5,0,0" FontSize="10.5"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+                        </StackPanel>
+                    </Expander>
 
                     <!-- Row 3: Rate dial -->
                     <Grid Margin="2,0,0,4">
@@ -832,35 +861,6 @@
                                        FontSize="10.5" FontFamily="Consolas" TextWrapping="Wrap"
                                        Foreground="{DynamicResource Brush.Text}" />
                         </Border>
-                    </StackPanel>
-                </Expander>
-
-                <!-- STM32H743-only advanced acquisition aperture. This drawer is
-                     collapsed until an identified H743 session exists; Auto is
-                     the default and the manual ladder never applies to FPGA. -->
-                <Expander x:Name="ExpertSampleTimeExpander" Header="ADVANCED · STM32 ADC SAMPLING TIME"
-                          Visibility="Collapsed" IsExpanded="False" Margin="0,8,0,0">
-                    <StackPanel Margin="8,4,8,8">
-                        <CheckBox x:Name="AdcSampleAutoCheck" Content="Auto · follow raw sample rate and resolution"
-                                  IsChecked="True" Click="OnAdcSampleAutoChanged"
-                                  ToolTip="Choose the longest aperture meeting conversion headroom and aperture bandwidth at the raw ADC rate. Source impedance is unknown: high-impedance inputs may need a longer manual aperture and lower sample rate." />
-                        <WrapPanel Margin="0,6,0,0">
-                            <TextBlock Text="Manual sampling aperture:" VerticalAlignment="Center" Margin="0,0,5,0" />
-                            <ComboBox x:Name="AdcSampleTimeCombo" MinWidth="96" SelectedIndex="2" IsEnabled="False"
-                                      SelectionChanged="OnAdcSampleTimeChanged" FontSize="11"
-                                      ToolTip="STM32H743 ADC SMP register, in ADC-clock cycles; not the interval between acquired samples.">
-                                <ComboBoxItem Content="1.5 c" />
-                                <ComboBoxItem Content="2.5 c" />
-                                <ComboBoxItem Content="8.5 c" />
-                                <ComboBoxItem Content="16.5 c" />
-                                <ComboBoxItem Content="32.5 c" />
-                                <ComboBoxItem Content="64.5 c" />
-                                <ComboBoxItem Content="387.5 c" />
-                                <ComboBoxItem Content="810.5 c" />
-                            </ComboBox>
-                        </WrapPanel>
-                        <TextBlock x:Name="AdcSampleTimeStatusText" Margin="0,5,0,0" FontSize="10.5"
-                                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
                 </Expander>
 

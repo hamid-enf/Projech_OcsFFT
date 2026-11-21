@@ -149,9 +149,64 @@ namespace Enf.OcsFFT.Transport
                     "Unknown-revision ADC ceiling: 1 or 2 ch @ 3 MS/s 8b pass; 2 ch @ 6 MS/s 8b refused before arming");
             }
 
+            // The production firmware announces STM32H743IIT6, not the
+            // synthetic ENF-H743 fixture ID. Verify the real identity's TLV,
+            // ceiling and echoed SMP; the missing match caused START 0x03.
+            using (var actualId = new FakeEnfBoard { BoardId = "STM32H743IIT6" })
+            using (var devActual = new EnfDevice(actualId, actualId.Source, null))
+            {
+                devActual.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16, SampleTimeCyclesX10 = 85 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                devActual.Configure(req);
+                byte[] set; byte seq; byte[] smp; List<KeyValuePair<byte, byte[]>> tlvs;
+                bool carriesSmp = actualId.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out set, out seq)
+                    && EnfProtocol.TryParseTlvs(set, 0, set.Length, out tlvs)
+                    && EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagSampleTime, out smp)
+                    && smp.Length == 2 && smp[0] == 85 && smp[1] == 0;
+                SelfTest.Check(AdcSampleTimeTable.IsKnownEnfH743(devActual.Capabilities)
+                    && carriesSmp && devActual.SampleTimeControlSupported == true,
+                    "Production STM32H743IIT6 GET_INFO owns H7 SMP: SET carries 8.5 c and verifies its echo");
+                bool refused = false;
+                try
+                {
+                    var over = new AcquisitionRequest { SampleRateHz = 3000000, ResolutionBits = 16, SampleTimeCyclesX10 = 15 };
+                    over.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    devActual.Configure(over);
+                }
+                catch (ArgumentException ex) { refused = ex.Message.Contains("1800000"); }
+                SelfTest.Check(refused,
+                    "Production STM32 Rev unknown: 16-bit 3 MS/s even at 1.5 c exceeds conservative 1.8 MS/s ceiling before START");
+            }
+            using (var revY = new FakeEnfBoard { BoardId = "STM32H743IIT6", SiliconRevision = AdcSampleTimeTable.RevisionIdY })
+            using (var devY = new EnfDevice(revY, revY.Source, null))
+            {
+                devY.Open();
+                var fast = new AcquisitionRequest { SampleRateHz = 3000000, ResolutionBits = 16, SampleTimeCyclesX10 = 25 };
+                fast.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                devY.Configure(fast);
+                SelfTest.Check(AdcSampleTimeTable.EffectiveKernelHz == 36000000
+                    && devY.State == DeviceState.Armed && devY.SampleTimeControlSupported == true,
+                    "Rev Y GET_INFO before first START: single-channel 3 MS/s 16-bit 2.5 c configures (3.27 MS/s conversion ceiling)");
+            }
+            using (var revV = new FakeEnfBoard { BoardId = "STM32H743IIT6", SiliconRevision = 0x2003u })
+            using (var devV = new EnfDevice(revV, revV.Source, null))
+            {
+                devV.Open();
+                bool refused = false;
+                try
+                {
+                    var fast = new AcquisitionRequest { SampleRateHz = 3000000, ResolutionBits = 16, SampleTimeCyclesX10 = 15 };
+                    fast.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    devV.Configure(fast);
+                }
+                catch (ArgumentException ex) { refused = ex.Message.Contains("1800000"); }
+                SelfTest.Check(refused && AdcSampleTimeTable.EffectiveKernelHz == 18000000,
+                    "Rev V GET_INFO resets prior Rev Y: 3 MS/s 16-bit impossible even with shortest H7 aperture");
+            }
             // Future 480 Mbps USB / external ADC board: GET_INFO TagLinkBudgetBps (0x49)
             // lifts the wire budget to 40 MB/s and non-STM32 board ID unlocks > 6 MS/s up to 24 MS/s.
-            using (var fakeUsb = new FakeEnfBoard { BoardId = "FPGA-USB2", BoardModel = "Future USB2 ADC", LinkBudgetBps = 40000000u })
+            using (var fakeUsb = new FakeEnfBoard { BoardId = "FPGA-USB2", BoardModel = "Future USB2 ADC", LinkBudgetBps = 40000000u, SiliconRevision = AdcSampleTimeTable.RevisionIdY })
             using (var devUsb = new EnfDevice(fakeUsb, fakeUsb.Source, null))
             {
                 devUsb.Open();
@@ -165,6 +220,7 @@ namespace Enf.OcsFFT.Transport
                     && EnfProtocol.TryParseTlvs(fpgaSet, 0, fpgaSet.Length, out fpgaTlvs)
                     && !EnfProtocol.TryFindTlv(fpgaTlvs, EnfProtocol.TagSampleTime, out unwantedSmp);
                 SelfTest.Check(devUsb.Capabilities.LinkBudgetBytesPerSecond == 40000000L
+                    && AdcSampleTimeTable.SiliconRevisionId == 0 // never trust an FPGA's H7-shaped tag
                     && devUsb.Capabilities.MaxSampleRateHz == 24000000.0
                     && devUsb.State == DeviceState.Armed && noH7Tag
                     && devUsb.EchoedAcqSummary.IndexOf(" c", StringComparison.Ordinal) < 0,
@@ -2019,6 +2075,7 @@ namespace Enf.OcsFFT.Transport
         // not claim to implement a future board's acquisition engine.
         public string BoardId = "ENF-H743";
         public string BoardModel = "EWB-NANO-FULL V6";
+        public uint SiliconRevision; // 0 = old GET_INFO without a revision tag
         public uint LinkBudgetBps = 10000000u;
         public byte LogicCount = 7;
         public byte LogicGroups = 0x01;
@@ -2240,7 +2297,9 @@ namespace Enf.OcsFFT.Transport
                             Encoding.ASCII.GetBytes(LogicPinNames)),
                         EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { LogicGroups }),
                         EnfProtocol.TlvU32(EnfProtocol.TagVrefMeasUv, 3284000u),
-                        EnfProtocol.TlvU32(EnfProtocol.TagLinkBudgetBps, LinkBudgetBps)));
+                        EnfProtocol.TlvU32(EnfProtocol.TagLinkBudgetBps, LinkBudgetBps),
+                        SiliconRevision == 0 ? new byte[0]
+                            : EnfProtocol.TlvU32(EnfProtocol.TagAdcRevision, SiliconRevision)));
                     break;
                 case EnfProtocol.CmdSetPwm:
                     HandleSetPwm(cmd, seq, payload);

@@ -118,15 +118,17 @@ namespace Enf.OcsFFT.Core.Devices
         public static readonly int[] CyclesX10 = { 15, 25, 85, 165, 325, 645, 3875, 8105 };
 
         /// <summary>Only this identified ENF STM32H743 front end uses this
-        /// clock tree and SMP ladder. An absent/unknown identity or an FPGA
-        /// cannot inherit an H7 register simply because its rate is low.
-        /// The legacy "ENF board" identity comes from a successful GET_INFO,
-        /// not from the disconnected/offline UI fallback.</summary>
+        /// clock tree and SMP ladder. The production firmware GET_INFO
+        /// identifies itself as STM32H743IIT6 (not ENF-H743); excluding that
+        /// ID hid the control and omitted SMP on the real board. An absent,
+        /// unknown or FPGA identity must not inherit an H7 register.
+        /// The legacy "ENF board" fallback is NOT proof of an H743:
+        /// a future board with no board-ID tag must remain SMP-free.</summary>
         public static bool IsKnownEnfH743(DeviceCapabilities caps)
         {
             return caps != null && caps.DeviceId != null
-                && (caps.DeviceId.StartsWith("ENF-H743", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(caps.DeviceId, "ENF board", StringComparison.OrdinalIgnoreCase));
+                && (string.Equals(caps.DeviceId, "STM32H743IIT6", StringComparison.OrdinalIgnoreCase)
+                    || caps.DeviceId.StartsWith("ENF-H743", StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>Choose the longest H7 aperture that leaves at least 5%
@@ -152,6 +154,22 @@ namespace Enf.OcsFFT.Core.Devices
                     return rung;
             }
             return CyclesX10[0];
+        }
+
+        /// <summary>Actual ADC pace for Auto: preserve a feasible dial,
+        /// otherwise lower it below the hard conversion ceiling with 0.2%
+        /// START/timer headroom. Never used for Manual, which must refuse
+        /// an impossible rate rather than silently change the requested SMP.
+        /// The displayed/recorded grid still comes from the SET echo.</summary>
+        public static double AutoRunPaceHz(double requestedRawRateHz, int resolutionBits,
+                                           int sampleTimeCyclesX10)
+        {
+            if (double.IsNaN(requestedRawRateHz) || double.IsInfinity(requestedRawRateHz)
+                || requestedRawRateHz <= 0)
+                throw new ArgumentOutOfRangeException("requestedRawRateHz");
+            double hardMax = MaxRateHz(sampleTimeCyclesX10, resolutionBits);
+            return requestedRawRateHz <= hardMax ? requestedRawRateHz
+                : Math.Floor(hardMax * 0.998);
         }
 
         /// <summary>The sampling switch's resistance and the sampling

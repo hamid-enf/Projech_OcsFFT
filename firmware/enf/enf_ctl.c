@@ -435,6 +435,16 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
                                        ENF_TAG_PACKED_RAW_CAPS, v, 2));
         }
+        /* A real revision is available before the first START; older
+         * firmware/other ports omit it and the host remains at safe 18 MHz. */
+        if (dev->port != NULL && dev->port->adc_revision != NULL) {
+            uint32_t rev = dev->port->adc_revision(dev->port->ctx);
+            if (rev != 0u) {
+                wr32b(v, rev);
+                o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                           ENF_TAG_ADC_REVISION, v, 4));
+            }
+        }
         break;
     }
 

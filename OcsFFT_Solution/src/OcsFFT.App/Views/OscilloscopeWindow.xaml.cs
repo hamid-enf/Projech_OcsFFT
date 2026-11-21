@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -3651,7 +3651,11 @@ namespace Enf.OcsFFT.App.Views
                             + AdcSampleTimeTable.Label(rung) + " at " + FormatRate(rawRate)
                             + "S/s raw ADC pace · " + AdcResolutionBits().ToString(CultureInfo.InvariantCulture)
                             + " bit · hard conversion max " + FormatRate(hardMax) + "S/s"
-                            + (rawRate > hardMax ? " — INVALID: lower rate or shorten aperture." : "")
+                            + (rawRate > hardMax
+                                ? (_manualAdcSampleTime
+                                    ? " — INVALID manual pairing: lower rate or shorten aperture."
+                                    : " — Auto will cap the actual Run pace below this hard limit (dial stays put).")
+                                : "")
                             + " · aperture −3 dB " + FormatRate(AdcSampleTimeTable.ApertureMinus3DbHz(rung)) + "Hz."
                             + " Auto seeks 5% conversion headroom and 20% above Nyquist where possible;"
                             + (AdcSampleTimeTable.MaxSourceImpedanceOhms(rung, AdcResolutionBits()) <= 0
@@ -3769,7 +3773,10 @@ namespace Enf.OcsFFT.App.Views
                 + (HasKnownH743() && AdcSampleTimeTable.SiliconRevisionId == 0
                     ? " (safe 18 MHz until MCU revision known)" : "")
                 + (ask > ceiling && enabled > 0
-                    ? "  ⚠ " + FormatRate(ask) + "S/s cannot start: lower rate, channels, resolution or use XFER."
+                    ? (HasKnownH743() && !_manualAdcSampleTime
+                        && ask > AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits())
+                        ? "  ⚠ Auto will lower the actual Run pace to the ADC ceiling; the wire budget may still require fewer channels or XFER."
+                        : "  ⚠ " + FormatRate(ask) + "S/s cannot start: lower rate, channels, resolution or use XFER.")
                     : "");
         }
 
@@ -8777,46 +8784,6 @@ namespace Enf.OcsFFT.App.Views
             // live on the RAW grid and decimation would change their
             // meaning mid-flight.
             _decimFactor = 1;
-            // R700 (his 2x bench: «دو برابر هر چیزی که من می‌دم اونجا ران
-            // می‌شه»): the ADC's kernel clock is SILICON, not the 36 MHz the
-            // clock tree promises. Above Rev Y the converter halves it, and
-            // every rate law built on the nominal value is then exactly
-            // twice too generous — 16-bit at 2 MS/s passed the law, the SAR
-            // needed 944 ns for a conversion the 500 ns pace demanded, every
-            // second trigger was dropped, and the ring ran at half the
-            // labelled rate (a 200 kHz DAC tone read 400 kHz). The board
-            // names its revision in the START diagnostic and
-            // AdcSampleTimeTable re-derives the ceiling from it; here a dial
-            // the NOMINAL law allows but the SILICON does not is clamped
-            // (with a sentence in the status line), never armed at half rate.
-            if (HasKnownH743())
-            {
-                int clampBits = AdcResolutionBits();
-                int clampSmp = AdcSampleTimeX10();
-                double nominalLaw = AdcSampleTimeTable.AdcKernelHz
-                    / (clampSmp / 10.0 + AdcSampleTimeTable.ConversionCycles(clampBits));
-                double effectiveLaw = AdcSampleTimeTable.MaxRateHz(clampSmp, clampBits);
-                if (!_manualAdcSampleTime && effectiveLaw < nominalLaw - 1.0 && fs > effectiveLaw)
-                {
-                    double clamped = Math.Floor(effectiveLaw * 0.998);
-                    _runKernelClampNotice = "ADC kernel " +
-                        (AdcSampleTimeTable.EffectiveKernelHz / 1e6)
-                            .ToString("0.###", CultureInfo.InvariantCulture) +
-                        " MHz on this MCU (revision 0x" +
-                        AdcSampleTimeTable.SiliconRevisionId.ToString("X4") +
-                        (AdcSampleTimeTable.SiliconRevisionId == 0
-                            ? " not yet reported; assume the safe 18 MHz until the board identifies itself): "
-                            : " halves the clock tree's 36 MHz): ") +
-                        FormatRate(fs) + "S/s at " +
-                        clampBits.ToString(CultureInfo.InvariantCulture) + "-bit / " +
-                        AdcSampleTimeTable.Label(clampSmp) +
-                        " cannot be converted in time — this run is paced at " +
-                        FormatRate(clamped) + "S/s (half of a 2x-labelled rate is " +
-                        "exactly the readout that lied).";
-                    fs = clamped;
-                    if (StatusText != null) StatusText.Text = _runKernelClampNotice;
-                }
-            }
             if (fs < 3700.0)
             {
                 // R593/C04: TRIGGERED no longer refuses here. R270 kept the
@@ -8830,44 +8797,6 @@ namespace Enf.OcsFFT.App.Views
                 _decimFactor = (int)Math.Ceiling(3700.0 / fs);
                 fs = 3700.0;   // the BOARD's request; the effective rate is set below
             }
-            else if (fs > Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz)
-            {
-                error = "The ENF board's honest sample-rate window is 3.7 kS/s .. 6.0 MS/s — the dial is at "
-                    + FormatRate(fs) + "S/s. Turn the DECADE stair down and Run.";
-                return false;
-            }
-            else if (HasKnownH743() && fs > AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()))
-            {
-                // R278 (his sample-time order — the smart rate coupling):
-                // a pace the chosen sampling window cannot keep would ask
-                // the ADC for a conversion while the previous one still
-                // runs; the engine refuses to arm (the port's own ceiling
-                // law) — this refusal names the numbers and the fix BEFORE
-                // the board is touched.
-                int smpX10 = AdcSampleTimeX10();
-                int bits = AdcResolutionBits();
-                double ceiling = AdcSampleTimeTable.MaxRateHz(smpX10, bits);
-                int fits = 0;
-                for (int r = 0; r < AdcSampleTimeTable.CyclesX10.Length; r++)
-                {
-                    if (AdcSampleTimeTable.MaxRateHz(AdcSampleTimeTable.CyclesX10[r], bits) >= fs)
-                    {
-                        fits = AdcSampleTimeTable.CyclesX10[r];
-                        break;
-                    }
-                }
-                error = "Sample-time coupling: the dial is at " + FormatRate(fs)
-                    + "S/s but the " + AdcSampleTimeTable.Label(smpX10)
-                    + " sampling window tops out at " + FormatRate(ceiling)
-                    + "S/s at " + bits.ToString(CultureInfo.InvariantCulture)
-                    + " bit (the " + FormatRate(AdcSampleTimeTable.EffectiveKernelHz)
-                    + "Hz effective kernel: t_conv = t_sample + N/2 + 0.5). "
-                    + (fits > 0
-                        ? "Set SMP to " + AdcSampleTimeTable.Label(fits) + " or shorter, or turn the rate down."
-                        : "Turn the rate down — no rung of the ladder paces this rate at this resolution.");
-                return false;
-            }
-
             // R253-c (the real-data law, ENF's decision 2026-10-01): the
             // scope is a REAL-DATA instrument. Every enabled channel is
             // served by the REAL ENF board through the official device
@@ -8921,55 +8850,6 @@ namespace Enf.OcsFFT.App.Views
                     ? (ushort)1 : SelectedTransferK();
                 int reqBits = AdcResolutionBits();
                 bool packedRawPref = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
-                long linkBudgetBps = ActiveTransportLinkBudgetBps();
-                double siliconMaxHz = CurrentAdcSiliconCeilingHz();
-                if (fs > siliconMaxHz)
-                {
-                    error = "ENF board: " + FormatRate(fs) + "S/s at "
-                        + reqBits.ToString(CultureInfo.InvariantCulture) + "-bit"
-                        + (HasKnownH743() ? " / " + AdcSampleTimeTable.Label(AdcSampleTimeX10()) : "")
-                        + " exceeds the board's acquisition ceiling (" + FormatRate(siliconMaxHz)
-                        + "S/s). Lower the sample rate"
-                        + (HasKnownH743() ? ", use a shorter sampling time" : "")
-                        + ", or select a supported resolution.";
-                    return false;
-                }
-                if (!Enf.OcsFFT.Transport.EnfStreamLimits.FitsLinkBudget(
-                        fs, enfChannels.Count, xferMode, xferK, reqBits, packedRawPref, linkBudgetBps))
-                {
-                    long wireBps = Enf.OcsFFT.Transport.EnfStreamLimits.StreamAggregateBytesPerSecond(
-                        fs, enfChannels.Count, xferMode, xferK, reqBits, packedRawPref);
-                    double startCeiling = CurrentStartRateCeilingHz(enfChannels.Count);
-                    string chHint = enfChannels.Count == 2
-                        ? "Drop to 1 channel or a lower rate rung"
-                        : "Drop to fewer channels or a lower rate rung";
-                    error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
-                        + " channel(s) at " + FormatRate(fs) + "S/s ("
-                        + reqBits.ToString(CultureInfo.InvariantCulture) + "-bit "
-                        + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
-                        + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                            ? (packedRawPref && (reqBits == 10 || reqBits == 12 || reqBits == 14) ? " packed" : "")
-                            : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
-                        + ") requires " + (wireBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
-                        + " MB/s on the wire — above the transport link budget ("
-                        + (linkBudgetBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
-                        + " MB/s; max " + FormatRate(startCeiling)
-                        + "S/s for this config). " + chHint + ", select 8-bit / Packed RAW, or use XFER decimation.";
-                    return false;
-                }
-                // R282am: freeze the run's acquisition law for the census
-                // (bits / sampling window / transfer — the three knobs his
-                // >1 MS/s bench twisted with no trace in the log).
-                _runAcqCensusToken = " adc="
-                    + AdcResolutionBits().ToString(CultureInfo.InvariantCulture) + "b/"
-                    + (HasKnownH743()
-                        ? (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"
-                        : "")
-                    + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
-                    + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                        ? "" : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
-                    + (_runKernelClampNotice.Length == 0 ? ""
-                        : " clamp=" + FormatRate(fs) + "S/s");
                 // R248 (phase 3) / R251: the REAL board on the same official
                 // device border the simulation rides — EnfDevice over the
                 // two planes (serial commands out, UDP everything back),
@@ -9059,6 +8939,90 @@ namespace Enf.OcsFFT.App.Views
                             + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
                             + " (close terminals and captures).", ex);
                     }
+                    // Apply Auto only after GET_INFO supplied the real H7 identity/revision.
+                    // R700 (his 2x bench: «دو برابر هر چیزی که من می‌دم اونجا ران
+                    // می‌شه»): the ADC's kernel clock is SILICON, not the 36 MHz the
+                    // clock tree promises. Above Rev Y the converter halves it, and
+                    // every rate law built on the nominal value is then exactly
+                    // twice too generous — 16-bit at 2 MS/s passed the law, the SAR
+                    // needed 944 ns for a conversion the 500 ns pace demanded, every
+                    // second trigger was dropped, and the ring ran at half the
+                    // labelled rate (a 200 kHz DAC tone read 400 kHz). The board
+                    // names its revision in GET_INFO on new flash (or on a
+                    // failed START diagnostic on older flash). Here an Auto
+                    // dial above the real conversion window is clamped
+                    // (with a sentence in the status line), never armed at half rate.
+                    if (HasKnownH743())
+                    {
+                        int clampBits = AdcResolutionBits();
+                        int clampSmp = AdcSampleTimeX10();
+                        double effectiveLaw = AdcSampleTimeTable.MaxRateHz(clampSmp, clampBits);
+                        if (!_manualAdcSampleTime && fs > effectiveLaw)
+                        {
+                            double clamped = AdcSampleTimeTable.AutoRunPaceHz(fs, clampBits, clampSmp);
+                            _runKernelClampNotice = "ADC kernel " +
+                                (AdcSampleTimeTable.EffectiveKernelHz / 1e6)
+                                    .ToString("0.###", CultureInfo.InvariantCulture) +
+                                " MHz on this MCU (revision 0x" +
+                                AdcSampleTimeTable.SiliconRevisionId.ToString("X4") +
+                                (AdcSampleTimeTable.SiliconRevisionId == 0
+                                    ? " not reported; conservatively assume 18 MHz): "
+                                    : AdcSampleTimeTable.RevisionHalvesKernel(AdcSampleTimeTable.SiliconRevisionId)
+                                        ? " uses the Rev V internal /2): " : " uses the full clock): ") +
+                                FormatRate(fs) + "S/s at " +
+                                clampBits.ToString(CultureInfo.InvariantCulture) + "-bit / " +
+                                AdcSampleTimeTable.Label(clampSmp) +
+                                " exceeds the conversion ceiling " + FormatRate(effectiveLaw) +
+                                "S/s; Auto will run at " + FormatRate(clamped) +
+                                "S/s. The dial remains unchanged; the actual echoed pace is used for measurements."
+                                + (board.SampleTimeControlSupported == false
+                                    ? " This firmware ignores SMP and is fixed at 8.5 c; reflash for manual control."
+                                    : "");
+                            fs = clamped;
+                            if (StatusText != null) StatusText.Text = _runKernelClampNotice;
+                        }
+                    }
+                    long linkBudgetBps = ActiveTransportLinkBudgetBps();
+                    double siliconMaxHz = CurrentAdcSiliconCeilingHz();
+                    if (fs > siliconMaxHz)
+                    {
+                        error = "ENF board: " + FormatRate(fs) + "S/s at "
+                            + reqBits.ToString(CultureInfo.InvariantCulture) + "-bit"
+                            + (HasKnownH743() ? " / " + AdcSampleTimeTable.Label(AdcSampleTimeX10()) : "")
+                            + " exceeds the board's acquisition ceiling (" + FormatRate(siliconMaxHz)
+                            + "S/s). "
+                            + (HasKnownH743()
+                                ? (AdcSampleTimeTable.MaxRateHz(15, reqBits) < fs
+                                    ? "No H743 SMP rung can reach this rate at this bit depth and ADC kernel ("
+                                        + FormatRate(AdcSampleTimeTable.EffectiveKernelHz)
+                                        + "Hz). Lower rate or resolution; more channels do not change ADC conversion time."
+                                    : "Lower the rate or choose a shorter manual SMP rung.")
+                                : "Lower rate or select a supported board configuration.");
+                        return false;
+                    }
+                    if (!Enf.OcsFFT.Transport.EnfStreamLimits.FitsLinkBudget(
+                            fs, enfChannels.Count, xferMode, xferK, reqBits, packedRawPref, linkBudgetBps))
+                    {
+                        long wireBps = Enf.OcsFFT.Transport.EnfStreamLimits.StreamAggregateBytesPerSecond(
+                            fs, enfChannels.Count, xferMode, xferK, reqBits, packedRawPref);
+                        double startCeiling = CurrentStartRateCeilingHz(enfChannels.Count);
+                        string chHint = enfChannels.Count == 2
+                            ? "Drop to 1 channel or a lower rate rung"
+                            : "Drop to fewer channels or a lower rate rung";
+                        error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
+                            + " channel(s) at " + FormatRate(fs) + "S/s ("
+                            + reqBits.ToString(CultureInfo.InvariantCulture) + "-bit "
+                            + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
+                            + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                                ? (packedRawPref && (reqBits == 10 || reqBits == 12 || reqBits == 14) ? " packed" : "")
+                                : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
+                            + ") requires " + (wireBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                            + " MB/s on the wire — above the transport link budget ("
+                            + (linkBudgetBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                            + " MB/s; max " + FormatRate(startCeiling)
+                            + "S/s for this config). " + chHint + ", select 8-bit / Packed RAW, or use XFER decimation.";
+                        return false;
+                    }
                     DeviceCapabilities caps = board.Capabilities;
                     if (caps == null || caps.Channels.Count == 0)
                     {
@@ -9128,6 +9092,44 @@ namespace Enf.OcsFFT.App.Views
                                 // effective rate becomes the app's grid.
                                 board.IndependentAdcTimers = _expertIndependentAdcTimers;
                                 board.Configure(request, xferMode, xferK, packedRawPref);
+                                // SET's echo is the FIRST reliable proof for an old
+                                // flash: it may have ignored our SMP TLV and kept
+                                // 8.5 c. Do not send START at a rate that only the
+                                // requested (but unapplied) shorter rung permits.
+                                if (HasKnownH743() && board.SampleTimeControlSupported == false)
+                                {
+                                    if (_manualAdcSampleTime && request.SampleTimeCyclesX10 != 85)
+                                    {
+                                        error = "This STM32 firmware did not echo SMP: manual "
+                                            + AdcSampleTimeTable.Label(request.SampleTimeCyclesX10)
+                                            + " was NOT applied. It uses fixed 8.5 c. Reflash to enable manual SMP; no START was sent.";
+                                        return false;
+                                    }
+                                    double fixedCeiling = AdcSampleTimeTable.MaxRateHz(85, reqBits);
+                                    if (fs > fixedCeiling)
+                                    {
+                                        double safe = AdcSampleTimeTable.AutoRunPaceHz(fs, reqBits, 85);
+                                        _runKernelClampNotice += " Old firmware ignores SMP and uses fixed 8.5 c: "
+                                            + FormatRate(fs) + "S/s must instead run at "
+                                            + FormatRate(safe) + "S/s (before START).";
+                                        fs = safe;
+                                        if (StatusText != null) StatusText.Text = _runKernelClampNotice.Trim();
+                                        request.SampleRateHz = fs;
+                                        request.SampleTimeCyclesX10 = 85;
+                                        board.Configure(request, xferMode, xferK, packedRawPref);
+                                    }
+                                    ConfigHint.Text = "Old STM32 firmware: fixed 8.5 c; update the flash for Advanced SMP.";
+                                }
+                                _runAcqCensusToken = " adc="
+                                    + reqBits.ToString(CultureInfo.InvariantCulture) + "b/"
+                                    + (HasKnownH743()
+                                        ? (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"
+                                        : "")
+                                    + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
+                                    + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                                        ? "" : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
+                                    + (_runKernelClampNotice.Length == 0 ? ""
+                                        : " clamp=" + FormatRate(fs) + "S/s");
                                 // GPT-F05: the wire facts come from the
                                 // ECHO (board.TransferMode/DecimK are the
                                 // board's own verified word, never the UI

@@ -577,6 +577,9 @@ typedef struct {
 /* GET_INFO packed RAW descriptor: [wire version=1][width flags: 10/12/14].
  * This tag is outside all currently defined ENF TLV tags. */
 #define ENF_TAG_PACKED_RAW_CAPS 0x60
+/* Optional GET_INFO u32 little-endian: the silicon's HAL revision, not
+ * an inferred clock. No port callback = no tag = conservative host clock. */
+#define ENF_TAG_ADC_REVISION  0x62
 #define ENF_PACKED_RAW_VERSION 1u
 #define ENF_PACKED_RAW_WIDTHS  0x07u
 #define ENF_VREFINT_CAL_UV     3300000u /* RM0433 s25.4.32: ST factory VREFINT calibration rail (3.300000 V @ 30 C) */
@@ -1983,6 +1986,9 @@ typedef struct ENF_Port {
     /* Opt-in only on ports which fan one TIM1_UP event to distinct CCR DMA
      * streams and arm an entire held group atomically. Appended LAST. */
     uint8_t pwm_pattern_shared_tim1;
+    /* Optional GET_INFO silicon revision (HAL_GetREVID on STM32). Ports
+     * without this hook omit the tag: never advertise an assumed clock. */
+    uint32_t (*adc_revision)(void *ctx);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

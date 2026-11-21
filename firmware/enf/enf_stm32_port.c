@@ -588,6 +588,12 @@ static uint64_t port_now_us(void *ctx)
  * numbers plus the paced rate. ENF_ADC_KERNEL_HZ stays as the
  * published nominal (the wire's own law), while the guard uses the
  * effective value. */
+static uint32_t port_adc_revision(void *ctx)
+{
+    (void)ctx;
+    return HAL_GetREVID();
+}
+
 static uint32_t port_adc_kernel_hz(void)
 {
     uint32_t hz = ENF_ADC_KERNEL_HZ;
@@ -5391,7 +5397,8 @@ static const ENF_Port stm32_port = {
     port_engine_set_channels,     /* channel-selective ADC arming mask */
     port_engine_sample_raw_block, /* fast linear RAW 8/16-bit block packer */
     port_dac_set_buffer,          /* explicit DAC output buffer ON/OFF/Auto */
-    1u                           /* shared TIM1 CH1/CH2N/CH3N held group */
+    1u,                          /* shared TIM1 CH1/CH2N/CH3N held group */
+    port_adc_revision             /* silicon revision in GET_INFO, before first START */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

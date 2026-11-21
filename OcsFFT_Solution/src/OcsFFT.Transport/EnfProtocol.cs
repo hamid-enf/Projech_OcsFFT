@@ -124,6 +124,8 @@ namespace Enf.OcsFFT.Transport
         public const byte TagLinkBudgetBps = 0x49;
         /// <summary>Optional GET_INFO descriptor [version=1][width flags: 10/12/14].</summary>
         public const byte TagPackedRawCaps = 0x60;
+        /// <summary>Optional GET_INFO u32 silicon revision; no tag on old firmware/FPGA.</summary>
+        public const byte TagAdcRevision = 0x62;
         public const byte PackedRawVersion = 1;
 
         // ---- config TLV tags (the value set the C# side sends/verifies) ---

@@ -40875,6 +40875,10 @@ steps:
             SelfTest.Check(AdcSampleTimeTable.EffectiveKernelHz == 18.0e6
                 && AdcSampleTimeTable.SiliconRevisionId == 0,
                 "an unknown revision reported by START must not promote the ADC clock to 36 MHz");
+            SelfTest.Check(AdcSampleTimeTable.AutoRunPaceHz(3000000, 16, 15) == Math.Floor(1800000.0 * 0.998)
+                && AdcSampleTimeTable.AutoRunPaceHz(3000000, 16, 85) < AdcSampleTimeTable.MaxRateHz(85, 16)
+                && AdcSampleTimeTable.AutoRunPaceHz(1000000, 16, 85) == 1000000,
+                "Auto pace at Rev V: 16-bit 3M dial caps below 1.8M at 1.5c; old fixed-8.5 flash caps below 1.059M; feasible rates unchanged");
             SelfTest.Check(AdcSampleTimeTable.AutoCyclesX10(10000, 16) == 8105
                 && AdcSampleTimeTable.AutoCyclesX10(20000, 16) == 3875
                 && AdcSampleTimeTable.AutoCyclesX10(100000, 16) == 645
@@ -40889,7 +40893,8 @@ steps:
             SelfTest.Check(badAutoRate,
                 "Auto SMP refuses a non-finite requested raw rate");
             SelfTest.Check(AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "ENF-H743" })
-                && AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "ENF board" })
+                && AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "STM32H743IIT6" })
+                && !AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "ENF board" })
                 && !AdcSampleTimeTable.IsKnownEnfH743(null)
                 && !AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "FPGA-TEST", Model = "STM32H743" })
                 && !AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "" }),
@@ -40897,6 +40902,10 @@ steps:
             try
             {
             AdcSampleTimeTable.SetSiliconRevision(AdcSampleTimeTable.RevisionIdY);
+            SelfTest.Check(AdcSampleTimeTable.AutoCyclesX10(3000000, 16) == 25
+                && AdcSampleTimeTable.AutoRunPaceHz(3000000, 16, 25) == 3000000
+                && AdcSampleTimeTable.AutoRunPaceHz(3000000, 16, 85) < 2120000,
+                "Rev Y 36 MHz: 3M/16-bit/2.5c legal on updated flash; old fixed 8.5c still caps below 2.118M");
             SelfTest.Check(AdcSampleTimeTable.AutoCyclesX10(1000000, 16) == 165
                 && AdcSampleTimeTable.AutoCyclesX10(20000, 16) == 8105
                 && AdcSampleTimeTable.AutoCyclesX10(2000000, 16) == 85,

@@ -1504,7 +1504,8 @@ static ENF_Port mock_port = {
     NULL,                  /* channel-selective ADC mask hook */
     NULL,                  /* fast RAW block packer */
     NULL,                  /* DAC output buffer hook */
-    0u                     /* no shared TIM1 on mock */
+    0u,                    /* no shared TIM1 on mock */
+    NULL                    /* no ADC silicon revision */
 };
 
 static ENF_Device dev;
