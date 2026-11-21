@@ -663,6 +663,7 @@ namespace Enf.OcsFFT.Charting.Views
                 : "Fewer than two visible samples · zoom out for source evidence",
                 10, _density != null || _projectionError != null ? MarkerA : Dim),
                 new Point(plot.Left, 5));
+            if (_frozenAtlas != null) DrawFrozenGuideKey(dc, plot);
             DrawHoverReadout(dc);
         }
 

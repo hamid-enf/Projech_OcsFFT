@@ -25,6 +25,7 @@ class FrozenDecoderGuides(unittest.TestCase):
         app = read(APP / 'LogicAnalyzerWindow.xaml.cs')
         logic = read(APP / 'LogicAnalyzerWindow.FrozenGuides.cs')
         self.assertIn('LaneChart.FrozenDecoderClicked += OnFrozenDecoderClicked;', app)
+        self.assertIn('InstancePalette[bandTrack % InstancePalette.Length]', app)
         self.assertLess(app.index('BeginFrozenDecoderPass(pass);'), app.index('AddFrozenDecoderEvidence(job,'))
         self.assertLess(app.index('AddFrozenDecoderEvidence(job,'), app.index('FinishFrozenDecoderPass(pass);'))
         self.assertIn('if (pass.LiveSnapshot) return;', logic)
@@ -49,8 +50,24 @@ class FrozenDecoderGuides(unittest.TestCase):
         self.assertIn('NativeEncoderChrome.BadgeHeight', chart)
         self.assertIn('NativeEncoderChrome.GridDashOn', chart)
         self.assertIn('NativeEncoderChrome.PillWidth', chart)
+        self.assertIn('NativeEncoderChrome.BannerCornerRadius', chart)
+        self.assertIn('row.TransactionStartSeconds.HasValue', logic)  # only verified CS frames
+        self.assertIn('band.IsFrameBanner', chart)
+        self.assertIn('byOwner.Add(owner, new FrozenOwnerBins', chart)
+        self.assertIn('private void DrawFrozenGuideKey(', chart)
+        self.assertIn('view.Owners[band.DecoderInstance] = band;', chart)
+        self.assertIn('_frozenErrorCounts', logic)  # errors reserve memory ahead of bit guides
         self.assertIn('ClickFrozenDecoder(e.GetPosition(this))', read(CHART / 'NativeLogicAnalyzerChart.cs'))
         self.assertIn('if (_frozenAtlas != null) DrawFrozenDecoderGuides(', read(CHART / 'NativeLogicAnalyzerChart.cs'))
+
+    def test_display_gate_does_not_confuse_visual_caps_with_lost_rows_or_record_mode(self):
+        core = read(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Capture/DecodedGateCoverage.cs')
+        gate = read(APP / 'LogicAnalyzerWindow.DecodedGate.cs')
+        self.assertIn('DecodedGateCoverage.FirstBlockingWarning(result.Warnings)', gate)
+        self.assertNotIn('w.IndexOf("row", StringComparison.OrdinalIgnoreCase)', gate)
+        self.assertIn('string recordNote = _gateRecord ?', gate)
+        self.assertIn('LostRows.IsMatch(warning)', core)
+        self.assertIn('word', core)
 
     def test_error_is_not_a_fabricated_error_frame(self):
         logic = read(APP / 'LogicAnalyzerWindow.FrozenGuides.cs')

@@ -239,13 +239,14 @@ namespace Enf.OcsFFT.App.Views
                         break;
                     }
                     SeamSafeRows.EnforceAndReport(capture, result);
-                    // Caps, uncertain or incomplete rows cannot prove the FIRST match.
-                    if (result.Warnings.Exists(w => (w.IndexOf("row", StringComparison.OrdinalIgnoreCase) >= 0
-                        && (w.IndexOf("cap", StringComparison.OrdinalIgnoreCase) >= 0
-                            || w.IndexOf("trunc", StringComparison.OrdinalIgnoreCase) >= 0))
-                        || w.IndexOf("not decoded", StringComparison.OrdinalIgnoreCase) >= 0))
+                    // Visual bit-cell caps do not lose byte rows and cannot
+                    // invalidate a text display gate. A true ROW cap does:
+                    // report its exact warning so the user can distinguish it.
+                    string lostRows = DecodedGateCoverage.FirstBlockingWarning(result.Warnings);
+                    if (lostRows != null)
                     {
-                        batch.Failure = job.Decoder.Name + ": decoded rows were capped.";
+                        batch.Failure = job.Decoder.Name + ": " + lostRows
+                            + " The first decoded match cannot be certified; use a shorter decode window.";
                         break;
                     }
                     DecoderResult shifted = OffsetDecoderResult(result, from / (double)rate);
@@ -295,9 +296,10 @@ namespace Enf.OcsFFT.App.Views
             GateStatusText.Text = "STOP: " + reason;
             if (_liveRunning) StopLive(false);
             LaneChart.ClearAll();
-            HintText.Text = "Decoded gate stopped with warning: " + reason + " No .enfla file was saved.";
-            MessageBox.Show(this, reason + "\nNo decoded record was saved.", "Decoded LA gate stopped",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            string recordNote = _gateRecord ? " No .enfla file was saved." : " Display-only mode; recording was not requested.";
+            HintText.Text = "Decoded display gate stopped with warning: " + reason + recordNote;
+            MessageBox.Show(this, reason + "\n" + recordNote.TrimStart(),
+                "Decoded LA display gate stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         // Finite Capture/synthetic Capture: decide before the first publish,
@@ -522,10 +524,12 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex)
             {
                 LaneChart.ClearAll();
-                GateStatusText.Text = "Record refused: " + ex.Message;
-                HintText.Text = "Decoded record could not be saved: " + ex.Message;
-                MessageBox.Show(this, ex.Message, "Decoded LA interval not saved", MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                string action = save ? "Decoded record could not be saved: "
+                    : "Decoded display interval could not be published: ";
+                GateStatusText.Text = action + ex.Message;
+                HintText.Text = GateStatusText.Text;
+                MessageBox.Show(this, ex.Message, save ? "Decoded LA record not saved"
+                    : "Decoded LA display failed", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             _gateStart = null;
             return true;

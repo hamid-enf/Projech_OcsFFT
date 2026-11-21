@@ -112,7 +112,11 @@ namespace Enf.OcsFFT.Core.Capture
                 StartSample = Math.Max(0L, (long)Math.Floor(match.StartSeconds * _rate + 1e-7));
                 return false;
             }
-            if (match.StartSeconds <= StartMatch.EndSeconds) return false;
+            // A following byte may begin EXACTLY where the start byte ends
+            // (the self-test does this across a known gap). Double addition
+            // can make 0.012 + 0.001 slightly greater than 0.013; reject
+            // actual overlap, not a rounding artifact at the shared edge.
+            if (match.StartSeconds + 1e-7 / _rate < StartMatch.EndSeconds) return false;
             EndMatch = match;
             EndExclusiveSample = Math.Max(StartSample + 1L,
                 (long)Math.Ceiling(match.EndSeconds * _rate - 1e-7) + 1L);

@@ -44398,7 +44398,26 @@ steps:
                 decodedGate.Feed(gateByte(0.013, "uart-rx", "0x21"));
                 SelfTest.Check(earlyGate && decodedGate.Started && decodedGate.Complete
                     && decodedGate.StartSample == 10 && decodedGate.EndExclusiveSample == 15,
-                    "Decoded LA interval: start on one active source, no mixed-source words, end after a gap");
+                    "Decoded LA interval: start on one active source, no mixed-source words, end after a gap",
+                    "early=" + earlyGate + " started=" + decodedGate.Started
+                    + " complete=" + decodedGate.Complete + " from=" + decodedGate.StartSample
+                    + " through=" + decodedGate.EndExclusiveSample);
+                SelfTest.Check(DecodedGateCoverage.FirstBlockingWarning(new string[] {
+                        "SPI D1: bit-cell chart guides are capped at the first 8192; 100 later observed guide(s) omitted. Decoded words are unaffected."
+                    }) == null
+                    && DecodedGateCoverage.FirstBlockingWarning(new string[] {
+                        "Narrow the view: bit guides capped, decoded words unaffected."
+                    }) == null
+                    && DecodedGateCoverage.FirstBlockingWarning(new string[] {
+                        "SPI D1: decoded words are capped at the first 65536 on this lane; 7 later observed word(s) were decoded but NOT listed. Narrow the gate."
+                    }) != null,
+                    "Decoded LA display gate: capped visual bit guides do not stop byte matching; lost rows do");
+                var overlapGate = new DecodedIntervalGate(ProtocolPattern.Text("H"),
+                    ProtocolPattern.Text("i"), 1000.0);
+                overlapGate.Feed(gateByte(0.010, "uart-rx", "0x48"));
+                overlapGate.Feed(gateByte(0.0105, "uart-rx", "0x69"));
+                SelfTest.Check(overlapGate.Started && !overlapGate.Complete,
+                    "Decoded LA interval: the end byte cannot overlap the start byte");
                 var splitGate = new DecodedIntervalGate(ProtocolPattern.Text("Hi"), null, 1000.0);
                 splitGate.Feed(gateByte(0.010, "uart-rx", "0x48"));
                 splitGate.Gap();

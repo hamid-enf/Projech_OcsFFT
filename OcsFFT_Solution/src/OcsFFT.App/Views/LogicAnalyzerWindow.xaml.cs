@@ -8461,7 +8461,6 @@ namespace Enf.OcsFFT.App.Views
             var notes = new List<string>();
             int okCount = 0;
             int failCount = 0;
-            int colorIndex = 0;
             int offLaneSkips = 0;
             // Publish atomically on completion, never clear at launch. All
             // matching row/source lists are rebuilt from this same pass.
@@ -8603,8 +8602,10 @@ namespace Enf.OcsFFT.App.Views
                 {
                     notes.Add(decoder.Name + " (!) " + warning);
                 }
-                Color color = InstancePalette[colorIndex % InstancePalette.Length];
-                colorIndex++;
+                // Match the tab's palette by instance slot, even if an
+                // earlier decoder failed in this pass. Failure must not
+                // recolour another decoder's evidence on the next sweep.
+                Color color = InstancePalette[bandTrack % InstancePalette.Length];
                 AddFrozenDecoderEvidence(job, result, decodeCapture, color);
                 foreach (DecoderRow row in result.Rows)
                 {

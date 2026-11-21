@@ -16,6 +16,7 @@ namespace Enf.OcsFFT.Charting.Views
         private double[] _frozenGapTimes;
         private readonly Dictionary<Color, Brush> _frozenBrushes = new Dictionary<Color, Brush>();
         private readonly Dictionary<Color, Pen> _frozenPens = new Dictionary<Color, Pen>();
+        private readonly Dictionary<Color, Pen> _frozenBannerPens = new Dictionary<Color, Pen>();
         private static readonly Pen FrozenBitGrid = MakeFrozenBitGrid();
         private static readonly Brush FrozenErrorFill = BrushOf(90, 22, 30);
         // Partial-class static initializer order across files is not a
@@ -24,12 +25,19 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Pen FrozenErrorOutline = PenOf(BrushOf(224, 83, 79), 1.6);
         private static readonly Brush FrozenBadgeText = BrushOf(238, 245, 251);
 
+        private sealed class FrozenOwnerBins
+        {
+            public int[] Starts, Errors;
+            public Color Color;
+        }
+
         private sealed class FrozenGuideView
         {
             public double From, To, Width;
             public int Scroll;
             public List<LaneBand>[] Items;
             public List<LaneBand> Unknown;
+            public Dictionary<int, LaneBand> Owners = new Dictionary<int, LaneBand>();
             public int Count, Errors, GapRefusals;
         }
 
@@ -57,6 +65,17 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 pen = PenOf(FrozenBrush(color), NativeEncoderChrome.BoundaryThickness);
                 _frozenPens.Add(color, pen);
+            }
+            return pen;
+        }
+
+        private Pen FrozenBannerPen(Color color)
+        {
+            Pen pen;
+            if (!_frozenBannerPens.TryGetValue(color, out pen))
+            {
+                pen = PenOf(FrozenBrush(color), NativeEncoderChrome.CommandLineThickness);
+                _frozenBannerPens.Add(color, pen);
             }
             return pen;
         }
@@ -94,6 +113,10 @@ namespace Enf.OcsFFT.Charting.Views
                     if (DecoderBandPolicy.CrossesGap(band.StartSeconds, band.EndSeconds, _frozenGapTimes))
                     { view.GapRefusals++; continue; }
                     accepted.Add(band);
+                    LaneBand ownerBand;
+                    if (!view.Owners.TryGetValue(band.DecoderInstance, out ownerBand)
+                        || (ownerBand.IsError && !band.IsError))
+                        view.Owners[band.DecoderInstance] = band;
                     view.Count++;
                     if (band.IsError) view.Errors++;
                 }
@@ -104,9 +127,40 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 if (!band.IsEventMarker) continue;
                 view.Unknown.Add(band); view.Count++; view.Errors++;
+                if (!view.Owners.ContainsKey(band.DecoderInstance)) view.Owners[band.DecoderInstance] = band;
             }
             _frozenView = view;
             return view;
+        }
+
+        // Encoder-like labelled chrome, but tied to the OWNERS actually
+        // visible in this viewport. Compute the owner map once per viewport;
+        // a mouse hover must not rewalk hundreds of thousands of bands.
+        private void DrawFrozenGuideKey(DrawingContext dc, Rect plot)
+        {
+            FrozenGuideView view = _frozenView;
+            if (view == null || view.Owners.Count == 0 || plot.Width < 75) return;
+            var ids = new List<int>(view.Owners.Keys);
+            ids.Sort();
+            double x = plot.Left;
+            int shown = 0;
+            foreach (int id in ids)
+            {
+                LaneBand band = view.Owners[id];
+                string label = string.IsNullOrEmpty(band.Source) ? "Decoder #" + (id + 1) : band.Source;
+                FormattedText text = F(label, 9, FrozenBadgeText);
+                double width = Math.Max(55, Math.Min(118, text.Width + 17));
+                if (x + width > plot.Right - 48) break;
+                dc.DrawRoundedRectangle(FrozenBrush(band.Color), FrozenPen(band.Color),
+                    new Rect(x, plot.Top - 14, width - 3, 12), 2, 2);
+                text.MaxTextWidth = Math.Max(1, width - 14);
+                text.Trimming = TextTrimming.CharacterEllipsis;
+                dc.DrawText(text, new Point(x + 5, plot.Top - 14));
+                x += width; shown++;
+            }
+            if (shown < ids.Count)
+                dc.DrawText(F("+" + (ids.Count - shown).ToString(CultureInfo.InvariantCulture)
+                    + " owners", 9, Dim), new Point(Math.Min(x, plot.Right - 47), plot.Top - 14));
         }
 
         private void DrawFrozenDecoderGuides(DrawingContext dc, int[] rows, Rect plot)
@@ -125,23 +179,43 @@ namespace Enf.OcsFFT.Charting.Views
                 double top = plot.Top + row * h;
                 if (dense)
                 {
-                    int bins = Math.Max(1, Math.Min((int)plot.Width, Math.Max(12, MaxBoxes / Math.Max(1, rows.Length))));
-                    var counts = new int[bins]; var bad = new int[bins];
+                    // A generic cyan/red cell erased WHICH decoder produced
+                    // the error. Allocate a stripe per owner, then reduce the
+                    // number of horizontal bins to fit the same paint budget.
+                    var ownerColors = new Dictionary<int, Color>();
+                    foreach (LaneBand band in items)
+                        if (!ownerColors.ContainsKey(band.DecoderInstance) || !band.IsError)
+                            ownerColors[band.DecoderInstance] = band.Color;
+                    var owners = new List<int>(ownerColors.Keys);
+                    owners.Sort();
+                    int bins = Math.Max(1, Math.Min((int)plot.Width,
+                        MaxBoxes / Math.Max(1, rows.Length * owners.Count)));
+                    var byOwner = new Dictionary<int, FrozenOwnerBins>();
+                    foreach (int owner in owners)
+                        byOwner.Add(owner, new FrozenOwnerBins { Starts = new int[bins],
+                            Errors = new int[bins], Color = ownerColors[owner] });
                     foreach (LaneBand band in items)
                     {
                         if (band.StartSeconds < _from || band.StartSeconds > _to) continue;
                         int bin = Math.Min(bins - 1, Math.Max(0, (int)((band.StartSeconds - _from) / (_to - _from) * bins)));
-                        counts[bin]++; if (band.IsError) bad[bin]++;
+                        FrozenOwnerBins cells = byOwner[band.DecoderInstance];
+                        cells.Starts[bin]++; if (band.IsError) cells.Errors[bin]++;
                         starts++; if (band.IsError) errors++;
                     }
-                    for (int b = 0; b < bins; b++)
+                    double stripe = Math.Max(.6, Math.Min(5, h * .28 / owners.Count));
+                    for (int oi = 0; oi < owners.Count; oi++)
                     {
-                        if (counts[b] == 0) continue;
-                        double x0 = plot.Left + plot.Width * b / bins;
-                        double x1 = plot.Left + plot.Width * (b + 1) / bins;
-                        dc.DrawRoundedRectangle(bad[b] > 0 ? Error : MarkerB, null,
-                            new Rect(x0, top + 2, Math.Max(1, x1 - x0 - 1), Math.Max(2, h * .13)), 1.5, 1.5);
-                        drawn++;
+                        FrozenOwnerBins cells = byOwner[owners[oi]];
+                        for (int b = 0; b < bins; b++)
+                        {
+                            if (cells.Starts[b] == 0) continue;
+                            double x0 = plot.Left + plot.Width * b / bins;
+                            double x1 = plot.Left + plot.Width * (b + 1) / bins;
+                            dc.DrawRoundedRectangle(cells.Errors[b] > 0 ? Error : FrozenBrush(cells.Color), null,
+                                new Rect(x0, top + 2 + oi * stripe,
+                                    Math.Max(1, x1 - x0 - 1), stripe), 1, 1);
+                            drawn++;
+                        }
                     }
                     continue;
                 }
@@ -151,8 +225,9 @@ namespace Enf.OcsFFT.Charting.Views
                 foreach (LaneBand band in items)
                     if (!tracks.Contains(band.DecoderInstance)) tracks.Add(band.DecoderInstance);
                 tracks.Sort();
+                bool hasBanner = items.Exists(b => b.IsFrameBanner);
                 double badgeHeight = Math.Min(NativeEncoderChrome.BadgeHeight,
-                    Math.Max(2, h * .32 / Math.Max(1, tracks.Count)));
+                    Math.Max(2, h * (hasBanner && h >= 46 ? .23 : .32) / Math.Max(1, tracks.Count)));
                 foreach (LaneBand band in items)
                 {
                     int track = tracks.IndexOf(band.DecoderInstance);
@@ -170,7 +245,13 @@ namespace Enf.OcsFFT.Charting.Views
                         DrawFrozenBit(dc, band, x0, x1, y, top, h, plot);
                         drawn++; starts++; continue;
                     }
-                    DrawFrozenFrame(dc, band, x0, x1, y, top, h, badgeHeight, plot);
+                    if (band.IsFrameBanner)
+                    {
+                        DrawFrozenBanner(dc, band, x0, x1, y, top, h, badgeHeight, plot);
+                        drawn++; starts++; continue;
+                    }
+                    double wordY = y + (hasBanner && h >= 46 ? 17 : 0);
+                    DrawFrozenFrame(dc, band, x0, x1, wordY, top, h, badgeHeight, plot);
                     drawn++; starts++;
                 }
             }
@@ -192,6 +273,32 @@ namespace Enf.OcsFFT.Charting.Views
                 BandDensityStarts = dense ? starts : 0; BandDensityErrors = dense ? errors : 0;
                 BandDensityGapRefusals = view.GapRefusals; QueueStatus();
             }
+        }
+
+        // The encoder's command fence, but only for decoder rows with a
+        // verified CS assertion. The right edge means last DECODED word,
+        // never an invented CS deassertion or an unobserved byte.
+        private void DrawFrozenBanner(DrawingContext dc, LaneBand band, double x0, double x1,
+            double y, double top, double h, double badgeHeight, Rect plot)
+        {
+            if (x1 - x0 < NativeEncoderChrome.BannerMinDrawPx) return;
+            Pen fence = FrozenBannerPen(band.Color);
+            double bottom = Math.Min(top + h - 2, top + h * .7);
+            if (band.StartSeconds >= _from)
+                dc.DrawLine(fence, new Point(x0, y), new Point(x0, bottom));
+            if (band.EndSeconds <= _to)
+                dc.DrawLine(fence, new Point(x1, y), new Point(x1, bottom));
+            if (x1 - x0 < NativeEncoderChrome.BannerMinVisiblePx || badgeHeight < 8) return;
+            double width = Math.Min(x1 - x0 - 2,
+                Math.Max(NativeEncoderChrome.BannerMinWidthPx, x1 - x0 - 2));
+            dc.DrawRoundedRectangle(FrozenBrush(band.Color), fence,
+                new Rect(x0 + 1, y, width, badgeHeight),
+                NativeEncoderChrome.BannerCornerRadius, NativeEncoderChrome.BannerCornerRadius);
+            if (badgeHeight < 11) return;
+            FormattedText text = F(band.Source + " · " + band.Label, 9, FrozenBadgeText);
+            text.MaxTextWidth = Math.Max(1, width - 2 * NativeEncoderChrome.BannerPadX);
+            text.Trimming = TextTrimming.CharacterEllipsis;
+            dc.DrawText(text, new Point(x0 + NativeEncoderChrome.BannerPadX, y));
         }
 
         private void DrawFrozenFrame(DrawingContext dc, LaneBand band, double x0, double x1,
@@ -237,7 +344,7 @@ namespace Enf.OcsFFT.Charting.Views
                 || x1 - x0 < NativeEncoderChrome.PillMinCellPx || h < 30) return;
             double w = Math.Min(x1 - x0 - 2, NativeEncoderChrome.PillWidth(x1 - x0, Math.Min(6, band.Label.Length)));
             if (w < NativeEncoderChrome.PillMinVisiblePx) return;
-            double cy = top + h * .55;
+            double cy = top + Math.Max(h * .55, h - NativeEncoderChrome.PillHeight - 2);
             var rect = new Rect(x0 + (x1 - x0 - w) / 2, cy, w, NativeEncoderChrome.PillHeight);
             dc.DrawRoundedRectangle(FrozenBrush(band.Color), FrozenPen(band.Color), rect,
                 NativeEncoderChrome.PillCornerRadius, NativeEncoderChrome.PillCornerRadius);
@@ -270,6 +377,11 @@ namespace Enf.OcsFFT.Charting.Views
             var hits = new List<LaneBand>();
             hits.AddRange(_frozenAtlas.Between(lane, time - radius, time + radius));
             hits.AddRange(_frozenAtlas.Between(-1, time - radius, time + radius));
+            // The hover panel is short: surface owned errors before a stack
+            // of innocuous bit cells, instead of letting list insertion order
+            // decide which decoder's error becomes invisible.
+            hits.Sort((a, b) => a.IsError == b.IsError
+                ? a.DecoderInstance.CompareTo(b.DecoderInstance) : a.IsError ? -1 : 1);
             string answer = ""; int shown = 0;
             foreach (LaneBand item in hits)
             {
@@ -278,7 +390,8 @@ namespace Enf.OcsFFT.Charting.Views
                 if (item.IsEventMarker ? Math.Abs(item.StartSeconds - time) > radius
                     : item.StartSeconds > time || item.EndSeconds < time) continue;
                 if (++shown > 5) continue;
-                answer += "\n" + (item.IsError ? "ERROR " : item.IsBitCell ? "BIT " : "FRAME ")
+                answer += "\n" + (item.IsError ? "ERROR " : item.IsFrameBanner ? "CS SPAN "
+                    : item.IsBitCell ? "BIT " : "WORD ")
                     + item.Source + (item.Lane < 0 ? " · lane unknown" : " · D" + item.Lane)
                     + ": " + item.Label;
             }
@@ -295,6 +408,17 @@ namespace Enf.OcsFFT.Charting.Views
                 (int)((at.Y - Plot.Top) / Math.Max(1, Plot.Height) * rows.Length)));
             int lane = rows[row]; double time = T(at.X);
             double radius = Math.Max(1.0 / Math.Max(1, _rate), 6 * (_to - _from) / Math.Max(1, Plot.Width));
+            if (at.Y <= Plot.Top + 18)
+            {
+                foreach (LaneBand unknown in _frozenAtlas.Between(-1, time - radius, time + radius))
+                {
+                    if (!unknown.IsEventMarker || Math.Abs(time - unknown.StartSeconds) > radius) continue;
+                    Action<int, int, double, string> unknownHandler = FrozenDecoderClicked;
+                    if (unknownHandler != null) unknownHandler(-1, unknown.DecoderInstance,
+                        unknown.StartSeconds, unknown.Source);
+                    return;
+                }
+            }
             LaneBand chosen = null; double distance = double.PositiveInfinity;
             foreach (LaneBand band in _frozenAtlas.Between(lane, time - radius, time + radius))
             {

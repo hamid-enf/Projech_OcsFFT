@@ -53,11 +53,15 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Decoder row supplied an error at this exact instant; not
         /// a fabricated frame span. Unassigned lanes use Lane = -1.</summary>
         public readonly bool IsEventMarker;
+        /// <summary>Only a decoder row with an observed CS transaction can
+        /// supply this command-style banner; never inferred from word gaps.</summary>
+        public readonly bool IsFrameBanner;
         /// <summary>Owner in the decoder stack; -1 uses the chart-wide defaults.</summary>
         public readonly int DecoderInstance;
         public LaneBand(int lane, double startSeconds, double endSeconds, string label, Color color,
             bool isError = false, int track = 0, string source = null, bool isBitCell = false,
-            int decoderInstance = -1, bool isEventMarker = false)
+            int decoderInstance = -1, bool isEventMarker = false,
+            bool isFrameBanner = false)
         {
             Lane = lane;
             StartSeconds = startSeconds;
@@ -69,6 +73,7 @@ namespace Enf.OcsFFT.Charting.Views
             Source = source ?? string.Empty;
             IsBitCell = isBitCell;
             IsEventMarker = isEventMarker;
+            IsFrameBanner = isFrameBanner;
             DecoderInstance = decoderInstance;
         }
     }
