@@ -41048,6 +41048,23 @@ steps:
                 && Math.Abs(forward.Degrees - 60.0) < 0.5
                 && Math.Abs(reverse.Degrees + 60.0) < 0.5,
                 "noncoherent sine / DC / gain: A relative B = +60°, reverse = -60°");
+            ScopePhaseDifference.Result doubledCounter = ScopePhaseDifference.Estimate(
+                a, b, fs, 2.0 * f, f);
+            ScopePhaseDifference.Result missingCounter = ScopePhaseDifference.Estimate(
+                a, b, fs, 0, f);
+            SelfTest.Check(doubledCounter.Valid && missingCounter.Valid
+                && Math.Abs(doubledCounter.Degrees - 60.0) < 0.5
+                && Math.Abs(missingCounter.Degrees - 60.0) < 0.5
+                && Math.Abs(doubledCounter.FrequencyHz - f) < 1,
+                "a doubled or missing CH1 edge-counter rate is not proof of different waveform frequencies");
+            var closeA = new double[240]; var closeB = new double[240];
+            for (int i = 0; i < closeA.Length; i++)
+            {
+                closeA[i] = Math.Cos(2 * Math.PI * f * i / fs);
+                closeB[i] = Math.Cos(2 * Math.PI * (1.05 * f) * i / fs);
+            }
+            SelfTest.Check(!ScopePhaseDifference.Estimate(closeA, closeB, fs, f, 1.05 * f).Valid,
+                "real 5% frequency mismatch must not masquerade as a stable local phase over ~3 cycles");
             for (int i = 0; i < a.Length; i++)
             {
                 double t = 2.0 * Math.PI * f * i / fs;

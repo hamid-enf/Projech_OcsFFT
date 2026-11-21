@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.Core.Signals
             public double Degrees; // phase(first) - phase(second), wrapped [-180,180]
             public double FrequencyHz;
             public string Reason;
+            internal double FitQuality; // rank alternate frequency hints; not a metrology uncertainty
         }
 
         private struct Fit
@@ -29,17 +30,59 @@ namespace Enf.OcsFFT.Core.Signals
 
         public static Result Estimate(double[] first, double[] second, double fs, double hintHz)
         {
+            return Estimate(first, second, fs, hintHz, double.NaN);
+        }
+
+        /// <summary>Two frequency counters are only search HINTS, never a
+        /// proof that the waveforms disagree. A noisy edge counter can read
+        /// double the tone frequency while both sampled waves have the same
+        /// fundamental. Fit the same paired data around each independent
+        /// hint; accept only a verified common, coherent tone.</summary>
+        public static Result Estimate(double[] first, double[] second, double fs,
+            double firstHintHz, double secondHintHz)
+        {
             var invalid = new Result { Reason = "need two coherent sine-like channels" };
             if (first == null || second == null || first.Length != second.Length
-                || first.Length < 32 || !(fs > 0) || !(hintHz > 0)
-                || double.IsInfinity(fs) || double.IsNaN(fs)
-                || double.IsInfinity(hintHz) || double.IsNaN(hintHz)) return invalid;
+                || first.Length < 32 || !(fs > 0) || !Finite(fs)) return invalid;
             int end = first.Length, start = end;
             // The freshest COMPLETE contiguous paired run; do not stitch a
             // period across a lost sample or across different capture epochs.
             while (start > 0 && Finite(first[start - 1]) && Finite(second[start - 1])) start--;
             int n = end - start;
-            if (n < 32 || n / fs * hintHz < 2.5 || hintHz >= fs / 8.0)
+            if (n < 32)
+            { invalid.Reason = "need a longer gap-free paired run"; return invalid; }
+            bool haveFirst = ValidHint(firstHintHz, fs);
+            bool haveSecond = ValidHint(secondHintHz, fs);
+            if (!haveFirst && !haveSecond)
+            { invalid.Reason = "waiting for a usable frequency hint"; return invalid; }
+
+            // Close counters can share a seed; disagreeing counters each
+            // get a fair, bounded search. Never average 50 and 100 Hz to
+            // 75 Hz, then call a failed 75 Hz fit "channel disagreement".
+            if (haveFirst && haveSecond && Math.Abs(firstHintHz - secondHintHz)
+                <= 0.10 * Math.Max(firstHintHz, secondHintHz))
+                return EstimateNear(first, second, fs, start, n,
+                    0.5 * (firstHintHz + secondHintHz));
+            Result a = haveFirst ? EstimateNear(first, second, fs, start, n, firstHintHz) : invalid;
+            Result b = haveSecond ? EstimateNear(first, second, fs, start, n, secondHintHz) : invalid;
+            if (!haveFirst) return b;
+            if (!haveSecond) return a;
+            if (a.Valid && b.Valid) return a.FitQuality >= b.FitQuality ? a : b;
+            if (a.Valid) return a;
+            if (b.Valid) return b;
+            invalid.Reason = a.Reason == b.Reason ? a.Reason
+                : "no verified common tone in the paired samples";
+            return invalid;
+        }
+
+        private static bool ValidHint(double f, double fs)
+        { return Finite(f) && f > 0 && f < fs / 8.0; }
+
+        private static Result EstimateNear(double[] first, double[] second, double fs,
+            int start, int n, double hintHz)
+        {
+            var invalid = new Result { Reason = "need two coherent sine-like channels" };
+            if (n / fs * hintHz < 2.5)
             { invalid.Reason = "need 2.5 clean cycles and 8 samples/cycle"; return invalid; }
             double half = Math.Max(hintHz * 0.06, fs / n * 0.30);
             double low = Math.Max(fs / n * 2.5, hintHz - half);
@@ -64,11 +107,27 @@ namespace Enf.OcsFFT.Core.Signals
                 high = Math.Min(fs / 8.0, bestHz + step);
             }
             if (best.Quality1 < 0.75 || best.Quality2 < 0.75)
-            { invalid.Reason = "weak/distorted tone or unequal channel frequencies"; return invalid; }
+            { invalid.Reason = "no coherent shared tone (check signal, rate or window)"; return invalid; }
+            // Equal-frequency tones have ONE relative phase across the
+            // window. If the relative phase rotates between its two halves,
+            // a single static angle would be misleading even if a short
+            // joint fit happens to meet the residual threshold. These
+            // halves are independent real samples, not interpolated edges.
+            int mid = n / 2;
+            Fit early = Evaluate(first, second, start, mid, fs, bestHz);
+            Fit late = Evaluate(first, second, start + mid, n - mid, fs, bestHz);
+            if (!early.Ok || !late.Ok || early.Quality1 < 0.65 || early.Quality2 < 0.65
+                || late.Quality1 < 0.65 || late.Quality2 < 0.65)
+            { invalid.Reason = "tone not stable across the window"; return invalid; }
+            double drift = Math.Atan2(
+                Math.Sin((late.Phase1 - late.Phase2) - (early.Phase1 - early.Phase2)),
+                Math.Cos((late.Phase1 - late.Phase2) - (early.Phase1 - early.Phase2)));
+            if (Math.Abs(drift) > 20.0 * Math.PI / 180.0)
+            { invalid.Reason = "relative phase changes across the window (check frequencies)"; return invalid; }
             double angle = Math.Atan2(Math.Sin(best.Phase1 - best.Phase2),
                                       Math.Cos(best.Phase1 - best.Phase2));
             return new Result { Valid = true, Degrees = angle * 180.0 / Math.PI,
-                FrequencyHz = bestHz, Reason = "" };
+                FrequencyHz = bestHz, FitQuality = best.Score, Reason = "" };
         }
 
         private static bool Finite(double value)

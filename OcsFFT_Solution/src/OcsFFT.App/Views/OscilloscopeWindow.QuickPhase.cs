@@ -73,9 +73,10 @@ namespace Enf.OcsFFT.App.Views
             double f2 = _measurements[1].FrequencyHz(fs);
             if (!(f1 > 0) && !(f2 > 0))
             { QuickPhaseText.Text = "Δφ — (waiting for frequency)"; _quickPhaseHasValue = false; return; }
-            if (f1 > 0 && f2 > 0 && Math.Abs(f1 - f2) > 0.10 * Math.Max(f1, f2))
-            { QuickPhaseText.Text = "Δφ — (channel frequencies disagree)"; _quickPhaseHasValue = false; return; }
-            double hint = f1 > 0 && f2 > 0 ? 0.5 * (f1 + f2) : Math.Max(f1, f2);
+            // These are edge-counter HINTS, not independent proof that the
+            // paired waveforms have unequal fundamentals. One counter can
+            // double-count noise or harmonics. Try each hint against the
+            // same real paired samples and require a coherent common fit.
             double[] ch1, ch2;
             // The mirror's two locks give ONE common wire grid, not two
             // independently tail-aligned channel windows. Full-rate within
@@ -104,7 +105,7 @@ namespace Enf.OcsFFT.App.Views
             Task.Run(() =>
             {
                 ScopePhaseDifference.Result result;
-                try { result = ScopePhaseDifference.Estimate(ch1, ch2, fs, hint); }
+                try { result = ScopePhaseDifference.Estimate(ch1, ch2, fs, f1, f2); }
                 catch (Exception ex) { result = new ScopePhaseDifference.Result { Reason = ex.GetType().Name }; }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
