@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Core.Devices
         {
             double before = _effectiveKernelHz;
             _siliconRevision = revisionId;
-            _effectiveKernelHz = RevisionHalvesKernel(revisionId)
+            _effectiveKernelHz = revisionId == 0 || RevisionHalvesKernel(revisionId)
                 ? AdcKernelHz / 2.0
                 : AdcKernelHz;
             return before != _effectiveKernelHz;
@@ -116,6 +116,43 @@ namespace Enf.OcsFFT.Core.Devices
         /// column) in tenths of a cycle, ascending. Index 0..7 is ALSO
         /// the UI combo's order and the SMPR field's own encoding.</summary>
         public static readonly int[] CyclesX10 = { 15, 25, 85, 165, 325, 645, 3875, 8105 };
+
+        /// <summary>Only this identified ENF STM32H743 front end uses this
+        /// clock tree and SMP ladder. An absent/unknown identity or an FPGA
+        /// cannot inherit an H7 register simply because its rate is low.
+        /// The legacy "ENF board" identity comes from a successful GET_INFO,
+        /// not from the disconnected/offline UI fallback.</summary>
+        public static bool IsKnownEnfH743(DeviceCapabilities caps)
+        {
+            return caps != null && caps.DeviceId != null
+                && (caps.DeviceId.StartsWith("ENF-H743", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(caps.DeviceId, "ENF board", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Choose the longest H7 aperture that leaves at least 5%
+        /// conversion headroom AND keeps aperture -3 dB bandwidth at least
+        /// 1.2 times Nyquist. The rate is the RAW ADC pace (not the transfer
+        /// decimation output rate). For rates at the hardware ceiling where
+        /// no rung can provide 5% reserve, return the fastest legal rung;
+        /// the caller still applies the hard MaxRateHz refusal. No rate-only
+        /// policy can guarantee settling for an unknown high-impedance source.
+        /// AN5354: t_conv = t_sample + N/2 + 0.5; AN2834: H7 SMP ladder.
+        /// The reserve and bandwidth factors are our conservative policy,
+        /// not ST-guaranteed source-impedance specifications.</summary>
+        public static int AutoCyclesX10(double rawRateHz, int resolutionBits)
+        {
+            ConversionCycles(resolutionBits); // refuse unsupported resolutions
+            if (double.IsNaN(rawRateHz) || double.IsInfinity(rawRateHz) || rawRateHz <= 0)
+                throw new ArgumentOutOfRangeException("rawRateHz");
+            for (int i = CyclesX10.Length - 1; i >= 0; i--)
+            {
+                int rung = CyclesX10[i];
+                if (rawRateHz <= MaxRateHz(rung, resolutionBits) * 0.95
+                    && ApertureMinus3DbHz(rung) >= rawRateHz * 0.6)
+                    return rung;
+            }
+            return CyclesX10[0];
+        }
 
         /// <summary>The sampling switch's resistance and the sampling
         /// capacitor (datasheet C = 4 pF; R ≈ 2 kΩ measured) — the

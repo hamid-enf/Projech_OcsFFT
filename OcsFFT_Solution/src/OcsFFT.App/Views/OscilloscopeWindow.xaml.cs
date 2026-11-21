@@ -3579,15 +3579,98 @@ namespace Enf.OcsFFT.App.Views
             UpdateSampleTimeHint();
         }
 
-        /// <summary>R278: the ADC sampling time — the H7 ladder's rung the
-        /// SMP combo holds, in tenths of a cycle. Index 2 = 8.5 cycles =
-        /// the P1 hardcode, so a fresh app and an old flash agree at the
-        /// default.</summary>
+        // The manual override belongs to an identified board, not to an
+        // offline/FPGA session. The combo is a readout in Auto, an input only
+        // after the user deliberately unchecks Auto in the advanced drawer.
+        private bool _manualAdcSampleTime;
+        private bool _sampleTimeUiUpdating;
+        private Enf.OcsFFT.Transport.EnfDevice _sampleTimeBoard;
+        private bool? _sampleTimeSupportAtLastUiSync;
+
+        private bool HasKnownH743()
+        {
+            var board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            return board != null && AdcSampleTimeTable.IsKnownEnfH743(board.Capabilities);
+        }
+
+        private bool HasUsableSampleTimeControl()
+        {
+            var board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            return board != null && AdcSampleTimeTable.IsKnownEnfH743(board.Capabilities)
+                && board.SampleTimeControlSupported != false;
+        }
+
         private int AdcSampleTimeX10()
         {
+            if (!HasKnownH743()) return 0; // no H7 sampling-time register
+            if (!HasUsableSampleTimeControl()) return 85; // old firmware's fixed aperture
+            if (!_manualAdcSampleTime)
+                return AdcSampleTimeTable.AutoCyclesX10(
+                    Math.Max(3700.0, SelectedSampleRate()), AdcResolutionBits());
             int index = AdcSampleTimeCombo == null ? 2 : AdcSampleTimeCombo.SelectedIndex;
             if (index < 0 || index >= AdcSampleTimeTable.CyclesX10.Length) index = 2;
             return AdcSampleTimeTable.CyclesX10[index];
+        }
+
+        private void SyncSampleTimeUi()
+        {
+            if (AdcSampleTimeCombo == null || AdcSampleAutoCheck == null) return;
+            var board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            bool? firmwareSupport = board == null ? null : board.SampleTimeControlSupported;
+            if (!object.ReferenceEquals(_sampleTimeBoard, board))
+            {
+                // A replacement board must never inherit the old manual aperture.
+                _sampleTimeBoard = board;
+                _manualAdcSampleTime = false;
+            }
+            if (_sampleTimeSupportAtLastUiSync != firmwareSupport)
+            {
+                // First successful echo confirms the user's manual choice;
+                // only an old flash with no SMP echo invalidates that choice.
+                if (firmwareSupport == false) _manualAdcSampleTime = false;
+                _sampleTimeSupportAtLastUiSync = firmwareSupport;
+            }
+            bool supported = HasUsableSampleTimeControl();
+            _sampleTimeUiUpdating = true;
+            try
+            {
+                ExpertSampleTimeExpander.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+                if (!supported) ExpertSampleTimeExpander.IsExpanded = false;
+                AdcSampleAutoCheck.IsChecked = !_manualAdcSampleTime;
+                AdcSampleTimeCombo.IsEnabled = supported && _manualAdcSampleTime;
+                if (supported && !_manualAdcSampleTime)
+                    AdcSampleTimeCombo.SelectedIndex = Array.IndexOf(
+                        AdcSampleTimeTable.CyclesX10, AdcSampleTimeX10());
+                if (AdcSampleTimeStatusText != null)
+                {
+                    int rung = supported ? AdcSampleTimeX10() : 0;
+                    double rawRate = Math.Max(3700.0, SelectedSampleRate());
+                    double hardMax = supported ? AdcSampleTimeTable.MaxRateHz(rung, AdcResolutionBits()) : 0;
+                    AdcSampleTimeStatusText.Text = supported
+                        ? (_manualAdcSampleTime ? "Manual" : "Auto") + ": "
+                            + AdcSampleTimeTable.Label(rung) + " at " + FormatRate(rawRate)
+                            + "S/s raw ADC pace · " + AdcResolutionBits().ToString(CultureInfo.InvariantCulture)
+                            + " bit · hard conversion max " + FormatRate(hardMax) + "S/s"
+                            + (rawRate > hardMax ? " — INVALID: lower rate or shorten aperture." : "")
+                            + " · aperture −3 dB " + FormatRate(AdcSampleTimeTable.ApertureMinus3DbHz(rung)) + "Hz."
+                            + " Auto seeks 5% conversion headroom and 20% above Nyquist where possible;"
+                            + (AdcSampleTimeTable.MaxSourceImpedanceOhms(rung, AdcResolutionBits()) <= 0
+                                ? " WARNING: even a 0-ohm source may not settle to half an LSB at this bit depth under the typical RC model; lower rate for a longer aperture."
+                                : "")
+                            + " Source impedance is UNKNOWN, so high-impedance probes need manual review/lower rate."
+                        : "";
+                }
+            }
+            finally { _sampleTimeUiUpdating = false; }
+        }
+
+        private void OnAdcSampleAutoChanged(object sender, RoutedEventArgs e)
+        {
+            if (_sampleTimeUiUpdating || !HasUsableSampleTimeControl()) return;
+            _manualAdcSampleTime = AdcSampleAutoCheck.IsChecked != true;
+            SyncSampleTimeUi();
+            UpdateSampleTimeHint();
+            ConfigChanged(); // applies on next Run; never mutates an active ADC
         }
 
         /// <summary>R278 (his sample-time order — the smart coupling): one
@@ -3631,7 +3714,10 @@ namespace Enf.OcsFFT.App.Views
             // ran at exactly half the paced rate while the host labelled it
             // 2 MS/s, which is why a 200 kHz DAC tone read 400 kHz. The
             // capability can only ever LOWER this ceiling, never raise it.
-            double siliconCeiling = AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits());
+            double siliconCeiling = HasKnownH743()
+                ? AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits())
+                : (dev != null && dev.Capabilities != null && dev.Capabilities.MaxSampleRateHz > 0
+                    ? dev.Capabilities.MaxSampleRateHz : Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz);
             if (dev != null && dev.Capabilities != null
                 && dev.Capabilities.MaxSampleRateHz > 0
                 && dev.Capabilities.MaxSampleRateHz < siliconCeiling)
@@ -3664,6 +3750,7 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateSampleTimeHint()
         {
             if (AdcSampleTimeCombo == null || DisplayHint == null) return;
+            SyncSampleTimeUi();
             int enabled = CountEnabledChannels();
             double ceiling = CurrentStartRateCeilingHz(enabled == 0 ? 1 : enabled);
             double ask = SelectedSampleRate();
@@ -3672,10 +3759,15 @@ namespace Enf.OcsFFT.App.Views
             if (mode != Enf.OcsFFT.Transport.EnfProtocol.TmRaw)
                 path += " ÷" + SelectedTransferK().ToString(CultureInfo.InvariantCulture);
             DisplayHint.Text = AdcResolutionBits().ToString(CultureInfo.InvariantCulture)
-                + " bit · " + AdcSampleTimeTable.Label(AdcSampleTimeX10())
+                + " bit" + (HasKnownH743()
+                    ? " · sampling " + (HasUsableSampleTimeControl()
+                        ? (_manualAdcSampleTime ? "manual " : "Auto ") : "fixed by old firmware ")
+                        + AdcSampleTimeTable.Label(AdcSampleTimeX10())
+                    : "")
                 + " · " + enabled.ToString(CultureInfo.InvariantCulture) + " ch · " + path
                 + " · max " + FormatRate(ceiling) + "S/s"
-                + (AdcSampleTimeTable.SiliconRevisionId == 0 ? " (safe 18 MHz until MCU revision known)" : "")
+                + (HasKnownH743() && AdcSampleTimeTable.SiliconRevisionId == 0
+                    ? " (safe 18 MHz until MCU revision known)" : "")
                 + (ask > ceiling && enabled > 0
                     ? "  ⚠ " + FormatRate(ask) + "S/s cannot start: lower rate, channels, resolution or use XFER."
                     : "");
@@ -3864,9 +3956,10 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAdcSampleTimeChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (AdcSampleTimeCombo == null || DisplayHint == null) return;   // during InitializeComponent
+            if (AdcSampleTimeCombo == null || DisplayHint == null || _sampleTimeUiUpdating
+                || !_manualAdcSampleTime || !HasUsableSampleTimeControl()) return;
             UpdateSampleTimeHint();
-            ConfigChanged();   // the next Run's SET carries the rung (TagSampleTime)
+            ConfigChanged();   // the next Run's SET carries the manual rung
         }
 
         /// <summary>R262 (the FPS ask): the capture-overview strip's toggle —
@@ -8074,7 +8167,8 @@ namespace Enf.OcsFFT.App.Views
             config["acq.avgcount"] = _avgCount;   // the EFFECTIVE N (the box's own [2,512] clamp) — bit-identical on the re-save
             config["acq.sinc"] = Math.Max(0, SincCombo.SelectedIndex);
             config["acq.memdepth"] = Math.Max(0, MemoryCombo.SelectedIndex);
-            config["adc.smp"] = Math.Max(0, AdcSampleTimeCombo.SelectedIndex);
+            config["adc.smp.mode"] = _manualAdcSampleTime && HasUsableSampleTimeControl() ? 1 : 0;
+            config["adc.smp"] = Math.Max(0, AdcSampleTimeCombo.SelectedIndex); // legacy value; Auto remains Auto on restore
             config["xfer.mode"] = Math.Max(0, TransferModeCombo.SelectedIndex);
             config["xfer.k"] = TransferModeCombo.SelectedIndex <= 0
                 ? 1   // K is 1 BY LAW on RAW — the run-start path forces it, and the disabled combo's STALE index never rides the file
@@ -8330,7 +8424,22 @@ namespace Enf.OcsFFT.App.Views
             }
             if (config.ContainsKey("acq.sinc")) SincCombo.SelectedIndex = (int)CfgDouble(config, "acq.sinc", 0);
             if (config.ContainsKey("acq.memdepth")) MemoryCombo.SelectedIndex = (int)CfgDouble(config, "acq.memdepth", 1);
-            if (config.ContainsKey("adc.smp")) AdcSampleTimeCombo.SelectedIndex = (int)CfgDouble(config, "adc.smp", 2);
+            _sampleTimeUiUpdating = true;
+            try
+            {
+                if (config.ContainsKey("adc.smp"))
+                    AdcSampleTimeCombo.SelectedIndex = Math.Max(0, Math.Min(7,
+                        (int)CfgDouble(config, "adc.smp", 2)));
+                // Old files saved the default 8.5 rung without an Auto/Manual
+                // distinction. They migrate to Auto, not to a hidden override.
+                _sampleTimeBoard = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+                _sampleTimeSupportAtLastUiSync = _sampleTimeBoard == null
+                    ? null : _sampleTimeBoard.SampleTimeControlSupported;
+                _manualAdcSampleTime = HasUsableSampleTimeControl()
+                    && CfgDouble(config, "adc.smp.mode", 0) == 1;
+            }
+            finally { _sampleTimeUiUpdating = false; }
+            SyncSampleTimeUi();
             if (config.ContainsKey("xfer.mode"))
             {
                 TransferModeCombo.SelectedIndex = (int)CfgDouble(config, "xfer.mode", 0);   // fires the handler: RAW pins + disables K
@@ -8680,13 +8789,14 @@ namespace Enf.OcsFFT.App.Views
             // AdcSampleTimeTable re-derives the ceiling from it; here a dial
             // the NOMINAL law allows but the SILICON does not is clamped
             // (with a sentence in the status line), never armed at half rate.
+            if (HasKnownH743())
             {
                 int clampBits = AdcResolutionBits();
                 int clampSmp = AdcSampleTimeX10();
                 double nominalLaw = AdcSampleTimeTable.AdcKernelHz
                     / (clampSmp / 10.0 + AdcSampleTimeTable.ConversionCycles(clampBits));
                 double effectiveLaw = AdcSampleTimeTable.MaxRateHz(clampSmp, clampBits);
-                if (effectiveLaw < nominalLaw - 1.0 && fs > effectiveLaw)
+                if (!_manualAdcSampleTime && effectiveLaw < nominalLaw - 1.0 && fs > effectiveLaw)
                 {
                     double clamped = Math.Floor(effectiveLaw * 0.998);
                     _runKernelClampNotice = "ADC kernel " +
@@ -8726,7 +8836,7 @@ namespace Enf.OcsFFT.App.Views
                     + FormatRate(fs) + "S/s. Turn the DECADE stair down and Run.";
                 return false;
             }
-            else if (fs > AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()))
+            else if (HasKnownH743() && fs > AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()))
             {
                 // R278 (his sample-time order — the smart rate coupling):
                 // a pace the chosen sampling window cannot keep would ask
@@ -8750,7 +8860,8 @@ namespace Enf.OcsFFT.App.Views
                     + "S/s but the " + AdcSampleTimeTable.Label(smpX10)
                     + " sampling window tops out at " + FormatRate(ceiling)
                     + "S/s at " + bits.ToString(CultureInfo.InvariantCulture)
-                    + " bit (the 36 MHz kernel's own law: t_conv = t_sample + N/2 + 0.5). "
+                    + " bit (the " + FormatRate(AdcSampleTimeTable.EffectiveKernelHz)
+                    + "Hz effective kernel: t_conv = t_sample + N/2 + 0.5). "
                     + (fits > 0
                         ? "Set SMP to " + AdcSampleTimeTable.Label(fits) + " or shorter, or turn the rate down."
                         : "Turn the rate down — no rung of the ladder paces this rate at this resolution.");
@@ -8815,10 +8926,12 @@ namespace Enf.OcsFFT.App.Views
                 if (fs > siliconMaxHz)
                 {
                     error = "ENF board: " + FormatRate(fs) + "S/s at "
-                        + reqBits.ToString(CultureInfo.InvariantCulture) + "-bit / "
-                        + AdcSampleTimeTable.Label(AdcSampleTimeX10())
-                        + " exceeds the ADC conversion ceiling (" + FormatRate(siliconMaxHz)
-                        + "S/s). Lower the sample rate, use a shorter sampling time, or select 8/10/12-bit.";
+                        + reqBits.ToString(CultureInfo.InvariantCulture) + "-bit"
+                        + (HasKnownH743() ? " / " + AdcSampleTimeTable.Label(AdcSampleTimeX10()) : "")
+                        + " exceeds the board's acquisition ceiling (" + FormatRate(siliconMaxHz)
+                        + "S/s). Lower the sample rate"
+                        + (HasKnownH743() ? ", use a shorter sampling time" : "")
+                        + ", or select a supported resolution.";
                     return false;
                 }
                 if (!Enf.OcsFFT.Transport.EnfStreamLimits.FitsLinkBudget(
@@ -8849,7 +8962,9 @@ namespace Enf.OcsFFT.App.Views
                 // >1 MS/s bench twisted with no trace in the log).
                 _runAcqCensusToken = " adc="
                     + AdcResolutionBits().ToString(CultureInfo.InvariantCulture) + "b/"
-                    + (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"
+                    + (HasKnownH743()
+                        ? (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"
+                        : "")
                     + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
                     + (xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
                         ? "" : " \u00f7" + xferK.ToString(CultureInfo.InvariantCulture))
@@ -8892,6 +9007,7 @@ namespace Enf.OcsFFT.App.Views
                     try
                     {
                         board = Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link);
+                        UpdateSampleTimeHint(); // identify the board before choosing its Auto aperture
                     }
                     catch (Exception ex)
                     {
@@ -8947,6 +9063,15 @@ namespace Enf.OcsFFT.App.Views
                     if (caps == null || caps.Channels.Count == 0)
                     {
                         error = "ENF board: the board reported no channels.";
+                    }
+                    else if (AdcSampleTimeTable.IsKnownEnfH743(caps)
+                        && fs > AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()))
+                    {
+                        error = "STM32 ADC: " + FormatRate(fs) + "S/s exceeds the "
+                            + AdcSampleTimeTable.Label(AdcSampleTimeX10())
+                            + " sampling aperture's conversion limit ("
+                            + FormatRate(AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()))
+                            + "S/s); lower the rate or resolution.";
                     }
                     else
                     {
@@ -13675,6 +13800,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnStatusTick(object sender, EventArgs e)
         {
             TickQuickPhase(); // independent of the optional footer/status formatter
+            var sampleTimeBoard = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            if (!object.ReferenceEquals(_sampleTimeBoard, sampleTimeBoard)
+                || _sampleTimeSupportAtLastUiSync != (sampleTimeBoard == null
+                    ? null : sampleTimeBoard.SampleTimeControlSupported))
+                UpdateSampleTimeHint(); // another window connected/replaced or identified old flash
             Enf.OcsFFT.Core.UiStallTrail.Mark("ui-tick");   // R282at-B9: the census/status timer's own beat (the t=33 skip class — the timer starves inside a long handler)
             if (_running && _runDevice != null
                 && Workbench.Current.IsDisabled(WorkbenchInstruments.Oscilloscope))

@@ -158,10 +158,35 @@ namespace Enf.OcsFFT.Transport
                 var reqFast = new AcquisitionRequest { SampleRateHz = 16000000, ResolutionBits = 16, SampleTimeCyclesX10 = 15 };
                 reqFast.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 devUsb.Configure(reqFast);
+                byte[] fpgaSet; byte fpgaSeq;
+                List<KeyValuePair<byte, byte[]>> fpgaTlvs;
+                byte[] unwantedSmp;
+                bool noH7Tag = fakeUsb.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out fpgaSet, out fpgaSeq)
+                    && EnfProtocol.TryParseTlvs(fpgaSet, 0, fpgaSet.Length, out fpgaTlvs)
+                    && !EnfProtocol.TryFindTlv(fpgaTlvs, EnfProtocol.TagSampleTime, out unwantedSmp);
                 SelfTest.Check(devUsb.Capabilities.LinkBudgetBytesPerSecond == 40000000L
                     && devUsb.Capabilities.MaxSampleRateHz == 24000000.0
-                    && devUsb.State == DeviceState.Armed,
-                    "Future 480 Mbps USB / external ADC scaling: TagLinkBudgetBps=40 MB/s permits 1 ch @ 16 MS/s 16-bit");
+                    && devUsb.State == DeviceState.Armed && noH7Tag
+                    && devUsb.EchoedAcqSummary.IndexOf(" c", StringComparison.Ordinal) < 0,
+                    "Future FPGA/external ADC: 16 MS/s allowed, no STM32 SMP TLV or H7 readout");
+            }
+            using (var oldFlash = new FakeEnfBoard { OmitSampleTimeEcho = true })
+            using (var devOld = new EnfDevice(oldFlash, oldFlash.Source, null))
+            {
+                devOld.Open();
+                var first = new AcquisitionRequest { SampleRateHz = 20000, SampleTimeCyclesX10 = 8105 };
+                first.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                devOld.Configure(first);
+                bool identified = devOld.SampleTimeControlSupported == false
+                    && devOld.SampleTimeNotEchoed;
+                var next = new AcquisitionRequest { SampleRateHz = 1000000, SampleTimeCyclesX10 = 8105 };
+                next.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                devOld.Configure(next); // must use 8.5 c, not enforce stale 810.5 c
+                SelfTest.Check(identified && devOld.State == DeviceState.Armed
+                    && devOld.SampleTimeControlSupported == false
+                    && devOld.EchoedAcqSummary.Contains("8.5 c")
+                    && !devOld.SampleTimeNotEchoed,
+                    "Old STM32 flash: missing SMP echo disables control and subsequent runs use its fixed 8.5 c ceiling");
             }
         }
 
@@ -1989,6 +2014,7 @@ namespace Enf.OcsFFT.Transport
         public bool Silent;
         public bool DoubleRespond;   // R62 (S1-16's cache law): re-emit every response twice — the straggler laws must survive it
         public bool CorruptEcho;
+        public bool OmitSampleTimeEcho; // old STM32 firmware skips the optional SMP tag
         // Configurable descriptors test parsing/handshake only; this fake does
         // not claim to implement a future board's acquisition engine.
         public string BoardId = "ENF-H743";
@@ -2256,6 +2282,19 @@ namespace Enf.OcsFFT.Transport
                             }
                             o += 2 + len;
                         }
+                    }
+                    if (OmitSampleTimeEcho)
+                    {
+                        var oldFlashEcho = new List<byte>();
+                        for (int i = 0; i + 2 <= echo.Length; )
+                        {
+                            int end = i + 2 + echo[i + 1];
+                            if (end > echo.Length) break;
+                            if (echo[i] != EnfProtocol.TagSampleTime)
+                                for (int j = i; j < end; j++) oldFlashEcho.Add(echo[j]);
+                            i = end;
+                        }
+                        echo = oldFlashEcho.ToArray();
                     }
                     if (CorruptEcho && echo.Length > 4)
                     {

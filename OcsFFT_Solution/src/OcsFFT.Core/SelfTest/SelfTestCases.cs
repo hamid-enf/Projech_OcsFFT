@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -40871,9 +40871,36 @@ steps:
             SelfTest.Check(AdcSampleTimeTable.RevisionHalvesKernel(0x2003u)
                 && AdcSampleTimeTable.EffectiveKernelHz == 18.0e6,
                 "unknown/Rev V ADC kernel defaults to a conservative 18 MHz");
+            AdcSampleTimeTable.SetSiliconRevision(0); // a START diagnostic may report no revision
+            SelfTest.Check(AdcSampleTimeTable.EffectiveKernelHz == 18.0e6
+                && AdcSampleTimeTable.SiliconRevisionId == 0,
+                "an unknown revision reported by START must not promote the ADC clock to 36 MHz");
+            SelfTest.Check(AdcSampleTimeTable.AutoCyclesX10(10000, 16) == 8105
+                && AdcSampleTimeTable.AutoCyclesX10(20000, 16) == 3875
+                && AdcSampleTimeTable.AutoCyclesX10(100000, 16) == 645
+                && AdcSampleTimeTable.AutoCyclesX10(200000, 16) == 645
+                && AdcSampleTimeTable.AutoCyclesX10(1000000, 16) == 85
+                && AdcSampleTimeTable.AutoCyclesX10(1020000, 16) == 25
+                && AdcSampleTimeTable.AutoCyclesX10(2000000, 8) == 25,
+                "Auto SMP at unknown revision: long at slow pace, 8.5 c at 1 M/16b, bounded transition at 1.02 M, shorter at 2 M/8b");
+            bool badAutoRate = false;
+            try { AdcSampleTimeTable.AutoCyclesX10(double.NaN, 16); }
+            catch (ArgumentOutOfRangeException) { badAutoRate = true; }
+            SelfTest.Check(badAutoRate,
+                "Auto SMP refuses a non-finite requested raw rate");
+            SelfTest.Check(AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "ENF-H743" })
+                && AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "ENF board" })
+                && !AdcSampleTimeTable.IsKnownEnfH743(null)
+                && !AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "FPGA-TEST", Model = "STM32H743" })
+                && !AdcSampleTimeTable.IsKnownEnfH743(new DeviceCapabilities { DeviceId = "" }),
+                "SMP ownership: a successfully identified ENF H743 only; no FPGA, offline or conflicting model");
             try
             {
             AdcSampleTimeTable.SetSiliconRevision(AdcSampleTimeTable.RevisionIdY);
+            SelfTest.Check(AdcSampleTimeTable.AutoCyclesX10(1000000, 16) == 165
+                && AdcSampleTimeTable.AutoCyclesX10(20000, 16) == 8105
+                && AdcSampleTimeTable.AutoCyclesX10(2000000, 16) == 85,
+                "Auto SMP recomputes from the identified 36 MHz revision without changing the raw sample-rate dial");
             SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxRateHz(85, 16) - 36000000.0 / 17.0) < 0.01,
                 "the ceiling at the P1 default: 8.5 c + 16 bit = 2 117 647 S/s (36 MHz / 17 cycles — the number the 2.0 M cap always sat under)");
             SelfTest.Check(Math.Abs(AdcSampleTimeTable.MaxRateHz(8105, 16) - 360000000.0 / 8190.0) < 0.01,

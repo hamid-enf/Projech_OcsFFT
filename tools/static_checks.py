@@ -29505,7 +29505,7 @@ def check_r282am_round():
     if scope.count('_runAcqCensusToken = " adc="') != 1:
         problems.append("the token's builder must exist exactly once")
     for token in ('+ AdcResolutionBits().ToString(CultureInfo.InvariantCulture) + "b/"',
-                  '+ (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"',
+                  '? (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"',
                   'Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)'):
         if token not in scope:
             problems.append("the census token lost a pin (missing %r)" % token)

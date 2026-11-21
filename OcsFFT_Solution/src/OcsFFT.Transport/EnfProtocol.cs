@@ -1456,11 +1456,11 @@ namespace Enf.OcsFFT.Transport
                 VrefUv == 0
                     ? null
                     : EnfProtocol.TlvU32(EnfProtocol.TagVrefUv, VrefUv),
-                // R278: always sent — an old flash skips the unknown
-                // tag by its own config law; a new one arms the SMPR
-                // register with it. u16 tenths-of-a-cycle, self-
-                // describing (no shared index table to drift).
-                EnfProtocol.TlvU16(EnfProtocol.TagSampleTime, (ushort)SampleTimeX10),
+                // H743 only: 0 omits the STM32 SMPR register entirely on
+                // other identified devices (FPGA/external ADC). The H743
+                // still sends a legal rung; old flashes ignore it safely.
+                SampleTimeX10 == 0 ? null
+                    : EnfProtocol.TlvU16(EnfProtocol.TagSampleTime, (ushort)SampleTimeX10),
                 // R185: send TagAdcPacing (0x52) only when non-default (1 = Independent TIM6/8/3)
                 // so Shared TIM6_TRGO (0) keeps all R278..R184 SET_ACQ_CONFIG golden frames byte-exact.
                 AdcPacing == 0

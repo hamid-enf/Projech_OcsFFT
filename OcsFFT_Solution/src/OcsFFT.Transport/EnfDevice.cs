@@ -594,6 +594,11 @@ namespace Enf.OcsFFT.Transport
         /// reads this to say so honestly instead of pretending the rung
         /// applied; a fresh flash echoes the tag and this stays false.</summary>
         private bool _sampleTimeNotEchoed;
+        private bool? _sampleTimeControlSupported; // null until the first verified H743 SET echo
+        public bool? SampleTimeControlSupported
+        {
+            get { lock (_gate) { return _sampleTimeControlSupported; } }
+        }
 
         /// <summary>R64 (S1-19): the getter takes the gate — the group
         /// (mode, K, rates, summary, this flag) is written under ONE lock
@@ -1096,6 +1101,10 @@ namespace Enf.OcsFFT.Transport
                     _options.CommandTimeoutMs, 2);
                 RequireOk(info, "GET_INFO");
                 _caps = BuildCapabilities(info.Body, fw);
+                lock (_gate) _sampleTimeControlSupported = null;
+                // The revision cache is process-wide. An earlier board's
+                // 36 MHz proof cannot authorize a new board's first Run.
+                AdcSampleTimeTable.ResetSiliconRevision();
                 _packedRawWidths = ReadPackedRawWidths(info.Body);
             }
             catch (Exception)
@@ -1199,13 +1208,14 @@ namespace Enf.OcsFFT.Transport
                     "The ENF board's ADCs run the H7's native 8/10/12/14/16 bits — requested "
                     + bits.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".");
             }
-            // R278 (his sample-time order): 0 = the board default (8.5
-            // cycles); anything else must be a rung of the H7 ladder — an
-            // honest refusal beats a silent snap (the resolution's own
-            // law, applied to the sampling window).
-            int smpX10 = request.SampleTimeCyclesX10;
-            if (smpX10 == 0) smpX10 = 85;
-            if (smpX10 != 15 && smpX10 != 25 && smpX10 != 85 && smpX10 != 165
+            // The H743 ladder is a silicon register, not a generic
+            // acquisition option. An identified non-H743 device gets no SMP
+            // TLV or H7 rate ceiling even if a stale session requested one.
+            bool h743 = AdcSampleTimeTable.IsKnownEnfH743(_caps);
+            int smpX10 = h743 ? request.SampleTimeCyclesX10 : 0;
+            if (h743 && (SampleTimeControlSupported == false || smpX10 == 0))
+                smpX10 = 85; // verified old firmware always uses its fixed 8.5 c
+            if (h743 && smpX10 != 15 && smpX10 != 25 && smpX10 != 85 && smpX10 != 165
                 && smpX10 != 325 && smpX10 != 645 && smpX10 != 3875 && smpX10 != 8105)
             {
                 throw new ArgumentException(
@@ -1274,9 +1284,9 @@ namespace Enf.OcsFFT.Transport
             }
 
             // R64 (S2-05 — the defense in depth): enforce real silicon SAR
-            // conversion time ceiling for internal STM32 ADCs (when the board
-            // reports internal STM32 bounds <= 6 MS/s).
-            if (_caps == null || _caps.MaxSampleRateHz <= EnfDeviceOptions.RateCeilingHz)
+            // conversion time ceiling for the identified STM32H743 only;
+            // an FPGA with a coincidentally low advertised rate is not an H7.
+            if (h743)
             {
                 double sampleTimeCeilingHz = AdcSampleTimeTable.MaxRateHz(smpX10, bits);
                 if (request.SampleRateHz > sampleTimeCeilingHz)
@@ -1369,7 +1379,12 @@ namespace Enf.OcsFFT.Transport
             // flash echoes the rung and a REAL mismatch is fatal (the
             // same stale-answer trap the other values close).
             bool sampleTimeNotEchoedR64;
-            if (echoed.SampleTimeEchoed)
+            if (!h743)
+            {
+                // A non-STM32 board has no SMPR contract to confirm.
+                sampleTimeNotEchoedR64 = false;
+            }
+            else if (echoed.SampleTimeEchoed)
             {
                 sampleTimeNotEchoedR64 = false;
                 if (echoed.SampleTimeX10 != config.SampleTimeX10)
@@ -1417,11 +1432,13 @@ namespace Enf.OcsFFT.Transport
                               System.Globalization.CultureInfo.InvariantCulture) + " Hz)"
                     : "") + " · "
                 + echoed.ResolutionBits.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture) + "-bit · "
-                + (echoed.SampleTimeX10 / 10.0).ToString("0.0",
-                    System.Globalization.CultureInfo.InvariantCulture) + " c"
-                + (echoed.SampleTimeEchoed
-                    ? "" : " (the flash's default — its echo carried no SMP tag)")
+                    System.Globalization.CultureInfo.InvariantCulture) + "-bit"
+                + (h743
+                    ? " · " + (echoed.SampleTimeX10 / 10.0).ToString("0.0",
+                        System.Globalization.CultureInfo.InvariantCulture) + " c"
+                        + (echoed.SampleTimeEchoed
+                            ? "" : " (the flash's default — its echo carried no SMP tag)")
+                    : "")
                 + " · " + ChannelMaskText(echoed.ChannelsMask)
                 + (echoed.Transfer == EnfProtocol.TmRaw
                     ? " · XFER RAW" : " · XFER " + TransferModeText(echoed.Transfer)
@@ -1439,6 +1456,7 @@ namespace Enf.OcsFFT.Transport
                 // R64 (S1-19): one gate hold — every view of this group is
                 // a state that actually was.
                 _sampleTimeNotEchoed = sampleTimeNotEchoedR64;
+                _sampleTimeControlSupported = h743 ? (bool?)echoed.SampleTimeEchoed : null;
                 _lastAdcPacingEchoed = echoed.AdcPacingEchoed;
                 _transferMode = transferModeR64;
                 _decimK = decimKR64;

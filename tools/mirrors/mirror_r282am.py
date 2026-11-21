@@ -149,7 +149,7 @@ scope = read(SCOPE_PATH)
 builder_ok = (scope.count('private string _runAcqCensusToken = "";') == 1
               and scope.count('_runAcqCensusToken = " adc="') == 1
               and '+ AdcResolutionBits().ToString(CultureInfo.InvariantCulture) + "b/"' in scope
-              and '+ (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"' in scope
+              and '? (AdcSampleTimeX10() / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "c/"' in scope
               and 'Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)' in scope)
 
 
@@ -170,7 +170,7 @@ mode_at = scope.find('" mode=roll")')
 token_at = scope.find("+ _runAcqCensusToken", mode_at if mode_at >= 0 else 0)
 append_ok = (mode_at >= 0 and token_at > mode_at
              and '" mode=trg"' in scope and '" mode=roll"' in scope
-             and scope.count("_runAcqCensusToken") == 7)   # decl + clear x2 + build + census append + the R282an fence appends x2
+             and scope.count("_runAcqCensusToken") == 8)   # decl + clear x2 + build + 3 appends + packed-wire suffix
 check("M3 the token's law (bits b / smp c / xfer, K only off-RAW), frozen at Run "
       "after the sender gate, appended after the mode tag with the pinned mode "
       "literals verbatim — his ask reads %r, the MINMAX lifter %r"
