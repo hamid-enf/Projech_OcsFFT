@@ -17299,10 +17299,26 @@ namespace Enf.OcsFFT.App.Views
             if (anyWindow && _triggerMode)
             {
                 // Last triggered window (all channels that produced one).
+                int firstPreOut = 0;
                 for (int ch = 0; ch < _deepWindow.Length; ch++)
                 {
-                    if (_deepWindow[ch] == null || _deepWindow[ch].Length == 0) continue;
-                    channels.Add(_deepWindow[ch]);
+                    double[] window = _deepWindow[ch];
+                    if (window == null || window.Length == 0) continue;
+                    int preOut = _frozenPre[ch] - _frozenDrawnStart[ch];
+                    if (channels.Count > 0 && (window.Length != channels[0].Length || preOut != firstPreOut))
+                    {
+                        // A short triggered sibling can have fewer POST
+                        // samples (source exhausted). A stopped zoom can
+                        // also slice equal lengths from different starts.
+                        // The writers end-align, but the trigger origin
+                        // belongs to each window's START: neither case is
+                        // a shared row clock for CSV/JSON/MAT/WAV.
+                        names = new string[0];
+                        refusal = "Export refused: triggered channels have different lengths or trigger origins; end-aligning would mislabel sample times. Acquire a complete paired capture or disable one channel for a new capture.";
+                        return new double[0][];
+                    }
+                    if (channels.Count == 0) firstPreOut = preOut;
+                    channels.Add(window);
                     labels.Add("CH" + (ch + 1));
                 }
                 t0 = _lastWindowT0;
