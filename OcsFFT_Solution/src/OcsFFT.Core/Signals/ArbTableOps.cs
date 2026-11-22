@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / ArbTableOps.cs
 // ---------------------------------------------------------------------------
 // R223 (the arb editor goes dual): the deterministic TABLE OPERATIONS —
@@ -330,6 +330,11 @@ namespace Enf.OcsFFT.Core.Signals
             int found = 0;
             sample1 = 0;
             sample2 = n - 1;
+            if (table[n - 1] < mid && table[0] >= mid)
+            {
+                sample1 = 0;
+                found = 1;
+            }
             for (int i = 1; i < n; i++)
             {
                 if (table[i - 1] < mid && table[i] >= mid)

@@ -107,6 +107,11 @@ namespace Enf.OcsFFT.Core.Signals
                     fmtRate = ReadInt32(bytes, pos + 4);
                     fmtAlign = ReadInt16(bytes, pos + 12);
                     fmtBits = ReadInt16(bytes, pos + 14);
+                    if ((ushort)fmtFormat == 0xFFFE && size >= 40)
+                    {
+                        int subFmt = ReadInt16(bytes, pos + 24);
+                        if (subFmt == 1 || subFmt == 3) fmtFormat = subFmt;
+                    }
                 }
                 else if (id == "data")
                 {
