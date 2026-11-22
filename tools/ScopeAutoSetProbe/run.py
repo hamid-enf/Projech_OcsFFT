@@ -39,6 +39,16 @@ scan_stub = ('using System; using Enf.OcsFFT.Core.Signals; public class ScanStub
              + scan_method + '\npublic bool Read(bool prefer, out double[] data, out int first, out int last, out double rate) { return '
              + call + '; } }\n')
 if not a.baseline:
+    ring_helper = extract_method(app_source, 'private bool ReadAutoSetRingTail(')
+    file_helper = extract_method(app_source, 'private bool ReadAutoSetFileTail(')
+    # These legacy tests directly construct a ring (not via App's producer).
+    # Seed its synthetic ledger when assigning the fixture.
+    scan_stub = scan_stub.replace('public ScopeAcquisition.DeepRing[] _deepBuffer;',
+        'public ScopeAcquisition.DeepRing[] _ring; public ScopeAcquisition.DeepRing[] _deepBuffer { get { return _ring; } set { _ring=value; _deepFedTotalR65[0]=value == null ? 0 : value[0].Count; } } '
+        'private readonly object _deepContinuityGate = new object(); private long[] _deepFedTotalR65 = new long[1], _deepDroppedSeamR65 = {-1}; '
+        'private System.Collections.Generic.Queue<long>[] _deepSeamsR65 = {new System.Collections.Generic.Queue<long>()};')
+    scan_stub = scan_stub.replace('private object _loadedCapture;', 'private Enf.OcsFFT.Core.Capture.CaptureData _loadedCapture; private bool _deepWindowFullRate; private long _deepWindowFileStart,_loadedBigCount; private double[] _deepWindowFileSamples; private double _deepWindowFileRate; private bool IsLazyFileCapture {get{return _loadedCapture.Samples==null;}}')
+    scan_stub = 'using System.IO; using Enf.OcsFFT.Core.Capture;\n' + scan_stub.replace(scan_method, ring_helper + '\n' + file_helper + '\n' + scan_method)
     assert 'ReadAutoSetScan(ch, preferRing, fs, true, out scan' in method
 settings = dict(os.environ, DOTNET_SYSTEM_GLOBALIZATION_INVARIANT='1')
 if a.native_lib_dir:
@@ -51,6 +61,6 @@ with tempfile.TemporaryDirectory(prefix='scope-autoset-') as d:
     (out / 'probe.runtimeconfig.json').write_text('{"runtimeOptions":{"tfm":"netcoreapp3.1","framework":{"name":"Microsoft.NETCore.App","version":"' + a.runtime_dir.name + '"}}}')
     args = [a.dotnet, a.csc, '-nologo', '-noconfig', '-nostdlib+', '-target:exe', '-out:' + str(out / 'probe.dll')]
     args += ['-r:' + str(x) for x in a.runtime_dir.glob('*.dll')]
-    args += [str(out/'MeasurementMath.cs'),str(out/'AutoSetPlan.cs'),str(out/'ScopeAcquisition.cs'),str(out/'ScanStub.cs'), str(ROOT/'tools/ScopeAutoSetProbe/CaptureStub.cs'),str(ROOT/'tools/ScopeAutoSetProbe'/('Baseline.cs' if a.baseline else 'Program.cs'))]
+    args += [str(ROOT/'OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureGapBoundaries.cs'),str(out/'MeasurementMath.cs'),str(out/'AutoSetPlan.cs'),str(out/'ScopeAcquisition.cs'),str(out/'ScanStub.cs'), str(ROOT/'tools/ScopeAutoSetProbe/CaptureStub.cs'),str(ROOT/'tools/ScopeAutoSetProbe'/('Baseline.cs' if a.baseline else 'Program.cs'))]
     subprocess.run(args, env=settings, check=True)
     subprocess.run([a.dotnet, str(out / 'probe.dll')], env=settings, check=True)

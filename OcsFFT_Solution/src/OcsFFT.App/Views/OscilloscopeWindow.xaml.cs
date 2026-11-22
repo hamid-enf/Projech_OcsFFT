@@ -4888,9 +4888,9 @@ namespace Enf.OcsFFT.App.Views
         /// observed channel gets a fresh identity rather than one per sweep.</summary>
         internal static object NewAutoTapWindowIdentity() { return new object(); }
 
-        /// <summary>One contiguous wire segment for the low-rate AUTO
-        /// decimator. The ordinary Generate path SEWS frame holes together;
-        /// the carry must instead reset at each actual device index jump.</summary>
+        /// <summary>One contiguous wire segment for an AUTO window. The
+        /// ordinary Generate path SEWS frame holes together. For decimated
+        /// windows, carry must also reset at a device index jump.</summary>
         private static double[] PullAutoRawSegment(ISampleSource source, int want, out long wireStart)
         {
             wireStart = -1;
@@ -4968,7 +4968,13 @@ namespace Enf.OcsFFT.App.Views
                     }
                     chunk = _decimators[ch].Process(chunk, _decimFactor);
                 }
-                else chunk = _sources[ch].Generate(n);
+                else
+                {
+                    // Even without decimation a single AUTO window must not
+                    // sew distinct device segments into a uniform time grid.
+                    long wireStart;
+                    chunk = PullAutoRawSegment(_sources[ch], n, out wireStart);
+                }
                 if (chunk == null || chunk.Length == 0)
                 {
                     RetireMissingTriggeredChannel(ch);
@@ -20095,6 +20101,71 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private double[] _autoSetScanScratch;
 
+        // The planner's frequency must not bridge known wire gaps. Take the
+        // newest uninterrupted tail under the same lock as ring/ledger writes.
+        // Even when the queue was capped, its last discarded seam is enough:
+        // every seam after it remains in the ordered queue.
+        private bool ReadAutoSetRingTail(int ch, double baseRateHz,
+            out double[] scan, out int scan0, out int scan1, out double effectiveRateHz)
+        {
+            const int MaxScan = 65536;
+            scan = null; scan0 = 0; scan1 = -1; effectiveRateHz = baseRateHz;
+            lock (_deepContinuityGate)
+            {
+                var ring = _deepBuffer[ch];
+                int count = ring.Count;
+                long end = _deepFedTotalR65[ch];
+                long floor = end - count;
+                if (floor < 0) return false;
+                long start = end - Math.Min(count, MaxScan);
+                long dropped = _deepDroppedSeamR65[ch];
+                if (dropped > start && dropped < end) start = dropped;
+                foreach (long seam in _deepSeamsR65[ch])
+                    if (seam > start && seam < end) start = seam;
+                int want = (int)(end - start);
+                if (want < 2) return false;
+                if (_autoSetScanScratch == null || _autoSetScanScratch.Length != MaxScan)
+                    _autoSetScanScratch = new double[MaxScan];
+                int got = ring.CopyTail(_autoSetScanScratch, 0, want);
+                if (got != want) return false;
+                scan = _autoSetScanScratch; scan1 = got - 1;
+                return true;
+            }
+        }
+
+        // File seams live in the capture ledger rather than the live-ring
+        // ledger. Validate it and use only the newest continuous file span.
+        private bool ReadAutoSetFileTail(int ch, double baseRateHz,
+            out double[] scan, out int scan0, out int scan1, out double effectiveRateHz)
+        {
+            const int MaxScan = 65536;
+            scan = null; scan0 = 0; scan1 = -1; effectiveRateHz = baseRateHz;
+            if (ch != 0 || !_deepWindowFullRate || _deepWindowFileStart < 0
+                || _deepWindow == null || _deepWindow[0] == null
+                || !object.ReferenceEquals(_deepWindowFileSamples, _loadedCapture.Samples)
+                || _deepWindowFileRate != _loadedCapture.SampleRateHz)
+                return false;
+            double[] window = _deepWindow[0];
+            if (window.Length < 2) return false;
+            int start = Math.Max(0, window.Length - MaxScan);
+            try
+            {
+                bool lazy = IsLazyFileCapture;
+                if (!lazy && _loadedCapture.Samples == null) return false;
+                long fileCount = lazy ? _loadedBigCount : _loadedCapture.Samples.LongLength;
+                int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount,
+                    checked(_deepWindowFileStart + start), window.Length - start);
+                if (seams.Length > 0) start += seams[seams.Length - 1];
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+            {
+                return false;
+            }
+            if (window.Length - start < 2) return false;
+            scan = window; scan0 = start; scan1 = window.Length - 1;
+            return true;
+        }
+
         private bool ReadAutoSetScan(int ch, bool preferRing, double baseRateHz, bool fullRate,
             out double[] scan, out int scan0, out int scan1, out double effectiveRateHz)
         {
@@ -20103,6 +20174,17 @@ namespace Enf.OcsFFT.App.Views
             scan0 = 0;
             scan1 = -1;
             effectiveRateHz = baseRateHz;
+
+            // File-owned scans require the file's own verified seam ledger;
+            // never fall through to a stale live ring on metadata failure.
+            if (fullRate && !_running && _loadedCapture != null)
+                return ReadAutoSetFileTail(ch, baseRateHz, out scan, out scan0, out scan1, out effectiveRateHz);
+
+            // For rolling Full Auto-set the ring is the owner, even when it
+            // is empty or its newest epoch is too short. Never fall back to
+            // an unrelated older triggered/file window in that case.
+            if (fullRate && preferRing && _deepBuffer != null && _deepBuffer[ch] != null)
+                return ReadAutoSetRingTail(ch, baseRateHz, out scan, out scan0, out scan1, out effectiveRateHz);
 
             if (preferRing && _deepBuffer != null && _deepBuffer[ch] != null && _deepBuffer[ch].Count >= 2)
             {
@@ -20183,6 +20265,8 @@ namespace Enf.OcsFFT.App.Views
 
             if ((_running || _loadedCapture == null) && _deepBuffer != null && _deepBuffer[ch] != null && _deepBuffer[ch].Count >= 2)
             {
+                if (fullRate)
+                    return ReadAutoSetRingTail(ch, baseRateHz, out scan, out scan0, out scan1, out effectiveRateHz);
                 var ring = _deepBuffer[ch];
                 if (_autoSetScanScratch == null || _autoSetScanScratch.Length != MaxScan)
                     _autoSetScanScratch = new double[MaxScan];
@@ -20234,8 +20318,8 @@ namespace Enf.OcsFFT.App.Views
             bool preferRing = _running && !_triggerMode;
             if (!ReadAutoSetScan(ch, preferRing, fs, true, out scan, out scan0, out scan1, out scanRate))
             {
-                ConfigHint.Text = "Full auto-set: no data on CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
-                    + " yet — press Run first.";
+                ConfigHint.Text = "Full auto-set: no usable contiguous data on CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                    + " — acquire more samples after the latest gap, or check the file's gap metadata.";
                 return;
             }
 
@@ -20333,7 +20417,7 @@ namespace Enf.OcsFFT.App.Views
                     ? " (+" + extraAdjusted.ToString(CultureInfo.InvariantCulture) + " other channel(s) synced)"
                     : "");
 
-            note += "  ·  Primary scan uses at most the latest 65,536 full-rate points; long periods may be unresolved.";
+            note += "  ·  Primary scan uses at most the latest 65,536 full-rate points and starts after the latest known gap. Long periods may be unresolved.";
 
             // R654 (F3): the rate is the last decision, and it is the one
             // that needs the measurement the plan just made. The ceiling
