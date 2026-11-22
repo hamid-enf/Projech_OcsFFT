@@ -29,7 +29,8 @@ namespace LazyCaptureProbe
         private double[] _values = new double[0];
         public int Count { get { return _values.Length; } }
         public double[] ToArray() { return (double[])_values.Clone(); }
-        public void Set(params double[] values) { _values = values; }
+        public Action<int> OnSet;
+        public void Set(params double[] values) { _values = values; if (OnSet != null) OnSet(values.Length); }
         public int CopyTail(double[] dest)
         {
             int n = Math.Min(dest.Length, _values.Length);
@@ -172,8 +173,19 @@ namespace LazyCaptureProbe
         internal readonly FakeList DeepMeasureList = new FakeList();
         internal readonly FakeCombo DeepChannelCombo = new FakeCombo();
         internal readonly FakeRing[] _deepBuffer = { new FakeRing(), new FakeRing() };
-        internal long[] _deepFedTotalR65;
-        internal Queue<long>[] _deepSeamsR65;
+        private readonly object _deepContinuityGate = new object();
+        internal long[] _deepFedTotalR65 = new long[2], _deepDroppedSeamR65 = { -1, -1 };
+        internal Queue<long>[] _deepSeamsR65 = { new Queue<long>(), new Queue<long>() };
+        internal bool _quickPhaseVerifiedWirePair;
+        internal double _frozenRecordRateHz;
+        public FakeScope()
+        {
+            for (int ch = 0; ch < _deepBuffer.Length; ch++)
+            {
+                int index = ch;
+                _deepBuffer[ch].OnSet = delegate(int n) { _deepFedTotalR65[index] = n; };
+            }
+        }
         internal DeepMeasureResult LastDeepResult;
         internal string LastDeepSource;
         internal int LastDeepSamples, LastDeepChannel;
@@ -1630,6 +1642,46 @@ namespace LazyCaptureProbe
                 return "Export refused: " + ex.Message;
             }
         }
+        private bool TrySnapshotDeep(int ch, out double[] data, out int[] breaks)
+        {
+            lock (_deepContinuityGate)
+            {
+                data = _deepBuffer[ch].ToArray();
+                breaks = new int[0];
+                long end = _deepFedTotalR65[ch];
+                long floor = end - data.Length;
+                if (floor < 0 || _deepDroppedSeamR65[ch] > floor) return false;
+                var found = new List<int>();
+                foreach (long seam in _deepSeamsR65[ch])
+                {
+                    long index = seam - floor;
+                    if (index > 0 && index < data.Length) found.Add((int)index);
+                }
+                breaks = found.ToArray();
+                return true;
+            }
+        }
+        internal static bool AutoExportPairIsUnverified(string status, int channelCount)
+        {
+            return channelCount > 1 && string.Equals(status, "AUTO (free-run)", StringComparison.Ordinal);
+        }
+        internal static bool TriggeredExportPairNeedsIndexProof(int channelCount, bool verifiedWirePair)
+        {
+            // Equal trigger offsets and array lengths are geometry, not
+            // evidence that the rows came from the same ADC indices.
+            return channelCount > 1 && !verifiedWirePair;
+        }
+        internal static bool RollingExportPairNeedsIndexProof(int channelCount)
+        {
+            // The deep rings store received samples but no per-sample wire
+            // coordinates; equal array lengths cannot make a shared row.
+            return channelCount > 1;
+        }
+        internal static double RetainedTriggeredGridRate(double frozenRate, double activeRate)
+        {
+            return frozenRate > 0 && !double.IsNaN(frozenRate) && !double.IsInfinity(frozenRate)
+                ? frozenRate : activeRate;
+        }
         private double[][] CollectExportChannels(out string[] names, out double fs,
             out double t0, out string source, out string refusal)
         {
@@ -1743,26 +1795,39 @@ namespace LazyCaptureProbe
                     refusal = "Export refused: no current triggered/AUTO window is available.";
                     return new double[0][];
                 }
-                int populated = 0;
-                for (int ch = 0; ch < _deepBuffer.Length; ch++)
-                    if (_deepBuffer[ch].Count > 0) populated++;
-                if (RollingExportPairNeedsIndexProof(populated))
-                {
-                    // The rolling deep rings have values but NO wire-index
-                    // ledger. The indexed chart mirror is display-scaled,
-                    // so it cannot silently replace these raw export rows.
-                    names = new string[0];
-                    refusal = "Export refused: rolling channels have no verified common wire-index rows in the raw deep buffers. Acquire one channel per export or use an indexed paired capture.";
-                    return new double[0][];
-                }
-                // Rolling deep rings hold acquired samples too; their
-                // export clock follows HighRes/decimation, not the dial.
+                // Count and copy all channels in one ledger generation;
+                // otherwise a second channel can appear after the pair gate.
                 fs = MeasurementRateHz();
-                for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                lock (_deepContinuityGate)
                 {
-                    if (_deepBuffer[ch].Count == 0) continue;
-                    channels.Add(_deepBuffer[ch].ToArray());
-                    labels.Add("CH" + (ch + 1));
+                    int populated = 0;
+                    for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                        if (_deepBuffer[ch].Count > 0) populated++;
+                    if (RollingExportPairNeedsIndexProof(populated))
+                    {
+                        // The rolling deep rings have values but NO wire-index
+                        // ledger. The indexed chart mirror is display-scaled,
+                        // so it cannot silently replace these raw export rows.
+                        names = new string[0];
+                        refusal = "Export refused: rolling channels have no verified common wire-index rows in the raw deep buffers. Acquire one channel per export or use an indexed paired capture.";
+                        return new double[0][];
+                    }
+                    for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                    {
+                        if (_deepBuffer[ch].Count == 0) continue;
+                        double[] deepSnapshot;
+                        int[] deepBreaks;
+                        if (!TrySnapshotDeep(ch, out deepSnapshot, out deepBreaks)
+                            || deepBreaks.Length != 0)
+                        {
+                            names = new string[0];
+                            refusal = "Export refused: the rolling buffer crosses a known gap or its seam ledger is incomplete; a uniform file would invent sample times.";
+                            return new double[0][];
+                        }
+                        if (deepSnapshot.Length == 0) continue;
+                        channels.Add(deepSnapshot);
+                        labels.Add("CH" + (ch + 1));
+                    }
                 }
                 source = "rolling buffer (since Run)";
             }
@@ -1869,38 +1934,20 @@ namespace LazyCaptureProbe
             }
             else if (_deepBuffer[ch].Count > 1)
             {
-                data = _deepBuffer[ch].ToArray();
-                source = "rolling buffer snapshot at click (since Run; not a live readout)";
-                // R19/V2 S7-01: the ring is the ACQUIRED (reshaped) stream —
-                // its clock is MeasurementRateHz(); the wire rate doubled
-                // every frequency and halved every period in HighRes. The
-                // file branch carries the file's header rate; the
-                // triggered-window branch keeps the wire rate (raw grid).
-                fs = MeasurementRateHz();
-                // R65 (S7-04): the seam ledger mapped into the snapshot's
-                // own coordinates — the ring holds the LAST Count fed
-                // samples (offset = fed - count), a seam older than the
-                // window is gone with the samples it tore (the feed pruned
-                // it), and the exact edges are no-ops (a break at 0 or at
-                // count names nothing inside the block). File windows map
-                // their retained-file ledger above; a live triggered
-                // window remains a separate acquisition path.
-                if (_deepFedTotalR65 != null && ch < _deepFedTotalR65.Length
-                    && _deepSeamsR65 != null && ch < _deepSeamsR65.Length)
+                if (!TrySnapshotDeep(ch, out data, out epochBreaksR65))
                 {
-                    long offsetR65 = _deepFedTotalR65[ch] - data.Length;
-                    Queue<long> seamsQ = _deepSeamsR65[ch];
-                    if (seamsQ.Count > 0)
-                    {
-                        var mappedR65 = new List<int>(seamsQ.Count);
-                        foreach (long s in seamsQ)
-                        {
-                            long rel = s - offsetR65;
-                            if (rel > 0 && rel < data.Length) mappedR65.Add((int)rel);
-                        }
-                        if (mappedR65.Count > 0) epochBreaksR65 = mappedR65.ToArray();
-                    }
+                    DeepMeasureSummary.Text = "DeepMeasure refused: the retained seam ledger is incomplete.";
+                    DeepMeasureList.ItemsSource = null;
+                    return;
                 }
+                if (data.Length < 2)
+                {
+                    DeepMeasureSummary.Text = "DeepMeasure: no rolling samples remain in the snapshot.";
+                    DeepMeasureList.ItemsSource = null;
+                    return;
+                }
+                source = "rolling buffer snapshot at click (since Run; not a live readout)";
+                fs = MeasurementRateHz();
             }
             else
             {

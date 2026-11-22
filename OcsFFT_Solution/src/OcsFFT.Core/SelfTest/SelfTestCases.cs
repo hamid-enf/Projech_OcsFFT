@@ -18185,8 +18185,14 @@ namespace Enf.OcsFFT.Core
                     "delay=" + (r127Delay * 1000.0).ToString("F4", CultureInfo.InvariantCulture)
                     + " phase=" + r127Phase.ToString("F3", CultureInfo.InvariantCulture));
 
-                // A-14 born-LOW anti-regression (the R241/R282z golden's
-                // shape): a DC-low era, then exactly two real rises.
+                // Missing samples age the rolling record without contributing moments.
+                var gapWindow = new RunningMeasurements();
+                gapWindow.SetRecordWindow(4);
+                gapWindow.Add(new double[] { 5, 7, 9, 11, double.NaN, double.NaN, double.PositiveInfinity, double.NaN });
+                bool agedOut = gapWindow.Count == 0;
+                gapWindow.Add(new double[] { 1 });
+                SelfTest.Check(agedOut && gapWindow.Count == 1 && gapWindow.Mean == 1 && gapWindow.Max == 1,
+                    "windowed running stats advance on missing slots while counting finite samples only");
                 var gapAdapt = new RunningMeasurements();
                 gapAdapt.SetRecordWindow(2048);
                 var oldLevel = new double[1023];
@@ -18198,6 +18204,8 @@ namespace Enf.OcsFFT.Core
                 gapAdapt.Add(afterGap);
                 SelfTest.Check(Math.Abs(gapAdapt.FrequencyHz(1000) - 50) < 1e-9,
                     "old record extrema cannot re-contaminate a post-gap edge epoch");
+                // A-14 born-LOW anti-regression (the R241/R282z golden's
+                // shape): a DC-low era, then exactly two real rises.
                 var r127Low = new RunningMeasurements();
                 var r127LowX = new double[520];
                 for (int i = 300; i < r127LowX.Length; i++) r127LowX[i] = ((i - 300) % 100) >= 50 ? 1.0 : 0.0;

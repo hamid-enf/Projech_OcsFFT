@@ -804,6 +804,10 @@ namespace Enf.OcsFFT.App.Views
         // is GONE, not remembered) and hard-capped as the safety valve.
         private long[] _deepFedTotalR65;
         private Queue<long>[] _deepSeamsR65;
+        // The ring and its seam coordinates form one snapshot. DeepRing's
+        // own lock alone cannot synchronize the separate position ledger.
+        private readonly object _deepContinuityGate = new object();
+        private long[] _deepDroppedSeamR65;
 
         // R282at-B46 (the stage-C verdict instrument): OCSFFT_CHART_SINK=off
         // severs the SciChart data path (the stream render pass + the heals)
@@ -1679,6 +1683,7 @@ namespace Enf.OcsFFT.App.Views
             _deepBuffer = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
             _deepFedTotalR65 = new long[ChannelCatalog.AnalogInputCount];   // R65: the seam ledger's coordinate system
             _deepSeamsR65 = new Queue<long>[ChannelCatalog.AnalogInputCount];
+            _deepDroppedSeamR65 = new long[ChannelCatalog.AnalogInputCount];
             _streamPairs = new ScopeAcquisition.StreamPairs[ChannelCatalog.AnalogInputCount];
             _avgers = new ScopeAcquisition.StreamAverager[ChannelCatalog.AnalogInputCount];
             _decimators = new AveragingDecimator[ChannelCatalog.AnalogInputCount];
@@ -1697,6 +1702,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _deepBuffer[ch] = new ScopeAcquisition.DeepRing(DeepBufferCap);
                 _deepSeamsR65[ch] = new Queue<long>();   // R65: the seam ledger is born empty with its ring
+                _deepDroppedSeamR65[ch] = -1;
                 _streamPairs[ch] = new ScopeAcquisition.StreamPairs();
                 _avgers[ch] = new ScopeAcquisition.StreamAverager(_avgCount);
                 _decimators[ch] = new AveragingDecimator();   // R282as: the low-rate carry, per channel
@@ -5023,17 +5029,9 @@ namespace Enf.OcsFFT.App.Views
                 // same way (one cycle per sweep at 50 Hz).
                 _measurements[ch].ResetRecord();
                 _measurements[ch].Add(chunk);
-                _deepBuffer[ch].AddRange(chunk);
-                // R65: the AUTO sweep feeds the ring too — the fed total
-                // advances (the ledger's coordinate system counts every
-                // feed, whatever path made it); NO seam is named here:
-                // this path carries no wire anchor, and a source without
-                // an index cannot name a hole (the S7-03 class — never a
-                // fabricated one).
-                if (_deepFedTotalR65 != null && ch < _deepFedTotalR65.Length)
-                {
-                    _deepFedTotalR65[ch] += chunk.Length;
-                }
+                // AUTO has no reliable wire index here, so it cannot name
+                // a seam. Keep the ring and its coordinate ledger atomic.
+                AppendDeepChunk(ch, chunk, false);
                 // R664 (the option-audit round, row "Trigger channel"):
                 // PUBLISH THE WINDOW THAT IS ON THE SCREEN. AutoSweep drew
                 // its chunk, fed the meters, the deep ring and the tap, and
@@ -13219,28 +13217,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _measurements[ch].Add(chunk);
             if (_mathTickBuf != null) MathTickAdd(ch, chunk, haveWireStart ? wireStart : -1, seamR65);   // R255-a: the math channel rides the same slices — R65: on the WIRE clock, epochs at the seams
-            _deepBuffer[ch].AddRange(chunk);   // stage 4.6: DeepMeasure input (the R232 ring — O(1))
-            // R65 (S7-04): the seam ledger — the seam sits BEFORE this
-            // chunk (its fed-count position is the ledger's coordinate);
-            // the queue is pruned to the ring's own window right here (a
-            // seam at or below fed - Count fell out with the samples it
-            // tore) and hard-capped (the safety valve).
-            if (_deepFedTotalR65 != null && ch < _deepFedTotalR65.Length)
-            {
-                if (seamR65 && _deepSeamsR65 != null && ch < _deepSeamsR65.Length)
-                {
-                    Queue<long> seamsQ = _deepSeamsR65[ch];
-                    seamsQ.Enqueue(_deepFedTotalR65[ch]);
-                    while (seamsQ.Count > 4096) seamsQ.Dequeue();
-                }
-                _deepFedTotalR65[ch] += chunk.Length;
-                if (_deepSeamsR65 != null && ch < _deepSeamsR65.Length)
-                {
-                    long windowFloorR65 = _deepFedTotalR65[ch] - _deepBuffer[ch].Count;
-                    Queue<long> pruneQ = _deepSeamsR65[ch];
-                    while (pruneQ.Count > 0 && pruneQ.Peek() <= windowFloorR65) pruneQ.Dequeue();
-                }
-            }
+            AppendDeepChunk(ch, chunk, seamR65);
             // R236: the per-tick measurement accumulator — Reset once per
             // channel per tick (the slice law), every slice adds, the Vpp
             // is read after the channel's last slice.
@@ -17302,6 +17279,48 @@ namespace Enf.OcsFFT.App.Views
             return _persistenceMap;
         }
 
+        // Append and snapshot the acquired ring together with the seam
+        // ledger. Do not let a UI snapshot pair one generation of values
+        // with another generation of fed-count coordinates.
+        private void AppendDeepChunk(int ch, double[] chunk, bool seam)
+        {
+            lock (_deepContinuityGate)
+            {
+                _deepBuffer[ch].AddRange(chunk);
+                Queue<long> q = _deepSeamsR65[ch];
+                if (seam)
+                {
+                    q.Enqueue(_deepFedTotalR65[ch]);
+                    while (q.Count > 4096) _deepDroppedSeamR65[ch] = q.Dequeue();
+                }
+                _deepFedTotalR65[ch] += chunk.Length;
+                long floor = _deepFedTotalR65[ch] - _deepBuffer[ch].Count;
+                while (q.Count > 0 && q.Peek() <= floor) q.Dequeue();
+            }
+        }
+
+        // Returns false if capped seam metadata is insufficient for the
+        // retained samples. The caller must refuse rather than invent time.
+        private bool TrySnapshotDeep(int ch, out double[] data, out int[] breaks)
+        {
+            lock (_deepContinuityGate)
+            {
+                data = _deepBuffer[ch].ToArray();
+                breaks = new int[0];
+                long end = _deepFedTotalR65[ch];
+                long floor = end - data.Length;
+                if (floor < 0 || _deepDroppedSeamR65[ch] > floor) return false;
+                var found = new List<int>();
+                foreach (long seam in _deepSeamsR65[ch])
+                {
+                    long index = seam - floor;
+                    if (index > 0 && index < data.Length) found.Add((int)index);
+                }
+                breaks = found.ToArray();
+                return true;
+            }
+        }
+
         private void ResetDisplayBuffers()
         {
             _displayGroupCenterSeconds = 0;
@@ -17310,17 +17329,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 for (int i = 0; i < _persistRings.Length; i++) _persistRings[i].Clear();
             }
-            for (int i = 0; i < _deepBuffer.Length; i++) _deepBuffer[i].Clear();
-            // R65 (S7-04): the seam ledger rides the ring's own reset — a
-            // fresh buffer starts with NO seams and NO fed history (the
-            // ledger's coordinates count THIS ring's feeds only).
-            if (_deepFedTotalR65 != null)
+            lock (_deepContinuityGate)
             {
-                for (int i = 0; i < _deepFedTotalR65.Length; i++) _deepFedTotalR65[i] = 0;
-            }
-            if (_deepSeamsR65 != null)
-            {
-                for (int i = 0; i < _deepSeamsR65.Length; i++) _deepSeamsR65[i].Clear();
+                for (int i = 0; i < _deepBuffer.Length; i++)
+                {
+                    _deepBuffer[i].Clear();
+                    _deepFedTotalR65[i] = 0;
+                    _deepSeamsR65[i].Clear();
+                    _deepDroppedSeamR65[i] = -1;
+                }
             }
             for (int i = 0; i < _deepWindow.Length; i++) _deepWindow[i] = null;
             for (int i = 0; i < _frozenRecord.Length; i++) _frozenRecord[i] = null;   // R278
@@ -17711,38 +17728,20 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (_deepBuffer[ch].Count > 1)
             {
-                data = _deepBuffer[ch].ToArray();
-                source = "rolling buffer snapshot at click (since Run; not a live readout)";
-                // R19/V2 S7-01: the ring is the ACQUIRED (reshaped) stream —
-                // its clock is MeasurementRateHz(); the wire rate doubled
-                // every frequency and halved every period in HighRes. The
-                // file branch carries the file's header rate; the
-                // triggered-window branch keeps the wire rate (raw grid).
-                fs = MeasurementRateHz();
-                // R65 (S7-04): the seam ledger mapped into the snapshot's
-                // own coordinates — the ring holds the LAST Count fed
-                // samples (offset = fed - count), a seam older than the
-                // window is gone with the samples it tore (the feed pruned
-                // it), and the exact edges are no-ops (a break at 0 or at
-                // count names nothing inside the block). File windows map
-                // their retained-file ledger above; a live triggered
-                // window remains a separate acquisition path.
-                if (_deepFedTotalR65 != null && ch < _deepFedTotalR65.Length
-                    && _deepSeamsR65 != null && ch < _deepSeamsR65.Length)
+                if (!TrySnapshotDeep(ch, out data, out epochBreaksR65))
                 {
-                    long offsetR65 = _deepFedTotalR65[ch] - data.Length;
-                    Queue<long> seamsQ = _deepSeamsR65[ch];
-                    if (seamsQ.Count > 0)
-                    {
-                        var mappedR65 = new List<int>(seamsQ.Count);
-                        foreach (long s in seamsQ)
-                        {
-                            long rel = s - offsetR65;
-                            if (rel > 0 && rel < data.Length) mappedR65.Add((int)rel);
-                        }
-                        if (mappedR65.Count > 0) epochBreaksR65 = mappedR65.ToArray();
-                    }
+                    DeepMeasureSummary.Text = "DeepMeasure refused: the retained seam ledger is incomplete.";
+                    DeepMeasureList.ItemsSource = null;
+                    return;
                 }
+                if (data.Length < 2)
+                {
+                    DeepMeasureSummary.Text = "DeepMeasure: no rolling samples remain in the snapshot.";
+                    DeepMeasureList.ItemsSource = null;
+                    return;
+                }
+                source = "rolling buffer snapshot at click (since Run; not a live readout)";
+                fs = MeasurementRateHz();
             }
             else
             {
@@ -18007,26 +18006,39 @@ namespace Enf.OcsFFT.App.Views
                     refusal = "Export refused: no current triggered/AUTO window is available.";
                     return new double[0][];
                 }
-                int populated = 0;
-                for (int ch = 0; ch < _deepBuffer.Length; ch++)
-                    if (_deepBuffer[ch].Count > 0) populated++;
-                if (RollingExportPairNeedsIndexProof(populated))
-                {
-                    // The rolling deep rings have values but NO wire-index
-                    // ledger. The indexed chart mirror is display-scaled,
-                    // so it cannot silently replace these raw export rows.
-                    names = new string[0];
-                    refusal = "Export refused: rolling channels have no verified common wire-index rows in the raw deep buffers. Acquire one channel per export or use an indexed paired capture.";
-                    return new double[0][];
-                }
-                // Rolling deep rings hold acquired samples too; their
-                // export clock follows HighRes/decimation, not the dial.
+                // Count and copy all channels in one ledger generation;
+                // otherwise a second channel can appear after the pair gate.
                 fs = MeasurementRateHz();
-                for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                lock (_deepContinuityGate)
                 {
-                    if (_deepBuffer[ch].Count == 0) continue;
-                    channels.Add(_deepBuffer[ch].ToArray());
-                    labels.Add("CH" + (ch + 1));
+                    int populated = 0;
+                    for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                        if (_deepBuffer[ch].Count > 0) populated++;
+                    if (RollingExportPairNeedsIndexProof(populated))
+                    {
+                        // The rolling deep rings have values but NO wire-index
+                        // ledger. The indexed chart mirror is display-scaled,
+                        // so it cannot silently replace these raw export rows.
+                        names = new string[0];
+                        refusal = "Export refused: rolling channels have no verified common wire-index rows in the raw deep buffers. Acquire one channel per export or use an indexed paired capture.";
+                        return new double[0][];
+                    }
+                    for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                    {
+                        if (_deepBuffer[ch].Count == 0) continue;
+                        double[] deepSnapshot;
+                        int[] deepBreaks;
+                        if (!TrySnapshotDeep(ch, out deepSnapshot, out deepBreaks)
+                            || deepBreaks.Length != 0)
+                        {
+                            names = new string[0];
+                            refusal = "Export refused: the rolling buffer crosses a known gap or its seam ledger is incomplete; a uniform file would invent sample times.";
+                            return new double[0][];
+                        }
+                        if (deepSnapshot.Length == 0) continue;
+                        channels.Add(deepSnapshot);
+                        labels.Add("CH" + (ch + 1));
+                    }
                 }
                 source = "rolling buffer (since Run)";
             }

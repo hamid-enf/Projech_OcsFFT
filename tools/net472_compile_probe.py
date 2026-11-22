@@ -14,6 +14,7 @@ REFERENCES = (
     "mscorlib", "System", "System.Core", "System.Data", "System.Drawing",
     "System.Net.Http", "System.Numerics", "System.Xml", "System.Xml.Linq",
     "System.Web.Extensions", "System.Management", "Microsoft.CSharp",
+    "System.IO.Compression", "System.IO.Compression.FileSystem",
 )
 PROJECTS = (
     ("OcsFFT.Core", "src/OcsFFT.Core", "library", ()),

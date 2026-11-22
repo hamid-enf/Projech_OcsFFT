@@ -23,7 +23,7 @@ def main():
     if not core.is_file() or not (rt / 'System.Private.CoreLib.dll').is_file(): p.error('compile Core and provide a runtime first')
     subprocess.run([sys.executable, str(HERE / 'generate_scope_checks.py'), '--verify'], cwd=ROOT, check=True)
     out.mkdir(parents=True); exe = out / 'LazyCapture.dll'; refs = ['-r:' + str(x) for x in sorted(rt.glob('*.dll'))]
-    base = [str(a.dotnet), str(a.csc), '-nologo', '-noconfig', '-nostdlib+', '-langversion:7.3', '-warnaserror+']
+    base = [str(a.dotnet), str(a.csc), '-nologo', '-noconfig', '-nostdlib+', '-langversion:7.1', '-warnaserror+']
     model = ROOT / 'tools/ReportedSelfTestProbe/FrameworkReaderModel.cs'
     subprocess.run(base + ['-target:library', '-out:' + str(out / 'System.Web.Extensions.dll')] + refs + [str(model)], cwd=ROOT, check=True)
     subprocess.run(base + ['-nowarn:0649', '-target:exe', '-out:' + str(exe), '-r:' + str(core)] + refs

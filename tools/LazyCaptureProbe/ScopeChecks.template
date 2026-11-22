@@ -28,7 +28,8 @@ namespace LazyCaptureProbe
         private double[] _values = new double[0];
         public int Count { get { return _values.Length; } }
         public double[] ToArray() { return (double[])_values.Clone(); }
-        public void Set(params double[] values) { _values = values; }
+        public Action<int> OnSet;
+        public void Set(params double[] values) { _values = values; if (OnSet != null) OnSet(values.Length); }
         public int CopyTail(double[] dest)
         {
             int n = Math.Min(dest.Length, _values.Length);
@@ -171,8 +172,19 @@ namespace LazyCaptureProbe
         internal readonly FakeList DeepMeasureList = new FakeList();
         internal readonly FakeCombo DeepChannelCombo = new FakeCombo();
         internal readonly FakeRing[] _deepBuffer = { new FakeRing(), new FakeRing() };
-        internal long[] _deepFedTotalR65;
-        internal Queue<long>[] _deepSeamsR65;
+        private readonly object _deepContinuityGate = new object();
+        internal long[] _deepFedTotalR65 = new long[2], _deepDroppedSeamR65 = { -1, -1 };
+        internal Queue<long>[] _deepSeamsR65 = { new Queue<long>(), new Queue<long>() };
+        internal bool _quickPhaseVerifiedWirePair;
+        internal double _frozenRecordRateHz;
+        public FakeScope()
+        {
+            for (int ch = 0; ch < _deepBuffer.Length; ch++)
+            {
+                int index = ch;
+                _deepBuffer[ch].OnSet = delegate(int n) { _deepFedTotalR65[index] = n; };
+            }
+        }
         internal DeepMeasureResult LastDeepResult;
         internal string LastDeepSource;
         internal int LastDeepSamples, LastDeepChannel;
@@ -308,6 +320,11 @@ namespace LazyCaptureProbe
         %START_ENVELOPE%
         %DISPLAY_LAZY%
         %FILE_EXPORT_REFUSAL%
+        %TRY_SNAPSHOT_DEEP%
+        %AUTO_EXPORT_PAIR%
+        %TRIGGER_EXPORT_PAIR%
+        %ROLLING_EXPORT_PAIR%
+        %RETAINED_GRID_RATE%
         %COLLECT_EXPORT%
         %DEEP_MEASURE%
         %GO_SAMPLE%

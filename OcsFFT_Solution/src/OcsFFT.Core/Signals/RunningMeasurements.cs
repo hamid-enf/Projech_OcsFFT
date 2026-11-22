@@ -325,11 +325,14 @@ namespace Enf.OcsFFT.Core.Signals
         private double _recOpenMax;
         private double _recOpenSum;
         private double _recOpenSumSq;
-        private long _recOpenCount;
+        private long _recOpenCount;       // time slots, including gaps
+        private long _recOpenFiniteCount; // finite observations among those slots
         private double[] _segMin;         // closed segment summaries (each exactly RecSegment samples)
         private double[] _segMax;
         private double[] _segSum;
         private double[] _segSumSq;
+        private long[] _segFinite;        // finite observations per closed segment
+        private long _segFiniteTotal;      // O(1) total across the live segment ring
         private long[] _segEnd;           // each closed segment's END record index (the eviction key)
         private int _segRingCap;
         private int _segRingHead;
@@ -383,9 +386,8 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>Samples measured since the last Reset (with the R275
-        /// record window active: the samples the record currently covers —
-        /// the last W..W+1023 samples, the window the statistics below
-        /// describe).</summary>
+        /// record window active: the finite samples in the covered time
+        /// slots — the last W..W+1023 slots for a segmented window).</summary>
         public long Count
         {
             get { lock (_gate) { return _recWindow > 0 ? RecordCount() : _count; } }
@@ -566,6 +568,7 @@ namespace Enf.OcsFFT.Core.Signals
             _segSum = null;
             _segSumSq = null;
             _segEnd = null;
+            _segFinite = null;
             _segRingCap = 0;
             ClearWindowedRecord();
             }
@@ -654,6 +657,7 @@ namespace Enf.OcsFFT.Core.Signals
                 _segSum = new double[_segRingCap];
                 _segSumSq = new double[_segRingCap];
                 _segEnd = new long[_segRingCap];
+                _segFinite = new long[_segRingCap];
             }
             else if (w > 0)
             {
@@ -688,6 +692,7 @@ namespace Enf.OcsFFT.Core.Signals
                 _segSum = null;
                 _segSumSq = null;
                 _segEnd = null;
+                _segFinite = null;
                 _segRingCap = 0;
                 ClearWindowedRecord();
                 AllocateRecordShapeLocked(w);
@@ -716,10 +721,14 @@ namespace Enf.OcsFFT.Core.Signals
                 var kept = new double[keep];
                 Array.Copy(samples, live - keep, kept, 0, keep);
                 double s = 0, ss = 0;
+                long finite = 0;
                 for (int i = 0; i < keep; i++)
                 {
-                    s += kept[i];
-                    ss += kept[i] * kept[i];
+                    double v = kept[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    s += v;
+                    ss += v * v;
+                    finite++;
                 }
 
                 if (w > ExactWindowMax)
@@ -733,6 +742,7 @@ namespace Enf.OcsFFT.Core.Signals
                     _segSum = null;
                     _segSumSq = null;
                     _segEnd = null;
+                    _segFinite = null;
                     _segRingCap = 0;
                     ClearWindowedRecord();
                     AllocateRecordShapeLocked(w);
@@ -754,8 +764,11 @@ namespace Enf.OcsFFT.Core.Signals
                 _segSum = null;
                 _segSumSq = null;
                 _segEnd = null;
+                _segFinite = null;
                 _segRingCap = 0;
                 _recOpenCount = keep;
+                _recOpenFiniteCount = finite;
+                _segFiniteTotal = 0;
                 _recTotal = keep;
                 _recOpenSum = s;
                 _recOpenSumSq = ss;
@@ -776,6 +789,8 @@ namespace Enf.OcsFFT.Core.Signals
             var nSum = new double[newCap];
             var nSumSq = new double[newCap];
             var nEnd = new long[newCap];
+            var nFinite = new long[newCap];
+            long finiteTotal = 0;
             for (int i = 0; i < keepSegs; i++)
             {
                 int from = (_segRingHead + dropSegs + i) % _segRingCap;
@@ -784,12 +799,16 @@ namespace Enf.OcsFFT.Core.Signals
                 nSum[i] = _segSum[from];
                 nSumSq[i] = _segSumSq[from];
                 nEnd[i] = _segEnd[from];
+                nFinite[i] = _segFinite[from];
+                finiteTotal += nFinite[i];
             }
             _segMin = nMin;
             _segMax = nMax;
             _segSum = nSum;
             _segSumSq = nSumSq;
             _segEnd = nEnd;
+            _segFinite = nFinite;
+            _segFiniteTotal = finiteTotal;
             _segRingCap = newCap;
             _segRingHead = 0;
             _segRingCount = keepSegs;
@@ -798,6 +817,7 @@ namespace Enf.OcsFFT.Core.Signals
                 long end = _segEnd[_segRingHead];
                 if (end <= _recTotal - _recWindow)
                 {
+                    _segFiniteTotal -= _segFinite[_segRingHead];
                     _segRingHead = (_segRingHead + 1) % _segRingCap;
                     _segRingCount--;
                 }
@@ -830,6 +850,8 @@ namespace Enf.OcsFFT.Core.Signals
         {
             _recTotal = 0;
             _recOpenCount = 0;
+            _recOpenFiniteCount = 0;
+            _segFiniteTotal = 0;
             _recOpenMin = 0;
             _recOpenMax = 0;
             _recOpenSum = 0;
@@ -877,7 +899,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (RecordCount() == 0) return;
             // Record extrema may still include samples before a NaN gap.
             // Wait until the retained record lies wholly in this epoch.
-            if (_edgeEpochFinite < RecordCount()) return;
+            if (_edgeEpochFinite < RecordSlotCount()) return;
             double rmin = RecordMin();
             double rmax = RecordMax();
             if (rmax <= rmin) return;   // a flat window: silence belongs to the R275 guard, not to a rebuild
@@ -1218,6 +1240,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (double.IsNaN(sample) || double.IsInfinity(sample))
             {
                 _nonFinite++;
+                if (_recWindow > 0) RecordAdd(double.NaN); // missing time still ages the visible window
                 ResetEdgeEpochLocked();
                 _absIndex++;
                 return;
@@ -1424,107 +1447,107 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Feed one sample to the windowed record.</summary>
         private void RecordAdd(double sample)
         {
+            bool finite = !double.IsNaN(sample) && !double.IsInfinity(sample);
+            if (!finite) sample = double.NaN;
             if (_recOpenBuf != null)
             {
-                // the exact sliding window: the newest W samples, evicted
-                // per sample. The slot of THIS sample (record index
-                // _recTotal modulo W) still holds the sample that leaves.
                 int cap = _recOpenBuf.Length;
                 int slot = (int)(_recTotal % cap);
                 if (_recTotal >= cap)
                 {
                     double leaving = _recOpenBuf[slot];
-                    _recOpenSum -= leaving;
-                    _recOpenSumSq -= leaving * leaving;
+                    if (!double.IsNaN(leaving))
+                    {
+                        _recOpenSum -= leaving;
+                        _recOpenSumSq -= leaving * leaving;
+                        _recOpenFiniteCount--;
+                    }
                 }
                 _recOpenBuf[slot] = sample;
-                _recOpenSum += sample;
-                _recOpenSumSq += sample * sample;
+                if (finite)
+                {
+                    _recOpenSum += sample;
+                    _recOpenSumSq += sample * sample;
+                    _recOpenFiniteCount++;
+                }
                 _recOpenCount = _recTotal >= cap ? cap : _recTotal + 1;
-                // the drift anchor: at every full wrap the sums are
-                // recomputed from the buffer in one pass — amortized one
-                // op/sample, and the add/subtract rounding is bounded to a
-                // single wrap's worth before every re-anchor.
                 if (_recOpenCount == cap && (_recTotal + 1) % cap == 0)
                 {
-                    double s = 0, ss = 0;
+                    double sum = 0, sumSq = 0;
                     for (int i = 0; i < cap; i++)
                     {
                         double v = _recOpenBuf[i];
-                        s += v;
-                        ss += v * v;
+                        if (double.IsNaN(v)) continue;
+                        sum += v;
+                        sumSq += v * v;
                     }
-                    _recOpenSum = s;
-                    _recOpenSumSq = ss;
+                    _recOpenSum = sum;
+                    _recOpenSumSq = sumSq;
                 }
                 _recTotal++;
-                return;   // the exact shape holds no summaries — nothing to evict
+                return;
             }
 
-            // the segment shape: the OPEN segment accumulates toward
-            // RecSegment (it never evicts — the newest 1024 samples are
-            // always inside a window larger than 8192).
-            if (_recOpenCount == 0)
+            // Segment boundaries are time slots, not finite observations.
+            // A gap contributes no moments, but can evict old segments.
+            if (finite)
             {
-                _recOpenMin = sample;
-                _recOpenMax = sample;
+                if (_recOpenFiniteCount == 0)
+                {
+                    _recOpenMin = sample;
+                    _recOpenMax = sample;
+                }
+                else
+                {
+                    if (sample < _recOpenMin) _recOpenMin = sample;
+                    if (sample > _recOpenMax) _recOpenMax = sample;
+                }
+                _recOpenSum += sample;
+                _recOpenSumSq += sample * sample;
+                _recOpenFiniteCount++;
             }
-            else
-            {
-                if (sample < _recOpenMin) _recOpenMin = sample;
-                if (sample > _recOpenMax) _recOpenMax = sample;
-            }
-            _recOpenSum += sample;
-            _recOpenSumSq += sample * sample;
             _recOpenCount++;
             if (_recOpenCount == RecSegment)
             {
-                // close the segment: push its summary, start the next open
                 int tail = (_segRingHead + _segRingCount) % _segRingCap;
+                if (_segRingCount == _segRingCap) _segFiniteTotal -= _segFinite[tail];
+                _segFiniteTotal += _recOpenFiniteCount;
                 _segMin[tail] = _recOpenMin;
                 _segMax[tail] = _recOpenMax;
                 _segSum[tail] = _recOpenSum;
                 _segSumSq[tail] = _recOpenSumSq;
-                _segEnd[tail] = _recTotal + 1;   // the record index AFTER this segment's last sample
+                _segFinite[tail] = _recOpenFiniteCount;
+                _segEnd[tail] = _recTotal + 1;
                 if (_segRingCount < _segRingCap) _segRingCount++;
-                else
-                {
-                    // unreachable in a healthy run (the eviction below keeps
-                    // the live count under the ring's capacity) — the
-                    // defensive drop of the OLDEST summary must never lose
-                    // the NEWEST data
-                    _segRingHead = (_segRingHead + 1) % _segRingCap;
-                }
+                else _segRingHead = (_segRingHead + 1) % _segRingCap;
                 _recOpenCount = 0;
-                _recOpenMin = 0;
-                _recOpenMax = 0;
-                _recOpenSum = 0;
-                _recOpenSumSq = 0;
+                _recOpenFiniteCount = 0;
+                _recOpenMin = _recOpenMax = 0;
+                _recOpenSum = _recOpenSumSq = 0;
             }
             _recTotal++;
-
-            // the whole-segment eviction: a summary whose EVERY sample left
-            // the window (end <= _recTotal - W) is dropped. The described
-            // span stays the last W..W+1023 samples (see the header).
             while (_segRingCount > 0)
             {
                 long end = _segEnd[_segRingHead];
                 if (end <= _recTotal - _recWindow)
                 {
+                    _segFiniteTotal -= _segFinite[_segRingHead];
                     _segRingHead = (_segRingHead + 1) % _segRingCap;
                     _segRingCount--;
                 }
-                else
-                {
-                    break;
-                }
+                else break;
             }
         }
 
-        /// <summary>Samples the windowed record currently covers.</summary>
-        private long RecordCount()
+        // The time span and the number of finite observations are distinct.
+        private long RecordSlotCount()
         {
             return _recOpenCount + (long)_segRingCount * RecSegment;
+        }
+
+        private long RecordCount()
+        {
+            return _recOpenFiniteCount + _segFiniteTotal;
         }
 
         /// <summary>The windowed record's minimum (0 when empty).</summary>
@@ -1536,6 +1559,7 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < _segRingCount; i++)
             {
                 int idx = (_segRingHead + i) % _segRingCap;
+                if (_segFinite[idx] == 0) continue;
                 if (!has || _segMin[idx] < m)
                 {
                     m = _segMin[idx];
@@ -1552,6 +1576,7 @@ namespace Enf.OcsFFT.Core.Signals
                 for (int i = 0; i < live; i++)
                 {
                     double v = _recOpenBuf[i];
+                    if (double.IsNaN(v)) continue;
                     if (!has || v < m)
                     {
                         m = v;
@@ -1559,7 +1584,7 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
             }
-            else if (_recOpenCount > 0)
+            else if (_recOpenFiniteCount > 0)
             {
                 if (!has || _recOpenMin < m)
                 {
@@ -1579,6 +1604,7 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < _segRingCount; i++)
             {
                 int idx = (_segRingHead + i) % _segRingCap;
+                if (_segFinite[idx] == 0) continue;
                 if (!has || _segMax[idx] > m)
                 {
                     m = _segMax[idx];
@@ -1591,6 +1617,7 @@ namespace Enf.OcsFFT.Core.Signals
                 for (int i = 0; i < live; i++)
                 {
                     double v = _recOpenBuf[i];
+                    if (double.IsNaN(v)) continue;
                     if (!has || v > m)
                     {
                         m = v;
@@ -1598,7 +1625,7 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
             }
-            else if (_recOpenCount > 0)
+            else if (_recOpenFiniteCount > 0)
             {
                 if (!has || _recOpenMax > m)
                 {
