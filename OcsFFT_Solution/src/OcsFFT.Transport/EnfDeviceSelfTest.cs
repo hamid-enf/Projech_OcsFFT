@@ -666,12 +666,18 @@ namespace Enf.OcsFFT.Transport
                 byte[] bad = (byte[])good.Clone();
                 bad[21] = 0xFF; // expected dseq, invalid chunk length; no later dseq to expose a hole
                 damagedHead.RetainForReplay(good);
-                damagedHead.PushData(bad);
+                // Corrupt the host's first UDP copy, not the board's cache.
+                // PushData would also cache bad and overwrite good, making
+                // this fixture an impossible byte-exact replay scenario.
+                damagedHead.Source.Raise(bad);
                 WaitFor(delegate { lock (codes) return codes.Count == 2; }, 3000);
                 lock (codes)
                     SelfTest.Check(codes.Count == 2 && codes[0] == 7 && codes[1] == 8
                         && dev.RecoveredUdpDatagrams == 1 && dev.DseqGaps == 0,
-                        "RAW replay repairs a rejected expected dseq even without a later packet");
+                        "RAW replay repairs a rejected expected dseq even without a later packet",
+                        "codes=" + codes.Count + " requests=" + dev.ReplayRequests
+                        + " recovered=" + dev.RecoveredUdpDatagrams
+                        + " failures=" + dev.ReplayFailures + " gaps=" + dev.DseqGaps);
                 dev.Stop();
             }
             var missingEnd = new FakeEnfBoard();
@@ -735,6 +741,35 @@ namespace Enf.OcsFFT.Transport
                 SelfTest.Check(Volatile.Read(ref alerts) != 0 && dev.DseqGaps == 1
                     && dev.WireAxisEstimated && expired.CommandCount(EnfProtocol.CmdReplayGet) >= 1,
                     "RAW replay: expired datagram fails integrity explicitly; suffix is not falsely contiguous");
+                dev.Stop();
+            }
+            // An ACK only proves firmware accepted REPLAY_GET. If every
+            // replayed UDP copy is lost, the held suffix must fail openly.
+            var lostReplay = new FakeEnfBoard { DropReplay = true };
+            using (var dev = new EnfDevice(lostReplay, lostReplay.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.RawAdcAvailable += delegate { };
+                dev.Start();
+                Func<uint, byte[]> packet = delegate(uint seq)
+                {
+                    return EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, seq),
+                        EnfTestBytes.U32(1000000u + seq * 2u), new byte[4],
+                        EnfProtocol.Chunk(0, I16Data((short)(1 + seq * 2), (short)(2 + seq * 2))));
+                };
+                lostReplay.PushData(packet(0));
+                lostReplay.RetainForReplay(packet(1));
+                lostReplay.PushData(packet(2));
+                WaitFor(delegate { return dev.ReplayFailures != 0; }, 3000);
+                SelfTest.Check(dev.ReplayFailures == 1 && dev.RecoveredUdpDatagrams == 0
+                    && dev.DseqGaps == 1 && dev.WireAxisEstimated
+                    && lostReplay.CommandCount(EnfProtocol.CmdReplayGet) >= 3,
+                    "RAW replay: firmware ACK without delivered UDP fails integrity after bounded retries",
+                    "requests=" + dev.ReplayRequests + " failures=" + dev.ReplayFailures
+                    + " recovered=" + dev.RecoveredUdpDatagrams + " gaps=" + dev.DseqGaps);
                 dev.Stop();
             }
             var withoutMarker = new FakeEnfBoard();
