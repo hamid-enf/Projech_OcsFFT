@@ -2367,6 +2367,11 @@ namespace Enf.OcsFFT.App.Views
             s = _chA.ExpressionText; _chA.ExpressionText = _chB.ExpressionText; _chB.ExpressionText = s;
             s = _chA.LengthText; _chA.LengthText = _chB.LengthText; _chB.LengthText = s;
             s = _chA.ScaleText; _chA.ScaleText = _chB.ScaleText; _chB.ScaleText = s;
+            bool rf = _chA.RangeFit; _chA.RangeFit = _chB.RangeFit; _chB.RangeFit = rf;
+            s = _chA.RangeMinText; _chA.RangeMinText = _chB.RangeMinText; _chB.RangeMinText = s;
+            s = _chA.RangeMaxText; _chA.RangeMaxText = _chB.RangeMaxText; _chB.RangeMaxText = s;
+            double ct = _chA.CursorTimeA; _chA.CursorTimeA = _chB.CursorTimeA; _chB.CursorTimeA = ct;
+            ct = _chA.CursorTimeB; _chA.CursorTimeB = _chB.CursorTimeB; _chB.CursorTimeB = ct;
             s = _chA.OffsetText; _chA.OffsetText = _chB.OffsetText; _chB.OffsetText = s;
             bool inv = _chA.Invert; _chA.Invert = _chB.Invert; _chB.Invert = inv;
             SetEditingChannel(_editingB);   // reload the fields (same side, new content)
