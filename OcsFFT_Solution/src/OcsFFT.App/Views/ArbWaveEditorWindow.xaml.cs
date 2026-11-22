@@ -2779,6 +2779,7 @@ namespace Enf.OcsFFT.App.Views
             _chB.SourceNote = baseNote + " (B)";
             if (ChartVdivCombo != null) ChartVdivCombo.SelectedIndex = 0;
             if (ChartSdivCombo != null) ChartSdivCombo.SelectedIndex = 0;
+            if (TrackToggle != null && TrackToggle.IsChecked == true) TrackToggle.IsChecked = false;
             SetEditingChannel(false);
             UpdateOpButtons();
             RenderAll();
