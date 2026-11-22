@@ -16,6 +16,7 @@
 // =====================================================================
 
 using System;
+using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -131,9 +132,31 @@ namespace Enf.OcsFFT.Core.Signals
         /// ±scale·v + dc — the invert flips the WAVE, the offset survives
         /// (a real AFG's channel: amplitude, offset, invert are channel
         /// properties, the table is the shape). Pure.</summary>
-        public static double[] ApplyChannel(double[] table, double scale, double offset, bool invert)
+        /// <summary>R719 (F-42): the same finite law the parameters already
+        /// obey, applied to the TABLE. One infinite sample used to pass
+        /// straight through here (and ApplyRange then turned it into an
+        /// all-NaN table, because an infinite span makes the affine factor
+        /// zero), and the seam verdict then certified the result seamless.
+        /// A non-finite table is refused at the door with the index that
+        /// broke it.</summary>
+        public static void RequireFiniteTable(double[] table, string what)
         {
             RequireTable(table);
+            for (int i = 0; i < table.Length; i++)
+            {
+                if (double.IsNaN(table[i]) || double.IsInfinity(table[i]))
+                {
+                    throw new ArgumentException((what ?? "The table")
+                        + " holds a non-finite sample at index "
+                        + i.ToString(CultureInfo.InvariantCulture)
+                        + " — no output law can repair it; fix or reload the table.");
+                }
+            }
+        }
+
+        public static double[] ApplyChannel(double[] table, double scale, double offset, bool invert)
+        {
+            RequireFiniteTable(table, "The channel table");
             if (double.IsNaN(scale) || double.IsInfinity(scale))
                 throw new ArgumentOutOfRangeException("scale", "The channel scale must be finite.");
             if (double.IsNaN(offset) || double.IsInfinity(offset))
@@ -160,7 +183,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// اتوماتیک خودش».</summary>
         public static double[] ApplyRange(double[] table, double min, double max, bool invert)
         {
-            RequireTable(table);
+            RequireFiniteTable(table, "The channel table");
             if (double.IsNaN(min) || double.IsInfinity(min)
                 || double.IsNaN(max) || double.IsInfinity(max))
                 throw new ArgumentOutOfRangeException("min/max",
@@ -330,7 +353,16 @@ namespace Enf.OcsFFT.Core.Signals
             int found = 0;
             sample1 = 0;
             sample2 = n - 1;
-            if (table[n - 1] < mid && table[0] >= mid)
+            // R719 (F-59): the wrap pair (n-1 -> 0) IS an edge of a circular
+            // table, and the canonical phase-zero single-cycle sine has BOTH
+            // of its rising crossings exactly there: sin(2*pi*i/n) is 0 at
+            // i=0, so table[0] < mid is false and the interior scan below
+            // finds nothing, while the table's true loop is n samples. The
+            // view then placed cursor B at n-1 and measured fs/(n-1)
+            // (761.9 Hz instead of 750 at 64 points -- a phase-dependent
+            // 1.6 % error presented like a measurement).
+            bool wrapRises = table[n - 1] < mid && table[0] >= mid;
+            if (wrapRises)
             {
                 sample1 = 0;
                 found = 1;
@@ -350,6 +382,18 @@ namespace Enf.OcsFFT.Core.Signals
                         return true;
                     }
                 }
+            }
+            // R719 (F-59): a table whose only rising crossing is the wrap
+            // edge is exactly one cycle long by construction (the rising
+            // crossing repeats every n samples). The measured period is then
+            // n samples, not n-1: sample2 = n is the NEXT occurrence of the
+            // same phase, i.e. "one full table later". Reporting n-1 was the
+            // 1.6 %-at-64-points error the report measured.
+            if (found == 1 && wrapRises)
+            {
+                sample1 = 0;
+                sample2 = n;          // one whole table on -- the true loop
+                return true;
             }
             sample1 = 0;
             sample2 = n - 1;

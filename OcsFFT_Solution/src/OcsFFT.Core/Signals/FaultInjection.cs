@@ -118,6 +118,23 @@ namespace Enf.OcsFFT.Core.Signals
         {
             double[] block = _inner.Generate(count);
             if (block == null || block.Length == 0) return block;
+            // R719 (F-50): DualChannelSource's own contract says an inner
+            // source MAY reuse the array it returned on the next call ("Output
+            // arrays may be reused by a custom source on the next call"), and
+            // this method wrote the impairments IN PLACE. With such a producer
+            // the pending chunk a consumer already holds would be mutated
+            // underneath it -- a data race whose symptom is a channel that
+            // changes after it was captured. No in-tree producer does it
+            // today (hence F-50's "latent"), so the copy is taken only when
+            // this wrapper will actually write: a passthrough must stay
+            // allocation-free.
+            bool willWrite = _droopPerSec > 0 || _runtEvery > 0 || _noiseSigma > 0;
+            if (willWrite)
+            {
+                double[] copy = new double[block.Length];
+                Array.Copy(block, copy, block.Length);
+                block = copy;
+            }
             double fs = _inner.SampleRateHz;
             for (int i = 0; i < block.Length; i++)
             {

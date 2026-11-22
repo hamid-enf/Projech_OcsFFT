@@ -76,22 +76,33 @@ namespace Enf.OcsFFT.Core.Signals
         /// time; evaluate the resulting object only on one thread at a time.</summary>
         public static CompiledExpression Compile(string expression, params string[] variableNames)
         {
+            if (variableNames == null) throw new ArgumentNullException("variableNames");
+            Node root = ParseChecked(expression, (string[])variableNames.Clone());
+            return new CompiledExpression(root, variableNames.Length);
+        }
+
+        /// <summary>R719 (F-17): THE ONE GATE. The 512-character / 256-token
+        /// caps used to live only in Compile (and Sample, which calls it).
+        /// Evaluate and the two channel-aware samplers tokenised and parsed
+        /// whatever they were handed, so the authoring surface accepted a
+        /// 40 000-token formula that the XY-orbit path refused — and then
+        /// evaluated it. Every public parse now comes through here.</summary>
+        private static Node ParseChecked(string expression, string[] variableNames)
+        {
             if (expression == null) throw new FormatException("Expression is null.");
             if (expression.Length > 512) throw new FormatException("Formula exceeds 512 characters.");
-            if (variableNames == null) throw new ArgumentNullException("variableNames");
             List<Token> tokens = Tokenize(expression);
             if (tokens.Count > 256) throw new FormatException("Formula exceeds 255 tokens.");
-            Node root = new Parser(tokens, (string[])variableNames.Clone()).ParseRoot();
-            return new CompiledExpression(root, variableNames.Length);
+            return variableNames == null
+                ? new Parser(tokens).ParseRoot()
+                : new Parser(tokens, variableNames).ParseRoot();
         }
 
         /// <summary>Evaluate one expression at one sample point.</summary>
         /// <exception cref="FormatException">Any syntax or name error; the message carries the 1-based position.</exception>
         public static double Evaluate(string expression, double t, double n, double fs)
         {
-            if (expression == null) throw new FormatException("Expression is null.");
-            List<Token> tokens = Tokenize(expression);
-            Node root = new Parser(tokens).ParseRoot();
+            Node root = ParseChecked(expression, null);
             return root.Evaluate(t, n, fs, null);
         }
 
@@ -127,8 +138,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("Channel names and values must be parallel non-null arrays.");
             }
-            List<Token> tokens = Tokenize(expression);
-            Node root = new Parser(tokens, channelNames).ParseRoot();
+            Node root = ParseChecked(expression, channelNames);
             return root.Evaluate(t, n, fs, channelValues);
         }
 
@@ -165,8 +175,7 @@ namespace Enf.OcsFFT.Core.Signals
                         + count.ToString(CultureInfo.InvariantCulture) + " samples.");
                 }
             }
-            List<Token> tokens = Tokenize(expression);
-            Node root = new Parser(tokens, channelNames).ParseRoot();
+            Node root = ParseChecked(expression, channelNames);
             var values = new double[channelData.Length];
             var table = new double[count];
             double lastGood = 0.0;   // R282at-B53 (his finite-data law): the hold-last memory — no Infinity/NaN leaves the evaluator

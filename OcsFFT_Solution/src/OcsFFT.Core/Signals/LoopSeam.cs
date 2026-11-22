@@ -82,7 +82,17 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (table == null) throw new ArgumentNullException("table");
             if (table.Length < 2) return 0;
+            // R719 (F-42): a table holding NaN or +/-inf is the LEAST seamless
+            // thing there is, but the arithmetic said otherwise: one infin-
+            // ite sample made maxStep infinite and rho |delta|/inf = 0 (a
+            // PASS), and an all-NaN table left maxStep at 0 and returned 0
+            // (a PASS). Both now read +inf, which IsSeamless rejects.
             double maxStep = 0;
+            for (int i = 0; i < table.Length; i++)
+            {
+                if (double.IsNaN(table[i]) || double.IsInfinity(table[i]))
+                    return double.PositiveInfinity;
+            }
             for (int i = 0; i < table.Length - 1; i++)
             {
                 double d = Math.Abs(table[i + 1] - table[i]);

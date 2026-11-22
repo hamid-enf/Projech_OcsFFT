@@ -38,6 +38,11 @@ namespace Enf.OcsFFT.Core.Signals
     {
         private readonly ISampleSource _inner;
         private readonly double _alpha;   // 1 = passthrough marker
+        // R719 (F-51): the class used to hold `_cutoffHz` and never read it,
+        // while its XML comment ("The configured cutoff in Hz") hung over the
+        // NEXT member. The value is worth keeping -- a caller reading back a
+        // source it built needs it -- so it becomes a real, read property.
+        private readonly double _cutoffHz;
         private readonly bool _normalizeWhiteRms;
         private readonly double _whiteRmsFactor;
         private double _last;
@@ -79,10 +84,14 @@ namespace Enf.OcsFFT.Core.Signals
             _normalizeWhiteRms = normalizeWhiteRms;
             // For y[n] = (1-alpha)y[n-1] + g*x[n], g² = 1-(1-alpha)².
             _whiteRmsFactor = normalizeWhiteRms ? Math.Sqrt(_alpha * (2.0 - _alpha)) : 0.0;
+            _cutoffHz = cutoffHz;
             _inner = inner;
         }
 
-        /// <summary>The configured cutoff in Hz.</summary>
+        /// <summary>The configured cutoff in Hz (the value the caller
+        /// passed, not the clamped alpha) — R719/F-51 gave this comment the
+        /// member it always described.</summary>
+        public double CutoffHz { get { return _cutoffHz; } }
 
         /// <summary>True when the cutoff covers the full band (exact
         /// passthrough — no filtering).</summary>

@@ -69,6 +69,11 @@ namespace Enf.OcsFFT.Core.Signals
             double twoPi = 2.0 * Math.PI;
             for (int i = 0; i < m.Length; i++)
             {
+                // R719 (F-22): emit BEFORE advancing, so sample 0 is
+                // sin(0) — the same phase origin SignalGenerator (the Tones
+                // engine) uses for the same declared carrier. The old order
+                // put the first sample one carrier step late: 0.13 rad at
+                // 1 kHz/48 kS/s, 2.5 rad (144 deg) at 0.4*fs.
                 chunk[i] = _amplitude * Math.Sin(_phase) + _weight * m[i];
                 _phase += twoPi * _carrierHz / SampleRateHz;
                 if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);

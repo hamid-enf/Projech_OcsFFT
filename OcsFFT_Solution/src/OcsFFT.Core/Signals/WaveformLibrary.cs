@@ -36,13 +36,19 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>The recipe/UI sentinel meaning "the user's own formula".</summary>
         public const string ExpressionKind = "Expression";
 
-        /// <summary>The seven named presets, in catalog order.</summary>
+        /// <summary>The twelve named presets, in catalog order (R719/F-16:
+        /// Formula() has always known twelve; this list named seven, so the
+        /// R222 family packs were refused by every recipe/profile/UI path
+        /// while the header advertised them. ONE list, used everywhere —
+        /// the Signal Lab's combo and the Arb Editor's library both read it,
+        /// so the packs are now reachable instead of dead code).</summary>
         public static readonly string[] Presets =
         {
-            "Sinc", "Gaussian", "Lorentz", "Exp Rise", "Exp Decay", "Haversine", "Cardiac"
+            "Sinc", "Gaussian", "Lorentz", "Exp Rise", "Exp Decay", "Haversine", "Cardiac",
+            "Dual Tone", "Chirp", "Pulse Train", "ECG", "PAL Bars"
         };
 
-        /// <summary>True when the name is one of the seven presets.</summary>
+        /// <summary>True when the name is one of the named presets.</summary>
         public static bool IsPreset(string name)
         {
             return Array.IndexOf(Presets, name) >= 0 || Formula(name) != null;

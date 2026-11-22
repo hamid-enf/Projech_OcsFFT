@@ -29,6 +29,12 @@ namespace Enf.OcsFFT.Core.Signals
         public string ExpressionText = "";
         public string LengthText = "1024";
         public string SourceNote = "";
+        // R719 (F-46): the output-range law was written into SourceParams by
+        // the window and never read back, so a recalled session said "the
+        // settings came back too" while the range fit had quietly reverted.
+        public bool RangeFit;
+        public string RangeMinText = "";
+        public string RangeMaxText = "";
     }
 
     /// <summary>The dual-channel arb-editor session, on the UnifiedCapture
@@ -75,6 +81,9 @@ namespace Enf.OcsFFT.Core.Signals
                 { "a_expression", a.ExpressionText ?? "" },
                 { "a_length", a.LengthText ?? "" },
                 { "a_source", a.SourceNote ?? "" },
+                { "a_range_fit", a.RangeFit },
+                { "a_range_min", a.RangeMinText ?? "" },
+                { "a_range_max", a.RangeMaxText ?? "" },
                 { "b_scale", b.ScaleText ?? "" },
                 { "b_offset", b.OffsetText ?? "" },
                 { "b_invert", b.Invert },
@@ -82,6 +91,9 @@ namespace Enf.OcsFFT.Core.Signals
                 { "b_expression", b.ExpressionText ?? "" },
                 { "b_length", b.LengthText ?? "" },
                 { "b_source", b.SourceNote ?? "" },
+                { "b_range_fit", b.RangeFit },
+                { "b_range_min", b.RangeMinText ?? "" },
+                { "b_range_max", b.RangeMaxText ?? "" },
             };
             return capture;
         }
@@ -119,7 +131,10 @@ namespace Enf.OcsFFT.Core.Signals
                 PointsText = Dicts.AsString(p, "a_points", ""),
                 ExpressionText = Dicts.AsString(p, "a_expression", ""),
                 LengthText = Dicts.AsString(p, "a_length", chA.Samples.Length.ToString()),
-                SourceNote = Dicts.AsString(p, "a_source", "")
+                SourceNote = Dicts.AsString(p, "a_source", ""),
+                RangeFit = Dicts.AsBool(p, "a_range_fit", false),
+                RangeMinText = Dicts.AsString(p, "a_range_min", ""),
+                RangeMaxText = Dicts.AsString(p, "a_range_max", "")
             };
             b = new ArbEditorChannelData
             {
@@ -131,7 +146,10 @@ namespace Enf.OcsFFT.Core.Signals
                 PointsText = Dicts.AsString(p, "b_points", ""),
                 ExpressionText = Dicts.AsString(p, "b_expression", ""),
                 LengthText = Dicts.AsString(p, "b_length", chB.Samples.Length.ToString()),
-                SourceNote = Dicts.AsString(p, "b_source", "")
+                SourceNote = Dicts.AsString(p, "b_source", ""),
+                RangeFit = Dicts.AsBool(p, "b_range_fit", false),
+                RangeMinText = Dicts.AsString(p, "b_range_min", ""),
+                RangeMaxText = Dicts.AsString(p, "b_range_max", "")
             };
         }
     }

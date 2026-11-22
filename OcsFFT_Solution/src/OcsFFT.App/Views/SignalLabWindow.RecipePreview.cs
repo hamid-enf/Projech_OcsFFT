@@ -78,13 +78,25 @@ namespace Enf.OcsFFT.App.Views
                         XyChart.SetParametricData(0, both[0], both[1]);
                     }
 
+                    // R719 (F-14): the badge must describe the trace that is
+                    // DRAWN. For the math view it was measured over mathTrace
+                    // but against CH A's period and CH A's discontinuity flag
+                    // — so "CH A sine x CH B 10 kHz PRBS" was judged on A's
+                    // 1-sample grid. The enforcement above is gated on BOTH
+                    // channels; the badge now agrees with it.
+                    int viewLoop = viewMode == 1 ? loopB
+                        : (viewMode == 2 ? Math.Max(loopA, loopB) : loopA);
+                    bool viewStep = viewMode == 1
+                        ? SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe.ChannelB)
+                        : (viewMode == 2
+                            ? (SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe)
+                                || SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe.ChannelB))
+                            : SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe));
                     UpdateContinuityBadge(
                         viewMode == 1 ? chB : (viewMode == 2 ? mathTrace : chA),
                         recipe.SampleRateHz,
-                        viewMode == 1 ? loopB : loopA,
-                        viewMode == 1
-                            ? SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe.ChannelB)
-                            : SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe));
+                        viewLoop,
+                        viewStep);
 
                     if (viewMode == 0)
                     {
@@ -162,6 +174,18 @@ namespace Enf.OcsFFT.App.Views
                         samples = SignalLabDacPlanner.EnforcePeriodicContinuity(samples, recipe.SampleRateHz, loopA, false);
                     }
                     UpdateContinuityBadge(samples, recipe.SampleRateHz, loopA, intentionalStep);
+                    // R719 (F-04): the single-channel branch used to leave
+                    // the retained PLAY pair untouched, so after playing a
+                    // pair and then previewing a single-channel recipe the
+                    // XY toggle drew the OLD pair and labelled it the
+                    // current CH1/CH2 relationship. The retained frame is
+                    // this document now: A is the samples shown, and there
+                    // is no B — not an empty list left over from a pair,
+                    // and not A repeated.
+                    _retainedPlayA.Clear();
+                    _retainedPlayB.Clear();
+                    _retainedPlayA.AddRange(samples);
+                    _retainedPlayRateHz = recipe.SampleRateHz;
                     PreviewChart.SetLineData(0, samples, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
                     PreviewChart.ClearLine(1);
                     PreviewChart.ClearLine(2);

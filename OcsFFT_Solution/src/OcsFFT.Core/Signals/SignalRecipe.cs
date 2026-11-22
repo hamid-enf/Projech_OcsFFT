@@ -1065,6 +1065,31 @@ namespace Enf.OcsFFT.Core.Signals
             return dwellSamples > 0 && loopSamples > 0 && loopSamples <= 9007199254740992.0;
         }
 
+        /// <summary>R719 (F-52): does the base kind actually HAVE two levels
+        /// for FaultInjectionSource's pulse detector to find? Square-shaped
+        /// Tones do; a sine does not.</summary>
+        private bool RuntCanSeePulses(SignalRecipeKind kind)
+        {
+            switch (kind)
+            {
+                case SignalRecipeKind.Pulse:
+                case SignalRecipeKind.Pwm:
+                case SignalRecipeKind.Prbs:
+                case SignalRecipeKind.Sequence:
+                    return true;
+                case SignalRecipeKind.Tones:
+                    // a square tone IS two-level; a sine is not
+                    if (Tones == null) return false;
+                    for (int i = 0; i < Tones.Count; i++)
+                    {
+                        if (Tones[i] != null && Tones[i].Shape == WaveShape.Square) return true;
+                    }
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
         private static bool IsFiniteModulationValue(double value)
         {
             return !double.IsNaN(value) && !double.IsInfinity(value);
@@ -1094,11 +1119,24 @@ namespace Enf.OcsFFT.Core.Signals
 
         public string Validate()
         {
+            return Validate(0);
+        }
+
+        // R719 (F-15): the deserialiser was capped (FromDict) but the
+        // VALIDATOR was not, so a crafted/corrupted profile could overflow
+        // the stack inside Validate() — uncatchable on .NET Framework, i.e.
+        // the process dies instead of reporting the file. Same cap, same
+        // wording, applied at every recursive edge (ChannelB, layers, steps,
+        // modulator).
+        private string Validate(int depth)
+        {
+            if (depth > MaxNestingDepth)
+                return "Signal recipe nesting exceeds maximum depth (" + MaxNestingDepth + ").";
             if (!(SampleRateHz > 0) || double.IsInfinity(SampleRateHz)) return "Sample rate must be finite and positive.";
             // R282at-B24: the imperfections' own laws
-            if (NoiseSigmaVolts < 0) return "Imperfection noise sigma must be >= 0.";
-            if (DroopPercentPerSecond < 0) return "Imperfection droop must be >= 0 %/s.";
-            if (RuntEveryNPulses < 0) return "Imperfection runt period must be >= 0.";
+            if (!(NoiseSigmaVolts >= 0)) return "Imperfection noise sigma must be >= 0.";
+            if (!(DroopPercentPerSecond >= 0)) return "Imperfection droop must be >= 0 %/s.";
+            if (!(RuntEveryNPulses >= 0)) return "Imperfection runt period must be >= 0.";
             if (RuntEveryNPulses > 0
                 && (RuntAmplitudeFraction < 0 || RuntAmplitudeFraction > 1))
                 return "Imperfection runt fraction must be within 0..1.";
@@ -1109,6 +1147,31 @@ namespace Enf.OcsFFT.Core.Signals
             if (Kind == SignalRecipeKind.Iq
                 && (NoiseSigmaVolts > 0 || DroopPercentPerSecond > 0 || RuntEveryNPulses > 0))
                 return "Imperfections are not available on the IQ kind (the pair must stay orthonormal).";
+            // R719 (F-74): the same silent-bypass class, one field over.
+            // dc_offset is WRITTEN by ToDict for all 22 kinds and RESTORED by
+            // FromDict for all 22 — but SignalFactory.CreateInner reads it at
+            // exactly six places (five inside the Sweep case and the Tones
+            // generator). A preset, session or importer holding
+            // {"kind":"fm","dc_offset":1.0} loaded, validated, rendered with
+            // NO offset and was re-saved carrying dc_offset 1.0 — the file
+            // said one thing and the waveform another. The UI cannot create
+            // the state (DcBox lives in the collapsed TonesPanel), so the
+            // reachable routes are the dictionary ones — which is exactly why
+            // the refusal belongs HERE, at the one door they all pass.
+            if (DcOffset != 0.0 && !double.IsNaN(DcOffset)
+                && Kind != SignalRecipeKind.Tones && Kind != SignalRecipeKind.Sweep)
+                return "The DC offset is not implemented for this kind (only Tones and Sweep apply it).";
+            // R719 (F-52): the runt detector is a TWO-LEVEL state machine --
+            // it calls anything above mid+0.1*span a "high pulse" and ends it
+            // below mid-0.1*span. On a sine, a noise band, a sweep or an
+            // AM/FM/PM carrier EVERY cycle therefore registers as a pulse, so
+            // `runt` silently became a periodic NOTCH ON A SMOOTH WAVE --
+            // not the "every N-th high pulse" the field promises. The same
+            // Validate() already refuses imperfections on IQ because the pair
+            // bypasses the wrap; this is the same class of inapplicability,
+            // one kind-family over.
+            if (RuntEveryNPulses > 0 && !RuntCanSeePulses(Kind))
+                return "The runt detector needs a waveform with two levels — it works on Pulse, PWM, PRBS, Sequence and square Tones; on a smooth wave every cycle would read as a pulse.";
             double nyquist = SampleRateHz / 2;
 
             // R165 (G9): channel B - a dual-output overlay valid for EVERY
@@ -1118,7 +1181,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 if (ChannelB.SampleRateHz != SampleRateHz)
                     return "Channel B sample rate must match channel A.";
-                string channelBError = ChannelB.Validate();
+                string channelBError = ChannelB.Validate(depth + 1);
                 if (channelBError != null) return "Channel B: " + channelBError;
                 if (double.IsNaN(ChannelBMutualAmDepth)
                     || ChannelBMutualAmDepth < 0 || ChannelBMutualAmDepth > 1)
@@ -1158,7 +1221,7 @@ namespace Enf.OcsFFT.Core.Signals
                     if (layer.Recipe.SampleRateHz != SampleRateHz)
                         return "Layer " + (li + 1) + " sample rate (" + layer.Recipe.SampleRateHz.ToString("0.##")
                             + " Hz) must match the channel sample rate (" + SampleRateHz.ToString("0.##") + " Hz).";
-                    string layerErr = layer.Recipe.Validate();
+                    string layerErr = layer.Recipe.Validate(depth + 1);
                     if (layerErr != null)
                         return "Layer " + (li + 1) + " (" + layer.Recipe.Kind.Label() + "): " + layerErr;
                 }
@@ -1271,7 +1334,14 @@ namespace Enf.OcsFFT.Core.Signals
                         return "IQ constellation order must be 4, 16 or 64.";
                     if (SymbolRateHz <= 0 || SymbolRateHz > SampleRateHz / 2)
                         return "Symbol rate must be > 0 and at most half the sample rate.";
-                    if (CarrierAmplitude <= 0) return "Carrier amplitude must be positive.";
+                    // R719 (F-75): `NaN <= 0` and `+Inf <= 0` are BOTH false,
+                    // so this branch let a non-finite carrier through and
+                    // IqSignal's own NumericGuard threw out of Create() --
+                    // the panel's "Validate clean => Create will not throw"
+                    // contract, broken by one comparison. The modulation
+                    // branches beside it already use the same helper.
+                    if (!IsFiniteModulationValue(CarrierAmplitude) || !(CarrierAmplitude > 0))
+                        return "Carrier amplitude must be finite and positive.";
                     return null;
 
                 case SignalRecipeKind.Sequence:
@@ -1290,7 +1360,7 @@ namespace Enf.OcsFFT.Core.Signals
                         if (step.Repeats < 1) return "Every sequence step needs repeats >= 1.";
                         if (step.Recipe.SampleRateHz != SampleRateHz)
                             return "Step recipes must run at the sequence sample rate.";
-                        string inner = step.Recipe.Validate();
+                        string inner = step.Recipe.Validate(depth + 1);
                         if (inner != null) return "Step recipe: " + inner;
                     }
                     return null;
@@ -1337,6 +1407,15 @@ namespace Enf.OcsFFT.Core.Signals
                         return "The harmonic amplitudes and phases must be parallel lists.";
                     if (HarmonicAmps.Length == 0)
                         return "The harmonic editor needs at least the fundamental.";
+                    // R719 (F-75): CreateInner copies these into
+                    // ToneRecipe.Amplitude, so a NaN coefficient poisoned the
+                    // whole harmonic recipe -- and the count/nyquist checks
+                    // below never looked at the values.
+                    for (int hi = 0; hi < HarmonicAmps.Length; hi++)
+                    {
+                        if (!IsFiniteModulationValue(HarmonicAmps[hi]))
+                            return "Harmonic amplitude " + (hi + 1) + " must be a finite number.";
+                    }
                     if (HarmonicAmps.Length > 512)
                         return "The editor holds at most 512 harmonics.";
                     if (HarmonicFundamentalHz <= 0 || HarmonicFundamentalHz >= nyquist)
@@ -1349,16 +1428,42 @@ namespace Enf.OcsFFT.Core.Signals
                 }
 
                 case SignalRecipeKind.Pulse:
-                    if (PulsePeriodSec <= 0) return "The pulse period must be positive.";
-                    if (PulseWidthSec <= 0) return "The pulse width must be positive.";
-                    if (PulseDelaySec < 0) return "The pulse delay must be >= 0.";
-                    if (PulseRiseSec < 0 || PulseFallSec < 0) return "The edge times must be >= 0 (0 = a vertical step).";
+                    // R719 (F-71): Pulse was the one kind with no Nyquist
+                    // gate. Tones, PWM, sweeps, FSK and the modulation family
+                    // all refuse a rate at/above fs/2; a Pulse at 67x the
+                    // sample rate passed validation and every sample landed at
+                    // a quasi-random phase (the wrap ran 208 times per
+                    // sample). Below Nyquist is not enough either: the shape
+                    // must exist in the grid at all, i.e. >= 1 sample/period.
+                    if (!(PulsePeriodSec > 0) || double.IsInfinity(PulsePeriodSec)) return "The pulse period must be positive.";
+                    if (1.0 / PulsePeriodSec >= SampleRateHz / 2)
+                        return "The pulse repetition rate ("
+                            + (1.0 / PulsePeriodSec).ToString("0.###", CultureInfo.InvariantCulture)
+                            + " Hz) must be below Nyquist ("
+                            + (SampleRateHz / 2).ToString("0.###", CultureInfo.InvariantCulture)
+                            + " Hz) — above it every sample lands at a random phase of the pulse.";
+                    if (PulsePeriodSec * SampleRateHz < 1.0)
+                        return "The pulse period is shorter than one sample period at "
+                            + SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " S/s — the pulse shape does not exist in the sampled grid.";
+                    if (!(PulseWidthSec > 0) || double.IsInfinity(PulseWidthSec)) return "The pulse width must be positive.";
+                    if (!(PulseDelaySec >= 0) || double.IsInfinity(PulseDelaySec)) return "The pulse delay must be >= 0.";
+                    if (!(PulseRiseSec >= 0) || !(PulseFallSec >= 0)
+                        || double.IsInfinity(PulseRiseSec) || double.IsInfinity(PulseFallSec)) return "The edge times must be >= 0 (0 = a vertical step).";
                     if (PulseWidthSec < (PulseRiseSec + PulseFallSec) / 2)
                         return "The width (the 50% distance) cannot be below the edge budget (rise+fall)/2.";
                     if (PulsePeriodSec < PulseDelaySec + PulseWidthSec + (PulseRiseSec + PulseFallSec) / 2)
                         return "The period cannot fit delay + width + the edge budget.";
                     if (1.0 / PulsePeriodSec >= SampleRateHz * 0.5)
                         return "Pulse repetition rate must be below Nyquist (fs/2).";
+                    // R719 (F-75): PulseSource stores both levels raw, so a
+                    // non-finite one made every sample NaN with a clean
+                    // Validate(). The timing checks above were thorough about
+                    // seconds and silent about volts.
+                    if (!IsFiniteModulationValue(PulseHighLevel))
+                        return "The pulse high level must be a finite number.";
+                    if (!IsFiniteModulationValue(PulseLowLevel))
+                        return "The pulse low level must be a finite number.";
                     return null;
 
                 case SignalRecipeKind.Library:
@@ -1380,7 +1485,7 @@ namespace Enf.OcsFFT.Core.Signals
 
                 case SignalRecipeKind.Pwm:
                     if (PwmFrequencyHz <= 0 || PwmFrequencyHz >= nyquist) return "PWM frequency must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
-                    if (PwmDuty <= 0 || PwmDuty >= 1) return "PWM duty must be between 0 and 1 (exclusive).";
+                    if (!(PwmDuty > 0) || !(PwmDuty < 1)) return "PWM duty must be between 0 and 1 (exclusive).";
                     return null;
 
                 default:
@@ -1392,7 +1497,13 @@ namespace Enf.OcsFFT.Core.Signals
                         if (t == null) return "Tone list contains an empty entry.";
                         if (t.FrequencyHz <= 0 || t.FrequencyHz >= nyquist)
                             return "Tone frequency must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
-                        if (t.Duty <= 0 || t.Duty >= 1) return "Square duty must be between 0 and 1 (exclusive).";
+                        // R719 (F-75): SignalGenerator multiplies by this
+                        // amplitude, so NaN here made EVERY sample NaN while
+                        // Validate() returned null. Frequency was guarded,
+                        // amplitude was not.
+                        if (!IsFiniteModulationValue(t.Amplitude))
+                            return "Tone amplitude must be a finite number.";
+                        if (!(t.Duty > 0) || !(t.Duty < 1)) return "Square duty must be between 0 and 1 (exclusive).";
                     }
                     return null;
             }
@@ -1471,9 +1582,80 @@ namespace Enf.OcsFFT.Core.Signals
             if (recipe.NoiseSigmaVolts > 0 || recipe.DroopPercentPerSecond > 0
                 || recipe.RuntEveryNPulses > 0)
             {
-                source = new FaultInjectionSource(source, recipe.NoiseSigmaVolts,
+                var injected = new FaultInjectionSource(source, recipe.NoiseSigmaVolts,
                     recipe.DroopPercentPerSecond, recipe.RuntEveryNPulses,
                     recipe.RuntAmplitudeFraction, recipe.ImperfectionSeed);
+                // R719 (F-54): THE ONE PLACE THE RUNT LEVELS ARE LEARNED.
+                // The detector otherwise calibrates from the FIRST 64 SAMPLES
+                // it ever sees; a 1 kHz sine at 48 kS/s spans only phase
+                // 0..0.083 in that window, so it locked with min=0, max=0.5A
+                // instead of the true +/-A and every consumer that did not
+                // seed it (preview, sim export, DSP send, live playback)
+                // computed DIFFERENT fault geometry from the DAC plan, which
+                // probes the whole recipe with the runt disabled. Probe here
+                // once, by the same law, so a preview IS the table the DAC
+                // gets. The probe never touches the caller's recipe.
+                if (recipe.RuntEveryNPulses > 0)
+                {
+                    try
+                    {
+                        SignalRecipe probeRecipe = FromDict(recipe.ToDict());
+                        probeRecipe.RuntEveryNPulses = 0;
+                        // The probe must span at least two turns of the
+                        // SLOWEST component or its "global" span is not
+                        // global: 64 samples of a 50 Hz sine at 48 kS/s cover
+                        // 0.067 turn and never reach the trough (the very bug
+                        // this seeding exists to avoid), and even a flat
+                        // 256-sample probe only reaches 187 Hz. Derive the
+                        // span from the recipe's own fundamental, then clamp
+                        // it — cost is bounded, and a probe that cannot span
+                        // two turns simply keeps the old adaptive law.
+                        double probeFundamental = recipe.FrequencyHz;
+                        if (!(probeFundamental > 0) || double.IsNaN(probeFundamental)
+                            || double.IsInfinity(probeFundamental))
+                        {
+                            probeFundamental = 0.0;
+                        }
+                        for (int li = 0; li < (recipe.Layers == null ? 0 : recipe.Layers.Count); li++)
+                        {
+                            SignalLayerRecipe lr = recipe.Layers[li];
+                            if (lr != null && lr.Enabled && lr.Recipe != null
+                                && lr.Recipe.FrequencyHz > 0
+                                && (probeFundamental <= 0 || lr.Recipe.FrequencyHz < probeFundamental))
+                            {
+                                probeFundamental = lr.Recipe.FrequencyHz;
+                            }
+                        }
+                        int probeCount;
+                        if (probeFundamental > 0 && recipe.SampleRateHz > 0)
+                        {
+                            double need = 2.0 * recipe.SampleRateHz / probeFundamental;
+                            probeCount = (int)Math.Max(256.0, Math.Min(65536.0, need + 1.0));
+                        }
+                        else
+                        {
+                            probeCount = 1024;
+                        }
+                        double[] probe = Create(probeRecipe).Generate(probeCount);
+                        if (probe != null && probe.Length > 0)
+                        {
+                            double pMin = probe[0], pMax = probe[0];
+                            for (int pi = 1; pi < probe.Length; pi++)
+                            {
+                                if (probe[pi] < pMin) pMin = probe[pi];
+                                if (probe[pi] > pMax) pMax = probe[pi];
+                            }
+                            if (pMax > pMin) injected.SeedRuntLevels(pMin, pMax, 0);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // The probe is an aid, never a new failure mode: a
+                        // recipe that cannot be probed keeps the old
+                        // adaptive calibration and plays exactly as before.
+                    }
+                }
+                source = injected;
             }
             return source;
         }

@@ -52,20 +52,20 @@ namespace Enf.OcsFFT.Core.Signals
             double delaySec, double riseSec, double fallSec, double highLevel, double lowLevel)
         {
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz", "The sample rate must be positive.");
-            if (periodSec <= 0)
+            if (!(periodSec > 0))
                 throw new ArgumentOutOfRangeException("periodSec", "The pulse period must be positive.");
-            if (widthSec <= 0)
+            if (!(widthSec > 0))
                 throw new ArgumentOutOfRangeException("widthSec", "The pulse width must be positive.");
-            if (delaySec < 0)
+            if (!(delaySec >= 0))
                 throw new ArgumentOutOfRangeException("delaySec", "The pulse delay must be >= 0.");
-            if (riseSec < 0)
+            if (!(riseSec >= 0))
                 throw new ArgumentOutOfRangeException("riseSec", "The leading edge must be >= 0 (0 = a vertical step).");
-            if (fallSec < 0)
+            if (!(fallSec >= 0))
                 throw new ArgumentOutOfRangeException("fallSec", "The trailing edge must be >= 0 (0 = a vertical step).");
-            if (widthSec < (riseSec + fallSec) / 2)
+            if (!(widthSec >= (riseSec + fallSec) / 2))
                 throw new ArgumentOutOfRangeException("widthSec",
                     "The width (the 50% distance) cannot be below the edge budget (rise+fall)/2.");
-            if (periodSec < delaySec + widthSec + (riseSec + fallSec) / 2)
+            if (!(periodSec >= delaySec + widthSec + (riseSec + fallSec) / 2))
                 throw new ArgumentOutOfRangeException("periodSec",
                     "The period cannot fit delay + width + the edge budget.");
 

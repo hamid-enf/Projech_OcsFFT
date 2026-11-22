@@ -61,12 +61,32 @@ namespace Enf.OcsFFT.Core.Signals
 {
     /// <summary>One generated block: channel A, and channel B when the
     /// source is a pair. B is null for a single-channel source — it is not
-    /// an array of zeros, because a missing channel is not a silent one.</summary>
+    /// an array of zeros, because a missing channel is not a silent one.
+    ///
+    /// R719 (F-01): <see cref="Offset"/> and <see cref="Count"/> let the
+    /// drain hand back a SLICE of a block without copying a sample and
+    /// without fabricating one. A block built by a generator has Offset 0
+    /// and Count = A.Length; a slice made by the drain points at the same
+    /// arrays, so the pair's two channels are always cut at the same index
+    /// and can never drift out of step.</summary>
     public sealed class LivePlayBlock
     {
         public double[] A;
         public double[] B;
-        public int Length { get { return A == null ? 0 : A.Length; } }
+        /// <summary>Index of the first owed sample inside A/B (0 for a
+        /// freshly generated block, > 0 for the remainder of a split one).</summary>
+        public int Offset;
+        /// <summary>How many samples this block owes, or -1 for "all of
+        /// A". The drain only ever writes a value here when it splits.</summary>
+        public int Count = -1;
+        public int Length
+        {
+            get
+            {
+                if (Count >= 0) return Count;
+                return A == null ? 0 : A.Length;
+            }
+        }
     }
 
     /// <summary>R666 (SL-13): the measurable prefetch ring that stands
@@ -87,6 +107,11 @@ namespace Enf.OcsFFT.Core.Signals
         private volatile bool _running;
         private volatile bool _exhausted;
         private volatile string _failure;
+        /// <summary>R719 (F-03): Stop() gave up waiting for the producer.
+        /// The producer re-checks it before publishing, so a block that
+        /// arrives after Stop is counted as dropped instead of landing in a
+        /// ring nobody will ever drain again.</summary>
+        private volatile bool _abandoned;
 
         private long _generated;
         private long _drained;
@@ -96,6 +121,7 @@ namespace Enf.OcsFFT.Core.Signals
         private long _underrunSamples;
         private long _producerStalls;
         private long _pacingDebtSamples;
+        private long _lateBlocks;
 
         /// <summary>The smallest block a producer is allowed to build, so a
         /// slow consumer cannot make the producer spin on one-sample calls.</summary>
@@ -143,6 +169,11 @@ namespace Enf.OcsFFT.Core.Signals
         /// samples the wall clock said were owed and the tick refused to
         /// take. This is the number the old code set to zero.</summary>
         public long PacingDebtSamples { get { lock (_gate) return _pacingDebtSamples; } }
+        /// <summary>R719 (F-03): blocks the generator finished producing
+        /// AFTER Stop() had already accounted for the ring. They are counted
+        /// in <see cref="Dropped"/>; this counter says how many of those
+        /// were late arrivals rather than queued work.</summary>
+        public long LateBlocks { get { lock (_gate) return _lateBlocks; } }
         /// <summary>True once the generator has said the source is over.</summary>
         public bool Exhausted { get { return _exhausted; } }
         /// <summary>The generator's own failure text, or null.</summary>
@@ -200,6 +231,18 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 lock (_gate)
                 {
+                    // R719 (F-03): the re-check lives INSIDE the lock, so it
+                    // cannot race the ring sweep in Stop(). Without it a
+                    // generator that outlived the join enqueued into a pump
+                    // that was already accounted for: Queued stayed > 0
+                    // forever and Generated == Drained + Dropped + Queued
+                    // was only recoverable by reading a ring nobody reads.
+                    if (!_running)
+                    {
+                        _dropped += len;
+                        _lateBlocks++;
+                        return;
+                    }
                     _ring.Enqueue(block);
                     _queuedSamples += len;
                     _generated += len;
@@ -210,7 +253,18 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Take up to <paramref name="wanted"/> samples. Returns the
         /// blocks the ring really held — never a padded block, never an
         /// invented sample. <paramref name="shortfall"/> is how many samples
-        /// the caller asked for and did not get.</summary>
+        /// the caller asked for and did not get.
+        ///
+        /// R719 (F-01): THE DRAIN NOW HONOURS THE CLOCK'S REQUEST. It used
+        /// to break on any head block that did not fit whole, so a tick that
+        /// asked for 2400 samples got 2048 (0.853x), one that asked for 384
+        /// got 1024 (2.67x), and every one of those was booked as an
+        /// underrun — "the generator never produced in time" — when the
+        /// generator was ahead and the ring was full. The head block is now
+        /// split at exactly the index the request needs. The split is a
+        /// VIEW (same arrays, an offset and a count), so it allocates
+        /// nothing and cannot desynchronise the two channels: both are cut
+        /// at the same index by construction.</summary>
         public List<LivePlayBlock> Drain(int wanted, out int shortfall)
         {
             var taken = new List<LivePlayBlock>();
@@ -220,16 +274,40 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 while (got < wanted && _ring.Count > 0)
                 {
-                    LivePlayBlock head = _ring.Peek();
+                    LivePlayBlock head = _ring.Dequeue();
                     int len = head.Length;
-                    // Whole blocks only: splitting a block would split the
-                    // pair's two channels out of step with each other.
-                    if (got + len > wanted && got > 0) break;
-                    _ring.Dequeue();
-                    _queuedSamples -= len;
-                    _drained += len;
-                    got += len;
-                    taken.Add(head);
+                    int take = Math.Min(len, wanted - got);
+                    if (take < len)
+                    {
+                        // The tail stays queued, as a window onto the SAME
+                        // arrays at the index right after what we took. Both
+                        // channels move together, which is the whole reason
+                        // the old code refused to split at all.
+                        _ring.Enqueue(new LivePlayBlock
+                        {
+                            A = head.A,
+                            B = head.B,
+                            Offset = head.Offset + take,
+                            Count = len - take
+                        });
+                    }
+                    _queuedSamples -= take;
+                    _drained += take;
+                    got += take;
+                    if (take < len)
+                    {
+                        taken.Add(new LivePlayBlock
+                        {
+                            A = head.A,
+                            B = head.B,
+                            Offset = head.Offset,
+                            Count = take
+                        });
+                    }
+                    else
+                    {
+                        taken.Add(head);
+                    }
                 }
                 shortfall = wanted - got;
                 if (shortfall > 0)
@@ -251,7 +329,13 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>Stop the producer and account for what is left. The
-        /// undrained samples are COUNTED as dropped, never silently freed.</summary>
+        /// undrained samples are COUNTED as dropped, never silently freed.
+        ///
+        /// R719 (F-03): the join is no longer allowed to be the end of the
+        /// story. A generator that outlives it is marked abandoned, and the
+        /// producer's own pre-publish check (under the same lock) books any
+        /// block it still finishes into Dropped/LateBlocks. The accounting
+        /// therefore closes whether the producer honours the join or not.</summary>
         public void Stop()
         {
             _running = false;
@@ -261,7 +345,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 // The producer sleeps in 1 ms steps; a bounded join keeps
                 // Stop() from depending on the generator's own duration.
-                producer.Join(250);
+                if (!producer.Join(250)) _abandoned = true;
             }
             lock (_gate)
             {
@@ -277,25 +361,36 @@ namespace Enf.OcsFFT.Core.Signals
         public void Dispose() { Stop(); }
 
         /// <summary>The one-line accounting the status bar owes the
-        /// operator. Every number here is measured, none is estimated.</summary>
+        /// operator. Every number here is measured, none is estimated.
+        ///
+        /// R719 (F-32): it also prints the invariant the header promises.
+        /// `Generated == Drained + Dropped + Queued` is CHECKED here, not
+        /// merely asserted in a comment: a non-zero residual is printed as
+        /// an ACCOUNTING ERROR, so the law is visible on the status bar
+        /// instead of being taken on trust.</summary>
         public string Accounting()
         {
-            long gen, drn, drp, q, un, uns, stl, debt;
+            long gen, drn, drp, q, un, uns, stl, debt, late;
             lock (_gate)
             {
                 gen = _generated; drn = _drained; drp = _dropped; q = _queuedSamples;
                 un = _underruns; uns = _underrunSamples; stl = _producerStalls;
-                debt = _pacingDebtSamples;
+                debt = _pacingDebtSamples; late = _lateBlocks;
             }
             string s = gen.ToString("N0", CultureInfo.InvariantCulture) + " generated, "
                 + drn.ToString("N0", CultureInfo.InvariantCulture) + " drawn";
             if (q > 0) s += ", " + q.ToString("N0", CultureInfo.InvariantCulture) + " still queued";
             if (drp > 0) s += ", " + drp.ToString("N0", CultureInfo.InvariantCulture) + " discarded at stop";
+            if (late > 0)
+            {
+                s += " \u00b7 " + late.ToString("N0", CultureInfo.InvariantCulture)
+                    + " late block(s) arrived after stop and were discarded, not queued";
+            }
             if (un > 0)
             {
                 s += " \u00b7 " + un.ToString("N0", CultureInfo.InvariantCulture)
                     + " underrun(s) short by " + uns.ToString("N0", CultureInfo.InvariantCulture)
-                    + " sample(s) (the generator could not keep ahead of the draw)";
+                    + " sample(s) (the ring really was empty when the tick asked)";
             }
             if (debt > 0)
             {
@@ -307,6 +402,12 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 s += " \u00b7 " + stl.ToString("N0", CultureInfo.InvariantCulture)
                     + " producer stall(s) on a full ring";
+            }
+            long residual = gen - (drn + drp + q);
+            if (residual != 0)
+            {
+                s += " \u00b7 ACCOUNTING ERROR: " + residual.ToString("N0", CultureInfo.InvariantCulture)
+                    + " sample(s) neither drawn, discarded nor queued";
             }
             return s;
         }

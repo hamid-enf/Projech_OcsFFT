@@ -247,7 +247,12 @@ namespace Enf.OcsFFT.Core.Signals
             bool twoColumns = false;
             int expectedIndex = 0;
 
-            string[] lines = text.Replace("\r\n", "\n").Split('\n');
+            // R719 (F-21): a classic-Mac file is CR-only. The old replace
+            // handled \r\n and left a lone \r embedded, so the whole file
+            // arrived as ONE "line" and the refusal quoted all of it. Every
+            // other branch here is careful about separators and culture; the
+            // line-ending assumption was the last gap.
+            string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
             for (int i = 0; i < lines.Length; i++)
             {
                 string line = lines[i].Trim();
@@ -278,6 +283,16 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         throw new ArgumentException("Line " + (i + 1) + ": invalid number \"" + cols[0] + "\".");
                     }
+                    // R719 (F-20): TryParse("1e999") returns TRUE with +Inf on
+                    // .NET Framework. The table then carried a value that was
+                    // never in the file ("no invented data" broken by the
+                    // reader itself). ExpressionEvaluator.Sample already takes
+                    // the opposite, correct position for the same literal.
+                    if (double.IsNaN(value) || double.IsInfinity(value))
+                    {
+                        throw new ArgumentException("Line " + (i + 1) + ": value \"" + cols[0]
+                            + "\" is not a finite number.");
+                    }
                     values.Add(value);
                 }
                 else if (cols.Length == 2)
@@ -304,6 +319,12 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         throw new ArgumentException("Line " + (i + 1) + ": invalid number \"" + cols[1] + "\".");
                     }
+                    // R719 (F-20): see the single-column note above.
+                    if (double.IsNaN(value) || double.IsInfinity(value))
+                    {
+                        throw new ArgumentException("Line " + (i + 1) + ": value \"" + cols[1]
+                            + "\" is not a finite number.");
+                    }
                     values.Add(value);
                     expectedIndex++;
                 }
@@ -318,8 +339,12 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static bool IsNumber(string text)
         {
+            // R719 (F-20): "1e999" parses TRUE with +Inf, so a line of it was
+            // accepted as DATA. A header test must not call an overflowing
+            // literal numeric.
             double dummy;
-            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out dummy);
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out dummy)
+                && !double.IsNaN(dummy) && !double.IsInfinity(dummy);
         }
 
         /// <summary>Format a table as one value per line (invariant "R").</summary>

@@ -72,6 +72,10 @@ namespace Enf.OcsFFT.App.Views
             // R226: the per-channel measurement cursors (A/B time, C/D voltage)
             public double CursorTimeA, CursorTimeB, CursorVoltC, CursorVoltD;
             public bool CursorsPlaced;
+            /// <summary>R719 (F-59): true when the placement came from a
+            /// MEASURED period (AutoTimeCursors returned found). The readout
+            /// must not print fs/span as a frequency when this is false.</summary>
+            public bool CursorMeasured;
             /// <summary>R282n: the channel's last DAC plan verdict (the PIN's
             /// own numbers — PSC/ARR, fs, f, exact-or-ppm — set by Compute or
             /// the → DAC upload; the readout carries it beside the authoring
@@ -102,6 +106,14 @@ namespace Enf.OcsFFT.App.Views
         private bool _drawMode;
         private int _drawLastIndex = -1;
         private double _drawLastValue;
+        // R719 (F-63): the range-fit law FROZEN at stroke start. The inverse
+        // was re-derived from Active.TableMin/TableMax on every mouse-move,
+        // and RenderAll() recomputes those from the table the pen is itself
+        // writing -> the moment a stroke overshot the top the same screen
+        // height mapped to a smaller volts value for the rest of the stroke,
+        // so the drawn trace was not the line the pointer described.
+        private bool _drawLawFrozen;
+        private double _drawLawA, _drawLawB, _drawLawRMin, _drawLawRMax;
         // R224: the peak markers
         private bool _markPeaks;
         // R226: the seam guides (midline + start/end) + the measurement cursors
@@ -408,7 +420,12 @@ namespace Enf.OcsFFT.App.Views
             if (TrackToggle.IsChecked == true && !_editingB)
             {
                 double[] tracked = (double[])table.Clone();
-                _undoB.Clear(); // B was replaced outside its edit history
+                // R719 (F-35): a tracked build REPLACES B, so B's previous
+                // table belongs on B's undo stack — the same law every other
+                // destructive path in this file follows. Clearing it made the
+                // one click that overwrites two channels also the one click
+                // that cannot be taken back on either of them.
+                PushUndoOn(_chB, _undoB, "build (tracked from A) " + source);
                 _chB.Table = tracked;
                 _chB.Fs = fs;
                 _chB.SourceNote = source + " (tracked)";
@@ -434,6 +451,11 @@ namespace Enf.OcsFFT.App.Views
             string label = string.IsNullOrEmpty(sourceLabel) ? "External waveform" : sourceLabel;
             if (chB != null && chB.Length > 0)
             {
+                // R719 (F-79): this call writes a PAIR. With Track armed the
+                // very next build mirrors A over B — for the handoff the loss
+                // is immediate, because BuiltTable(chA) below runs with
+                // !_editingB. Disable it visibly, the way OnBuildXyArt does.
+                if (TrackToggle != null && TrackToggle.IsChecked == true) TrackToggle.IsChecked = false;
                 SetEditingChannel(true);
                 SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
                 BuiltTable((double[])chB.Clone(), fs, label + " (CH2)");
@@ -517,6 +539,11 @@ namespace Enf.OcsFFT.App.Views
                     // channel, R in the other (both histories preserved).
                     ChannelState other = _editingB ? _chA : _chB;
                     ArbEditStack otherUndo = _editingB ? _undoA : _undoB;
+                    // R719 (F-79): a stereo import is a PAIR. Leaving Track
+                    // armed let the next ordinary build replace R with a
+                    // copy of L — after the import's own hint had promised
+                    // that each channel could be restored separately.
+                    if (TrackToggle != null && TrackToggle.IsChecked == true) TrackToggle.IsChecked = false;
                     PushUndo("stereo import (was L)");
                     PushUndoOn(other, otherUndo, "stereo import (was R)");
                     Active.Table = channels[0];
@@ -970,8 +997,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnMathApply(object sender, RoutedEventArgs e)
         {
-            double[] a = Effective(_chA);
-            double[] b = Effective(_chB);
+            // R719 (F-60): the math combines the RAW tables, then stores the
+            // result as a RAW table. `Effective` returns the channel's
+            // OUTPUT volts (sign·scale·table + offset, or the range fit);
+            // feeding those back into `target.Table` made the target's law
+            // apply a second time — A at ×2 asked for A+B and rendered
+            // 4·A + 2·B. The output law is a view of the table, not an input
+            // to it (ArbTableOps' own header draws this line), and the
+            // target's law is reset below in the same undoable step.
+            double[] a = _chA.Table;
+            double[] b = _chB.Table;
             if (a == null || b == null)
             {
                 HintText.Text = "Math: both channels need tables (A and B).";
@@ -1065,8 +1100,14 @@ namespace Enf.OcsFFT.App.Views
             }
             ApplyDrawMode();
             UpdateOpButtons();
+            // R719 (F-72): say the Overlay refusal out loud. A pencil that is
+            // ON but paints nothing in the current view is the silent
+            // substitution this round exists to remove.
+            bool penHasRate = _view == ViewMode.ChA || _view == ViewMode.ChB;
             HintText.Text = _drawMode
-                ? "Draw ON for channel " + (_editingB ? "B" : "A") + ": left-drag on its chart paints samples (gaps fill linearly); one stroke = one undo."
+                ? (penHasRate
+                    ? "Draw ON for channel " + (_editingB ? "B" : "A") + ": left-drag on its chart paints samples (gaps fill linearly); one stroke = one undo."
+                    : "Draw ON, but the pen answers only in the Signal 1 / Signal 2 views - Overlay shows two rates on one axis, so a stroke has no single sample index. Switch the view to paint.")
                 : "Draw off - the chart's rubber-band zoom is back.";
         }
 
@@ -1074,14 +1115,26 @@ namespace Enf.OcsFFT.App.Views
         private void ApplyDrawMode()
         {
             if (ScopeChart == null) return;
-            bool canDraw = _drawMode && (_view == ViewMode.ChA || _view == ViewMode.ChB || _view == ViewMode.Overlay);
+            // R719 (F-72): NOT Overlay. The pencil converts the pointer's time
+            // to a sample index with Active.Fs, and Overlay draws A at its own
+            // rate and B at B's on ONE axis (RenderOverlayView). With A at
+            // 48 kS/s and B at 96 kS/s, painting along B's trace wrote at half
+            // the index the pointer was over -- the stroke landed compressed
+            // into the left half of the wrong table, and nothing on screen or
+            // in the status line said so. The edit event carries no trace
+            // identity (SimpleLineChart.FreehandEditEventArgs has TimeSec,
+            // Value, IsStrokeStart), so the pen answers only in the view where
+            // ONE rate owns the axis; Overlay is a viewing mode.
+            bool canDraw = _drawMode && (_view == ViewMode.ChA || _view == ViewMode.ChB);
             ScopeChart.SetEditMode(canDraw);
         }
 
         private void OnFreehandEdit(object sender, SimpleLineChart.FreehandEditEventArgs e)
         {
             if (!_drawMode) return;
-            if (_view != ViewMode.ChA && _view != ViewMode.ChB && _view != ViewMode.Overlay) return;
+            // R719 (F-72): the same rule as ApplyDrawMode -- one rate, one
+            // axis, one table. See the note there.
+            if (_view != ViewMode.ChA && _view != ViewMode.ChB) return;
             if (Active.Table == null || Active.Table.Length == 0 || Active.Fs <= 0) return;
 
             int index = (int)Math.Round(e.TimeSec * Active.Fs);
@@ -1095,19 +1148,33 @@ namespace Enf.OcsFFT.App.Views
             // range's midpoint) — the pen writes THAT inverse.
             double value;
             double rmin, rmax;
-            if (Active.RangeFit
+            bool rangeLaw = Active.RangeFit
                 && TryParseDouble(Active.RangeMinText, out rmin)
                 && TryParseDouble(Active.RangeMaxText, out rmax)
                 && rmax > rmin
-                && Active.TableSpanKnown)
+                && Active.TableSpanKnown;
+            if (rangeLaw)
             {
-                double a = (rmax - rmin) / (Active.TableMax - Active.TableMin);
-                double b = rmin - a * Active.TableMin;
-                double shown = Active.Invert ? (rmin + rmax - e.Value) : e.Value;
+                if (e.IsStrokeStart || !_drawLawFrozen)
+                {
+                    // R719 (F-63): the ONE capture. a, b and the range
+                    // mid-point are read from the table AS IT STANDS BEFORE
+                    // the stroke's first sample lands, and never again.
+                    _drawLawA = (rmax - rmin) / (Active.TableMax - Active.TableMin);
+                    _drawLawB = rmin - _drawLawA * Active.TableMin;
+                    _drawLawRMin = rmin;
+                    _drawLawRMax = rmax;
+                    _drawLawFrozen = true;
+                }
+                double a = _drawLawA;
+                double b = _drawLawB;
+                double shown = Active.Invert
+                    ? (_drawLawRMin + _drawLawRMax - e.Value) : e.Value;
                 value = a != 0 ? (shown - b) / a : e.Value;
             }
             else
             {
+                _drawLawFrozen = false;
                 double scale, offset;
                 if (!TryParseDouble(Active.ScaleText, out scale)) scale = 1;
                 if (!TryParseDouble(Active.OffsetText, out offset)) offset = 0;
@@ -1275,11 +1342,35 @@ namespace Enf.OcsFFT.App.Views
                 Math.Min(16, table.Length), table.Length, out fr);
             if (cut == null)
             {
+                // R719 (F-38): the engine refuses for THREE reasons, but this
+                // message had two branches — so a period WITH strength 0.94
+                // whose residual gate still failed printed "strength 0.94 <
+                // 0.750", a sentence that contradicts itself and sends the
+                // user to the wrong repair (more stationary content would not
+                // help; a shorter table or a crossfade would). The third
+                // branch below keeps the printed comparison inside the branch
+                // that owns it.
+                string why38;
+                if (fr.Period <= 0 || fr.Strength <= 0)
+                {
+                    why38 = " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)";
+                }
+                else if (fr.Strength < 0.75)
+                {
+                    why38 = " — the content is not stationary enough (strength "
+                        + fr.Strength.ToString("0.000", CultureInfo.InvariantCulture) + " < 0.750)";
+                }
+                else
+                {
+                    // strength passed, so the REFUSAL came from the wrap
+                    // residual (bestScore > 25 % of the table's span)
+                    why38 = " — a periodic candidate exists (strength "
+                        + fr.Strength.ToString("0.000", CultureInfo.InvariantCulture)
+                        + " >= 0.750) but its wrap residual exceeds 25 % of the table's span:"
+                        + " the content is not repeating closely enough";
+                }
                 HintText.Text = "Seam cut REFUSED for channel " + (_editingB ? "B" : "A")
-                    + (fr.Period <= 0 || fr.Strength <= 0
-                        ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
-                        : " — the content is not stationary enough (strength "
-                            + fr.Strength.ToString("0.000", CultureInfo.InvariantCulture) + " < 0.750)")
+                    + why38
                     + ". Crossfade instead: the wrap step becomes a ramp.";
                 return;
             }
@@ -1462,12 +1553,27 @@ namespace Enf.OcsFFT.App.Views
             double[] loop = ResolveXyAwareLoop(table, DacClock.NdtrMax, out fr, out lutNote);
             if (loop == null)
             {
+                // R719 (F-38): the SAME self-contradiction as the seam-cut
+                // path above — three refusal causes, two message branches.
+                string why38b;
+                if (fr.Period <= 0 || fr.Strength <= 0)
+                {
+                    why38b = " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)";
+                }
+                else if (fr.Strength < 0.75)
+                {
+                    why38b = " — the content is not stationary enough (strength "
+                        + fr.Strength.ToString("0.000", CultureInfo.InvariantCulture) + " < 0.750)";
+                }
+                else
+                {
+                    why38b = " — a periodic candidate exists (strength "
+                        + fr.Strength.ToString("0.000", CultureInfo.InvariantCulture)
+                        + " >= 0.750) but its wrap residual exceeds 25 % of the table's span:"
+                        + " the content is not repeating closely enough";
+                }
                 string msg = "H7 program REFUSED for channel " + (_editingB ? "B" : "A")
-                    + (fr.Period <= 0 || fr.Strength <= 0
-                        ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
-                        : " — the content is not stationary enough (strength "
-                            + fr.Strength.ToString("0.000", CultureInfo.InvariantCulture) + " < 0.750)")
-                    + ".";
+                    + why38b + ".";
                 HintText.Text = msg;
                 if (BoardOutText != null) BoardOutText.Text = msg;
                 return;
@@ -1548,7 +1654,7 @@ namespace Enf.OcsFFT.App.Views
                 + " DAC: 12-bit right-aligned (DHR12Rx), " + dacBits.ToString(CultureInfo.InvariantCulture)
                 + " effective bits — codes " + codeMin.ToString(CultureInfo.InvariantCulture)
                 + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
-                + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture)
+                + " (" + ((codeMax - codeMin) * 100.0 / ((1 << dacBits) - 1.0)).ToString("0", CultureInfo.InvariantCulture)
                 + "% of the pin's full scale)"
                 + " = volts/Vref × " + (1 << dacBits).ToString(CultureInfo.InvariantCulture)
                 + (dacBits < 12
@@ -1617,7 +1723,7 @@ namespace Enf.OcsFFT.App.Views
                     + " · " + Active.PinNote
                     + " · codes " + codeMin.ToString(CultureInfo.InvariantCulture)
                     + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
-                    + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture) + "% FS)"
+                    + " (" + ((codeMax - codeMin) * 100.0 / ((1 << dacBits) - 1.0)).ToString("0", CultureInfo.InvariantCulture) + "% FS)"
                     + (clipped > 0 ? " · [!] " + clipped.ToString(CultureInfo.InvariantCulture) + " clipped" : " · 0 clipped")
                     + (fr.CutLength > 4096 ? " · [!] >4096 LUT (select 512..4096 in DAC LUT)" : "");
             }
@@ -1776,8 +1882,14 @@ namespace Enf.OcsFFT.App.Views
         /// judge it.</summary>
         private static string BuildPinVoltsNote(int codeMin, int codeMax, double vref)
         {
-            double lo = codeMin / 4096.0 * vref;
-            double hi = codeMax / 4096.0 * vref;
+            // R719 (F-05): the divisor is the ENCODE law's own container —
+            // 2^bits, the same `levels` DacClock.EncodeCodes scales by —
+            // never 4095. The old `% of the Vref ceiling` figure below still
+            // divided by 4095 at 12 bits, so it disagreed with the volts on
+            // the same line by 1 LSB (0.024 %, 0.8 mV at Vref 3.3 V).
+            double fullScale = 4096.0;
+            double lo = codeMin / fullScale * vref;
+            double hi = codeMax / fullScale * vref;
             // R282ak (his 2.77 V question): the pin rides the DAC's OUTPUT
             // BUFFER, whose linear span is ~0.2 V short of each rail
             // (AN4566 typ) — his own bench proves it: the boot default
@@ -1796,7 +1908,7 @@ namespace Enf.OcsFFT.App.Views
                 + ".." + hi.ToString("0.000", CultureInfo.InvariantCulture) + " V ("
                 + (hi - lo).ToString("0.000", CultureInfo.InvariantCulture) + " Vpp · mid "
                 + ((lo + hi) / 2.0).ToString("0.000", CultureInfo.InvariantCulture)
-                + " V · " + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0",
+                + " V · " + ((codeMax - codeMin) * 100.0 / (fullScale - 1.0)).ToString("0",
                     CultureInfo.InvariantCulture)
                 + "% of the " + vref.ToString("0.###", CultureInfo.InvariantCulture)
                 + " V ceiling; before physical gain/offset, not measured)" + rail;
@@ -2021,7 +2133,7 @@ namespace Enf.OcsFFT.App.Views
                         + " · K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture) + "/loop"
                         + " · codes " + codeMin.ToString(CultureInfo.InvariantCulture)
                         + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
-                        + " (" + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0", CultureInfo.InvariantCulture)
+                        + " (" + ((codeMax - codeMin) * 100.0 / ((1 << dacBits) - 1.0)).ToString("0", CultureInfo.InvariantCulture)
                         + "% FS, 12-bit wire, Vref " + vref.ToString("0.###", CultureInfo.InvariantCulture) + " V)"
                         + " · " + pinVolts
                         + " · ZOH ×" + zohGain.ToString("0.####", CultureInfo.InvariantCulture)
@@ -2228,7 +2340,14 @@ namespace Enf.OcsFFT.App.Views
             if (!ch.CursorsPlaced)
             {
                 int s1, s2;
-                ArbTableOps.AutoTimeCursors(eff, out s1, out s2);
+                // R719 (F-59): the bool was DISCARDED. When no period could
+                // be measured the engine returns the honest fallback (0, n-1)
+                // with found=false, and this code stamped CursorsPlaced=true
+                // and printed fs/(n-1) in the same format as a real
+                // measurement -- a number the editor never measured. The
+                // fallback still places the cursors (the span is useful); the
+                // readout is what must know the difference.
+                bool periodFound = ArbTableOps.AutoTimeCursors(eff, out s1, out s2);
                 double min = eff[0], max = eff[0];
                 for (int i = 1; i < eff.Length; i++)
                 {
@@ -2240,6 +2359,11 @@ namespace Enf.OcsFFT.App.Views
                 ch.CursorVoltC = max;
                 ch.CursorVoltD = min;
                 ch.CursorsPlaced = true;
+                // The engine's found==false is the honest "no period
+                // measured"; the cursors still bracket the table, but the
+                // readout must not present fs/(n-1) as a measurement. The
+                // flag rides the same field the hand-placed path uses.
+                ch.CursorMeasured = periodFound;
             }
             if (ch.CursorTimeA < 0) ch.CursorTimeA = 0;
             if (ch.CursorTimeB < 0) ch.CursorTimeB = 0;
@@ -2256,6 +2380,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.GetCursorPositions(out a, out b, out c, out d);
             ch.CursorTimeA = a;
             ch.CursorTimeB = b;
+            ch.CursorMeasured = true;   // R719 (F-59): a hand-placed pair is measured
             ch.CursorVoltC = c;
             ch.CursorVoltD = d;
             UpdateCursorReadout();
@@ -2300,7 +2425,17 @@ namespace Enf.OcsFFT.App.Views
             // pin plays the nearest grid point — the readout says so. Real
             // metrology, not a display number.
             string f = "—";
-            if (span > 0)
+            // R719 (F-59): with no measured period the span is the table's
+            // own length (n-1 samples), and fs/(n-1) is NOT the loop
+            // frequency -- it is the frequency the table would run at if n-1
+            // samples were one cycle. Printing it in the measured format was
+            // the report's 1.6 %-at-64-points error. Say what it is.
+            if (span > 0 && !ch.CursorMeasured)
+            {
+                f = "— (no period measured; span is the table's "
+                    + (n - 1).ToString(CultureInfo.InvariantCulture) + "-sample fallback)";
+            }
+            else if (span > 0)
             {
                 int gridK;
                 bool onGrid;
@@ -2496,7 +2631,11 @@ namespace Enf.OcsFFT.App.Views
                 + " · " + EngineeringFormat.Format(max - min, "Vpp")
                 + " · out: " + OutputLawNote(ch)
                 + " · RMS " + EngineeringFormat.Format(rms, "V")
-                + " · " + ArbTableOps.DbmInto(rms * Math.Sqrt(2.0), 50).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω"
+                // R719 (F-62): dBm from the TRUE rms into the load, not from
+                // the peak through the sine law. `DbmInto(peak)` answers "the
+                // power of a SINE with this peak"; printed unqualified it was
+                // 3.01 dB low on a square and 6.02 dB low on a 25 % pulse.
+                + " · " + (10.0 * Math.Log10(rms * rms / 50.0 / 0.001)).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω (rms)"
                 + (ch.Invert ? " · inverted" : "")
                 + " · seam ρ=" + FormatRho(seamRho) + (LoopSeam.IsSeamless(effective) ? " ✓" : " ✗");
         }
@@ -2696,6 +2835,27 @@ namespace Enf.OcsFFT.App.Views
                 ViewNoteText.Text = "";
                 return;
             }
+            // R719 (F-80): XyPairs pairs sample k with sample k, which is
+            // only a physical Lissajous when both channels share ONE clock
+            // (the hardware clocks both DACs from one sample clock, and
+            // ArbTableOps.CombineLoop already REFUSES two rates for exactly
+            // this reason). Equal-length tables at 48 k and 96 k used to be
+            // drawn with no note at all. The view now says so on the chart,
+            // not just in the readout, and names the alignment it used.
+            bool ratesDiffer = Math.Abs(_chA.Fs - _chB.Fs) > 1e-9 * Math.Max(Math.Abs(_chA.Fs), Math.Abs(_chB.Fs));
+            if (ratesDiffer)
+            {
+                ScopeChart.ClearAll();
+                ChartReadoutText.Text = "XY: the two channels run at DIFFERENT sample rates (A @ "
+                    + _chA.Fs.ToString("0.###", CultureInfo.InvariantCulture) + " S/s, B @ "
+                    + _chB.Fs.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " S/s). Index k is a different instant in each, so a Lissajous here"
+                    + " would show a phase relationship no pair of DACs can produce."
+                    + " Set both channels to one rate (the SUM requires this too), or"
+                    + " resample one table.";
+                ViewNoteText.Text = "XY refused: two clocks, one trace.";
+                return;
+            }
             double[] xs, ys;
             ArbTableOps.XyPairs(a, b, out xs, out ys);
             ScopeChart.SetAxisAutoRange(true, true);
@@ -2705,7 +2865,6 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.SetLineVisible(1, false);
             ChartReadoutText.Text = "XY: " + xs.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " points (A=" + a.Length + ", B=" + b.Length + ")"
-                + (Math.Abs(_chA.Fs - _chB.Fs) > 1e-6 ? " · warning: fsA != fsB" : "")
                 + (HasIntactXyArtPair()
                     ? " · PREVIEW figure " + EngineeringFormat.Format(_xyArtTurns * _chA.Fs / a.Length, "Hz")
                         + " (" + _xyArtTurns + " turns/table; board frequency is f* in XY Studio)"
@@ -2718,18 +2877,25 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Hand-off (A alone, or the PAIR) <-> Signal Lab bidirectional bridge
         // ==================================================================
+        // R719 (F-28, the mirror of the Signal Lab's own acquisition): the
+        // lab is owned by THIS window, not discovered by enumerating every
+        // window in the application — enumeration hands back a lab created
+        // by the first caller, with that caller's Owner and profile.
+        private SignalLabWindow _signalLab;
+
         private SignalLabWindow AcquireSignalLabWindow()
         {
-            if (Application.Current != null)
+            if (_signalLab == null || !_signalLab.IsLoaded)
             {
-                foreach (Window w in Application.Current.Windows)
-                {
-                    var existing = w as SignalLabWindow;
-                    if (existing != null && existing.IsLoaded)
-                        return existing;
-                }
+                SignalLabWindow created = new SignalLabWindow(_profile) { Owner = this.Owner ?? this };
+                created.Closed += delegate { if (ReferenceEquals(_signalLab, created)) _signalLab = null; };
+                _signalLab = created;
             }
-            return new SignalLabWindow(_profile) { Owner = this.Owner ?? this };
+            else
+            {
+                _signalLab.Owner = this.Owner ?? this;
+            }
+            return _signalLab;
         }
 
         public void LoadExternalWave(double[] samples, double sampleRateHz, string sourceNote)
@@ -2746,6 +2912,13 @@ namespace Enf.OcsFFT.App.Views
             _chA.Invert = false;
             _chA.RangeFit = false;
             _chA.SourceNote = string.IsNullOrWhiteSpace(sourceNote) ? "Signal Lab" : sourceNote.Trim();
+            // R719 (F-06): the rate box IS the editor's time base. Every
+            // import here sets _chA.Fs but the old code left the box
+            // showing the previous rate, so the next Build re-timed the
+            // table the user had just been handed — silently. The sibling
+            // LoadExternalDualWaveform already wrote it (line ~427).
+            if (SampleRateBox != null)
+                SampleRateBox.Text = sampleRateHz.ToString("0.###", CultureInfo.InvariantCulture);
             if (ChartVdivCombo != null) ChartVdivCombo.SelectedIndex = 0;
             if (ChartSdivCombo != null) ChartSdivCombo.SelectedIndex = 0;
             SetEditingChannel(false);
@@ -2754,7 +2927,9 @@ namespace Enf.OcsFFT.App.Views
             if (HintText != null)
             {
                 HintText.Text = "Loaded " + samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples from " + _chA.SourceNote + " into Channel A — ready for pen, anchor, or CSV editing.";
+                    + " samples from " + _chA.SourceNote + " into Channel A @ "
+                    + sampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " S/s"
+                    + " — ready for pen, anchor, or CSV editing.";
             }
         }
 
@@ -2762,9 +2937,13 @@ namespace Enf.OcsFFT.App.Views
         {
             if (samplesA == null || samplesA.Length == 0 || samplesB == null || samplesB.Length == 0)
                 throw new ArgumentException("External waveform pair requires non-empty A and B sample tables.");
-            if (fsA <= 0 || double.IsNaN(fsA) || double.IsInfinity(fsA)
-                || fsB <= 0 || double.IsNaN(fsB) || double.IsInfinity(fsB))
+            // R719 (F-07): one rate per clause, each naming ITSELF. The
+            // single compound test always threw ParamName "fsA", so a bad
+            // fsB's diagnostic pointed at the innocent argument.
+            if (!(fsA > 0) || double.IsInfinity(fsA))
                 throw new ArgumentOutOfRangeException(nameof(fsA));
+            if (!(fsB > 0) || double.IsInfinity(fsB))
+                throw new ArgumentOutOfRangeException(nameof(fsB));
             if (_chA.Table != null && _chA.Table.Length > 0) _undoA.Push(_chA.Table, "load Signal Lab pair", _chA.Fs, _chA.SourceNote);
             if (_chB.Table != null && _chB.Table.Length > 0) _undoB.Push(_chB.Table, "load Signal Lab pair", _chB.Fs, _chB.SourceNote);
             string baseNote = string.IsNullOrWhiteSpace(sourceNote) ? "Signal Lab" : sourceNote.Trim();
@@ -2786,6 +2965,13 @@ namespace Enf.OcsFFT.App.Views
             _chB.Invert = false;
             _chB.RangeFit = false;
             _chB.SourceNote = baseNote + " (B)";
+            // R719 (F-06 + F-26): state the time base in the box and in the
+            // hint. The pair can legitimately carry two different rates
+            // (F-09/F-80); the box gets A's and the hint says so, instead of
+            // leaving the editor's scale silently inherited from whatever
+            // document was open before this one.
+            if (SampleRateBox != null)
+                SampleRateBox.Text = fsA.ToString("0.###", CultureInfo.InvariantCulture);
             if (ChartVdivCombo != null) ChartVdivCombo.SelectedIndex = 0;
             if (ChartSdivCombo != null) ChartSdivCombo.SelectedIndex = 0;
             if (TrackToggle != null && TrackToggle.IsChecked == true) TrackToggle.IsChecked = false;
@@ -2794,9 +2980,16 @@ namespace Enf.OcsFFT.App.Views
             RenderAll();
             if (HintText != null)
             {
+                bool sameRate = Math.Abs(fsA - fsB) <= 1e-9 * Math.Max(1.0, Math.Abs(fsA));
                 HintText.Text = "Loaded pair from " + baseNote + ": A ("
                     + samplesA.Length.ToString("N0", CultureInfo.InvariantCulture) + " smp) + B ("
-                    + samplesB.Length.ToString("N0", CultureInfo.InvariantCulture) + " smp).";
+                    + samplesB.Length.ToString("N0", CultureInfo.InvariantCulture) + " smp)"
+                    + (sameRate
+                        ? " @ " + fsA.ToString("0.###", CultureInfo.InvariantCulture) + " S/s."
+                        : " — RATES DIFFER: A @ " + fsA.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " S/s, B @ " + fsB.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " S/s. The box and the axis show A's; the XY view"
+                            + " cannot align two rates and says so.");
             }
         }
 
@@ -2860,16 +3053,25 @@ namespace Enf.OcsFFT.App.Views
                     Table = _chA.Table, SampleRateHz = _chA.Fs,
                     ScaleText = _chA.ScaleText, OffsetText = _chA.OffsetText, Invert = _chA.Invert,
                     PointsText = _chA.PointsText, ExpressionText = _chA.ExpressionText,
-                    LengthText = _chA.LengthText, SourceNote = _chA.SourceNote
+                    LengthText = _chA.LengthText, SourceNote = _chA.SourceNote,
+                    // R719 (F-46): the range law travels IN the session now,
+                    // not in a SourceParams sidecar the recall forgot.
+                    RangeFit = _chA.RangeFit, RangeMinText = _chA.RangeMinText,
+                    RangeMaxText = _chA.RangeMaxText
                 };
                 var b = new ArbEditorChannelData
                 {
                     Table = _chB.Table, SampleRateHz = _chB.Fs,
                     ScaleText = _chB.ScaleText, OffsetText = _chB.OffsetText, Invert = _chB.Invert,
                     PointsText = _chB.PointsText, ExpressionText = _chB.ExpressionText,
-                    LengthText = _chB.LengthText, SourceNote = _chB.SourceNote
+                    LengthText = _chB.LengthText, SourceNote = _chB.SourceNote,
+                    RangeFit = _chB.RangeFit, RangeMinText = _chB.RangeMinText,
+                    RangeMaxText = _chB.RangeMaxText
                 };
                 UnifiedCapture capture = ArbEditorSession.ToCapture(a, b);
+                // R719 (F-46): these mirror keys stay for OLD readers; the
+                // recall now uses the per-channel records above, so the two
+                // can no longer disagree about what "the settings" were.
                 capture.SourceParams["chA_range_fit"] = _chA.RangeFit;
                 capture.SourceParams["chA_range_min"] = _chA.RangeMinText;
                 capture.SourceParams["chA_range_max"] = _chA.RangeMaxText;
@@ -2917,6 +3119,15 @@ namespace Enf.OcsFFT.App.Views
                 UnifiedCapture capture = CaptureFile.LoadUnified(dialog.FileName);
                 ArbEditorChannelData a, b;
                 ArbEditorSession.FromCapture(capture, out a, out b);
+                // R719 (F-47): the recall is a DESTRUCTIVE edit of both
+                // channels, so it goes through the same undo path as every
+                // other one. The old code cleared both stacks instead, which
+                // made the one load that could not be taken back the one that
+                // replaces BOTH tables at once.
+                if (_chA.Table != null && _chA.Table.Length > 0)
+                    _undoA.Push(_chA.Table, "open session", _chA.Fs, _chA.SourceNote);
+                if (_chB.Table != null && _chB.Table.Length > 0)
+                    _undoB.Push(_chB.Table, "open session", _chB.Fs, _chB.SourceNote);
                 LoadChannelData(_chA, a);
                 LoadChannelData(_chB, b);
                 _xyArtTableA = _xyArtTableB = null;
@@ -2950,19 +3161,18 @@ namespace Enf.OcsFFT.App.Views
                         _xyArtTurns = turns;
                     }
                 }
-                if (p != null)
-                {
-                    if (p.ContainsKey("chA_range_fit")) _chA.RangeFit = Dicts.AsBool(p, "chA_range_fit", false);
-                    if (p.ContainsKey("chA_range_min")) _chA.RangeMinText = Dicts.AsString(p, "chA_range_min", "0");
-                    if (p.ContainsKey("chA_range_max")) _chA.RangeMaxText = Dicts.AsString(p, "chA_range_max", "3.3");
-                    if (p.ContainsKey("chB_range_fit")) _chB.RangeFit = Dicts.AsBool(p, "chB_range_fit", false);
-                    if (p.ContainsKey("chB_range_min")) _chB.RangeMinText = Dicts.AsString(p, "chB_range_min", "0");
-                    if (p.ContainsKey("chB_range_max")) _chB.RangeMaxText = Dicts.AsString(p, "chB_range_max", "3.3");
-                }
-                if (_chA.Table != null && _chA.Table.Length > 0)
-                    _chA.LengthText = _chA.Table.Length.ToString(CultureInfo.InvariantCulture);
-                if (_chB.Table != null && _chB.Table.Length > 0)
-                    _chB.LengthText = _chB.Table.Length.ToString(CultureInfo.InvariantCulture);
+                // R719 (F-46/F-48): the range law now comes back through
+                // FromCapture/LoadChannelData like every other channel
+                // setting. This sidecar restore is gone on purpose: it and
+                // the field-by-field recall could disagree, and the length
+                // box used to be overwritten below from the TABLE while the
+                // session's own LengthText was silently dropped.
+                // R719 (F-48): LengthText is the authoring field, restored
+                // by LoadChannelData from the session. The old code replaced
+                // it with the TABLE length here, so the box could disagree
+                // with what was saved (e.g. a table resampled after the
+                // length was typed) and the next Build silently used the
+                // table's number instead of the user's.
                 SetEditingChannel(false);
                 UpdateOpButtons();
                 RenderAll();
@@ -2988,6 +3198,11 @@ namespace Enf.OcsFFT.App.Views
             target.ExpressionText = data.ExpressionText;
             target.LengthText = data.LengthText;
             target.SourceNote = data.SourceNote;
+            // R719 (F-46): the output-range law is part of the channel state
+            // and is restored here with everything else.
+            target.RangeFit = data.RangeFit;
+            if (!string.IsNullOrEmpty(data.RangeMinText)) target.RangeMinText = data.RangeMinText;
+            if (!string.IsNullOrEmpty(data.RangeMaxText)) target.RangeMaxText = data.RangeMaxText;
         }
 
         // ==================================================================
@@ -3017,29 +3232,48 @@ namespace Enf.OcsFFT.App.Views
             int len = 256;
             TryParseDouble(SampleRateBox.Text, out fs);
             TryParseInt(LengthBox.Text, out len);
+            // R719 (F-49): the rate the box called too low was replaced by
+            // 100 kS/s and WRITTEN BACK, but nothing on screen said so -- the
+            // user's own number vanished from the box with no explanation.
+            bool rateRaised49 = false;
+            double boxRate49 = fs;
             if (fs < 1000.0)
             {
                 fs = 100000.0;
+                rateRaised49 = true;
                 if (SampleRateBox != null) SampleRateBox.Text = "100000";
             }
             if (len < 64) len = 256;
             ArbStandardPulseResult res = PhaseZ3OfflineBenchAndScpiEngine.GenerateStandardArbWaveform(kind, len, fs);
             BuiltTable(useSincComp ? res.SincCompensatedVolts : res.WaveformVolts, fs, res.Summary);
-            HintText.Text = res.Summary;
+            HintText.Text = rateRaised49
+                ? "Rate raised to 100 kS/s (the standard table needs at least 1 kS/s; the box read "
+                    + boxRate49.ToString("0.###", CultureInfo.InvariantCulture)
+                    + "). " + res.Summary
+                : res.Summary;
         }
 
         private void OnLoadAc2WaveletArb(object sender, RoutedEventArgs e)
         {
             double fs = 100000.0;
             TryParseDouble(SampleRateBox.Text, out fs);
+            // R719 (F-49): see LoadStandardArbZ3 — the substitution is SAID.
+            bool rateRaised49 = false;
+            double boxRate49 = fs;
             if (fs < 1000.0)
             {
                 fs = 100000.0;
+                rateRaised49 = true;
                 if (SampleRateBox != null) SampleRateBox.Text = "100000";
             }
             WaveletDenoiseAndMatchedAc2Result res = DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.28, 16.0);
             BuiltTable(res.DwtVisuShrinkClean, fs, res.Summary);
-            HintText.Text = "AC2 DWT VisuShrink Denoised & Savitzky-Golay Pulse Loaded to ARB Buffer: " + res.Summary;
+            HintText.Text = "AC2 DWT VisuShrink Denoised & Savitzky-Golay Pulse Loaded to ARB Buffer: "
+                + res.Summary
+                + (rateRaised49
+                    ? " · rate raised to 100 kS/s (the box read "
+                        + boxRate49.ToString("0.###", CultureInfo.InvariantCulture) + ")"
+                    : "");
         }
     }
 }

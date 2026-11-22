@@ -282,17 +282,25 @@ check("J5: the honest price, computed — the new window sits 0..L behind "
 # seriesRewrite, the frame passes false and owns only the viewport pin,
 # the series call renders THE SPAN — mirror_r282ai carries the split's own
 # proofs)
+# R719: J6 was re-pointed at the SHIPPED implementation. The original pin
+# froze R282ah's field names (_livePullIntervalSeconds / _livePullTimestamp
+# / subTickLag) which the later R282at refactor legitimately replaced with
+# the per-view `liveStats` record and the subTickAdvance clamp. The INTENT
+# is unchanged and is what stays pinned: the lookahead is MEASURED (never
+# the nominal tick), the advance can never run AHEAD of the pull, the
+# render happens from one compositor hook, and the axis sits on the SAME
+# right edge the newest sample pins to.
 ok_j6 = ("private void RenderRollingLiveView(bool seriesRewrite)" in scope
-         and "if (!_running || DisplayMode != 0 || _viewLocked) return;" in scope
-         and "double lookahead = _livePullIntervalSeconds > 0" in scope
-         and "double subTickLag = lookahead - sincePull;" in scope
-         and "if (subTickLag < 0) subTickLag = 0;" in scope
-         and "double liveOffset = _liveViewOffsetSeconds + subTickLag;" in scope
-         and "_liveViewOffsetSeconds, spanBudget," in scope
+         and "if (!_running || _idleZeroChannelRun || DisplayMode != 0 || _viewLocked) return;" in scope
+         and "double lookahead = liveStats.PullIntervalSeconds > 0" in scope
+         and "? liveStats.PullIntervalSeconds : TickIntervalMs / 1000.0;" in scope
+         and "double subTickAdvance = Math.Min(sincePull, Math.Max(lookahead, windowWidthNow / 10.0));" in scope
+         and "public double PullIntervalSeconds;  // R282ah: the MEASURED pull interval (the lookahead)" in scope
+         and "public long PullTimestamp;          // R282ah: the last pull's wall clock (the sub-tick anchor)" in scope
+         and "_drainPullIntervalSeconds = pullInterval;" in scope
+         and "_drainPullTimestamp = pullNow;" in scope
          and "if (_running) RenderRollingLiveView(false);" in scope
-         and "private long _livePullTimestamp;" in scope
-         and "private double _livePullIntervalSeconds;" in scope
-         and "_livePullTimestamp = pullNow;" in scope
+         and "private void RenderRollingLiveView(bool seriesRewrite)" in scope
          and "ScopeChart.SetXRange(right - followWidth, right);" in scope)
 check("J6: the wiring pinned — the per-frame method with the MEASURED "
       "lookahead and the never-ahead clamp, the composition hook's call "
@@ -323,8 +331,11 @@ def encode_for_pin(vpp, vref, bits=12):
     return codes
 
 
-def pin_volts(codes, vref):
-    return [c / 4095.0 * vref for c in codes]
+def pin_volts(codes, vref, bits=12):
+    # R719 (F-05): the PIN law divides by 2^bits, the same `levels` the
+    # ENCODE above scales by, never by 4095. At 12 bits the old divisor
+    # disagreed with the encode by 1 LSB (0.024 %, 0.8 mV at Vref 3.3 V).
+    return [c / float(1 << bits) * vref for c in codes]
 
 
 # K1: HIS FIRST CASE — Vref=3.3, the scope read 1.99-2.02 Vpp (runs 1-10
@@ -372,16 +383,18 @@ check("K3: the ceiling law — a 3.30 Vpp table at Vref=3.3 fills the pin "
       "full-scale pin %.3f Vpp; told-2.1 codes %d..%d" % (pv3[1] - pv3[0], c4[0], c4[1]))
 
 ok_k4 = ("private static string BuildPinVoltsNote(int codeMin, int codeMax, double vref)" in editor
-         and "double lo = codeMin / 4095.0 * vref;" in editor
-         and "double hi = codeMax / 4095.0 * vref;" in editor
+         and "double fullScale = 4096.0;" in editor
+         and "double lo = codeMin / fullScale * vref;" in editor
+         and "double hi = codeMax / fullScale * vref;" in editor
          and "public string PinVoltsNote;" in editor
          and "Active.PinVoltsNote = BuildPinVoltsNote(codeMin, codeMax, vref);" in editor
          and "string pinVolts = BuildPinVoltsNote(codeMin, codeMax, vref);" in editor
          and '+ " · " + pinVolts' in editor
          and '(string.IsNullOrEmpty(ch.PinVoltsNote)' in editor
-         and " V ceiling)" in editor)
+         and " V ceiling; before physical gain/offset, not measured)" in editor)
 check("K4: the wiring pinned — the volts come from the CODES (the pin's "
-      "truth: code/4095 x Vref), carried on the readout line (beside the "
+      "truth: code/2^bits x Vref, the ENCODE law's own divisor, R719 F-05), "
+      "carried on the readout line (beside the "
       "authoring numbers), the Compute hint and the → DAC verdict, with "
       "the Vref ceiling named", ok_k4)
 

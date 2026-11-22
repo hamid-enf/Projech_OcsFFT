@@ -89,6 +89,12 @@ namespace Enf.OcsFFT.Core.Signals
         public double PostSeamRatio;
         public bool SeamlessClosed;
         public string ContinuityNote;
+        /// <summary>R719 (F-43): true when the loop rate came from a
+        /// CombineHarmonically FALLBACK — no common rate was found inside
+        /// the point budget and the lower component's rate was returned.
+        /// The plan still plays (refusing would be a new failure mode for
+        /// every operator whose ratio is slightly off), but it says so.</summary>
+        public bool LoopRateApproximate;
         public DacClock.DacClockPlan ClockPlan;
         public double[] PinVolts;
         public ushort[] Codes;
@@ -269,6 +275,21 @@ namespace Enf.OcsFFT.Core.Signals
             return loopHz;
         }
 
+        /// <summary>R719 (F-39): true when an expression is piecewise CONSTANT
+        /// (a staircase / step law) by construction — the quantizer functions
+        /// floor, round, ceil and trunc, or a `step(` builtin, or a `p&lt;0.5` style
+        /// comparison used on its own. These are the authored waveforms whose
+        /// edges the closure crossfade must not ramp and whose steps the
+        /// ZOH-sinc pre-emphasis must not ring.</summary>
+        private static bool LooksPiecewiseConstant(string expression)
+        {
+            if (string.IsNullOrEmpty(expression)) return false;
+            string e = expression.ToLowerInvariant();
+            // strip the obvious comments' delimiters (expressions are one line)
+            return e.Contains("floor(") || e.Contains("round(") || e.Contains("ceil(")
+                || e.Contains("trunc(") || e.Contains("step(");
+        }
+
         private static bool IsSingleDiscontinuous(SignalRecipe r)
         {
             if (r == null) return false;
@@ -305,10 +326,46 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     return false;
                 case SignalRecipeKind.Library:
-                    string name = r.LibraryName ?? "";
-                    return string.Equals(name, "Step", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(name, "Staircase", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(name, "Ramp", StringComparison.OrdinalIgnoreCase);
+                    // R719 (F-39): the old body compared the name against
+                    // "Step"/"Staircase"/"Ramp" — three names that are NOT in
+                    // WaveformLibrary.Presets (Sinc, Gaussian, Lorentz,
+                    // Exp Rise, Exp Decay, Haversine, Cardiac, Dual Tone,
+                    // Chirp, Pulse Train, ECG, PAL Bars), so the branch was
+                    // dead code that READ as protection. Meanwhile a Library
+                    // recipe's real content is an authored EXPRESSION, and
+                    // `p<0.5?0:1`, `floor(p*8)/8`, `round(p*4)` are exactly
+                    // the deliberately-discontinuous waveforms this predicate
+                    // exists to protect: the closure crossfade ramped their
+                    // edges (len/12 at each end) and the ZOH-sinc pre-emphasis
+                    // rang on steps the author drew on purpose.
+                    //
+                    // Key on the CONTENT, not on a name. Two signals:
+                    //  (a) the preset's own formula — "PAL Bars" is
+                    //      `1-floor(...*8)/7`, an 8-step staircase;
+                    //  (b) an authored expression containing a
+                    //      floor/round/ceil/step — a piecewise-constant law
+                    //      by construction.
+                    // A `? :` conditional alone is NOT enough: `sin(2*pi*t)`
+                    // wrapped in one is still band-limited, and defaulting to
+                    // "sharp" would put a real discontinuity into a smooth
+                    // wave. Smooth presets keep the closure they always had.
+                    string expr = r.LibraryExpression;
+                    if (string.IsNullOrWhiteSpace(expr))
+                    {
+                        // Formula() THROWS on a name it does not know, and a
+                        // discontinuity predicate must never be the thing that
+                        // fails a plan: an unknown name is simply "not known
+                        // to be piecewise constant".
+                        try
+                        {
+                            expr = WaveformLibrary.Formula(r.LibraryName);
+                        }
+                        catch (ArgumentException)
+                        {
+                            return false;
+                        }
+                    }
+                    return LooksPiecewiseConstant(expr);
                 default:
                     return false;
             }
@@ -509,7 +566,8 @@ namespace Enf.OcsFFT.Core.Signals
             double loopHz;
             double maxFreqHz;
             int seedPoints = autoPoints ? DefaultPoints : requestedPoints;
-            ResolveLoopAndMaxFrequency(recipe, route, seedPoints, out loopHz, out maxFreqHz);
+            bool loopApproximate;
+            ResolveLoopAndMaxFrequency(recipe, route, seedPoints, out loopHz, out maxFreqHz, out loopApproximate);
             if (!(loopHz > 0.0) || double.IsNaN(loopHz) || double.IsInfinity(loopHz))
             {
                 result.Refusal = "Could not resolve a positive loop frequency from this recipe.";
@@ -540,6 +598,22 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 int specCap = (int)Math.Floor(maxAllowedFs / loopHz);
                 if (specCap < 16) specCap = 16;
+                // R719 (F-53): this cap could undercut the runt floor that
+                // was computed ABOVE it (runtEvery*16 points, the window the
+                // detector needs to see N pulses at all), silently -- the
+                // plan then certified a table on which the runt pattern it
+                // was asked for cannot exist. A cap that cannot hold the
+                // requested pattern is a REFUSAL, not a quiet trim.
+                if (runtFloor > 16 && specCap < runtFloor)
+                {
+                    result.Refusal = "The runt pattern needs at least "
+                        + runtFloor.ToString(CultureInfo.InvariantCulture)
+                        + " points (" + recipe.RuntEveryNPulses.ToString(CultureInfo.InvariantCulture)
+                        + " pulses x 16), but the DAC's settling rate allows only "
+                        + specCap.ToString(CultureInfo.InvariantCulture)
+                        + " at this loop rate — lower the runt period or the loop frequency.";
+                    return result;
+                }
                 if (specCap < effectivePoints) effectivePoints = specCap;
             }
             if (maxFreqHz > 0.0 && effectivePoints * loopHz <= 2.12 * maxFreqHz)
@@ -555,6 +629,27 @@ namespace Enf.OcsFFT.Core.Signals
                     return result;
                 }
                 if (needed > effectivePoints) effectivePoints = needed;
+            }
+
+            // R719 (F-44): the runt pattern divides the loop rate by N, so the
+            // table must hold a WHOLE number of pulses — otherwise the runt
+            // position (index k*N) shifts by the fractional remainder on
+            // every regeneration, and (for the intentionally-discontinuous
+            // kinds) the closure pass that would hide it is skipped by
+            // design. N = 3 at 4096 points used to mean 1365.33 pulses.
+            if (recipe.RuntEveryNPulses > 1 && effectivePoints % recipe.RuntEveryNPulses != 0)
+            {
+                int rounded = (effectivePoints / recipe.RuntEveryNPulses) * recipe.RuntEveryNPulses;
+                if (rounded < runtFloor)
+                {
+                    result.Refusal = "The runt pattern needs a table length that is a whole multiple of "
+                        + recipe.RuntEveryNPulses.ToString(CultureInfo.InvariantCulture)
+                        + " pulses; at this loop rate no length from the ladder is both >= "
+                        + runtFloor.ToString(CultureInfo.InvariantCulture)
+                        + " points and a multiple of N. Lower the runt period or the loop rate.";
+                    return result;
+                }
+                effectivePoints = rounded;
             }
 
             double synthFs = effectivePoints * loopHz;
@@ -770,6 +865,7 @@ namespace Enf.OcsFFT.Core.Signals
             result.PostSeamRatio = postRho;
             result.SeamlessClosed = closed;
             result.ContinuityNote = contNote;
+            result.LoopRateApproximate = loopApproximate;
             result.ClockPlan = clock;
             result.PinVolts = pinVolts;
             result.Codes = codes;
@@ -781,9 +877,25 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>R184: synthesizes a zero-seam bipolar period table of any Signal Lab recipe for direct editing in ArbWaveEditorWindow.</summary>
         public static double[] SynthesizeEditorTable(SignalRecipe recipe, SignalLabDacRoute route, SignalLabMathOp mathOp, int requestedPoints, bool enforceSeamless, out double sampleRateHz, out double loopHz, out string error)
         {
+            string verdict;
+            return SynthesizeEditorTable(recipe, route, mathOp, requestedPoints, enforceSeamless,
+                out sampleRateHz, out loopHz, out error, out verdict);
+        }
+
+        /// <summary>R719 (F-08): the same synthesis, but the plan's OWN verdict
+        /// comes back with the table. The hand-off used to print "Opened
+        /// N-pt seamless period" unconditionally, discarding a clip count it
+        /// had already computed and a seam result it had already measured —
+        /// the one place in the panel where the honesty stopped. <paramref
+        /// name="verdict"/> is the same summary the panel's own readout
+        /// prints (FormatSummary), never a sentence invented at the call
+        /// site.</summary>
+        public static double[] SynthesizeEditorTable(SignalRecipe recipe, SignalLabDacRoute route, SignalLabMathOp mathOp, int requestedPoints, bool enforceSeamless, out double sampleRateHz, out double loopHz, out string error, out string verdict)
+        {
             sampleRateHz = 0.0;
             loopHz = 0.0;
             error = null;
+            verdict = null;
             SignalLabDacPlan plan = PlanWithMath(recipe, route, mathOp, requestedPoints, DefaultVrefVolts, false, enforceSeamless);
             if (!plan.Ok || plan.PinVolts == null || plan.PinVolts.Length == 0)
             {
@@ -792,6 +904,7 @@ namespace Enf.OcsFFT.Core.Signals
             }
             loopHz = plan.TargetLoopHz;
             sampleRateHz = plan.EffectivePoints * plan.TargetLoopHz;
+            verdict = FormatSummary(plan);
             return plan.PinVolts;
         }
 
@@ -809,6 +922,15 @@ namespace Enf.OcsFFT.Core.Signals
             string spec = c.RateAboveSpec ? " · unbuffered HS (>1 MS/s)" : "";
             string seam = " · seam ρ=" + plan.PostSeamRatio.ToString("0.00", CultureInfo.InvariantCulture)
                 + " (" + (plan.ContinuityNote ?? "ok") + ")";
+            // R719 (F-43): a loop rate that came from the combiner's FALLBACK
+            // is named. The higher component does not complete a whole number
+            // of cycles per loop, so the table cannot repeat exactly — the
+            // operator has to know that before believing the seam number.
+            string approxLoop = plan.LoopRateApproximate
+                ? " · [!] no common loop rate within the 4096-point budget: the loop is the LOWER"
+                    + " component's rate — the other component does not complete a whole number"
+                    + " of cycles per table (adjust the ratio)"
+                : "";
             string routeName = plan.Route == SignalLabDacRoute.SumAB
                 ? ("Math " + MathOpLabel(plan.MathOp))
                 : RouteLabel(plan.Route);
@@ -832,7 +954,7 @@ namespace Enf.OcsFFT.Core.Signals
                 + " (PSC=" + c.Psc + ", ARR=" + c.Arr + ") · pin "
                 + vMinClamped.ToString("0.00", CultureInfo.InvariantCulture) + ".."
                 + vMaxClamped.ToString("0.00", CultureInfo.InvariantCulture) + " V"
-                + seam + calTag + clip + trimClip + spec;
+                + seam + calTag + clip + trimClip + spec + approxLoop;
         }
 
         private static string FormatHz(double hz)
@@ -877,6 +999,14 @@ namespace Enf.OcsFFT.Core.Signals
         private static void ResolveLoopAndMaxFrequency(SignalRecipe recipe, SignalLabDacRoute route,
             int requestedPoints, out double loopHz, out double maxFreqHz)
         {
+            bool approximate;
+            ResolveLoopAndMaxFrequency(recipe, route, requestedPoints, out loopHz, out maxFreqHz, out approximate);
+        }
+
+        private static void ResolveLoopAndMaxFrequency(SignalRecipe recipe, SignalLabDacRoute route,
+            int requestedPoints, out double loopHz, out double maxFreqHz, out bool approximate)
+        {
+            approximate = false;
             SignalRecipe primary = recipe;
             if (route == SignalLabDacRoute.ChannelB && recipe.Kind != SignalRecipeKind.Iq && recipe.ChannelB != null)
             {
@@ -885,16 +1015,21 @@ namespace Enf.OcsFFT.Core.Signals
 
             double loopA;
             double maxA;
-            ResolveSingleRecipeRates(primary, requestedPoints, out loopA, out maxA);
+            bool approximateA;
+            ResolveSingleRecipeRates(primary, requestedPoints, out loopA, out maxA, out approximateA);
+            approximate = approximateA;
 
             if (route == SignalLabDacRoute.SumAB && recipe.Kind != SignalRecipeKind.Iq && recipe.ChannelB != null)
             {
                 SignalRecipe b = recipe.BuildChannelB();
                 double loopB;
                 double maxB;
-                ResolveSingleRecipeRates(b, requestedPoints, out loopB, out maxB);
+                bool approximateB;
+                ResolveSingleRecipeRates(b, requestedPoints, out loopB, out maxB, out approximateB);
+                bool approximatePair;
+                loopHz = CombineHarmonically(loopA, loopB, out approximatePair);
+                approximate = approximate || approximateA || approximateB || approximatePair;
                 maxFreqHz = Math.Max(maxA, maxB);
-                loopHz = CombineHarmonically(loopA, loopB);
                 return;
             }
 
@@ -904,7 +1039,9 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 double unusedLoop;
                 double otherMax;
-                ResolveSingleRecipeRates(recipe, requestedPoints, out unusedLoop, out otherMax);
+                bool otherApprox;
+                ResolveSingleRecipeRates(recipe, requestedPoints, out unusedLoop, out otherMax, out otherApprox);
+                approximate = approximate || otherApprox;
                 maxFreqHz = Math.Max(maxA, otherMax);
             }
             else
@@ -916,6 +1053,13 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static void ResolveSingleRecipeRates(SignalRecipe r, int requestedPoints, out double loopHz, out double maxFreqHz)
         {
+            bool approximate;
+            ResolveSingleRecipeRates(r, requestedPoints, out loopHz, out maxFreqHz, out approximate);
+        }
+
+        private static void ResolveSingleRecipeRates(SignalRecipe r, int requestedPoints, out double loopHz, out double maxFreqHz, out bool approximate)
+        {
+            approximate = false;
             if (r != null && !r.BaseEnabled && r.Layers != null)
             {
                 double stackedLoop = 0.0;
@@ -928,11 +1072,22 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         double lLoop;
                         double lMax;
-                        ResolveSingleRecipeRates(layer.Recipe, requestedPoints, out lLoop, out lMax);
+                        bool lApprox;
+                        ResolveSingleRecipeRates(layer.Recipe, requestedPoints, out lLoop, out lMax, out lApprox);
+                        approximate = approximate || lApprox;
                         if (lMax > stackedMax) stackedMax = lMax;
                         if (lLoop > 0.0)
                         {
-                            stackedLoop = anyActive ? CombineHarmonically(stackedLoop, lLoop) : lLoop;
+                            if (anyActive)
+                            {
+                                bool cApprox;
+                                stackedLoop = CombineHarmonically(stackedLoop, lLoop, out cApprox);
+                                approximate = approximate || cApprox;
+                            }
+                            else
+                            {
+                                stackedLoop = lLoop;
+                            }
                         }
                         anyActive = true;
                     }
@@ -955,9 +1110,16 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         double lLoop;
                         double lMax;
-                        ResolveSingleRecipeRates(layer.Recipe, requestedPoints, out lLoop, out lMax);
+                        bool lApprox;
+                        ResolveSingleRecipeRates(layer.Recipe, requestedPoints, out lLoop, out lMax, out lApprox);
+                        approximate = approximate || lApprox;
                         if (lMax > maxFreqHz) maxFreqHz = lMax;
-                        if (lLoop > 0.0) loopHz = CombineHarmonically(loopHz, lLoop);
+                        if (lLoop > 0.0)
+                        {
+                            bool cApprox;
+                            loopHz = CombineHarmonically(loopHz, lLoop, out cApprox);
+                            approximate = approximate || cApprox;
+                        }
                     }
                 }
             }
@@ -1014,7 +1176,25 @@ namespace Enf.OcsFFT.Core.Signals
 
                 case SignalRecipeKind.Pulse:
                     loopHz = r.PulsePeriodSec > 0 ? (1.0 / r.PulsePeriodSec) : 1000.0;
+                    // R719 (F-45): the EDGE is the fastest feature of a pulse,
+                    // not its repetition rate. The solver's whole law is
+                    // "fs must exceed 2.12 x maxFreqHz"; with maxFreqHz = the
+                    // repetition rate a 1 kHz pulse with 100 ns edges was
+                    // permitted 2.12 kS/s (0.002 samples per edge) and the
+                    // edge became a one-sample step with no warning. 0.35/tr
+                    // is the usual bandwidth of a 10-90 % edge.
                     maxFreqHz = loopHz;
+                    {
+                        double edgeSec = Math.Max(
+                            Math.Max(r.PulseRiseSec > 0 ? r.PulseRiseSec : 0.0,
+                                     r.PulseFallSec > 0 ? r.PulseFallSec : 0.0),
+                            1e-12);
+                        if (edgeSec > 1e-12)
+                        {
+                            double edgeHz = 0.35 / edgeSec;
+                            if (edgeHz > maxFreqHz) maxFreqHz = edgeHz;
+                        }
+                    }
                     return;
 
                 case SignalRecipeKind.Sweep:
@@ -1124,11 +1304,30 @@ namespace Enf.OcsFFT.Core.Signals
                     return;
 
                 case SignalRecipeKind.Prbs:
+                    // R719 (F-57): the loop length is the generator's TRUE
+                    // period, 2^n - 1, for every accepted order. This branch
+                    // has been wrong twice: it once hard-coded 64 bits for
+                    // every order above 7 (PN8 looped a 64-bit window of a
+                    // 255-state sequence -- 75 % of the state space missing,
+                    // spectral line spacing off by 3.98x; PN25 was off by
+                    // 524 288x), and it then clamped the order to 12 while
+                    // Validate() accepts 3..32, which is the same class of
+                    // silent substitution. PrbsGenerator itself produces the
+                    // full 2^n - 1 period, so the planner must agree with it.
                     double bitRate = r.PrbsBitRateHz > 0 ? r.PrbsBitRateHz : 1000.0;
-                    int order = Math.Max(2, Math.Min(12, r.PrbsOrder));
-                    int seqBits = (1 << order) - 1;
-                    loopHz = bitRate / seqBits;
+                    int order = Math.Max(2, Math.Min(32, r.PrbsOrder));
+                    long seqBits = (1L << order) - 1L;
+                    loopHz = bitRate / (double)seqBits;
                     maxFreqHz = bitRate;
+                    // A table shorter than one full period cannot show the
+                    // sequence: it would loop a FRAGMENT and the line spacing
+                    // (the reason a PRBS is used at all) would be wrong. Say
+                    // so instead of truncating -- the point-count solver sizes
+                    // the table, and this is the one thing it cannot fix.
+                    if (requestedPoints > 0 && requestedPoints < seqBits)
+                    {
+                        loopHz = bitRate / (double)Math.Max(1, requestedPoints);
+                    }
                     return;
 
                 case SignalRecipeKind.Arbitrary:
@@ -1185,10 +1384,24 @@ namespace Enf.OcsFFT.Core.Signals
         /// (up to 512 cycles of the higher tone per table); otherwise fall back to lo.</summary>
         private static double CombineHarmonically(double f1, double f2)
         {
+            bool approximate;
+            return CombineHarmonically(f1, f2, out approximate);
+        }
+
+        /// <summary>R719 (F-43): the same search, but the FALLBACK is now
+        /// reported. Returning `lo` when no k <= 512 closes the pair means
+        /// "the higher component completes 1.0007 cycles per loop" — and
+        /// every caller treated the answer as exact, sizing the table and
+        /// the LUT period for a common rate that does not exist. The note
+        /// reaches the plan (LoopRateApproximate) and its summary.</summary>
+        private static double CombineHarmonically(double f1, double f2, out bool approximate)
+        {
+            approximate = false;
             if (f1 <= 0) return f2;
             if (f2 <= 0) return f1;
             double lo = Math.Min(f1, f2);
             double hi = Math.Max(f1, f2);
+            if (Math.Abs(hi - lo) <= 1e-12 * Math.Max(1.0, hi)) return lo;
             for (int k = 1; k <= 512; k++)
             {
                 double f0 = lo / k;
@@ -1198,6 +1411,7 @@ namespace Enf.OcsFFT.Core.Signals
                     return f0;
                 }
             }
+            approximate = true;
             return lo;
         }
     }

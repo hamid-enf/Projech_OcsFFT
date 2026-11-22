@@ -77,6 +77,10 @@ namespace Enf.OcsFFT.App.Views
         private double _playWindowSeconds = 0.015;
         private double _playSampleCarry;
         private long _playedTotalSamples;
+        // R719 (F-29): the "partial tick" line is rate-limited to once a
+        // second. Under F-01 it used to fire almost every tick, which made
+        // the accounting it carries unreadable.
+        private DateTime _lastShortfallStatusUtc = DateTime.MinValue;
         private int _timedChunkTarget;
         private CaptureBuffer _recordBuffer;
         private Border[] _presetChips;   // R76: the preset recipe chips
@@ -1530,7 +1534,12 @@ namespace Enf.OcsFFT.App.Views
         {
             double elapsed = _playClock.Elapsed.TotalSeconds;
             _playClock.Restart();
-            if (elapsed <= 0.0 || elapsed > 0.25) elapsed = 0.016;
+            // R719 (F-02): the old guard also replaced anything above 250 ms
+            // with 16 ms — so the LARGEST stalls were the only ones that
+            // produced no debt at all. The clamp below already bounds the
+            // per-tick work and books the difference through NotePacingDebt;
+            // there is nothing the upper bound protected.
+            if (elapsed <= 0.0) elapsed = 0.016;
             double exact = elapsed * sampleRateHz + _playSampleCarry;
             int pts = (int)Math.Floor(exact);
             if (pts < 64) pts = 64;
@@ -1554,6 +1563,20 @@ namespace Enf.OcsFFT.App.Views
                 _playSampleCarry = Math.Max(0.0, exact - pts);
             }
             return pts;
+        }
+
+        /// <summary>R719 (F-29): a real drain shortfall (the ring ran dry),
+        /// reported at most once a second so the status bar stays readable.
+        /// The old unconditional line described the drain's block
+        /// granularity, not a fault, and was printed on nearly every tick.</summary>
+        private void NoteTickShortfall(int got, int wanted)
+        {
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastShortfallStatusUtc).TotalMilliseconds < 1000.0) return;
+            _lastShortfallStatusUtc = now;
+            string acct = _playPump != null ? _playPump.Accounting() : "";
+            UpdateStatus("tick short by " + (wanted - got) + " of " + wanted
+                + " sample(s) — the ring was empty \u00b7 " + acct + ".");
         }
 
         private void AdvanceLivePlayViewport(int appendedCount, double sampleRateHz)
@@ -1623,8 +1646,22 @@ namespace Enf.OcsFFT.App.Views
                     return new LivePlayBlock { A = block, B = null };
                 };
             }
-            _playPump = new LivePlayPump(gen, LivePlayPump.DefaultChunkSamples,
-                LivePlayPump.DefaultMaxQueuedSamples);
+            // R719 (F-25): the prefetch depth is a TIME, not a sample count.
+            // 1024 samples was ~85 ms at 48 kS/s, 4.1 s at 1 kS/s (Stop's
+            // join could never win, and the first drain was starved for a
+            // second) and 4 ms at 1 MS/s (under one scheduler quantum).
+            // 20 ms is scale-free: the same ride-a-hiccup depth at any rate.
+            double fs = pair != null ? pair.SampleRateHz
+                : (single != null ? single.SampleRateHz : 0.0);
+            int chunk = LivePlayPump.DefaultChunkSamples;
+            if (fs > 0.0 && !double.IsNaN(fs) && !double.IsInfinity(fs))
+            {
+                long wanted = (long)Math.Round(fs * 0.020);
+                if (wanted < LivePlayPump.MinChunkSamples) wanted = LivePlayPump.MinChunkSamples;
+                if (wanted > 8192) wanted = 8192;
+                chunk = (int)wanted;
+            }
+            _playPump = new LivePlayPump(gen, chunk, 4 * chunk);
             _playPump.Start();
         }
 
@@ -1666,9 +1703,13 @@ namespace Enf.OcsFFT.App.Views
                 // thread was drawing the previous ones.
                 double[][] both;
                 if (!TryDrainPumpPair(pointsPerTick, out both)) return;
+                // R719 (F-01 + F-29): the drain now honours the request, so
+                // this is a genuine shortfall (an empty ring) and not the
+                // drain's old 1024-sample granularity. It is also no longer
+                // printed 60 times a second: the accounting line is only
+                // worth reading when something is actually wrong.
                 if (both[0].Length < pointsPerTick)
-                    UpdateStatus("partial paired tick: " + both[0].Length + " of " + pointsPerTick
-                        + " \u00b7 " + _playPump.Accounting() + ".");
+                    NoteTickShortfall(both[0].Length, pointsPerTick);
                 AppendRetainedPlayChunks(both[0], both[1]);
                 if (_speakerEngine != null) _speakerEngine.WriteChunk(both[0], both[1]);
                 if (_xyMode) XyChart.AppendTrail(both[0], both[1]);
@@ -1801,8 +1842,11 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < taken.Count; i++)
             {
                 LivePlayBlock blk = taken[i];
-                Array.Copy(blk.A, 0, a, at, blk.Length);
-                if (blk.B != null) Array.Copy(blk.B, 0, b, at, blk.Length);
+                // R719 (F-01): a block may be a window onto a split one, so
+                // read from its Offset. Copying from 0 here would replay the
+                // head of every split block and desynchronise the pair.
+                Array.Copy(blk.A, blk.Offset, a, at, blk.Length);
+                if (blk.B != null) Array.Copy(blk.B, blk.Offset, b, at, blk.Length);
                 at += blk.Length;
             }
             both = new double[][] { a, b };
@@ -1843,7 +1887,9 @@ namespace Enf.OcsFFT.App.Views
             int at = 0;
             for (int i = 0; i < taken.Count; i++)
             {
-                Array.Copy(taken[i].A, 0, block, at, taken[i].Length);
+                // R719 (F-01): read from the block's Offset — a split block's
+                // tail lives past the samples the previous drain already took.
+                Array.Copy(taken[i].A, taken[i].Offset, block, at, taken[i].Length);
                 at += taken[i].Length;
             }
             chunk = block;
@@ -2066,16 +2112,30 @@ namespace Enf.OcsFFT.App.Views
             }
             Workbench.Current.SetBusy(WorkbenchInstruments.SignalLab, true, "recording");
 
+            int recordViewMode = SelectedChartViewIndex();
+            SignalLabMathOp recordMathOp = SelectedMathOp();
+            // R719 (F-68): the capture's provenance must describe the samples
+            // it carries, not channel A by default. Recording view 1 stored
+            // channel B's data under A's Describe()/ToDict(); recording the
+            // math view stored A*B under "kind = Tones".
+            string recordWhat = recordViewMode == 1 && recipe.ChannelB != null ? "CH2"
+                : (recordViewMode == 2 && recipe.ChannelB != null)
+                    ? ("Math(" + MathOpShortName(recordMathOp) + ")")
+                : "CH1";
+            Dictionary<string, object> recordMeta = recipe.ToDict();
+            if (recordMeta != null)
+            {
+                recordMeta["recorded_view"] = recordViewMode;
+                recordMeta["recorded_source"] = recordWhat;
+                if (recordViewMode == 2) recordMeta["recorded_math_op"] = recordMathOp.ToString();
+            }
             var buffer = new CaptureBuffer((int)Math.Min(int.MaxValue, sampleCount),
                 CaptureOverflowPolicy.StopWhenFull,
                 recipe.SampleRateHz,
-                recipe.Describe(),
-                recipe.ToDict());
+                recipe.Describe() + " · recorded " + recordWhat,
+                recordMeta);
             _recordBuffer = buffer;
             _recordedRecipe = recipe;
-
-            int recordViewMode = SelectedChartViewIndex();
-            SignalLabMathOp recordMathOp = SelectedMathOp();
 
             Task.Run(delegate
             {
@@ -2083,7 +2143,14 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     ISampleSource source;
-                    if (recipe.ChannelB != null && (recordViewMode == 2 || recipe.ChannelBSumEnabled))
+                    // R719 (F-67): follow the SELECTED VIEW. The old rule let
+                    // the ChannelBSum DISPLAY switch override an explicit
+                    // "Signal 2", so a user who picked view 1 recorded the
+                    // sum. The sum is recorded only when the view IS the math
+                    // view (2) or the "all three" view with the sum shown.
+                    bool recordSum = recipe.ChannelB != null
+                        && (recordViewMode == 2 || (recordViewMode >= 3 && recipe.ChannelBSumEnabled));
+                    if (recordSum)
                     {
                         source = SignalFactory.CreatePair(recipe).MathView(recordMathOp);
                     }
@@ -2992,7 +3059,14 @@ namespace Enf.OcsFFT.App.Views
 
             if (_retainedPlayA.Count > 0)
             {
-                if (_retainedPlayB.Count == _retainedPlayA.Count)
+                // R719 (F-04): a retained pair is only a Lissajous when it
+                // came from an actual PLAY and it really has a B of the same
+                // length. The old test was the length equality alone, so a
+                // preview that had just been drawn (recipe branch) could be
+                // presented as the played frame — and before the fix the
+                // single-channel preview did not even clear the buffers.
+                if (_previewShows == "played" && _retainedPlayB.Count == _retainedPlayA.Count
+                    && _retainedPlayB.Count > 0)
                 {
                     XyChart.SetParametricData(0, _retainedPlayA.ToArray(), _retainedPlayB.ToArray());
                     ShowChannelLegend(true, true, false);
@@ -3692,6 +3766,15 @@ namespace Enf.OcsFFT.App.Views
             UpdateValidation();
         }
 
+        /// <summary>R719 (F-76): layer identity is a monotone COUNTER, not the
+        /// list's Count. Position is not identity: deleting "L1 Tones" left
+        /// L2 at index 0, so the next layer was named "L2 ..." again (two
+        /// different layers with one name) AND got CreateDefaultLayerRecipe's
+        /// seed for ordinal 1 — the same seed a surviving layer was using, so
+        /// two "independent" noise layers played the SAME noise. The counter
+        /// only ever grows, so a deleted name and seed are never reissued.</summary>
+        private int _nextLayerOrdinal = 1;
+
         private void OnAddSignalLayer(object sender, RoutedEventArgs e)
         {
             string err;
@@ -3710,10 +3793,13 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             SignalRecipeKind kind = LayerPickerKindFromIndex(AddLayerKindCombo != null ? AddLayerKindCombo.SelectedIndex : 3);
-            SignalRecipe layerRec = CreateDefaultLayerRecipe(kind, root.SampleRateHz, root.Layers.Count + 1);
+            // R719 (F-76): the ordinal is taken from the counter and consumed
+            // once, so name and seed stay unique for the life of the stack.
+            int ordinal = _nextLayerOrdinal++;
+            SignalRecipe layerRec = CreateDefaultLayerRecipe(kind, root.SampleRateHz, ordinal);
             var layer = new SignalLayerRecipe
             {
-                Name = "L" + (root.Layers.Count + 1).ToString(CultureInfo.InvariantCulture) + " " + kind.Label(),
+                Name = "L" + ordinal.ToString(CultureInfo.InvariantCulture) + " " + kind.Label(),
                 Enabled = true,
                 Gain = 1.0,
                 Recipe = layerRec
@@ -3745,7 +3831,7 @@ namespace Enf.OcsFFT.App.Views
             copy.Layers = new List<SignalLayerRecipe>();
             var layer = new SignalLayerRecipe
             {
-                Name = "L" + (root.Layers.Count + 1).ToString(CultureInfo.InvariantCulture) + " " + copy.Kind.Label(),
+                Name = "L" + (_nextLayerOrdinal++).ToString(CultureInfo.InvariantCulture) + " " + copy.Kind.Label(),
                 Enabled = true,
                 Gain = 0.5,
                 Recipe = copy
@@ -4607,8 +4693,43 @@ namespace Enf.OcsFFT.App.Views
         /// axis only, so it disables in XY; XY needs BOTH analog channels —
         /// a single-channel recipe switches back to YT with an honest
         /// notice (never a fake empty plot).</summary>
+        /// <summary>R719 (F-33): whether CH B was ALREADY enabled when the user
+        /// entered XY. OnXyToggle enables B silently (the XY view is
+        /// meaningless without it) but never said so on the way out, so the
+        /// recipe kept a second channel the user never asked for — changing
+        /// Describe(), the DAC route selection and the pair hand-off, with the
+        /// only clue being an enabled panel.</summary>
+        private bool _chanBWasEnabledBeforeXy;
+
         private void SetDisplayMode(bool xy)
         {
+            if (xy && !_xyMode)
+            {
+                // entering XY: remember whether B was the user's own choice
+                _chanBWasEnabledBeforeXy = ChanBEnable != null
+                    && ChanBEnable.IsChecked == true;
+            }
+            else if (!xy && _xyMode && !_chanBWasEnabledBeforeXy)
+            {
+                // R719 (F-33): leaving XY restores what the user had. The
+                // restore is SAID in the status line, never silent, and it
+                // suppresses the auto-preview exactly as the enable did.
+                if (ChanBEnable != null && ChanBEnable.IsChecked == true)
+                {
+                    _suppressAutoPreview = true;
+                    try
+                    {
+                        ChanBEnable.IsChecked = false;
+                    }
+                    finally
+                    {
+                        _suppressAutoPreview = false;
+                    }
+                    UpdateEditingSelector();
+                    UpdateValidation();
+                    UpdateStatus("Left XY: Signal 2 was enabled only for the XY view — disabled again.");
+                }
+            }
             _xyMode = xy;
             // R219: the themed segmented pair (no stock ToggleButton chrome)
             PaintSegment(YtButton, !xy);
@@ -4726,18 +4847,26 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // R719 (F-28): the editor is owned by THIS window, not discovered by
+        // enumerating every window in the application. Enumeration returned
+        // an editor created by the FIRST Signal Lab instance — wrong Owner,
+        // wrong rendering profile — so closing the second Signal Lab left it
+        // behind while closing the first took it away.
+        private ArbWaveEditorWindow _arbEditor;
+
         private ArbWaveEditorWindow AcquireArbEditorWindow()
         {
-            if (Application.Current != null)
+            if (_arbEditor == null || !_arbEditor.IsLoaded)
             {
-                foreach (Window w in Application.Current.Windows)
-                {
-                    var existing = w as ArbWaveEditorWindow;
-                    if (existing != null && existing.IsLoaded)
-                        return existing;
-                }
+                ArbWaveEditorWindow created = new ArbWaveEditorWindow(_profile) { Owner = this.Owner ?? this };
+                created.Closed += delegate { if (ReferenceEquals(_arbEditor, created)) _arbEditor = null; };
+                _arbEditor = created;
             }
-            return new ArbWaveEditorWindow(_profile) { Owner = this.Owner ?? this };
+            else
+            {
+                _arbEditor.Owner = this.Owner ?? this;
+            }
+            return _arbEditor;
         }
 
         private void OnSendToArbEditor(object sender, RoutedEventArgs e)
@@ -4755,20 +4884,42 @@ namespace Enf.OcsFFT.App.Views
             int pts = SelectedBoardDacPoints();
             bool seamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
             double fsHz, loopHz;
-            string synthErr;
-            double[] table = SignalLabDacPlanner.SynthesizeEditorTable(recipe, route, SelectedMathOp(), pts, seamless, out fsHz, out loopHz, out synthErr);
+            string synthErr, verdict;
+            // R719 (F-08): the plan's OWN clip/seam verdict comes back with
+            // the table and rides the status line and the source note. It
+            // used to be computed and thrown away here, while the sentence
+            // claimed success unconditionally.
+            double[] table = SignalLabDacPlanner.SynthesizeEditorTable(recipe, route, SelectedMathOp(), pts, seamless,
+                out fsHz, out loopHz, out synthErr, out verdict);
             if (table == null)
             {
                 UpdateStatus("Arb Editor hand-off refused — " + synthErr);
                 return;
             }
-            ArbWaveEditorWindow editor = AcquireArbEditorWindow();
-            editor.LoadExternalWave(table, fsHz, "Signal Lab (" + (route == SignalLabDacRoute.ChannelB ? "Signal 2" : "Signal 1") + ", f0=" + loopHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz)");
+            ArbWaveEditorWindow editor;
+            try
+            {
+                editor = AcquireArbEditorWindow();
+                // R719 (F-27): LoadExternalWave CAN refuse (empty table, a
+                // non-positive or non-finite rate). Reporting success before
+                // it returned made a refusal look like a hand-off.
+                editor.LoadExternalWave(table, fsHz, "Signal Lab ("
+                    + (route == SignalLabDacRoute.ChannelB ? "Signal 2" : "Signal 1")
+                    + ", f0=" + loopHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz)"
+                    + (string.IsNullOrEmpty(verdict) ? "" : " · " + verdict));
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus("Arb Editor hand-off failed — " + ex.Message);
+                return;
+            }
             editor.Show();
             editor.Activate();
             bool isSeamless = LoopSeam.IsSeamless(table);
             UpdateStatus("Opened " + table.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + (isSeamless ? "-pt seamless period in Arb Wave Editor." : "-pt period (open seam) in Arb Wave Editor."));
+                + (isSeamless ? "-pt seamless period" : "-pt period (open seam)")
+                + " in Arb Wave Editor"
+                + (string.IsNullOrEmpty(verdict) ? "" : " · " + verdict) + ".");
         }
 
         private void OnSendPairToArbEditor(object sender, RoutedEventArgs e)
@@ -4793,13 +4944,31 @@ namespace Enf.OcsFFT.App.Views
                 UpdateStatus("Arb Editor pair hand-off refused — " + (errA ?? errB ?? "dual synthesis failed"));
                 return;
             }
-            ArbWaveEditorWindow editor = AcquireArbEditorWindow();
-            editor.LoadExternalPair(tableA, fsA, tableB, fsB, "Signal Lab Pair");
+            ArbWaveEditorWindow editor;
+            try
+            {
+                editor = AcquireArbEditorWindow();
+                editor.LoadExternalPair(tableA, fsA, tableB, fsB, "Signal Lab Pair");
+            }
+            catch (Exception ex)
+            {
+                UpdateStatus("Arb Editor pair hand-off failed — " + ex.Message);
+                return;
+            }
             editor.Show();
             editor.Activate();
-            string pairWarn = (Math.Abs(fsA - fsB) > 1e-6 || tableA.Length != tableB.Length)
-                ? " (warning: A/B rates or lengths differ)" : "";
-            UpdateStatus("Opened Signal 1 (" + tableA.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) + Signal 2 (" + tableB.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) in Arb Wave Editor" + pairWarn + ".");
+            // R719 (F-09): both rates, named. The two tables are synthesised
+            // independently; nothing upstream requires one clock, so a pair
+            // at two rates must not look like a matched pair on screen.
+            bool ratesMatch = Math.Abs(fsA - fsB) <= 1e-9 * Math.Max(Math.Abs(fsA), Math.Abs(fsB));
+            string pairWarn = !ratesMatch
+                ? " (warning: NOT time-aligned — A @ " + Format.Points((int)Math.Min(int.MaxValue, fsA))
+                    + " S/s, B @ " + Format.Points((int)Math.Min(int.MaxValue, fsB)) + " S/s; the XY view refuses two clocks)"
+                : (tableA.Length != tableB.Length ? " (warning: lengths differ)" : "");
+            UpdateStatus("Opened Signal 1 (" + tableA.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts @ "
+                + Format.Points((int)Math.Min(int.MaxValue, fsA)) + " S/s) + Signal 2 ("
+                + tableB.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts @ "
+                + Format.Points((int)Math.Min(int.MaxValue, fsB)) + " S/s) in Arb Wave Editor" + pairWarn + ".");
         }
 
         private bool TryBuildSimExportText(out string formatted, out string suggestedExt, out string statusSummary)
@@ -4922,10 +5091,22 @@ namespace Enf.OcsFFT.App.Views
                 case 8: fmt = SimExportFileFormat.MatlabLoad; suggestedExt = ".txt"; break;
             }
 
-            if (srcIdx == 4 && fmt != SimExportFileFormat.CsvMultiColumn && fmt != SimExportFileFormat.VhdlArray && fmt != SimExportFileFormat.CHeaderArray)
+            // R719 (F-12): REFUSE the impossible pair instead of substituting.
+            // The IQ (packed-XFFT) source needs both columns; asking for a
+            // single-column text/CSV/COE/.mem file used to be silently
+            // rewritten to packed hex, so the user's "Plain column" choice was
+            // neither honoured nor refused and the dialog's own default name
+            // and extension changed under them after they pressed Export.
+            // F-31: every supported extension stays listed in the dialog (the
+            // filter is built from the full set below), so the requested
+            // format is always a visible choice.
+            if (srcIdx == 4 && fmt != SimExportFileFormat.CsvMultiColumn
+                && fmt != SimExportFileFormat.CsvTwoColumn
+                && fmt != SimExportFileFormat.VhdlArray
+                && fmt != SimExportFileFormat.CHeaderArray)
             {
-                fmt = SimExportFileFormat.VivadoXfftPackedHex;
-                suggestedExt = ".mem";
+                statusSummary = "The IQ (packed-XFFT) source carries TWO columns — choose a dual-column CSV, a VHDL array or a C header. The single-column formats cannot describe it.";
+                return false;
             }
 
             var opt = new SignalExportOptions
@@ -4965,10 +5146,30 @@ namespace Enf.OcsFFT.App.Views
                 Title = "Export Signal Vector for Vivado / MATLAB / Simulation",
                 DefaultExt = ext,
                 FileName = "signal_stimulus" + ext,
-                Filter = "All supported (*" + ext + ")|*" + ext + "|Text (*.txt)|*.txt|CSV (*.csv)|*.csv|Vivado Memory (*.mem)|*.mem|Xilinx COE (*.coe)|*.coe|VHDL (*.vhd)|*.vhd|C Header (*.h)|*.h|All files (*.*)|*.*"
+                // R719 (F-31): the filter is the FULL supported set, with the
+                // chosen one first — the old string led with `ext` alone, so a
+                // dialog opened for a `.csv` request could not offer `.csv` at
+                // all after the IQ branch rewrote the extension.
+                Filter = "Chosen format (*" + ext + ")|*" + ext
+                    + "|All supported|*.txt;*.csv;*.mem;*.coe;*.vhd;*.h"
+                    + "|Text (*.txt)|*.txt|CSV (*.csv)|*.csv|Vivado Memory (*.mem)|*.mem|Xilinx COE (*.coe)|*.coe|VHDL (*.vhd)|*.vhd|C Header (*.h)|*.h|All files (*.*)|*.*"
             };
             if (dlg.ShowDialog(this) != true) return;
-            File.WriteAllText(dlg.FileName, text, new UTF8Encoding(false));
+            // R719 (F-11): the write had no boundary at all. A read-only
+            // target, a file open in another editor, a full disk or a
+            // vanished network drive threw out of the Click handler and took
+            // the window down AFTER the user had chosen a path. The
+            // clipboard half was already guarded; this is its twin.
+            try
+            {
+                File.WriteAllText(dlg.FileName, text, new UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                if (SimExportStatusText != null)
+                    SimExportStatusText.Text = "Save failed (" + dlg.FileName + "): " + ex.Message;
+                return;
+            }
             if (SimExportStatusText != null)
                 SimExportStatusText.Text = "Saved " + summary + " -> " + Path.GetFileName(dlg.FileName);
         }
@@ -5041,8 +5242,20 @@ namespace Enf.OcsFFT.App.Views
                     "Signal Lab · " + recipe.Kind + " (" + count.ToString(CultureInfo.InvariantCulture) + " pts)");
                 Services.DspLabBridge.RequestOpenInstrument(WorkbenchInstruments.DspLab);
                 if (SimExportStatusText != null)
-                    SimExportStatusText.Text = "Sent " + count.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
+                {
+                    // R719 (F-55): name the SOURCE that was sent. The refusal
+                    // for a missing CH B is already loud; this closes the
+                    // other half — the success line used to read identically
+                    // whether it carried Signal 1, Signal 2 or the math.
+                    string sentWhat = srcIdx == 1 ? "CH2"
+                        : srcIdx == 3 ? ("Math (" + MathOpShortName(SelectedMathOp()) + ")")
+                        : srcIdx == 2 ? "Both CH1+CH2"
+                        : srcIdx == 4 ? "Both CH1+CH2"
+                        : "CH1";
+                    SimExportStatusText.Text = "Sent " + sentWhat + " · "
+                        + count.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
                         + recipe.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz to DSP Lab.";
+                }
             }
             catch (Exception ex)
             {

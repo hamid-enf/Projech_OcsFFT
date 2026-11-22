@@ -9825,10 +9825,17 @@ def check_r282t_reaction_round():
             problems.append("ArbWaveEditorWindow lost %s (%s)" % (needle, why))
 
     # (3) the full-scale percentage (R282ah evolution: THREE surfaces now —
-    # the Compute report, the send verdict, and the pin-volts note)
-    if editor.count("(codeMax - codeMin) * 100.0 / 4095.0") != 3:
+    # the Compute report, the send verdict, and the pin-volts note).
+    # R719 (F-05): the divisor is the TOP REACHABLE CODE (2^bits - 1), not the
+    # 12-bit literal 4095 — at 10 or 8 effective bits 4095 understated the
+    # span by 4x / 16x, and the pin-volts note divided its volts by 4096 while
+    # its percentage divided by 4095 on the same line.
+    if editor.count("100.0 / ((1 << dacBits) - 1.0)") != 3:
         problems.append("the codes' full-scale percentage must ride the "
                         "Compute report, the send verdict AND the pin-volts note")
+    if editor.count("(codeMax - codeMin) * 100.0 / 4095.0") != 0:
+        problems.append("the full-scale percentage must not divide by the literal "
+                        "4095 — the encode law's container is 2^bits")
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r282t.py")
     if not os.path.exists(mirror):
@@ -24009,8 +24016,12 @@ def check_r282ah_round():
     # (2)+(3) the editor — the pin-truth readout + the verdict numbers
     for token in ("public string PinVoltsNote;",
                   "private static string BuildPinVoltsNote(int codeMin, int codeMax, double vref)",
-                  "double lo = codeMin / 4095.0 * vref;",
-                  "double hi = codeMax / 4095.0 * vref;",
+                  # R719 (F-05): the volts decode by the ENCODE law's own
+                  # container 2^bits (4096 at 12 bits), never 4095 — the same
+                  # line then reports its span as a % of 2^bits - 1.
+                  "double fullScale = 4096.0;",
+                  "double lo = codeMin / fullScale * vref;",
+                  "double hi = codeMax / fullScale * vref;",
                   " V ceiling; before physical gain/offset, not measured)\"",
                   "Active.PinVoltsNote = BuildPinVoltsNote(codeMin, codeMax, vref);",
                   "string pinVolts = BuildPinVoltsNote(codeMin, codeMax, vref);",
