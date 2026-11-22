@@ -413,7 +413,7 @@ namespace Enf.OcsFFT.App
                     chart.RenderStreamWindow(0, 0.01, 0, 2048, 1);
                     chart.RenderStreamWindow(1, 0.01, 0, 2048, 1);
                     chart.EndStreamRenderPass();
-                    double covA, covB;
+                    double covA = 0, covB = 0;
                     bool coverage = chart.TryGetDrawnCoverage(0, out covA)
                         && chart.TryGetDrawnCoverage(1, out covB);
                     sharedRender = coverage && covA > 0.8 && covB == 0;
@@ -445,7 +445,7 @@ namespace Enf.OcsFFT.App
                     rateChart.FeedStreamMirror(0, new double[1000], 1000, 0, 0);
                     rateChart.FeedStreamMirror(1, new double[1000], 1000, 0, 0);
                     rateChart.FeedStreamMirror(0, new double[100], 2000, 0, 1000);
-                    double latest, visible;
+                    double latest = 0, visible = 0;
                     rateEpoch = rateChart.StreamBackwardChunkDrops() == 0
                         && rateChart.StreamMirrorHeld(0) == 1100
                         && rateChart.StreamEpochCount(0) == 2
