@@ -59,14 +59,47 @@ namespace Enf.OcsFFT.App.Views
             // Preserve the warning explicitly: this is local RELATIVE phase,
             // not a claim that the physical run had no missing samples.
             bool indexUncertain = _running && HasDeviceIndexIntegrityAnomaly();
+            // AUTO free-run pulls its two source tails independently. Equal
+            // array lengths cannot certify equal device indices; reporting
+            // an angle here would disguise a queue delay as physical phase.
+            if (_triggerMode && string.Equals(_lastTriggerStatus,
+                "AUTO (free-run)", StringComparison.Ordinal))
+            {
+                _quickPhaseEpoch++; // invalidate an in-flight pre-AUTO fit
+                _quickPhaseHasValue = false;
+                QuickPhaseText.Text = "Δφ — (AUTO sweep has no verified paired index)";
+                QuickPhaseText.ToolTip = null;
+                return;
+            }
+            // An untriggered tail has the same independent-tail ambiguity
+            // as AUTO, even if both arrays happened to have equal lengths.
+            if (_triggerMode && _lastTriggerStatus.StartsWith("NO TRIGGER", StringComparison.Ordinal))
+            {
+                _quickPhaseEpoch++;
+                _quickPhaseHasValue = false;
+                QuickPhaseText.Text = "Δφ — (untriggered tails have no verified paired index)";
+                QuickPhaseText.ToolTip = null;
+                return;
+            }
+            // Stop/hold can redraw each rolling tail with SetLineData,
+            // replacing the original indexed mirror with two independently
+            // re-zeroed static mirrors. Do not mistake that for wire sync.
+            if (!_running && !_triggerMode)
+            {
+                _quickPhaseEpoch++;
+                _quickPhaseHasValue = false;
+                QuickPhaseText.Text = "Δφ — (frozen rolling tails have no verified paired index)";
+                QuickPhaseText.ToolTip = null;
+                return;
+            }
             if (_quickPhaseBusy) return;
-            if (!_running && (_deepWindow == null || _deepWindow.Length < 2
-                || _deepWindow[0] == null || _deepWindow[1] == null))
-            { QuickPhaseText.Text = "Δφ — (no paired record)"; return; }
-            bool staticPair = _deepWindow != null && _deepWindow.Length >= 2
+            bool staticPair = _triggerMode && _deepWindow != null && _deepWindow.Length >= 2
                 && _deepWindow[0] != null && _deepWindow[1] != null
                 && _deepWindow[0].Length == _deepWindow[1].Length;
-            if (!staticPair && (_sources[0] == null || _sources[1] == null))
+            // Only an actual triggered record is a static-pair candidate;
+            // rolling tails never acquire pairing by having equal lengths.
+            if (_running && !staticPair && (_sources == null || _sources.Length < 2
+                || _sources[0] == null || _sources[1] == null))
             { QuickPhaseText.Text = "Δφ — (two acquired channels required)"; return; }
             double fs = MeasurementRateHz();
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
@@ -83,7 +116,7 @@ namespace Enf.OcsFFT.App.Views
             // independently tail-aligned channel windows. Full-rate within
             // the cap: never alias a decimated phase measurement. NaN seams
             // are rejected by the fitter (no fabricated cross-gap samples).
-            if (staticPair && (_triggerMode || !_running))
+            if (staticPair)
             {
                 // Triggered/static windows were cut on the same capture
                 // indices. Static chart lines may not expose a streaming

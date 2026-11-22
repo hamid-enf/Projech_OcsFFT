@@ -4798,6 +4798,11 @@ namespace Enf.OcsFFT.App.Views
         /// display) — AUTO is not a blank screen.</summary>
         private void AutoSweep()
         {
+            // AUTO tails are pulled independently; retire a fit launched
+            // on an earlier genuinely paired triggered window immediately,
+            // not only on the next half-second status tick.
+            _quickPhaseEpoch++;
+            _quickPhaseHasValue = false;
             int n = Math.Max(64, _preSamples + _postSamples);
             _deepWindowFullRate = false; // a prior sweep cannot qualify this one's empty channels
             _lastAutoSweepChunk = null; // feasibility must describe THIS sweep, not the last CH1 that arrived
@@ -7185,6 +7190,11 @@ namespace Enf.OcsFFT.App.Views
                 ? "TRIGGERED (T at " + result.TriggerIndexInWindow + " of "
                   + maxWindowLength + ", examined " + result.Examined + " samples)"
                 : "NO TRIGGER — tail shown (source exhausted or stopped)";
+            if (!result.Triggered)
+            {
+                _quickPhaseEpoch++; // revoke prior paired fit before its UI callback
+                _quickPhaseHasValue = false;
+            }
             if (requireRunning && result.Triggered && ConfigHint != null && !string.IsNullOrEmpty(ConfigHint.Text))
             {
                 if (ConfigHint.Text.StartsWith("AUTO (free-run)", StringComparison.Ordinal)
