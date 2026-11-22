@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / SimDataImporter.cs
 // ---------------------------------------------------------------------
 // LX-05.9: Smart simulation output importer (Vivado FIR Compiler hex,
@@ -292,7 +292,8 @@ namespace Enf.OcsFFT.Core.Signals
 
             if (fmt == SimNumberFormat.Float || fmt == SimNumberFormat.QFixed)
             {
-                return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+                return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                    && !double.IsNaN(value) && !double.IsInfinity(value);
             }
 
             long rawInt;

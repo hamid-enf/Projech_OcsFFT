@@ -209,13 +209,11 @@ namespace Enf.OcsFFT.Core.Signals
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0) throw new ArgumentException("Sample rate must be positive and finite.");
             if (count < 0) throw new ArgumentOutOfRangeException("count");
 
-            // Parse ONCE, evaluate per sample (the AST is immutable).
-            List<Token> tokens = Tokenize(expression);
-            Node root = new Parser(tokens).ParseRoot();
+            CompiledExpression compiled = Compile(expression);
             var table = new double[count];
             for (int i = 0; i < count; i++)
             {
-                double value = root.Evaluate(i / sampleRateHz, i, sampleRateHz, null);
+                double value = compiled.Evaluate(i / sampleRateHz, i, sampleRateHz, null);
                 if (double.IsNaN(value) || double.IsInfinity(value))
                     throw new ArgumentException("Expression output is non-finite at sample "
                         + i.ToString(CultureInfo.InvariantCulture) + ".");

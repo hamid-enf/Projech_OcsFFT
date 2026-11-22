@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / SumSignal.cs
 // ---------------------------------------------------------------------------
 // R157 (G1): the SUM channel shape — a sine carrier plus a weighted
@@ -69,10 +69,10 @@ namespace Enf.OcsFFT.Core.Signals
             double twoPi = 2.0 * Math.PI;
             for (int i = 0; i < m.Length; i++)
             {
+                chunk[i] = _amplitude * Math.Sin(_phase) + _weight * m[i];
                 _phase += twoPi * _carrierHz / SampleRateHz;
                 if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);
                 if (_phase < 0) _phase += twoPi;
-                chunk[i] = _amplitude * Math.Sin(_phase) + _weight * m[i];
             }
             SamplesEmitted += m.Length;
             return chunk;

@@ -354,18 +354,19 @@ namespace Enf.OcsFFT.Core.Signals
             }
             LoopSeam.LoopClosureReport closureRep;
             double[] adjusted = LoopSeam.CloseLoop(samples, samples.Length, out closureRep);
-            closed = true;
             if (adjusted == null || !LoopSeam.IsSeamless(adjusted))
             {
                 double[] basis = adjusted ?? samples;
                 int fade = Math.Max(4, Math.Min(basis.Length / 4, basis.Length / 12));
                 adjusted = LoopSeam.Crossfade(basis, fade);
                 postRatio = LoopSeam.SeamRatio(adjusted);
-                note = "seamless crossfade closed";
+                closed = LoopSeam.IsSeamless(adjusted);
+                note = closed ? "seamless crossfade closed" : "crossfade applied (seam remains open)";
             }
             else
             {
                 postRatio = LoopSeam.SeamRatio(adjusted);
+                closed = true;
                 note = "Hermite phase-closed";
             }
             return adjusted;

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / WaveImport.cs
 // ---------------------------------------------------------------------------
 // Stage 3.7: bring REAL external data into the arbitrary-waveform editor.
@@ -167,6 +167,7 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             int frames = dataSize / frameSize;
+            if (frames <= 0) throw new System.IO.InvalidDataException("WAV file contains no audio frames.");
             int bytesPerSample = fmtBits / 8;
             channels = new double[fmtChannels][];
             for (int c = 0; c < fmtChannels; c++) channels[c] = new double[frames];
