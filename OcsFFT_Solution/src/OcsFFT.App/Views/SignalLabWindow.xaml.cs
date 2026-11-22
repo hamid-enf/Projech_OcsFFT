@@ -4797,7 +4797,9 @@ namespace Enf.OcsFFT.App.Views
             editor.LoadExternalPair(tableA, fsA, tableB, fsB, "Signal Lab Pair");
             editor.Show();
             editor.Activate();
-            UpdateStatus("Opened Signal 1 (" + tableA.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) + Signal 2 (" + tableB.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) in Arb Wave Editor.");
+            string pairWarn = (Math.Abs(fsA - fsB) > 1e-6 || tableA.Length != tableB.Length)
+                ? " (warning: A/B rates or lengths differ)" : "";
+            UpdateStatus("Opened Signal 1 (" + tableA.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) + Signal 2 (" + tableB.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) in Arb Wave Editor" + pairWarn + ".");
         }
 
         private bool TryBuildSimExportText(out string formatted, out string suggestedExt, out string statusSummary)

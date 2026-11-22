@@ -2490,7 +2490,7 @@ namespace Enf.OcsFFT.App.Views
                 + " · " + EngineeringFormat.Format(max - min, "Vpp")
                 + " · out: " + OutputLawNote(ch)
                 + " · RMS " + EngineeringFormat.Format(rms, "V")
-                + " · " + ArbTableOps.DbmInto(peak, 50).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω"
+                + " · " + ArbTableOps.DbmInto(rms * Math.Sqrt(2.0), 50).ToString("0.##", CultureInfo.InvariantCulture) + " dBm@50Ω"
                 + (ch.Invert ? " · inverted" : "")
                 + " · seam ρ=" + FormatRho(seamRho) + (LoopSeam.IsSeamless(effective) ? " ✓" : " ✗");
         }
