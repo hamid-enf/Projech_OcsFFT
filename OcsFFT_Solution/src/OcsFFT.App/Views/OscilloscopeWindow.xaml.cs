@@ -6980,7 +6980,7 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                 long capturedSubscriptionEpoch;
-                ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(captured, out capturedSubscriptionEpoch);   // processing-time observations
+                ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(captured, capDecim, out capturedSubscriptionEpoch);   // processing-time observations
                 PushCaptureHistory(captured, triggerChannel, triggerType, generation);   // R106: every triggered window lands in history
                 // R255-b (the display-coalescing law — the freeze storm's
                 // drowning half): the loop USED to BeginInvoke a full
@@ -7194,6 +7194,16 @@ namespace Enf.OcsFFT.App.Views
             _measurements[ch].Reset(); // a vanished epoch cannot keep its old frequency counter
         }
 
+        // TriggerAbsoluteIndex remains on the raw source grid after a
+        // triggered boxcar; TriggerIndexInWindow and the meter are on the
+        // output grid. Integer division quantizes independently positioned
+        // groups to one output tick (less than D raw samples).
+        internal static long TriggeredMeasurementStart(long rawTriggerIndex, int outputTriggerIndex, int decimation)
+        {
+            long triggerOnOutputGrid = rawTriggerIndex / Math.Max(1, decimation);
+            return Math.Max(0L, triggerOnOutputGrid - Math.Max(0, outputTriggerIndex));
+        }
+
         private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning, ScopeTapProducer producer,
             ChannelFrontEndState[] capturedFrontEnds, long capturedSubscriptionEpoch)
         {
@@ -7368,8 +7378,9 @@ namespace Enf.OcsFFT.App.Views
                 // contiguous feed.
                 if (result.Triggered && result.TriggerAbsoluteIndex >= 0)
                 {
-                    long windowStartAbs = result.TriggerAbsoluteIndex - result.TriggerIndexInWindow;
-                    _measurements[ch].AddWindow(window, Math.Max(0, windowStartAbs));
+                    long windowStartAbs = TriggeredMeasurementStart(result.TriggerAbsoluteIndex,
+                        result.TriggerIndexInWindow, _decimFactor);
+                    _measurements[ch].AddWindow(window, windowStartAbs);
                 }
                 else
                 {
@@ -7981,7 +7992,7 @@ namespace Enf.OcsFFT.App.Views
                 else if (tail.Length > 0) shortCompanions++;
             }
             long capturedSubscriptionEpoch;
-            ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows }, out capturedSubscriptionEpoch);   // couple before history shares the arrays
+            ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows }, 1, out capturedSubscriptionEpoch);   // couple before history shares the arrays
             var dense = new List<double[]>();
             var map = new List<int>();
             for (int ch = 0; ch < channels; ch++)
@@ -8051,7 +8062,7 @@ namespace Enf.OcsFFT.App.Views
         /// coupled/probe/inverted volts. The trigger COMPARATOR still
         /// watches the raw wire (the trigger's own coupling combo governs
         /// that pickoff — DC/AC/Noise-rej/HF-rej, unchanged).</summary>
-        private ChannelFrontEndState[] ApplyChannelFrontEnd(TriggeredCaptureResult result, out long subscriptionEpoch)
+        private ChannelFrontEndState[] ApplyChannelFrontEnd(TriggeredCaptureResult result, int captureDecimation, out long subscriptionEpoch)
         {
             subscriptionEpoch = -1L;
             if (result == null || result.Windows == null || _chanCfg == null) return null;
@@ -8076,7 +8087,12 @@ namespace Enf.OcsFFT.App.Views
                     // stale rate the last rolling tick had set.
                     if (_sources != null && ch < _sources.Length && _sources[ch] != null)
                     {
-                        _chanCfg[ch].SetSampleRate(_sources[ch].SampleRateHz);
+                        // Normal low-rate captures were decimated before
+                        // this filter; segmented windows still use raw rate.
+                        // The coefficient and its provenance must follow
+                        // the samples actually entering the front end.
+                        double inputRate = _sources[ch].SampleRateHz / Math.Max(1, captureDecimation);
+                        _chanCfg[ch].SetSampleRate(inputRate);
                     }
                     // R131 (AUDIT V3 A-04): a triggered window is a
                     // DISJOINT record — prime the front end to the
