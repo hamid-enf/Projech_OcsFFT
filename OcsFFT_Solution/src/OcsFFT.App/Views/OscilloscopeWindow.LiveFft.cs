@@ -691,7 +691,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             tb.Text = string.Format(CultureInfo.InvariantCulture,
-                "f0: {0}   Peak: {1:F1} dB ({2})\nTHD: {3:F2}%   SFDR: {4} dB   Floor: {5:F1} dB\nSNR: {6} dB   SINAD: {7} dB   ENOB: {8}\nRMS: {9}   DC: {10}   Δf: {11:F2} Hz",
+                "f0: {0}   Peak: {1:F1} dB ({2})\nTHD: {3:F2}%   SFDR: {4} dB   Floor: {5:F1} dB\nSNR: {6} dB   SINAD: {7} dB   {12}: {8}\nRMS: {9}   DC: {10}   Δf: {11:F2} Hz",
                 FormatFftFreq(snap.FundamentalHz),
                 snap.FundamentalDb,
                 FormatTrigVolt(snap.FundamentalAmplitudeV),
@@ -703,7 +703,10 @@ namespace Enf.OcsFFT.App.Views
                 double.IsNaN(snap.Enob) ? "—" : (snap.Enob.ToString("F2", CultureInfo.InvariantCulture) + " b"),
                 FormatTrigVolt(snap.RmsV),
                 FormatTrigVolt(snap.DcOffsetV),
-                snap.BinWidthHz);
+                snap.BinWidthHz,
+                // The noise-only ADC metric is not the sine-test metric:
+                // when SNR is unavailable the fallback uses SINAD instead.
+                double.IsNaN(snap.SnrDb) ? "ENOBst (sine-test)" : "ENOB (noise)");
         }
 
         private static string FormatFftFreq(double hz)

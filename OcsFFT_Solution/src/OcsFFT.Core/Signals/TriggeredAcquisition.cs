@@ -482,6 +482,9 @@ namespace Enf.OcsFFT.Core.Signals
             if (postTrigger < 1) throw new ArgumentOutOfRangeException("postTrigger");
             if (chunkSize < 1) chunkSize = 1;
             if (preTrigger < 0) preTrigger = 0;
+            if ((long)preTrigger + postTrigger > int.MaxValue)
+                throw new ArgumentOutOfRangeException("preTrigger",
+                    "The requested pre/post window cannot fit one indexed capture buffer.");
 
             int n = sources.Length;
             double fs = RequireCommonRate(sources, triggerChannel);
@@ -760,6 +763,9 @@ namespace Enf.OcsFFT.Core.Signals
             if (postTrigger < 1) throw new ArgumentOutOfRangeException("postTrigger");
             if (chunkSize < 1) chunkSize = 1;
             if (preTrigger < 0) preTrigger = 0;
+            if ((long)preTrigger + postTrigger > int.MaxValue)
+                throw new ArgumentOutOfRangeException("preTrigger",
+                    "The requested pre/post window cannot fit one indexed capture buffer.");
 
             int n = sources.Length;
             double fs = RequireCommonRate(sources, triggerChannel);

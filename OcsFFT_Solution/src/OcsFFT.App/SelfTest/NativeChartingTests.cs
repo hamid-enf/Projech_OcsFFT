@@ -183,6 +183,14 @@ namespace Enf.OcsFFT.App
                 && !Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseCanPublish(7, 8, false)
                 && !Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseCanPublish(7, 7, true),
                 "a Quick Phase worker may publish only for its current capture and an unfrozen glass");
+            object captureA = new object(), captureB = new object();
+            CoreSelfTest.Check(
+                Enf.OcsFFT.App.Views.OscilloscopeWindow.TriggerDisplayIsNew(captureB, captureA)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.TriggerDisplayIsNew(captureB, captureB)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.TriggerDisplayIsNew(null, captureB)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.HistoryCaptureMayPublish(7, 8)
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.HistoryCaptureMayPublish(8, 8),
+                "two queued callbacks must not display one capture twice; an old worker cannot refill a loaded session");
             CoreSelfTest.Check(
                 Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoRawRequestCount(100, 4) == 400
                 && Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoRawRequestCount(int.MaxValue, 3700) == 65536

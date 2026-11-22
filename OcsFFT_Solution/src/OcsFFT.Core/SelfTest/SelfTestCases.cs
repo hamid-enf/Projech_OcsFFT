@@ -5227,6 +5227,18 @@ namespace Enf.OcsFFT.Core
                     new ISampleSource[] { SignalGenerator.Sine(48000, 1000, 1, 0, 42) },
                     0, 0, TriggerEdge.Rising, 1, 0, 64, null); },
                 "zero post-trigger rejected");
+            // int overflow previously wrapped pre+post negative, then
+            // allocated a huge pre ring before the tail capacity failed.
+            // Both paths reject the unrepresentable request before a pull.
+            ISampleSource[] oversizedWindow = { SignalGenerator.Sine(48000, 1000, 1, 0, 42) };
+            SelfTest.Check(SelfTest.Throws<ArgumentOutOfRangeException>(delegate {
+                TriggeredAcquisition.CaptureMulti(oversizedWindow, 0, 0,
+                    TriggerEdge.Rising, int.MaxValue, 1, 64, null);
+            }) && SelfTest.Throws<ArgumentOutOfRangeException>(delegate {
+                TriggeredAcquisition.CaptureMultiAdvanced(oversizedWindow, 0,
+                    new EdgeStreamTrigger(0, TriggerEdge.Rising), int.MaxValue, 1, 64, null);
+            }) && oversizedWindow[0].SamplesEmitted == 0,
+                "both trigger engines reject a pre/post sum beyond int capacity before allocating or consuming samples");
         }
 
         // R20 (V2 S5-01): the scripted LIVE wire — deterministic for the

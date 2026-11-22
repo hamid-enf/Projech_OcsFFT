@@ -631,6 +631,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
         private TriggerDisplay _latestCapture;   // Volatile.Read / CAS only
+        private TriggerDisplay _lastDisplayedCapture; // UI thread only: one display per immutable capture
         private int _displayQueued;   // 0 = free, 1 = a display callback is queued
         // R255-b: the run's trigger task, handed to the background device
         // teardown (the UI thread no longer Waits it at Stop — the teardown
@@ -641,6 +642,14 @@ namespace Enf.OcsFFT.App.Views
         // sidecars carry per-entry provenance that the dense Core entry
         // cannot: channel map, trigger offset and decimation group centre.
         private readonly HistoryStore _history = new HistoryStore(100);
+        // HistoryStore itself locks its ring, but the three sidecar maps
+        // did not: worker Add raced UI pruning/clear/session save. All
+        // ring + sidecar compound operations take this outer gate first.
+        private readonly object _historySidecarGate = new object();
+        // A stopped worker can finish an old candidate while a session is
+        // loading. Old-run captures may stay in history after ordinary
+        // Stop, but may not repopulate a newly loaded session.
+        private int _historyRetireBeforeGeneration;
         private readonly Dictionary<int, int> _historyTriggerOffsets = new Dictionary<int, int>();
         private readonly Dictionary<int, int[]> _historyChannelMap = new Dictionary<int, int[]>();
         private readonly Dictionary<int, double> _historyGroupCenters = new Dictionary<int, double>();
@@ -6944,7 +6953,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                 long capturedSubscriptionEpoch;
                 ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(captured, out capturedSubscriptionEpoch);   // processing-time observations
-                PushCaptureHistory(captured, triggerChannel, triggerType);   // R106: every triggered window lands in history
+                PushCaptureHistory(captured, triggerChannel, triggerType, generation);   // R106: every triggered window lands in history
                 // R255-b (the display-coalescing law — the freeze storm's
                 // drowning half): the loop USED to BeginInvoke a full
                 // DisplayTriggered (SetLineData + measurements + history
@@ -7004,6 +7013,16 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        internal static bool TriggerDisplayIsNew(object candidate, object lastDisplayed)
+        {
+            return candidate != null && !object.ReferenceEquals(candidate, lastDisplayed);
+        }
+
+        internal static bool HistoryCaptureMayPublish(int captureGeneration, int retiredBefore)
+        {
+            return captureGeneration >= retiredBefore;
+        }
+
         // R282k single-eater law: release the gate before reading. A newer
         // single whose queue attempt met the old gate is read by that old
         // callback; if a newer capture arrives afterward, it queues another.
@@ -7013,11 +7032,43 @@ namespace Enf.OcsFFT.App.Views
             TriggerDisplay latest = Volatile.Read(ref _latestCapture);
             if (latest != null && latest.Generation != _triggerGeneration)
                 latest = Volatile.Read(ref _latestCapture);
-            if (latest != null && latest.Generation == _triggerGeneration)
+            if (latest != null && latest.Generation == _triggerGeneration
+                && TriggerDisplayIsNew(latest, _lastDisplayedCapture))
             {
-                DisplayTriggered(latest.Capture, true, latest.Producer, latest.FrontEnds, latest.SubscriptionEpoch);
-                RefreshHistoryList();
+                // A releases the queue gate, B publishes C2 and queues B,
+                // then A reads C2. Both callbacks would display C2, twice
+                // counting the capture and feeding its tap twice. Identity
+                // is the capture lease, independent of coalescing timing.
+                _lastDisplayedCapture = latest;
+                try
+                {
+                    DisplayTriggered(latest.Capture, true, latest.Producer, latest.FrontEnds, latest.SubscriptionEpoch);
+                    RefreshHistoryList();
+                }
+                catch (Exception ex)
+                {
+                    HandleTriggeredDisplayError(ex, latest.Generation, "Triggered display failed: ");
+                }
             }
+        }
+
+        private void HandleTriggeredDisplayError(Exception ex, int generation, string prefix)
+        {
+            // Dispatcher delivery is outside the worker's post-capture
+            // try/catch. A chart/analysis exception must not crash WPF or
+            // leave the Run button stuck after the capture task exits.
+            string reason = prefix + ex.Message;
+            Log.Error(reason);
+            if (_running && generation == _triggerGeneration)
+            {
+                try { Stop(reason); }
+                catch (Exception stopEx)
+                {
+                    Log.Error("Triggered display teardown failed: " + stopEx.Message);
+                    ConfigHint.Text = reason;
+                }
+            }
+            else ConfigHint.Text = reason;
         }
 
         /// <summary>The shared post-run tail (Run button, status, busy report).</summary>
@@ -7915,20 +7966,24 @@ namespace Enf.OcsFFT.App.Views
             }
             int offset = (int)Math.Min(int.MaxValue, Math.Max(0, segment.TriggerIndex - segment.StartIndex));
             double fs = _sources[triggerChannel].SampleRateHz;
-            HistoryEntry entry = _history.Add(dense.ToArray(), fs,
-                "seg " + (segmentIndex + 1).ToString(CultureInfo.InvariantCulture)
-                    + "/" + _segmentCount.ToString(CultureInfo.InvariantCulture),
-                TriggerFamilyName(triggerType) + " CH" + (triggerChannel + 1).ToString(CultureInfo.InvariantCulture)
-                    + " · T+" + offset.ToString(CultureInfo.InvariantCulture)
-                    + " · " + segment.Samples.Length.ToString(CultureInfo.InvariantCulture) + " smp"
-                    + (segment.Complete ? "" : " · partial")
-                    + (shortCompanions > 0                       // R664: say it on the segment itself
-                        ? " · " + shortCompanions.ToString(CultureInfo.InvariantCulture)
-                          + " companion channel(s) dropped (short of this segment)"
-                        : ""));
-            _historyChannelMap[entry.Id] = map.ToArray();
-            _historyTriggerOffsets[entry.Id] = offset;
-            _historyGroupCenters[entry.Id] = TriggeredGroupCentreSeconds();
+            lock (_historySidecarGate)
+            {
+                if (!HistoryCaptureMayPublish(generation, _historyRetireBeforeGeneration)) return;
+                HistoryEntry entry = _history.Add(dense.ToArray(), fs,
+                    "seg " + (segmentIndex + 1).ToString(CultureInfo.InvariantCulture)
+                        + "/" + _segmentCount.ToString(CultureInfo.InvariantCulture),
+                    TriggerFamilyName(triggerType) + " CH" + (triggerChannel + 1).ToString(CultureInfo.InvariantCulture)
+                        + " · T+" + offset.ToString(CultureInfo.InvariantCulture)
+                        + " · " + segment.Samples.Length.ToString(CultureInfo.InvariantCulture) + " smp"
+                        + (segment.Complete ? "" : " · partial")
+                        + (shortCompanions > 0                       // R664: say it on the segment itself
+                            ? " · " + shortCompanions.ToString(CultureInfo.InvariantCulture)
+                              + " companion channel(s) dropped (short of this segment)"
+                            : ""));
+                _historyChannelMap[entry.Id] = map.ToArray();
+                _historyTriggerOffsets[entry.Id] = offset;
+                _historyGroupCenters[entry.Id] = TriggeredGroupCentreSeconds();
+            }
 
             var captured = new TriggeredCaptureResult
             {
@@ -7943,8 +7998,15 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != _triggerGeneration) return; // a newer run owns the UI
-                DisplayTriggered(captured, true, producer, capturedFrontEnds, capturedSubscriptionEpoch);
-                RefreshHistoryList();
+                try
+                {
+                    DisplayTriggered(captured, true, producer, capturedFrontEnds, capturedSubscriptionEpoch);
+                    RefreshHistoryList();
+                }
+                catch (Exception ex)
+                {
+                    HandleTriggeredDisplayError(ex, generation, "Segmented display failed: ");
+                }
             }));
         }
 
@@ -8078,7 +8140,7 @@ namespace Enf.OcsFFT.App.Views
             return fullMean;
         }
 
-        private void PushCaptureHistory(TriggeredCaptureResult result, int triggerChannel, int triggerType)
+        private void PushCaptureHistory(TriggeredCaptureResult result, int triggerChannel, int triggerType, int generation)
         {
             if (result == null || !result.Triggered || result.Windows == null) return;
             var dense = new List<double[]>();
@@ -8093,14 +8155,18 @@ namespace Enf.OcsFFT.App.Views
             if (dense.Count == 0 || result.Windows[triggerChannel] == null) return;
             double fs = _sources[triggerChannel].SampleRateHz;
             int offset = Math.Max(0, result.TriggerIndexInWindow);
-            HistoryEntry entry = _history.Add(dense.ToArray(), fs,
-                "capture #" + (_history.TotalAdded + 1).ToString(CultureInfo.InvariantCulture),
-                TriggerFamilyName(triggerType) + " CH" + (triggerChannel + 1).ToString(CultureInfo.InvariantCulture)
-                    + " · T+" + offset.ToString(CultureInfo.InvariantCulture)
-                    + " · " + result.Windows[triggerChannel].Length.ToString(CultureInfo.InvariantCulture) + " smp");
-            _historyChannelMap[entry.Id] = map.ToArray();
-            _historyTriggerOffsets[entry.Id] = offset;
-            _historyGroupCenters[entry.Id] = TriggeredGroupCentreSeconds();
+            lock (_historySidecarGate)
+            {
+                if (!HistoryCaptureMayPublish(generation, _historyRetireBeforeGeneration)) return;
+                HistoryEntry entry = _history.Add(dense.ToArray(), fs,
+                    "capture #" + (_history.TotalAdded + 1).ToString(CultureInfo.InvariantCulture),
+                    TriggerFamilyName(triggerType) + " CH" + (triggerChannel + 1).ToString(CultureInfo.InvariantCulture)
+                        + " · T+" + offset.ToString(CultureInfo.InvariantCulture)
+                        + " · " + result.Windows[triggerChannel].Length.ToString(CultureInfo.InvariantCulture) + " smp");
+                _historyChannelMap[entry.Id] = map.ToArray();
+                _historyTriggerOffsets[entry.Id] = offset;
+                _historyGroupCenters[entry.Id] = TriggeredGroupCentreSeconds();
+            }
         }
 
         private static void EnqueueBounded(Queue<double> queue, double sample, int capacity)
@@ -8158,10 +8224,19 @@ namespace Enf.OcsFFT.App.Views
         private void RefreshHistoryList()
         {
             if (HistorySummaryText == null) return;   // during InitializeComponent
-            HistorySummaryText.Text = _history.Summary();
-            PruneHistorySidecars();   // R665
+            string summary, signature;
+            List<HistoryEntry> entries;
+            lock (_historySidecarGate)
+            {
+                summary = _history.Summary();
+                entries = _history.Entries();
+                PruneHistorySidecars(entries); // one atomic ring/sidecar snapshot
+                signature = _history.TotalAdded.ToString(CultureInfo.InvariantCulture)
+                    + "/" + _history.DroppedCount.ToString(CultureInfo.InvariantCulture)
+                    + "/" + entries.Count.ToString(CultureInfo.InvariantCulture);
+            }
+            HistorySummaryText.Text = summary;
             if (TabHistory == null || TabHistory.Visibility != Visibility.Visible) return;
-            List<HistoryEntry> entries = _history.Entries();
             // R665 (audit row "Capture history ring + load"): A REBUILD
             // THAT THROWS THE SELECTION AWAY, ONCE PER CAPTURE. This
             // method runs after EVERY completed capture (the triggered
@@ -8175,9 +8250,6 @@ namespace Enf.OcsFFT.App.Views
             // TotalAdded/DroppedCount/Count move only when the ring's
             // composition moves. Everything else is a no-op, and the
             // selected id survives the rebuilds that do happen.
-            string signature = _history.TotalAdded.ToString(CultureInfo.InvariantCulture)
-                + "/" + _history.DroppedCount.ToString(CultureInfo.InvariantCulture)
-                + "/" + entries.Count.ToString(CultureInfo.InvariantCulture);
             if (signature == _historyListSignature && HistoryList.Items.Count == entries.Count) return;
             _historyListSignature = signature;
             HistoryRow selected = HistoryList.SelectedItem as HistoryRow;
@@ -8214,12 +8286,14 @@ namespace Enf.OcsFFT.App.Views
         /// unbounded axis the ring exists to close. They are pruned to
         /// the ring's live ids here, where the ring is already being
         /// read.</summary>
-        private void PruneHistorySidecars()
+        private void PruneHistorySidecars(List<HistoryEntry> entries)
         {
+            // Caller holds _historySidecarGate. Never prune against a
+            // different ring snapshot while a worker is publishing its map.
             if (_historyChannelMap.Count == 0 && _historyTriggerOffsets.Count == 0
                 && _historyGroupCenters.Count == 0) return;
             var live = new HashSet<int>();
-            foreach (HistoryEntry entry in _history.Entries()) live.Add(entry.Id);
+            foreach (HistoryEntry entry in entries) live.Add(entry.Id);
             PruneByLiveIds(_historyChannelMap, live);
             PruneByLiveIds(_historyTriggerOffsets, live);
             PruneByLiveIds(_historyGroupCenters, live);
@@ -8227,7 +8301,7 @@ namespace Enf.OcsFFT.App.Views
 
         private static void PruneByLiveIds<T>(Dictionary<int, T> map, HashSet<int> live)
         {
-            if (map.Count == live.Count) return;
+            // Equal counts do not imply equal IDs (clear/evict + add).
             List<int> dead = null;
             foreach (int id in map.Keys)
             {
@@ -8283,18 +8357,21 @@ namespace Enf.OcsFFT.App.Views
             BeginLiveView();
             var windows = new double[_sources.Length][];
             int[] map;
-            if (!_historyChannelMap.TryGetValue(entry.Id, out map)) map = new int[0];
+            int offset;
+            double savedCentre;
+            lock (_historySidecarGate)
+            {
+                if (!_historyChannelMap.TryGetValue(entry.Id, out map)) map = new int[0];
+                if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = -1;
+                if (!_historyGroupCenters.TryGetValue(entry.Id, out savedCentre)) savedCentre = 0;
+            }
             for (int i = 0; i < entry.Channels.Length && i < map.Length; i++)
             {
                 int ch = map[i];
                 if (ch >= 0 && ch < windows.Length) windows[ch] = entry.Channels[i];
             }
             ShowHistoryChannels(windows); // saved channels win over the last run's hidden lines
-            int offset;
-            if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = -1;
-            double savedCentre;
-            _displayGroupCenterSeconds = _historyGroupCenters.TryGetValue(entry.Id, out savedCentre)
-                ? savedCentre : 0; // old session/entry: provenance unknown, never reuse last live D
+            _displayGroupCenterSeconds = savedCentre; // older entry: do not borrow last live D
             _activeSampleRate = entry.SampleRateHz;
             _runAcqCensusToken = "";   // R282am: a replay carries no live acquisition law
             // R665: -1 IS THE CONTAINER'S "NO TRIGGER" SENTINEL, and the
@@ -8356,10 +8433,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnHistoryClearClick(object sender, RoutedEventArgs e)
         {
-            _history.Clear();
-            _historyTriggerOffsets.Clear();
-            _historyChannelMap.Clear();
-            _historyGroupCenters.Clear();
+            lock (_historySidecarGate)
+            {
+                _historyRetireBeforeGeneration = _triggerGeneration;
+                _history.Clear();
+                _historyTriggerOffsets.Clear();
+                _historyChannelMap.Clear();
+                _historyGroupCenters.Clear();
+            }
             _historyListSignature = null;   // R665: the ring is empty; the next refresh must rebuild
             RefreshHistoryList();
             ConfigHint.Text = "History cleared.";
@@ -8467,22 +8548,26 @@ namespace Enf.OcsFFT.App.Views
 
             // Refill the history ring oldest-first (so the newest lands at
             // index 0), rebuilding the App-side provenance under the NEW ids.
-            _history.Clear();
-            _historyTriggerOffsets.Clear();
-            _historyChannelMap.Clear();
-            _historyGroupCenters.Clear();
-            _historyListSignature = null;   // R665: a session refill is a new ring
-            for (int captureIndex = 0; captureIndex < document.Captures.Count; captureIndex++)
+            lock (_historySidecarGate)
             {
-                SessionCapture capture = document.Captures[captureIndex];
-                int[] map = sessionMaps[captureIndex];
-                HistoryEntry entry = _history.Add(capture.Channels, capture.SampleRateHz, capture.Label,
-                    capture.TriggerIndex >= 0
-                        ? "session · T+" + capture.TriggerIndex.ToString(CultureInfo.InvariantCulture)
-                        : "session");
-                _historyChannelMap[entry.Id] = map;
-                _historyTriggerOffsets[entry.Id] = capture.TriggerIndex;
-                _historyGroupCenters[entry.Id] = capture.GroupCenterSeconds;
+                _historyRetireBeforeGeneration = _triggerGeneration;
+                _history.Clear();
+                _historyTriggerOffsets.Clear();
+                _historyChannelMap.Clear();
+                _historyGroupCenters.Clear();
+                _historyListSignature = null;   // R665: a session refill is a new ring
+                for (int captureIndex = 0; captureIndex < document.Captures.Count; captureIndex++)
+                {
+                    SessionCapture capture = document.Captures[captureIndex];
+                    int[] map = sessionMaps[captureIndex];
+                    HistoryEntry entry = _history.Add(capture.Channels, capture.SampleRateHz, capture.Label,
+                        capture.TriggerIndex >= 0
+                            ? "session · T+" + capture.TriggerIndex.ToString(CultureInfo.InvariantCulture)
+                            : "session");
+                    _historyChannelMap[entry.Id] = map;
+                    _historyTriggerOffsets[entry.Id] = capture.TriggerIndex;
+                    _historyGroupCenters[entry.Id] = capture.GroupCenterSeconds;
+                }
             }
             RefreshHistoryList();
             HistoryEntry mostRecent = _history.MostRecent;
@@ -8640,35 +8725,38 @@ namespace Enf.OcsFFT.App.Views
             // Captures, OLDEST FIRST (the ring is newest-first; the file is a
             // timeline). Provenance rides the channel names (CH1..CH2 — R253) and
             // the trigger index — the container was designed for this.
-            List<HistoryEntry> entries = _history.Entries();
-            for (int i = entries.Count - 1; i >= 0; i--)
+            lock (_historySidecarGate)
             {
-                HistoryEntry entry = entries[i];
-                int[] map;
-                if (!_historyChannelMap.TryGetValue(entry.Id, out map))
+                List<HistoryEntry> entries = _history.Entries();
+                for (int i = entries.Count - 1; i >= 0; i--)
                 {
-                    map = new int[entry.Channels.Length];
-                    for (int c = 0; c < map.Length; c++) map[c] = Math.Min(c, 3);
+                    HistoryEntry entry = entries[i];
+                    int[] map;
+                    if (!_historyChannelMap.TryGetValue(entry.Id, out map))
+                    {
+                        map = new int[entry.Channels.Length];
+                        for (int c = 0; c < map.Length; c++) map[c] = Math.Min(c, 3);
+                    }
+                    var names = new string[map.Length];
+                    for (int c = 0; c < map.Length; c++)
+                    {
+                        names[c] = "CH" + (map[c] + 1).ToString(CultureInfo.InvariantCulture);
+                    }
+                    int offset;
+                    if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = -1;
+                    double centre;
+                    if (!_historyGroupCenters.TryGetValue(entry.Id, out centre)) centre = 0;
+                    document.Captures.Add(new SessionCapture
+                    {
+                        GroupCenterSeconds = centre,
+                        Label = entry.Label,
+                        SampleRateHz = entry.SampleRateHz,
+                        CreatedUtc = entry.CapturedUtc,
+                        ChannelNames = names,
+                        Channels = entry.Channels,
+                        TriggerIndex = offset
+                    });
                 }
-                var names = new string[map.Length];
-                for (int c = 0; c < map.Length; c++)
-                {
-                    names[c] = "CH" + (map[c] + 1).ToString(CultureInfo.InvariantCulture);
-                }
-                int offset;
-                if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = -1;
-                double centre;
-                if (!_historyGroupCenters.TryGetValue(entry.Id, out centre)) centre = 0;
-                document.Captures.Add(new SessionCapture
-                {
-                    GroupCenterSeconds = centre,
-                    Label = entry.Label,
-                    SampleRateHz = entry.SampleRateHz,
-                    CreatedUtc = entry.CapturedUtc,
-                    ChannelNames = names,
-                    Channels = entry.Channels,
-                    TriggerIndex = offset
-                });
             }
 
             // Results: the live measurement snapshot (informational rows —
