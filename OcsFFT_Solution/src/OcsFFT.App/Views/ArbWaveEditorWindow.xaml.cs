@@ -372,7 +372,8 @@ namespace Enf.OcsFFT.App.Views
         /// into BOTH (the Siglent canon: B mirrors A).</summary>
         private void BuiltTable(double[] table, double fs, string source)
         {
-            UndoStack.Clear();   // a fresh build is a new authoring, not an edit
+            if (Active.Table != null && Active.Table.Length > 0)
+                PushUndo("build " + source);
             Active.Table = table;
             Active.Fs = fs;
             Active.SourceNote = source;
