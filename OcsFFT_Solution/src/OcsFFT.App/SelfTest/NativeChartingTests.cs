@@ -179,6 +179,11 @@ namespace Enf.OcsFFT.App
                 && lowRateProvenance.CompositeMeanFactor() == 74,
                 "below-floor AUTO and triggered tap headers must classify the D-code result as a block mean, not raw samples");
             CoreSelfTest.Check(
+                Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseCanPublish(7, 7, false)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseCanPublish(7, 8, false)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseCanPublish(7, 7, true),
+                "a Quick Phase worker may publish only for its current capture and an unfrozen glass");
+            CoreSelfTest.Check(
                 Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoRawRequestCount(100, 4) == 400
                 && Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoRawRequestCount(int.MaxValue, 3700) == 65536
                 && firstRaw.Length == 0 && joinedRaw.Length == 2

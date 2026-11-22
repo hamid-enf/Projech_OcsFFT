@@ -7104,6 +7104,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 return;
             }
+            // A phase worker belongs to the exact captured window it
+            // copied. A newer real trigger (or history replay) revokes the
+            // older fit even if both have the same run and settings.
+            _quickPhaseEpoch++;
+            if (!_displayHold && QuickPhaseCheck != null && QuickPhaseCheck.IsChecked == true
+                && QuickPhaseText != null)
+            {
+                QuickPhaseText.Text = "Δφ — (updating for new capture)";
+                QuickPhaseText.ToolTip = null;
+            }
             // Live capture stamps its own centroid once. A replay has
             // already restored its stored offset (or neutral zero for an
             // older session); it must not borrow the most recent run's D.
@@ -7320,7 +7330,6 @@ namespace Enf.OcsFFT.App.Views
                 : "NO TRIGGER — tail shown (source exhausted or stopped)";
             if (!result.Triggered)
             {
-                _quickPhaseEpoch++; // revoke prior paired fit before its UI callback
                 _quickPhaseHasValue = false;
             }
             if (requireRunning && result.Triggered && ConfigHint != null && !string.IsNullOrEmpty(ConfigHint.Text))
@@ -7381,6 +7390,10 @@ namespace Enf.OcsFFT.App.Views
 
             if (_triggerMode)
             {
+                // A stopped zoom replaces the exact record seen by phase
+                // consumers. Retire any worker fitted to the old slice.
+                _quickPhaseEpoch++;
+                _quickPhaseHasValue = false;
                 // the triggered single's record: slice around the trigger
                 double spanLeft = double.PositiveInfinity, spanRight = double.NegativeInfinity;
                 long drawn = 0;
@@ -19680,6 +19693,11 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnDisplayHold(object sender, RoutedEventArgs e)
         {
+            // The worker's copied samples and the glass must have the
+            // same owner. HOLD keeps the last displayed angle; release
+            // needs a fresh fit against the newly shown window.
+            _quickPhaseEpoch++;
+            if (_displayHold) _quickPhaseHasValue = false;
             if (!_displayHold)
             {
                 _displayHold = true;

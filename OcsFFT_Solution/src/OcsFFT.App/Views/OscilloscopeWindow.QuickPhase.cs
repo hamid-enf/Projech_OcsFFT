@@ -17,6 +17,11 @@ namespace Enf.OcsFFT.App.Views
         private bool _quickPhaseWasDynamic;
         private const int QuickPhaseMaxSamples = 65536;
 
+        internal static bool QuickPhaseCanPublish(int workerEpoch, int currentEpoch, bool held)
+        {
+            return workerEpoch == currentEpoch && !held;
+        }
+
         private void OnQuickPhaseSettingChanged(object sender, RoutedEventArgs e)
         {
             _quickPhaseEpoch++;
@@ -52,6 +57,10 @@ namespace Enf.OcsFFT.App.Views
                 QuickPhaseText.Text = "Δφ — (Y-T sample grid required)";
                 return;
             }
+            // HOLD freezes the glass while new captures continue arriving.
+            // Preserve its last displayed reading rather than fitting the
+            // latest unseen _deepWindow behind the frozen trace.
+            if (_displayHold) return;
             // An old, run-sticky absolute-index warning must not disable
             // relative phase forever. Both ADC channels in an ENF packet
             // share ONE grid index; the mirror snapshot below pairs only
@@ -163,7 +172,8 @@ namespace Enf.OcsFFT.App.Views
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     _quickPhaseBusy = false;
-                    if (epoch != _quickPhaseEpoch || QuickPhaseCheck.IsChecked != true
+                    if (!QuickPhaseCanPublish(epoch, _quickPhaseEpoch, _displayHold)
+                        || QuickPhaseCheck.IsChecked != true
                         || Ch1Enable.IsChecked != true || Ch2Enable.IsChecked != true) return;
                     if (!result.Valid)
                     {
