@@ -1,6 +1,6 @@
 # Oscilloscope 100-bug audit — current ledger
 
-**Target: 200 independently evidenced defects, fixed without padding. Current count: 197 findings (including the qualified API-only finding 100-44); 15 new findings in the latest round. The target of 200 remains incomplete (3 short). Audit incomplete.** This ledger is separate from previous rounds. A finding counts once per distinct root cause, not once per symptom or affected channel. “Fixed” below means code changed and the listed targeted checks passed; it does **not** mean a full Windows/WPF build, UI end-to-end test, or board test has passed.
+**Target: 250 independently evidenced defects, fixed without padding. Current count: 202 findings (including the qualified API-only finding 100-44); 5 new findings in the latest round. The target of 250 remains incomplete (48 short). Audit incomplete.** This ledger is separate from previous rounds. A finding counts once per distinct root cause, not once per symptom or affected channel. “Fixed” below means code changed and the listed targeted checks passed; it does **not** mean a full Windows/WPF build, UI end-to-end test, or board test has passed.
 
 Baseline is Git commit `a6972b4`. `tools/ScopeContinuityProbe/baseline.py` compiles original meter and extracted original acquisition/decimator classes from that commit and prints the numerical witnesses. `run.py` compiles the current real `RunningMeasurements` and extracted actual App/acquisition helpers; it also asserts source wiring. The reproduction scripts and results do not substitute for the untested Windows pipeline.
 
@@ -519,6 +519,18 @@ This round adds **14 independently identified root causes** (100-169–182); the
 | 100-197 | `BuildFileTrigger` applied hysteresis even when trigger `type == 0`. | Gate hysteresis application on `type != 0` in `BuildFileTrigger`. `AppMethodProbe` wiring witness confirms `baseline=False now=True`. |
 
 **Not counted, and why.** The 200-finding target remains **3 findings short** (197/200) rather than padding with unverified UI/hardware claims. Full Windows/WPF compilation and live UI/board execution remain untested in this Linux sandbox (`PresentationCore.dll` unavailable), and `AppMethodProbe` / `ScopeRound183Probe` exercise extracted App methods and Core libraries under synthetic controls rather than a live WPF dispatcher.
+
+## Additional findings — baseline `42d348f`
+
+| ID | Defect and baseline evidence | Fix and regression evidence |
+|---|---|---|
+| 100-198 | Front-end `DisplayHint.Text` (offset readout) and trigger-wait `ConfigHint.Text` (upper threshold, trigger level, hysteresis) hardcoded `" V"` even when the channel was configured in amperes (`ChannelUnit != "V"`). | Use `ChannelUnit(ch)` and `ChannelUnit(_trigChannel)` in `DisplayHint.Text` and trigger-wait `ConfigHint.Text`. |
+| 100-199 | `TryReadTriggerOptions` Pulse (type 1) accepted `next_pulseMin <= 0`, `next_pulseMax <= 0`, and `next_pulseMax < next_pulseMin` (InRange/OutOfRange) without error. | Reject `next_pulseMin <= 0`, `next_pulseMax <= 0`, and `next_pulseMax < next_pulseMin` in `TryReadTriggerOptions`. |
+| 100-200 | `TryReadTriggerOptions` Window/Runt/RiseFall/Pattern (types 2, 3, 7, 8) accepted `next_trigUpper <= next_trigLower` without error. | Reject `next_trigUpper <= next_trigLower` in `TryReadTriggerOptions`. |
+| 100-201 | `TryReadTriggerOptions` accepted non-positive or negative bounds for Glitch (`next_glitchMax <= 0`), Timeout (`next_timeoutSeconds <= 0`), RiseFall (`next_rfMin < 0`, `next_rfMax <= 0`, `next_rfMax < next_rfMin`), A→B window (`next_cmbWindowSeconds <= 0`), and Holdoff (`next_holdoffSeconds < 0`). | Enforce positive/non-negative and ordering bounds for all five parameters in `TryReadTriggerOptions`. |
+| 100-202 | Two-point ADC calibration `double.Parse` inputs (`CalMeasLowBox`..`CalProbeTrimBox`) accepted `"NaN"` and `"Infinity"` without finite validation. | Reject `double.IsNaN` / `double.IsInfinity` on all five calibration inputs before calling `AdcChannelCal.SolveTwoPoint`. |
+
+**Not counted, and why.** This round adds **5** independently evidenced findings (**202/250**, **48 short** of 250) rather than padding to 15. `ScopeRound183Probe`, `ScopeRound168Probe`, and `ScopePanelGateProbe` pass after the edits; full Windows/WPF compilation and live UI/board execution remain untested in this Linux sandbox.
 
 ## Mask actions, overlays and Ref A — baseline `7dfe0a5`
 

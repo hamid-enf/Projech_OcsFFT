@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -3385,7 +3385,7 @@ namespace Enf.OcsFFT.App.Views
                     + (_chanCfg[ch].Invert ? ", inverted" : "")
                     + ", probe " + probe.ToString("0", CultureInfo.InvariantCulture) + "X"
                     + ", scale ×" + _chanCfg[ch].Scale.ToString("0.######", CultureInfo.InvariantCulture)
-                    + ", offset " + _chanCfg[ch].Offset.ToString("+0.######;-0.######", CultureInfo.InvariantCulture) + " V"
+                    + ", offset " + _chanCfg[ch].Offset.ToString("+0.######;-0.######", CultureInfo.InvariantCulture) + " " + ChannelUnit(ch)
                     + " — linear stage: raw × probe × scale + offset"
                     + (_chanCfg[ch].Invert ? " — polarity inverted after coupling/BW" : "")
                     + (coupling == ChannelCoupling.GND ? " — GROUNDED display; the trigger still uses the raw input"
@@ -6118,9 +6118,21 @@ namespace Enf.OcsFFT.App.Views
             if (next_trigType == 1)
             {
                 next_pulseMin = Parse(PulseMinBox.Text, 0.0001, ref error, "pulse width");
+                if (error == null && next_pulseMin <= 0)
+                {
+                    error = "pulse width must be > 0";
+                }
                 if (PulseCondCombo.SelectedIndex >= 2)
                 {
                     next_pulseMax = Parse(PulseMaxBox.Text, 0.001, ref error, "pulse width max");
+                    if (error == null && next_pulseMax <= 0)
+                    {
+                        error = "pulse width max must be > 0";
+                    }
+                    else if (error == null && next_pulseMax < next_pulseMin)
+                    {
+                        error = "pulse width max must be >= pulse width min";
+                    }
                 }
                 switch (PulseCondCombo.SelectedIndex)
                 {
@@ -6134,6 +6146,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 next_trigLower = Parse(TrigLowerBox.Text, 0.1, ref error, "trigger lower level");
                 next_trigUpper = Parse(TrigUpperBox.Text, 0.7, ref error, "trigger upper level");
+                if (error == null && next_trigUpper <= next_trigLower)
+                {
+                    error = "trigger upper level must be > trigger lower level";
+                }
             }
             if (next_trigType == 2)
             {
@@ -6146,6 +6162,10 @@ namespace Enf.OcsFFT.App.Views
             if (next_trigType == 4)
             {
                 next_glitchMax = Parse(GlitchMaxBox.Text, 0.0001, ref error, "glitch limit");
+                if (error == null && next_glitchMax <= 0)
+                {
+                    error = "glitch limit must be > 0";
+                }
                 next_glitchPolarity = GlitchPolarityCombo.SelectedIndex == 1 ? WaveformPolarity.Negative
                     : GlitchPolarityCombo.SelectedIndex == 2 ? WaveformPolarity.Either
                     : WaveformPolarity.Positive;
@@ -6153,6 +6173,10 @@ namespace Enf.OcsFFT.App.Views
             if (next_trigType == 5)
             {
                 next_timeoutSeconds = Parse(TimeoutBox.Text, 0.001, ref error, "timeout");
+                if (error == null && next_timeoutSeconds <= 0)
+                {
+                    error = "timeout must be > 0";
+                }
             }
             if (next_trigType == 6)
             {
@@ -6162,6 +6186,18 @@ namespace Enf.OcsFFT.App.Views
             {
                 next_rfMin = Parse(RfMinBox.Text, 0, ref error, "rise/fall lower bound");
                 next_rfMax = Parse(RfMaxBox.Text, 0.0001, ref error, "rise/fall upper bound");
+                if (error == null && next_rfMin < 0)
+                {
+                    error = "rise/fall lower bound must be >= 0";
+                }
+                else if (error == null && next_rfMax <= 0)
+                {
+                    error = "rise/fall upper bound must be > 0";
+                }
+                else if (error == null && next_rfMax < next_rfMin)
+                {
+                    error = "rise/fall upper bound must be >= lower bound";
+                }
             }
             if (next_trigType == 11)
             {
@@ -6191,6 +6227,10 @@ namespace Enf.OcsFFT.App.Views
                         && windowText != "∞")
                     {
                         next_cmbWindowSeconds = Parse(windowText, double.PositiveInfinity, ref error, "A-B window");
+                        if (error == null && next_cmbWindowSeconds <= 0)
+                        {
+                            error = "A-B window must be > 0";
+                        }
                     }
                 }
                 if (next_trigType == 10)
@@ -6201,6 +6241,10 @@ namespace Enf.OcsFFT.App.Views
             if (next_trigType != 0 && next_trigType != 2)
             {
                 next_holdoffSeconds = Parse(TrigHoldoffBox.Text, 0, ref error, "trigger holdoff");
+                if (error == null && next_holdoffSeconds < 0)
+                {
+                    error = "trigger holdoff must be >= 0";
+                }
             }
             if (error != null)
             {
@@ -6642,7 +6686,7 @@ namespace Enf.OcsFFT.App.Views
                         familyNote = "Waiting for a Runt pulse (crossing Low="
                             + _trigLower.ToString("0.###", CultureInfo.InvariantCulture)
                             + " V without reaching High="
-                            + _trigUpper.ToString("0.###", CultureInfo.InvariantCulture) + " V). ";
+                            + _trigUpper.ToString("0.###", CultureInfo.InvariantCulture) + " " + ChannelUnit(_trigChannel) + "). ";
                     }
                     else if (_trigType == 4)
                     {
@@ -6654,11 +6698,12 @@ namespace Enf.OcsFFT.App.Views
                         familyNote = "Waiting for A followed by "
                             + _cmbEvents.ToString(CultureInfo.InvariantCulture) + "\u00d7 B events. ";
                     }
+                    string trigUnit = ChannelUnit(_trigChannel);
                     ConfigHint.Text = "Triggered \u2014 still WAITING after 5 s: no capture yet ("
                         + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
-                        + " @ " + _trigLevel.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " V"
+                        + " @ " + _trigLevel.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " " + trigUnit
                         + (_trigHyst > 0
-                            ? ", hysteresis " + _trigHyst.ToString("0.###", CultureInfo.InvariantCulture) + " V"
+                            ? ", hysteresis " + _trigHyst.ToString("0.###", CultureInfo.InvariantCulture) + " " + trigUnit
                             : "")
                         + "). "
                         + familyNote
@@ -24658,6 +24703,12 @@ namespace Enf.OcsFFT.App.Views
                 double mHigh = double.Parse(CalMeasHighBox.Text.Trim(), CultureInfo.InvariantCulture);
                 double dHigh = double.Parse(CalDmmHighBox.Text.Trim(), CultureInfo.InvariantCulture);
                 double probeTrim = double.Parse(CalProbeTrimBox.Text.Trim(), CultureInfo.InvariantCulture);
+                if (double.IsNaN(mLow) || double.IsInfinity(mLow)
+                    || double.IsNaN(dLow) || double.IsInfinity(dLow)
+                    || double.IsNaN(mHigh) || double.IsInfinity(mHigh)
+                    || double.IsNaN(dHigh) || double.IsInfinity(dHigh)
+                    || double.IsNaN(probeTrim) || double.IsInfinity(probeTrim))
+                    throw new FormatException("Calibration values must be finite numbers.");
 
                 AdcChannelCal solved = AdcChannelCal.SolveTwoPoint(chId, mLow, dLow, mHigh, dHigh, probeTrim);
                 CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
