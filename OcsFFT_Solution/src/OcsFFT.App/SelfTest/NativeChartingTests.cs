@@ -103,6 +103,8 @@ namespace Enf.OcsFFT.App
         {
             Exception failure = null;
             bool retained = false, sharedRender = false, resumed = false;
+            bool rateEpoch = false, skewAccepted = false, pairedRate = false;
+            bool knobShift = false, timebaseSweep = true, extrema = false;
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -144,6 +146,87 @@ namespace Enf.OcsFFT.App
                         && x.Length == 1024 && y.Length == 1024
                         && Math.Abs(x[1023] - y[1023]) < 1e-12
                         && coverage && covB > 0.8;
+
+                    // A contiguous rate switch at index 1000 used to be
+                    // rejected: 1000/2000 < 1000/1000, although the wire
+                    // index was strictly increasing. Integrate the old
+                    // epoch's seconds and retain every new-rate sample.
+                    var rateChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    rateChart.BeginFixedFifoStream(4096);
+                    rateChart.FeedStreamMirror(0, new double[1000], 1000, 0, 0);
+                    rateChart.FeedStreamMirror(1, new double[1000], 1000, 0, 0);
+                    rateChart.FeedStreamMirror(0, new double[100], 2000, 0, 1000);
+                    double latest, visible;
+                    rateEpoch = rateChart.StreamBackwardChunkDrops() == 0
+                        && rateChart.StreamMirrorHeld(0) == 1100
+                        && rateChart.StreamEpochCount(0) == 2
+                        && rateChart.TryGetDrawnWindow(0, out latest, out visible)
+                        && Math.Abs(latest - 1.0495) < 1e-9;
+                    double pairHz;
+                    pairedRate = rateChart.TrySnapshotPhasePair(0, 1, 128, 128,
+                        out x, out y, out pairHz) && x.Length == 128 && Math.Abs(pairHz - 1000) < 1e-9;
+                    rateChart.FeedStreamMirror(1, new double[100], 2000, 0, 1000);
+                    pairedRate = pairedRate && rateChart.TrySnapshotPhasePair(0, 1, 128, 128,
+                        out x, out y, out pairHz) && x.Length == 100 && Math.Abs(pairHz - 2000) < 1e-9;
+                    rateChart.FeedStreamMirror(0, new double[100], 2000, -0.1, 1100);
+                    skewAccepted = rateChart.StreamBackwardChunkDrops() == 0
+                        && rateChart.StreamMirrorHeld(0) == 1200
+                        && rateChart.StreamEpochCount(0) == 3;
+                    rateChart.SetLineSkew(1, -0.1);
+                    knobShift = rateChart.TryGetDrawnWindow(1, out latest, out visible)
+                        && Math.Abs(latest - 0.9495) < 1e-9;
+                    rateChart.FeedStreamMirror(1, new double[100], 2000, -0.1, 1100);
+                    knobShift = knobShift && rateChart.StreamMirrorHeld(1) == 1200
+                        && rateChart.StreamBackwardChunkDrops() == 0
+                        && rateChart.StreamEpochCount(1) == 2;
+
+                    // The same absolute-index pair under two timebases and
+                    // two rates: render changes density, not identity.
+                    double[] rates = { 100000, 1000000 };
+                    double[] windows = { 0.001, 0.05 };
+                    for (int r = 0; r < rates.Length; r++)
+                        for (int t = 0; t < windows.Length; t++)
+                        {
+                            var sweepChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                            sweepChart.BeginFixedFifoStream(8192);
+                            var lead = new double[4096];
+                            var late = new double[3072];
+                            for (int i = 0; i < lead.Length; i++) lead[i] = i;
+                            for (int i = 0; i < late.Length; i++) late[i] = i;
+                            sweepChart.FeedStreamMirror(0, lead, rates[r], 0, 0);
+                            sweepChart.FeedStreamMirror(1, late, rates[r], 0, 0);
+                            sweepChart.BeginStreamRenderPass(3);
+                            sweepChart.RenderStreamWindow(0, windows[t], 0, 2048, 1);
+                            sweepChart.RenderStreamWindow(1, windows[t], 0, 2048, 1);
+                            sweepChart.EndStreamRenderPass();
+                            double[] p, q;
+                            double pairFs;
+                            bool same = sweepChart.TrySnapshotPhasePair(0, 1, 512, 512,
+                                out p, out q, out pairFs);
+                            timebaseSweep &= same && p.Length == 512 && q.Length == 512
+                                && p[0] == q[0] && p[511] == q[511]
+                                && p[511] == 3071 && Math.Abs(pairFs - rates[r]) < rates[r] * 1e-9;
+                        }
+
+                    var aliasChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    aliasChart.BeginFixedFifoStream(32768);
+                    var alternating = new double[32768];
+                    for (int i = 1; i < alternating.Length; i += 2) alternating[i] = 1;
+                    aliasChart.FeedStreamMirror(0, alternating, 100000, 0, 0);
+                    aliasChart.BeginStreamRenderPass();
+                    aliasChart.RenderStreamWindow(0, 0.32768, 0, 2048, 1);
+                    aliasChart.EndStreamRenderPass();
+                    double minimum, maximum;
+                    extrema = aliasChart.TryGetRenderedEnvelopeExtrema(0,
+                        out minimum, out maximum) && minimum == 0 && maximum == 1;
+                    var overwrite = new double[64];
+                    for (int i = 0; i < overwrite.Length; i++) overwrite[i] = -3;
+                    aliasChart.FeedStreamMirror(0, overwrite, 100000, 0, 32768);
+                    aliasChart.BeginStreamRenderPass();
+                    aliasChart.RenderStreamWindow(0, 0.32768, 0, 2048, 1);
+                    aliasChart.EndStreamRenderPass();
+                    extrema = extrema && aliasChart.TryGetRenderedEnvelopeExtrema(0,
+                        out minimum, out maximum) && minimum == -3 && maximum == 1;
                 }
                 catch (Exception ex) { failure = ex; }
             });
@@ -157,6 +240,18 @@ namespace Enf.OcsFFT.App
                 "real WPF render: one shared right-edge leaves the delayed channel honestly blank, never shifts its samples into the leader's present");
             CoreSelfTest.Check(resumed,
                 "real WPF mirror/render: CH2 catches up in the SAME wire index grid without Stop/Run");
+            CoreSelfTest.Check(rateEpoch,
+                "real WPF mirror: contiguous ADC rate change preserves all indexed samples and integrates a continuous seconds epoch");
+            CoreSelfTest.Check(skewAccepted,
+                "real WPF mirror: changing deskew cannot drop a forward-index sample merely because its display time moved backwards");
+            CoreSelfTest.Check(pairedRate,
+                "phase snapshot follows CH2's actual common rate epoch, not CH1's newer rate or the current UI sample-rate hint");
+            CoreSelfTest.Check(knobShift,
+                "deskew knob shifts retained mirror epochs and subsequent chunks together, without dropping or splitting the same wire segment");
+            CoreSelfTest.Check(timebaseSweep,
+                "100 kS/s and 1 MS/s, 1 ms and 50 ms windows: rendering density never changes the phase pair's absolute sample identities");
+            CoreSelfTest.Check(extrema,
+                "real WPF long-window envelope: alternating 0/1 survives stride alias, and overwritten ring tiles update to -3 without stale extrema");
         }
 
         private static void DecoderBandDensityTests()

@@ -93,12 +93,31 @@ namespace Enf.OcsFFT.App.Views
                 Array.Copy(_deepWindow[0], _deepWindow[0].Length - n, ch1, 0, n);
                 Array.Copy(_deepWindow[1], _deepWindow[1].Length - n, ch2, 0, n);
             }
-            else if (!ScopeChart.TrySnapshotXyPair(0, 1, phaseSamples,
-                phaseSamples, out ch1, out ch2))
+            else
             {
-                QuickPhaseText.Text = "Δφ — (no aligned sample grid)";
-                _quickPhaseHasValue = false;
-                return;
+                double pairRate;
+                if (!ScopeChart.TrySnapshotPhasePair(0, 1, phaseSamples,
+                    phaseSamples, out ch1, out ch2, out pairRate))
+                {
+                    QuickPhaseText.Text = "Δφ — (no aligned sample grid/rate epoch)";
+                    _quickPhaseHasValue = false;
+                    return;
+                }
+                if (Math.Abs(pairRate - fs) > fs * 1e-6)
+                {
+                    // The counters describe NOW; if CH2 is behind a rate
+                    // switch, those hints do not describe this older grid.
+                    // Request enough old-rate samples for an FFT seed; a
+                    // window shortened for the newer rate may hold fewer
+                    // than 2.5 cycles at the older one.
+                    double[] older1, older2;
+                    double olderRate;
+                    if (ScopeChart.TrySnapshotPhasePair(0, 1, QuickPhaseMaxSamples,
+                        QuickPhaseMaxSamples, out older1, out older2, out olderRate))
+                    { ch1 = older1; ch2 = older2; pairRate = olderRate; }
+                    f1 = f2 = double.NaN;
+                }
+                fs = pairRate;
             }
             int epoch = _quickPhaseEpoch;
             int order = QuickPhaseOrder == null ? 0 : QuickPhaseOrder.SelectedIndex;
