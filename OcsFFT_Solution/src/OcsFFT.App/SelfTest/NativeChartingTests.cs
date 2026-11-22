@@ -383,7 +383,7 @@ namespace Enf.OcsFFT.App
             bool wrappedTiles = false, tailWitness = false, shortGapBucket = false;
             bool trimmedEpochFit = false, parametricRetired = false, staticSnapshotOwned = false;
             bool triggeredDeskew = false, sparseDeskew = false, overviewExact = false;
-            bool timeAxisOverview = false, xyOverviewExact = false;
+            bool timeAxisOverview = false, xyOverviewExact = false, raggedXyAccepted = false;
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -627,6 +627,20 @@ namespace Enf.OcsFFT.App
                     var gapX = (double[])sparseLine.GetType().GetField("ParamX").GetValue(sparseLine);
                     sparseDeskew = sparseDeskew && gapX.Length > 0
                         && Math.Abs(gapX[0] - 0.003) < 1e-12;
+                    // Other windows publish X-Y pairs straight into this chart
+                    // from their own event handlers; a ragged pair must stay a
+                    // shortening, never an exception on their UI thread.
+                    sparseChart.SetParametricData(1, new[] { 1.0, 2.0, 3.0 }, new[] { 7.0 });
+                    object raggedLine = ((Array)linesField.GetValue(sparseChart)).GetValue(1);
+                    raggedXyAccepted =
+                        ((double[])raggedLine.GetType().GetField("ParamX").GetValue(raggedLine)).Length == 3
+                        && ((double[])raggedLine.GetType().GetField("ParamY").GetValue(raggedLine)).Length == 1
+                        && Enf.OcsFFT.App.Controls.NativeScopeChart.BuildXyOverview(
+                            new[] { 1.0, 2.0, 3.0 }, new[] { 7.0 }).Count == 1
+                        && Enf.OcsFFT.App.Controls.NativeScopeChart.BuildXyOverview(null, null).Count == 0
+                        && Enf.OcsFFT.App.Controls.NativeScopeChart.BuildTimeAxisOverview(
+                            new[] { double.NaN, double.NaN }, new[] { 1.0, 2.0 }).Count == 0;
+                    sparseChart.ClearLine(1);
                     sparseChart.SetParametricData(0, new[] { 10.0, 11.0 }, new[] { 1.0, 2.0 });
                     sparseChart.SetLineSkew(0, 0.004);
                     var xyX = (double[])sparseLine.GetType().GetField("ParamX").GetValue(sparseLine);
@@ -776,6 +790,8 @@ namespace Enf.OcsFFT.App
                 "sparse and gap-aware time-axis pixels and bounds follow deskew without mutating source X, while generic XY X remains unchanged");
             CoreSelfTest.Check(overviewExact,
                 "rolling overview folds exact dirty-on-write extrema and breaks a mixed finite/NaN tile instead of sampling a stride");
+            CoreSelfTest.Check(raggedXyAccepted,
+                "a ragged X-Y pair shortens to its common length instead of throwing inside another window's publish handler");
             CoreSelfTest.Check(xyOverviewExact,
                 "X-Y overview folds every point into its column, keeps a seam's real extrema and does not throw on an all-NaN axis");
             CoreSelfTest.Check(timeAxisOverview,

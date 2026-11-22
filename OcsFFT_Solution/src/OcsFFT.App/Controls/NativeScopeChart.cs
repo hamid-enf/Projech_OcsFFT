@@ -80,6 +80,12 @@ namespace Enf.OcsFFT.App.Controls
             public double[] ParamX;
             public double[] ParamY;
             public bool TimeAxisSkew; // capture/file time axis, not XY volts or generic parametric X
+            // The parametric overview is folded lazily, on the UI thread,
+            // only while the strip is actually painted. X-Y publishes a
+            // fresh pair every frame; building 320 bins per publish would
+            // add avoidable per-frame work to a preview that is usually
+            // hidden. These refs identify the pair the cache belongs to.
+            public double[] OverviewSourceX, OverviewSourceY;
 
             // RollingEnvelope (reusable per-line bucket arrays; zero allocation per frame)
             public double[] BucketX;
@@ -136,30 +142,42 @@ namespace Enf.OcsFFT.App.Controls
             return result;
         }
 
-        internal static OverviewSummary BuildTimeAxisOverview(double[] xs, double[] ys)
+        private static OverviewSummary EmptyOverview()
         {
-            if (xs == null || ys == null || xs.Length != ys.Length)
-                throw new ArgumentException("A time-axis overview requires paired coordinates.");
-            if (xs.Length == 0) return new OverviewSummary {
+            return new OverviewSummary {
                 Index = new double[0], Min = new double[0], Max = new double[0],
                 Has = new bool[0], Gap = new bool[0]
             };
-            double left = xs[0], right = xs[xs.Length - 1];
+        }
+
+        /// <summary>Total by contract: this runs inside SetParametricData on
+        /// the UI thread, so an unusable pair yields no thumbnail rather
+        /// than an exception escaping into another window's event handler.</summary>
+        internal static OverviewSummary BuildTimeAxisOverview(double[] xs, double[] ys)
+        {
+            int n = xs == null || ys == null ? 0 : Math.Min(xs.Length, ys.Length);
+            if (n == 0) return EmptyOverview();
+            double left = double.PositiveInfinity, right = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                double x = xs[i];
+                if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                if (x < left) left = x;
+                if (x > right) right = x;
+            }
+            if (!(right >= left)) return EmptyOverview();
             double span = right - left;
-            if (double.IsNaN(span) || double.IsInfinity(span) || span < 0)
-                throw new ArgumentException("Time-axis overview needs a finite sorted X span.");
-            int buckets = span == 0 ? 1 : Math.Min(320, xs.Length);
+            int buckets = span == 0 ? 1 : Math.Min(320, n);
             var result = new OverviewSummary {
                 Index = new double[buckets], Min = new double[buckets], Max = new double[buckets],
                 Has = new bool[buckets], Gap = new bool[buckets], GapCutsPath = true
             };
             for (int b = 0; b < buckets; b++)
                 result.Index[b] = left + (b + 0.5) * span / buckets;
-            for (int i = 0; i < xs.Length; i++)
+            for (int i = 0; i < n; i++)
             {
                 double x = xs[i], y = ys[i];
-                if (double.IsNaN(x) || double.IsInfinity(x) || x < left || x > right)
-                    throw new ArgumentException("Time-axis overview X must be finite and ordered.");
+                if (double.IsNaN(x) || double.IsInfinity(x)) continue;
                 int bin = span == 0 ? 0 : (int)((x - left) / span * buckets);
                 if (bin >= buckets) bin = buckets - 1;
                 // A NaN is a mandatory break of the SOURCE array, not of
@@ -184,14 +202,10 @@ namespace Enf.OcsFFT.App.Controls
         /// peak or a NaN; folding every point into its column cannot.</summary>
         internal static OverviewSummary BuildXyOverview(double[] xs, double[] ys)
         {
-            if (xs == null || ys == null || xs.Length != ys.Length)
-                throw new ArgumentException("An X-Y overview requires paired coordinates.");
-            if (xs.Length == 0) return new OverviewSummary {
-                Index = new double[0], Min = new double[0], Max = new double[0],
-                Has = new bool[0], Gap = new bool[0]
-            };
+            int n = xs == null || ys == null ? 0 : Math.Min(xs.Length, ys.Length);
+            if (n == 0) return EmptyOverview();
             double left = double.PositiveInfinity, right = double.NegativeInfinity;
-            for (int i = 0; i < xs.Length; i++)
+            for (int i = 0; i < n; i++)
             {
                 double x = xs[i];
                 if (double.IsNaN(x) || double.IsInfinity(x)) continue;
@@ -201,12 +215,9 @@ namespace Enf.OcsFFT.App.Controls
             // Callers are other windows' charts, not the scope's own
             // validated file reader: an X-Y set with no finite X simply
             // has no thumbnail, and must never throw on their UI thread.
-            if (!(right >= left)) return new OverviewSummary {
-                Index = new double[0], Min = new double[0], Max = new double[0],
-                Has = new bool[0], Gap = new bool[0]
-            };
+            if (!(right >= left)) return EmptyOverview();
             double span = right - left;
-            int buckets = span == 0 ? 1 : Math.Min(320, xs.Length);
+            int buckets = span == 0 ? 1 : Math.Min(320, n);
             var result = new OverviewSummary {
                 Index = new double[buckets], Min = new double[buckets], Max = new double[buckets],
                 Has = new bool[buckets], Gap = new bool[buckets],
@@ -214,7 +225,7 @@ namespace Enf.OcsFFT.App.Controls
             };
             for (int b = 0; b < buckets; b++)
                 result.Index[b] = left + (b + 0.5) * span / buckets;
-            for (int i = 0; i < xs.Length; i++)
+            for (int i = 0; i < n; i++)
             {
                 double x = xs[i], y = ys[i];
                 if (double.IsNaN(x) || double.IsInfinity(x)) continue;
@@ -783,9 +794,12 @@ namespace Enf.OcsFFT.App.Controls
                     // uniform X0; move only genuine time-axis projections.
                     for (int i = 0; i < lr.ParamX.Length; i++)
                         if (!double.IsNaN(lr.ParamX[i])) lr.ParamX[i] += shift;
-                    if (lr.StaticOverview != null)
-                        for (int i = 0; i < lr.StaticOverview.Count; i++)
-                            lr.StaticOverview.Index[i] += shift;
+                    // The overview is folded from this very array lazily;
+                    // dropping it makes the next paint re-bin the shifted
+                    // X instead of shifting a stale summary twice.
+                    lr.StaticOverview = null;
+                    lr.OverviewSourceX = null;
+                    lr.OverviewSourceY = null;
                     if (_staticHasBounds[line])
                     {
                         _staticMinX[line] += shift;
@@ -803,6 +817,8 @@ namespace Enf.OcsFFT.App.Controls
             lr.Kind = LineKind.None;
             lr.StaticY = null;
             lr.StaticOverview = null;
+            lr.OverviewSourceX = null;
+            lr.OverviewSourceY = null;
             lr.ParamX = null;
             lr.ParamY = null;
             lr.BucketCount = 0;
@@ -823,6 +839,8 @@ namespace Enf.OcsFFT.App.Controls
                 lr.Kind = LineKind.None;
                 lr.StaticY = null;
                 lr.StaticOverview = null;
+                lr.OverviewSourceX = null;
+                lr.OverviewSourceY = null;
                 lr.ParamX = null;
                 lr.ParamY = null;
                 lr.BucketCount = 0;
@@ -959,11 +977,12 @@ namespace Enf.OcsFFT.App.Controls
             lr.Kind = LineKind.Parametric;
             lr.TimeAxisSkew = false; // XY/generic parametric X has no time origin
             lr.StaticY = null;
-            lr.StaticOverview = null;
+            lr.StaticOverview = null; // folded on demand from this pair
             lr.BucketCount = 0;
             lr.ParamX = xs;
             lr.ParamY = ys;
-            lr.StaticOverview = BuildXyOverview(xs, ys);
+            lr.OverviewSourceX = null;
+            lr.OverviewSourceY = null;
             _lastDrawnCoverage[line] = 0; // not a live envelope anymore
             UpdateBoundsForParametric(line, xs, ys);
             if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
@@ -992,7 +1011,9 @@ namespace Enf.OcsFFT.App.Controls
             }
             lr.ParamX = displayX;
             lr.ParamY = ys;
-            lr.StaticOverview = timeAxis ? BuildTimeAxisOverview(displayX, ys) : null;
+            lr.StaticOverview = null; // folded on demand from this pair
+            lr.OverviewSourceX = null;
+            lr.OverviewSourceY = null;
             InvalidateMirror(line);
             _lastDrawnCoverage[line] = 0;
             UpdateBoundsForParametric(line, displayX, ys);
@@ -2771,6 +2792,21 @@ namespace Enf.OcsFFT.App.Controls
                     dMin, xSpan, ySpan);
         }
 
+        private OverviewSummary ParametricOverview(int line)
+        {
+            LineRenderState lr = _renderLines[line];
+            if (lr.ParamX == null || lr.ParamY == null || lr.ParamX.Length == 0) return null;
+            if (lr.StaticOverview != null
+                && object.ReferenceEquals(lr.OverviewSourceX, lr.ParamX)
+                && object.ReferenceEquals(lr.OverviewSourceY, lr.ParamY)) return lr.StaticOverview;
+            lr.StaticOverview = lr.TimeAxisSkew
+                ? BuildTimeAxisOverview(lr.ParamX, lr.ParamY)
+                : BuildXyOverview(lr.ParamX, lr.ParamY);
+            lr.OverviewSourceX = lr.ParamX;
+            lr.OverviewSourceY = lr.ParamY;
+            return lr.StaticOverview;
+        }
+
         private void RenderOverview(DrawingContext dc, double width, double height)
         {
             if (width <= 2 || height <= 2) return;
@@ -2810,21 +2846,13 @@ namespace Enf.OcsFFT.App.Controls
                     DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
                         true, lr.StaticX0, lr.StaticDx, dMin, xSpanFull, ySpanFull);
                 }
-                else if (lr.Kind == LineKind.Parametric && lr.TimeAxisSkew
-                    && lr.StaticOverview != null && lr.StaticOverview.Count > 1)
+                else if (lr.Kind == LineKind.Parametric && ParametricOverview(line) != null
+                    && lr.StaticOverview.Count > 1)
                 {
-                    // Capture trace/sparse X is a true sorted time axis.
-                    // Bin by X, not array position: a missing interval must
-                    // remain empty instead of being bridged by a stride.
-                    DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
-                        false, 0, 0, dMin, xSpanFull, ySpanFull);
-                }
-                else if (lr.Kind == LineKind.Parametric && lr.StaticOverview != null
-                    && lr.StaticOverview.Count > 0)
-                {
-                    // X-Y has no sorted time axis, but it still has columns:
-                    // fold every point into its column so a narrow peak or a
-                    // NaN cannot hide between stride picks.
+                    // Capture/sparse bin by their true time X (a missing
+                    // interval stays empty); X-Y has no sorted axis but
+                    // still has columns, so a narrow peak or NaN cannot
+                    // hide between stride picks either way.
                     DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
                         false, 0, 0, dMin, xSpanFull, ySpanFull);
                 }
