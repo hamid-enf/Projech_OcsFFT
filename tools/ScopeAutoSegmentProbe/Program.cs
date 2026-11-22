@@ -55,6 +55,20 @@ internal static class Program
                 "staged source also keeps the two wire segments separate");
 #endif
         }
+        var wire=new AutoWireHarness(); wire.Observe(0,3); wire.Meter.ResetRecord(); wire.Meter.Add(new double[]{0,1,0});
+        wire.Observe(5,1); wire.Meter.ResetRecord(); wire.Meter.Add(new double[]{1});
+#if BASELINE
+        Check(Math.Abs(wire.Meter.FrequencyHz(1000)-500)<1e-9,
+            "baseline AUTO keeps an edge across distinct gapped windows (meter model + source check)");
+#else
+        Check(wire.Meter.FrequencyHz(1000)==0 && wire.Pending && wire.Clears==1,
+            "known inter-sweep gap retires frequency state and sets a deep-buffer seam");
+        wire.Observe(6,0); wire.Observe(6,1);
+        Check(wire.Pending && wire.Clears==1,
+            "seam remains pending through empty output and contiguous next input");
+        wire.Consume(); wire.Observe(7,2);
+        Check(!wire.Pending && wire.Clears==1,"contiguous later raw input does not invent another seam");
+#endif
         var cleanDev=new FakeDevice(); using(var cleanTap=new DeviceStreamSource(cleanDev,"CH1",1000,32))
         {
             cleanDev.Push(0,1,2,3); cleanDev.Push(3,4,5);

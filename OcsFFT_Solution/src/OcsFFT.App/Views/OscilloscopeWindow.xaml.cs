@@ -1035,7 +1035,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly double[][] _deepWindow = new double[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
         private bool _deepWindowFullRate;   // R173: false on the decimated full view (the search must not feed strided samples at the true rate)
         private double _frozenRecordRateHz; // AUTO HighRes is half the raw rate; stopped redraw/export keep this record's grid
-        private readonly long[] _autoWireEnd = new long[ChannelCatalog.AnalogInputCount]; // AUTO's low-rate carry must not bridge a wire hole
+        private readonly long[] _autoWireEnd = new long[ChannelCatalog.AnalogInputCount]; // last observed AUTO raw-wire end
+        private readonly bool[] _autoDeepSeamPending = new bool[ChannelCatalog.AnalogInputCount];
         private long _deepWindowFileStart = -1;   // retained-file grid start of a full-rate file window, never a reconstructed timestamp
         // Provenance of a full-rate file window. Identity catches replacement,
         // not edits inside an array; callers must still keep input stable.
@@ -4909,6 +4910,21 @@ namespace Enf.OcsFFT.App.Views
             return buffer;
         }
 
+        // Detect gaps between AUTO segments, including those consumed by an
+        // intervening trigger task. Keep the deep seam pending if decimation
+        // produces no output yet; the next output still belongs to the new epoch.
+        private void ObserveAutoWireChunk(int ch, long wireStart, int rawCount)
+        {
+            if (wireStart < 0 || rawCount <= 0) return;
+            if (AutoWireCarryBreak(_autoWireEnd[ch], wireStart))
+            {
+                _decimators[ch].ClearCarry();
+                _measurements[ch].MarkDiscontinuity();
+                _autoDeepSeamPending[ch] = true;
+            }
+            _autoWireEnd[ch] = wireStart + rawCount;
+        }
+
         /// <summary>Accumulate the actual acquired AUTO window, not the
         /// requested pull length. The two buffered sources can return
         /// different short chunks; the viewport must cover the union of
@@ -4954,27 +4970,11 @@ namespace Enf.OcsFFT.App.Views
                     if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     continue;
                 }
-                double[] chunk;
-                if (_decimFactor > 1)
-                {
-                    long wireStart;
-                    chunk = PullAutoRawSegment(_sources[ch],
-                        AutoRawRequestCount(n, _decimFactor), out wireStart);
-                    if (wireStart >= 0 && chunk.Length > 0)
-                    {
-                        if (AutoWireCarryBreak(_autoWireEnd[ch], wireStart))
-                            _decimators[ch].ClearCarry(); // never average across a wire hole or capture-task drain
-                        _autoWireEnd[ch] = wireStart + chunk.Length;
-                    }
-                    chunk = _decimators[ch].Process(chunk, _decimFactor);
-                }
-                else
-                {
-                    // Even without decimation a single AUTO window must not
-                    // sew distinct device segments into a uniform time grid.
-                    long wireStart;
-                    chunk = PullAutoRawSegment(_sources[ch], n, out wireStart);
-                }
+                long wireStart;
+                double[] chunk = PullAutoRawSegment(_sources[ch],
+                    _decimFactor > 1 ? AutoRawRequestCount(n, _decimFactor) : n, out wireStart);
+                if (chunk != null) ObserveAutoWireChunk(ch, wireStart, chunk.Length);
+                if (_decimFactor > 1) chunk = _decimators[ch].Process(chunk, _decimFactor);
                 if (chunk == null || chunk.Length == 0)
                 {
                     RetireMissingTriggeredChannel(ch);
@@ -5035,9 +5035,10 @@ namespace Enf.OcsFFT.App.Views
                 // same way (one cycle per sweep at 50 Hz).
                 _measurements[ch].ResetRecord();
                 _measurements[ch].Add(chunk);
-                // AUTO has no reliable wire index here, so it cannot name
-                // a seam. Keep the ring and its coordinate ledger atomic.
-                AppendDeepChunk(ch, chunk, false);
+                // Only a known wire jump is named; an unindexed source
+                // remains unverified. Retain a seam through empty outputs.
+                AppendDeepChunk(ch, chunk, _autoDeepSeamPending[ch]);
+                _autoDeepSeamPending[ch] = false;
                 // R664 (the option-audit round, row "Trigger channel"):
                 // PUBLISH THE WINDOW THAT IS ON THE SCREEN. AutoSweep drew
                 // its chunk, fed the meters, the deep ring and the tap, and
@@ -17347,7 +17348,11 @@ namespace Enf.OcsFFT.App.Views
             }
             for (int i = 0; i < _deepWindow.Length; i++) _deepWindow[i] = null;
             for (int i = 0; i < _frozenRecord.Length; i++) _frozenRecord[i] = null;   // R278
-            for (int i = 0; i < _autoWireEnd.Length; i++) _autoWireEnd[i] = -1;
+            for (int i = 0; i < _autoWireEnd.Length; i++)
+            {
+                _autoWireEnd[i] = -1;
+                _autoDeepSeamPending[i] = false;
+            }
             for (int i = 0; i < _frozenDrawnStart.Length; i++) _frozenDrawnStart[i] = 0;   // R665
             _deepWindowFullRate = false;   // R173
             _frozenRecordRateHz = 0;

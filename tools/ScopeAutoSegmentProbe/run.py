@@ -13,14 +13,34 @@ sweep=extract_method(src,'private void AutoSweep()');helper=extract_method(src,'
 if a.baseline:
     assert 'else chunk = _sources[ch].Generate(n);' in sweep
     branch='return source.Generate(n);'
+    wire_methods=''
+    wire_observe=''
+    assert '.MarkDiscontinuity()' not in sweep
 else:
-    assert 'chunk = PullAutoRawSegment(_sources[ch], n, out wireStart);' in sweep
+    assert 'double[] chunk = PullAutoRawSegment(_sources[ch],' in sweep
+    assert '_decimFactor > 1 ? AutoRawRequestCount(n, _decimFactor) : n' in sweep
     branch='long wireStart; return PullAutoRawSegment(source,n,out wireStart);'
+    wire_methods=extract_method(src,'private void ObserveAutoWireChunk(')+'\n'+extract_method(src,'internal static bool AutoWireCarryBreak(')
+    wire_observe='ObserveAutoWireChunk(0,start,count);'
+    assert sweep.index('ObserveAutoWireChunk(ch, wireStart, chunk.Length)') < sweep.index('chunk = _decimators[ch].Process(chunk, _decimFactor)')
+    assert 'AppendDeepChunk(ch, chunk, _autoDeepSeamPending[ch]);' in sweep
 wrapper='''using System; using Enf.OcsFFT.Core.Signals; using Enf.OcsFFT.Core.Devices;
 public static class AutoHarness {
 HELPER
 public static double[] Read(ISampleSource source,int n) { BRANCH }
-}'''.replace('HELPER',helper).replace('BRANCH',branch)
+}
+public class FakeDecimator {public int Clears; public void ClearCarry(){Clears++;}}
+public class AutoWireHarness {
+    private long[] _autoWireEnd={-1}; private bool[] _autoDeepSeamPending={false};
+    private FakeDecimator[] _decimators={new FakeDecimator()};
+    private RunningMeasurements[] _measurements={new RunningMeasurements()};
+    public RunningMeasurements Meter {get{return _measurements[0];}}
+    public bool Pending {get{return _autoDeepSeamPending[0];}}
+    public int Clears {get{return _decimators[0].Clears;}}
+    public void Observe(long start,int count) { WIRE_OBSERVE }
+    public void Consume(){_autoDeepSeamPending[0]=false;}
+WIRE_METHODS
+}'''.replace('HELPER',helper).replace('BRANCH',branch).replace('WIRE_METHODS',wire_methods).replace('WIRE_OBSERVE',wire_observe)
 rt=Path(a.runtime_dir);core=Path(a.core_dir)/'Enf.OcsFFT.Core.dll';env=dict(os.environ,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT='1')
 if a.native_lib_dir:env['LD_LIBRARY_PATH']=a.native_lib_dir+(':'+env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')
 with tempfile.TemporaryDirectory(prefix='scope-auto-segment-') as d:
