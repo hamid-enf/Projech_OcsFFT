@@ -1279,7 +1279,7 @@ namespace Enf.OcsFFT.App.Views
                     + (fr.Period <= 0 || fr.Strength <= 0
                         ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
                         : " — the content is not stationary enough (strength "
-                            + fr.Strength.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.75)")
+                            + fr.Strength.ToString("0.000", CultureInfo.InvariantCulture) + " < 0.750)")
                     + ". Crossfade instead: the wrap step becomes a ramp.";
                 return;
             }
@@ -1466,7 +1466,7 @@ namespace Enf.OcsFFT.App.Views
                     + (fr.Period <= 0 || fr.Strength <= 0
                         ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
                         : " — the content is not stationary enough (strength "
-                            + fr.Strength.ToString("0.00", CultureInfo.InvariantCulture) + " < 0.75)")
+                            + fr.Strength.ToString("0.000", CultureInfo.InvariantCulture) + " < 0.750)")
                     + ".";
                 HintText.Text = msg;
                 if (BoardOutText != null) BoardOutText.Text = msg;
