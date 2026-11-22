@@ -2160,10 +2160,12 @@ namespace Enf.OcsFFT.App.Views
                     continue;
                 }
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
-                int pre = ch < _frozenPre.Length ? _frozenPre[ch] : 0;
-                double t0 = -pre / _activeSampleRate + XPosSeconds(ch)
+                double recordRate = StaticWindowRateHz();
+                if (!(recordRate > 0)) continue;
+                int pre = ch < _frozenPre.Length ? _frozenPre[ch] - _frozenDrawnStart[ch] : 0;
+                double t0 = -pre / recordRate + XPosSeconds(ch)
                     + _displayGroupCenterSeconds;   // capture-owned, even after a newer run
-                ScopeChart.SetLineData(ch, Transform(ch, window), _activeSampleRate, t0,
+                ScopeChart.SetLineData(ch, Transform(ch, window), recordRate, t0,
                     _profile.ScopeMaxPointsPerRender);
                 any = true;
             }
@@ -14158,7 +14160,20 @@ namespace Enf.OcsFFT.App.Views
             _deepWindowFileSamples = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.Samples : null;
             _deepWindowFileRate = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.SampleRateHz : 0;
             for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
-            if (_deepWindowFullRate) _measurements[0].Add(view);
+            if (_deepWindowFullRate)
+            {
+                try
+                {
+                    ValidateFileMathWindow(_loadedCapture, view, _deepWindowFileSamples,
+                        _deepWindowFileStart, _deepWindowFileRate, IsLazyFileCapture);
+                    _measurements[0].Add(view);
+                }
+                catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+                {
+                    // Do not create periods across declared missing file data.
+                    // The primary trace notice explains the withheld meter.
+                }
+            }
         }
 
         // Do not infer an unreported gap, missing duration or physical
@@ -14180,13 +14195,13 @@ namespace Enf.OcsFFT.App.Views
                 int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
                     _profile.ScopeMaxPointsPerRender, seams);
                 _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                    + " coarse bucket(s) hidden; cursor readout unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
+                    + " coarse bucket(s) hidden; cursor readout unavailable for this line; X-Y/persistence are not seam-aware; Math and meter are withheld across declared gaps.";
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
             {
                 ScopeChart.ClearLine(0);
                 _fileTraceNote = "Primary file trace unavailable: " + ex.Message
-                    + " X-Y/persistence, Math and meter are not seam-aware.";
+                    + " X-Y/persistence are not seam-aware; Math and meter are withheld across declared gaps.";
             }
             finally { UpdateTraceNotices(); }
         }
@@ -18847,7 +18862,8 @@ namespace Enf.OcsFFT.App.Views
             if (_activeSampleRate > 0 && spanSeconds > 0)
             {
                 double t1 = t0 + spanSeconds;
-                bool realGate = (b - a) >= 1.0 / _activeSampleRate
+                bool realGate = CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true
+                    && (b - a) >= 1.0 / _activeSampleRate
                     && b > t0 && a < t1;
                 if (realGate) return true;
                 a = t0;   // the bench law: no gate set -> read the capture
@@ -18856,7 +18872,7 @@ namespace Enf.OcsFFT.App.Views
             }
             // no window yet: keep the cursor span as-is (the caller's own
             // guards decide what is honest to show)
-            return a != b;
+            return CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true && a != b;
         }
 
         /// <summary>R282g (the rolling meter window): the measurement
@@ -18890,7 +18906,7 @@ namespace Enf.OcsFFT.App.Views
             if (_meterWinCacheRate != null && ch >= 0 && ch < _meterWinCacheRate.Length
                 && _meterWinCacheRate[ch] > 0.0)
                 return _meterWinCacheRate[ch];
-            return _activeSampleRate;
+            return _triggerMode ? StaticWindowRateHz() : MeasurementRateHz();
         }
 
         private double[] MeterWindowCached(int ch, out double t0, out double spanSeconds)
@@ -18931,104 +18947,100 @@ namespace Enf.OcsFFT.App.Views
             return MeterWindow(ch, out t0, out spanSeconds, out rate);
         }
 
+        // Caller holds the ring/ledger lock while checking and copying.
+        // A declared seam inside the selected tail has no reconstructible
+        // time coordinate; do not place either side on a made-up grid.
+        private bool MeterTailIsContinuous(int ch, int want)
+        {
+            long end = _deepFedTotalR65[ch];
+            long start = end - want;
+            if (start < 0 || _deepDroppedSeamR65[ch] > start) return false;
+            foreach (long seam in _deepSeamsR65[ch])
+                if (seam > start && seam < end) return false;
+            return true;
+        }
+
         private double[] MeterWindow(int ch, out double t0, out double spanSeconds, out double effectiveRate)
         {
             t0 = 0.0;
             spanSeconds = 0.0;
-            effectiveRate = _activeSampleRate;
-            if (DisplayMode != 0) return null;
-            if (_activeSampleRate <= 0) return null;
-            double[] window = _deepWindow[ch];
-            if (window != null && window.Length > 0)
+            effectiveRate = _triggerMode ? StaticWindowRateHz() : MeasurementRateHz();
+            if (DisplayMode != 0 || !(effectiveRate > 0) || ch < 0 || ch >= _deepWindow.Length) return null;
+            // Rolling always owns its ring, not an old static window.
+            if (!(_running && !_triggerMode))
             {
-                t0 = _lastWindowT0;
-                spanSeconds = _lastWindowSpanSeconds > 0
-                    ? _lastWindowSpanSeconds
-                    : window.Length / _activeSampleRate;
-                effectiveRate = spanSeconds > 0 ? window.Length / spanSeconds : _activeSampleRate;
-                return window;
-            }
-            if (_running && !_triggerMode && _deepBuffer != null)
-            {
-                Enf.OcsFFT.Core.Signals.ScopeAcquisition.DeepRing ring =
-                    _deepBuffer[ch];
-                if (ring != null && ring.Count >= 2)
+                double[] window = _deepWindow[ch];
+                if (window == null || window.Length == 0) return null;
+                if (_loadedCapture != null)
                 {
-                    double width = !double.IsNaN(_liveViewWidthSeconds)
-                        && _liveViewWidthSeconds > 0
-                        ? _liveViewWidthSeconds : _rollingWindowSeconds;
-                    if (width <= 0) width = _rollingWindowSeconds;
-                    int want = (int)Math.Min(ring.Count,
-                        Math.Max(2.0, width * _activeSampleRate));
-                    if (want <= MeterWindowMaxSamples)
+                    try { ValidateFileMathWindow(_loadedCapture, window, _deepWindowFileSamples,
+                        _deepWindowFileStart, _deepWindowFileRate, IsLazyFileCapture); }
+                    catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+                    { return null; }
+                    t0 = _lastWindowT0; // file trace is drawn without channel X offset
+                }
+                else
+                {
+                    if (_triggerMode)
                     {
-                        if (_meterExactScratch == null || _meterExactScratch.Length != _deepWindow.Length)
-                            _meterExactScratch = new double[_deepWindow.Length][];
-                        double[] buf = _meterExactScratch[ch];
-                        if (buf == null || buf.Length != want)
-                        {
-                            buf = new double[want];
-                            _meterExactScratch[ch] = buf;
-                        }
-                        int got = ring.CopyTail(buf);
-                        if (got < want)
-                        {
-                            if (_meterStridedExactOut == null || _meterStridedExactOut.Length != _deepWindow.Length)
-                                _meterStridedExactOut = new double[_deepWindow.Length][];
-                            double[] exactOut = _meterStridedExactOut[ch];
-                            if (exactOut == null || exactOut.Length != got)
-                            {
-                                exactOut = new double[got];
-                                _meterStridedExactOut[ch] = exactOut;
-                            }
-                            Array.Copy(buf, 0, exactOut, 0, got);
-                            buf = exactOut;
-                        }
-                        spanSeconds = buf.Length / _activeSampleRate;
-                        effectiveRate = _activeSampleRate;
-                        double latestX;
-                        t0 = TryGetLiveEdgeX(out latestX)
-                            ? latestX - spanSeconds + 1.0 / _activeSampleRate
-                            : 0.0;
-                        return buf;
+                        int pre = _frozenPre[ch] - _frozenDrawnStart[ch];
+                        t0 = -pre / effectiveRate + _displayGroupCenterSeconds + XPosSeconds(ch);
                     }
                     else
                     {
-                        if (_meterStridedScratch == null || _meterStridedScratch.Length != _deepWindow.Length)
-                            _meterStridedScratch = new double[_deepWindow.Length][];
-                        double[] buf = _meterStridedScratch[ch];
-                        if (buf == null || buf.Length != MeterWindowMaxSamples)
-                        {
-                            buf = new double[MeterWindowMaxSamples];
-                            _meterStridedScratch[ch] = buf;
-                        }
-                        int stride;
-                        int got = ring.CopyTailWindowStrided(buf, want, out stride);
-                        if (got < 2) return null;
-                        double[] outBuf = buf;
-                        if (got < buf.Length)
-                        {
-                            if (_meterStridedExactOut == null || _meterStridedExactOut.Length != _deepWindow.Length)
-                                _meterStridedExactOut = new double[_deepWindow.Length][];
-                            outBuf = _meterStridedExactOut[ch];
-                            if (outBuf == null || outBuf.Length != got)
-                            {
-                                outBuf = new double[got];
-                                _meterStridedExactOut[ch] = outBuf;
-                            }
-                            Array.Copy(buf, 0, outBuf, 0, got);
-                        }
-                        effectiveRate = _activeSampleRate / Math.Max(1, stride);
-                        spanSeconds = (got * Math.Max(1, stride)) / _activeSampleRate;
-                        double latestX;
-                        t0 = TryGetLiveEdgeX(out latestX)
-                            ? latestX - spanSeconds + 1.0 / _activeSampleRate
-                            : 0.0;
-                        return outBuf;
+                        lock (_deepContinuityGate)
+                            if (!MeterTailIsContinuous(ch, window.Length)) return null;
+                        t0 = -(window.Length - 1) / effectiveRate + XPosSeconds(ch);
                     }
                 }
+                spanSeconds = window.Length / effectiveRate;
+                return window;
             }
-            return null;
+            // The ring API below copies the newest tail only. A held,
+            // panned, or X-positioned rolling view selects different
+            // samples in the chart; never label the live tail as that view.
+            if (_displayHold || _viewLocked || _liveViewOffsetSeconds != 0.0
+                || XPosSeconds(ch) != 0.0 || _deepBuffer == null) return null;
+            lock (_deepContinuityGate)
+            {
+                var ring = _deepBuffer[ch];
+                if (ring == null || ring.Count < 2) return null;
+                double width = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
+                    ? _liveViewWidthSeconds : _rollingWindowSeconds;
+                if (!(width > 0)) return null;
+                int want = (int)Math.Min(ring.Count, Math.Max(2.0, width * effectiveRate));
+                if (!MeterTailIsContinuous(ch, want)) return null;
+                double latestX;
+                if (!TryGetLiveEdgeX(out latestX)) return null;
+                t0 = latestX - (want - 1) / effectiveRate;
+                if (want <= MeterWindowMaxSamples)
+                {
+                    if (_meterExactScratch == null || _meterExactScratch.Length != _deepWindow.Length)
+                        _meterExactScratch = new double[_deepWindow.Length][];
+                    double[] buf = _meterExactScratch[ch];
+                    if (buf == null || buf.Length != want)
+                        _meterExactScratch[ch] = buf = new double[want];
+                    spanSeconds = want / effectiveRate;
+                    return ring.CopyTail(buf) == want ? buf : null;
+                }
+                if (_meterStridedScratch == null || _meterStridedScratch.Length != _deepWindow.Length)
+                    _meterStridedScratch = new double[_deepWindow.Length][];
+                double[] scratch = _meterStridedScratch[ch];
+                if (scratch == null || scratch.Length != MeterWindowMaxSamples)
+                    _meterStridedScratch[ch] = scratch = new double[MeterWindowMaxSamples];
+                int stride;
+                int got = ring.CopyTailWindowStrided(scratch, want, out stride);
+                if (got < 2) return null;
+                if (_meterStridedExactOut == null || _meterStridedExactOut.Length != _deepWindow.Length)
+                    _meterStridedExactOut = new double[_deepWindow.Length][];
+                double[] output = _meterStridedExactOut[ch];
+                if (output == null || output.Length != got)
+                    _meterStridedExactOut[ch] = output = new double[got];
+                Array.Copy(scratch, output, got);
+                spanSeconds = want / effectiveRate;
+                effectiveRate /= stride;
+                return output;
+            }
         }
 
         /// <summary>Refresh the statistics rows for the A/B gate over the raw
@@ -19057,18 +19069,22 @@ namespace Enf.OcsFFT.App.Views
             // static capture or the rolling ring's tail — the same window
             // the rows read), never a stale _lastWindow from an older mode.
             double a = 0.0, b = 0.0;
-            bool cursorGate = false, anyMeterWindow = false;
+            bool cursorGate = false, anyMeterWindow = false, sampled = false, unavailable = false;
             double gateWinT0 = 0.0, gateWinSpan = 0.0;
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
                 double probeT0, probeSpan;
                 double[] probe = MeterWindowCached(ch, out probeT0, out probeSpan);   // R282at-B3: the memo (one copy per refresh)
                 if (probe == null || probe.Length == 0) continue;
-                cursorGate = TryGetGateSeconds(probeT0, probeSpan, out a, out b);
-                gateWinT0 = probeT0;
-                gateWinSpan = probeSpan;
+                double probeA, probeB;
+                bool probeGate = TryGetGateSeconds(probeT0, probeSpan, out probeA, out probeB);
+                if (!anyMeterWindow || probeGate)
+                {
+                    a = probeA; b = probeB;
+                    gateWinT0 = probeT0; gateWinSpan = probeSpan;
+                }
                 anyMeterWindow = true;
-                break;
+                if (probeGate) { cursorGate = true; break; }
             }
             if (!anyMeterWindow)
             {
@@ -19092,10 +19108,11 @@ namespace Enf.OcsFFT.App.Views
                 if (gateLo < gateWinT0) { gateLo = gateWinT0; gateClipped = true; }
                 if (gateHi > winHi) { gateHi = winHi; gateClipped = true; }
             }
-            StatsGateText.Text = (cursorGate ? "gate " : "gate window (full capture) ")
-                + gateLo.ToString("0.######", CultureInfo.InvariantCulture)
-                + " .. " + gateHi.ToString("0.######", CultureInfo.InvariantCulture) + " s"
-                + (gateClipped ? " (the effective gate — the cursors reach outside the window)" : "");
+            StatsGateText.Text = cursorGate
+                ? "gate " + ChannelUnits.Format(gateLo, "s")
+                    + " .. " + ChannelUnits.Format(gateHi, "s")
+                    + (gateClipped ? " (the cursors reach outside the first matching window)" : "")
+                : "gate: each channel's full window";
             for (int ch = 0; ch < _deepWindow.Length; ch++)   // R253: the two-channel law
             {
                 // R282g: the row's window is the METER window — the static
@@ -19106,28 +19123,35 @@ namespace Enf.OcsFFT.App.Views
                 double[] window = MeterWindowCached(ch, out rowT0, out rowSpan);   // R282at-B3: the memo (one copy per refresh)
                 if (window == null || window.Length == 0)
                 {
+                    unavailable = true;
                     BlankStatsRow(ch);
                     continue;
                 }
                 try
                 {
                     int i0, i1;
-                    MeasurementMath.GateWindow(MeterWindowRate(ch), window.Length,
-                        a - rowT0, b - rowT0, out i0, out i1);
+                    double rowRate = MeterWindowRate(ch);
+                    if (_running && !_triggerMode && rowRate < MeasurementRateHz()) sampled = true;
+                    if (cursorGate)
+                        MeasurementMath.GateWindow(rowRate, window.Length,
+                            a - rowT0, b - rowT0, out i0, out i1);
+                    else { i0 = 0; i1 = window.Length - 1; }
                     MeasurementStats s = MeasurementMath.Statistics(window, i0, i1);
                     TextBlock[] cells = _statsCells[ch];
                     cells[1].Text = s.Count.ToString(CultureInfo.InvariantCulture);
-                    cells[2].Text = s.Mean.ToString("0.###", CultureInfo.InvariantCulture);
-                    cells[3].Text = s.Min.ToString("0.###", CultureInfo.InvariantCulture);
-                    cells[4].Text = s.Max.ToString("0.###", CultureInfo.InvariantCulture);
-                    cells[5].Text = s.StdDev.ToString("0.###", CultureInfo.InvariantCulture);
-                    cells[6].Text = s.Rms.ToString("0.###", CultureInfo.InvariantCulture);
+                    cells[2].Text = ChannelUnits.Format(s.Mean, ChannelUnit(ch));
+                    cells[3].Text = ChannelUnits.Format(s.Min, ChannelUnit(ch));
+                    cells[4].Text = ChannelUnits.Format(s.Max, ChannelUnit(ch));
+                    cells[5].Text = ChannelUnits.Format(s.StdDev, ChannelUnit(ch));
+                    cells[6].Text = ChannelUnits.Format(s.Rms, ChannelUnit(ch));
                 }
                 catch (ArgumentException)
                 {
                     BlankStatsRow(ch);   // the gate misses every sample of this channel
                 }
             }
+            if (sampled) StatsGateText.Text += " · sampled subset (extrema and averages approximate)";
+            if (unavailable) StatsGateText.Text += " · unavailable channel, known gap, or rolling view not at unshifted live tail";
         }
 
         private void BlankStatsRow(int ch)
@@ -23632,7 +23656,12 @@ namespace Enf.OcsFFT.App.Views
             double[] win = MeterWindowCached(idx, out t0, out span);
             if (win == null || win.Length == 0)
             {
-                error = "No live samples on " + channelId + " — start acquisition first (or enter voltage manually).";
+                error = "No suitable live window on " + channelId + " — check acquisition, known gaps, HOLD, page and X position (or enter voltage manually).";
+                return false;
+            }
+            if (!_triggerMode && MeterWindowRate(idx) < MeasurementRateHz())
+            {
+                error = "Live calibration requires a full-rate window, not a sampled subset. Shorten the time window or enter the measurement manually.";
                 return false;
             }
             double sum = 0.0;
@@ -23906,9 +23935,10 @@ namespace Enf.OcsFFT.App.Views
                     SetCalStudioStatus("CH1 run, source or front end changed while reading; no trim applied.", 2);
                     return;
                 }
-                if (win == null || win.Length < 32 || win.Length / _activeSampleRate < 0.004)
+                if (win == null || MeterWindowRate(0) < MeasurementRateHz()
+                    || win.Length < 32 || win.Length / MeasurementRateHz() < 0.004)
                 {
-                    SetCalStudioStatus("Need a rolling CH1 window covering at least four 1 kHz periods; no trim applied.", 2);
+                    SetCalStudioStatus("Need a full-rate rolling CH1 window covering at least four 1 kHz periods; no trim applied.", 2);
                     return;
                 }
                 double vMin = double.PositiveInfinity, vMax = double.NegativeInfinity, vSum = 0.0;

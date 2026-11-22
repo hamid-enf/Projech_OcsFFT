@@ -347,7 +347,36 @@ namespace LazyCaptureProbe
             _deepWindowFileSamples = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.Samples : null;
             _deepWindowFileRate = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.SampleRateHz : 0;
             for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
-            if (_deepWindowFullRate) _measurements[0].Add(view);
+            if (_deepWindowFullRate)
+            {
+                try
+                {
+                    ValidateFileMathWindow(_loadedCapture, view, _deepWindowFileSamples,
+                        _deepWindowFileStart, _deepWindowFileRate, IsLazyFileCapture);
+                    _measurements[0].Add(view);
+                }
+                catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+                {
+                    // Do not create periods across declared missing file data.
+                    // The primary trace notice explains the withheld meter.
+                }
+            }
+        }
+        private void ValidateFileMathWindow(CaptureData owner, double[] window, double[] source,
+            long start, double rate, bool lazy)
+        {
+            if (_running || !object.ReferenceEquals(owner, _loadedCapture)
+                || !object.ReferenceEquals(window, _deepWindow[0]) || window == null
+                || !_deepWindowFullRate || start < 0 || _deepWindowFileStart != start
+                || !object.ReferenceEquals(source, _deepWindowFileSamples)
+                || IsLazyFileCapture != lazy || owner.SampleRateHz != rate
+                || _deepWindowFileRate != rate || _activeSampleRate != rate
+                || (!lazy && !object.ReferenceEquals(source, owner.Samples)))
+                throw new InvalidDataException("The file window changed; choose it again before Math.");
+            long count = lazy ? _loadedBigCount : (source == null ? 0 : source.LongLength);
+            int[] seams = CaptureGapBoundaries.ForWindow(owner, count, start, window.Length);
+            if (seams.Length != 0)
+                throw new InvalidDataException("The file window crosses a declared gap; choose a continuous window.");
         }
         private void DrawFileWindowTrace(double[] view, long retainedStart, double fs, double t0)
         {
@@ -365,13 +394,13 @@ namespace LazyCaptureProbe
                 int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
                     _profile.ScopeMaxPointsPerRender, seams);
                 _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                    + " coarse bucket(s) hidden; cursor readout unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
+                    + " coarse bucket(s) hidden; cursor readout unavailable for this line; X-Y/persistence are not seam-aware; Math and meter are withheld across declared gaps.";
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
             {
                 ScopeChart.ClearLine(0);
                 _fileTraceNote = "Primary file trace unavailable: " + ex.Message
-                    + " X-Y/persistence, Math and meter are not seam-aware.";
+                    + " X-Y/persistence are not seam-aware; Math and meter are withheld across declared gaps.";
             }
             finally { UpdateTraceNotices(); }
         }
