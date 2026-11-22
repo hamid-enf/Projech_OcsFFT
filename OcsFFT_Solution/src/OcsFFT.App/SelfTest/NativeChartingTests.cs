@@ -143,6 +143,21 @@ namespace Enf.OcsFFT.App
                 sessionPreview, out starts, out previewSpan);
             CoreSelfTest.Check(alignedAxis && overflowRefused && unresolvableRefused,
                 "session preview preserves one-sample offsets beyond 2^53 and refuses unrenderable axes before replacing the live glass");
+            var overviewCodes = new double[10000];
+            overviewCodes[17] = 3;
+            overviewCodes[6999] = double.NaN;
+            var overview = Enf.OcsFFT.App.Controls.NativeScopeChart.BuildUniformOverview(overviewCodes);
+            CoreSelfTest.Check(overview.Count == 320 && overview.Has[0] && overview.Max[0] == 3
+                && overview.Gap[223] && !overview.Has[223] && overview.Has[319],
+                "static overview's bounded bins read every code, including an off-stride spike and a one-sample seam");
+            int firstPixel, lastPixel;
+            CoreSelfTest.Check(
+                Enf.OcsFFT.App.Controls.NativeScopeChart.TryUniformVisibleIndices(
+                    -1e12, 1e12, 0, 0.001, 3, out firstPixel, out lastPixel)
+                && firstPixel == 0 && lastPixel == 2
+                && !Enf.OcsFFT.App.Controls.NativeScopeChart.TryUniformVisibleIndices(
+                    1e12, 2e12, 0, 0.001, 3, out firstPixel, out lastPixel),
+                "static plot clamps a wide multi-line union before integer index conversion; distant lines remain genuinely blank");
             // A 5M-code record with many trigger fires cannot allocate a
             // list/marker per hit; the visible window receives at most one
             // true fire per display bin. The outside record is counted only.
@@ -367,7 +382,7 @@ namespace Enf.OcsFFT.App
             bool groupCentreStable = false, historySpan = false, runReset = false;
             bool wrappedTiles = false, tailWitness = false, shortGapBucket = false;
             bool trimmedEpochFit = false, parametricRetired = false, staticSnapshotOwned = false;
-            bool triggeredDeskew = false, sparseDeskew = false;
+            bool triggeredDeskew = false, sparseDeskew = false, overviewExact = false;
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -616,6 +631,18 @@ namespace Enf.OcsFFT.App
                     var xyX = (double[])sparseLine.GetType().GetField("ParamX").GetValue(sparseLine);
                     sparseDeskew = sparseDeskew && xyX[0] == 10.0;
 
+                    var overviewChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    overviewChart.BeginFixedFifoStream(4096);
+                    var overviewStream = new double[4096];
+                    overviewStream[17] = 3;
+                    overviewStream[2007] = double.NaN;
+                    overviewChart.FeedStreamMirror(0, overviewStream, 1000, 0, 0);
+                    var rollingOverview = overviewChart.BuildRollingOverview(0, 0, 4.096, 320);
+                    overviewExact = rollingOverview != null
+                        && rollingOverview.Has[1] && rollingOverview.Max[1] == 3
+                        && rollingOverview.Gap[156] && !rollingOverview.Has[156]
+                        && rollingOverview.Has[319];
+
                     // Non-multiple-of-64 physical ring: wrap its head and
                     // cover a partial last tile; no stale/out-of-range tile.
                     var wrapChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
@@ -717,6 +744,8 @@ namespace Enf.OcsFFT.App
                 "static triggered trace, cursor epoch and X bounds inherit initial deskew and all move with a later deskew knob change");
             CoreSelfTest.Check(sparseDeskew,
                 "sparse and gap-aware time-axis pixels and bounds follow deskew without mutating source X, while generic XY X remains unchanged");
+            CoreSelfTest.Check(overviewExact,
+                "rolling overview folds exact dirty-on-write extrema and breaks a mixed finite/NaN tile instead of sampling a stride");
             CoreSelfTest.Check(wrappedTiles,
                 "non-64-aligned ring wrap preserves exact extrema across physical tile boundaries");
             CoreSelfTest.Check(tailWitness,

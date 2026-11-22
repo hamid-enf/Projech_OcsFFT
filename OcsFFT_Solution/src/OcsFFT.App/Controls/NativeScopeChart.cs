@@ -74,6 +74,7 @@ namespace Enf.OcsFFT.App.Controls
             public double[] StaticY;
             public double StaticX0;
             public double StaticDx;
+            public OverviewSummary StaticOverview; // exact bounded summary, built once per owned snapshot
 
             // Parametric / CaptureTrace / CaptureSparse
             public double[] ParamX;
@@ -91,6 +92,36 @@ namespace Enf.OcsFFT.App.Controls
             public int BucketCount;
             public double BucketLeftX;
             public double BucketRightX;
+        }
+
+        internal sealed class OverviewSummary
+        {
+            public double[] Index, Min, Max;
+            public bool[] Has, Gap;
+            public int Count { get { return Index.Length; } }
+        }
+
+        // Exact extrema plus a gap bit per column. A sample-count stride
+        // aliases tones and can leap over a single missing code in the
+        // navigation thumbnail even when the main trace is gap-aware.
+        internal static OverviewSummary BuildUniformOverview(double[] samples)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            int buckets = Math.Min(320, samples.Length);
+            var result = new OverviewSummary {
+                Index = new double[buckets], Min = new double[buckets], Max = new double[buckets],
+                Has = new bool[buckets], Gap = new bool[buckets]
+            };
+            for (int b = 0; b < buckets; b++)
+            {
+                int begin = (int)((long)b * samples.Length / buckets);
+                int end = (int)((long)(b + 1) * samples.Length / buckets) - 1;
+                result.Index[b] = 0.5 * ((double)begin + end);
+                result.Has[b] = TryUniformBucketExtrema(samples, begin, end,
+                    out result.Min[b], out result.Max[b], out result.Gap[b]);
+                if (result.Gap[b]) result.Has[b] = false;
+            }
+            return result;
         }
 
         private sealed class PointMarkerGroup
@@ -662,6 +693,7 @@ namespace Enf.OcsFFT.App.Controls
             var lr = _renderLines[line];
             lr.Kind = LineKind.None;
             lr.StaticY = null;
+            lr.StaticOverview = null;
             lr.ParamX = null;
             lr.ParamY = null;
             lr.BucketCount = 0;
@@ -681,6 +713,7 @@ namespace Enf.OcsFFT.App.Controls
                 var lr = _renderLines[i];
                 lr.Kind = LineKind.None;
                 lr.StaticY = null;
+                lr.StaticOverview = null;
                 lr.ParamX = null;
                 lr.ParamY = null;
                 lr.BucketCount = 0;
@@ -727,6 +760,7 @@ namespace Enf.OcsFFT.App.Controls
             var lr = _renderLines[line];
             lr.Kind = LineKind.UniformStatic;
             lr.StaticY = retained;
+            lr.StaticOverview = BuildUniformOverview(retained);
             lr.StaticX0 = staticX0;
             lr.StaticDx = dx;
             lr.ParamX = null;
@@ -816,6 +850,7 @@ namespace Enf.OcsFFT.App.Controls
             lr.Kind = LineKind.Parametric;
             lr.TimeAxisSkew = false; // XY/generic parametric X has no time origin
             lr.StaticY = null;
+            lr.StaticOverview = null;
             lr.BucketCount = 0;
             lr.ParamX = xs;
             lr.ParamY = ys;
@@ -832,6 +867,7 @@ namespace Enf.OcsFFT.App.Controls
             lr.Kind = LineKind.Parametric;
             lr.TimeAxisSkew = timeAxis;
             lr.StaticY = null; // release an old large uniform capture
+            lr.StaticOverview = null;
             lr.BucketCount = 0;
             // These projections are sampled at file/capture time, before the
             // user's deskew. Own X so a knob update cannot mutate the caller's
@@ -882,6 +918,7 @@ namespace Enf.OcsFFT.App.Controls
                 lr.ParamX = null;
                 lr.ParamY = null;
                 lr.StaticY = null;
+                lr.StaticOverview = null;
                 _lastDrawnCoverage[i] = 0;
                 lock (_mirrorGates[i])
                 {
@@ -1435,6 +1472,8 @@ namespace Enf.OcsFFT.App.Controls
             lr.BucketLeftX = bucketLeftX;
             lr.BucketRightX = bucketRightX;
             lr.Kind = LineKind.RollingEnvelope;
+            lr.StaticY = null;
+            lr.StaticOverview = null;
 
             if (continuousPoints && outCount > 0)
             {
@@ -2083,15 +2122,32 @@ namespace Enf.OcsFFT.App.Controls
             return min <= max;
         }
 
+        internal static bool TryUniformVisibleIndices(double viewMin, double viewMax,
+            double x0, double dx, int count, out int first, out int last)
+        {
+            first = last = 0;
+            if (count <= 0 || !(dx > 0) || double.IsNaN(dx) || double.IsInfinity(dx)
+                || double.IsNaN(viewMin) || double.IsNaN(viewMax) || viewMax < viewMin
+                || double.IsNaN(x0) || double.IsInfinity(x0)) return false;
+            // Clamp in double before narrowing to int. A huge pan/ZoomExtents
+            // union can put the other line billions of samples away: casting
+            // infinity or a >Int32 index to int first wraps to Int32.MinValue
+            // and erroneously blanks a line that IS inside the viewport.
+            double lo = Math.Floor((viewMin - x0) / dx) - 1;
+            double hi = Math.Ceiling((viewMax - x0) / dx) + 1;
+            if (hi < 0 || lo >= count) return false;
+            first = lo <= 0 ? 0 : lo >= count - 1 ? count - 1 : (int)lo;
+            last = hi >= count - 1 ? count - 1 : hi <= 0 ? 0 : (int)hi;
+            return last >= first;
+        }
+
         private void DrawUniformLine(DrawingContext dc, Rect plot, Pen pen, double[] y, double x0, double dx)
         {
             if (y == null || y.Length == 0 || dx <= 0) return;
             int n = y.Length;
-            int iStart = (int)Math.Floor((_xMin - x0) / dx) - 1;
-            int iEnd = (int)Math.Ceiling((_xMax - x0) / dx) + 1;
-            if (iStart < 0) iStart = 0;
-            if (iEnd >= n) iEnd = n - 1;
-            if (iEnd < iStart) return;
+            int iStart, iEnd;
+            if (!TryUniformVisibleIndices(_xMin, _xMax, x0, dx, n,
+                out iStart, out iEnd)) return;
 
             int visible = iEnd - iStart + 1;
             int maxCols = Math.Max(64, (int)Math.Ceiling(plot.Width) * 2);
@@ -2519,6 +2575,82 @@ namespace Enf.OcsFFT.App.Controls
             if (dMax <= dMin) dMax = dMin + 1e-6;
         }
 
+        private void DrawOverviewBuckets(DrawingContext dc, Rect r, Pen pen,
+            OverviewSummary buckets, bool uniform, double x0, double dx,
+            double dMin, double xSpan, double ySpan)
+        {
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                bool open = false;
+                for (int b = 0; b < buckets.Count; b++)
+                {
+                    if (!buckets.Has[b] || buckets.Gap[b]) { open = false; continue; }
+                    double xv = uniform ? x0 + buckets.Index[b] * dx : buckets.Index[b];
+                    if (double.IsNaN(xv) || double.IsInfinity(xv)) { open = false; continue; }
+                    double sx = r.Left + ((xv - dMin) / xSpan) * r.Width;
+                    double lowY = r.Bottom - ((buckets.Min[b] - _yMin) / ySpan) * r.Height;
+                    double highY = r.Bottom - ((buckets.Max[b] - _yMin) / ySpan) * r.Height;
+                    lowY = Math.Max(r.Top, Math.Min(r.Bottom, lowY));
+                    highY = Math.Max(r.Top, Math.Min(r.Bottom, highY));
+                    var low = new Point(sx, lowY);
+                    if (!open) { ctx.BeginFigure(low, false, false); open = true; }
+                    else ctx.LineTo(low, true, false);
+                    if (Math.Abs(highY - lowY) > 0.35)
+                        ctx.LineTo(new Point(sx, highY), true, false);
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+        }
+
+        internal OverviewSummary BuildRollingOverview(int line, double dMin, double xSpan, int requestedCols)
+        {
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                double[] ring = _mirrorY[line];
+                if (!_gridUniform[line] || ring == null || ring.Length < 2
+                    || _mirrorEpochs[line].Count == 0 || !(xSpan > 0)
+                    || double.IsInfinity(xSpan)) return null;
+                long total = _gridTotal[line];
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long lo = Math.Max(Math.Max(_mirrorStart[line], total - fifo),
+                    _mirrorEpochs[line][0].Start);
+                long hi = total - 1;
+                if (hi <= lo) return null;
+                int cols = Math.Max(32, Math.Min(320, requestedCols));
+                var summary = new OverviewSummary {
+                    Index = new double[cols], Min = new double[cols], Max = new double[cols],
+                    Has = new bool[cols], Gap = new bool[cols]
+                };
+                int filled = 0;
+                double invSpan = cols / xSpan;
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                for (int e = 0; e < epochs.Count; e++)
+                {
+                    MirrorEpoch ep = epochs[e];
+                    if (!(ep.Dx > 0)) continue;
+                    long first = Math.Max(lo, ep.Start);
+                    long last = Math.Min(hi, (e + 1 < epochs.Count ? epochs[e + 1].Start : total) - 1);
+                    if (last < first) continue;
+                    FoldMirrorRangeLocked(line, ring, first, last, ep, dMin, invSpan, cols,
+                        summary.Index, summary.Min, summary.Max, summary.Has, summary.Gap,
+                        ref filled);
+                }
+                return summary;
+            }
+        }
+
+        private void DrawRollingOverview(DrawingContext dc, Rect r, int line,
+            double dMin, double xSpan, double ySpan)
+        {
+            OverviewSummary summary = BuildRollingOverview(line, dMin, xSpan, (int)r.Width);
+            if (summary != null)
+                DrawOverviewBuckets(dc, r, GetLinePen(line), summary, false, 0, 0,
+                    dMin, xSpan, ySpan);
+        }
+
         private void RenderOverview(DrawingContext dc, double width, double height)
         {
             if (width <= 2 || height <= 2) return;
@@ -2545,62 +2677,18 @@ namespace Enf.OcsFFT.App.Controls
 
                 if (lr.Kind == LineKind.RollingEnvelope)
                 {
-                    lock (_mirrorGates[line])
-                    {
-                        if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line] + 1) continue;
-                        long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : _gridTotal[line];
-                        long lo = Math.Max(_mirrorStart[line], _gridTotal[line] - fifo);
-                        if (_mirrorEpochs[line].Count == 0) continue;
-                        lo = Math.Max(lo, _mirrorEpochs[line][0].Start);
-                        long hi = _gridTotal[line] - 1;
-                        long count = hi - lo + 1;
-                        if (count < 2) continue;
-                        int cols = Math.Max(32, Math.Min(320, (int)r.Width));
-                        long stride = Math.Max(1L, count / cols);
-                        var geom = new StreamGeometry();
-                        using (StreamGeometryContext ctx = geom.Open())
-                        {
-                            bool open = false;
-                            for (long i = lo; i <= hi; i += stride)
-                            {
-                                double yv;
-                                if (!TryGetSampleLocked(line, i, out yv) || double.IsNaN(yv) || double.IsInfinity(yv)) { open = false; continue; }
-                                double xv = MirrorXLocked(line, i);
-                                double sx = r.Left + ((xv - dMin) / xSpanFull) * r.Width;
-                                double sy = r.Bottom - ((yv - _yMin) / ySpanFull) * r.Height;
-                                if (sy < r.Top) sy = r.Top; if (sy > r.Bottom) sy = r.Bottom;
-                                var pt = new Point(sx, sy);
-                                if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
-                                else ctx.LineTo(pt, true, false);
-                            }
-                        }
-                        geom.Freeze();
-                        dc.DrawGeometry(null, GetLinePen(line), geom);
-                    }
+                    // The same dirty-on-write tiles as the main renderer:
+                    // no sparse samples that can alias a periodic tone or
+                    // leap over a missing code in the overview.
+                    DrawRollingOverview(dc, r, line, dMin, xSpanFull, ySpanFull);
                 }
-                else if (lr.Kind == LineKind.UniformStatic && lr.StaticY != null && lr.StaticY.Length > 1 && lr.StaticDx > 0)
+                else if (lr.Kind == LineKind.UniformStatic && lr.StaticOverview != null
+                    && lr.StaticOverview.Count > 1 && lr.StaticDx > 0)
                 {
-                    double[] syArr = lr.StaticY;
-                    int stride = Math.Max(1, syArr.Length / Math.Max(32, Math.Min(320, (int)r.Width)));
-                    var geom = new StreamGeometry();
-                    using (StreamGeometryContext ctx = geom.Open())
-                    {
-                        bool open = false;
-                        for (int i = 0; i < syArr.Length; i += stride)
-                        {
-                            double yv = syArr[i];
-                            if (double.IsNaN(yv) || double.IsInfinity(yv)) { open = false; continue; }
-                            double xv = lr.StaticX0 + i * lr.StaticDx;
-                            double sx = r.Left + ((xv - dMin) / xSpanFull) * r.Width;
-                            double sy = r.Bottom - ((yv - _yMin) / ySpanFull) * r.Height;
-                            if (sy < r.Top) sy = r.Top; if (sy > r.Bottom) sy = r.Bottom;
-                            var pt = new Point(sx, sy);
-                            if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
-                            else ctx.LineTo(pt, true, false);
-                        }
-                    }
-                    geom.Freeze();
-                    dc.DrawGeometry(null, GetLinePen(line), geom);
+                    // This summary was built once from every retained code
+                    // at publication, not scanned again on each 250 ms tick.
+                    DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
+                        true, lr.StaticX0, lr.StaticDx, dMin, xSpanFull, ySpanFull);
                 }
                 else if (lr.Kind == LineKind.Parametric && lr.ParamX != null && lr.ParamY != null && lr.ParamX.Length > 1)
                 {
