@@ -20536,6 +20536,16 @@ namespace Enf.OcsFFT.Core
             }), "wire trigger: an indexed channel cannot certify an unindexed companion");
             epochA.Dispose(); epochB.Dispose();
 
+            FakeDevice independent = new FakeDevice { IndependentClocks = true };
+            DeviceStreamSource independentA = new DeviceStreamSource(independent, "CH1", 48000, 16);
+            DeviceStreamSource independentB = new DeviceStreamSource(independent, "CH2", 48000, 16);
+            SelfTest.Check(SelfTest.Throws<ArgumentException>(delegate {
+                TriggeredAcquisition.CaptureMulti(new ISampleSource[] { independentA, independentB },
+                    0, 0, TriggerEdge.Rising, 1, 2, 4, null);
+            }) && !object.ReferenceEquals(independentA.WireClockIdentity, independentB.WireClockIdentity),
+                "wire trigger: one device with two independent ADC timers is not a shared clock");
+            independentA.Dispose(); independentB.Dispose();
+
             FakeDevice changedDevice = new FakeDevice();
             DeviceStreamSource changed = new DeviceStreamSource(changedDevice, "CH1", 48000, 16);
             changedDevice.Push(Frame(0, -1, -1));
@@ -20592,8 +20602,14 @@ namespace Enf.OcsFFT.Core
 
         /// <summary>The minimal contract holder: pushes frames synchronously
         /// so every bridge check is deterministic.</summary>
-        private sealed class FakeDevice : IAcquisitionDevice
+        private sealed class FakeDevice : IAcquisitionDevice, IDeviceChannelClockDomains
         {
+            private readonly object _firstClock = new object(), _secondClock = new object();
+            public bool IndependentClocks;
+            public object ClockIdentityForChannel(string channelId)
+            {
+                return IndependentClocks ? (channelId == "CH1" ? _firstClock : _secondClock) : this;
+            }
             public DeviceCapabilities Capabilities
             {
                 get { throw new NotSupportedException("not used by the bridge"); }

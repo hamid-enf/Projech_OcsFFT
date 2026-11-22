@@ -477,7 +477,7 @@ namespace Enf.OcsFFT.Transport
         public long NarrowSamples, Escape16Samples;
     }
 
-    public sealed partial class EnfDevice : IAcquisitionDevice
+    public sealed partial class EnfDevice : IAcquisitionDevice, IDeviceChannelClockDomains
     {
         private readonly ITransport _command;
         private readonly IEnfDatagramSource _stream;
@@ -918,6 +918,26 @@ namespace Enf.OcsFFT.Transport
             set { _independentAdcTimers = value; }
         }
         public bool LastAdcPacingEchoed { get { return _lastAdcPacingEchoed; } }
+
+        private readonly object[] _independentAdcClockKeys = { new object(), new object(), new object() };
+        public object ClockIdentityForChannel(string channelId)
+        {
+            // One transport object does not imply one physical sampling
+            // clock: Expert mode clocks ADC1/2/3 from TIM6/TIM8/TIM3.
+            // Shared 0 is the protocol/firmware DEFAULT and deliberately
+            // omits TLV 0x52 even on new firmware, so LastAdcPacingEchoed
+            // cannot certify shared mode. Expert 1 uses distinct clocks;
+            // an old flash that ignores 1 is still treated conservatively.
+            // Actual board pacing needs physical validation.
+            if (!_independentAdcTimers) return this;
+            switch (channelId)
+            {
+                case "CH1": return _independentAdcClockKeys[0];
+                case "CH2": return _independentAdcClockKeys[1];
+                case "CH3": return _independentAdcClockKeys[2];
+                default: return null; // unknown ADC cannot assert a shared clock
+            }
+        }
 
         private readonly object _dataHandlerGate = new object();
         private EventHandler<DeviceDataEventArgs> _dataHandlers;

@@ -61,6 +61,19 @@ namespace Enf.OcsFFT.App.Views
                 QuickPhaseText.Text = "Δφ — (Y-T sample grid required)";
                 return;
             }
+            // Expert per-ADC timers use independent TIM6/TIM8/TIM3 even
+            // though both channels carry a numeric sample counter. The
+            // rolling mirror must not turn coincident integers into a
+            // shared physical phase (triggered capture refuses them too).
+            var board = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+            if (_running && board != null && board.IndependentAdcTimers)
+            {
+                _quickPhaseEpoch++;
+                _quickPhaseHasValue = false;
+                QuickPhaseText.Text = "Δφ — (Expert per-ADC timers have independent clocks)";
+                QuickPhaseText.ToolTip = null;
+                return;
+            }
             // HOLD freezes the glass while new captures continue arriving.
             // Preserve its last displayed reading rather than fitting the
             // latest unseen _deepWindow behind the frozen trace.

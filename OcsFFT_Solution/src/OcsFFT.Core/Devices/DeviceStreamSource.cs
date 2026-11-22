@@ -560,7 +560,17 @@ namespace Enf.OcsFFT.Core.Devices
             }
         }
 
-        public object WireClockIdentity { get { return _device; } }
+        public object WireClockIdentity
+        {
+            get
+            {
+                var domains = _device as IDeviceChannelClockDomains;
+                // Same device object is NOT evidence of a shared ADC timer.
+                // An unknown device can still capture one channel, but no
+                // pair may claim a physical common clock without a provider.
+                return domains != null ? domains.ClockIdentityForChannel(_channelId) : null;
+            }
+        }
         public long WireEpoch { get { lock (_gate) { return _wireEpoch; } } }
         public long NextWireIndex { get { return EmitWireIndex; } }
         public bool WireIndexVerified

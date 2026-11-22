@@ -74,18 +74,21 @@ namespace Enf.OcsFFT.Core.Signals
             private readonly IWireIndexedSampleSource _source;
             private readonly double _rate;
             private readonly long _epoch;
+            private readonly object _clock;
             private long? _lastEnd;
             private long _roundStart = -1;
             public long RoundStart { get { return _roundStart; } }
             public long RoundEnd { get; private set; }
             public bool IsStillVerified { get { return _source.WireIndexVerified
-                && _source.SampleRateHz == _rate && _source.WireEpoch == _epoch; } }
+                && _source.SampleRateHz == _rate && _source.WireEpoch == _epoch
+                && object.ReferenceEquals(_source.WireClockIdentity, _clock); } }
 
             public IndexedCaptureSource(IWireIndexedSampleSource source)
             {
                 _source = source;
                 _rate = source.SampleRateHz;
                 _epoch = source.WireEpoch;
+                _clock = source.WireClockIdentity;
             }
             public double SampleRateHz { get { return _rate; } }
             // Unlike the consumer's emitted count, this is the absolute
@@ -141,14 +144,17 @@ namespace Enf.OcsFFT.Core.Signals
             if (!indexed) return sources; // deterministic and finite source contracts unchanged
             if (unindexed) throw new ArgumentException(
                 "A device-indexed capture cannot pair with a source that has no wire-index ledger.", "sources");
+            int participants = 0;
+            for (int i = 0; i < sources.Length; i++)
+                if (sources[i] != null) participants++;
             object clock = null;
             long? epoch = null;
             for (int i = 0; i < sources.Length; i++)
             {
                 var src = sources[i] as IWireIndexedSampleSource;
                 if (src == null) continue;
-                if (src.WireClockIdentity == null)
-                    throw new ArgumentException("Wire source has no acquisition clock identity.", "sources");
+                if (participants > 1 && src.WireClockIdentity == null)
+                    throw new ArgumentException("Wire source has no verified acquisition clock identity for multi-channel capture.", "sources");
                 if (clock == null) clock = src.WireClockIdentity;
                 else if (!object.ReferenceEquals(clock, src.WireClockIdentity))
                     throw new ArgumentException("Independent device clocks cannot certify a physical cross-channel phase.", "sources");

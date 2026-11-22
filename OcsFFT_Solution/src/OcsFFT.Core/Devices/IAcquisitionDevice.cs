@@ -22,6 +22,16 @@ using System;
 
 namespace Enf.OcsFFT.Core.Devices
 {
+    /// <summary>Optional per-channel sampling-clock provenance. A single
+    /// transport/device object can drive independent ADC timers; equal
+    /// integer sample numbers on those timers do not share time zero.
+    /// Return a stable reference for channels on one verified clock; use
+    /// distinct references (or null when unknown) otherwise.</summary>
+    public interface IDeviceChannelClockDomains
+    {
+        object ClockIdentityForChannel(string channelId);
+    }
+
     public interface IAcquisitionDevice : IDisposable
     {
         /// <summary>What this device offers (valid after Open; stable while open).</summary>

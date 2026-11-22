@@ -799,6 +799,19 @@ namespace Enf.OcsFFT.Transport
         public static void Run()
         {
             SelfTest.Section("Transport/ENF device (R248)");
+            var pacingBoard = new FakeEnfBoard();
+            using (var clockOwner = new EnfDevice(pacingBoard, pacingBoard.Source, null))
+            {
+                object shared = clockOwner.ClockIdentityForChannel("CH1");
+                bool common = object.ReferenceEquals(shared, clockOwner.ClockIdentityForChannel("CH2"));
+                clockOwner.IndependentAdcTimers = true;
+                bool distinct = !object.ReferenceEquals(clockOwner.ClockIdentityForChannel("CH1"),
+                    clockOwner.ClockIdentityForChannel("CH2"));
+                clockOwner.IndependentAdcTimers = false;
+                SelfTest.Check(common && distinct
+                    && object.ReferenceEquals(shared, clockOwner.ClockIdentityForChannel("CH2")),
+                    "ENF ADC clock identity: shared TIM6 by default, distinct TIM6/TIM8 in Expert mode");
+            }
             LogicTriggerTransportTests.Run();
             CheckLaProfileDescriptors();
             CheckB3LinkBudgetAndStartFault();
