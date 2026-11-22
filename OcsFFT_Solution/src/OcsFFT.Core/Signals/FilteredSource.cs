@@ -37,7 +37,6 @@ namespace Enf.OcsFFT.Core.Signals
     public sealed class FilteredSource : ISampleSource
     {
         private readonly ISampleSource _inner;
-        private readonly double _cutoffHz;
         private readonly double _alpha;   // 1 = passthrough marker
         private readonly bool _normalizeWhiteRms;
         private readonly double _whiteRmsFactor;
@@ -81,7 +80,6 @@ namespace Enf.OcsFFT.Core.Signals
             // For y[n] = (1-alpha)y[n-1] + g*x[n], g² = 1-(1-alpha)².
             _whiteRmsFactor = normalizeWhiteRms ? Math.Sqrt(_alpha * (2.0 - _alpha)) : 0.0;
             _inner = inner;
-            _cutoffHz = cutoffHz;
         }
 
         /// <summary>The configured cutoff in Hz.</summary>
