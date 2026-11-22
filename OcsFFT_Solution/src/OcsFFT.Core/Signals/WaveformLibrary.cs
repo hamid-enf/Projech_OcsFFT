@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // Enf.OcsFFT — WaveformLibrary (R160, Epoch 4.7, gap G6)
 // ---------------------------------------------------------------------------
 // The built-in arb library: Sinc, Gaussian, Lorentz, Exp Rise, Exp
@@ -45,7 +45,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>True when the name is one of the seven presets.</summary>
         public static bool IsPreset(string name)
         {
-            return Array.IndexOf(Presets, name) >= 0;
+            return Array.IndexOf(Presets, name) >= 0 || Formula(name) != null;
         }
 
         /// <summary>The preset's formula over the phase t in [0,1) —
