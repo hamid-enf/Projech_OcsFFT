@@ -12231,6 +12231,30 @@ namespace Enf.OcsFFT.App.Views
             return sb.Length > " xe=".Length ? sb.Append("ms").ToString() : "";
         }
 
+        /// <summary>Last populated rendered bucket behind the live mirror
+        /// edge, per visible channel. xe= above measures mirror arrival,
+        /// not this render output; a dash means no populated bucket.</summary>
+        private string BuildCensusRenderTail()
+        {
+            if (!_running || DisplayMode != 0 || _sources == null) return "";
+            double live;
+            if (!TryGetLiveEdgeX(out live)) return "";
+            var sb = new System.Text.StringBuilder(" xdraw=");
+            bool any = false;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null || (_chanVisible != null
+                    && ch < _chanVisible.Length && !_chanVisible[ch])) continue;
+                if (any) sb.Append('/');
+                double tail;
+                sb.Append(ScopeChart.TryGetRenderedTailX(ch, out tail)
+                    ? (1000.0 * (live - tail)).ToString("F0", CultureInfo.InvariantCulture)
+                    : "-");
+                any = true;
+            }
+            return any ? sb.Append("ms").ToString() : "";
+        }
+
         /// <summary>R282ag (the census's ep=): each channel's mirror EPOCH
         /// count — the wire-hole history the mirror carries (1 = no hole
         /// since the run started; a jump names the second a hole opened —
@@ -16258,6 +16282,7 @@ namespace Enf.OcsFFT.App.Views
                         + " yld=" + stats.YieldCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
                         + " boxs=" + stats.BoxSpentCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
                         + BuildCensusXe()
+                        + BuildCensusRenderTail()
                         + BuildCensusCoverage()   // R282at-B27: cov= — the filled fraction the eyes actually see
                         + BuildCensusEpochs()
                         + Core.ScopeDiag.CensusField()   // R282at-B22: the diag interval's own line — the trail a silent native death leaves in the log

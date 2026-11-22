@@ -105,6 +105,8 @@ namespace Enf.OcsFFT.App
             bool retained = false, sharedRender = false, resumed = false;
             bool rateEpoch = false, skewAccepted = false, pairedRate = false;
             bool knobShift = false, timebaseSweep = true, extrema = false;
+            bool groupCentreStable = false, historySpan = false, runReset = false;
+            bool wrappedTiles = false, tailWitness = false;
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -133,6 +135,9 @@ namespace Enf.OcsFFT.App
                     bool coverage = chart.TryGetDrawnCoverage(0, out covA)
                         && chart.TryGetDrawnCoverage(1, out covB);
                     sharedRender = coverage && covA > 0.8 && covB == 0;
+                    double renderedA, renderedB;
+                    tailWitness = chart.TryGetRenderedTailX(0, out renderedA)
+                        && !chart.TryGetRenderedTailX(1, out renderedB);
                     var catchUp = new double[4096];
                     Array.Copy(a, 4096, catchUp, 0, 4096);
                     chart.FeedStreamMirror(1, catchUp, fs, 0, 4096);
@@ -146,6 +151,8 @@ namespace Enf.OcsFFT.App
                         && x.Length == 1024 && y.Length == 1024
                         && Math.Abs(x[1023] - y[1023]) < 1e-12
                         && coverage && covB > 0.8;
+                    tailWitness = tailWitness && chart.TryGetRenderedTailX(1, out renderedB)
+                        && Math.Abs(renderedB - renderedA) < 1e-9;
 
                     // A contiguous rate switch at index 1000 used to be
                     // rejected: 1000/2000 < 1000/1000, although the wire
@@ -162,6 +169,13 @@ namespace Enf.OcsFFT.App
                         && rateChart.StreamEpochCount(0) == 2
                         && rateChart.TryGetDrawnWindow(0, out latest, out visible)
                         && Math.Abs(latest - 1.0495) < 1e-9;
+                    historySpan = rateEpoch && Math.Abs(visible - 1.0495) < 1e-9;
+                    var offsetChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    offsetChart.BeginFixedFifoStream(4096);
+                    offsetChart.FeedStreamMirror(0, new double[100], 1000, 0, 1000000);
+                    historySpan = historySpan && offsetChart.TryGetDrawnWindow(0,
+                        out latest, out visible) && Math.Abs(visible - 0.099) < 1e-9
+                        && Math.Abs(offsetChart.StreamOldestX(0) - 1000.0) < 1e-9;
                     double pairHz;
                     pairedRate = rateChart.TrySnapshotPhasePair(0, 1, 128, 128,
                         out x, out y, out pairHz) && x.Length == 128 && Math.Abs(pairHz - 1000) < 1e-9;
@@ -179,6 +193,28 @@ namespace Enf.OcsFFT.App
                     knobShift = knobShift && rateChart.StreamMirrorHeld(1) == 1200
                         && rateChart.StreamBackwardChunkDrops() == 0
                         && rateChart.StreamEpochCount(1) == 2;
+
+                    var centreChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    centreChart.BeginFixedFifoStream(4096);
+                    centreChart.SetLineSkew(0, 0.001); // UI knob, not the group centre
+                    centreChart.FeedStreamMirror(0, new double[100], 1000,
+                        0.0012, 0); // 0.0002 s acquisition-group correction
+                    groupCentreStable = centreChart.TryGetDrawnWindow(0, out latest, out visible)
+                        && Math.Abs(latest - 0.1002) < 1e-9;
+                    for (int tick = 0; tick < 3; tick++)
+                        centreChart.SetLineSkew(0, 0.001); // repeated UI snapshot
+                    groupCentreStable = groupCentreStable
+                        && centreChart.TryGetDrawnWindow(0, out latest, out visible)
+                        && Math.Abs(latest - 0.1002) < 1e-9;
+                    centreChart.FeedStreamMirror(0, new double[100], 1000, 0.0012, 100);
+                    groupCentreStable = groupCentreStable && centreChart.StreamEpochCount(0) == 1
+                        && centreChart.TryGetDrawnWindow(0, out latest, out visible)
+                        && Math.Abs(latest - 0.2002) < 1e-9;
+                    centreChart.SetLineSkew(0, 0.0015); // true knob move
+                    centreChart.FeedStreamMirror(0, new double[100], 1000, 0.0017, 200);
+                    groupCentreStable = groupCentreStable && centreChart.StreamEpochCount(0) == 1
+                        && centreChart.TryGetDrawnWindow(0, out latest, out visible)
+                        && Math.Abs(latest - 0.3007) < 1e-9;
 
                     // The same absolute-index pair under two timebases and
                     // two rates: render changes density, not identity.
@@ -227,6 +263,31 @@ namespace Enf.OcsFFT.App
                     aliasChart.EndStreamRenderPass();
                     extrema = extrema && aliasChart.TryGetRenderedEnvelopeExtrema(0,
                         out minimum, out maximum) && minimum == -3 && maximum == 1;
+                    aliasChart.BeginFixedFifoStream(32768);
+                    double[] retiredX, retiredY;
+                    runReset = !aliasChart.TryGetRenderedEnvelopeExtrema(0,
+                            out minimum, out maximum)
+                        && !aliasChart.TrySnapshotXyPair(0, 1, 128, 128,
+                            out retiredX, out retiredY)
+                        && aliasChart.StreamMirrorHeld(0) == 0;
+
+                    // Non-multiple-of-64 physical ring: wrap its head and
+                    // cover a partial last tile; no stale/out-of-range tile.
+                    var wrapChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    wrapChart.BeginFixedFifoStream(5000);
+                    var initial = new double[5000];
+                    var wrapped = new double[230];
+                    for (int i = 0; i < initial.Length; i++)
+                        initial[i] = i % 127 == 0 ? -4 : i % 131 == 0 ? 5 : 0;
+                    for (int i = 0; i < wrapped.Length; i++)
+                        wrapped[i] = i % 37 == 0 ? 5 : -4;
+                    wrapChart.FeedStreamMirror(0, initial, 100000, 0, 0);
+                    wrapChart.FeedStreamMirror(0, wrapped, 100000, 0, 5000);
+                    wrapChart.BeginStreamRenderPass();
+                    wrapChart.RenderStreamWindow(0, 0.05, 0, 2048, 1);
+                    wrapChart.EndStreamRenderPass();
+                    wrappedTiles = wrapChart.TryGetRenderedEnvelopeExtrema(0,
+                        out minimum, out maximum) && minimum == -4 && maximum == 5;
                 }
                 catch (Exception ex) { failure = ex; }
             });
@@ -248,6 +309,16 @@ namespace Enf.OcsFFT.App
                 "phase snapshot follows CH2's actual common rate epoch, not CH1's newer rate or the current UI sample-rate hint");
             CoreSelfTest.Check(knobShift,
                 "deskew knob shifts retained mirror epochs and subsequent chunks together, without dropping or splitting the same wire segment");
+            CoreSelfTest.Check(groupCentreStable,
+                "repeated UI deskew snapshots preserve the acquisition-group centre; only a real knob change moves the trace");
+            CoreSelfTest.Check(historySpan,
+                "mirror history uses first retained epoch and integrated rate, not absolute wire index or newest-rate multiplied by total count");
+            CoreSelfTest.Check(runReset,
+                "new scope run keeps allocated scratch but retires the prior run's visible trace and mirror before the first new packet");
+            CoreSelfTest.Check(wrappedTiles,
+                "non-64-aligned ring wrap preserves exact extrema across physical tile boundaries");
+            CoreSelfTest.Check(tailWitness,
+                "render-tail census distinguishes a blank lagging CH2 from its mirror head and sees its recovery without Stop/Run");
             CoreSelfTest.Check(timebaseSweep,
                 "100 kS/s and 1 MS/s, 1 ms and 50 ms windows: rendering density never changes the phase pair's absolute sample identities");
             CoreSelfTest.Check(extrema,

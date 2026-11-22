@@ -180,6 +180,11 @@ namespace Enf.OcsFFT.App.Controls
         private readonly List<MirrorEpoch>[] _mirrorEpochs = new List<MirrorEpoch>[LineCount];
         private readonly long[] _streamPosition = new long[LineCount];
         private readonly double[] _lineSkewSeconds = new double[LineCount];
+        // The UI knob is only deskew. The mirror feed's EFFECTIVE offset
+        // also includes the acquisition group's centre (HighRes/average).
+        // Treating them as the same scalar shifts every epoch backwards at
+        // each UI snapshot and forwards at each feed, causing jitter/drift.
+        private readonly double[] _lineUserSkewSeconds = new double[LineCount];
         private readonly int[] _lineSincFactor = new int[LineCount];
         private readonly double[] _lastDrawnCoverage = new double[LineCount];
         private readonly double[] _lastDrawnLatestX = new double[LineCount];
@@ -596,9 +601,10 @@ namespace Enf.OcsFFT.App.Controls
             double shift;
             lock (_mirrorGates[line])
             {
-                shift = tSkewSeconds - _lineSkewSeconds[line];
+                shift = tSkewSeconds - _lineUserSkewSeconds[line];
                 if (shift == 0) return;
-                _lineSkewSeconds[line] = tSkewSeconds;
+                _lineUserSkewSeconds[line] = tSkewSeconds;
+                _lineSkewSeconds[line] += shift; // preserve the feed's group-centre offset
                 List<MirrorEpoch> epochs = _mirrorEpochs[line];
                 for (int i = 0; i < epochs.Count; i++)
                 {
@@ -807,11 +813,22 @@ namespace Enf.OcsFFT.App.Controls
             {
                 _streamPosition[i] = 0;
                 InvalidateMirror(i);
+                // A new run cannot paint the previous run's cached span
+                // while it waits for its first packet. Keep scratch arrays
+                // allocated (FIFO-ONCE), retire only their valid content.
+                LineRenderState lr = _renderLines[i];
+                lr.Kind = LineKind.None;
+                lr.BucketCount = 0;
+                lr.ParamX = null;
+                lr.ParamY = null;
+                lr.StaticY = null;
+                _lastDrawnCoverage[i] = 0;
                 lock (_mirrorGates[i])
                 {
                     _gridFifoCap[i] = cap;
                 }
             }
+            InvalidateTraces();
         }
 
         public void RestartStreamKeepingSeries(int fifoCapacity)
@@ -1382,7 +1399,15 @@ namespace Enf.OcsFFT.App.Controls
             lock (_mirrorGates[line])
             {
                 if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line]) return 0.0;
-                return MirrorXLocked(line, _mirrorStart[line]);
+                long oldest = _mirrorStart[line];
+                if (_gridFifoCap[line] > 0)
+                    oldest = Math.Max(oldest, _gridTotal[line] - _gridFifoCap[line]);
+                // If the epoch ledger's oldest entries were capped, older
+                // held codes have no trustworthy X mapping: report only the
+                // oldest actually drawable time, never a fabricated rate.
+                if (_mirrorEpochs[line].Count > 0)
+                    oldest = Math.Max(oldest, _mirrorEpochs[line][0].Start);
+                return MirrorXLocked(line, oldest);
             }
         }
 
@@ -1404,6 +1429,26 @@ namespace Enf.OcsFFT.App.Controls
             return min <= max;
         }
 
+        /// <summary>Rightmost actually populated live-render bucket.
+        /// Unlike TryGetDrawnWindow (mirror head), this is the cached
+        /// renderer's output. Envelope resolution bounds its X accuracy
+        /// to one bucket; an empty trace returns false, not an old head.</summary>
+        public bool TryGetRenderedTailX(int line, out double x)
+        {
+            x = 0;
+            CheckLine(line);
+            LineRenderState lr = _renderLines[line];
+            if (lr.Kind != LineKind.RollingEnvelope || lr.BucketHas == null
+                || lr.BucketX == null) return false;
+            for (int i = lr.BucketCount - 1; i >= 0; i--)
+            {
+                if (!lr.BucketHas[i]) continue;
+                x = lr.BucketX[i];
+                return !double.IsNaN(x) && !double.IsInfinity(x);
+            }
+            return false;
+        }
+
         public bool TryGetDrawnCoverage(int line, out double fraction)
         {
             fraction = (line >= 0 && line < LineCount) ? _lastDrawnCoverage[line] : 0.0;
@@ -1419,12 +1464,16 @@ namespace Enf.OcsFFT.App.Controls
             {
                 if (!_gridUniform[line] || _gridTotal[line] < 2) return false;
                 long total = _gridTotal[line];
-                long visible = _gridFifoCap[line] > 0 ? Math.Min(total, _gridFifoCap[line]) : total;
-                double dx = _gridDx[line];
-                if (dx <= 0) return false;
+                if (_mirrorEpochs[line].Count == 0) return false;
+                long first = _mirrorStart[line];
+                if (_gridFifoCap[line] > 0)
+                    first = Math.Max(first, total - _gridFifoCap[line]);
+                first = Math.Max(first, _mirrorEpochs[line][0].Start);
+                if (first >= total - 1) return false;
                 latestX = MirrorXLocked(line, total - 1);
-                visibleSpanSeconds = (visible - 1) * dx;
-                return visibleSpanSeconds > 0;
+                visibleSpanSeconds = latestX - MirrorXLocked(line, first);
+                return !double.IsNaN(visibleSpanSeconds)
+                    && !double.IsInfinity(visibleSpanSeconds) && visibleSpanSeconds > 0;
             }
         }
 
