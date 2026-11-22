@@ -7636,6 +7636,14 @@ namespace Enf.OcsFFT.App.Views
             // The selected trigger owns its paired state for this run. A
             // previous setup/hold run must not leak into a later edge run.
             IPairedStreamTrigger segmentPair = trigger as IPairedStreamTrigger;
+            if (segmentPair != null && (segmentDataChannel < 0 || segmentDataChannel >= _sources.Length
+                || segmentDataChannel == segmentTriggerChannel || _sources[segmentDataChannel] == null))
+                throw new InvalidOperationException("Setup & hold requires a separate acquired data channel.");
+            bool anyIndexed = false;
+            for (int ch = 0; ch < _sources.Length; ch++)
+                if (_sources[ch] is IWireIndexedSampleSource) anyIndexed = true;
+            var indexedReader = anyIndexed
+                ? new TriggeredAcquisition.IndexedRoundReader(_sources, segmentTriggerChannel) : null;
             int pre = Math.Max(0, _preSamples);
             int post = Math.Max(1, _postSamples);
             var collector = new SegmentedCollector(trigger, pre, post, _segmentCount, 0, 0);
@@ -7654,7 +7662,7 @@ namespace Enf.OcsFFT.App.Views
             // R24: the segmented pull loop carries the same generation law
             while (!collector.Finished && !_stopTriggered && generation == _triggerGeneration)
             {
-                if (segmentPair != null
+                if (segmentPair != null && indexedReader == null
                     && _sources[segmentDataChannel].SamplesEmitted != _sources[segmentTriggerChannel].SamplesEmitted)
                 {
                     pairFault = "Setup & hold stopped: clock and data source indices are not aligned.";
@@ -7663,7 +7671,26 @@ namespace Enf.OcsFFT.App.Views
                 }
                 var chunks = new double[channels][];
                 bool exhausted = false;
-                if (segmentPair != null)
+                if (indexedReader != null)
+                {
+                    try
+                    {
+                        if (!indexedReader.TryRead(ChunkSize,
+                            delegate { return _stopTriggered || generation != _triggerGeneration; },
+                            out chunks)) break;
+                        exhausted = chunks[segmentTriggerChannel].Length == 0;
+                    }
+                    catch (WireCaptureDiscontinuityException ex)
+                    {
+                        // No Feed for the torn round. Previous fully aligned
+                        // segments remain in history; no queued companion is
+                        // paired to a trigger from the wrong wire position.
+                        pairFault = "Segmented stopped at an unpaired device wire span: " + ex.Message;
+                        collector.Stop(pairFault);
+                        break;
+                    }
+                }
+                else if (segmentPair != null)
                 {
                     // Pull the clock first: an empty live poll must not
                     // consume the data channel. Fill its real count from the
@@ -7778,7 +7805,8 @@ namespace Enf.OcsFFT.App.Views
                 int count = chunks[segmentTriggerChannel].Length;
                 if (segmentPair != null
                     && (chunks[segmentDataChannel].Length != count
-                        || _sources[segmentDataChannel].SamplesEmitted != _sources[segmentTriggerChannel].SamplesEmitted))
+                        || (indexedReader == null && _sources[segmentDataChannel].SamplesEmitted
+                            != _sources[segmentTriggerChannel].SamplesEmitted)))
                 {
                     pairFault = "Setup & hold stopped: data chunk is short or not index-aligned; no samples were substituted.";
                     collector.Stop(pairFault);

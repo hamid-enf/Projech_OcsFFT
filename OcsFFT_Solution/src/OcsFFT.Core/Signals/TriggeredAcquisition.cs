@@ -189,8 +189,9 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 var sibling = sources[i] as IndexedCaptureSource;
                 if (sibling == null) continue;
-                if (sibling.RoundStart != start || sibling.RoundEnd != trigger.RoundEnd)
-                    throw new WireCaptureDiscontinuityException("Trigger channels did not return the same device-index span; re-arming instead of pairing by count.");
+                if (!sibling.IsStillVerified || sibling.RoundStart != start
+                    || sibling.RoundEnd != trigger.RoundEnd)
+                    throw new WireCaptureDiscontinuityException("Trigger channels did not return the same verified device-index/rate span; refusing a count-only pair.");
             }
         }
 
@@ -212,6 +213,57 @@ namespace Enf.OcsFFT.Core.Signals
                 present++;
             }
             return present >= 2;
+        }
+
+        /// <summary>A sequence/segmented collector must see exactly the
+        /// same physical wire round on every channel, not count-equal
+        /// chunks made by Generate across a gap. Keep the indexed wrappers
+        /// across rounds so the last exclusive end survives each Feed.
+        /// A hole aborts the in-flight sequence rather than letting its
+        /// queued companions appear beside a different trigger index.</summary>
+        public sealed class IndexedRoundReader
+        {
+            private readonly ISampleSource[] _sources;
+            private readonly int _triggerChannel;
+            private bool _entryAligned;
+
+            public IndexedRoundReader(ISampleSource[] sources, int triggerChannel)
+            {
+                if (sources == null) throw new ArgumentNullException("sources");
+                if (triggerChannel < 0 || triggerChannel >= sources.Length || sources[triggerChannel] == null)
+                    throw new ArgumentOutOfRangeException("triggerChannel");
+                RequireCommonRate(sources, triggerChannel);
+                _sources = PrepareIndexedSources(sources);
+                if (!(_sources[triggerChannel] is IndexedCaptureSource))
+                    throw new ArgumentException("Segmented device capture requires indexed trigger and companion sources.", "sources");
+                _triggerChannel = triggerChannel;
+            }
+
+            public bool TryRead(int chunkSize, Func<bool> cancel, out double[][] chunks)
+            {
+                if (chunkSize < 1) throw new ArgumentOutOfRangeException("chunkSize");
+                chunks = new double[_sources.Length][];
+                if (!_entryAligned)
+                {
+                    EqualizeClocks(_sources, chunkSize, cancel);
+                    if (cancel != null && cancel()) return false;
+                    _entryAligned = true;
+                }
+                BeginIndexedRound(_sources);
+                double[] trigger;
+                if (!PullTriggerChunk(_sources[_triggerChannel], chunkSize, cancel, out trigger)) return false;
+                chunks[_triggerChannel] = trigger;
+                if (trigger.Length == 0) return true;
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    if (ch == _triggerChannel) continue;
+                    double[] sibling;
+                    if (!FillChunk(_sources[ch], trigger.Length, cancel, out sibling)) return false;
+                    chunks[ch] = sibling;
+                }
+                RequireIndexedRound(_sources, _triggerChannel, trigger.Length);
+                return true;
+            }
         }
 
         /// <summary>R20 (V2 S5-01): how long one wait slice lasts when a

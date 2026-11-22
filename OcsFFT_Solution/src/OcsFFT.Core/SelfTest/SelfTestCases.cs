@@ -20489,6 +20489,28 @@ namespace Enf.OcsFFT.Core
                     "wire trigger: closed low-rate decimation retains verified-pair provenance and raw clock");
                 one.Dispose(); two.Dispose();
             }
+            FakeDevice seqDevice = new FakeDevice();
+            DeviceStreamSource seqA = new DeviceStreamSource(seqDevice, "CH1", 48000, 32);
+            DeviceStreamSource seqB = new DeviceStreamSource(seqDevice, "CH2", 48000, 32);
+            seqDevice.Push(Frame(0, new[] {
+                new DeviceChannelData { ChannelId = "CH1", Unit = "V", Analog = new double[] { 0,1,2,3 } },
+                new DeviceChannelData { ChannelId = "CH2", Unit = "V", Analog = new double[] { 100,101,102,103 } }
+            }));
+            seqDevice.Push(Frame(4, "CH1", 4,5,6,7));
+            seqDevice.Push(Frame(6, "CH2", 106,107,108,109));
+            var sequence = new TriggeredAcquisition.IndexedRoundReader(
+                new ISampleSource[] { seqA, seqB }, 0);
+            double[][] seqRound;
+            bool firstRound = sequence.TryRead(4, null, out seqRound);
+            SelfTest.Check(firstRound && seqRound[0].Length == 4
+                && seqRound[1].Length == 4 && Near(seqRound[1][3], 103),
+                "segmented wire reader accepts equal physical [0,4) spans");
+            SelfTest.Check(SelfTest.Throws<WireCaptureDiscontinuityException>(delegate {
+                double[][] tornRound;
+                sequence.TryRead(4, null, out tornRound);
+            }), "segmented wire reader rejects CH2 [6,10) instead of labelling it CH1 [4,8)");
+            seqA.Dispose(); seqB.Dispose();
+
             FakeDevice devA = new FakeDevice(), devB = new FakeDevice();
             DeviceStreamSource clockA = new DeviceStreamSource(devA, "CH1", 48000, 16);
             DeviceStreamSource clockB = new DeviceStreamSource(devB, "CH1", 48000, 16);
