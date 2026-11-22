@@ -2950,7 +2950,8 @@ namespace Enf.OcsFFT.App.Views
         private static bool TryParseDouble(string text, out double value)
         {
             return double.TryParse((text ?? "").Trim(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out value);
+                CultureInfo.InvariantCulture, out value)
+                && !double.IsNaN(value) && !double.IsInfinity(value);
         }
 
         private static bool TryParseInt(string text, out int value)

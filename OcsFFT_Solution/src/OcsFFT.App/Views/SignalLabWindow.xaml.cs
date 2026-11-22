@@ -4995,32 +4995,47 @@ namespace Enf.OcsFFT.App.Views
             if (!int.TryParse(SimExportCountBox != null ? SimExportCountBox.Text.Trim() : "1024",
                 NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count < 16 || count > 262144)
             {
-                count = 1024;
+                if (SimExportStatusText != null) SimExportStatusText.Text = "Sample count must be an integer between 16 and 262144.";
+                return;
             }
 
-            double[] ch1;
-            double[] ch2 = null;
             int srcIdx = SimExportSourceCombo != null ? SimExportSourceCombo.SelectedIndex : 0;
-            if ((recipe.ChannelB != null || recipe.Kind == SignalRecipeKind.Iq) && (srcIdx == 1 || srcIdx == 2 || srcIdx == 3 || srcIdx == 4))
+            bool hasPair = recipe.ChannelB != null || recipe.Kind == SignalRecipeKind.Iq;
+            if (srcIdx == 1 && !hasPair)
             {
-                DualChannelSource dual = SignalFactory.CreatePair(recipe);
-                double[][] pair = dual.GeneratePair(count);
-                ch1 = pair[0];
-                ch2 = pair[1];
-                if (srcIdx == 1) { ch1 = ch2; ch2 = null; }
-                else if (srcIdx == 3) { ch1 = SignalLabDacPlanner.ComputeMath(ch1, ch2, SelectedMathOp()); ch2 = null; }
-            }
-            else
-            {
-                ch1 = SignalFactory.Create(recipe).Generate(count);
+                if (SimExportStatusText != null) SimExportStatusText.Text = "CH B is not enabled in the current recipe.";
+                return;
             }
 
-            Services.DspLabBridge.PublishStimulus(ch1, ch2, recipe.SampleRateHz,
-                "Signal Lab · " + recipe.Kind + " (" + count.ToString(CultureInfo.InvariantCulture) + " pts)");
-            Services.DspLabBridge.RequestOpenInstrument(WorkbenchInstruments.DspLab);
-            if (SimExportStatusText != null)
-                SimExportStatusText.Text = "Sent " + count.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
-                    + recipe.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz to DSP Lab.";
+            try
+            {
+                double[] ch1;
+                double[] ch2 = null;
+                if (hasPair && (srcIdx == 1 || srcIdx == 2 || srcIdx == 3 || srcIdx == 4))
+                {
+                    DualChannelSource dual = SignalFactory.CreatePair(recipe);
+                    double[][] pair = dual.GeneratePair(count);
+                    ch1 = pair[0];
+                    ch2 = pair[1];
+                    if (srcIdx == 1) { ch1 = ch2; ch2 = null; }
+                    else if (srcIdx == 3) { ch1 = SignalLabDacPlanner.ComputeMath(ch1, ch2, SelectedMathOp()); ch2 = null; }
+                }
+                else
+                {
+                    ch1 = SignalFactory.Create(recipe).Generate(count);
+                }
+
+                Services.DspLabBridge.PublishStimulus(ch1, ch2, recipe.SampleRateHz,
+                    "Signal Lab · " + recipe.Kind + " (" + count.ToString(CultureInfo.InvariantCulture) + " pts)");
+                Services.DspLabBridge.RequestOpenInstrument(WorkbenchInstruments.DspLab);
+                if (SimExportStatusText != null)
+                    SimExportStatusText.Text = "Sent " + count.ToString("N0", CultureInfo.InvariantCulture) + " samples @ "
+                        + recipe.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz to DSP Lab.";
+            }
+            catch (Exception ex)
+            {
+                if (SimExportStatusText != null) SimExportStatusText.Text = "Send to DSP Lab failed: " + ex.Message;
+            }
         }
 
         private void OnRunSigLabAa3Twin(object sender, RoutedEventArgs e)
