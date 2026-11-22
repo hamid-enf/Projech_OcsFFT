@@ -320,6 +320,8 @@ namespace LazyCaptureProbe
         }
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            _displayGroupCenterSeconds = 0; // an .enfcap is not the last live decimation group
+            RetireDeepMeasureForNewOwner();
             InvalidateSearchForNewWindow();
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
@@ -431,7 +433,7 @@ namespace LazyCaptureProbe
                 // EdgeTrigger.Find by the self-test).
                 string parseError = null;
                 int t = -1;
-                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+                IStreamTrigger fileTrigger = BuildMonoFileTrigger(fs, ref parseError);
                 if (fileTrigger != null && parseError == null)
                 {
                     try
@@ -872,23 +874,41 @@ namespace LazyCaptureProbe
 
         private void OnEnableToggled(object sender, RoutedEventArgs e)
         {
+            OnQuickPhaseSettingChanged(sender, e);
             if (_enable == null || _chanVisible == null) return;   // ctor/config-load order guard
-            // R255-a (the channel continuity law, BUG-013): the toggle is
-            // DISPLAY-ONLY while a run is live — the trace hides/shows
-            // instantly and the run KEEPS RUNNING (the old ConfigChanged()
-            // here stopped the whole scope: "I turn a channel off and must
-            // press Run again"). The channel is still acquired, measured
-            // and counted — hiding it must not lie about the wire. The
-            // DEVICE channel set is fixed at Run and renegotiated at the
-            // next Run (a channel unchecked at Run start simply does not
-            // stream — that is TryBuildSources' existing contract).
             SyncChannelVisibility();
-            // The file owns CH1 only. Do not leave its previous Zoom visible
-            // when that channel is hidden while the scope is stopped.
             RefreshFileZoom();
-            if (_running)
+            UpdateSampleTimeHint();
+            if (!_running) return;
+
+            int enabled = CountEnabledChannels();
+            if (enabled == 0)
             {
-                DisplayHint.Text = "Channel toggles are live: the trace hides, the run keeps running (the device channel set is renegotiated at the next Run).";
+                if (_idleZeroChannelRun)
+                {
+                    ConfigHint.Text = "Running (0 channels enabled — no data collected or streamed). Tick CH1 and/or CH2 to start acquisition.";
+                }
+                else
+                {
+                    StopForZeroChannelIdle();
+                }
+                return;
+            }
+
+            // Active run with >=1 enabled channel: reconfigure MCU + PC stream to match checkboxes.
+            if (!_idleZeroChannelRun)
+            {
+                Stop("Reconfiguring active channels…");
+            }
+            _idleZeroChannelRun = false;
+            int modeSel = Math.Max(0, ModeCombo.SelectedIndex);
+            if (modeSel == 1 || modeSel == 2)
+            {
+                StartTriggered(false);
+            }
+            else
+            {
+                StartRolling();
             }
         }
         private void SyncChannelVisibility()
@@ -966,48 +986,19 @@ namespace LazyCaptureProbe
             bool scaleFallback = false;
             int rescued = 0;
             int rescaled = 0;
-            int thinAfter = 0;          // R664: traces still under the 0.5 div readable bar
-            string thinNote = null;     // R664: and WHY the scale could not go finer
+            int thinAfter = 0;
+            string thinNote = null;
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
 
-                // Freshest RAW data (pre-transform domain = the V/div + Position
-                // domain): the last window if one exists, else the rolling tail.
-                // R126 (AS-01): the levels are ROBUST now — TopBase's
-                // two levels (finite-only since R125), not the raw
-                // extremes. The old min/max let one spike own the
-                // rescue arithmetic and blow the scale up; a true DC
-                // still reads top == base (span 0, the R282y branch).
                 double min = double.NaN, max = double.NaN;
                 double[] scan = null;
                 int scan0 = 0, scan1 = -1;
-                double[] window = _deepWindow[ch];
-                if (window != null && window.Length > 0)
-                {
-                    // R664 (row "AUTOSET"): THE WHOLE WINDOW, like Full
-                    // auto-set beside it. The old `window.Length - 4096`
-                    // made the two buttons read different data from the
-                    // same capture — on a 100 000-sample window the
-                    // rescue judged the last 4.1 % of it, so a trace whose
-                    // extremes live anywhere earlier was scaled from a
-                    // span it never showed. TopBase is one O(n) pass and
-                    // this runs once per button press.
-                    scan = window;
-                    scan0 = 0;
-                    scan1 = window.Length - 1;
-                }
-                else if ((_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0)
-                {
-                    // A stopped file owns only CH1; never auto-scale its
-                    // absent channels from a previous live ring.
-                    // R232: the ring's tail copy (the old List scan is gone
-                    // with the List — the ring never shifts)
-                    int n = _deepBuffer[ch].CopyTail(_statsTail);
-                    scan = _statsTail;
-                    scan0 = 0;
-                    scan1 = n - 1;
-                }
+                double dummyRate;
+                double baseFs = _activeSampleRate > 0 ? _activeSampleRate
+                    : (_sources[ch] != null ? _sources[ch].SampleRateHz : 1.0);
+                ReadAutoSetScan(ch, _running && !_triggerMode, baseFs, out scan, out scan0, out scan1, out dummyRate);
                 if (scan != null && scan1 >= scan0)
                 {
                     int finiteScan = 0;
@@ -1023,161 +1014,82 @@ namespace LazyCaptureProbe
                 }
                 if (double.IsNaN(min) || double.IsNaN(max)) continue;
 
-                // R282y (his FINAL Auto-set order: «نمیخوام اسکیل بندی و
-                // پوزیشن ایکس و وای رو [تغییر بده] ... چنل دو من دی سی بود
-                // و روی محور مینیمم صفر باید قرار بگیره ولی اتو سد عملا
-                // اوردش وسط»): a VISIBLE trace is NEVER touched — not its
-                // V/div, not its position (his DC stays at its true place
-                // on the graticule). Auto-set only RESCUES the invisible:
-                // a trace fully off the graticule comes back with the
-                // POSITION alone when its span fits, and only a span that
-                // cannot fit at any position forces a V/div change (the
-                // R56 accessibility fallback). Every change lands on the
-                // panel's own sliders — nothing hidden, nothing out of
-                // sync (his «همه چیز واقعی و ریال تایم باشه»).
                 int cur = (int)_vdiv[ch].Value;
                 if (cur < 0 || cur >= VdivValues.Length) cur = VdivValues.Length - 1;
+                double posDiv = _position[ch].Value;
                 double minDiv = min / VdivValues[cur];
                 double maxDiv = max / VdivValues[cur];
-                double posDiv = _position[ch].Value;
                 double onLow = minDiv - posDiv;
                 double onHigh = maxDiv - posDiv;
                 double spanDiv = maxDiv - minDiv;
-                // R664 (row "AUTOSET"): THE GRATICULE IS +/-4, NOT +/-4.5.
-                // The old test asked whether the trace's band intersects
-                // +/-4.5 divisions while the Y axis is pinned to
-                // +/-GraticuleHalfDivisions — so everything parked in the
-                // half-division just beyond either edge was declared
-                // "already on screen and readable" and left there. Measured:
-                // a 2.100 V DC at the shipped 500 mV/div draws at 4.20 div,
-                // which is OFF the glass, and Auto-set answered "every trace
-                // is already on screen — nothing touched". A tolerance on a
-                // RESCUE must make it keener, not blinder, so the test now
-                // uses the real half-height and the tolerance works inward.
                 bool visible = onHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
                     && onLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv;
-                // R282aa v3 (his bench: Auto-set «هیچ کاری انجام نمیده»
-                // after the never-touch law): a USEFUL trace is never
-                // touched — visible AND a readable span (>= 0.5 div), or
-                // an honest DC parked at its true place (span 0 — his
-                // R282y law). A VISIBLE-BUT-NEGLIGIBLE trace (< 0.5 div of
-                // span) is rescaled into readability at its own midline
-                // (a signal, not his DC — span 0 never enters that
-                // branch); an INVISIBLE trace rides the R282y rescue
-                // (verified position first, the scale only when nothing
-                // fits).
-                if (visible && (spanDiv >= 0.5 || spanDiv <= 0.0))
+                bool clipped = onHigh > GraticuleHalfDivisions + 0.15
+                    || onLow < -GraticuleHalfDivisions - 0.15;
+
+                // Keep user's vertical Position untouched; adjust V/div only when clipped,
+                // off-graticule, or too small to read comfortably.
+                if (!clipped && visible && (spanDiv >= 0.8 || spanDiv <= 0.0))
                 {
                     sawData = true;
-                    continue;   // useful (or an honest DC) — HIS trace, HIS settings
-                }
-                if (visible)
-                {
-                    // thin but on screen: rescale for readability — the
-                    // want fits BOTH the span and the offset (the R282z
-                    // law), so the clamp below lands visible by
-                    // construction
-                    double want = Math.Max(Math.Max((max - min) / 6.0,
-                        Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0), 1e-9);
-                    int best = VdivValues.Length - 1;
-                    for (int i = 0; i < VdivValues.Length; i++)
-                    {
-                        if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
-                    }
-                    double wantPos = Math.Max(-5.0, Math.Min(5.0,
-                        0.5 * (min + max) / VdivValues[best]));
-                    // R664 (row "AUTOSET"): REPORT WHAT WAS ACHIEVED, AND
-                    // COUNT ONLY WHAT MOVED. Two separate lies lived here.
-                    // (1) `rescaled++` and `any = true` fired even when the
-                    // chosen rung and position were the ones already set, so
-                    // Auto-set announced "1 trace(s) adjusted — 1 rescaled
-                    // into readability" having written nothing at all.
-                    // (2) `want` is floored by |midline|/4 so the position
-                    // stays inside the +/-5 div slider, which means the
-                    // achieved span is at most 4 x ripple/|offset|: a 10 mV
-                    // ripple on a +1.500 V rail lands 0.0200 div tall — and
-                    // the branch called that readability. Below the 0.5 div
-                    // bar the DC offset is what won, and it is named.
-                    double achievedDiv = (max - min) / VdivValues[best];
-                    bool moved = best != cur || wantPos != _position[ch].Value;
-                    _vdiv[ch].Value = best;
-                    _position[ch].Value = wantPos;
-                    sawData = true;
-                    if (moved)
-                    {
-                        any = true;
-                        rescaled++;
-                    }
-                    if (achievedDiv < 0.5)
-                    {
-                        thinAfter++;
-                        if (thinNote == null)
-                        {
-                            thinNote = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
-                                + " still spans " + achievedDiv.ToString("0.####", CultureInfo.InvariantCulture)
-                                + " div: its "
-                                + KnobFormat.Engineering(0.5 * (min + max), "V")
-                                + " offset holds the scale at "
-                                + KnobFormat.Engineering(VdivValues[best], "V")
-                                + "/div so the position stays reachable — AC-couple the channel "
-                                + "(or raise its external offset) to see the "
-                                + KnobFormat.Engineering(max - min, "V") + " on top of it";
-                        }
-                    }
                     continue;
                 }
-                // the POSITION rescue first — but it must be VERIFIED:
-                // a midline beyond the ±5 div slider (his DC parked far off
-                // the graticule) clamps and can still leave the trace
-                // outside; only a rescue that LANDS VISIBLE wins, anything
-                // else falls through to the scale
-                bool rescuedByPosition = false;
-                if (maxDiv - minDiv <= 8.0)
-                {
-                    double newPos = Math.Max(-5.0, Math.Min(5.0,
-                        0.5 * (minDiv + maxDiv)));
-                    double newLow = minDiv - newPos;
-                    double newHigh = maxDiv - newPos;
-                    // R664 (row "AUTOSET"): THE LANDING TEST IS THE GATE'S
-                    // TEST. While the gate asked +/-4.5 this one agreed with
-                    // it; now that the gate reads the real +/-4 graticule
-                    // with an inward tolerance, a rescue verified at +/-4.5
-                    // could report success with the trace still half a
-                    // division off the glass -- and the next press, judging
-                    // by the keener gate, would "rescue" it again, forever.
-                    // One law in both places: a rescue lands where the gate
-                    // can see it, or it falls through to the scale.
-                    if (newHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
-                        && newLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv)
-                    {
-                        _position[ch].Value = newPos;
-                        rescuedByPosition = true;
-                    }
-                }
-                if (!rescuedByPosition)
-                {
-                    // the position alone cannot bring it back (the span, or
-                    // the clamped midline) — the R56 scale fallback. The
-                    // needed V/div fits BOTH the span AND the OFFSET: a DC
-                    // parked far off the graticle (his far case) has a tiny
-                    // span and a huge midline — span/6 alone can never
-                    // reach it (the python sim caught this before shipping)
-                    double want = Math.Max(Math.Max((max - min) / 6.0,
-                        Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0), 1e-9);
-                    int best = VdivValues.Length - 1;
-                    for (int i = 0; i < VdivValues.Length; i++)
-                    {
-                        if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
-                    }
-                    _vdiv[ch].Value = best;
-                    cur = best;
-                    _position[ch].Value = Math.Max(-5.0, Math.Min(5.0,
-                        0.5 * (min + max) / VdivValues[cur]));
-                    scaleFallback = true;
-                }
+
+                int best = ChooseVdivIndexKeepingPosition(min, max, posDiv);
+                double achievedDiv = (max - min) / VdivValues[best];
+                bool moved = best != cur;
+                _vdiv[ch].Value = best;
                 sawData = true;
-                any = true;
-                rescued++;
+                if (moved)
+                {
+                    any = true;
+                    if (clipped || !visible) { rescued++; scaleFallback = true; }
+                    else rescaled++;
+                }
+                if (achievedDiv > 0.0 && achievedDiv < 0.5)
+                {
+                    thinAfter++;
+                    if (thinNote == null)
+                    {
+                        thinNote = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + " spans " + achievedDiv.ToString("0.####", CultureInfo.InvariantCulture)
+                            + " div at current offset — adjust Position or AC-couple the channel to zoom in";
+                    }
+                }
+            }
+
+            if (sawData)
+            {
+                if (_trigType > 0 && _trigType < _userEditedTrigFamily.Length && !_userEditedTrigFamily[_trigType])
+                {
+                    int tch = Math.Max(0, Math.Min(_deepWindow.Length - 1, _trigChannel));
+                    FitTriggerParametersForFamily(_trigType, tch, false);
+                    UpdateTriggerControls();
+                    if (_running && _triggerMode) ApplyTriggerOptionsLive();
+                }
+                _viewLocked = false;
+                ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
+                ApplyGraticule();
+                UpdateVerticalReadouts();
+                UpdateTriggerLevelMarker();
+                UpdateTriggerSignalStats();
+                if (!_running)
+                {
+                    RedrawFrozenRecord();
+                }
+                else if (_triggerMode)
+                {
+                    RedrawTriggeredVertical();
+                }
+                else if (DisplayMode == 0)
+                {
+                    PublishDrainInputs();
+                    _pullSpanOffsetSeconds = double.NaN;
+                    RenderRollingLiveView(true);
+                }
+                DrawMath();
+                UpdateViewBadge();
+                UpdateStatus();
             }
 
             // R282w: the stream restart is GONE. It existed for a V/div
@@ -1205,6 +1117,9 @@ namespace LazyCaptureProbe
         }
         private void OnOpenCapture(object sender, RoutedEventArgs e)
         {
+            // A file dialog also pumps dispatcher callbacks; retire the
+            // older preview before opening it, not only after a selection.
+            _logPreviewGeneration++;
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
@@ -1357,6 +1272,17 @@ namespace LazyCaptureProbe
         }
         private void RetireFileViewJobs()
         {
+            // A new file/log preview or run can leave _deepWindow holding a
+            // previous verified triggered pair. The preview's two static
+            // lines (and their equal lengths) cannot inherit its wire proof
+            // or an in-flight Quick Phase result from that previous owner.
+            _quickPhaseVerifiedWirePair = false;
+            _quickPhaseEpoch++;
+            _quickPhaseHasValue = false;
+            _stopHoldRefreshPending = false; // a new file/live/clear owner has its own view
+            // The bounded .enflog preview also runs on a worker. A retired
+            // screen owner must never be stopped/replaced by its late post.
+            _logPreviewGeneration++;
             _fileZoomPyramid.Retire();
             // A new owner, clear, live start or close must not retain the old
             // file Zoom's direct-copy buffer after its view has been retired.
@@ -1387,7 +1313,7 @@ namespace LazyCaptureProbe
             _deepEnvFailPath = null;
             _deepEnvFailMaxPoints = 0;
             _deepEnvFailMessage = null;
-            _deepGeneration++;   // a previous asynchronous analysis cannot repaint the new owner
+            RetireDeepMeasureForNewOwner();   // pending AND completed answers belong to the old view
         }
         private void BeginLiveView()
         {
@@ -1711,6 +1637,12 @@ namespace LazyCaptureProbe
             t0 = 0.0;
             source = "";
             refusal = null;
+            if (!_running && _stopHoldRefreshPending)
+            {
+                names = new string[0];
+                refusal = "Export: stopped HOLD is refreshing the retained window — export after the redraw.";
+                return new double[0][];
+            }
             if (!_running && _loadedCapture != null && !IsLazyFileCapture)
             {
                 if (_loadedCapture.Samples == null || _loadedCapture.Samples.Length == 0)
@@ -1752,18 +1684,80 @@ namespace LazyCaptureProbe
             }
             if (anyWindow && _triggerMode)
             {
-                // Last triggered window (all channels that produced one).
+                // Last triggered/AUTO record: the frozen output grid, not
+                // the raw ADC grid (HighRes has half as many samples/sec).
+                fs = RetainedTriggeredGridRate(_frozenRecordRateHz, _activeSampleRate);
+                int firstPreOut = 0;
                 for (int ch = 0; ch < _deepWindow.Length; ch++)
                 {
-                    if (_deepWindow[ch] == null || _deepWindow[ch].Length == 0) continue;
-                    channels.Add(_deepWindow[ch]);
+                    double[] window = _deepWindow[ch];
+                    if (window == null || window.Length == 0) continue;
+                    int preOut = _frozenPre[ch] - _frozenDrawnStart[ch];
+                    if (channels.Count > 0 && (window.Length != channels[0].Length || preOut != firstPreOut))
+                    {
+                        // A short triggered sibling can have fewer POST
+                        // samples (source exhausted). A stopped zoom can
+                        // also slice equal lengths from different starts.
+                        // The writers end-align, but the trigger origin
+                        // belongs to each window's START: neither case is
+                        // a shared row clock for CSV/JSON/MAT/WAV.
+                        names = new string[0];
+                        refusal = "Export refused: triggered channels have different lengths or trigger origins; end-aligning would mislabel sample times. Acquire a complete paired capture or disable one channel for a new capture.";
+                        return new double[0][];
+                    }
+                    if (channels.Count == 0) firstPreOut = preOut;
+                    channels.Add(window);
                     labels.Add("CH" + (ch + 1));
                 }
+                bool autoTail = string.Equals(_lastTriggerStatus, "AUTO (free-run)", StringComparison.Ordinal);
+                if (AutoExportPairIsUnverified(_lastTriggerStatus, channels.Count))
+                {
+                    // AUTO's channels were independently pulled. Even
+                    // equal length and pre-offset do NOT establish shared
+                    // wire indices. CSV/JSON/MAT/WAV row alignment would
+                    // silently invent simultaneous samples.
+                    names = new string[0];
+                    refusal = "Export refused: AUTO free-run channels have no verified common wire index. Export a single enabled channel or acquire a verified paired capture.";
+                    return new double[0][];
+                }
+                if (TriggeredExportPairNeedsIndexProof(channels.Count, _quickPhaseVerifiedWirePair))
+                {
+                    // Segmented queues, synthetic/file replay and history
+                    // restoration do not carry a verified shared raw grid.
+                    // A shared trigger offset cannot make CSV rows physical.
+                    names = new string[0];
+                    refusal = "Export refused: these triggered channels have no verified paired device wire index. Export one channel or acquire a verified two-channel trigger record.";
+                    return new double[0][];
+                }
                 t0 = _lastWindowT0;
-                source = "last triggered window";
+                source = autoTail ? "AUTO free-run window (single channel)" : "last triggered window";
             }
             else
             {
+                if (_triggerMode)
+                {
+                    // A previous AUTO/trigger record can remain in the
+                    // deep ring after its current window was retired. It
+                    // is not a rolling run or the capture now on screen.
+                    names = new string[0];
+                    refusal = "Export refused: no current triggered/AUTO window is available.";
+                    return new double[0][];
+                }
+                int populated = 0;
+                for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                    if (_deepBuffer[ch].Count > 0) populated++;
+                if (RollingExportPairNeedsIndexProof(populated))
+                {
+                    // The rolling deep rings have values but NO wire-index
+                    // ledger. The indexed chart mirror is display-scaled,
+                    // so it cannot silently replace these raw export rows.
+                    names = new string[0];
+                    refusal = "Export refused: rolling channels have no verified common wire-index rows in the raw deep buffers. Acquire one channel per export or use an indexed paired capture.";
+                    return new double[0][];
+                }
+                // Rolling deep rings hold acquired samples too; their
+                // export clock follows HighRes/decimation, not the dial.
+                fs = MeasurementRateHz();
                 for (int ch = 0; ch < _deepBuffer.Length; ch++)
                 {
                     if (_deepBuffer[ch].Count == 0) continue;
@@ -1777,11 +1771,29 @@ namespace LazyCaptureProbe
         }
         private void OnDeepMeasure(object sender, RoutedEventArgs e)
         {
+            // Even a REFUSED request supersedes a pending one. In particular,
+            // a no-data click must not be overwritten by its previous worker.
+            _deepGeneration++;
+            _deepResultOwned = false;
+            if (!_running && _stopHoldRefreshPending)
+            {
+                DeepMeasureSummary.Text = "DeepMeasure: stopped HOLD is refreshing the retained window — measure after the redraw.";
+                DeepMeasureList.ItemsSource = null;
+                return;
+            }
             int ch = Math.Max(0, Math.Min(_deepBuffer.Length - 1,   // R253: the two-channel law — the clamp rides the arrays, not a hard-coded 4
                 DeepChannelCombo.SelectedIndex));
+            if (_running && _displayHold)
+            {
+                // Acquired buffers continue to advance behind HOLD, but
+                // the chart does not. Analysing them as the frozen trace
+                // would assign a real result to the WRONG displayed data.
+                DeepMeasureSummary.Text = "DeepMeasure: HOLD freezes the display while acquisition continues; release Hold and wait for a new window before measuring.";
+                DeepMeasureList.ItemsSource = null;
+                return;
+            }
             if (!_running && IsLazyFileCapture && !_deepWindowFullRate)
             {
-                _deepGeneration++;   // retire any older asynchronous result, too
                 DeepMeasureSummary.Text = "DeepMeasure: the sparse file preview is not a full-rate window — use Go to sample first.";
                 DeepMeasureList.ItemsSource = null;
                 return;
@@ -1795,7 +1807,6 @@ namespace LazyCaptureProbe
             {
                 if (ch != 0)
                 {
-                    _deepGeneration++;
                     DeepMeasureSummary.Text = "DeepMeasure: an analog .enfcap file contains CH1 only.";
                     DeepMeasureList.ItemsSource = null;
                     return;
@@ -1807,7 +1818,6 @@ namespace LazyCaptureProbe
                     if (!_deepWindowFullRate || _deepWindowFileStart < 0
                         || _deepWindow[0] == null || _deepWindow[0].Length == 0)
                     {
-                        _deepGeneration++;
                         DeepMeasureSummary.Text = "DeepMeasure: choose Go to sample for a full-rate file window.";
                         DeepMeasureList.ItemsSource = null;
                         return;
@@ -1822,7 +1832,6 @@ namespace LazyCaptureProbe
                     data = _loadedCapture.Samples;
                     if (data == null || data.Length == 0)
                     {
-                        _deepGeneration++;
                         DeepMeasureSummary.Text = "DeepMeasure: this file has no samples.";
                         DeepMeasureList.ItemsSource = null;
                         return;
@@ -1839,21 +1848,29 @@ namespace LazyCaptureProbe
                 }
                 catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException)
                 {
-                    _deepGeneration++;
                     DeepMeasureSummary.Text = "DeepMeasure refused: " + ex.Message;
                     DeepMeasureList.ItemsSource = null;
                     return;
                 }
             }
-            else if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 0)
+            else if (_triggerMode)
             {
+                // AUTO may have filled the deep ring before the latest
+                // triggered capture lost this channel. That older ring is
+                // not the channel/window currently shown on the glass.
+                if (_deepWindow[ch] == null || _deepWindow[ch].Length == 0)
+                {
+                    DeepMeasureSummary.Text = "DeepMeasure: this channel has no samples in the current triggered window.";
+                    DeepMeasureList.ItemsSource = null;
+                    return;
+                }
                 data = _deepWindow[ch];
-                source = "last triggered window";
+                source = "triggered window snapshot at click (later captures may advance the screen)";
             }
             else if (_deepBuffer[ch].Count > 1)
             {
                 data = _deepBuffer[ch].ToArray();
-                source = "rolling buffer (since Run)";
+                source = "rolling buffer snapshot at click (since Run; not a live readout)";
                 // R19/V2 S7-01: the ring is the ACQUIRED (reshaped) stream —
                 // its clock is MeasurementRateHz(); the wire rate doubled
                 // every frequency and halved every period in HighRes. The
@@ -1902,7 +1919,8 @@ namespace LazyCaptureProbe
             // pattern); the picked arrays are stable snapshots (copies or
             // per-capture windows), safe to read off-thread.
             {
-                int generation = ++_deepGeneration;
+                int generation = _deepGeneration;
+                _deepResultOwned = true;
                 DeepMeasureSummary.Text = "analysing " + data.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples…";
                 DeepMeasureList.ItemsSource = null;
                 double[] snapshot = data;
@@ -2109,32 +2127,25 @@ namespace LazyCaptureProbe
             double t0 = 0.0;
             if (ModeCombo.SelectedIndex == 1 && _refSamples.Length > 1)
             {
-                string parseError = null;
-                IStreamTrigger trigger = BuildFileTrigger(_refFs, ref parseError);
-                long t = -1;
-                if (trigger != null && parseError == null)
+                string fingerprint = FileTriggerFingerprint();
+                if (!object.ReferenceEquals(_refAlignSamples, _refSamples)
+                    || !object.ReferenceEquals(_refAlignSeams, _refSeams)
+                    || _refAlignFs != _refFs || _refAlignFingerprint != fingerprint
+                    || (!_refAlignReady && !_refAlignPending))
+                    StartReferenceAlignment(_refSamples, _refSeams, _refFs, fingerprint);
+                if (_refAlignPending)
                 {
-                    try
-                    {
-                        // Never carry trigger state across this reference's
-                        // declared seams; a delayed rule reports its own
-                        // crossing position, not this confirmation index.
-                        var segmented = new SegmentedTrigger(trigger, _refSamples.Length, _refSeams);
-                        for (int i = 0; i < _refSamples.Length && t < 0; i++)
-                        {
-                            long hit = segmented.Feed(i, _refSamples[i]);
-                            if (hit >= 0) t = hit;
-                        }
-                    }
-                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
-                    {
-                        t = -1;
-                        _refTriggerNote = "Reference trigger scan refused: " + ex.Message;
-                    }
+                    // A pending question cannot be drawn at t=0 as if it
+                    // were an unaligned answer. Re-renders await ONE worker.
+                    ScopeChart.ClearLine(4);
+                    _refDisplayNote = "Reference: scanning full-rate trigger in the background; overlay pending.";
+                    UpdateTraceNotices();
+                    return;
                 }
-                else _refTriggerNote = "Reference trigger scan refused: "
-                    + (parseError ?? "The current trigger family could not be built.");
-                if (t >= 0)
+                if (_refAlignFailure != null)
+                    _refTriggerNote = "Reference trigger scan refused: " + _refAlignFailure;
+                long t = _refAlignHit;
+                if (t >= 0 && _refTriggerNote == null)
                 {
                     long window = WindowSamples(_refFs);
                     long wPre = window / 2;
@@ -2150,6 +2161,7 @@ namespace LazyCaptureProbe
                     }
                 }
             }
+            else if (_refAlignPending) RetireReferenceAlignment();
 
             // A refused alignment is not a zero-time reference. Do not hand
             // an observed non-finite value to the chart or leave an old line.
@@ -2192,6 +2204,10 @@ namespace LazyCaptureProbe
         }
         private void RetireReferenceRead()
         {
+            RetireReferenceAlignment();
+            _refAlignSamples = null;
+            _refAlignSeams = null;
+            _refAlignReady = false;
             _refReadGeneration++;
             _refReadPending = false;
             if (BeforeReferenceCancelLock != null) BeforeReferenceCancelLock();
@@ -2369,6 +2385,10 @@ namespace LazyCaptureProbe
         private void OnClear(object sender, RoutedEventArgs e)
         {
             Stop(null);
+            _liveSearchActive = false;
+            UpdateSearchLiveBadge();
+            _searchHasDisplayedResult = false;
+            _searchCriteria = null;
             ScopeChart.ClearAll();
             ResetDisplayBuffers();
             for (int ch = 0; ch < _measurements.Length; ch++)
