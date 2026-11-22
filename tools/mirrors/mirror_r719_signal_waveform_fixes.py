@@ -188,8 +188,15 @@ def main():
     stop = body(pump, "public void Stop()", stop="\n        public void Dispose")
     check("03c", "if (!producer.Join(250)) _abandoned = true;" in stop,
           "Stop records that it gave up rather than pretending the producer finished")
-    check("03d", "LateBlocks" in pump and "late block(s) arrived after stop" in pump,
-          "the accounting names the late blocks instead of showing a phantom queue")
+    # R719 follow-up: the static dead-surface sweep flagged LateBlocks as a
+    # property nothing names, because Accounting() read the FIELD directly
+    # and the property existed only for the doc string. The report now goes
+    # through the public surface, so the pin requires BOTH -- the count is
+    # exposed AND actually consumed.
+    check("03d", "long late = LateBlocks;" in pump
+          and "late block(s) arrived after stop" in pump,
+          "the accounting names the late blocks AND reaches them through the "
+          "public property (a field with a doc-only accessor is dead surface)")
     print("      the old failure: Generated stays below Drained+Dropped+Queued forever,")
     print("      and StopPlay snapshots exactly that moment")
 

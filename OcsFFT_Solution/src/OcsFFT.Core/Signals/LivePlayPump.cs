@@ -370,13 +370,19 @@ namespace Enf.OcsFFT.Core.Signals
         /// instead of being taken on trust.</summary>
         public string Accounting()
         {
-            long gen, drn, drp, q, un, uns, stl, debt, late;
+            long gen, drn, drp, q, un, uns, stl, debt;
             lock (_gate)
             {
                 gen = _generated; drn = _drained; drp = _dropped; q = _queuedSamples;
                 un = _underruns; uns = _underrunSamples; stl = _producerStalls;
-                debt = _pacingDebtSamples; late = _lateBlocks;
+                debt = _pacingDebtSamples;
             }
+            // R719 (F-03): read the late count through its PUBLIC property.
+            // The field was written and never named by anything but this
+            // string, so the static sweep rightly flagged the property as
+            // dead -- the honest fix is to make the report USE the surface
+            // the class exposes, not to add a second reader.
+            long late = LateBlocks;
             string s = gen.ToString("N0", CultureInfo.InvariantCulture) + " generated, "
                 + drn.ToString("N0", CultureInfo.InvariantCulture) + " drawn";
             if (q > 0) s += ", " + q.ToString("N0", CultureInfo.InvariantCulture) + " still queued";
