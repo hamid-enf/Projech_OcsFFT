@@ -990,10 +990,13 @@ namespace Enf.OcsFFT.App.Views
                 target.Table = result;
                 target.Fs = _chA.Fs;   // one clock (CombineLoop enforced it)
                 target.LengthText = result.Length.ToString(CultureInfo.InvariantCulture);
+                target.ScaleText = "1";
+                target.OffsetText = "0";
+                target.Invert = false;
+                target.RangeFit = false;
                 target.SourceNote = target.SourceNote + " · math "
                     + (op == '+' ? "A+B" : op == '-' ? "A-B" : "A*B");
-                if (intoB && _editingB) LengthBox.Text = target.LengthText;
-                if (!intoB && !_editingB) LengthBox.Text = target.LengthText;
+                if (intoB == _editingB) SetEditingChannel(_editingB);
                 UpdateOpButtons();
                 RenderAll();
                 HintText.Text = "Math: " + (op == '+' ? "A+B" : op == '-' ? "A-B" : "A*B")
@@ -3004,7 +3007,11 @@ namespace Enf.OcsFFT.App.Views
             int len = 256;
             TryParseDouble(SampleRateBox.Text, out fs);
             TryParseInt(LengthBox.Text, out len);
-            if (fs < 1000.0) fs = 100000.0;
+            if (fs < 1000.0)
+            {
+                fs = 100000.0;
+                if (SampleRateBox != null) SampleRateBox.Text = "100000";
+            }
             if (len < 64) len = 256;
             ArbStandardPulseResult res = PhaseZ3OfflineBenchAndScpiEngine.GenerateStandardArbWaveform(kind, len, fs);
             BuiltTable(useSincComp ? res.SincCompensatedVolts : res.WaveformVolts, fs, res.Summary);
@@ -3015,7 +3022,11 @@ namespace Enf.OcsFFT.App.Views
         {
             double fs = 100000.0;
             TryParseDouble(SampleRateBox.Text, out fs);
-            if (fs < 1000.0) fs = 100000.0;
+            if (fs < 1000.0)
+            {
+                fs = 100000.0;
+                if (SampleRateBox != null) SampleRateBox.Text = "100000";
+            }
             WaveletDenoiseAndMatchedAc2Result res = DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.28, 16.0);
             BuiltTable(res.DwtVisuShrinkClean, fs, res.Summary);
             HintText.Text = "AC2 DWT VisuShrink Denoised & Savitzky-Golay Pulse Loaded to ARB Buffer: " + res.Summary;
