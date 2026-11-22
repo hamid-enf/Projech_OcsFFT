@@ -93,7 +93,7 @@
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <UniformGrid Columns="2">
                             <Button x:Name="TrendButton" Content="Trend Vpp" Margin="0,0,3,3" Padding="4,2" FontSize="11" Click="OnTrendToggle"
-                                    ToolTip="The Vpp trend over the last 512 acquisitions, drawn on line 6 (the first enabled channel)." />
+                                    ToolTip="Vpp over the last 512 triggered records or rolling drain ticks, on a separate observation-index chart for the first active channel." />
                             <Button x:Name="RefAButton" Content="Ref A" Margin="3,0,0,3" Padding="4,2" FontSize="11" Click="OnRefACycle"
                                     ToolTip="Cycle: off -> store+show the frozen window -> live minus reference (the sample-aligned difference). Line 6." />
                             <Button x:Name="ZoomButton" Content="Zoom A–B" Margin="0,0,3,3" Padding="4,2" FontSize="11" Click="OnZoomToggle"
@@ -1931,6 +1931,17 @@
                               IsChecked="False" Checked="OnPyramidZoomPreviewChanged" Unchecked="OnPyramidZoomPreviewChanged"
                               ToolTip="Optional display-only preview; reserves up to 48 MiB of extra element payload (not a total RAM cap), and may hide mixed gap buckets. Measurements are unchanged." />
                     <controls:NativeScopeChart x:Name="ScopeZoomChart" Width="380" Height="140" />
+                </StackPanel>
+            </Border>
+            <!-- Trend values have their own index and physical-unit axes;
+                 they cannot be plotted as waveform seconds/divisions. -->
+            <Border x:Name="ScopeTrendPanel" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Margin="8,0,8,10" Background="#CC232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="4" Padding="4">
+                <StackPanel>
+                    <TextBlock x:Name="ScopeTrendTitle" Text="Vpp trend — observation index" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" Margin="4,2,4,3" />
+                    <controls:NativeScopeChart x:Name="ScopeTrendChart" Width="360" Height="140" />
                 </StackPanel>
             </Border>
             <!-- R75: quick-measure chips (stage 7.1) — live Vpp + frequency

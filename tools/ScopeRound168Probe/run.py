@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Baseline/current execution of scope panel fragments with synthetic UI and real Core.
+Not a WPF, dispatcher, acquisition device, or performance test."""
+import argparse,json,os,subprocess,sys,tempfile,shutil
+from pathlib import Path
+R=Path(__file__).resolve().parents[2];sys.path.insert(0,str(R/'tools/CaptureGapProbe'));from check_scope_stub import extract_method
+p=argparse.ArgumentParser();[p.add_argument('--'+k,required=True) for k in ('dotnet','csc','runtime-dir','core-dir')];p.add_argument('--native-lib-dir',default='');p.add_argument('--baseline',action='store_true');a=p.parse_args()
+def read(path):return subprocess.check_output(['git','show','b38a56e:'+path],cwd=R).decode('utf-8-sig') if a.baseline else (R/path).read_text(encoding='utf-8-sig')
+base='OcsFFT_Solution/src/';s=read(base+'OcsFFT.App/Views/OscilloscopeWindow.xaml.cs');wave=read(base+'OcsFFT.Core/Signals/WaveformMask.cs')
+whole='\n'.join(extract_method(s,k) for k in ('private bool MaskLibField(', 'private int WholeField('))
+ref=extract_method(s,'private void DrawReference()')
+trend=extract_method(s,'private void DrawTrend()')
+mask='\n'.join(extract_method(s,k) for k in ('private void DrawMaskOverlay(', 'private void DrawMaskBands('))
+if not a.baseline:mask+='\n'+extract_method(s,'private double MaskScreenOffset(')
+clear=extract_method(s,'private void OnClear(');start=clear.index('ResetDisplayBuffers();');end=clear.index('_loadedCapture = null;',start);clear=clear[start:end]
+old_stats='''double vpp = meter.Vpp; _acqStats[ch].Add(vpp); _trendRing[ch].Add(vpp);'''
+stats=extract_method(s,'private void RecordAcquisitionVpp(') if not a.baseline else 'private void RecordAcquisitionVpp(int ch, RunningMeasurements meter) { '+old_stats+' }'
+proc=extract_method(s,'private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,');start=proc.index('bool rawSeamBefore =');end=proc.index('if (rawSeamBefore)',start);grid=proc[start:end]+'return rawSeamBefore;'
+identity=extract_method(s,'private struct DrainGridIdentity')+'\n'+extract_method(s,'private static bool AdvanceDrainGrid(') if not a.baseline else 'private struct DrainGridIdentity { public int Dummy; }'
+quantity=extract_method(s,'private static bool TryCurrentLinearQuantity(') if not a.baseline else r'''private static bool TryCurrentLinearQuantity(double scale,double offset,out ChannelQuantity quantity){quantity=new ChannelQuantity{Kind=QuantityKind.Current,Unit="A",ShuntOhms=.1,AmpGain=1.0/(.1*scale),AmpOffsetVolts=-offset/scale};return true;}'''
+config=extract_method(s,'private void OnChannelConfigChanged(');qchange=extract_method(s,'private void OnChannelQuantityChanged(')
+if a.baseline:
+ assert 'ch == _trigChannel' in config and 'Interlocked.Increment(ref _triggerArmRevision)' in config and 'Interlocked.Increment(ref _triggerArmRevision)' not in qchange
+ arm='private void InvalidateTriggerForFrontEnd(int ch) { if (_running && _triggerMode && !_segmented && ch == _trigChannel) System.Threading.Interlocked.Increment(ref _triggerArmRevision); }'
+else:
+ arm=extract_method(s,'private void InvalidateTriggerForFrontEnd(')
+ assert 'InvalidateTriggerForFrontEnd(ch);' in qchange and qchange.rindex('InvalidateTriggerForFrontEnd(ch);')>qchange.rindex('ConfigureQuantity(')
+ assert 'InvalidateTriggerForFrontEnd(ch);' in config
+assert 'RecordAcquisitionVpp(ch, _measurements[ch]);' in s if not a.baseline else '_acqStats[ch].Add(_measurements[ch].Vpp);' in s
+print('Quantity callback invalidates after configure:', not a.baseline,flush=True)
+code=r'''using System;using System.Collections.Generic;using System.Globalization;using Enf.OcsFFT.Core.Signals;using Enf.OcsFFT.Core.Units;using Enf.OcsFFT.Core.Capture;
+namespace Enf.OcsFFT.Charting.Views {public enum AxisTickStyle{Plain,Si}}
+class Label{public string Text="";public object Foreground;}class TextBox{public string Text="";}class Combo{public int SelectedIndex;}class Check{public bool? IsChecked=true;public string Text="0, 1, -1, 1";}static class Brushes{public static object IndianRed;}
+class Shape {public Label MaskStatusText=new Label();public int Parse(string x){return WholeField(new TextBox{Text=x},"cycles");}/*WHOLE*/}
+class FakeChart {public double[] x,y,rs,re;public string xtitle,ytitle;public bool cleared;public void ClearAll(){x=y=null;cleared=true;}public void ClearLine(int n){x=y=null;cleared=true;}public void SetAxisStyle(string x,string y,Enf.OcsFFT.Charting.Views.AxisTickStyle a,Enf.OcsFFT.Charting.Views.AxisTickStyle b){xtitle=x;ytitle=y;}public void SetAxisAutoRange(bool a,bool b){}public void SetParametricData(int n,double[] xx,double[] yy){x=(double[])xx.Clone();y=(double[])yy.Clone();cleared=false;}public void SetRegionMarkers(double[] x,double[] y,string[] z){rs=x;re=y;}public void ClearPointMarkers(string s){} public void SetCaptureSparseData(int line,double[] x,double[] y){SetParametricData(line,x,y);}public void SetLineData(int line,double[] y,double fs,double t0,int n){this.y=y;this.x=new[]{t0};cleared=false;}public int SetCaptureTraceData(int line,double[] y,double fs,double t0,int n,int[] seams){this.y=y;return 0;}}
+class Overlay {const int MaskOverlayLine=2;public Check MaskCheck=new Check(),MaskSegmentsBox=new Check();public Combo MaskChannelCombo=new Combo();public bool _maskValid=true;public string _maskOverlaySignature="";public double[] _chanSkew={.02};public double xpos=.1;public FakeChart ScopeChart=new FakeChart();public List<MaskSegment> _maskSegments=new List<MaskSegment>{new MaskSegment{StartSeconds=0,EndSeconds=1,MinValue=-1,MaxValue=1}};double VdivOf(int c){return 1;}double PositionOf(int c){return 0;}double XPosSeconds(int c){return xpos;}public void Run(){DrawMaskOverlay();}/*MASK*/}
+class Trend {public FakeChart ScopeChart=new FakeChart(),ScopeTrendChart=new FakeChart();public Label ScopeTrendTitle=new Label();public bool _triggerMode;public ScopeAcquisition.DeepRing[] _trendRing={new ScopeAcquisition.DeepRing(512)};int FirstEnabledChannel(){return 0;}string DisplayDataUnit(int ch){return "A";}public void Run(){DrawTrend();}/*TREND*/}
+class Stats {public AcquisitionStats[] _acqStats={new AcquisitionStats()};public ScopeAcquisition.DeepRing[] _trendRing={new ScopeAcquisition.DeepRing(512)};public void Run(RunningMeasurements m){RecordAcquisitionVpp(0,m);}/*STATS*/}
+class Grid {public long[] _tapRawWireEnd={-1},_tapWireRatio={0};public double[] _tapWireRate={0};public int ch=0;public long wireStart;public bool haveWireStart;/*IDENTITY*/ private DrainGridIdentity[] _drainGridIdentity=new DrainGridIdentity[1];public bool Run(double expectedRate,long expectedRatio,AcquireMode mode,int depth,bool indexed){haveWireStart=indexed;var geo=new Geo{AcquireMode=mode,AvgCount=depth};/*GRID*/}class Geo{public AcquireMode AcquireMode;public int AvgCount;}public void SetIndexedPrevious(double rate,long ratio){_tapRawWireEnd[0]=10;wireStart=10;_tapWireRate[0]=rate;_tapWireRatio[0]=ratio;}}
+class Front {public bool _running=true,_triggerMode=true,_segmented=false;public int _trigChannel=0,_trigType=11,_setupHoldDataChannel=1,_triggerArmRevision;public void Run(int ch){InvalidateTriggerForFrontEnd(ch);}/*ARM*/ /*QUANTITY*/ public bool Test(double s,double o,out ChannelQuantity q){return TryCurrentLinearQuantity(s,o,out q);}}
+class Profile{public int ScopeMaxPointsPerRender=100;}class Reference {public double[] _refSamples={0,1,0,1};public long[] _refIndices;public int[] _refSeams=new int[0];public double _refFs=1;public bool _refSparseProtected,_refAlignReady=true,_refAlignPending;public int _refSparseHiddenBuckets,_refSparseEdgeBreakBuckets;public double[] _refAlignSamples;public int[] _refAlignSeams;public double _refAlignFs=1;public string _refAlignFingerprint="x",_refTriggerNote,_refDisplayNote,_refAlignFailure;public long _refAlignHit;public Combo ModeCombo=new Combo{SelectedIndex=1};public Label ConfigHint=new Label();public FakeChart ScopeChart=new FakeChart();public Profile _profile=new Profile();public Reference(long t){_refAlignHit=t;_refAlignSamples=_refSamples;_refAlignSeams=_refSeams;}void UpdateTraceNotices(){}double VdivOf(int c){return 1;}double PositionOf(int c){return 0;}string FileTriggerFingerprint(){return "x";}void StartReferenceAlignment(double[] a,int[] b,double f,string x){throw new Exception("unexpected scan");}void RetireReferenceAlignment(){}long WindowSamples(double f){return 4;}public void Run(){DrawReference();}/*REF*/}
+class Button{public object Content;}class Clear {public string _maskOverlaySignature;public AcquisitionStats[] _acqStats={new AcquisitionStats()};public ScopeAcquisition.DeepRing[] _trendRing={new ScopeAcquisition.DeepRing(4)};public RunningMeasurements[] _measurements={new RunningMeasurements()};public double[] _refA={1,2};public int _refAState=1;public bool _refAExpired=true;public Button RefAButton=new Button();public Label StatsReadoutText=new Label{Text="old"};public FakeChart ScopeTrendChart=new FakeChart();void ResetDisplayBuffers(){}/*RESET*/public void Run(){/*CLEAR*/}}
+class P{static void Check(bool b,string m){if(!b)throw new Exception(m);}static int Main(){
+ bool infinityRefused=false;int fail=-1;try{var mask=new WaveformMask(new[]{new MaskSegment{StartSeconds=0,EndSeconds=1,MinValue=-1,MaxValue=1}});fail=mask.Evaluate(new[]{double.PositiveInfinity},1,0).FailCount;}catch(ArgumentException){infinityRefused=true;}
+ var shape=new Shape();int big=shape.Parse("1e20");bool hugeLabeled=shape.MaskStatusText.Text.Contains("INVALID");
+ var ov=new Overlay();ov.Run();double ox=ov.ScopeChart.x[0],rx=ov.ScopeChart.rs[0];ov.xpos=.2;ov.Run();double moved=ov.ScopeChart.x[0];
+ var tr=new Trend();tr._trendRing[0].Add(1);tr._trendRing[0].Add(2);tr.Run();var stale=new Trend();stale._trendRing[0].Add(1);stale.ScopeTrendChart.SetParametricData(0,new double[]{0,1},new double[]{5,6});stale.Run();bool staleCleared=stale.ScopeTrendChart.cleared;bool trendMain=tr.ScopeChart.x!=null,trendOwn=tr.ScopeTrendChart.x!=null;string axis=tr.ScopeTrendChart.xtitle;
+ var met=new RunningMeasurements();met.Add(new[]{double.NaN,double.PositiveInfinity});var st=new Stats();st.Run(met);long n=st._acqStats[0].Count;met.Add(new[]{1.0,2.0});st.Run(met);long valid=st._acqStats[0].Count;
+ var g=new Grid();bool initial=g.Run(1000,1,AcquireMode.Sample,16,false),unindexed=g.Run(500,2,AcquireMode.HighRes,16,false);var gi=new Grid();gi.Run(1000,1,AcquireMode.Sample,16,true);gi.SetIndexedPrevious(1000,1);bool mode=gi.Run(1000,1,AcquireMode.PeakDetect,16,true);
+ var front=new Front();front.Run(1);int paired=front._triggerArmRevision;var voltage=new Front();voltage._trigType=0;voltage.Run(1);int unrelated=voltage._triggerArmRevision;ChannelQuantity q;bool accepted=front.Test(1e-320,1.0,out q);bool throws=false;try{new ScopeChannel().ConfigureQuantity(q,1,ChannelCoupling.DC,false,false);}catch(ArgumentException){throws=true;}
+ var miss=new Reference(-1);miss.Run();bool missed=miss.ScopeChart.y!=null;var hit=new Reference(2);hit.Run();bool got=hit.ScopeChart.y!=null;
+ var clr=new Clear();clr._acqStats[0].Add(1);clr._trendRing[0].Add(1);clr.Run();long leftover=clr._acqStats[0].Count;bool oldRef=clr._refA!=null;
+ Console.WriteLine("short trend leaves stale geometry={0}; ",staleCleared);Console.WriteLine("inf refused={0} fail={1}; whole={2} labeled={3}; mask x/region={4:R}/{5:R} moved={6:R}; trend main/own={7}/{8}, axis={9}; all-gap count={10}, finite count={11}; grid initial/unindexed/mode={12}/{13}/{14}; paired rev={15}, unrelated={16}; extreme accepted/throws={17}/{18}; miss/hit drawn={19}/{20}; clear stats/ref={21}/{22}",infinityRefused,fail,big,hugeLabeled,ox,rx,moved,trendMain,trendOwn,axis,n,valid,initial,unindexed,mode,paired,unrelated,accepted,throws,missed,got,leftover,oldRef);
+#if BASELINE
+ Check(!staleCleared&&!infinityRefused&&fail==1&&!hugeLabeled&&ox==0&&rx==0&&moved==0&&trendMain&&!trendOwn&&n==1&&valid==2&&!initial&&!unindexed&&!mode&&paired==0&&unrelated==0&&accepted&&throws&&missed&&got&&leftover==1&&oldRef,"baseline");
+#else
+ Check(staleCleared&&infinityRefused&&hugeLabeled&&Math.Abs(ox-.12)<1e-12&&Math.Abs(rx-.12)<1e-12&&Math.Abs(moved-.22)<1e-12&&!trendMain&&trendOwn&&axis=="Observation index"&&n==0&&valid==1&&!initial&&unindexed&&mode&&paired==1&&unrelated==0&&!accepted&&throws&&!missed&&got&&leftover==0&&!oldRef,"current");
+#endif
+ return 0;}}
+'''
+reset=extract_method(s,'private void ResetAcquisitionMeters(')
+for k,v in {'/*WHOLE*/':whole,'/*MASK*/':mask,'/*TREND*/':trend,'/*STATS*/':stats,'/*IDENTITY*/':identity,'/*GRID*/':grid,'/*ARM*/':arm,'/*QUANTITY*/':quantity,'/*REF*/':ref,'/*CLEAR*/':clear,'/*RESET*/':reset}.items():code=code.replace(k,v)
+rt=Path(a.runtime_dir);core=Path(a.core_dir)/'Enf.OcsFFT.Core.dll';env=dict(os.environ,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT='1');env['LD_LIBRARY_PATH']=a.native_lib_dir+(':'+env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')
+# The probe supplies WaveformMask itself from the chosen commit. The Core DLL
+# also contains that type; the source definition deliberately wins (CS0436).
+with tempfile.TemporaryDirectory(prefix='scope-r168-') as d:
+ o=Path(d);shutil.copy(core,o/core.name);(o/'P.cs').write_text(code);(o/'Wave.cs').write_text(wave);(o/'probe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions':{'tfm':'netcoreapp3.1','framework':{'name':'Microsoft.NETCore.App','version':rt.name}}}))
+ cmd=[a.dotnet,a.csc,'-nologo','-nowarn:0649,0436','-nostdlib+','-target:exe','-out:'+str(o/'probe.dll'),'-r:'+str(core)]+(['-define:BASELINE'] if a.baseline else [])+['-r:'+str(f) for f in rt.glob('*.dll')]+[str(o/'P.cs'),str(o/'Wave.cs')];subprocess.run(cmd,env=env,check=True);subprocess.run([a.dotnet,str(o/'probe.dll')],env=env,check=True)

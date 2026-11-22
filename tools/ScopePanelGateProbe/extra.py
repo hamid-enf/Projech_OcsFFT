@@ -34,7 +34,7 @@ class Redraw {
  public bool _triggerMode=true,_displayHold=false,_running=false;public int DisplayMode=0;public double _activeSampleRate=1000,_displayGroupCenterSeconds=0;
  public double[][] _deepWindow={new double[50]}; public object[] _sources={new object()};public int[] _frozenPre={30},_frozenDrawnStart={5};public bool[] _chanVisible={true};public Chart ScopeChart=new Chart();public Profile _profile=new Profile(); public Check MaskCheck=null;
  double XPosSeconds(int ch){return .01;} double StaticWindowRateHz(){return 500;} double[] Transform(int ch,double[] x){return x;}
- void DrawMath(){} void UpdateCursorReadout(){} void DrawReference(){} void UpdateAnalysisOverlays(){} void UpdateTriggerLevelMarker(){} void DrawMaskOverlay(){}
+ void DrawMask(bool forceMarkers=false){} void DrawMath(){} void UpdateCursorReadout(){} void DrawReference(){} void UpdateAnalysisOverlays(){} void UpdateTriggerLevelMarker(){} void DrawMaskOverlay(){}
  public void Run(){RedrawTriggeredVertical();}
 /*REDRAW*/ }
 class Program {static int Main(){

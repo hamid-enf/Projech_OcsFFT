@@ -18,7 +18,7 @@ if not a.baseline: methods+='\n'+extract_method(s,'private bool TryCopyContinuou
 code=r'''using System;using System.Collections.Generic;using System.Globalization;using Enf.OcsFFT.Core.Signals;using Enf.OcsFFT.Core.Units;
 class RoutedEventArgs{} class SelectionChangedEventArgs{} class TextBlock{public string Text;} class Button{public object Content;} class Combo{public int SelectedIndex;}
 class Chart {public double[] data; public bool TryGetDrawnWindow(int ch,out double latest,out double span){latest=1;span=1;return true;}public void ClearLine(int ch){data=null;} public void SetParametricData(int ch,double[] x,double[] y){data=(double[])y.Clone();}}
-class Harness {
+class Harness {public bool _displayHold,IsChartRenderMuted=true;public int DisplayMode;
  public double[] _refA,_refAxScratch,_refALiveScratch,_refADiffScratch,_refAPlotScratch;public int _refACh,_refAState,_refAPre;public double _refARateHz,_refAGroupCenterSeconds,_displayGroupCenterSeconds;
  public bool _triggerMode=true,_refAFromWindow,_refAExpired,_trendOn;public AcquireMode _refAAcqMode,_acquireMode;
  public double[][] _deepWindow={null};public double[] _chanSkew={0};public int[] _frozenPre={25},_frozenDrawnStart={0}; public ScopeAcquisition.DeepRing[] _deepBuffer={new ScopeAcquisition.DeepRing(200)};public int _displayWindowSamples=100;public object _deepContinuityGate=new object();public long[] _deepFedTotalR65={0},_deepDroppedSeamR65={-1};public Queue<long>[] _deepSeamsR65={new Queue<long>()};

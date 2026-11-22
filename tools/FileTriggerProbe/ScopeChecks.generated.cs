@@ -1453,6 +1453,8 @@ namespace FileTriggerProbe
                 if (_refAlignFailure != null)
                     _refTriggerNote = "Reference trigger scan refused: " + _refAlignFailure;
                 long t = _refAlignHit;
+                if (t < 0 && _refTriggerNote == null)
+                    _refTriggerNote = "Reference trigger not found; no aligned overlay is available.";
                 if (t >= 0 && _refTriggerNote == null)
                 {
                     long window = WindowSamples(_refFs);
@@ -1467,6 +1469,7 @@ namespace FileTriggerProbe
                         viewStart = (int)start;
                         t0 = -(t - start) / _refFs;
                     }
+                    else _refTriggerNote = "Reference trigger window is too short to align.";
                 }
             }
             else if (_refAlignPending) RetireReferenceAlignment();
@@ -1520,10 +1523,17 @@ namespace FileTriggerProbe
             ScopeChart.ClearAll();
             _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             ResetDisplayBuffers();
+            ResetAcquisitionMeters();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
             }
+            // Clear retires both reference owners, not only the file-backed
+            // line. Otherwise a later capture can resurrect an old Ref A.
+            _refA = null;
+            _refAState = 0;
+            _refAExpired = false;
+            if (RefAButton != null) RefAButton.Content = "Ref A";
             _loadedCapture = null;
             _rollingFrozenTraceNote = null;
             _fileTraceNote = null;

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / WaveformMask.cs
 // ---------------------------------------------------------------------------
 // R119 (Epoch 3.1): the time-domain PASS/FAIL mask (the A3 delta) — the
@@ -15,8 +15,8 @@
 //   * gaps between segments are LEGAL — a sample in a gap is OUTSIDE the
 //     mask: counted, never judged, never a failure (not evaluated is not
 //     passed silently — OutsideCount says so);
-//   * a NaN sample INSIDE a segment is a hard error (a mask cannot judge
-//     NaN); a NaN sample in a gap is never evaluated and is fine;
+//   * a non-finite sample INSIDE a segment is a hard error (a mask cannot
+//     judge it); a non-finite sample in a gap is never evaluated;
 //   * the failure list is capped (4096) for memory honesty on 10M-sample
 //     captures — FailCount is the TRUTH, the list is a bounded sample of
 //     it, and FirstFailure is always exact.
@@ -159,11 +159,11 @@ namespace Enf.OcsFFT.Core.Signals
                 }
 
                 double value = samples[i];
-                if (double.IsNaN(value))
+                if (double.IsNaN(value) || double.IsInfinity(value))
                 {
                     throw new ArgumentException("Sample " + i + " (t="
                         + time.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)
-                        + "s) is NaN — a mask cannot judge NaN.");
+                        + "s) is non-finite — a mask cannot judge it.");
                 }
                 MaskSegment segment = _segments[found];
                 if (value >= segment.MinValue && value <= segment.MaxValue)

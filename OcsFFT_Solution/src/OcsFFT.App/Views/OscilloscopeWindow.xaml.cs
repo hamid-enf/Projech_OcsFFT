@@ -809,6 +809,31 @@ namespace Enf.OcsFFT.App.Views
         // own lock alone cannot synchronize the separate position ledger.
         private readonly object _deepContinuityGate = new object();
         private long[] _deepDroppedSeamR65;
+        // The source can lack wire indices; its acquired geometry still
+        // has epochs. This identity is owned by the drain, per channel.
+        private struct DrainGridIdentity
+        {
+            public bool HasValue;
+            public double Rate;
+            public long Ratio;
+            public AcquireMode Mode;
+            public int Depth;
+        }
+        private DrainGridIdentity[] _drainGridIdentity;
+
+        private static bool AdvanceDrainGrid(ref DrainGridIdentity old, double rate,
+            long ratio, AcquireMode mode, int depth)
+        {
+            int effectiveDepth = mode == AcquireMode.Average || mode == AcquireMode.Envelope ? depth : 0;
+            bool changed = old.HasValue && (old.Rate != rate || old.Ratio != ratio
+                || old.Mode != mode || old.Depth != effectiveDepth);
+            old.HasValue = true;
+            old.Rate = rate;
+            old.Ratio = ratio;
+            old.Mode = mode;
+            old.Depth = effectiveDepth;
+            return changed;
+        }
 
         // R282at-B46 (the stage-C verdict instrument): OCSFFT_CHART_SINK=off
         // severs the SciChart data path (the stream render pass + the heals)
@@ -2068,6 +2093,16 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // The armed comparator caches raw thresholds for both inputs of a
+        // setup/hold trigger, not only its clock channel. Segmented runs
+        // deliberately retain their armed settings until the next run.
+        private void InvalidateTriggerForFrontEnd(int ch)
+        {
+            if (_running && _triggerMode && !_segmented
+                && (ch == _trigChannel || (_trigType == 11 && ch == _setupHoldDataChannel)))
+                System.Threading.Interlocked.Increment(ref _triggerArmRevision);
+        }
+
         private void OnChannelQuantityChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_chanCfg == null) return;
@@ -2111,6 +2146,9 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
+            // TextChanged may have run before ConfigureQuantity completed,
+            // or may not have fired if both displayed values were unchanged.
+            InvalidateTriggerForFrontEnd(ch);
             UpdateChannelUnitLabels();
             UpdateVerticalReadouts();
             UpdateTriggerLevelMarker();
@@ -2217,7 +2255,7 @@ namespace Enf.OcsFFT.App.Views
             // like the trace and the level marker above it. The verdict
             // itself is deliberately NOT recomputed -- after this round it
             // no longer depends on V/div or position at all.
-            if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMaskOverlay();
+            if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMask(true);
             UpdateCursorReadout();
         }
 
@@ -3203,6 +3241,24 @@ namespace Enf.OcsFFT.App.Views
         /// retired — each channel's front-end controls live in ITS OWN panel,
         /// so the channel index comes from WHICH panel fired. No selector
         /// dance, no loading states: the panels ARE the two channels.</summary>
+        private static bool TryCurrentLinearQuantity(double scale, double offset, out ChannelQuantity quantity)
+        {
+            quantity = new ChannelQuantity
+            {
+                Kind = QuantityKind.Current,
+                Unit = "A",
+                ShuntOhms = 0.1,
+                AmpGain = 1.0 / (0.1 * scale),
+                AmpOffsetVolts = -offset / scale
+            };
+            double actualScale = quantity.ToScale();
+            double actualOffset = quantity.ToDisplayOffset();
+            return actualScale > 0 && !double.IsInfinity(actualScale)
+                && !double.IsNaN(actualOffset) && !double.IsInfinity(actualOffset)
+                && !double.IsInfinity(quantity.AmpGain) && quantity.AmpGain > 0
+                && !double.IsInfinity(quantity.AmpOffsetVolts);
+        }
+
         private void OnChannelConfigChanged(object sender, RoutedEventArgs e)
         {
             // during InitializeComponent _chanCfg is still null (the arrays
@@ -3254,6 +3310,8 @@ namespace Enf.OcsFFT.App.Views
                 // grid — an epoch split one way, a backward drop the
                 // other (the calibration knob could LOSE data).
                 ScopeChart.SetLineSkew(ch, _chanSkew[ch]);
+                if (!_displayHold && _triggerMode && DisplayMode == 0 && MaskCheck != null && MaskCheck.IsChecked == true)
+                    DrawMask(true); // placement redraw; not a new verdict
                 if (oldSkew != _chanSkew[ch] && SearchStatusText != null
                     && (TrigChannelCombo == null || Math.Max(0, TrigChannelCombo.SelectedIndex) == ch)
                     && (_searchHasDisplayedResult || _liveSearchBusy || _liveSearchPending))
@@ -3305,26 +3363,21 @@ namespace Enf.OcsFFT.App.Views
             {
                 ComboBox qCombo = ch == 0 ? Ch1QuantityCombo : Ch2QuantityCombo;
                 bool isCurrent = qCombo != null && qCombo.SelectedIndex == 1;
-                ChannelQuantity q = isCurrent
-                    ? new ChannelQuantity
-                    {
-                        Kind = QuantityKind.Current,
-                        Unit = "A",
-                        ShuntOhms = 0.1,
-                        AmpGain = scale > 0.0 ? 1.0 / (0.1 * scale) : 50.0,
-                        AmpOffsetVolts = scale > 0.0 ? -offset / scale : 0.0
-                    }
-                    : ChannelQuantity.Voltage(scale, offset);
+                ChannelQuantity q = null;
+                if (isCurrent && !TryCurrentLinearQuantity(scale, offset, out q))
+                {
+                    if (DisplayHint != null)
+                        DisplayHint.Text = "CH" + (ch + 1) + " current scale/offset cannot be represented — keeping the previous front end.";
+                    return;
+                }
+                if (!isCurrent) q = ChannelQuantity.Voltage(scale, offset);
                 _chanCfg[ch].ConfigureQuantity(q, probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true);
             }
             UpdateChannelUnitLabels();
             UpdateVerticalReadouts();
             if (_tapProducer != null) ScopeTapHub.TrySetChannelUnits(_tapProducer, ActiveChannelUnits());
             else ScopeTapHub.SetChannelUnits(ActiveChannelUnits());
-            if (_running && _triggerMode && !_segmented && ch == _trigChannel)
-            {
-                System.Threading.Interlocked.Increment(ref _triggerArmRevision);
-            }
+            InvalidateTriggerForFrontEnd(ch);
             if (DisplayHint != null)
             {
                 DisplayHint.Text = "CH" + (ch + 1) + ": coupling " + coupling
@@ -3432,24 +3485,41 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnTrendToggle(object sender, RoutedEventArgs e)
         {
-            _trendOn = !_trendOn;
-            if (_trendOn && _refAState != 0)
+            if (_displayHold)
             {
-                _refAState = 0;   // line 6 is shared — the trend owns it now
-                if (RefAButton != null) RefAButton.Content = "Ref A";
+                if (DisplayHint != null) DisplayHint.Text = "Release HOLD before changing the trend overlay.";
+                return;
             }
+            if (DisplayMode != 0)
+            {
+                if (DisplayHint != null) DisplayHint.Text = "Trend requires the Y-T display.";
+                return;
+            }
+            _trendOn = !_trendOn;
             if (TrendButton != null) TrendButton.Content = _trendOn ? "Trend Vpp ✓" : "Trend Vpp";
-            if (!_trendOn) ScopeChart.ClearLine(6);
+            if (ScopeTrendPanel != null) ScopeTrendPanel.Visibility = _trendOn ? Visibility.Visible : Visibility.Collapsed;
+            if (!_trendOn && ScopeTrendChart != null) ScopeTrendChart.ClearAll();
             if (DisplayHint != null)
             {
                 DisplayHint.Text = _trendOn
-                    ? "Trend: the first enabled channel's Vpp over the last 512 acquisitions, drawn on line 6 — the stats strip below carries mean ± sigma and the histogram."
+                    ? "Trend: first active channel Vpp over up to 512 observations on a separate index axis (rolling drain ticks or triggered windows), not waveform time."
                     : "Trend off.";
             }
+            if (_trendOn && !IsChartRenderMuted) DrawTrend();
         }
 
         private void OnRefACycle(object sender, RoutedEventArgs e)
         {
+            if (_displayHold)
+            {
+                if (DisplayHint != null) DisplayHint.Text = "Release HOLD before changing Ref A.";
+                return;
+            }
+            if (DisplayMode != 0)
+            {
+                if (DisplayHint != null) DisplayHint.Text = "Ref A requires the Y-T display.";
+                return;
+            }
             int ch = FirstEnabledChannel();
             if (ch < 0 || _deepBuffer == null) return;
             _refAState = (_refAState + 1) % 3;
@@ -3508,11 +3578,6 @@ namespace Enf.OcsFFT.App.Views
                 // the samples above — the two ladders carry two clocks.)
                 _refAAcqMode = _acquireMode;
                 _refAExpired = false;
-                if (_trendOn)
-                {
-                    _trendOn = false;   // line 6 is shared
-                    if (TrendButton != null) TrendButton.Content = "Trend Vpp";
-                }
             }
             if (RefAButton != null)
             {
@@ -3533,6 +3598,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_refAState != 0 && !_refAFromWindow)
                     DisplayHint.Text += " Rolling placement is approximate: chart and deep-buffer snapshots are not atomic.";
             }
+            if (_refAState != 0 && !IsChartRenderMuted) DrawRefA();
         }
 
         private void OnPackedWireSelected(bool active, bool requested)
@@ -4215,6 +4281,7 @@ namespace Enf.OcsFFT.App.Views
         private void ResetAcquisitionMeters()
         {
             if (StatsReadoutText != null) StatsReadoutText.Text = "No acquisition statistics yet.";
+            if (ScopeTrendChart != null) ScopeTrendChart.ClearAll();
             if (_acqStats != null)
             {
                 for (int ch = 0; ch < _acqStats.Length; ch++)
@@ -4237,6 +4304,17 @@ namespace Enf.OcsFFT.App.Views
         /// guard below used to return on _triggerMode, so line 6 and the
         /// strip were dead in the mode where "one acquisition" is a
         /// physical event rather than a render tick).</summary>
+        private void RecordAcquisitionVpp(int ch, RunningMeasurements meter)
+        {
+            // Vpp returns zero when there were no finite observations; zero
+            // is not a measurement of an all-gap slice or capture.
+            if (meter == null || meter.Count == 0) return;
+            double vpp = meter.Vpp;
+            if (double.IsNaN(vpp) || double.IsInfinity(vpp)) return;
+            _acqStats[ch].Add(vpp);
+            _trendRing[ch].Add(vpp);
+        }
+
         private void UpdateAnalysisOverlays()
         {
             if (!_running && !_triggerMode) return;   // a live run, or a triggered record that outlived it (Single)
@@ -4295,23 +4373,38 @@ namespace Enf.OcsFFT.App.Views
             if (StatsReadoutText != null)
                 StatsReadoutText.Text = sb.Length > 0 ? sb.ToString() : "No acquisition statistics yet.";
             if (_hideChartRender) UpdateChartRenderPausedBanner();
-            if (!IsChartRenderMuted)
+            if (!IsChartRenderMuted && !_displayHold)
             {
                 if (_trendOn) DrawTrend();
-                else if (_refAState != 0) DrawRefA();
+                if (_refAState != 0 && DisplayMode == 0) DrawRefA();
                 if (_zoomOn) DrawZoom();
             }
         }
 
         private void DrawTrend()
         {
+            if (ScopeTrendChart == null) return;
             int ch = FirstEnabledChannel();
-            if (ch < 0 || _trendRing == null) return;
+            if (ch < 0 || _trendRing == null || _trendRing[ch] == null)
+            {
+                ScopeTrendChart.ClearAll();
+                return;
+            }
             var vals = _trendRing[ch].ToArray();
-            if (vals.Length < 2) return;
+            if (vals.Length < 2)
+            {
+                ScopeTrendChart.ClearAll();
+                return;
+            }
+            string kind = _triggerMode ? "triggered windows" : "rolling drain ticks";
+            if (ScopeTrendTitle != null) ScopeTrendTitle.Text = "CH" + (ch + 1)
+                + " Vpp trend — " + kind + " (observation index, not time)";
+            ScopeTrendChart.SetAxisStyle("Observation index", "Vpp (" + DisplayDataUnit(ch) + ")",
+                Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
+            ScopeTrendChart.SetAxisAutoRange(true, true);
             var xs = new double[vals.Length];
             for (int i = 0; i < vals.Length; i++) xs[i] = i;
-            ScopeChart.SetParametricData(6, xs, vals);   // R234's reused series — no per-tick build
+            ScopeTrendChart.SetParametricData(0, xs, vals);
         }
 
         private void DrawRefA()
@@ -5777,6 +5870,7 @@ namespace Enf.OcsFFT.App.Views
             // P1-4: the tap's wire ledger starts with the run — every
             // channel's first chunk just seeds it (no hole before the
             // first sample), and the OLD run's holes died with its rings.
+            _drainGridIdentity = new DrainGridIdentity[_sources.Length];
             _tapWireEnd = new long[_sources.Length];
             _tapWireRate = new double[_sources.Length];
             _tapWireRatio = new long[_sources.Length];
@@ -7562,8 +7656,7 @@ namespace Enf.OcsFFT.App.Views
                 // trend point means.
                 if (requireRunning)
                 {
-                    _acqStats[ch].Add(_measurements[ch].Vpp);
-                    _trendRing[ch].Add(_measurements[ch].Vpp);
+                    RecordAcquisitionVpp(ch, _measurements[ch]);
                 }
             }
 
@@ -11781,9 +11874,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     // R236: the per-acquisition statistics + the trend ring
                     // (one Vpp per tick — across all of the tick's slices).
-                    double tickVpp = _tickMeas[ch].Vpp;
-                    _acqStats[ch].Add(tickVpp);
-                    _trendRing[ch].Add(tickVpp);
+                    RecordAcquisitionVpp(ch, _tickMeas[ch]);
                 }
             }
 
@@ -12124,9 +12215,7 @@ namespace Enf.OcsFFT.App.Views
                     if (_drainRoundProgress[stuckCh])
                     {
                         // R236 rides the fair drain: one Vpp per tick per channel
-                        double tickVpp = _tickMeas[stuckCh].Vpp;
-                        _acqStats[stuckCh].Add(tickVpp);
-                        _trendRing[stuckCh].Add(tickVpp);
+                        RecordAcquisitionVpp(stuckCh, _tickMeas[stuckCh]);
                     }
                 }
             }
@@ -13116,6 +13205,7 @@ namespace Enf.OcsFFT.App.Views
                 ActiveSampleRate = _activeSampleRate,
                 DecimFactor = _decimFactor,
                 AcquireMode = _acquireMode,
+                AvgCount = _avgCount,
                 SincFactor = _sincFactor,
             };
             long wireStart = 0;
@@ -13135,6 +13225,9 @@ namespace Enf.OcsFFT.App.Views
                 && _tapRawWireEnd[ch] >= 0
                 && ((haveWireStart && wireStart != _tapRawWireEnd[ch])
                     || _tapWireRatio[ch] != expectedRatio || _tapWireRate[ch] != expectedRate);
+            if (_drainGridIdentity != null && ch < _drainGridIdentity.Length)
+                rawSeamBefore |= AdvanceDrainGrid(ref _drainGridIdentity[ch], expectedRate,
+                    expectedRatio, geo.AcquireMode, geo.AvgCount);
             if (rawSeamBefore)
             {
                 // Stateful acquire modes cannot carry a time-domain EMA,
@@ -17570,6 +17663,8 @@ namespace Enf.OcsFFT.App.Views
             // identity of the phosphor already accumulated on the glass.
             if (DisplayMode == 2 && ReferenceEquals(sender, PersistDecayCombo)) return;
             int mode = DisplayMode;
+            if (ScopeTrendPanel != null)
+                ScopeTrendPanel.Visibility = _trendOn && mode == 0 ? Visibility.Visible : Visibility.Collapsed;
             _xyLastPaintTick = 0; // first frame after switch/selector change is immediate
             // R282at-B52 (the evidence hole, closed): the display switch is
             // ON THE RECORD now — in both hang sessions the switch to
@@ -19387,6 +19482,7 @@ namespace Enf.OcsFFT.App.Views
                         t0 = -(window.Length - 1) / effectiveRate + XPosSeconds(ch);
                     }
                 }
+                if (_chanSkew != null && ch < _chanSkew.Length) t0 += _chanSkew[ch];
                 spanSeconds = window.Length / effectiveRate;
                 return window;
             }
@@ -19746,9 +19842,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 return -1;   // the parse message is already on the status line
             }
-            if (value != Math.Floor(value) || value <= 0)
+            if (value != Math.Floor(value) || value <= 0 || value > int.MaxValue)
             {
-                MaskStatusText.Text = "INVALID — " + name + " must be a positive whole number, got '"
+                MaskStatusText.Text = "INVALID — " + name + " must be a positive whole number within the 32-bit range, got '"
                     + (box != null && box.Text != null ? box.Text.Trim() : "") + "'.";
                 MaskStatusText.Foreground = Brushes.IndianRed;
                 return -1;
@@ -20027,7 +20123,7 @@ namespace Enf.OcsFFT.App.Views
                         var marks = new string[marked];
                         for (int i = 0; i < marked; i++)
                         {
-                            times[i] = result.Failures[i].TimeSeconds;
+                            times[i] = result.Failures[i].TimeSeconds + MaskScreenOffset(ch);
                             marks[i] = "\u2715";   // ✕
                         }
                         ScopeChart.SetPointMarkers("scope.mask-fail", times, marks);
@@ -20317,6 +20413,14 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>The STATIC overlay — envelope + bands, redrawn
         /// only when its text or placement changes (the freeze fix).</summary>
+        // The verdict stays trigger-relative; only the glass follows the
+        // selected channel's horizontal position and deskew.
+        private double MaskScreenOffset(int ch)
+        {
+            if (ch < 0 || _chanSkew == null || ch >= _chanSkew.Length) return 0;
+            return XPosSeconds(ch) + _chanSkew[ch];
+        }
+
         private void DrawMaskOverlay()
         {
             if (MaskCheck == null || MaskCheck.IsChecked != true) return;   // off
@@ -20330,11 +20434,13 @@ namespace Enf.OcsFFT.App.Views
             // lesson: a cure may not leave its own inconsistency.)
             int maskCh = MaskChannelCombo != null ? Math.Max(0, MaskChannelCombo.SelectedIndex) : 0;
             double maskVdiv = VdivOf(maskCh), maskPos = PositionOf(maskCh);
+            double maskX = MaskScreenOffset(maskCh);
             if (!(maskVdiv > 0)) return;   // no sane division mapping yet
             string signature = MaskSegmentsBox.Text
                 + "|" + maskCh.ToString(CultureInfo.InvariantCulture)
                 + "|" + maskVdiv.ToString("R", CultureInfo.InvariantCulture)
-                + "|" + maskPos.ToString("R", CultureInfo.InvariantCulture);
+                + "|" + maskPos.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + maskX.ToString("R", CultureInfo.InvariantCulture);
             if (signature == _maskOverlaySignature) return;   // unchanged — nothing to do
             _maskOverlaySignature = signature;
 
@@ -20346,11 +20452,11 @@ namespace Enf.OcsFFT.App.Views
                 // volts -> divisions, the one mapping the traces use
                 double hi = (segment.MaxValue - maskPos) / maskVdiv;
                 double lo = (segment.MinValue - maskPos) / maskVdiv;
-                xs.Add(segment.StartSeconds); ys.Add(hi);
-                xs.Add(segment.EndSeconds);   ys.Add(hi);
+                xs.Add(segment.StartSeconds + maskX); ys.Add(hi);
+                xs.Add(segment.EndSeconds + maskX);   ys.Add(hi);
                 xs.Add(double.NaN);           ys.Add(double.NaN);
-                xs.Add(segment.StartSeconds); ys.Add(lo);
-                xs.Add(segment.EndSeconds);   ys.Add(lo);
+                xs.Add(segment.StartSeconds + maskX); ys.Add(lo);
+                xs.Add(segment.EndSeconds + maskX);   ys.Add(lo);
                 xs.Add(double.NaN);           ys.Add(double.NaN);
             }
             ScopeChart.SetParametricData(MaskOverlayLine, xs.ToArray(), ys.ToArray());
@@ -20364,10 +20470,12 @@ namespace Enf.OcsFFT.App.Views
             var starts = new double[_maskSegments.Count];
             var ends = new double[_maskSegments.Count];
             var labels = new string[_maskSegments.Count];
+            int ch = MaskChannelCombo != null ? Math.Max(0, MaskChannelCombo.SelectedIndex) : 0;
+            double maskX = MaskScreenOffset(ch);
             for (int i = 0; i < _maskSegments.Count; i++)
             {
-                starts[i] = _maskSegments[i].StartSeconds;
-                ends[i] = _maskSegments[i].EndSeconds;
+                starts[i] = _maskSegments[i].StartSeconds + maskX;
+                ends[i] = _maskSegments[i].EndSeconds + maskX;
                 labels[i] = "mask " + (i + 1);
             }
             ScopeChart.SetRegionMarkers(starts, ends, labels);
@@ -20543,6 +20651,8 @@ namespace Enf.OcsFFT.App.Views
                 if (_refAlignFailure != null)
                     _refTriggerNote = "Reference trigger scan refused: " + _refAlignFailure;
                 long t = _refAlignHit;
+                if (t < 0 && _refTriggerNote == null)
+                    _refTriggerNote = "Reference trigger not found; no aligned overlay is available.";
                 if (t >= 0 && _refTriggerNote == null)
                 {
                     long window = WindowSamples(_refFs);
@@ -20557,6 +20667,7 @@ namespace Enf.OcsFFT.App.Views
                         viewStart = (int)start;
                         t0 = -(t - start) / _refFs;
                     }
+                    else _refTriggerNote = "Reference trigger window is too short to align.";
                 }
             }
             else if (_refAlignPending) RetireReferenceAlignment();
@@ -23461,10 +23572,17 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.ClearAll();
             _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             ResetDisplayBuffers();
+            ResetAcquisitionMeters();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
             }
+            // Clear retires both reference owners, not only the file-backed
+            // line. Otherwise a later capture can resurrect an old Ref A.
+            _refA = null;
+            _refAState = 0;
+            _refAExpired = false;
+            if (RefAButton != null) RefAButton.Content = "Ref A";
             _loadedCapture = null;
             _rollingFrozenTraceNote = null;
             _fileTraceNote = null;
