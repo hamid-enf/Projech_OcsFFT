@@ -563,7 +563,7 @@ namespace LazyCaptureProbe
             // button "stopped working". The zoom now follows DeepMeasure's
             // data law: the loaded file, the last triggered window, or the
             // rolling buffer.
-            double fs = _activeSampleRate;
+            double fs = StaticWindowRateHz();
             double[] data = null;   // the flat source (file / triggered window)
             int count = 0;
             var ring = _deepBuffer != null ? _deepBuffer[ch] : null;
@@ -1930,6 +1930,7 @@ namespace LazyCaptureProbe
                     return;
                 }
                 data = _deepWindow[ch];
+                fs = StaticWindowRateHz();
                 source = "triggered window snapshot at click (later captures may advance the screen)";
             }
             else if (_deepBuffer[ch].Count > 1)

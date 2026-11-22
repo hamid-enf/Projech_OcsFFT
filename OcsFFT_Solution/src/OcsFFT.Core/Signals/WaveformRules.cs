@@ -547,6 +547,12 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentNullException("rule");
             }
+            // No rule may carry edge/pulse/timeout state through unknown
+            // observations. Refuse the whole gate rather than inventing
+            // matches or silently dropping a part of the search.
+            for (int i = i0; i <= i1; i++)
+                if (double.IsNaN(samples[i]) || double.IsInfinity(samples[i]))
+                    throw new ArgumentException("The search gate contains a non-finite sample at index " + i + ".");
             if (double.IsNaN(rule.Level) || double.IsInfinity(rule.Level))
             {
                 throw new ArgumentException("the level must be a finite number.");

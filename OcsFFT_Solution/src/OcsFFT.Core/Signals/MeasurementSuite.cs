@@ -183,13 +183,17 @@ namespace Enf.OcsFFT.Core.Signals
         {
             double low, mid, high;
             Prepare(x, sampleRateHz, i0, i1, thresholds, out low, out mid, out high);
-            int stepHi;
-            double tHi;
-            if (!FirstRise(x, i0, i1, high, out stepHi, out tHi)) return double.NaN;
-            int stepLo;
-            double tLo;
-            if (!LastRise(x, i0, stepHi, low, out stepLo, out tLo)) return double.NaN;
-            return (tHi - tLo) / sampleRateHz;
+            int search = i0, stepHi, stepLo;
+            double tHi, tLo;
+            while (FirstRise(x, search, i1, high, out stepHi, out tHi))
+            {
+                if (LastRise(x, search, stepHi, low, out stepLo, out tLo))
+                    return (tHi - tLo) / sampleRateHz;
+                // The gate may begin partway through this edge. Search for
+                // a later complete edge instead of stopping at the partial.
+                search = stepHi;
+            }
+            return double.NaN;
         }
 
         /// <summary>
@@ -200,13 +204,15 @@ namespace Enf.OcsFFT.Core.Signals
         {
             double low, mid, high;
             Prepare(x, sampleRateHz, i0, i1, thresholds, out low, out mid, out high);
-            int stepLo;
-            double tLo;
-            if (!FirstFall(x, i0, i1, low, out stepLo, out tLo)) return double.NaN;
-            int stepHi;
-            double tHi;
-            if (!LastFall(x, i0, stepLo, high, out stepHi, out tHi)) return double.NaN;
-            return (tLo - tHi) / sampleRateHz;
+            int search = i0, stepLo, stepHi;
+            double tLo, tHi;
+            while (FirstFall(x, search, i1, low, out stepLo, out tLo))
+            {
+                if (LastFall(x, search, stepLo, high, out stepHi, out tHi))
+                    return (tLo - tHi) / sampleRateHz;
+                search = stepLo;
+            }
+            return double.NaN;
         }
 
         /// <summary>
@@ -236,18 +242,11 @@ namespace Enf.OcsFFT.Core.Signals
         {
             double low, mid, high;
             Prepare(x, sampleRateHz, i0, i1, thresholds, out low, out mid, out high);
-            int stepUp;
-            double tUp;
-            if (!FirstRise(x, i0, i1, mid, out stepUp, out tUp)) return double.NaN;
-            int stepDown;
-            double tDown;
-            // FirstFall searches from its start + 1: pass the crossing
-            // step itself so the immediately adjacent edge is not skipped.
-            if (!FirstFall(x, stepUp, i1, mid, out stepDown, out tDown)) return double.NaN;
-            int stepNext;
-            double tNext;
-            if (!FirstRise(x, stepDown, i1, mid, out stepNext, out tNext)) return double.NaN;
-            return (tNext - tDown) / sampleRateHz;
+            int stepDown, stepUp;
+            double tDown, tUp;
+            if (!FirstFall(x, i0, i1, mid, out stepDown, out tDown)) return double.NaN;
+            if (!FirstRise(x, stepDown, i1, mid, out stepUp, out tUp)) return double.NaN;
+            return (tUp - tDown) / sampleRateHz;
         }
 
         /// <summary>
@@ -256,13 +255,17 @@ namespace Enf.OcsFFT.Core.Signals
         /// </summary>
         public static double DutyCycle(double[] x, double sampleRateHz, int i0, int i1, ThresholdSet thresholds)
         {
-            double positive = PositiveWidth(x, sampleRateHz, i0, i1, thresholds);
-            double negative = NegativeWidth(x, sampleRateHz, i0, i1, thresholds);
-            if (double.IsNaN(positive) || double.IsNaN(negative) || positive + negative == 0)
-            {
-                return double.NaN;
-            }
-            return positive / (positive + negative);
+            double low, mid, high;
+            Prepare(x, sampleRateHz, i0, i1, thresholds, out low, out mid, out high);
+            int rise, fall, nextRise;
+            double tRise, tFall, tNextRise;
+            // Duty is one rising-to-rising cycle, not an independently
+            // selected high width and a preceding low pulse.
+            if (!FirstRise(x, i0, i1, mid, out rise, out tRise)
+                || !FirstFall(x, rise, i1, mid, out fall, out tFall)
+                || !FirstRise(x, fall, i1, mid, out nextRise, out tNextRise)
+                || !(tNextRise > tRise)) return double.NaN;
+            return (tFall - tRise) / (tNextRise - tRise);
         }
 
         // ------------------------------------------------------------------

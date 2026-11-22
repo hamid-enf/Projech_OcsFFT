@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT - Core / Signals / TriggerCombo.cs
 // ---------------------------------------------------------------------------
 // R153 (Epoch 4.7): the SCOPE ADOPTION of the R152 waveform-rules engine.
@@ -159,6 +159,17 @@ namespace Enf.OcsFFT.Core.Signals
         /// already-seen sample sequence).</summary>
         public long Feed(long index, double sample)
         {
+            if (double.IsNaN(sample) || double.IsInfinity(sample))
+            {
+                // Reset crossing references, not the elapsed holdoff from
+                // an already reported fire on the same monotonic clock.
+                bool hasLastFire = _hasLastFire;
+                long lastFire = _lastFire;
+                Reset();
+                _hasLastFire = hasLastFire;
+                _lastFire = lastFire;
+                return -1;
+            }
             long fire = FeedCore(index, sample);
             TrackStampRefs(index, sample);   // R49: the trackers advance after the machine
             if (fire < 0)

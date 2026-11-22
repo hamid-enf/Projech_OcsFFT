@@ -3436,7 +3436,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _refA = (double[])refWindow.Clone();   // the drawn window, display volts (R260)
                     _refAFromWindow = true;
-                    _refARateHz = _activeSampleRate;       // a triggered window rides the WIRE grid (R282as)
+                    _refARateHz = StaticWindowRateHz();       // this record owns its acquired grid
                 }
                 else
                 {
@@ -4301,7 +4301,7 @@ namespace Enf.OcsFFT.App.Views
             bool liveFromWindow = _triggerMode && _deepWindow != null
                 && ch < _deepWindow.Length && _deepWindow[ch] != null
                 && _deepWindow[ch].Length >= 2;
-            double r29LiveRate = liveFromWindow ? _activeSampleRate : MeasurementRateHz();
+            double r29LiveRate = liveFromWindow ? StaticWindowRateHz() : MeasurementRateHz();
             if (r29LiveRate != _refARateHz || _acquireMode != _refAAcqMode
                 || liveFromWindow != _refAFromWindow)
             {
@@ -4400,7 +4400,7 @@ namespace Enf.OcsFFT.App.Views
             // button "stopped working". The zoom now follows DeepMeasure's
             // data law: the loaded file, the last triggered window, or the
             // rolling buffer.
-            double fs = _activeSampleRate;
+            double fs = StaticWindowRateHz();
             double[] data = null;   // the flat source (file / triggered window)
             int count = 0;
             var ring = _deepBuffer != null ? _deepBuffer[ch] : null;
@@ -4851,6 +4851,16 @@ namespace Enf.OcsFFT.App.Views
                 ? frozenRate : activeRate;
         }
 
+        // Static windows retain their own acquired clock, including AUTO
+        // HighRes. A loaded file owns its header rate instead of a stale
+        // live record's rate.
+        private double StaticWindowRateHz()
+        {
+            if (!_running && _loadedCapture != null) return _loadedCapture.SampleRateHz;
+            if (!_triggerMode) return MeasurementRateHz();
+            return RetainedTriggeredGridRate(_frozenRecordRateHz, _activeSampleRate);
+        }
+
         /// <summary>Ask for enough raw samples for the requested AUTO
         /// output window without allocating a multi-million-code UI pull.
         /// A shorter observed tail is displayed honestly, never padded.</summary>
@@ -4949,6 +4959,7 @@ namespace Enf.OcsFFT.App.Views
             // not only on the next half-second status tick.
             _quickPhaseEpoch++;
             _quickPhaseHasValue = false;
+            _quickPhaseVerifiedWirePair = false; // independent AUTO pulls are not paired
             // AUTO owns its own acquisition group's centroid; it cannot
             // inherit the previous triggered capture's raw-grid offset.
             int groupSpan = Core.Signals.DecimationGeometry.GroupSpan(
@@ -14192,7 +14203,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_mathFormula != null)
                 {
                     delay = MathEngine.DescribeFilterDelay(
-                        _mathFormula, _activeSampleRate);
+                        _mathFormula, StaticWindowRateHz());
                 }
             }
             catch (Exception)
@@ -14872,7 +14883,7 @@ namespace Enf.OcsFFT.App.Views
                     scanOffset = start;
                 }
             }
-            double fs = _activeSampleRate;
+            double fs = StaticWindowRateHz();
             string parseError = null;
             int trigType = Math.Max(0, TrigTypeCombo.SelectedIndex);
             double[] dataScan = null;
@@ -14888,6 +14899,11 @@ namespace Enf.OcsFFT.App.Views
                 if (dataChannel == searchChannel)
                 {
                     RefuseTriggerSearch("Setup & hold needs a distinct data channel (Data ch != Trigger Source).");
+                    return;
+                }
+                if (!_quickPhaseVerifiedWirePair)
+                {
+                    RefuseTriggerSearch("Setup & hold needs a verified paired clock/data capture; independent or unindexed windows cannot be compared.");
                     return;
                 }
                 double[] dataView = dataChannel < _deepWindow.Length ? _deepWindow[dataChannel] : null;
@@ -17805,6 +17821,7 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
                 data = _deepWindow[ch];
+                fs = StaticWindowRateHz();
                 source = "triggered window snapshot at click (later captures may advance the screen)";
             }
             else if (_deepBuffer[ch].Count > 1)
@@ -18689,7 +18706,12 @@ namespace Enf.OcsFFT.App.Views
                     if (mathChannels.Count != 1 || CaptureTraceProjection.ContainsNonFinite(fileWindow))
                         throw new InvalidDataException("File Math needs one finite, current file channel.");
                 }
-                double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels, _activeSampleRate, fileOwner != null);
+                int referencedChannels = 0;
+                foreach (string name in mathChannels.Keys)
+                    if (MathEngine.ReferencesName(_mathFormula, name)) referencedChannels++;
+                if (referencedChannels > 1 && !_quickPhaseVerifiedWirePair)
+                    throw new InvalidDataException("Math needs a verified paired capture to combine channels; their sample indices may not coincide.");
+                double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels, StaticWindowRateHz(), fileOwner != null);
                 if (fileOwner != null)
                 {
                     if (CaptureTraceProjection.ContainsNonFinite(mathRaw))
@@ -18706,7 +18728,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (fileOwner != null && CaptureTraceProjection.ContainsNonFinite(mathView))
                     throw new InvalidDataException("Math display conversion is non-finite.");
-                ScopeChart.SetLineData(5, mathView, _activeSampleRate,
+                ScopeChart.SetLineData(5, mathView, StaticWindowRateHz(),
                     _lastWindowT0 + MathXPosSeconds(),   // R268: the math pair's X half
                     _profile.ScopeMaxPointsPerRender);
                 _mathTraceNote = ComposeMathTraceNote(fileOwner == null ? null
@@ -19456,6 +19478,19 @@ namespace Enf.OcsFFT.App.Views
             WaveformMaskResult verdict = null;   // R186: survives the try so the action policy can feed
             try
             {
+                // File samples on opposite sides of a declared loss are
+                // not adjacent on a uniform clock. The mask has no gap
+                // representation, so do not issue a timed verdict over it.
+                if (!_running && _loadedCapture != null)
+                {
+                    if (ch != 0 || !_deepWindowFullRate || _deepWindowFileStart < 0)
+                        throw new InvalidDataException("choose a full-rate CH1 file window for the mask.");
+                    long fileCount = IsLazyFileCapture ? _loadedBigCount
+                        : (_loadedCapture.Samples == null ? 0 : _loadedCapture.Samples.LongLength);
+                    if (CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount,
+                        _deepWindowFileStart, window.Length).Length > 0)
+                        throw new InvalidDataException("the file window crosses a recorded gap; a time mask cannot judge a uniform grid across it.");
+                }
                 // R665 (audit row "Mask test"): THE MASK IS JUDGED IN
                 // VOLTS, BECAUSE ITS SEGMENT BOXES ARE VOLTS — the same
                 // fault R664 found one panel over, in the search's zone.
@@ -19476,7 +19511,17 @@ namespace Enf.OcsFFT.App.Views
                 // like R664's trigger-level marker: one domain for the
                 // judgement, one for the glass.
                 var mask = new WaveformMask(_maskSegments);
-                WaveformMaskResult result = mask.Evaluate(window, _activeSampleRate, _lastWindowT0);
+                WaveformMaskResult result = mask.Evaluate(window, StaticWindowRateHz(), _lastWindowT0);
+                if (result.PassCount + result.FailCount == 0)
+                {
+                    // A vacuous Core pass is not an observed PASS and must
+                    // neither reset nor feed the acquisition action policy.
+                    if (!IsChartRenderMuted && !_displayHold) ScopeChart.ClearPointMarkers("scope.mask-fail");
+                    MaskStatusText.Text = (_displayHold ? "LIVE behind HOLD — " : "")
+                        + "Mask unavailable — no samples overlap the mask; no verdict.";
+                    MaskStatusText.Foreground = Brushes.Gray;
+                    return;
+                }
                 verdict = result;
 
                 if (result.Passed)
@@ -19533,7 +19578,10 @@ namespace Enf.OcsFFT.App.Views
                 // PASS/FAIL, but it is NOT a new acquisition event. Feeding
                 // its verdict would increment the run's policy counters
                 // and could auto-save/log a failure while stopped.
-                if (_running) FeedMaskVerdict(ch, verdict);   // HOLD is still live
+                // A HOLD-release marker redraw is not a new acquisition.
+                // Re-evaluating the retained window must not count the same
+                // verdict twice or trigger an action again.
+                if (_running && !forceMarkers) FeedMaskVerdict(ch, verdict);   // HOLD acquisitions remain live
             }
         }
 
@@ -19637,7 +19685,7 @@ namespace Enf.OcsFFT.App.Views
                 // write finishing.
                 var data = new CaptureData
                 {
-                    SampleRateHz = _activeSampleRate,
+                    SampleRateHz = StaticWindowRateHz(),
                     Samples = window,
                     CreatedUtc = DateTime.UtcNow,
                     SourceType = "scope/maskfail",

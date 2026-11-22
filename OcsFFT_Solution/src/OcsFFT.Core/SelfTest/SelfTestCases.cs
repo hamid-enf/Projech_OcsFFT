@@ -28617,9 +28617,9 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && ThresholdMath.FallTime(demo, Fs, 0, 111, abs) == 2.0 / Fs,
                 "threshold sensitivity: absolute 0.4/0.5/0.6 -> rise = fall = EXACTLY 2.0 samples - the demo's 0.1 grid hits every threshold exactly, and BOTH directions land ON the at-level sample (rising as the right bracket, falling as the left)");
 
-            SelfTest.Check(double.IsNaN(ThresholdMath.RiseTime(demo, Fs, 5, 111, rel))
+            SelfTest.Check(ThresholdMath.RiseTime(demo, Fs, 5, 111, rel) == 8.0 / Fs
                 && ThresholdMath.FallTime(demo, Fs, 5, 111, rel) == 8.0 / Fs,
-                "honest NaN: a window starting mid-rise has NO lo crossing before the hi crossing -> rise NaN (the edge began before the window, never a borrowed crossing); fall still 8 samples");
+                "the first rise is cut by the gate, but a later complete rise and fall are both 8 samples");
 
             bool flatNan = double.IsNaN(ThresholdMath.RiseTime(demo, Fs, 10, 37, rel))
                 && double.IsNaN(ThresholdMath.FallTime(demo, Fs, 10, 37, rel))
@@ -31702,8 +31702,8 @@ VAL_ 300 Bbb 0 ""x"" ;
             // ---- the Both edge with noise reject ---------------------------
             double[] bothWiggle = { 0.6, 0.52, 0.48, 0.52, 0.48, 0.0, 1.0, 0.0 };
             SelfTest.Check(EdgeTrigger.Find(bothWiggle, 1, 0.5, TriggerEdge.Both,
-                    TriggerCoupling.NoiseReject, 0.05, 2, 48000.0) == 6,
-                "coupling noise reject (both edges): either side's deep excursion arms its own machine - the first armed crossing fires",
+                    TriggerCoupling.NoiseReject, 0.05, 2, 48000.0) == 2,
+                "coupling noise reject (both edges): the initial deep high arms the first falling crossing",
                 EdgeTrigger.Find(bothWiggle, 1, 0.5, TriggerEdge.Both,
                     TriggerCoupling.NoiseReject, 0.05, 2, 48000.0).ToString(
                         CultureInfo.InvariantCulture));

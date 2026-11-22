@@ -54,6 +54,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>True when the (previous -> current) step crosses the level in the requested direction.</summary>
         public static bool IsCrossing(double previous, double current, double level, TriggerEdge edge)
         {
+            if (double.IsNaN(previous) || double.IsInfinity(previous)
+                || double.IsNaN(current) || double.IsInfinity(current)) return false;
             switch (edge)
             {
                 case TriggerEdge.Rising:
@@ -133,6 +135,7 @@ namespace Enf.OcsFFT.Core.Signals
                     var detector = new CoupledEdgeDetector(level, edge, coupling,
                         band, stableSamples, sampleRateHz);
                     if (fromIndex < 1) fromIndex = 1;
+                    if (fromIndex >= samples.Length) return -1;
                     // prime with the sample BEFORE the window: the first
                     // Feed only arms the run state (it can never fire)
                     detector.Feed(fromIndex - 1, samples[fromIndex - 1]);
@@ -246,6 +249,13 @@ namespace Enf.OcsFFT.Core.Signals
         /// bench scope's trigger path does.</summary>
         public long Feed(long index, double sample)
         {
+            if (double.IsNaN(sample) || double.IsInfinity(sample))
+            {
+                // A missing input is a new acquisition epoch, not a level
+                // observation; it must not poison the AC filter forever.
+                Reset();
+                return -1;
+            }
             long result = -1;
             if (_coupling == TriggerCoupling.AC)
             {
@@ -270,12 +280,24 @@ namespace Enf.OcsFFT.Core.Signals
                 // the priming sample: arm the run state only
                 _runSide = sample >= _level ? 1.0 : 0.0;
                 _runLength = 1;
+                // The first observation can arm noise rejection even
+                // though it cannot itself be a crossing.
+                if (_coupling == TriggerCoupling.NoiseReject)
+                {
+                    if (sample <= _level - _band) _armedRise = true;
+                    if (sample >= _level + _band) _armedFall = true;
+                }
             }
             else
             {
                 if (_coupling == TriggerCoupling.NoiseReject)
                 {
-                    if (FeedNoise(sample) >= 0) result = index;
+                    if (FeedNoise(sample) >= 0)
+                    {
+                        result = index;
+                        _armedRise = sample <= _level - _band;
+                        _armedFall = sample >= _level + _band;
+                    }
                 }
                 else if (_coupling == TriggerCoupling.HfReject)
                 {
@@ -289,14 +311,13 @@ namespace Enf.OcsFFT.Core.Signals
             }
             _prev = sample;
             _hasPrev = true;
-            if (result >= 0)
-            {
-                Reset();
-            }
+            // Keep the previous sample and AC filter through a fire.
+            // Only an explicit seam/reset or a missing sample starts a
+            // new epoch; otherwise adjacent edges can be lost.
             return result;
         }
 
-        /// <summary>Back to the newborn state (after a fire or at a declared segment seam).</summary>
+        /// <summary>Back to the newborn state at a declared segment seam or new acquisition.</summary>
         public void Reset()
         {
             _hasPrev = false;
@@ -350,7 +371,10 @@ namespace Enf.OcsFFT.Core.Signals
                     _nearRun++;
                     if (_nearRun >= _stableSamples)
                     {
-                        return _candidate;      // confirmed - report the crossing
+                        long confirmed = _candidate;
+                        _candidate = -1;
+                        _nearRun = 0;
+                        return confirmed;      // confirmed - report the crossing once
                     }
                     return -1;
                 }
@@ -372,7 +396,9 @@ namespace Enf.OcsFFT.Core.Signals
                 _nearRun = 1;
                 if (_nearRun >= _stableSamples)
                 {
-                    return _candidate;          // stableSamples == 1: immediate
+                    _candidate = -1;
+                    _nearRun = 0;
+                    return index;               // stableSamples == 1: immediate
                 }
             }
             return -1;
