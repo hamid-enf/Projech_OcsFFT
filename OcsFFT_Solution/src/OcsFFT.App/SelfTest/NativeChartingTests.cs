@@ -105,7 +105,8 @@ namespace Enf.OcsFFT.App
             if (Enf.OcsFFT.App.Services.ScopeTapHub.Current.RunId != 0) return;
             var hub = Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftConfig();
             Enf.OcsFFT.App.Services.ScopeTapProducer producer = null, nextProducer = null;
-            bool accepted = false, retiredConfig = false, wrongOwner = false, retiredRun = false;
+            bool accepted = false, retiredConfig = false, wrongOwner = false;
+            bool retiredEpoch = false, retiredRun = false;
             try
             {
                 Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(2, 100000, "rolling", 12,
@@ -143,13 +144,25 @@ namespace Enf.OcsFFT.App
                     { Channel = 0, Valid = false };
                 bool publishedAgain = Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
                     0, second, owner, changed.Version);
-                Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(2, 100000, "rolling", 12,
-                    Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default, out nextProducer);
-                retiredRun = publishedAgain
+                bool rateChanged = Enf.OcsFFT.App.Services.ScopeTapHub.TrySetStreamRate(
+                    producer, 200000);
+                retiredEpoch = publishedAgain && rateChanged
                     && Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftSnapshot(0) == null
                     && !Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
                         0, new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot(),
                         owner, changed.Version);
+                var rateOwner = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+                var third = new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot
+                    { Channel = 0, Valid = false };
+                bool publishedNewRate = Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
+                    0, third, rateOwner, changed.Version);
+                Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(2, 100000, "rolling", 12,
+                    Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default, out nextProducer);
+                retiredRun = publishedNewRate
+                    && Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftSnapshot(0) == null
+                    && !Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
+                        0, new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot(),
+                        rateOwner, changed.Version);
             }
             finally
             {
@@ -166,8 +179,8 @@ namespace Enf.OcsFFT.App
                     return c;
                 }, "selftest restore");
             }
-            CoreSelfTest.Check(accepted && retiredConfig && wrongOwner && retiredRun,
-                "live FFT publisher rejects obsolete config/foreign/retired run headers and getters retire old snapshots");
+            CoreSelfTest.Check(accepted && retiredConfig && wrongOwner && retiredEpoch && retiredRun,
+                "live FFT publisher rejects obsolete config, metadata epoch and run headers; getters retire old snapshots");
         }
 
         // WPF controls require STA even when the self-test runner uses a
