@@ -130,6 +130,74 @@ namespace Enf.OcsFFT.App
                 && Math.Abs(right - 0.311) < 1e-12
                 && Math.Abs((right - left + 0.001) - 0.512) < 1e-12,
                 "AUTO viewport covers actual short, unequal channel chunks, not the requested 1024-sample pull");
+
+            // 1024 raw codes at 1 kS/s become 512 HighRes means at
+            // 500 S/s. Raw pre=512 belongs at output pre=256, not at
+            // clamp(512, 511): the latter put almost the entire window
+            // before zero. A dry 128-code pull becomes 64 output codes
+            // and still clamps honestly at the acquired tail.
+            double[] highRes = Enf.OcsFFT.Core.Signals.ScopeAcquisition.HighRes(new double[1024]);
+            int hiPre = Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoSweepPreSamples(
+                512, highRes.Length, Enf.OcsFFT.Core.Signals.AcquireMode.HighRes);
+            double hiLeft = double.PositiveInfinity, hiRight = double.NegativeInfinity;
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.ExtendAutoSweepBounds(
+                highRes.Length, hiPre, 500.0, ref hiLeft, ref hiRight);
+            double[] shortHighRes = Enf.OcsFFT.Core.Signals.ScopeAcquisition.HighRes(new double[128]);
+            int shortPre = Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoSweepPreSamples(
+                512, shortHighRes.Length, Enf.OcsFFT.Core.Signals.AcquireMode.HighRes);
+            CoreSelfTest.Check(hiPre == 256 && Math.Abs(hiLeft + 0.512) < 1e-12
+                && Math.Abs(hiRight - 0.510) < 1e-12 && shortPre == 63
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoSweepPreSamples(
+                    512, 1024, Enf.OcsFFT.Core.Signals.AcquireMode.Sample) == 512,
+                "AUTO HighRes projects the raw pre-index onto the half-rate output grid; short pulls clamp after projection");
+            double retained = Enf.OcsFFT.App.Views.OscilloscopeWindow.RetainedTriggeredGridRate(
+                500.0, 1000.0);
+            CoreSelfTest.Check(retained == 500.0 && highRes.Length / retained == 1.024
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.RetainedTriggeredGridRate(0, 1000) == 1000,
+                "stopped AUTO HighRes record/export retains its half-rate grid; ordinary trigger falls back to the active grid");
+
+            // Low-rate AUTO requests RAW grid codes, then averages D at
+            // once with carry across short segmented pulls. A wire hole (or
+            // the trigger task consuming samples between two sweeps) must
+            // discard the incomplete group before accepting the next one.
+            var rawClock = new Enf.OcsFFT.App.Views.OscilloscopeWindow.AveragingDecimator();
+            double[] firstRaw = rawClock.Process(new[] { 1.0, 2.0, 3.0 }, 4);
+            double[] joinedRaw = rawClock.Process(new[] { 4.0, 5.0, 6.0, 7.0, 8.0 }, 4);
+            rawClock.Reset();
+            rawClock.Process(new[] { 1.0, 2.0, 3.0 }, 4);
+            rawClock.ClearCarry();
+            double[] afterHole = rawClock.Process(new[] { 4.0, 5.0, 6.0, 7.0, 8.0 }, 4);
+            double lowLeft = double.PositiveInfinity, lowRight = double.NegativeInfinity;
+            double centre = Enf.OcsFFT.Core.Signals.DecimationGeometry.GroupCenterOffsetSeconds(4, 4000.0);
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.ExtendAutoSweepBounds(
+                100, 50, 1000.0, ref lowLeft, ref lowRight, centre);
+            var lowRateProvenance = new Enf.OcsFFT.Core.Signals.AcquisitionProvenance(
+                1, 50, 50, Enf.OcsFFT.Core.Signals.WireFamily.Raw, 1,
+                Enf.OcsFFT.Core.Signals.AcquireMode.Sample, 12, 74, 0);
+            CoreSelfTest.Check(lowRateProvenance.LowRateDecimFactor == 74
+                && lowRateProvenance.Representation == Enf.OcsFFT.Core.Signals.SampleRepresentation.BlockMean
+                && lowRateProvenance.CompositeMeanFactor() == 74,
+                "below-floor AUTO and triggered tap headers must classify the D-code result as a block mean, not raw samples");
+            CoreSelfTest.Check(
+                Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoRawRequestCount(100, 4) == 400
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoRawRequestCount(int.MaxValue, 3700) == 65536
+                && firstRaw.Length == 0 && joinedRaw.Length == 2
+                && joinedRaw[0] == 2.5 && joinedRaw[1] == 6.5
+                && afterHole.Length == 1 && afterHole[0] == 5.5
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoWireCarryBreak(3, 4)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoWireCarryBreak(3, 3)
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoExportPairIsUnverified(
+                    "AUTO (free-run)", 2)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoExportPairIsUnverified(
+                    "AUTO (free-run)", 1)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoExportPairIsUnverified(
+                    "TRIGGERED", 2)
+                && !object.ReferenceEquals(
+                    Enf.OcsFFT.App.Views.OscilloscopeWindow.NewAutoTapWindowIdentity(),
+                    Enf.OcsFFT.App.Views.OscilloscopeWindow.NewAutoTapWindowIdentity())
+                && Math.Abs(lowLeft - (-0.05 + centre)) < 1e-12
+                && Math.Abs(lowRight - (0.049 + centre)) < 1e-12,
+                "low-rate AUTO reads raw grid codes, keeps partial groups only across contiguous wire and centres the acquired samples");
         }
 
         // Exercise the real hub, not a text-pattern/model of its guards.

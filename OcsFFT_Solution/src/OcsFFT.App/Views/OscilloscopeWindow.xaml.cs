@@ -1017,6 +1017,8 @@ namespace Enf.OcsFFT.App.Views
         // would be a double[4] (four doubles!), not four double[] slots.
         private readonly double[][] _deepWindow = new double[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
         private bool _deepWindowFullRate;   // R173: false on the decimated full view (the search must not feed strided samples at the true rate)
+        private double _frozenRecordRateHz; // AUTO HighRes is half the raw rate; stopped redraw/export keep this record's grid
+        private readonly long[] _autoWireEnd = new long[ChannelCatalog.AnalogInputCount]; // AUTO's low-rate carry must not bridge a wire hole
         private long _deepWindowFileStart = -1;   // retained-file grid start of a full-rate file window, never a reconstructed timestamp
         // Provenance of a full-rate file window. Identity catches replacement,
         // not edits inside an array; callers must still keep input stable.
@@ -4793,15 +4795,82 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
+        /// <summary>AUTO pulls on the raw grid but publishes on the
+        /// acquisition-mode grid. HighRes maps each raw pair to ONE output
+        /// sample at half the rate; its raw pre-count must be mapped too.
+        /// Clamping before dividing used to place nearly the entire
+        /// HighRes capture before time zero (a half-window shift).</summary>
+        internal static int AutoSweepPreSamples(int rawPre, int processedCount, AcquireMode mode)
+        {
+            if (processedCount <= 0) return 0;
+            int outputPre = mode == AcquireMode.HighRes ? rawPre / 2 : rawPre;
+            return Math.Max(0, Math.Min(outputPre, processedCount - 1));
+        }
+
+        /// <summary>The frozen trigger/AUTO record owns its acquired grid.
+        /// The dial/board rate is only a fallback for legacy records with
+        /// no captured rate. Do not double a stopped HighRes waveform's
+        /// frequency by rendering/exporting it on the raw grid.</summary>
+        internal static double RetainedTriggeredGridRate(double frozenRate, double activeRate)
+        {
+            return frozenRate > 0 && !double.IsNaN(frozenRate) && !double.IsInfinity(frozenRate)
+                ? frozenRate : activeRate;
+        }
+
+        /// <summary>Ask for enough raw samples for the requested AUTO
+        /// output window without allocating a multi-million-code UI pull.
+        /// A shorter observed tail is displayed honestly, never padded.</summary>
+        internal static int AutoRawRequestCount(int outputCount, int factor)
+        {
+            if (outputCount <= 0 || factor < 1) return 0;
+            return (int)Math.Min(65536L, (long)outputCount * factor);
+        }
+
+        internal static bool AutoWireCarryBreak(long previousEnd, long wireStart)
+        {
+            return previousEnd >= 0 && wireStart >= 0 && previousEnd != wireStart;
+        }
+
+        internal static bool AutoExportPairIsUnverified(string status, int channelCount)
+        {
+            return channelCount > 1 && string.Equals(status, "AUTO (free-run)", StringComparison.Ordinal);
+        }
+
+        /// <summary>MSO treats reference-equal IDs as one simultaneous
+        /// triggered window. AUTO's channel pulls are independent, so each
+        /// observed channel gets a fresh identity rather than one per sweep.</summary>
+        internal static object NewAutoTapWindowIdentity() { return new object(); }
+
+        /// <summary>One contiguous wire segment for the low-rate AUTO
+        /// decimator. The ordinary Generate path SEWS frame holes together;
+        /// the carry must instead reset at each actual device index jump.</summary>
+        private static double[] PullAutoRawSegment(ISampleSource source, int want, out long wireStart)
+        {
+            wireStart = -1;
+            if (source == null || want <= 0) return new double[0];
+            DeviceStreamSource tap = source as DeviceStreamSource;
+            PumpedSampleSource stage = source as PumpedSampleSource;
+            if (tap == null && stage == null) return source.Generate(want);
+            int available = tap != null ? tap.BufferedCount : stage.BufferedCount;
+            if (available <= 0) return new double[0];
+            var buffer = new double[Math.Min(want, available)];
+            int got = tap != null
+                ? tap.GenerateIntoSegments(buffer, buffer.Length, out wireStart)
+                : stage.GenerateIntoSegments(buffer, buffer.Length, out wireStart);
+            if (got == 0) return new double[0];
+            if (got != buffer.Length) Array.Resize(ref buffer, got);
+            return buffer;
+        }
+
         /// <summary>Accumulate the actual acquired AUTO window, not the
         /// requested pull length. The two buffered sources can return
         /// different short chunks; the viewport must cover the union of
         /// what was published, without claiming they share a wire index.</summary>
         internal static void ExtendAutoSweepBounds(int count, int pre, double rate,
-            ref double left, ref double right)
+            ref double left, ref double right, double groupCenterSeconds = 0)
         {
             if (count <= 0 || !(rate > 0)) return;
-            double t0 = -pre / rate;
+            double t0 = -pre / rate + groupCenterSeconds;
             double t1 = t0 + (count - 1) / rate;
             if (t0 < left) left = t0;
             if (t1 > right) right = t1;
@@ -4817,6 +4886,12 @@ namespace Enf.OcsFFT.App.Views
             // not only on the next half-second status tick.
             _quickPhaseEpoch++;
             _quickPhaseHasValue = false;
+            // AUTO owns its own acquisition group's centroid; it cannot
+            // inherit the previous triggered capture's raw-grid offset.
+            int groupSpan = Core.Signals.DecimationGeometry.GroupSpan(
+                _decimFactor, _acquireMode == AcquireMode.HighRes);
+            _displayGroupCenterSeconds = Core.Signals.DecimationGeometry.GroupCenterOffsetSeconds(
+                groupSpan, _activeSampleRate * _decimFactor);
             int n = Math.Max(64, _preSamples + _postSamples);
             _deepWindowFullRate = false; // a prior sweep cannot qualify this one's empty channels
             _lastAutoSweepChunk = null; // feasibility must describe THIS sweep, not the last CH1 that arrived
@@ -4824,7 +4899,6 @@ namespace Enf.OcsFFT.App.Views
             bool tapAnnounced = false;
             bool sweptAny = false;   // R664: did any channel publish a window this sweep?
             double sweepLeft = double.PositiveInfinity, sweepRight = double.NegativeInfinity;
-            object tapWindowId = null;   // allocated only when a tap actually listens
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null)
@@ -4833,7 +4907,21 @@ namespace Enf.OcsFFT.App.Views
                     if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     continue;
                 }
-                double[] chunk = _sources[ch].Generate(n);
+                double[] chunk;
+                if (_decimFactor > 1)
+                {
+                    long wireStart;
+                    chunk = PullAutoRawSegment(_sources[ch],
+                        AutoRawRequestCount(n, _decimFactor), out wireStart);
+                    if (wireStart >= 0 && chunk.Length > 0)
+                    {
+                        if (AutoWireCarryBreak(_autoWireEnd[ch], wireStart))
+                            _decimators[ch].ClearCarry(); // never average across a wire hole or capture-task drain
+                        _autoWireEnd[ch] = wireStart + chunk.Length;
+                    }
+                    chunk = _decimators[ch].Process(chunk, _decimFactor);
+                }
+                else chunk = _sources[ch].Generate(n);
                 if (chunk == null || chunk.Length == 0)
                 {
                     RetireMissingTriggeredChannel(ch);
@@ -4875,8 +4963,7 @@ namespace Enf.OcsFFT.App.Views
                     // AUTO applies the acquire mode; it is not the raw
                     // triggered-window representation. Name that pair first.
                     ScopeTapHub.TrySetProvenance(_tapProducer,
-                        BuildTapProvenance(acqRate, _acquireMode, 1));
-                    tapWindowId = new object();   // one logical sweep, not a physical sync claim
+                        BuildTapProvenance(acqRate, _acquireMode, _decimFactor));
                     tapAnnounced = true;
                 }
                 AnnounceAcquiredRate(acqRate, _tapProducer);
@@ -4884,7 +4971,11 @@ namespace Enf.OcsFFT.App.Views
                 // drain (the FFT/STFT windows see the sweep's chunks).
                 if (tapAnnounced && ScopeTapHub.HasSubscribers)
                 {
-                    ScopeTapHub.TryFeedObservedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, observedFrontEnd, tapSubscriptionEpoch);   // the observation spans this sweep's Process
+                    // Each AUTO tail owns a DIFFERENT identity: MSO's
+                    // triggered-pair gate requires reference-equal IDs.
+                    // One software sweep is not simultaneous ADC evidence.
+                    ScopeTapHub.TryFeedObservedTriggeredWindow(true, _tapProducer,
+                        NewAutoTapWindowIdentity(), ch, chunk, observedFrontEnd, tapSubscriptionEpoch);
                 }
                 // R256: the same continuous-edge law as DisplayTriggered —
                 // AUTO's per-sweep windows were starving freq/duty the
@@ -4924,12 +5015,13 @@ namespace Enf.OcsFFT.App.Views
                 Array.Copy(chunk, published, chunk.Length);
                 _deepWindow[ch] = published;
                 _frozenRecord[ch] = published;
-                int sweepPre = Math.Max(0, Math.Min(_preSamples, chunk.Length - 1));
+                _frozenRecordRateHz = acqRate;
+                int sweepPre = AutoSweepPreSamples(_preSamples, chunk.Length, _acquireMode);
                 _frozenPre[ch] = sweepPre;
                 _frozenDrawnStart[ch] = 0;   // R665: the sweep draws its whole record
                 sweptAny = true;
                 ExtendAutoSweepBounds(chunk.Length, sweepPre, acqRate,
-                    ref sweepLeft, ref sweepRight);
+                    ref sweepLeft, ref sweepRight, _displayGroupCenterSeconds);
 
                 bool showCh = !IsChartRenderMuted && (_chanVisible == null || _chanVisible[ch]) && !_displayHold;
                 if (display == 0)
@@ -4937,7 +5029,8 @@ namespace Enf.OcsFFT.App.Views
                     if (showCh)
                     {
                         double[] view = Transform(ch, chunk);
-                        double t0 = -sweepPre / acqRate + XPosSeconds(ch);
+                        double t0 = -sweepPre / acqRate + XPosSeconds(ch)
+                            + _displayGroupCenterSeconds;
                         ScopeChart.SetLineData(ch, view, acqRate, t0, _profile.ScopeMaxPointsPerRender);
                     }
                     else if (!IsChartRenderMuted && !_displayHold)
@@ -4990,7 +5083,7 @@ namespace Enf.OcsFFT.App.Views
             // pass display-domain thresholds (_trigLevel/_trigLower/_trigUpper) and
             // pass _glitchMax for Glitch instead of _pulseMax.
             string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
-                _lastAutoSweepChunk, _activeSampleRate, _trigType, _trigLevel,
+                _lastAutoSweepChunk, MeasurementRateHz(), _trigType, _trigLevel,
                 _trigLower, _trigUpper, _trigHyst,
                 _pulseMin, _trigType == 4 ? _glitchMax : _pulseMax,
                 _trigChannel, _setupHoldDataChannel,
@@ -6079,7 +6172,7 @@ namespace Enf.OcsFFT.App.Views
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", ArmRunResolutionBits(),
-                BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1), out _tapProducer, ActiveChannelUnits());   // triggered windows: no acquire-mode transform
+                BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, _decimFactor), out _tapProducer, ActiveChannelUnits());   // below the board floor the finished window is a D-code mean
             // R152: BoardSession publishes the tap hub's live-board
             // handle (the app session) — the parity panel follows the
             // not this regime.
@@ -6196,7 +6289,8 @@ namespace Enf.OcsFFT.App.Views
                     // diagChunk is in display volts (coupled); diagnose against display thresholds
                     // and pass _glitchMax for Glitch instead of _pulseMax.
                     string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
-                        diagChunk, _activeSampleRate, _trigType, _trigLevel,
+                        diagChunk, diagChunk != null ? MeasurementRateHz() : _activeSampleRate,
+                        _trigType, _trigLevel,
                         _trigLower, _trigUpper, _trigHyst,
                         _pulseMin, _trigType == 4 ? _glitchMax : _pulseMax,
                         _trigChannel, _setupHoldDataChannel,
@@ -6772,11 +6866,14 @@ namespace Enf.OcsFFT.App.Views
                                 {
                                     _deepWindow[fitCh] = probeDisp;
                                     bool observedHit;
-                                    if (FitTriggerParametersForFamilyCore(fitType, fitCh, false, out observedHit))
+                                    // This probe consumed RAW board codes,
+                                    // not the last AUTO/HighRes output grid.
+                                    if (FitTriggerParametersForFamilyCore(fitType, fitCh, false,
+                                        out observedHit, _activeSampleRate * capDecim))
                                     {
                                         if (observedHit) _userEditedTrigFamily[fitType] = true;
                                         UpdateTriggerControls();
-                                        UpdateTriggerSignalStats();
+                                        UpdateTriggerSignalStats(_activeSampleRate * capDecim);
                                         ApplyTriggerOptionsLive();
                                     }
                                 }
@@ -7004,6 +7101,10 @@ namespace Enf.OcsFFT.App.Views
             // already restored its stored offset (or neutral zero for an
             // older session); it must not borrow the most recent run's D.
             if (requireRunning) _displayGroupCenterSeconds = TriggeredGroupCentreSeconds();
+            // AUTO may have last published a HighRes half-rate window. A
+            // real triggered result (or a restored history capture) is on
+            // its own effective sample grid, not that previous AUTO grid.
+            _acqRateHz = _activeSampleRate;
             // DrawMask can synchronously Stop on a failed capture, releasing
             // HOLD mid-method. That must not turn this already-held frame
             // into a partially redrawn one on its way out.
@@ -7017,10 +7118,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 _captureCount++;
                 // A prior AUTO sweep may have used HighRes or another
-                // acquire mode. A real trigger window is unreshaped.
+                // acquire mode. A real trigger window ignores that mode,
+                // but below the board floor it has been boxcar-averaged
+                // by D after raw capture closed.
                 if (publishTriggeredTap)
                     ScopeTapHub.TrySetProvenance(producer,
-                        BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1));
+                        BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, _decimFactor));
             }
             // HOLD freezes the complete glass, not just the channel lines.
             // The capture still owns its retained windows, meters and taps.
@@ -7029,6 +7132,7 @@ namespace Enf.OcsFFT.App.Views
             if (display == 1 && !_displayHold) ScopeChart.SetAxisAutoRange(true, true);
 
             _deepWindowFullRate = false; // this capture, not the previous one, decides whether a full-rate window exists
+            _frozenRecordRateHz = _activeSampleRate; // triggered/history windows already live on this grid
             int maxWindowLength = 1;
             var persistWindows = new List<double[]>();
             double[] xyX = null, xyY = null;
@@ -7264,13 +7368,14 @@ namespace Enf.OcsFFT.App.Views
         private void RedrawFrozenRecord()
         {
             if (_running || DisplayMode != 0 || _activeSampleRate <= 0) return;
-            long window = WindowSamples(_activeSampleRate);
+            double frozenRate = RetainedTriggeredGridRate(_frozenRecordRateHz, _activeSampleRate);
+            long window = WindowSamples(_triggerMode ? frozenRate : _activeSampleRate);
             if (window < 2) return;
 
             if (_triggerMode)
             {
                 // the triggered single's record: slice around the trigger
-                double t0 = 0.0;
+                double spanLeft = double.PositiveInfinity, spanRight = double.NegativeInfinity;
                 long drawn = 0;
                 bool any = false;
                 _deepWindowFullRate = false;
@@ -7326,21 +7431,22 @@ namespace Enf.OcsFFT.App.Views
                     if (showCh)
                     {
                         ScopeChart.SetLineData(ch, Transform(ch, slice),
-                            _activeSampleRate,
-                            -preOut / _activeSampleRate + XPosSeconds(ch)
+                            frozenRate,
+                            -preOut / frozenRate + XPosSeconds(ch)
                                 + _displayGroupCenterSeconds,   // frozen record owns the offset
                             _profile.ScopeMaxPointsPerRender);
                     }
                     _deepWindow[ch] = slice;   // the consumers ride the DRAWN window
                     _frozenDrawnStart[ch] = start;   // R665: ...and the search can still reach the rest
                     _deepWindowFullRate = true;
-                    if (!any)
-                    {
-                        t0 = -preOut / _activeSampleRate
-                            + _displayGroupCenterSeconds;   // same owner as the line
-                        drawn = len;
-                        any = true;
-                    }
+                    // A short AUTO sibling or honest finite post can have
+                    // a different pre/length. Keep the union in view rather
+                    // than anchoring the viewport to whichever channel was
+                    // visited first on this stopped redraw.
+                    ExtendAutoSweepBounds(len, preOut, frozenRate,
+                        ref spanLeft, ref spanRight, _displayGroupCenterSeconds);
+                    if (len > drawn) drawn = len;
+                    any = true;
                 }
                 if (!any)
                 {
@@ -7351,10 +7457,12 @@ namespace Enf.OcsFFT.App.Views
                 }
                 // the 10-division axis: a record shorter than the window
                 // draws on a partial axis (the right side honestly empty)
-                ScopeChart.SetXRange(t0, t0 + window / _activeSampleRate);
+                double retainedSpan = spanRight - spanLeft + 1.0 / frozenRate;
+                ScopeChart.SetXRange(spanLeft,
+                    spanLeft + Math.Max(window / frozenRate, retainedSpan));
                 UpdateTriggerLevelMarker();   // R664: the frozen record keeps its level marker
-                _lastWindowT0 = t0;   // stage 4.9: export/DeepMeasure origin follows
-                _lastWindowSpanSeconds = drawn / Math.Max(1e-9, _activeSampleRate);
+                _lastWindowT0 = spanLeft;   // stage 4.9: export/DeepMeasure origin follows
+                _lastWindowSpanSeconds = retainedSpan;
                 DrawReference();
                 DrawMath();
                 UpdateCursorReadout();
@@ -9511,8 +9619,9 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>GPT-F05: composes the tap's provenance from the
         /// run's echoed wire facts + the regime's own processing facts.
         /// The acquire mode and decim factor are the CALLER'S (the
-        /// rolling run start passes the UI state; the triggered run
-        /// start passes Sample/1 — its windows feed RAW; the drain's
+        /// rolling run start passes the UI state; triggered windows pass
+        /// Sample/D (D=1 except below the board floor, where the finished
+        /// result is a D-code boxcar); the drain's
         /// tick head passes its frozen SNAPSHOT, never the live UI
         /// fields). The hub stamps the RunId; guarded announcements also
         /// verify the producer lease, so an old worker cannot restamp itself
@@ -9641,7 +9750,7 @@ namespace Enf.OcsFFT.App.Views
         /// decimated stream on the DEVICE's own index divided by D (the
         /// output clock without a second counter — one clock, the
         /// device's).</summary>
-        private sealed class AveragingDecimator
+        internal sealed class AveragingDecimator
         {
             private double _carrySum;   // the partial group's running sum
             private int _carryCount;    // raw samples held (< factor)
@@ -16913,8 +17022,10 @@ namespace Enf.OcsFFT.App.Views
             }
             for (int i = 0; i < _deepWindow.Length; i++) _deepWindow[i] = null;
             for (int i = 0; i < _frozenRecord.Length; i++) _frozenRecord[i] = null;   // R278
+            for (int i = 0; i < _autoWireEnd.Length; i++) _autoWireEnd[i] = -1;
             for (int i = 0; i < _frozenDrawnStart.Length; i++) _frozenDrawnStart[i] = 0;   // R665
             _deepWindowFullRate = false;   // R173
+            _frozenRecordRateHz = 0;
             _deepWindowFileStart = -1;
             _deepWindowFileSamples = null; _deepWindowFileRate = 0;
             _persistenceMap = null;
@@ -17535,7 +17646,9 @@ namespace Enf.OcsFFT.App.Views
             }
             if (anyWindow && _triggerMode)
             {
-                // Last triggered window (all channels that produced one).
+                // Last triggered/AUTO record: the frozen output grid, not
+                // the raw ADC grid (HighRes has half as many samples/sec).
+                fs = RetainedTriggeredGridRate(_frozenRecordRateHz, _activeSampleRate);
                 int firstPreOut = 0;
                 for (int ch = 0; ch < _deepWindow.Length; ch++)
                 {
@@ -17558,11 +17671,25 @@ namespace Enf.OcsFFT.App.Views
                     channels.Add(window);
                     labels.Add("CH" + (ch + 1));
                 }
+                bool autoTail = string.Equals(_lastTriggerStatus, "AUTO (free-run)", StringComparison.Ordinal);
+                if (AutoExportPairIsUnverified(_lastTriggerStatus, channels.Count))
+                {
+                    // AUTO's channels were independently pulled. Even
+                    // equal length and pre-offset do NOT establish shared
+                    // wire indices. CSV/JSON/MAT/WAV row alignment would
+                    // silently invent simultaneous samples.
+                    names = new string[0];
+                    refusal = "Export refused: AUTO free-run channels have no verified common wire index. Export a single enabled channel or acquire a verified paired capture.";
+                    return new double[0][];
+                }
                 t0 = _lastWindowT0;
-                source = "last triggered window";
+                source = autoTail ? "AUTO free-run window (single channel)" : "last triggered window";
             }
             else
             {
+                // Rolling deep rings hold acquired samples too; their
+                // export clock follows HighRes/decimation, not the dial.
+                fs = MeasurementRateHz();
                 for (int ch = 0; ch < _deepBuffer.Length; ch++)
                 {
                     if (_deepBuffer[ch].Count == 0) continue;
@@ -21359,11 +21486,13 @@ namespace Enf.OcsFFT.App.Views
             return FitTriggerParametersForFamilyCore(type, ch, userRequested, out ignored);
         }
 
-        private bool FitTriggerParametersForFamilyCore(int type, int ch, bool userRequested, out bool observedHit)
+        private bool FitTriggerParametersForFamilyCore(int type, int ch, bool userRequested, out bool observedHit,
+            double sampleRateOverride = 0)
         {
             observedHit = false;
             double[] samples = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
-            double fs = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
+            double fs = sampleRateOverride > 0 ? sampleRateOverride : MeasurementRateHz();
+            if (!(fs > 0)) fs = SelectedSampleRate();
             if (samples == null || samples.Length < 4 || !(fs > 0))
             {
                 if (userRequested && ConfigHint != null)
@@ -21852,12 +21981,13 @@ namespace Enf.OcsFFT.App.Views
             if (FirstTransitionSpanMs(samples, fs, lo20, hi80, false, out fMs)) fallS = fMs * 0.001;
         }
 
-        private void UpdateTriggerSignalStats()
+        private void UpdateTriggerSignalStats(double sampleRateOverride = 0)
         {
             if (TriggerSignalStatsText == null || TriggerParamHintText == null) return;
             int ch = TrigChannelCombo == null ? 0 : Math.Max(0, Math.Min(_deepWindow.Length - 1, TrigChannelCombo.SelectedIndex));
             int type = TrigTypeCombo == null ? 0 : Math.Max(0, TrigTypeCombo.SelectedIndex);
-            double fs = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
+            double fs = sampleRateOverride > 0 ? sampleRateOverride : MeasurementRateHz();
+            if (!(fs > 0)) fs = SelectedSampleRate();
             double[] samples = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
             if (samples == null || samples.Length < 4 || !(fs > 0))
             {
