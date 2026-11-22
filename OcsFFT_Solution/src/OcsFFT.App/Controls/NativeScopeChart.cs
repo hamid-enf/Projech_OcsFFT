@@ -129,6 +129,7 @@ namespace Enf.OcsFFT.App.Controls
                 Index = new double[buckets], Min = new double[buckets], Max = new double[buckets],
                 Has = new bool[buckets], Gap = new bool[buckets]
             };
+            result.GapCutsPath = false; // a mixed uniform bin is the pixel: blank it
             for (int b = 0; b < buckets; b++)
             {
                 int begin = (int)((long)b * samples.Length / buckets);
@@ -136,7 +137,6 @@ namespace Enf.OcsFFT.App.Controls
                 result.Index[b] = 0.5 * ((double)begin + end);
                 result.Has[b] = TryUniformBucketExtrema(samples, begin, end,
                     out result.Min[b], out result.Max[b], out result.Gap[b]);
-                result.GapCutsPath = false;
                 if (result.Gap[b]) result.Has[b] = false;
             }
             return result;
