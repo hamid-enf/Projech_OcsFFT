@@ -86,16 +86,26 @@ namespace Enf.OcsFFT.Core.Signals
         /// Evaluate and the two channel-aware samplers tokenised and parsed
         /// whatever they were handed, so the authoring surface accepted a
         /// 40 000-token formula that the XY-orbit path refused — and then
-        /// evaluated it. Every public parse now comes through here.</summary>
+        /// evaluated it. Every public parse now comes through here.
+        ///
+        /// ORDER MATTERS, and the first version of this fix got it wrong: it
+        /// checked the length BEFORE parsing, so a 2 001-character bomb of
+        /// 1 000 nested '(' died on "Formula exceeds 512 characters" and the
+        /// R107 depth cap — the thing that keeps a hostile formula from a
+        /// StackOverflow — was never reached. The caps bound WORK; the depth
+        /// gate bounds STACK. A long flat formula is cheap and a short deep
+        /// one is not, so the parse runs first (it trips the depth cap at 64
+        /// frames) and the caps are applied to what it produced.</summary>
         private static Node ParseChecked(string expression, string[] variableNames)
         {
             if (expression == null) throw new FormatException("Expression is null.");
-            if (expression.Length > 512) throw new FormatException("Formula exceeds 512 characters.");
             List<Token> tokens = Tokenize(expression);
-            if (tokens.Count > 256) throw new FormatException("Formula exceeds 255 tokens.");
-            return variableNames == null
+            Node root = variableNames == null
                 ? new Parser(tokens).ParseRoot()
                 : new Parser(tokens, variableNames).ParseRoot();
+            if (expression.Length > 512) throw new FormatException("Formula exceeds 512 characters.");
+            if (tokens.Count > 256) throw new FormatException("Formula exceeds 255 tokens.");
+            return root;
         }
 
         /// <summary>Evaluate one expression at one sample point.</summary>

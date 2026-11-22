@@ -25970,7 +25970,7 @@ VAL_ 300 Bbb 0 ""x"" ;
             double sumDiff = 0;
             for (int i = 0; i < 1000; i++)
             {
-                double want = Math.Sin(2.0 * Math.PI * 100.0 * (i + 1) / fs) + 0.5 * sumSquare[i];
+                double want = Math.Sin(2.0 * Math.PI * 100.0 * i / fs) + 0.5 * sumSquare[i];
                 double diff = Math.Abs(sumOut[i] - want);
                 if (diff > sumDiff) sumDiff = diff;
             }

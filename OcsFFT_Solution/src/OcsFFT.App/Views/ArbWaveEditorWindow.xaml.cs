@@ -76,6 +76,15 @@ namespace Enf.OcsFFT.App.Views
             /// MEASURED period (AutoTimeCursors returned found). The readout
             /// must not print fs/span as a frequency when this is false.</summary>
             public bool CursorMeasured;
+            /// <summary>R719 (F-59): the measured span in samples, carried
+            /// from the engine rather than re-derived from the two placed
+            /// cursors. The engine may legitimately return sample2 == n for a
+            /// one-cycle table (the NEXT occurrence of the same phase, i.e.
+            /// the whole table); the cursor is then drawn on the last real
+            /// sample so it stays on screen, and re-measuring from the drawing
+            /// would quietly turn n back into n-1 -- the very 1.6 % error this
+            /// round removed. 0 means "no measured span".</summary>
+            public int CursorMeasuredSpan;
             /// <summary>R282n: the channel's last DAC plan verdict (the PIN's
             /// own numbers — PSC/ARR, fs, f, exact-or-ppm — set by Compute or
             /// the → DAC upload; the readout carries it beside the authoring
@@ -2359,6 +2368,13 @@ namespace Enf.OcsFFT.App.Views
                     if (eff[i] > max) max = eff[i];
                 }
                 ch.CursorTimeA = s1 / ch.Fs;
+                // The engine may return s2 == n (one whole table on, the true
+                // loop for a single-cycle table). Pin the VISIBLE cursor to
+                // the last real sample -- clamping it here is what keeps the
+                // drawn cursor on screen -- and carry the measured span
+                // separately so the readout still reports n, not n-1.
+                ch.CursorMeasuredSpan = periodFound ? Math.Abs(s2 - s1) : 0;
+                if (s2 > eff.Length - 1) s2 = eff.Length - 1;
                 ch.CursorTimeB = s2 / ch.Fs;
                 ch.CursorVoltC = max;
                 ch.CursorVoltD = min;
@@ -2425,7 +2441,17 @@ namespace Enf.OcsFFT.App.Views
             if (s1 > n - 1) s1 = n - 1;
             if (s2 < 0) s2 = 0;
             if (s2 > n - 1) s2 = n - 1;
-            int span = Math.Abs(s2 - s1);
+            // R719 (F-59): prefer the span the ENGINE measured over the one
+            // re-derived from the two drawn cursors. For a one-cycle table the
+            // engine reports n samples while the cursor is pinned to n-1 to
+            // stay on screen; measuring the drawing would report fs/(n-1),
+            // the 1.6 %-at-64-points error the report measured (at 1024
+            // points 46.9208 Hz where the table's true loop is 46.875).
+            // A hand-placed pair has no engine span, so it falls through to
+            // the drawn positions -- which is exactly right for a human.
+            int span = ch.CursorMeasured && ch.CursorMeasuredSpan > 0
+                ? ch.CursorMeasuredSpan
+                : Math.Abs(s2 - s1);
             double dt = span / ch.Fs;
             // R227: the measured fs/Δsmp is the PIN frequency only on the
             // loop grid (the span divides the table); otherwise the looping

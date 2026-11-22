@@ -246,10 +246,22 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double bestFs = timclkHz / bestD;
             double bestF = bestFs * ratio;
-            // "Exact" is reserved for a zero numerical frequency error.
-            // Half a divider step is NOT an exact divider (997 Hz is a
-            // counterexample); do not advertise a nonzero residual as 0 ppm.
-            plan.Path = Math.Abs(bestF - targetHz) <= 1e-9 * Math.Max(1.0, Math.Abs(targetHz)) ? "exact" : "approx";
+            // "Exact" is reserved for a ZERO numerical frequency error — the
+            // plan's own words, and the test that guards it ("never label a
+            // nonzero numerical error exact"). This used to compare against
+            // 1e-9 * max(1, |target|), a tolerance that SCALES WITH THE
+            // TARGET, so a very low target swallowed everything: the wide-
+            // divider case (target = 240 MHz/(16 * 1590248465) = 0.00943 Hz)
+            // carries a residual of 1.78e-11 Hz -- nonzero -- and the old
+            // relative test called that "exact". On a 0.0094 Hz request
+            // 1.78e-11 Hz is a real number at a real scale, not dust.
+            //
+            // Every genuinely-exact case here comes out bit-for-bit equal:
+            // the divider factors into (PSC+1)(ARR+1) and the frequency is
+            // reconstructed from the same integers, so == is the honest test
+            // and no tolerance is needed. (997 Hz, the counterexample the
+            // comment above records, is now reported by the same rule.)
+            plan.Path = bestF == targetHz ? "exact" : "approx";
             plan.Psc = bestA - 1;
             plan.Arr = bestB - 1;
             plan.Fs = bestFs;

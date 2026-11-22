@@ -356,17 +356,22 @@ namespace Enf.OcsFFT.Core.Signals
             // R719 (F-59): the wrap pair (n-1 -> 0) IS an edge of a circular
             // table, and the canonical phase-zero single-cycle sine has BOTH
             // of its rising crossings exactly there: sin(2*pi*i/n) is 0 at
-            // i=0, so table[0] < mid is false and the interior scan below
+            // i=0, so table[0] < mid is false and the interior scan alone
             // finds nothing, while the table's true loop is n samples. The
             // view then placed cursor B at n-1 and measured fs/(n-1)
             // (761.9 Hz instead of 750 at 64 points -- a phase-dependent
             // 1.6 % error presented like a measurement).
-            bool wrapRises = table[n - 1] < mid && table[0] >= mid;
-            if (wrapRises)
-            {
-                sample1 = 0;
-                found = 1;
-            }
+            //
+            // The wrap crossing must NOT be consumed first, though: that was
+            // the first attempt at this fix and it broke the ordinary case.
+            // For a multi-cycle table that starts at phase 0 -- 21 cycles of
+            // 1 kHz at 48 kS/s, the workspace's own default -- sample 0 is
+            // the first crossing and the pair is (0 -> 48): 48 samples, the
+            // true 1000 Hz. Taking 0 as a crossing first paired it with 49
+            // and reported 979.6 Hz, a 2 % error on the most common table in
+            // the editor. So: the interior crossings win whenever there are
+            // two of them, and the wrap edge is used only when it is the
+            // ONLY usable edge.
             for (int i = 1; i < n; i++)
             {
                 if (table[i - 1] < mid && table[i] >= mid)
@@ -383,16 +388,24 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
             }
-            // R719 (F-59): a table whose only rising crossing is the wrap
-            // edge is exactly one cycle long by construction (the rising
-            // crossing repeats every n samples). The measured period is then
-            // n samples, not n-1: sample2 = n is the NEXT occurrence of the
+            // R719 (F-59): no interior pair. One crossing on the wrap edge
+            // means the table is exactly one cycle long by construction (a
+            // rising crossing repeats every n samples), so the period is n
+            // samples, not n-1: sample2 = n is the NEXT occurrence of the
             // same phase, i.e. "one full table later". Reporting n-1 was the
             // 1.6 %-at-64-points error the report measured.
-            if (found == 1 && wrapRises)
+            bool wrapRises = table[n - 1] < mid && table[0] >= mid;
+            if (wrapRises && found == 0)
             {
                 sample1 = 0;
                 sample2 = n;          // one whole table on -- the true loop
+                return true;
+            }
+            if (wrapRises && found == 1)
+            {
+                // exactly one interior crossing plus the wrap: the interior
+                // one and its next occurrence n samples later
+                sample2 = sample1 + n;
                 return true;
             }
             sample1 = 0;

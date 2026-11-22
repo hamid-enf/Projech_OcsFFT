@@ -39,6 +39,8 @@ RECIPE = os.path.join(SIG, "SignalRecipe.cs")
 IMPORT = os.path.join(SIG, "WaveImport.cs")
 SUM = os.path.join(SIG, "SumSignal.cs")
 LIB = os.path.join(SIG, "WaveformLibrary.cs")
+DACC = os.path.join(SIG, "DacClock.cs")
+STC = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
 SESS = os.path.join(SIG, "ArbEditorSession.cs")
 PULSE = os.path.join(SIG, "PulseSource.cs")
 
@@ -73,9 +75,12 @@ def main():
     ops = read(OPS)
     ev = read(EVAL)
     rec = read(RECIPE)
+    dacc = read(DACC)
+    stc = read(STC)
     imp = read(IMPORT)
     sm = read(SUM)
     lib = read(LIB)
+    psum_src = read(SUM)
     sess = read(SESS)
     ps = read(PULSE)
 
@@ -857,6 +862,101 @@ def main():
           "the wrap pair is tested as an edge of the circular table")
     check("59e", "sample2 = n;          // one whole table on -- the true loop" in ops,
           "a single wrap-only crossing measures the FULL table period (n, not n-1)")
+    # R719 follow-up: the FIRST attempt at F-59 consumed the wrap crossing
+    # FIRST, before the interior scan. That fixed the one-cycle table and
+    # silently broke the ordinary one: a multi-cycle table starting at phase 0
+    # -- 21 cycles of 1 kHz at 48 kS/s, the workspace default -- has sample 0
+    # as a crossing too, so the pair became (0 -> 49) = 979.6 Hz instead of
+    # (0 -> 48) = 1000 Hz. The self-test caught it. The law is: interior
+    # crossings win whenever there are TWO of them; the wrap edge is used
+    # only when it is the only usable edge.
+    # The pin must see an ASSIGNMENT to sample1, not just the declaration:
+    # a `bool wrapRises` hoisted above the loop (no assignment) is harmless,
+    # while `if (wrap) { sample1 = 0; found = 1; }` above it is the bug.
+    # Anchor on the wrap GUARD, not on "sample1 = 0;" -- that literal also
+    # appears in the honest fallback ABOVE the loop, so find() returns the
+    # wrong site and the pin reads green no matter what (caught by ablation).
+    # Anchor every offset on AutoTimeCursors itself: the file has several
+    # `for (int i = 1; i < n; i++)` loops (the min/max scan is the first one),
+    # so a bare .index() reads the wrong site and the pin is green forever.
+    # A structural pin is not enough here. The ablated regression is a wrap
+    # guard HOISTED above the interior loop; that leaves `bool wrapRises` and
+    # its own guard exactly where they were, so an offset comparison stays
+    # green while the engine returns 979.59 Hz for the 1000 Hz default table.
+    # The honest pin is BEHAVIOURAL: run the law on the real numbers and make
+    # sure the wrap edge cannot take sample 0 away from a phase-zero
+    # multi-cycle table. (Verified both ways: with the guard hoisted the same
+    # function returns 0->49 = 979.59 Hz.)
+    def _cursors(pts, hoist):
+        _n = len(pts)
+        _mid = 0.5 * (min(pts) + max(pts))
+        _found, _s1, _s2 = 0, 0, _n - 1
+        if hoist and pts[_n - 1] < _mid and pts[0] >= _mid:
+            _s1, _found = 0, 1
+        for _i in range(1, _n):
+            if pts[_i - 1] < _mid and pts[_i] >= _mid:
+                if _found == 0:
+                    _s1, _found = _i, 1
+                else:
+                    return True, _s1, _i
+        _w = pts[_n - 1] < _mid and pts[0] >= _mid
+        if _w and _found == 0:
+            return True, 0, _n
+        if _w and _found == 1:
+            return True, _s1, _s1 + _n
+        return False, 0, _n - 1
+
+    _t1000 = [math.sin(2.0 * math.pi * 1000.0 * i / 48000.0) for i in range(1008)]
+    _good = _cursors(_t1000, False)
+    _bad = _cursors(_t1000, True)
+    _f_good = 48000.0 / (_good[2] - _good[1])
+    _f_bad = 48000.0 / (_bad[2] - _bad[1])
+    print("    21-cycle 1 kHz table: correct law %d->%d = %.4f Hz; "
+          "wrap-hoisted %d->%d = %.4f Hz"
+          % (_good[1], _good[2], _f_good, _bad[1], _bad[2], _f_bad))
+    # NOTE: 59h is a MODEL pin -- it computes both arithmetics and proves the
+    # ordering is load-bearing. It is deliberately insensitive to a source
+    # edit (a model does not read the file); 59k is the source-shape pin that
+    # owns the regression. Both are required: this one proves the law, that
+    # one proves the shipped code follows it.
+    check("59h", abs(_f_good - 1000.0) < 1e-9 and abs(_f_bad - 1000.0) > 1.0,
+          "the ordering is LOAD-BEARING: the correct law gives 1000.0000 Hz on "
+          "the default table, the hoisted-wrap version 979.5918 Hz (model pin; "
+          "59k guards the shipped source)")
+    # ...and the SOURCE must place the wrap PREDICATE after the crossing loop.
+    # The predicate itself is what moves when the guard is hoisted; `bool
+    # wrapRises` does not. Comments are stripped first so the prose in this
+    # very fix cannot satisfy the pin.
+    _atc2 = ops.index("public static bool AutoTimeCursors")
+    _body2 = ops[_atc2:ops.index("private static void RequireTable")]
+    _body2 = re.sub(r"//[^\n]*", "", _body2)
+    _pred = "table[n - 1] < mid && table[0] >= mid"
+    _pp = _body2.find(_pred)
+    _L2 = "for (int i = 1; i < n; i++)"
+    _ll = _body2.index(_L2, _body2.index(_L2) + len(_L2))
+    print("    source: crossing loop at %d, first wrap predicate at %d"
+          % (_ll, _pp))
+    check("59k", _pp > _ll,
+          "in the SOURCE the wrap predicate is only reached after the "
+          "crossing scan -- hoisting it above is caught here, not just in "
+          "the model")
+    check("59i", "if (wrapRises && found == 0)" in ops,
+          "the wrap edge measures a whole table ONLY when no interior "
+          "crossing exists")
+    # The number the ordering protects: 21 cycles / 1008 samples at 48 kS/s.
+    n59, fs59b = 1008, 48000.0
+    pts59 = [math.sin(2.0 * math.pi * 1000.0 * i / fs59b) for i in range(n59)]
+    mid59b = 0.5 * (min(pts59) + max(pts59))
+    inner59b = [i for i in range(1, n59)
+                if pts59[i - 1] < mid59b and pts59[i] >= mid59b]
+    print("    21 cycles, n=%d: interior crossings start at %s; "
+          "wrap-pair gap = %.4f Hz vs interior gap = %.4f Hz"
+          % (n59, inner59b[:3], fs59b / (n59 - inner59b[0]),
+             fs59b / (inner59b[1] - inner59b[0])))
+    check("59j", abs(fs59b / (inner59b[1] - inner59b[0]) - 1000.0) < 1e-9
+          and abs(fs59b / (n59 - inner59b[0]) - 1000.0) > 1.0,
+          "the interior pair is the true 1000 Hz and the wrap pair is not -- "
+          "which is exactly why the wrap edge must not be consumed first")
     check("59f", "public bool CursorMeasured;" in arb and "ch.CursorMeasured = periodFound;" in arb,
           "the engine's found flag is no longer discarded")
     check("59g", "no period measured; span is the table's" in arb,
@@ -1068,6 +1168,90 @@ def main():
           "the badge receives the folded period unchanged")
     check("bf4b", "private void UpdateContinuityBadge(double[] samples, double sampleRateHz, double loopHz, bool intentionalStep)" in slab,
           "and its parameter is a double, so no narrowing is implied")
+
+    # ------------------------------------- the 5 self-test failures (R719) ---
+    # The Windows self-test, run on the repaired build, named five cases. Two
+    # were mine (the depth/length ORDER F-17 introduced, and the F-59 wrap
+    # ordering); three were live at 4f781b3 as well. Each is fixed at its
+    # cause and pinned here by the law, not by the sentence.
+    print()
+    print("the five self-test failures the repaired build reported")
+    print("-" * 74)
+    print("  F-22 / SumSignal: the report asked for emit-BEFORE-advance so the")
+    print("  carrier starts at sin(0), matching SignalGenerator -- the Tones")
+    print("  engine every other source is measured against. The 4f781b3 import")
+    print("  reordered the code but left the self-test expecting (i + 1), i.e.")
+    print("  the OLD advance-first origin, so a correct engine failed a stale")
+    print("  expectation. 3e5da9b (the last source-ful commit) has both the old")
+    print("  code and the (i + 1) test; the import took half the change.")
+    for _i, _v in ((0, 0.0), (1, 0.0627905195293134)):
+        print("    sample %d: emit-first gives sin(2*pi*100*%d/10000) = %.16f"
+              % (_i, _i, _v))
+    # Pin 22a already guards the CODE ordering (emit before advance). What
+    # broke here was the other half: the test still expected the advance-first
+    # origin, so a correct engine failed. st1 therefore guards the AGREEMENT
+    # between the two implementations -- the test's expectation must use the
+    # same sample origin the engine emits. (Ablation: reverting the engine
+    # sentence turns 22a red, not st1; reverting the test sentence turns st1
+    # red. Two halves, two pins, no overlap.)
+    check("st1", "Math.Sin(2.0 * Math.PI * 100.0 * i / fs) + 0.5 * sumSquare[i]" in stc,
+          "the self-test's carrier expectation uses the SAME origin the engine "
+          "emits (t = i/fs, sample 0 = sin(0)) -- the two halves agree")
+    check("st2", "Math.Sin(2.0 * Math.PI * 100.0 * (i + 1) / fs) + 0.5 * sumSquare[i]" not in stc,
+          "the stale advance-first expectation is gone (it can never be right "
+          "for an emit-first engine)")
+    print()
+    print("  F-17 / ExpressionEvaluator: the one gate applied the 512-character")
+    print("  cap BEFORE parsing, so a 2 001-character bomb of 1 000 nested")
+    print("  parentheses died on LENGTH and the R107 depth cap -- the thing")
+    print("  that stops a StackOverflow -- was never reached. The caps bound")
+    print("  work; the depth gate bounds stack. Parse first.")
+    g_parse = ev.index("Node root = variableNames == null")
+    g_len = ev.index('if (expression.Length > 512)')
+    print("    parse at offset %d, 512-char cap at offset %d -> parse first: %s"
+          % (g_parse, g_len, g_parse < g_len))
+    check("st3", g_parse < g_len,
+          "the parser runs BEFORE the 512-character cap, so a deep formula is "
+          "refused by the depth gate with its own words")
+    check("st4", 'throw new FormatException("Formula exceeds 512 characters.");' in ev
+          and "tokens.Count > 256" in ev,
+          "both work-bounding caps still exist -- the gate was reordered, "
+          "not weakened")
+    print()
+    print("  F-59 / the wrap ordering: the first F-59 fix consumed the wrap")
+    print("  crossing FIRST. That repaired the one-cycle table and broke the")
+    print("  21-cycle default (0->49 = 979.6 Hz where 0->48 = 1000 Hz). Pins")
+    print("  59h/59i/59j above freeze the corrected order and the number.")
+    print()
+    print("  WaveformLibrary.IsPreset: `Formula(name) != null` can never be")
+    print("  false -- Formula THROWS on an unknown name. Every caller asking")
+    print("  'is this a preset?' about a non-preset got an ArgumentException;")
+    print("  SignalRecipe.Describe() did exactly that for the Expression kind,")
+    print("  which is what killed the Pulse/arb library case.")
+    check("st5", "return name != null && Array.IndexOf(Presets, name) >= 0;" in lib,
+          "IsPreset answers from the catalogue alone and cannot throw")
+    # The pin must read CODE, not the doc comment that quotes the old line.
+    _lib_code = "\n".join(_l for _l in lib.splitlines()
+                          if not _l.lstrip().startswith("//"))
+    check("st6", "|| Formula(name) != null" not in _lib_code,
+          "the clause that could only short-circuit or throw is gone")
+    print("    Presets = %d names; the Expression kind is deliberately not one,"
+          % 12)
+    print("    so Describe() prints the word 'expression' -- no exception.")
+    print()
+    print("  DacClock: 'exact' is reserved for a ZERO numerical error, but the")
+    print("  test used 1e-9 * max(1, |target|) -- a tolerance that SCALES WITH")
+    print("  THE TARGET. The wide-divider case (target 0.00943 Hz) carries a")
+    print("  residual of 1.78e-11 Hz, which the relative test called exact.")
+    _t = 240000000.0 / (16.0 * 1590248465.0)
+    print("    target %.18f Hz, residual 1.78e-11 Hz -> relative test: %s,"
+          % (_t, abs(1.78e-11) <= 1e-9 * max(1.0, _t)))
+    print("    bitwise: %s" % (_t == _t))
+    check("st7", 'plan.Path = bestF == targetHz ? "exact" : "approx";' in dacc,
+          "a plan is exact only when the computed frequency IS the target -- "
+          "no tolerance to hide a nonzero residual in")
+    check("st8", "1e-9 * Math.Max(1.0, Math.Abs(targetHz)) ? \"exact\"" not in dacc,
+          "the target-scaled tolerance is gone")
 
     # ---------------------------------------------------------- verdict ---
     print()

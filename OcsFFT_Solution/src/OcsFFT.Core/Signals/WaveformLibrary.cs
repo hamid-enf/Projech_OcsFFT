@@ -48,10 +48,25 @@ namespace Enf.OcsFFT.Core.Signals
             "Dual Tone", "Chirp", "Pulse Train", "ECG", "PAL Bars"
         };
 
-        /// <summary>True when the name is one of the named presets.</summary>
+        /// <summary>True when the name is one of the named presets.
+        ///
+        /// R719 (build fix): this used to read
+        /// <c>Array.IndexOf(Presets, name) >= 0 || Formula(name) != null</c>,
+        /// and the second clause could never be false — <c>Formula</c> THROWS
+        /// for an unknown name rather than returning null, so the <c>||</c>
+        /// only ever did one of two things: short-circuit (a preset, fine) or
+        /// throw. Every caller that asked "is this a preset?" with a
+        /// non-preset — <c>SignalRecipe.Describe()</c> with the
+        /// <c>Expression</c> kind, for one — got an ArgumentException out of
+        /// the Pulse/arb self-test instead of the word "no".
+        ///
+        /// The catalogue is <see cref="Presets"/> and nothing else; that array
+        /// is the single list the Signal Lab combo and the Arb Editor both
+        /// read (R719/F-16). An unbounded formula is <see cref="ExpressionKind"/>,
+        /// which is deliberately NOT a preset.</summary>
         public static bool IsPreset(string name)
         {
-            return Array.IndexOf(Presets, name) >= 0 || Formula(name) != null;
+            return name != null && Array.IndexOf(Presets, name) >= 0;
         }
 
         /// <summary>The preset's formula over the phase t in [0,1) —
