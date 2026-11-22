@@ -1125,7 +1125,8 @@ namespace Enf.OcsFFT.Core.Signals
 
                 case SignalRecipeKind.Prbs:
                     double bitRate = r.PrbsBitRateHz > 0 ? r.PrbsBitRateHz : 1000.0;
-                    int seqBits = r.PrbsOrder <= 7 ? ((1 << Math.Max(2, r.PrbsOrder)) - 1) : 64;
+                    int order = Math.Max(2, Math.Min(12, r.PrbsOrder));
+                    int seqBits = (1 << order) - 1;
                     loopHz = bitRate / seqBits;
                     maxFreqHz = bitRate;
                     return;
