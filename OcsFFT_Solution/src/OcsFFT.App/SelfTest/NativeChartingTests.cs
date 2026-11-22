@@ -94,7 +94,21 @@ namespace Enf.OcsFFT.App
             SpectrumPath();
             EdgeCursor();
             SharedAdcMirrorPhase();
+            AutoSweepBounds();
             LiveFftSnapshotOwnership();
+        }
+
+        private static void AutoSweepBounds()
+        {
+            double left = double.PositiveInfinity, right = double.NegativeInfinity;
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.ExtendAutoSweepBounds(
+                128, 127, 1000, ref left, ref right);
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.ExtendAutoSweepBounds(
+                512, 200, 1000, ref left, ref right);
+            CoreSelfTest.Check(Math.Abs(left + 0.2) < 1e-12
+                && Math.Abs(right - 0.311) < 1e-12
+                && Math.Abs((right - left + 0.001) - 0.512) < 1e-12,
+                "AUTO viewport covers actual short, unequal channel chunks, not the requested 1024-sample pull");
         }
 
         // Exercise the real hub, not a text-pattern/model of its guards.

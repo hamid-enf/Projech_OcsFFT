@@ -4793,6 +4793,20 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
+        /// <summary>Accumulate the actual acquired AUTO window, not the
+        /// requested pull length. The two buffered sources can return
+        /// different short chunks; the viewport must cover the union of
+        /// what was published, without claiming they share a wire index.</summary>
+        internal static void ExtendAutoSweepBounds(int count, int pre, double rate,
+            ref double left, ref double right)
+        {
+            if (count <= 0 || !(rate > 0)) return;
+            double t0 = -pre / rate;
+            double t1 = t0 + (count - 1) / rate;
+            if (t0 < left) left = t0;
+            if (t1 > right) right = t1;
+        }
+
         /// <summary>One free-run window through the SAME honest pipeline
         /// (front end -> acquisition mode -> measurements -> transform ->
         /// display) — AUTO is not a blank screen.</summary>
@@ -4809,6 +4823,7 @@ namespace Enf.OcsFFT.App.Views
             int display = DisplayMode;
             bool tapAnnounced = false;
             bool sweptAny = false;   // R664: did any channel publish a window this sweep?
+            double sweepLeft = double.PositiveInfinity, sweepRight = double.NegativeInfinity;
             object tapWindowId = null;   // allocated only when a tap actually listens
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -4913,6 +4928,8 @@ namespace Enf.OcsFFT.App.Views
                 _frozenPre[ch] = sweepPre;
                 _frozenDrawnStart[ch] = 0;   // R665: the sweep draws its whole record
                 sweptAny = true;
+                ExtendAutoSweepBounds(chunk.Length, sweepPre, acqRate,
+                    ref sweepLeft, ref sweepRight);
 
                 bool showCh = !IsChartRenderMuted && (_chanVisible == null || _chanVisible[ch]) && !_displayHold;
                 if (display == 0)
@@ -4933,9 +4950,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 _deepWindowFullRate = true;
                 double sweepRate = _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;
-                int preRef = Math.Max(0, Math.Min(_preSamples, n - 1));
-                _lastWindowT0 = sweepRate > 0 ? -preRef / sweepRate : 0.0;
-                _lastWindowSpanSeconds = sweepRate > 0 ? n / sweepRate : 0;
+                _lastWindowT0 = sweepLeft;
+                _lastWindowSpanSeconds = sweepRate > 0
+                    ? sweepRight - sweepLeft + 1.0 / sweepRate : 0;
                 if (display == 0 && !IsChartRenderMuted && !_viewLocked && !_displayHold && _lastWindowSpanSeconds > 0)
                 {
                     ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
