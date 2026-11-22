@@ -2135,7 +2135,9 @@ namespace Enf.OcsFFT.App.Views
                 DisplayLoadedCapture();
                 return;
             }
-            RedrawTriggeredVertical();
+            if (DisplayMode == 1) RedrawTriggeredXy();
+            else if (DisplayMode == 2) RedrawTriggeredPersistence();
+            else RedrawTriggeredVertical();
         }
 
         /// <summary>R664 (row "Vertical position"): re-draw the window
@@ -4059,9 +4061,10 @@ namespace Enf.OcsFFT.App.Views
             ApplyChartRenderVisibility();
             if (DisplayHint != null)
             {
-                DisplayHint.Text = hide
-                    ? "Data-Only mode active: chart rendering is hidden to save FPS while acquisition, ScopeTapHub streams, recording, and measurements continue."
-                    : "Chart rendering resumed.";
+                if (hide)
+                    DisplayHint.Text = "Data-Only mode active: chart rendering is hidden to save FPS while acquisition, ScopeTapHub streams, recording, and measurements continue.";
+                else if (!(DisplayHint.Text ?? "").StartsWith("X-Y unavailable:", StringComparison.Ordinal))
+                    DisplayHint.Text = "Chart rendering resumed.";
             }
         }
 
@@ -4096,22 +4099,22 @@ namespace Enf.OcsFFT.App.Views
             if (QuickChip1 != null) QuickChip1.Visibility = (_chanVisible == null || _chanVisible[0]) ? Visibility.Visible : Visibility.Collapsed;
             if (QuickChip2 != null) QuickChip2.Visibility = (_chanVisible == null || _chanVisible.Length < 2 || _chanVisible[1]) ? Visibility.Visible : Visibility.Collapsed;
 
-            if (_running)
+            if (_triggerMode && (_running || _loadedCapture == null))
             {
-                if (!_triggerMode && DisplayMode == 0)
+                if (DisplayMode == 0) RedrawTriggeredVertical();
+                else if (DisplayMode == 1) RedrawTriggeredXy();
+                else if (DisplayMode == 2) RedrawTriggeredPersistence();
+            }
+            else if (_running)
+            {
+                if (DisplayMode == 0)
                 {
                     ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());
                     ApplyGraticule();
                     RenderRollingLiveView(true);
                 }
-                else if (DisplayMode == 1)
-                {
-                    RenderXy();
-                }
-                else if (DisplayMode == 2)
-                {
-                    RenderPersistenceRolling();
-                }
+                else if (DisplayMode == 1) RenderXy();
+                else if (DisplayMode == 2) RenderPersistenceRolling();
             }
             else if (DisplayMode == 0)
             {
@@ -7364,8 +7367,6 @@ namespace Enf.OcsFFT.App.Views
             _frozenRecordRateHz = _activeSampleRate; // triggered/history windows already live on this grid
             int maxWindowLength = 1;
             var persistWindows = new List<double[]>();
-            double[] xyX = null, xyY = null;
-            int xch = SelectedXyXChannel(), ych = SelectedXyYChannel();
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 double[] window = ch < result.Windows.Length ? result.Windows[ch] : null;
@@ -7443,11 +7444,6 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ScopeChart.ClearLine(ch);
                 }
-                else if (showCh && display == 1)
-                {
-                    if (ch == xch) xyX = view;
-                    if (ch == ych) xyY = view;
-                }
                 else if (showCh && display == 2)
                 {
                     persistWindows.Add(view);
@@ -7507,16 +7503,9 @@ namespace Enf.OcsFFT.App.Views
                     ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
                 }
             }
-            else if (display == 1 && xyX != null && xyY != null)
+            else if (display == 1 && !IsChartRenderMuted && !_displayHold)
             {
-                if (!IsChartRenderMuted)
-                {
-                    int n = Math.Min(xyX.Length, xyY.Length);
-                    double[] px, py;
-                    XyFrame.Build(TrimTo(xyX, n), TrimTo(xyY, n),
-                        _profile.ScopeMaxPointsPerRender, out px, out py);
-                    ScopeChart.SetParametricData(0, px, py);
-                }
+                RedrawTriggeredXy();
             }
             else if (display == 2 && persistWindows.Count > 0)
             {
@@ -7526,7 +7515,7 @@ namespace Enf.OcsFFT.App.Views
                     map.Decay(DecayFactorFromCombo());   // one decay per acquisition
                     for (int i = 0; i < persistWindows.Count; i++)
                     {
-                        map.AddWindow(persistWindows[i]);
+                        map.AddWindow(persistWindows[i], maxWindowLength);
                     }
                     RenderPersistenceHeatmap(rangeStart, maxWindowLength / _activeSampleRate);
                 }
@@ -8676,6 +8665,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnOpenSession(object sender, RoutedEventArgs e)
         {
+            if (_displayHold)
+            {
+                ConfigHint.Text = "Release HOLD before opening a session.";
+                return;
+            }
             if (_running)
             {
                 ConfigHint.Text = "Stop the acquisition before opening a session.";
@@ -8802,6 +8796,9 @@ namespace Enf.OcsFFT.App.Views
             config["trig.reject"] = ParseScalar(TrigRejectBox.Text);
             config["trig.hyst"] = ParseScalar(TrigHystBox.Text);   // R654 (F6)
             config["display.mode"] = Math.Max(0, DisplayCombo.SelectedIndex);
+            config["display.xy.x"] = XyXCombo.SelectedIndex;
+            config["display.xy.y"] = XyYCombo.SelectedIndex;
+            config["display.persistence.decay"] = PersistDecayCombo.SelectedIndex;
             config["trig.type"] = TrigTypeCombo.SelectedIndex;
             config["trig.channel"] = TrigChannelCombo.SelectedIndex;
             config["trig.edge"] = TrigEdgeCombo.SelectedIndex;
@@ -8827,6 +8824,10 @@ namespace Enf.OcsFFT.App.Views
             config["trig.cmbwindow"] = CmbWindowBox.Text == null ? "" : CmbWindowBox.Text;
             config["trig.cmbn"] = ParseScalar(CmbEventsBox.Text);
             config["trig.holdoff"] = ParseScalar(TrigHoldoffBox.Text);
+            config["trig.sh.datachannel"] = ShDataChannelCombo.SelectedIndex;
+            config["trig.sh.datalevel"] = ShDataLevelBox.Text ?? "";
+            config["trig.sh.setup"] = ShSetupBox.Text ?? "";
+            config["trig.sh.hold"] = ShHoldBox.Text ?? "";
             config["search.zonecheck"] = ZoneQualifyCheck.IsChecked == true;
             config["search.zonecond"] = ZoneCondCombo.SelectedIndex;
             config["search.zonstart"] = ParseScalar(ZoneStartBox.Text);
@@ -8973,29 +8974,13 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("mode")) ModeCombo.SelectedIndex = (int)CfgDouble(config, "mode", 0);
             if (config.ContainsKey("rate"))
             {
-                double rateRaw = CfgDouble(config, "rate", 1);
-                // the VALUE format: a ladder rung (within 0.5%) restores
-                // directly; ANY other positive value sets the dial too —
-                // the dial is continuous (R266).
-                double rateValue = 0;
-                for (int i = 0; i < RateLadderValues.Length; i++)
-                {
-                    if (Math.Abs(rateRaw - RateLadderValues[i]) <= 0.005 * RateLadderValues[i])
-                    {
-                        rateValue = RateLadderValues[i];
-                        break;
-                    }
-                }
-                if (rateValue <= 0)
-                {
-                    // the LEGACY format: an index into the pre-R248-3
-                    // ladder (0..12) — shift past the inserted low rungs
-                    int legacy = (int)rateRaw + RateLadderLegacyIndexShift;
-                    rateValue = (legacy >= 0 && legacy < RateLadderValues.Length)
-                        ? RateLadderValues[legacy]
-                        : rateRaw;
-                }
-                if (rateValue > 0) SetRateDial(rateValue);
+                double rate = CfgDouble(config, "rate", 0);
+                // Schema 2 stores the actual continuous dial value, including
+                // 1..12 Hz. Only older integral index-format files migrate.
+                if (CfgDouble(config, "session_schema", 0) < 2
+                    && rate >= 0 && rate <= 12 && rate == Math.Floor(rate))
+                    rate = RateLadderValues[(int)rate + RateLadderLegacyIndexShift];
+                if (rate > 0 && !double.IsNaN(rate) && !double.IsInfinity(rate)) SetRateDial(rate);
             }
             if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
             // R664: and the layout is restored — side, both sizes, the open
@@ -9094,6 +9079,9 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("trig.hyst")) TrigHystBox.Text = CfgDouble(config, "trig.hyst", 0)
                 .ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("trig.reject")) TrigRejectBox.Text = CfgDouble(config, "trig.reject", 0.05).ToString("R", CultureInfo.InvariantCulture);
+            RestoreSessionSelection(config, "display.xy.x", XyXCombo);
+            RestoreSessionSelection(config, "display.xy.y", XyYCombo);
+            RestoreSessionSelection(config, "display.persistence.decay", PersistDecayCombo);
             if (config.ContainsKey("display.mode")) DisplayCombo.SelectedIndex = (int)CfgDouble(config, "display.mode", 0);
             // Changing quantity resets scale/offset to its defaults. Restore
             // it first; the saved external scale and offset follow below.
@@ -9140,6 +9128,10 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("trig.cmbwindow")) CmbWindowBox.Text = CfgString(config, "trig.cmbwindow", "");
             if (config.ContainsKey("trig.cmbn")) CmbEventsBox.Text = ((int)CfgDouble(config, "trig.cmbn", 2)).ToString(CultureInfo.InvariantCulture);
             if (config.ContainsKey("trig.holdoff")) TrigHoldoffBox.Text = CfgDouble(config, "trig.holdoff", 0).ToString("R", CultureInfo.InvariantCulture);
+            RestoreSessionSelection(config, "trig.sh.datachannel", ShDataChannelCombo);
+            if (config.ContainsKey("trig.sh.datalevel")) ShDataLevelBox.Text = CfgString(config, "trig.sh.datalevel", "0.5");
+            if (config.ContainsKey("trig.sh.setup")) ShSetupBox.Text = CfgString(config, "trig.sh.setup", "0.00001");
+            if (config.ContainsKey("trig.sh.hold")) ShHoldBox.Text = CfgString(config, "trig.sh.hold", "0.00001");
             if (config.ContainsKey("search.zonecheck")) ZoneQualifyCheck.IsChecked = CfgBool(config, "search.zonecheck", false);
             if (config.ContainsKey("search.zonecond")) ZoneCondCombo.SelectedIndex = (int)CfgDouble(config, "search.zonecond", 0);
             if (config.ContainsKey("search.zonstart")) ZoneStartBox.Text = CfgDouble(config, "search.zonstart", 0).ToString("R", CultureInfo.InvariantCulture);
@@ -9170,9 +9162,10 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("math.pos.div")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos.div", 0)));
             else if (config.ContainsKey("math.pos")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos", 0) / MathVdivOf()));
             if (config.ContainsKey("math.xpos") && MathXPos != null) MathXPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.xpos", 0)));
-            if (config.ContainsKey("math.active") && CfgBool(config, "math.active", false))
+            if (config.ContainsKey("math.active"))
             {
-                OnMathApply(null, new RoutedEventArgs());   // re-arm the math channel
+                if (CfgBool(config, "math.active", false)) OnMathApply(null, new RoutedEventArgs());
+                else if (_mathFormula != null) OnMathOff(null, new RoutedEventArgs());
             }
             // R190 (the R187 debt ledger): the filter composer + the mask
             // panel. Order: the segments text FIRST (its TextChanged parses
@@ -9214,6 +9207,13 @@ namespace Enf.OcsFFT.App.Views
                 MaskActionLogCheck.IsChecked = CfgBool(config, "mask.log", true);
             }
             object maskEventRows;
+            // Full saved mask configurations omit the events key when the
+            // log is empty. Retire the previous session's log in that case.
+            if (config.ContainsKey("mask.enable") && !config.ContainsKey("mask.events"))
+            {
+                _maskEvents = new MaskEventLog();
+                UpdateMaskActionFeed();
+            }
             if (config.TryGetValue("mask.events", out maskEventRows) && maskEventRows != null)
             {
                 try
@@ -9232,6 +9232,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 MaskCheck.IsChecked = CfgBool(config, "mask.enable", false);
             }
+        }
+
+        private static void RestoreSessionSelection(Dictionary<string, object> config, string key, ComboBox combo)
+        {
+            if (combo == null || !config.ContainsKey(key)) return;
+            double saved = CfgDouble(config, key, -1);
+            if (saved >= 0 && saved < combo.Items.Count && saved == Math.Floor(saved))
+                combo.SelectedIndex = (int)saved;
         }
 
         private static void SaveSessionQuantity(Dictionary<string, object> config, string key, ComboBox combo)
@@ -9267,10 +9275,9 @@ namespace Enf.OcsFFT.App.Views
             // keys (shape/freq/amp/...) are ignored silently — the live
             // board measures what it sees, and the view settings survive.
             string p = "ch" + ch.ToString(CultureInfo.InvariantCulture) + ".";
-            if (!config.ContainsKey(p + "enable")) return;   // partial session: keep defaults
-            enable.IsChecked = CfgBool(config, p + "enable", false);
-            vdiv.Value = CfgDouble(config, p + "vdiv", 8);
-            position.Value = CfgDouble(config, p + "position", 0);
+            if (config.ContainsKey(p + "enable")) enable.IsChecked = CfgBool(config, p + "enable", false);
+            if (config.ContainsKey(p + "vdiv")) vdiv.Value = CfgDouble(config, p + "vdiv", 8);
+            if (config.ContainsKey(p + "position")) position.Value = CfgDouble(config, p + "position", 0);
         }
 
         private static double ParseScalar(string text)
@@ -11063,6 +11070,7 @@ namespace Enf.OcsFFT.App.Views
             if (_displayHold)
             {
                 _displayHold = false;
+                SetDisplaySelectorsHeld(false);
                 if (HoldButton != null) HoldButton.Content = "Hold";
             }
             if (_autoTimer != null) _autoTimer.Stop();   // R236: AUTO's watchdog dies with the run
@@ -17349,9 +17357,45 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private int _heldDisplayMode, _heldXyX, _heldXyY, _heldPersistenceDecay;
+        private bool _restoringHeldDisplaySelectors;
+
+        private void SetDisplaySelectorsHeld(bool held)
+        {
+            if (held)
+            {
+                _heldDisplayMode = DisplayCombo == null ? 0 : DisplayCombo.SelectedIndex;
+                _heldXyX = XyXCombo == null ? 0 : XyXCombo.SelectedIndex;
+                _heldXyY = XyYCombo == null ? 1 : XyYCombo.SelectedIndex;
+                _heldPersistenceDecay = PersistDecayCombo == null ? 1 : PersistDecayCombo.SelectedIndex;
+            }
+            if (DisplayCombo != null) DisplayCombo.IsEnabled = !held;
+            if (XyXCombo != null) XyXCombo.IsEnabled = !held;
+            if (XyYCombo != null) XyYCombo.IsEnabled = !held;
+            if (PersistDecayCombo != null) PersistDecayCombo.IsEnabled = !held;
+        }
+
         private void OnDisplayModeChanged(object sender, SelectionChangedEventArgs e)
         {
             if (ScopeChart == null || ScopeHeatmap == null || DisplayCombo == null) return; // during InitializeComponent
+            if (_displayHold)
+            {
+                // HOLD owns the glass. Programmatic changes can still fire
+                // SelectionChanged even though the controls are disabled.
+                if (!_restoringHeldDisplaySelectors)
+                {
+                    _restoringHeldDisplaySelectors = true;
+                    try
+                    {
+                        DisplayCombo.SelectedIndex = _heldDisplayMode;
+                        if (XyXCombo != null) XyXCombo.SelectedIndex = _heldXyX;
+                        if (XyYCombo != null) XyYCombo.SelectedIndex = _heldXyY;
+                        if (PersistDecayCombo != null) PersistDecayCombo.SelectedIndex = _heldPersistenceDecay;
+                    }
+                    finally { _restoringHeldDisplaySelectors = false; }
+                }
+                return;
+            }
 
             int mode = DisplayMode;
             _xyLastPaintTick = 0; // first frame after switch/selector change is immediate
@@ -17430,8 +17474,10 @@ namespace Enf.OcsFFT.App.Views
             if (persist)
             {
                 ScopeHeatmap.SetAxisTitles("time (s)", "voltage (div)");
-                ResetDisplayBuffers();
+                ResetPersistenceBuffers();
                 _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
+                if (_triggerMode && !_displayHold && !IsChartRenderMuted
+                    && (_running || _loadedCapture == null)) RedrawTriggeredPersistence();
             }
             if (mode == 0 && _running && !_triggerMode)
             {
@@ -17456,6 +17502,11 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark(
                     "scope.restart.end", RollingMirrorTarget(), (long)_activeSampleRate);
             }
+            // A Single or a waiting trigger may not produce another frame.
+            // Rebuild X-Y from the already-owned, verified record now.
+            if (mode == 1 && _triggerMode && !_displayHold && !IsChartRenderMuted
+                && (_running || _loadedCapture == null))
+                RedrawTriggeredXy();
             // Switching to X-Y cleared the time traces. A triggered record
             // may be the last capture (Single, or a trigger still waiting),
             // so restore its existing Y-T window without re-acquiring it.
@@ -17525,14 +17576,22 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void ResetPersistenceBuffers()
+        {
+            lock (_persistRingGate)
+            {
+                if (_persistRings != null)
+                    for (int i = 0; i < _persistRings.Length; i++) _persistRings[i].Clear();
+            }
+            _persistenceMap = null;
+            ScopeHeatmap.ClearAll();
+        }
+
         private void ResetDisplayBuffers()
         {
             _displayGroupCenterSeconds = 0;
             InvalidateSearchForNewWindow();
-            if (_persistRings != null)
-            {
-                for (int i = 0; i < _persistRings.Length; i++) _persistRings[i].Clear();
-            }
+            ResetPersistenceBuffers();
             lock (_deepContinuityGate)
             {
                 for (int i = 0; i < _deepBuffer.Length; i++)
@@ -17555,8 +17614,6 @@ namespace Enf.OcsFFT.App.Views
             _frozenRecordRateHz = 0;
             _deepWindowFileStart = -1;
             _deepWindowFileSamples = null; _deepWindowFileRate = 0;
-            _persistenceMap = null;
-            ScopeHeatmap.ClearAll();
         }
 
         private void PrepareDisplayForRun()
@@ -17623,6 +17680,37 @@ namespace Enf.OcsFFT.App.Views
             _persistRingCap = cap;
         }
 
+        private void RedrawTriggeredXy()
+        {
+            if (!_triggerMode || DisplayMode != 1 || _displayHold || IsChartRenderMuted) return;
+            int xch = SelectedXyXChannel(), ych = SelectedXyYChannel();
+            if (_deepWindow == null || _frozenPre == null || _frozenDrawnStart == null
+                || xch < 0 || ych < 0 || xch == ych
+                || xch >= _deepWindow.Length || ych >= _deepWindow.Length
+                || xch >= _frozenPre.Length || ych >= _frozenPre.Length
+                || xch >= _frozenDrawnStart.Length || ych >= _frozenDrawnStart.Length
+                || (_chanVisible != null && (xch >= _chanVisible.Length || ych >= _chanVisible.Length
+                    || !_chanVisible[xch] || !_chanVisible[ych]))
+                || _deepWindow[xch] == null || _deepWindow[ych] == null
+                || _deepWindow[xch].Length < 2 || _deepWindow[ych].Length < 2
+                || !_quickPhaseVerifiedWirePair
+                || !QuickPhaseStaticGridAligned(_deepWindow[xch].Length, _deepWindow[ych].Length,
+                    _frozenPre[xch], _frozenPre[ych], _frozenDrawnStart[xch], _frozenDrawnStart[ych]))
+            {
+                ScopeChart.ClearLine(0);
+                if (DisplayHint != null && _deepWindow != null)
+                    DisplayHint.Text = "X-Y unavailable: two visible, verified aligned channels are required.";
+                return;
+            }
+            double[] xs = Transform(xch, _deepWindow[xch]);
+            double[] ys = Transform(ych, _deepWindow[ych]);
+            double[] px, py;
+            XyFrame.Build(xs, ys, _profile.ScopeMaxPointsPerRender, out px, out py);
+            ScopeChart.SetParametricData(0, px, py);
+            if (DisplayHint != null && (DisplayHint.Text ?? "").StartsWith("X-Y unavailable:", StringComparison.Ordinal))
+                DisplayHint.Text = "X-Y: verified aligned capture.";
+        }
+
         private void RenderXy()
         {
             // Rendering is presentation, never a capture clock. At 6 MS/s
@@ -17671,6 +17759,25 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             ScopeChart.SetLiveXyData(0, px, py);
+        }
+
+        private void RedrawTriggeredPersistence()
+        {
+            if (!_triggerMode || DisplayMode != 2 || _displayHold || IsChartRenderMuted
+                || _deepWindow == null || !(_lastWindowSpanSeconds > 0)) return;
+            // The retained record can be painted at the current scale, but
+            // old phosphor cells used the previous scale and cannot be reused.
+            PersistenceMap map = EnsurePersistence();
+            map.Clear();
+            int longest = 0;
+            for (int ch = 0; ch < _deepWindow.Length; ch++)
+                if (_deepWindow[ch] != null && _deepWindow[ch].Length > longest)
+                    longest = _deepWindow[ch].Length;
+            for (int ch = 0; ch < _deepWindow.Length; ch++)
+                if (_deepWindow[ch] != null && (_chanVisible == null
+                    || (ch < _chanVisible.Length && _chanVisible[ch])))
+                    map.AddWindow(Transform(ch, _deepWindow[ch]), longest);
+            RenderPersistenceHeatmap(_lastWindowT0, _lastWindowSpanSeconds);
         }
 
         private void RenderPersistenceHeatmap(double xStart, double spanSeconds)
@@ -17820,7 +17927,7 @@ namespace Enf.OcsFFT.App.Views
             public string Vpp { get; private set; }
             public string Mean { get; private set; }
 
-            public DeepRow(int n, DeepCycle c)
+            public DeepRow(int n, DeepCycle c, string unit)
             {
                 N = n.ToString(CultureInfo.InvariantCulture);
                 // The prefix is part of the value contract: ~ is based on
@@ -17834,8 +17941,8 @@ namespace Enf.OcsFFT.App.Views
                     : (c.Duty.HasValue ? "*" + (100.0 * c.Duty.Value).ToString("F3", CultureInfo.InvariantCulture) + "%" : "—");
                 Rise = c.RiseSeconds.HasValue ? FormatCursorSeconds(c.RiseSeconds.Value) : "—";
                 Fall = c.FallSeconds.HasValue ? FormatCursorSeconds(c.FallSeconds.Value) : "—";
-                Vpp = c.Vpp.ToString("F3", CultureInfo.InvariantCulture) + " V";
-                Mean = c.Mean.ToString("F3", CultureInfo.InvariantCulture) + " V";
+                Vpp = Enf.OcsFFT.Core.Units.ChannelUnits.Format(c.Vpp, unit);
+                Mean = Enf.OcsFFT.Core.Units.ChannelUnits.Format(c.Mean, unit);
             }
         }
 
@@ -17980,6 +18087,9 @@ namespace Enf.OcsFFT.App.Views
                 double rate = fs;
                 int channel = ch;
                 string label = source;
+                // The analog file format is volts; live/retained channels
+                // use their selected quantity at the time of this request.
+                string unit = !_running && _loadedCapture != null ? "V" : ChannelUnit(ch);
                 System.Threading.Tasks.Task.Run(delegate
                 {
                     DeepMeasureResult result = null;
@@ -17994,13 +18104,13 @@ namespace Enf.OcsFFT.App.Views
                             DeepMeasureSummary.Text = "DeepMeasure failed: " + failure.Message;
                             return;
                         }
-                        ShowDeepResult(result, channel, label, snapshot.Length);
+                        ShowDeepResult(result, channel, label, snapshot.Length, unit);
                     }));
                 });
             }
         }
 
-        private void ShowDeepResult(DeepMeasureResult result, int ch, string source, int sampleCount)
+        private void ShowDeepResult(DeepMeasureResult result, int ch, string source, int sampleCount, string unit)
         {
             if (result == null || result.CycleCount == 0)
             {
@@ -18065,7 +18175,7 @@ namespace Enf.OcsFFT.App.Views
                 + " (" + refinedDutyCount + "/" + nCycles + ")"
                 + " · rise " + (riseCount > 0 ? FormatCursorSeconds(riseSum / riseCount) : "—")
                 + " · fall " + (fallCount > 0 ? FormatCursorSeconds(fallSum / fallCount) : "—")
-                + " · Vpp " + (vppSum / nCycles).ToString("F3", CultureInfo.InvariantCulture) + " V"
+                + " · Vpp " + Enf.OcsFFT.Core.Units.ChannelUnits.Format(vppSum / nCycles, unit)
                 + (result.SeamCount > 0   // R65 (S7-04): the seams the analysis refused to cross, named on the panel
                     ? " · " + result.SeamCount.ToString(CultureInfo.InvariantCulture) + " seam(s) — no cycle spans one" : "");
 
@@ -18080,7 +18190,7 @@ namespace Enf.OcsFFT.App.Views
                     + " of " + nCycles.ToString("N0", CultureInfo.InvariantCulture) + " cycles in the table";
             }
             var rows = new List<DeepRow>(shown);
-            for (int i = 0; i < shown; i++) rows.Add(new DeepRow(i + 1, result.Cycles[i]));
+            for (int i = 0; i < shown; i++) rows.Add(new DeepRow(i + 1, result.Cycles[i], unit));
             DeepMeasureList.ItemsSource = rows;
         }
 
@@ -20256,6 +20366,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_displayHold)
             {
                 _displayHold = true;
+                SetDisplaySelectorsHeld(true);
                 // Any search already scanning the pre-HOLD capture must
                 // not post markers over a glass whose owner just changed.
                 _searchGeneration++;
@@ -20276,7 +20387,13 @@ namespace Enf.OcsFFT.App.Views
                 long grew = LifetimeSamples() - _holdSamplesAtStart;
                 int caps = _captureCount - _holdCapturesAtStart;
                 _displayHold = false;
+                SetDisplaySelectorsHeld(false);
                 if (HoldButton != null) HoldButton.Content = "Hold";
+                if (_running && _triggerMode && !IsChartRenderMuted)
+                {
+                    if (DisplayMode == 1) RedrawTriggeredXy();
+                    else if (DisplayMode == 2) RedrawTriggeredPersistence();
+                }
                 // The retained window advanced behind HOLD. In triggered
                 // Y-T there may be no next capture for a long time: make
                 // the glass and the consumer window agree on release now.

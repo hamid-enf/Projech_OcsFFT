@@ -2047,6 +2047,9 @@ namespace LazyCaptureProbe
                 double rate = fs;
                 int channel = ch;
                 string label = source;
+                // The analog file format is volts; live/retained channels
+                // use their selected quantity at the time of this request.
+                string unit = !_running && _loadedCapture != null ? "V" : ChannelUnit(ch);
                 System.Threading.Tasks.Task.Run(delegate
                 {
                     DeepMeasureResult result = null;
@@ -2061,7 +2064,7 @@ namespace LazyCaptureProbe
                             DeepMeasureSummary.Text = "DeepMeasure failed: " + failure.Message;
                             return;
                         }
-                        ShowDeepResult(result, channel, label, snapshot.Length);
+                        ShowDeepResult(result, channel, label, snapshot.Length, unit);
                     }));
                 });
             }

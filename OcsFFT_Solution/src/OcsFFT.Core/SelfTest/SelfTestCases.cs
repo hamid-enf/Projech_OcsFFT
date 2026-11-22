@@ -8950,6 +8950,15 @@ namespace Enf.OcsFFT.Core
                 "decay x0.5 then a fresh 2-sample window (xbins 0 and 2): {1.0, 0.5, 1.5, 0.5}, max tracks",
                 "g[2]=" + map2.Grid[2, 0] + "," + map2.Grid[2, 1] + "," + map2.Grid[2, 2] + "," + map2.Grid[2, 3]);
 
+            var shortMap = new PersistenceMap(4, 4, -1.0, 1.0);
+            shortMap.AddWindow(new double[] { 0.0, 0.0 }, 4);
+            SelfTest.Check(shortMap.Grid[2, 0] == 1 && shortMap.Grid[2, 1] == 1
+                && shortMap.Grid[2, 2] == 0, "short persistence window keeps the shared time scale");
+            var finiteMap = new PersistenceMap(4, 4, -1.0, 1.0);
+            finiteMap.AddWindow(new double[] { double.NaN, double.PositiveInfinity, 0.0 });
+            SelfTest.Check(finiteMap.TotalHits == 1 && finiteMap.DroppedSamples == 2,
+                "non-finite persistence samples are counted and dropped");
+
             var map3 = new PersistenceMap(8, 4, -1.0, 1.0);
             map3.AddWindow(new double[] { 0.5 });
             map3.AddWindow(new double[0]);

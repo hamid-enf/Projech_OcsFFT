@@ -67,21 +67,31 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>
         /// Histogram one window: sample i lands at x bin i·XBins/length,
-        /// value bin by the inclusive [YMin, YMax] range. Out-of-range
-        /// samples are dropped (counted); an empty window is a no-op.
+        /// value bin by the inclusive [YMin, YMax] range. Non-finite and
+        /// out-of-range samples are dropped (counted); an empty window is a no-op.
         /// </summary>
         public void AddWindow(double[] samples)
         {
             if (samples == null) throw new ArgumentNullException("samples");
+            AddWindow(samples, samples.Length);
+        }
+
+        /// <summary>Accumulate the beginning of a window against a shared
+        /// full-window length. A short channel does not fill the missing tail.</summary>
+        public void AddWindow(double[] samples, int fullWindowLength)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
             int n = samples.Length;
+            if (fullWindowLength < n || fullWindowLength < 0)
+                throw new ArgumentOutOfRangeException("fullWindowLength");
             if (n == 0) return;
 
             double span = YMax - YMin;
             for (int i = 0; i < n; i++)
             {
-                int xBin = (int)((long)i * XBins / n);
+                int xBin = (int)((long)i * XBins / fullWindowLength);
                 double v = samples[i];
-                if (v < YMin || v > YMax)
+                if (double.IsNaN(v) || double.IsInfinity(v) || v < YMin || v > YMax)
                 {
                     DroppedSamples++;
                     continue;

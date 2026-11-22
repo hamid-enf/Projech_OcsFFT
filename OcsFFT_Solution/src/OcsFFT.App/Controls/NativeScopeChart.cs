@@ -1876,7 +1876,6 @@ namespace Enf.OcsFFT.App.Controls
                     xStart, xTotal, yStart, yTotal, windowSamples, out lo, out end))
                 { LastXyGuardBits = 32; return false; }
                 long hi = end - 1;
-                if (phase)
                 {
                     // Look up the epochs CONTAINING the common head, not
                     // either channel's newest (which can be far ahead).
@@ -1894,7 +1893,7 @@ namespace Enf.OcsFFT.App.Controls
                     { LastXyGuardBits = 256; return false; }
                     lo = Math.Max(lo, Math.Max(epX.Start, epY.Start));
                     if (hi - lo < 1) { LastXyGuardBits = 32; return false; }
-                    sampleRateHz = 1.0 / epX.Dx;
+                    if (phase) sampleRateHz = 1.0 / epX.Dx;
                 }
 
                 double[] ringX = _mirrorY[xLine];
@@ -1915,7 +1914,12 @@ namespace Enf.OcsFFT.App.Controls
                 {
                     double xv = ringX[(int)((headX + (i - xStart)) % capX)];
                     double yv = ringY[(int)((headY + (i - yStart)) % capY)];
-                    if (double.IsNaN(xv) || double.IsInfinity(xv) || double.IsNaN(yv) || double.IsInfinity(yv))
+                    // A strided point must not bridge a missing sample that
+                    // fell between two retained points. Retire the endpoint
+                    // of that segment rather than fabricating continuity.
+                    long segmentStart = w == 0 ? i : i - stride + 1;
+                    if (XyRangeHasGapLocked(xLine, ringX, xStart, headX, segmentStart, i)
+                        || XyRangeHasGapLocked(yLine, ringY, yStart, headY, segmentStart, i))
                     {
                         outX[w] = double.NaN;
                         outY[w] = double.NaN;
@@ -1932,6 +1936,31 @@ namespace Enf.OcsFFT.App.Controls
                 LastXyGuardBits = 128;
                 return w >= 2;
             }
+        }
+
+        // Caller holds the corresponding mirror gate. Full tiles reuse the
+        // cached gap census; edge fragments scan at most one tile apiece.
+        private bool XyRangeHasGapLocked(int line, double[] ring, long start, long head, long from, long to)
+        {
+            while (from <= to)
+            {
+                int slot = (int)((head + (from - start)) % ring.Length);
+                int available = Math.Min(MirrorTileSize - slot % MirrorTileSize, ring.Length - slot);
+                int count = (int)Math.Min((long)available, to - from + 1);
+                if (slot % MirrorTileSize == 0 && count == MirrorTileSize)
+                {
+                    bool has; double min, max;
+                    ReadMirrorTileLocked(line, ring, slot / MirrorTileSize, out has, out min, out max);
+                    if (_mirrorTileGap[line][slot / MirrorTileSize]) return true;
+                }
+                else
+                {
+                    for (int j = 0; j < count; j++)
+                        if (double.IsNaN(ring[slot + j]) || double.IsInfinity(ring[slot + j])) return true;
+                }
+                from += count;
+            }
+            return false;
         }
 
         // =====================================================================
