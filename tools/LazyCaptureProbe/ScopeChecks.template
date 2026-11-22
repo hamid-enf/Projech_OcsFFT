@@ -36,8 +36,8 @@ namespace LazyCaptureProbe
             Array.Copy(_values, _values.Length - n, dest, 0, n);
             return n;
         }
-        public void CopyTail(double[] dest, int skipTail, int count)
-        { Array.Copy(_values, _values.Length - skipTail - count, dest, 0, count); }
+        public int CopyTail(double[] dest, int skipTail, int count)
+        { Array.Copy(_values, _values.Length - skipTail - count, dest, 0, count); return count; }
     }
     public sealed class FakeChart
     {
@@ -213,6 +213,10 @@ namespace LazyCaptureProbe
         internal double _cursorTimeA, _cursorTimeB, _cursorVoltC, _cursorVoltD;
         internal readonly FakeMeasurement[] _measurements = { new FakeMeasurement(), new FakeMeasurement() };
         internal readonly double[][] _deepWindow = new double[2][];
+        internal readonly int[] _frozenPre = new int[2], _frozenDrawnStart = new int[2];
+        internal double[] _chanSkew = new double[2];
+        internal double _displayGroupCenterSeconds;
+        private double XPosSeconds(int ch) { return 0; }
         internal readonly double[][] _frozenRecord = new double[2][];
         internal bool _deepWindowFullRate, _triggerMode;
         internal double[] _deepWindowFileSamples; internal double _deepWindowFileRate;
@@ -300,6 +304,7 @@ namespace LazyCaptureProbe
         %DISPLAY_LOADED%
         %ZOOM_TOGGLE%
         %DRAW_ZOOM%
+        %METER_TAIL_CONTINUOUS%
         %DRAW_FILE_ZOOM%
         %PYRAMID_TOGGLE%
         %PYRAMID_NOTIFY%

@@ -90,8 +90,8 @@ namespace Enf.OcsFFT.Core.Signals
             // DOUBLE and clamps into the capture's range BEFORE the cast —
             // (int)Math.Ceiling(3000 s * 1 MS/s) overflowed to a negative
             // and a gate past the end sliced sample 0 instead of refusing.
-            double want0 = Math.Ceiling(fromSeconds * sampleRateHz);
-            double want1 = Math.Floor(toSeconds * sampleRateHz);
+            double want0 = Math.Ceiling(SnapGateIndex(fromSeconds * sampleRateHz));
+            double want1 = Math.Floor(SnapGateIndex(toSeconds * sampleRateHz));
             if (want0 > count - 1)
             {
                 throw new ArgumentException("The gate starts after the capture end (last sample at "
@@ -111,6 +111,19 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("The gate falls between two samples (no sample inside).");
             }
+        }
+
+        // A cursor on a sample may arrive as 10.000000000000004 after
+        // subtracting the displayed origin and scaling. Snap only the few
+        // floating-point ulps around an integer, not a genuinely fractional
+        // sample position. Infinity remains available to the range guards.
+        private static double SnapGateIndex(double index)
+        {
+            if (double.IsNaN(index) || double.IsInfinity(index)) return index;
+            double nearest = Math.Round(index);
+            if (nearest == 0.0) return index; // preserve genuinely positive/negative gates at sample zero
+            double tolerance = 8.0 * 2.2204460492503131e-16 * Math.Max(1.0, Math.Abs(index));
+            return Math.Abs(index - nearest) <= tolerance ? nearest : index;
         }
 
         // ------------------------------------------------------------------

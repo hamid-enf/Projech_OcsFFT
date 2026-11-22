@@ -23,6 +23,7 @@ METHODS = {
     "%DISPLAY_LOADED%": "private void DisplayLoadedCapture()",
     "%ZOOM_TOGGLE%": "private void OnZoomToggle(",
     "%DRAW_ZOOM%": "private void DrawZoom()",
+    "%METER_TAIL_CONTINUOUS%": "private bool MeterTailIsContinuous(",
     "%FIRST_ENABLED%": "private int FirstEnabledChannel()",
     "%DRAW_FILE_ZOOM%": "private void DrawFileZoom(",
     "%PYRAMID_TOGGLE%": "private void OnPyramidZoomPreviewChanged(",

@@ -37,8 +37,8 @@ namespace LazyCaptureProbe
             Array.Copy(_values, _values.Length - n, dest, 0, n);
             return n;
         }
-        public void CopyTail(double[] dest, int skipTail, int count)
-        { Array.Copy(_values, _values.Length - skipTail - count, dest, 0, count); }
+        public int CopyTail(double[] dest, int skipTail, int count)
+        { Array.Copy(_values, _values.Length - skipTail - count, dest, 0, count); return count; }
     }
     public sealed class FakeChart
     {
@@ -214,6 +214,10 @@ namespace LazyCaptureProbe
         internal double _cursorTimeA, _cursorTimeB, _cursorVoltC, _cursorVoltD;
         internal readonly FakeMeasurement[] _measurements = { new FakeMeasurement(), new FakeMeasurement() };
         internal readonly double[][] _deepWindow = new double[2][];
+        internal readonly int[] _frozenPre = new int[2], _frozenDrawnStart = new int[2];
+        internal double[] _chanSkew = new double[2];
+        internal double _displayGroupCenterSeconds;
+        private double XPosSeconds(int ch) { return 0; }
         internal readonly double[][] _frozenRecord = new double[2][];
         internal bool _deepWindowFullRate, _triggerMode;
         internal double[] _deepWindowFileSamples; internal double _deepWindowFileRate;
@@ -564,6 +568,13 @@ namespace LazyCaptureProbe
         }
         private void DrawZoom()
         {
+            if (DisplayMode != 0)
+            {
+                ScopeZoomChart.ClearAll();
+                _zoomTraceNote = "Zoom A–B is available in Y-T mode only.";
+                UpdateTraceNotices();
+                return;
+            }
             bool fileOwner = !_running && _loadedCapture != null;
             if (fileOwner)
             {
@@ -597,12 +608,12 @@ namespace LazyCaptureProbe
             int count = 0;
             var ring = _deepBuffer != null ? _deepBuffer[ch] : null;
             bool fromRing = false;
-            if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32)
+            if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length >= 2)
             {
                 data = _deepWindow[ch];   // the current window (post front-end, R260)
                 count = data.Length;
             }
-            else if (ring != null && ring.Count > 32)
+            else if (!_triggerMode && ring != null && ring.Count >= 2)
             {
                 fromRing = true;
                 count = ring.Count;
@@ -618,6 +629,8 @@ namespace LazyCaptureProbe
             else
             {
                 ScopeZoomChart.ClearAll();
+                _zoomTraceNote = "Zoom A–B: no current window for the selected channel.";
+                UpdateTraceNotices();
                 return;
             }
             int span = 0;
@@ -635,11 +648,14 @@ namespace LazyCaptureProbe
             // ignored. A triggered window has absolute times, so the
             // cursors map onto it through the SAME gate the statistics
             // and the DMM already read (one gate law, three panels).
-            if (zoomCursorsOn && !fromRing && !_cursorOffsetsValid)
+            if (zoomCursorsOn && !fromRing)
             {
-                double zoomWinT0 = _lastWindowT0;
-                double zoomWinSpan = _lastWindowSpanSeconds > 0
-                    ? _lastWindowSpanSeconds : count / fs;
+                // The selected channel, not the union axis or a prior
+                // rolling cursor offset, owns the static sample-zero time.
+                double zoomWinT0 = -((double)_frozenPre[ch] - _frozenDrawnStart[ch]) / fs
+                    + XPosSeconds(ch) + _displayGroupCenterSeconds
+                    + (_chanSkew != null && ch < _chanSkew.Length ? _chanSkew[ch] : 0.0);
+                double zoomWinSpan = count / fs;
                 double zoomA, zoomB;
                 if (TryGetGateSeconds(zoomWinT0, zoomWinSpan, out zoomA, out zoomB))
                 {
@@ -663,7 +679,7 @@ namespace LazyCaptureProbe
                     UpdateTraceNotices();
                 }
             }
-            if (!zoomPicked && zoomCursorsOn && _cursorOffsetsValid)
+            if (!zoomPicked && fromRing && zoomCursorsOn && _cursorOffsetsValid)
             {
                 double older = Math.Max(_cursorOffsetA, _cursorOffsetB);
                 double newer = Math.Min(_cursorOffsetA, _cursorOffsetB);
@@ -673,13 +689,20 @@ namespace LazyCaptureProbe
             }
             if (!zoomPicked)
             {
-                span = Math.Max(32, count / 8);
-                fromEnd = count / 2 + span / 2;
+                span = Math.Min(count, Math.Max(32, count / 8));
+                fromEnd = count - (count - span) / 2;
             }
             if (span < 2) { ScopeZoomChart.ClearAll(); return; }
             if (fromEnd > count) fromEnd = count;
             if (fromEnd < span) span = fromEnd;
             if (span < 2) { ScopeZoomChart.ClearAll(); return; }
+            if (span > MaxWindowSamples)
+            {
+                ScopeZoomChart.ClearAll();
+                _zoomTraceNote = "Zoom A–B: select at most " + MaxWindowSamples.ToString(CultureInfo.InvariantCulture) + " samples.";
+                UpdateTraceNotices();
+                return;
+            }
             if (_zoomScratch == null || _zoomScratch.Length != span) _zoomScratch = new double[span];
             int start = count - fromEnd;
             if (fromRing)
@@ -691,7 +714,18 @@ namespace LazyCaptureProbe
                 // is exactly CopyTail's skipTail. The old loop took the
                 // ring's gate per sample: 125k locks per tick at the
                 // default span (~7.5M locks/s on the UI thread at 60 fps).
-                ring.CopyTail(_zoomScratch, fromEnd - span, span);
+                lock (_deepContinuityGate)
+                {
+                    if (!object.ReferenceEquals(ring, _deepBuffer[ch]) || ring.Count != count
+                        || !MeterTailIsContinuous(ch, fromEnd)
+                        || ring.CopyTail(_zoomScratch, fromEnd - span, span) != span)
+                    {
+                        ScopeZoomChart.ClearAll();
+                        _zoomTraceNote = "Zoom A–B: the rolling window changed or crosses a known gap; retry on a continuous window.";
+                        UpdateTraceNotices();
+                        return;
+                    }
+                }
             }
             else
             {
@@ -699,6 +733,15 @@ namespace LazyCaptureProbe
             }
             double[] view = Transform(ch, _zoomScratch);
             ScopeZoomChart.SetLineData(0, view, fs, 0, 250000);   // FULL rate — no decimation
+        }
+        private bool MeterTailIsContinuous(int ch, int want)
+        {
+            long end = _deepFedTotalR65[ch];
+            long start = end - want;
+            if (start < 0 || _deepDroppedSeamR65[ch] > start) return false;
+            foreach (long seam in _deepSeamsR65[ch])
+                if (seam > start && seam < end) return false;
+            return true;
         }
         private void DrawFileZoom(int ch)
         {

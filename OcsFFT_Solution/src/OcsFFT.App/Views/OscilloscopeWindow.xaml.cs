@@ -904,6 +904,8 @@ namespace Enf.OcsFFT.App.Views
         private AcquireMode _refAAcqMode;
         private bool _refAExpired;
         private bool _refAFromWindow;                  // R663: the reference came from a TRIGGERED window, not the rolling ring
+        private int _refAPre;
+        private double _refAGroupCenterSeconds;
         private bool _trendOn;
         private double[] _chanSkew;                     // per-channel deskew (seconds)
         private int _deepBufferCap = 1000000;           // the memory-depth option
@@ -3330,13 +3332,13 @@ namespace Enf.OcsFFT.App.Views
         private void OnSincChanged(object sender, SelectionChangedEventArgs e)
         {
             if (SincCombo == null) return;
-            _sincFactor = SincCombo.SelectedIndex == 1 ? 2
-                : SincCombo.SelectedIndex == 2 ? 4
-                : SincCombo.SelectedIndex == 3 ? 8 : 0;
-            if (DisplayHint == null) return;
-            DisplayHint.Text = _sincFactor == 0
-                ? "Sinc off: the samples are drawn as they are."
-                : "Sinc x" + _sincFactor + ": sin(x)/x display reconstruction — the ideal-bandlimited curve between the sample points (Blackman-windowed, 12 taps). DISPLAY-ONLY by law: the measurements, cursors and the recorder stay on the RAW samples, and the chart's time span is unchanged (the rate scales by the same factor).";
+            // NativeScopeChart currently stores the factor but never applies
+            // an interpolation kernel. Do not claim or restore a feature
+            // which has no effect on pixels or cursor data.
+            if (SincCombo.SelectedIndex != 0) SincCombo.SelectedIndex = 0;
+            _sincFactor = 0;
+            if (DisplayHint != null)
+                DisplayHint.Text = "Sinc reconstruction is unavailable in the native chart; samples are drawn without sinc interpolation.";
         }
 
         private void OnMemoryChanged(object sender, SelectionChangedEventArgs e)
@@ -3439,6 +3441,8 @@ namespace Enf.OcsFFT.App.Views
                     _refA = (double[])refWindow.Clone();   // the drawn window, display volts (R260)
                     _refAFromWindow = true;
                     _refARateHz = StaticWindowRateHz();       // this record owns its acquired grid
+                    _refAPre = _frozenPre[ch] - _frozenDrawnStart[ch];
+                    _refAGroupCenterSeconds = _displayGroupCenterSeconds;
                 }
                 else
                 {
@@ -4355,8 +4359,21 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return;
             }
+            if (liveFromWindow && (_frozenPre[ch] - _frozenDrawnStart[ch] != _refAPre
+                || _displayGroupCenterSeconds != _refAGroupCenterSeconds))
+            {
+                ScopeChart.ClearLine(6);
+                _refAExpired = true;
+                if (DisplayHint != null) DisplayHint.Text = "Ref A BARRED — trigger position or group timing changed; cycle Ref A to store this window.";
+                return;
+            }
             _refAExpired = false;
-            if (!liveFromWindow && (_deepBuffer == null || _deepBuffer[ch].Count < _refA.Length)) return;
+            if (!liveFromWindow && (_deepBuffer == null || _deepBuffer[ch].Count < _refA.Length))
+            {
+                ScopeChart.ClearLine(6);
+                if (DisplayHint != null) DisplayHint.Text = "Ref A difference unavailable — the current rolling tail is shorter than the reference.";
+                return;
+            }
             // R25/V2 S5-05: live/diff became REUSED scratches — the
             // steady-state allocation is ZERO (the old shape allocated
             // both, plus xs2, every tick)
@@ -4364,7 +4381,17 @@ namespace Enf.OcsFFT.App.Views
             if (_refALiveScratch == null || _refALiveScratch.Length != n) _refALiveScratch = new double[n];
             if (_refADiffScratch == null || _refADiffScratch.Length != n) _refADiffScratch = new double[n];
             if (liveFromWindow) Array.Copy(_deepWindow[ch], 0, _refALiveScratch, 0, n);
-            else _deepBuffer[ch].CopyTail(_refALiveScratch);
+            else
+            {
+                var ring = _deepBuffer[ch];
+                if (ring == null || ring.CopyTail(_refALiveScratch) != n
+                    || !object.ReferenceEquals(ring, _deepBuffer[ch]))
+                {
+                    ScopeChart.ClearLine(6);
+                    if (DisplayHint != null) DisplayHint.Text = "Ref A difference unavailable — rolling memory changed during the copy.";
+                    return;
+                }
+            }
             for (int i = 0; i < n; i++)
             {
                 _refADiffScratch[i] = _refALiveScratch[i] - _refA[i];
@@ -4374,6 +4401,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void DrawZoom()
         {
+            if (DisplayMode != 0)
+            {
+                ScopeZoomChart.ClearAll();
+                _zoomTraceNote = "Zoom A–B is available in Y-T mode only.";
+                UpdateTraceNotices();
+                return;
+            }
             bool fileOwner = !_running && _loadedCapture != null;
             if (fileOwner)
             {
@@ -4407,12 +4441,12 @@ namespace Enf.OcsFFT.App.Views
             int count = 0;
             var ring = _deepBuffer != null ? _deepBuffer[ch] : null;
             bool fromRing = false;
-            if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32)
+            if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length >= 2)
             {
                 data = _deepWindow[ch];   // the current window (post front-end, R260)
                 count = data.Length;
             }
-            else if (ring != null && ring.Count > 32)
+            else if (!_triggerMode && ring != null && ring.Count >= 2)
             {
                 fromRing = true;
                 count = ring.Count;
@@ -4428,6 +4462,8 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 ScopeZoomChart.ClearAll();
+                _zoomTraceNote = "Zoom A–B: no current window for the selected channel.";
+                UpdateTraceNotices();
                 return;
             }
             int span = 0;
@@ -4445,11 +4481,14 @@ namespace Enf.OcsFFT.App.Views
             // ignored. A triggered window has absolute times, so the
             // cursors map onto it through the SAME gate the statistics
             // and the DMM already read (one gate law, three panels).
-            if (zoomCursorsOn && !fromRing && !_cursorOffsetsValid)
+            if (zoomCursorsOn && !fromRing)
             {
-                double zoomWinT0 = _lastWindowT0;
-                double zoomWinSpan = _lastWindowSpanSeconds > 0
-                    ? _lastWindowSpanSeconds : count / fs;
+                // The selected channel, not the union axis or a prior
+                // rolling cursor offset, owns the static sample-zero time.
+                double zoomWinT0 = -((double)_frozenPre[ch] - _frozenDrawnStart[ch]) / fs
+                    + XPosSeconds(ch) + _displayGroupCenterSeconds
+                    + (_chanSkew != null && ch < _chanSkew.Length ? _chanSkew[ch] : 0.0);
+                double zoomWinSpan = count / fs;
                 double zoomA, zoomB;
                 if (TryGetGateSeconds(zoomWinT0, zoomWinSpan, out zoomA, out zoomB))
                 {
@@ -4473,7 +4512,7 @@ namespace Enf.OcsFFT.App.Views
                     UpdateTraceNotices();
                 }
             }
-            if (!zoomPicked && zoomCursorsOn && _cursorOffsetsValid)
+            if (!zoomPicked && fromRing && zoomCursorsOn && _cursorOffsetsValid)
             {
                 double older = Math.Max(_cursorOffsetA, _cursorOffsetB);
                 double newer = Math.Min(_cursorOffsetA, _cursorOffsetB);
@@ -4483,13 +4522,20 @@ namespace Enf.OcsFFT.App.Views
             }
             if (!zoomPicked)
             {
-                span = Math.Max(32, count / 8);
-                fromEnd = count / 2 + span / 2;
+                span = Math.Min(count, Math.Max(32, count / 8));
+                fromEnd = count - (count - span) / 2;
             }
             if (span < 2) { ScopeZoomChart.ClearAll(); return; }
             if (fromEnd > count) fromEnd = count;
             if (fromEnd < span) span = fromEnd;
             if (span < 2) { ScopeZoomChart.ClearAll(); return; }
+            if (span > MaxWindowSamples)
+            {
+                ScopeZoomChart.ClearAll();
+                _zoomTraceNote = "Zoom A–B: select at most " + MaxWindowSamples.ToString(CultureInfo.InvariantCulture) + " samples.";
+                UpdateTraceNotices();
+                return;
+            }
             if (_zoomScratch == null || _zoomScratch.Length != span) _zoomScratch = new double[span];
             int start = count - fromEnd;
             if (fromRing)
@@ -4501,7 +4547,18 @@ namespace Enf.OcsFFT.App.Views
                 // is exactly CopyTail's skipTail. The old loop took the
                 // ring's gate per sample: 125k locks per tick at the
                 // default span (~7.5M locks/s on the UI thread at 60 fps).
-                ring.CopyTail(_zoomScratch, fromEnd - span, span);
+                lock (_deepContinuityGate)
+                {
+                    if (!object.ReferenceEquals(ring, _deepBuffer[ch]) || ring.Count != count
+                        || !MeterTailIsContinuous(ch, fromEnd)
+                        || ring.CopyTail(_zoomScratch, fromEnd - span, span) != span)
+                    {
+                        ScopeZoomChart.ClearAll();
+                        _zoomTraceNote = "Zoom A–B: the rolling window changed or crosses a known gap; retry on a continuous window.";
+                        UpdateTraceNotices();
+                        return;
+                    }
+                }
             }
             else
             {
@@ -11382,6 +11439,7 @@ namespace Enf.OcsFFT.App.Views
             if (adoptDeep != null)
             {
                 _deepSwapPending = null;
+                lock (_deepContinuityGate)
                 for (int ds = 0; ds < adoptDeep.Length && ds < _deepBuffer.Length; ds++)
                 {
                     if (adoptDeep[ds] == null) continue;
@@ -17098,7 +17156,7 @@ namespace Enf.OcsFFT.App.Views
                     _quickChips[ch].Opacity = hidden ? 0.45 : 1.0;
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                         + (hidden ? " (hidden \u2014 still streaming)" : "")
-                        + "  Vpp " + FormatValue(m.Vpp)
+                        + "  Vpp " + FormatValue(m.Vpp, ChannelUnit(ch))
                         + "  \u00b7  " + FormatMeasuredFrequency(measuredHz)
                         + (fftHz > 0
                             ? "  \u00b7  FFT " + FormatFrequency(fftHz)
@@ -17110,11 +17168,11 @@ namespace Enf.OcsFFT.App.Views
                 }
 
                 _cells[0, ch].Text = m.Count.ToString("N0", CultureInfo.InvariantCulture);
-                _cells[1, ch].Text = FormatValue(m.Vpp);
-                _cells[2, ch].Text = FormatValue(m.Min);
-                _cells[3, ch].Text = FormatValue(m.Max);
-                _cells[4, ch].Text = FormatValue(m.Mean);
-                _cells[5, ch].Text = FormatValue(m.Rms);
+                _cells[1, ch].Text = FormatValue(m.Vpp, ChannelUnit(ch));
+                _cells[2, ch].Text = FormatValue(m.Min, ChannelUnit(ch));
+                _cells[3, ch].Text = FormatValue(m.Max, ChannelUnit(ch));
+                _cells[4, ch].Text = FormatValue(m.Mean, ChannelUnit(ch));
+                _cells[5, ch].Text = FormatValue(m.Rms, ChannelUnit(ch));
                 _cells[6, ch].Text = FormatMeasuredFrequency(measuredHz)
                     + (fftHz > 0
                         ? " \u00b7 FFT " + FormatFrequency(fftHz)
@@ -17148,9 +17206,9 @@ namespace Enf.OcsFFT.App.Views
                 ? (duty * 100).ToString("F3", CultureInfo.InvariantCulture) + " %" : "\u2014";
         }
 
-        private static string FormatValue(double value)
+        private static string FormatValue(double value, string unit)
         {
-            return value.ToString("F4", CultureInfo.InvariantCulture);
+            return ChannelUnits.Format(value, unit);
         }
 
         /// <summary>R667 (MM-09): the running 10%-90% rise/fall, or
@@ -21100,10 +21158,7 @@ namespace Enf.OcsFFT.App.Views
         private static string FormatCursorVolts(double? volts, string unit = "V")
         {
             if (!volts.HasValue || double.IsNaN(volts.Value) || double.IsInfinity(volts.Value)) return "—";
-            string u = Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(unit);
-            return string.Equals(u, "V", StringComparison.Ordinal)
-                ? volts.Value.ToString("F3", CultureInfo.InvariantCulture) + " V"
-                : Enf.OcsFFT.Core.Units.ChannelUnits.Format(volts.Value, u);
+            return Enf.OcsFFT.Core.Units.ChannelUnits.Format(volts.Value, unit);
         }
 
         /// <summary>R663: the graticule unit, named. The C/D pair and the
@@ -21112,16 +21167,13 @@ namespace Enf.OcsFFT.App.Views
         private static string FormatCursorDivisions(double divisions)
         {
             if (double.IsNaN(divisions) || double.IsInfinity(divisions)) return "—";
-            return divisions.ToString("F3", CultureInfo.InvariantCulture) + " div";
+            return Enf.OcsFFT.Core.Units.EngineeringFormat.Format(divisions, "div");
         }
 
         private static string FormatCursorSeconds(double seconds)
         {
             if (double.IsNaN(seconds) || double.IsInfinity(seconds)) return "—";
-            if (seconds >= 1.0) return seconds.ToString("F3", CultureInfo.InvariantCulture) + " s";
-            if (seconds >= 1e-3) return (seconds * 1e3).ToString("F3", CultureInfo.InvariantCulture) + " ms";
-            if (seconds >= 1e-6) return (seconds * 1e6).ToString("F3", CultureInfo.InvariantCulture) + " µs";
-            return (seconds * 1e9).ToString("F1", CultureInfo.InvariantCulture) + " ns";
+            return Enf.OcsFFT.Core.Units.EngineeringFormat.Format(seconds, "s");
         }
 
         // ==================================================================
