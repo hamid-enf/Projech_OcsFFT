@@ -98,6 +98,13 @@ namespace Enf.OcsFFT.App.Controls
         {
             public double[] Index, Min, Max;
             public bool[] Has, Gap;
+            /// <summary>Uniform and rolling summaries blank a mixed bin
+            /// entirely (the bin IS the pixel, and an unknown hole inside
+            /// it must not be bridged). A capture/sparse time axis is
+            /// different: its NaN is a mandatory break of a source array
+            /// whose remaining points in that bin are real, so the bin is
+            /// still painted and only the path is cut before it.</summary>
+            public bool GapCutsPath;
             public int Count { get { return Index.Length; } }
         }
 
@@ -120,6 +127,49 @@ namespace Enf.OcsFFT.App.Controls
                 result.Has[b] = TryUniformBucketExtrema(samples, begin, end,
                     out result.Min[b], out result.Max[b], out result.Gap[b]);
                 if (result.Gap[b]) result.Has[b] = false;
+            }
+            return result;
+        }
+
+        internal static OverviewSummary BuildTimeAxisOverview(double[] xs, double[] ys)
+        {
+            if (xs == null || ys == null || xs.Length != ys.Length)
+                throw new ArgumentException("A time-axis overview requires paired coordinates.");
+            if (xs.Length == 0) return new OverviewSummary {
+                Index = new double[0], Min = new double[0], Max = new double[0],
+                Has = new bool[0], Gap = new bool[0]
+            };
+            double left = xs[0], right = xs[xs.Length - 1];
+            double span = right - left;
+            if (double.IsNaN(span) || double.IsInfinity(span) || span < 0)
+                throw new ArgumentException("Time-axis overview needs a finite sorted X span.");
+            int buckets = span == 0 ? 1 : Math.Min(320, xs.Length);
+            var result = new OverviewSummary {
+                Index = new double[buckets], Min = new double[buckets], Max = new double[buckets],
+                Has = new bool[buckets], Gap = new bool[buckets], GapCutsPath = true
+            };
+            for (int b = 0; b < buckets; b++)
+                result.Index[b] = left + (b + 0.5) * span / buckets;
+            for (int i = 0; i < xs.Length; i++)
+            {
+                double x = xs[i], y = ys[i];
+                if (double.IsNaN(x) || double.IsInfinity(x) || x < left || x > right)
+                    throw new ArgumentException("Time-axis overview X must be finite and ordered.");
+                int bin = span == 0 ? 0 : (int)((x - left) / span * buckets);
+                if (bin >= buckets) bin = buckets - 1;
+                // A NaN is a mandatory break of the SOURCE array, not of
+                // this bin: capture projections put a NaN exactly at an
+                // edge seam, sharing its bin with the bucket's real
+                // extrema. Suppressing that bin would erase a whole
+                // pixel column of a seam-heavy file. Horizontal bridging
+                // is already impossible wherever no sample falls in a
+                // bin, because the bin stays empty and breaks the path.
+                if (double.IsNaN(y) || double.IsInfinity(y)) { result.Gap[bin] = true; continue; }
+                if (!result.Has[bin])
+                { result.Has[bin] = true; result.Min[bin] = result.Max[bin] = y; }
+                else
+                { if (y < result.Min[bin]) result.Min[bin] = y;
+                  if (y > result.Max[bin]) result.Max[bin] = y; }
             }
             return result;
         }
@@ -677,6 +727,9 @@ namespace Enf.OcsFFT.App.Controls
                     // uniform X0; move only genuine time-axis projections.
                     for (int i = 0; i < lr.ParamX.Length; i++)
                         if (!double.IsNaN(lr.ParamX[i])) lr.ParamX[i] += shift;
+                    if (lr.StaticOverview != null)
+                        for (int i = 0; i < lr.StaticOverview.Count; i++)
+                            lr.StaticOverview.Index[i] += shift;
                     if (_staticHasBounds[line])
                     {
                         _staticMinX[line] += shift;
@@ -882,6 +935,7 @@ namespace Enf.OcsFFT.App.Controls
             }
             lr.ParamX = displayX;
             lr.ParamY = ys;
+            lr.StaticOverview = timeAxis ? BuildTimeAxisOverview(displayX, ys) : null;
             InvalidateMirror(line);
             _lastDrawnCoverage[line] = 0;
             UpdateBoundsForParametric(line, displayX, ys);
@@ -2585,7 +2639,8 @@ namespace Enf.OcsFFT.App.Controls
                 bool open = false;
                 for (int b = 0; b < buckets.Count; b++)
                 {
-                    if (!buckets.Has[b] || buckets.Gap[b]) { open = false; continue; }
+                    if (!buckets.Has[b]) { open = false; continue; }
+                    if (buckets.Gap[b] && !buckets.GapCutsPath) { open = false; continue; }
                     double xv = uniform ? x0 + buckets.Index[b] * dx : buckets.Index[b];
                     if (double.IsNaN(xv) || double.IsInfinity(xv)) { open = false; continue; }
                     double sx = r.Left + ((xv - dMin) / xSpan) * r.Width;
@@ -2598,6 +2653,7 @@ namespace Enf.OcsFFT.App.Controls
                     else ctx.LineTo(low, true, false);
                     if (Math.Abs(highY - lowY) > 0.35)
                         ctx.LineTo(new Point(sx, highY), true, false);
+                    if (buckets.Gap[b]) open = false; // a NaN sits inside: cut after, never bridge
                 }
             }
             geom.Freeze();
@@ -2626,6 +2682,7 @@ namespace Enf.OcsFFT.App.Controls
                 };
                 int filled = 0;
                 double invSpan = cols / xSpan;
+                for (int b = 0; b < cols; b++) summary.Index[b] = dMin + (b + 0.5) / invSpan;
                 List<MirrorEpoch> epochs = _mirrorEpochs[line];
                 for (int e = 0; e < epochs.Count; e++)
                 {
@@ -2638,6 +2695,8 @@ namespace Enf.OcsFFT.App.Controls
                         summary.Index, summary.Min, summary.Max, summary.Has, summary.Gap,
                         ref filled);
                 }
+                for (int b = 0; b < cols; b++)
+                    if (summary.Gap[b]) summary.Has[b] = false;
                 return summary;
             }
         }
@@ -2689,6 +2748,15 @@ namespace Enf.OcsFFT.App.Controls
                     // at publication, not scanned again on each 250 ms tick.
                     DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
                         true, lr.StaticX0, lr.StaticDx, dMin, xSpanFull, ySpanFull);
+                }
+                else if (lr.Kind == LineKind.Parametric && lr.TimeAxisSkew
+                    && lr.StaticOverview != null && lr.StaticOverview.Count > 1)
+                {
+                    // Capture trace/sparse X is a true sorted time axis.
+                    // Bin by X, not array position: a missing interval must
+                    // remain empty instead of being bridged by a stride.
+                    DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
+                        false, 0, 0, dMin, xSpanFull, ySpanFull);
                 }
                 else if (lr.Kind == LineKind.Parametric && lr.ParamX != null && lr.ParamY != null && lr.ParamX.Length > 1)
                 {

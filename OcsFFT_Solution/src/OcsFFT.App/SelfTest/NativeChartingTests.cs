@@ -383,6 +383,7 @@ namespace Enf.OcsFFT.App
             bool wrappedTiles = false, tailWitness = false, shortGapBucket = false;
             bool trimmedEpochFit = false, parametricRetired = false, staticSnapshotOwned = false;
             bool triggeredDeskew = false, sparseDeskew = false, overviewExact = false;
+            bool timeAxisOverview = false;
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -631,6 +632,18 @@ namespace Enf.OcsFFT.App
                     var xyX = (double[])sparseLine.GetType().GetField("ParamX").GetValue(sparseLine);
                     sparseDeskew = sparseDeskew && xyX[0] == 10.0;
 
+                    // A capture projection puts a NaN exactly at an edge
+                    // seam, in the same bin as that bucket's real extrema.
+                    // Blanking the bin would erase a whole thumbnail column.
+                    var timeOverview = Enf.OcsFFT.App.Controls.NativeScopeChart.BuildTimeAxisOverview(
+                        new[] { 0.0, 0.1, 0.2, 2.0 }, new[] { 1.0, double.NaN, 3.0, 4.0 });
+                    timeAxisOverview = timeOverview.Count == 4
+                        && timeOverview.GapCutsPath
+                        && timeOverview.Has[0] && timeOverview.Gap[0]
+                        && timeOverview.Min[0] == 1.0 && timeOverview.Max[0] == 3.0
+                        && !timeOverview.Has[1] && !timeOverview.Has[2]
+                        && timeOverview.Has[3] && !timeOverview.Gap[3];
+
                     var overviewChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
                     overviewChart.BeginFixedFifoStream(4096);
                     var overviewStream = new double[4096];
@@ -746,6 +759,8 @@ namespace Enf.OcsFFT.App
                 "sparse and gap-aware time-axis pixels and bounds follow deskew without mutating source X, while generic XY X remains unchanged");
             CoreSelfTest.Check(overviewExact,
                 "rolling overview folds exact dirty-on-write extrema and breaks a mixed finite/NaN tile instead of sampling a stride");
+            CoreSelfTest.Check(timeAxisOverview,
+                "capture/sparse time-axis overview keeps a seam bucket's real extrema while cutting the path at its NaN");
             CoreSelfTest.Check(wrappedTiles,
                 "non-64-aligned ring wrap preserves exact extrema across physical tile boundaries");
             CoreSelfTest.Check(tailWitness,
