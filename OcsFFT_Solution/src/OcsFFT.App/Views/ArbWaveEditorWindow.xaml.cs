@@ -2728,6 +2728,7 @@ namespace Enf.OcsFFT.App.Views
             _chA.Table = (double[])samples.Clone();
             _chA.Fs = sampleRateHz;
             _chA.LengthText = samples.Length.ToString(CultureInfo.InvariantCulture);
+            _chA.PointsText = "";
             _chA.ScaleText = "1";
             _chA.OffsetText = "0";
             _chA.Invert = false;
@@ -2749,7 +2750,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (samplesA == null || samplesA.Length == 0 || samplesB == null || samplesB.Length == 0)
                 throw new ArgumentException("External waveform pair requires non-empty A and B sample tables.");
-            if (fsA <= 0 || double.IsNaN(fsA) || fsB <= 0 || double.IsNaN(fsB))
+            if (fsA <= 0 || double.IsNaN(fsA) || double.IsInfinity(fsA)
+                || fsB <= 0 || double.IsNaN(fsB) || double.IsInfinity(fsB))
                 throw new ArgumentOutOfRangeException(nameof(fsA));
             if (_chA.Table != null && _chA.Table.Length > 0) _undoA.Push(_chA.Table, "load Signal Lab pair", _chA.Fs, _chA.SourceNote);
             if (_chB.Table != null && _chB.Table.Length > 0) _undoB.Push(_chB.Table, "load Signal Lab pair", _chB.Fs, _chB.SourceNote);
@@ -2757,6 +2759,7 @@ namespace Enf.OcsFFT.App.Views
             _chA.Table = (double[])samplesA.Clone();
             _chA.Fs = fsA;
             _chA.LengthText = samplesA.Length.ToString(CultureInfo.InvariantCulture);
+            _chA.PointsText = "";
             _chA.ScaleText = "1";
             _chA.OffsetText = "0";
             _chA.Invert = false;
@@ -2765,6 +2768,7 @@ namespace Enf.OcsFFT.App.Views
             _chB.Table = (double[])samplesB.Clone();
             _chB.Fs = fsB;
             _chB.LengthText = samplesB.Length.ToString(CultureInfo.InvariantCulture);
+            _chB.PointsText = "";
             _chB.ScaleText = "1";
             _chB.OffsetText = "0";
             _chB.Invert = false;
@@ -2853,6 +2857,12 @@ namespace Enf.OcsFFT.App.Views
                     LengthText = _chB.LengthText, SourceNote = _chB.SourceNote
                 };
                 UnifiedCapture capture = ArbEditorSession.ToCapture(a, b);
+                capture.SourceParams["chA_range_fit"] = _chA.RangeFit;
+                capture.SourceParams["chA_range_min"] = _chA.RangeMinText;
+                capture.SourceParams["chA_range_max"] = _chA.RangeMaxText;
+                capture.SourceParams["chB_range_fit"] = _chB.RangeFit;
+                capture.SourceParams["chB_range_min"] = _chB.RangeMinText;
+                capture.SourceParams["chB_range_max"] = _chB.RangeMaxText;
                 if (HasIntactXyArtPair())
                 {
                     capture.SourceParams["xy_art_shape"] = _xyArtShape;
@@ -2927,8 +2937,19 @@ namespace Enf.OcsFFT.App.Views
                         _xyArtTurns = turns;
                     }
                 }
-                _undoA.Clear();
-                _undoB.Clear();
+                if (p != null)
+                {
+                    if (p.ContainsKey("chA_range_fit")) _chA.RangeFit = Dicts.AsBool(p, "chA_range_fit", false);
+                    if (p.ContainsKey("chA_range_min")) _chA.RangeMinText = Dicts.AsString(p, "chA_range_min", "0");
+                    if (p.ContainsKey("chA_range_max")) _chA.RangeMaxText = Dicts.AsString(p, "chA_range_max", "3.3");
+                    if (p.ContainsKey("chB_range_fit")) _chB.RangeFit = Dicts.AsBool(p, "chB_range_fit", false);
+                    if (p.ContainsKey("chB_range_min")) _chB.RangeMinText = Dicts.AsString(p, "chB_range_min", "0");
+                    if (p.ContainsKey("chB_range_max")) _chB.RangeMaxText = Dicts.AsString(p, "chB_range_max", "3.3");
+                }
+                if (_chA.Table != null && _chA.Table.Length > 0)
+                    _chA.LengthText = _chA.Table.Length.ToString(CultureInfo.InvariantCulture);
+                if (_chB.Table != null && _chB.Table.Length > 0)
+                    _chB.LengthText = _chB.Table.Length.ToString(CultureInfo.InvariantCulture);
                 SetEditingChannel(false);
                 UpdateOpButtons();
                 RenderAll();
