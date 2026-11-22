@@ -2268,8 +2268,10 @@ namespace Enf.OcsFFT.App.Views
                 CursorReadoutText.Text = "";
                 return;
             }
-            string a = DescribeCursors("A", _chA);
-            string b = DescribeCursors("B", _chB);
+            bool showA = _view == ViewMode.ChA || _view == ViewMode.Sum || (_view == ViewMode.Overlay && !_editingB);
+            bool showB = _view == ViewMode.ChB || (_view == ViewMode.Overlay && _editingB);
+            string a = showA ? DescribeCursors("A", _chA) : "";
+            string b = showB ? DescribeCursors("B", _chB) : "";
             CursorReadoutText.Text = a.Length == 0 && b.Length == 0
                 ? ""
                 : (a + b).TrimEnd(' ', '·');
