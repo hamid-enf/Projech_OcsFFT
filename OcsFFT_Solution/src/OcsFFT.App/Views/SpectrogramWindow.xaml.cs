@@ -1249,13 +1249,16 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Interlocked.Increment(ref _liveSession);   // E-2 (F-07): a straggler task never lands after Stop
             LiveButton.Content = "Run live";
             AnalyzeButton.IsEnabled = true;
+            if (ExportButton != null) ExportButton.IsEnabled = (_lastPooled != null && _liveRows.Count == 0);
             LiveChannelCombo.IsEnabled = true;
             WindowCombo.IsEnabled = true;
             SizeCombo.IsEnabled = true;
             HopCombo.IsEnabled = true;
             FloorBox.IsEnabled = true;
             HintText.Text = "Live stopped — the last " + _liveRows.Count.ToString("N0", CultureInfo.InvariantCulture)
-                + " frames stay on screen (Analyze returns to the static view)"
+                + " frames stay on screen (Analyze returns to the static view"
+                + (_liveRows.Count > 0 ? "; export is unavailable while live frames remain on screen" : "")
+                + ")"
                 + (_liveWorstTickMs > 300.0
                     ? " (tick fired " + _liveTickFires.ToString("N0", CultureInfo.InvariantCulture)
                       + " times, worst gap " + _liveWorstTickMs.ToString("F0", CultureInfo.InvariantCulture)
@@ -1788,7 +1791,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] barYs = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(
                     levels, _colorMin);
                 double barRate = 4.0 * SliceBarCount / Math.Max(1e-9, (toBin - fromBin) * binHz);
-                SliceChart.SetLineData(0, barYs, barRate, 8192);
+                SliceChart.SetLineData(0, barYs, barRate, sliceLo, 8192);
                 if (_sliceDisplayMode == 2)
                 {
                     if (_sliceBarPeakDb == null || _sliceBarPeakDb.Length != SliceBarCount
@@ -1810,7 +1813,16 @@ namespace Enf.OcsFFT.App.Views
                     }
                     double[] peakYs = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(
                         _sliceBarPeakDb, _colorMin);
-                    SliceChart.SetLineData(1, peakYs, barRate, 8192);
+                    SliceChart.SetLineData(1, peakYs, barRate, sliceLo, 8192);
+                }
+                else if (rowCh2 != null && _liveDual)
+                {
+                    int toBin2 = Math.Min(rowCh2.Length, toBin);
+                    double[] levels2 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarLevels(
+                        rowCh2, fromBin, toBin2, SliceBarCount);
+                    double[] barYs2 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(
+                        levels2, _colorMin);
+                    SliceChart.SetLineData(1, barYs2, barRate, sliceLo, 8192);
                 }
                 else
                 {

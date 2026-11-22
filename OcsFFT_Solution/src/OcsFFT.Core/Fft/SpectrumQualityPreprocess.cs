@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / SpectrumQualityPreprocess.cs
 // ---------------------------------------------------------------------------
 // R89 (S15-04, his V2 line-by-line report): ONE preprocess, BOTH sites.
@@ -78,7 +78,7 @@ namespace Enf.OcsFFT.Core.Fft
             // luck), and the guarded lobe then covers the mirror region
             // while the TRUE lobe reads as noise (mirror_r274 part A's
             // NaN class).
-            int qhalf = qbins / 2;
+            int qhalf = FftEngine.IsPowerOfTwo(qbins) ? qbins / 2 : qbins - 1;
             int qpeak = 1;
             for (int k = 2; k < qhalf; k++)
             {

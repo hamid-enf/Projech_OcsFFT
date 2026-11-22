@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / WelchPsdCaptureSnapshot.cs
 // ---------------------------------------------------------------------
 // A bounded copy of a validated analog-file prefix and its OWN metadata.
@@ -121,7 +121,9 @@ namespace Enf.OcsFFT.Core.Fft
             // Prefixing the nonnumeric text also prevents a filename that
             // starts with '=', '+', '-' or '@' becoming a spreadsheet formula.
             // The leading apostrophe is metadata, not a measured value.
-            if (value.Length > 0 && (value[0] == '=' || value[0] == '+' || value[0] == '-' || value[0] == '@'))
+            int first = 0;
+            while (first < value.Length && char.IsWhiteSpace(value[first])) first++;
+            if (first < value.Length && (value[first] == '=' || value[first] == '+' || value[first] == '-' || value[first] == '@'))
                 value = "'" + value;
             writer.Write('"');
             writer.Write(value.Replace("\"", "\"\""));

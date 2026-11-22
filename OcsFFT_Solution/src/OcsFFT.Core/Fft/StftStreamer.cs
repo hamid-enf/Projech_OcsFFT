@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / StftStreamer.cs
 // ---------------------------------------------------------------------------
 // Stage 5.7: the STREAMING variant of the STFT engine — the live waterfall's
@@ -235,9 +235,15 @@ namespace Enf.OcsFFT.Core.Fft
         {
             double cg = WindowFunctions.CoherentGain(window, fftSize, windowParams);
             var coefficients = new double[fftSize];
+            WindowParams clampedParams = null;
+            if (windowParams != null)
+            {
+                clampedParams = new WindowParams { KaiserBeta = windowParams.KaiserBeta, GaussianSigma = windowParams.GaussianSigma };
+                clampedParams.Clamp();
+            }
             for (int i = 0; i < fftSize; i++)
             {
-                coefficients[i] = WindowFunctions.Value(window, i, fftSize, windowParams);
+                coefficients[i] = WindowFunctions.Value(window, i, fftSize, clampedParams);
             }
             return new WindowSet(coefficients, cg);
         }

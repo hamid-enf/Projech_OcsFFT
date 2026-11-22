@@ -217,7 +217,8 @@ namespace Enf.OcsFFT.Core.Fft
             int peakBin, int guardBins, int dcPocketBins, int[] harmonicBins)
         {
             if (re == null || im == null) throw new ArgumentNullException();
-            int bins = Math.Min(re.Length, im.Length) / 2 + 1;   // the one-sided prefix (full-length arrays are fine)
+            int len = Math.Min(re.Length, im.Length);
+            int bins = FftEngine.IsPowerOfTwo(len) ? len / 2 + 1 : len;   // shape-aware one-sided prefix
             if (peakBin < 1 || peakBin >= bins || guardBins < 0) return double.NaN;
             double ps = 0.0, pn = 0.0;
             for (int k = 1; k < bins; k++)
@@ -801,7 +802,7 @@ namespace Enf.OcsFFT.Core.Fft
                     double harmonicBins = fundamentalBins * h;
                     double foldedBins = harmonicBins % n;
                     if (foldedBins > half) foldedBins = n - foldedBins;
-                    int bin = (int)Math.Round(foldedBins);
+                    int bin = (int)Math.Round(foldedBins, MidpointRounding.AwayFromZero);
                     double amplitude = 0;
                     if (bin >= 1 && bin < half)
                     {

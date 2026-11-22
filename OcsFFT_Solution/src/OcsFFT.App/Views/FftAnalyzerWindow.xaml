@@ -879,9 +879,6 @@
                             <ComboBoxItem Content="CH1 only" />
                             <ComboBoxItem Content="CH2 only" />
                         </ComboBox>
-                        <TextBlock x:Name="WaveformLegendText" VerticalAlignment="Center" FontSize="10.5"
-                                   Foreground="{DynamicResource Brush.TextDim}"
-                                   Text="cyan: CH1 · green: CH2 · orange: IFFT" />
                     </StackPanel>
                     <controls:DetachableHost Grid.Row="1" x:Name="WaveformHost" WindowTitle="FFT Analyzer — waveform" HostId="fft/waveform" />
                 </Grid>

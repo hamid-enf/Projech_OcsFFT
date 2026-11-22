@@ -209,9 +209,9 @@ namespace Enf.OcsFFT.App.Views
 
             var sb = new System.Text.StringBuilder();
             sb.Append("scales ").Append(scales.ToString(CultureInfo.InvariantCulture))
-                .Append(" = ").Append(((int)(r.ScaleSamples.Length > 0
+                .Append(" = ").Append((r.ScaleSamples.Length > 0
                     ? Math.Log(r.ScaleSamples[scales - 1] / r.ScaleSamples[0], 2.0)
-                    : 0)).ToString(CultureInfo.InvariantCulture))
+                    : 0.0).ToString("0.##", CultureInfo.InvariantCulture))
                 .Append(" octaves · a = 4·2^(m/voices)");
             sb.Append("  |  map ");
             sb.Append(CwtAnalysis.ScaleFrequencyHz(r.ScaleSamples[scales - 1], fs)
@@ -233,9 +233,9 @@ namespace Enf.OcsFFT.App.Views
                 CultureInfo.InvariantCulture)).Append(" rel dB (L1-normalized, 1/a)");
             sb.Append("  |  COI ±").Append(Math.Sqrt(2.0).ToString("0.###",
                 CultureInfo.InvariantCulture)).Append("·a (the dark edge wedges: ")
-                .Append(r.CoiSamples[scales - 1].ToString("0.#",
-                    CultureInfo.InvariantCulture)).Append(" samples at the finest, ")
                 .Append(r.CoiSamples[0].ToString("0.#",
+                    CultureInfo.InvariantCulture)).Append(" samples at the finest, ")
+                .Append(r.CoiSamples[scales - 1].ToString("0.#",
                     CultureInfo.InvariantCulture)).Append(" at the coarsest — edge readings there are untrustworthy)");
             sb.Append("  |  ").Append(source);
             MeasureText.Text = sb.ToString();

@@ -311,9 +311,13 @@ namespace Enf.OcsFFT.App.Views
         private void EnsureHoldContext(SpectrumResult m)
         {
             if (m == null) return;
+            string paramSuffix = "|" + (_analysisWindowParams != null ? _analysisWindowParams.KaiserBeta.ToString("R", CultureInfo.InvariantCulture) : "8.6")
+                + "|" + (_analysisWindowParams != null ? _analysisWindowParams.GaussianSigma.ToString("R", CultureInfo.InvariantCulture) : "0.5")
+                + "|" + (RemoveDcCheck != null && RemoveDcCheck.IsChecked == true ? "1" : "0")
+                + "|" + (DetrendCheck != null && DetrendCheck.IsChecked == true ? "1" : "0");
             string key = PrimaryLiveChannel.ToString(CultureInfo.InvariantCulture)
                 + "|" + _analysisFs.ToString("R", CultureInfo.InvariantCulture)
-                + "|" + _analysisWindow.ToString();
+                + "|" + _analysisWindow.ToString() + paramSuffix;
             if (_holdContextKey != null && !string.Equals(_holdContextKey, key, StringComparison.Ordinal))
             {
                 _maxHold = null;
@@ -329,7 +333,7 @@ namespace Enf.OcsFFT.App.Views
             _holdContextKey = key;
 
             string key2 = "ch2|" + _analysisFs.ToString("R", CultureInfo.InvariantCulture)
-                + "|" + _analysisWindow.ToString();
+                + "|" + _analysisWindow.ToString() + paramSuffix;
             if (_holdContextKeyCh2 != null && !string.Equals(_holdContextKeyCh2, key2, StringComparison.Ordinal))
             {
                 _maxHoldCh2 = null;
@@ -2365,7 +2369,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] levels = SpectrumAnalyzer.BarLevels(m.Db, fromBin, toBin, DisplayBarCount);
                 double[] barYs = SpectrumAnalyzer.BarStaircase(levels, yMin);
                 double barRate = 4.0 * DisplayBarCount / Math.Max(1e-9, (toBin - fromBin) * binHz);
-                SpectrumChart.SetLineData(0, barYs, barRate, SpectrumChart.PointBudget);
+                SpectrumChart.SetLineData(0, barYs, barRate, barLo, SpectrumChart.PointBudget);
                 if (_displayMode == 2)
                 {
                     // the peak hold: per-bar max, re-seeded when the span,
@@ -2394,7 +2398,7 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                     double[] peakYs = SpectrumAnalyzer.BarStaircase(_barPeakDb, yMin);
-                    SpectrumChart.SetLineData(1, peakYs, barRate, SpectrumChart.PointBudget);
+                    SpectrumChart.SetLineData(1, peakYs, barRate, barLo, SpectrumChart.PointBudget);
                     // R268: line 1 is the PEAK HOLD here, not the before —
                     // the palette's solid pink (the trace-mode dashed-cyan
                     // styling must not leak into the caps).
@@ -2514,7 +2518,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] levels2 = SpectrumAnalyzer.BarLevels(_lastMeasureCh2.Db, fromBin2, toBin2, DisplayBarCount);
                 double[] barYs2 = SpectrumAnalyzer.BarStaircase(levels2, yMin);
                 double barRate2 = 4.0 * DisplayBarCount / Math.Max(1e-9, (toBin2 - fromBin2) * binHz2);
-                SpectrumChart.SetLineData(2, barYs2, barRate2, SpectrumChart.PointBudget);
+                SpectrumChart.SetLineData(2, barYs2, barRate2, barLo, SpectrumChart.PointBudget);
             }
             else
             {

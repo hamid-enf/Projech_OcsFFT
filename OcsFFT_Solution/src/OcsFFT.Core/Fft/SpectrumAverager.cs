@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / SpectrumAverager.cs
 // ---------------------------------------------------------------------------
 // R240: SPECTRUM AVERAGING — the complete software equivalent of FFTA's
@@ -137,15 +137,7 @@ namespace Enf.OcsFFT.Core.Fft
             // _count keeps its old meaning — blocks OFFERED (the analyzer
             // readout reads it); the per-bin _binCount below is the honest
             // m (a non-finite value never counted).
-            if (_count == 0)
-            {
-                _count = 1;
-            }
-            else if (_config.Method == AveragingMethod.Linear
-                || _config.Method == AveragingMethod.Rms)
-            {
-                _count++;
-            }
+            _count++;
 
             double a = _config.Alpha;
             for (int i = 0; i < _state.Length; i++)

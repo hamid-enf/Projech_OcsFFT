@@ -239,7 +239,13 @@ namespace Enf.OcsFFT.Core.Fft
             }
             else
             {
-                for (int i = 0; i < n; i++) w[i] = WindowFunctions.Value(window, i, n, windowParams);
+                WindowParams clampedParams = null;
+            if (windowParams != null)
+            {
+                clampedParams = new WindowParams { KaiserBeta = windowParams.KaiserBeta, GaussianSigma = windowParams.GaussianSigma };
+                clampedParams.Clamp();
+            }
+            for (int i = 0; i < n; i++) w[i] = WindowFunctions.Value(window, i, n, clampedParams);
             }
 
             var result = new StftResult
