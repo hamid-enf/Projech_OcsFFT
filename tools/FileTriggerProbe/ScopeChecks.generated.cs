@@ -198,6 +198,8 @@ namespace FileTriggerProbe
 
     internal sealed class FakeScope
     {
+        internal string _maskOverlaySignature = "";
+        internal bool _maskHasTriggerOrigin;
         private const long BigFileLazySamples = 4000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
         internal readonly FakeChart ScopeChart = new FakeChart(), ScopeZoomChart = new FakeChart();
@@ -303,6 +305,16 @@ namespace FileTriggerProbe
         }
         private void OnOpenCapture(object sender, RoutedEventArgs e)
         {
+            if (_displayHold)
+            {
+                ConfigHint.Text = "Release HOLD before opening a capture.";
+                return;
+            }
+            if (DisplayMode != 0)
+            {
+                ConfigHint.Text = "Select Y-T before opening a capture file.";
+                return;
+            }
             // A file dialog also pumps dispatcher callbacks; retire the
             // older preview before opening it, not only after a selection.
             _logPreviewGeneration++;
@@ -443,6 +455,10 @@ namespace FileTriggerProbe
         }
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            // A file view is a new owner; do not inherit a previous live
+            // trigger flag. This format does not prove a trigger origin.
+            _maskHasTriggerOrigin = false;
+            _rollingFrozenTraceNote = null;
             _displayGroupCenterSeconds = 0; // an .enfcap is not the last live decimation group
             RetireDeepMeasureForNewOwner();
             InvalidateSearchForNewWindow();
@@ -458,7 +474,20 @@ namespace FileTriggerProbe
             _deepWindowFileSamples = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.Samples : null;
             _deepWindowFileRate = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.SampleRateHz : 0;
             for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
-            if (_deepWindowFullRate) _measurements[0].Add(view);
+            if (_deepWindowFullRate)
+            {
+                try
+                {
+                    ValidateFileMathWindow(_loadedCapture, view, _deepWindowFileSamples,
+                        _deepWindowFileStart, _deepWindowFileRate, IsLazyFileCapture);
+                    _measurements[0].Add(view);
+                }
+                catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+                {
+                    // Do not create periods across declared missing file data.
+                    // The primary trace notice explains the withheld meter.
+                }
+            }
         }
         private void DrawFileWindowTrace(double[] view, long retainedStart, double fs, double t0)
         {
@@ -476,13 +505,13 @@ namespace FileTriggerProbe
                 int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
                     _profile.ScopeMaxPointsPerRender, seams);
                 _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                    + " coarse bucket(s) hidden; cursor readout unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
+                    + " coarse bucket(s) hidden; cursor readout unavailable for this line; X-Y/persistence are not seam-aware; Math and meter are withheld across declared gaps.";
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
             {
                 ScopeChart.ClearLine(0);
                 _fileTraceNote = "Primary file trace unavailable: " + ex.Message
-                    + " X-Y/persistence, Math and meter are not seam-aware.";
+                    + " X-Y/persistence are not seam-aware; Math and meter are withheld across declared gaps.";
             }
             finally { UpdateTraceNotices(); }
         }
@@ -490,6 +519,8 @@ namespace FileTriggerProbe
         {
             if (CaptureTraceHint == null) return;
             string text = _fileTraceNote ?? "";
+            if (_rollingFrozenTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _rollingFrozenTraceNote;
             if (_refDisplayNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
             if (_zoomOn && _zoomTraceNote != null)
@@ -526,6 +557,7 @@ namespace FileTriggerProbe
                 _lastWindowSpanSeconds = 0;
                 _triggerMode = true;
                 ScopeChart.ClearAll();
+                _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
                 if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
                 ShowGoControls(false);
                 ConfigHint.Text = "File: " + _loadedFileName + " — no samples.";
@@ -599,6 +631,7 @@ namespace FileTriggerProbe
             _triggerMode = true; // static view semantics (fixed X window)
             ApplyGraticule();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             double t0 = -pre / fs;
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
@@ -783,6 +816,7 @@ namespace FileTriggerProbe
                 _triggerMode = true;
                 ApplyGraticule();
                 ScopeChart.ClearAll();
+                _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
                 // Drawn samples at their TRUE positions (the envelope) or
                 // stride apart (the placeholder) — parametric X grid.
                 double[] xs = new double[view.Length];
@@ -1063,6 +1097,7 @@ namespace FileTriggerProbe
             _triggerMode = true; // static view semantics (fixed X window)
             ApplyGraticule();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             double t0 = -pre / fs;
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
@@ -1140,6 +1175,7 @@ namespace FileTriggerProbe
             _triggerMode = true;
             ApplyGraticule();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             double t0 = 0.0;   // view[0] is the requested sample, the local window origin
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
@@ -1482,12 +1518,14 @@ namespace FileTriggerProbe
             _searchHasDisplayedResult = false;
             _searchCriteria = null;
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             ResetDisplayBuffers();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
             }
             _loadedCapture = null;
+            _rollingFrozenTraceNote = null;
             _fileTraceNote = null;
             _zoomTraceNote = null;
             _mathTraceNote = null;

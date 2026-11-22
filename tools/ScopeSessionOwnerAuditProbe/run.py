@@ -13,7 +13,7 @@ if a.baseline:
 else:
  assert on.index('sessionMaps.Add(MapSessionChannels(capture));') < on.index('PrepareSessionOwner();') < on.index('ApplySessionConfig(document.Config);')
  method=extract_method(s,'private void PrepareSessionOwner()');prepare='PrepareSessionOwner();'
-code=r'''using System;class Meter{public int Count=10;public void Reset(){Count=0;}}class Chart{public bool line=true;public void ClearAll(){line=false;}}class H{public object _loadedCapture=new object();public Chart ScopeChart=new Chart();public Meter[] _measurements={new Meter()};public double[][] _deepWindow={new[]{1.0,2}};public double _lastWindowT0=-1,_lastWindowSpanSeconds=2;public string _lastTriggerStatus="FILE";void BeginLiveView(){_loadedCapture=null;}void ResetDisplayBuffers(){_deepWindow[0]=null;}public void OpenEmpty(){/*PREPARE*/}/*METHOD*/}
+code=r'''using System;class Meter{public int Count=10;public void Reset(){Count=0;}}class Chart{public bool line=true;public void ClearAll(){line=false;}}class H{public string _maskOverlaySignature="";public object _loadedCapture=new object();public Chart ScopeChart=new Chart();public Meter[] _measurements={new Meter()};public double[][] _deepWindow={new[]{1.0,2}};public double _lastWindowT0=-1,_lastWindowSpanSeconds=2;public string _lastTriggerStatus="FILE";void BeginLiveView(){_loadedCapture=null;}void ResetDisplayBuffers(){_deepWindow[0]=null;}public void OpenEmpty(){/*PREPARE*/}/*METHOD*/}
 class P{static int Main(){var h=new H();h.OpenEmpty();Console.WriteLine("open empty session over file: file owner={0}, old trace={1}, meter count={2}",h._loadedCapture!=null,h.ScopeChart.line,h._measurements[0].Count);
 #if BASELINE
  if(h._loadedCapture==null||!h.ScopeChart.line||h._measurements[0].Count!=10)return 1;

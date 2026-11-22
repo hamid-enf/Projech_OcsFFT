@@ -197,6 +197,8 @@ namespace FileTriggerProbe
 
     internal sealed class FakeScope
     {
+        internal string _maskOverlaySignature = "";
+        internal bool _maskHasTriggerOrigin;
         private const long BigFileLazySamples = 4000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
         internal readonly FakeChart ScopeChart = new FakeChart(), ScopeZoomChart = new FakeChart();

@@ -139,6 +139,7 @@ namespace LazyCaptureProbe
 {
     internal sealed class FakeScope
     {
+        internal string _maskOverlaySignature = "";
         private const long BigFileLazySamples = 4000000;
         private const long MaxWindowSamples = 2000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
@@ -217,6 +218,7 @@ namespace LazyCaptureProbe
         internal readonly int[] _frozenPre = new int[2], _frozenDrawnStart = new int[2];
         internal double[] _chanSkew = new double[2];
         internal double _displayGroupCenterSeconds;
+        internal bool _maskHasTriggerOrigin;
         private double XPosSeconds(int ch) { return 0; }
         internal readonly double[][] _frozenRecord = new double[2][];
         internal bool _deepWindowFullRate, _triggerMode;
@@ -336,6 +338,9 @@ namespace LazyCaptureProbe
         }
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            // A file view is a new owner; do not inherit a previous live
+            // trigger flag. This format does not prove a trigger origin.
+            _maskHasTriggerOrigin = false;
             _rollingFrozenTraceNote = null;
             _displayGroupCenterSeconds = 0; // an .enfcap is not the last live decimation group
             RetireDeepMeasureForNewOwner();
@@ -451,6 +456,7 @@ namespace LazyCaptureProbe
                 _lastWindowSpanSeconds = 0;
                 _triggerMode = true;
                 ScopeChart.ClearAll();
+                _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
                 if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
                 ShowGoControls(false);
                 ConfigHint.Text = "File: " + _loadedFileName + " — no samples.";
@@ -524,6 +530,7 @@ namespace LazyCaptureProbe
             _triggerMode = true; // static view semantics (fixed X window)
             ApplyGraticule();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             double t0 = -pre / fs;
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
@@ -1655,6 +1662,7 @@ namespace LazyCaptureProbe
                 _triggerMode = true;
                 ApplyGraticule();
                 ScopeChart.ClearAll();
+                _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
                 // Drawn samples at their TRUE positions (the envelope) or
                 // stride apart (the placeholder) — parametric X grid.
                 double[] xs = new double[view.Length];
@@ -2141,6 +2149,7 @@ namespace LazyCaptureProbe
             _triggerMode = true;
             ApplyGraticule();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             double t0 = 0.0;   // view[0] is the requested sample, the local window origin
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
@@ -2184,6 +2193,7 @@ namespace LazyCaptureProbe
             _triggerMode = true; // static view semantics (fixed X window)
             ApplyGraticule();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             double t0 = -pre / fs;
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
@@ -2527,6 +2537,7 @@ namespace LazyCaptureProbe
             _searchHasDisplayedResult = false;
             _searchCriteria = null;
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             ResetDisplayBuffers();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {

@@ -14,16 +14,17 @@ assert 'LoadHistoryEntry' in s and '_frozenPre[ch] = result.Triggered' in s and 
 if not a.baseline:
  assert 'IsEnabled="False" ToolTip="Unavailable: the native chart does not implement sinc reconstruction."' in (ROOT/'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml').read_text(encoding='utf-8-sig')
 methods='\n'.join(extract_method(s,x) for x in ('private void OnRefACycle(', 'private void DrawRefA()', 'private void OnSincChanged(', 'private static string FormatCursorVolts(', 'private static string FormatCursorSeconds(', 'private static string FormatCursorDivisions(', 'private static string FormatValue('))
-code=r'''using System;using System.Globalization;using Enf.OcsFFT.Core.Signals;using Enf.OcsFFT.Core.Units;
+if not a.baseline: methods+='\n'+extract_method(s,'private bool TryCopyContinuousDeepTail(')+'\n'+extract_method(s,'private void DrawRefAValues(')
+code=r'''using System;using System.Collections.Generic;using System.Globalization;using Enf.OcsFFT.Core.Signals;using Enf.OcsFFT.Core.Units;
 class RoutedEventArgs{} class SelectionChangedEventArgs{} class TextBlock{public string Text;} class Button{public object Content;} class Combo{public int SelectedIndex;}
-class Chart {public double[] data; public void ClearLine(int ch){data=null;} public void SetParametricData(int ch,double[] x,double[] y){data=(double[])y.Clone();}}
+class Chart {public double[] data; public bool TryGetDrawnWindow(int ch,out double latest,out double span){latest=1;span=1;return true;}public void ClearLine(int ch){data=null;} public void SetParametricData(int ch,double[] x,double[] y){data=(double[])y.Clone();}}
 class Harness {
- public double[] _refA,_refAxScratch,_refALiveScratch,_refADiffScratch;public int _refACh,_refAState,_refAPre;public double _refARateHz,_refAGroupCenterSeconds,_displayGroupCenterSeconds;
+ public double[] _refA,_refAxScratch,_refALiveScratch,_refADiffScratch,_refAPlotScratch;public int _refACh,_refAState,_refAPre;public double _refARateHz,_refAGroupCenterSeconds,_displayGroupCenterSeconds;
  public bool _triggerMode=true,_refAFromWindow,_refAExpired,_trendOn;public AcquireMode _refAAcqMode,_acquireMode;
- public double[][] _deepWindow={null};public int[] _frozenPre={25},_frozenDrawnStart={0}; public ScopeAcquisition.DeepRing[] _deepBuffer={new ScopeAcquisition.DeepRing(200)};public int _displayWindowSamples=100;
+ public double[][] _deepWindow={null};public double[] _chanSkew={0};public int[] _frozenPre={25},_frozenDrawnStart={0}; public ScopeAcquisition.DeepRing[] _deepBuffer={new ScopeAcquisition.DeepRing(200)};public int _displayWindowSamples=100;public object _deepContinuityGate=new object();public long[] _deepFedTotalR65={0},_deepDroppedSeamR65={-1};public Queue<long>[] _deepSeamsR65={new Queue<long>()};
  public Chart ScopeChart=new Chart();public TextBlock DisplayHint=new TextBlock();public Button RefAButton=new Button(),TrendButton=new Button();public Combo SincCombo=new Combo();public int _sincFactor;
- int FirstEnabledChannel(){return 0;}double StaticWindowRateHz(){return 100;}double MeasurementRateHz(){return 100;}string FormatRate(double x){return x.ToString(CultureInfo.InvariantCulture);}
- public void Store(){OnRefACycle(null,null);}public void Draw(){DrawRefA();}public void Sinc(int x){SincCombo.SelectedIndex=x;OnSincChanged(null,null);} public void Feed(int n){_deepBuffer[0].AddRange(new double[n]);}
+ double VdivOf(int ch){return 1;}double PositionOf(int ch){return 0;}double XPosSeconds(int ch){return 0;}int FirstEnabledChannel(){return 0;}double StaticWindowRateHz(){return 100;}double MeasurementRateHz(){return 100;}string FormatRate(double x){return x.ToString(CultureInfo.InvariantCulture);}
+ public void Store(){OnRefACycle(null,null);}public void Draw(){DrawRefA();}public void Sinc(int x){SincCombo.SelectedIndex=x;OnSincChanged(null,null);} public void Feed(int n){_deepBuffer[0].AddRange(new double[n]);_deepFedTotalR65[0]+=n;}
  public static string Voltage(double x){return FormatCursorVolts(x);} public static string Seconds(double x){return FormatCursorSeconds(x);}public static string Divisions(double x){return FormatCursorDivisions(x);}
  public static string Meter(double x){
 #if BASELINE

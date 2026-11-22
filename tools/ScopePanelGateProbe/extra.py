@@ -21,7 +21,7 @@ class Stats {
  public void Run(){UpdateStatsPanel();} public string Cell(int ch,int col){return _statsCells[ch][col].Text;}
 /*STATS*/ }
 class FilePane {
- public string _rollingFrozenTraceNote; public double _displayGroupCenterSeconds; public double[][] _deepWindow=new double[2][],_frozenRecord=new double[2][];public int[] _frozenDrawnStart=new int[2];
+ public bool _maskHasTriggerOrigin; public string _rollingFrozenTraceNote; public double _displayGroupCenterSeconds; public double[][] _deepWindow=new double[2][],_frozenRecord=new double[2][];public int[] _frozenDrawnStart=new int[2];
  public bool _deepWindowFullRate,IsLazyFileCapture=false,_running=false; public double _activeSampleRate=1000; public long _loadedBigCount; public long _deepWindowFileStart;public double[] _deepWindowFileSamples;public double _deepWindowFileRate;
  public CaptureData _loadedCapture; public RunningMeasurements[] _measurements={new RunningMeasurements(),new RunningMeasurements()};
  void RetireDeepMeasureForNewOwner(){} void InvalidateSearchForNewWindow(){}

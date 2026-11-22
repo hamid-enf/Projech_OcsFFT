@@ -23,7 +23,7 @@
 // with a CALLER-SUPPLIED UTC timestamp (the engine never reads the
 // clock — pure functions, the UI owns time), ToCsv() the exact file
 // format (header index,timestamp_utc,fail_count,judged,first_failure_s,
-// first_failure_v,actions,saved_file — invariant trimmed 6/3-decimal
+// first_failure_v,actions,saved_file — invariant round-trip
 // numbers, '+'-joined action tokens, empty field when nothing was
 // saved, CSV-quoting for paths with commas), and RecentLines() the UI
 // feed format. Loud refusals for impossible rows — never a corrupt
@@ -130,6 +130,13 @@ namespace Enf.OcsFFT.Core.Signals
                 if (settings.LogEvent) kind |= MaskActionKind.LogEvent;
             }
             return kind;
+        }
+
+        /// <summary>Discard the last edge state when the tested criteria or
+        /// the existence of a verdict changes. The run counters remain facts.</summary>
+        public void RetireVerdict()
+        {
+            _lastVerdictPassed = null;
         }
 
         /// <summary>A new run: the verdict memory and the counters start
@@ -252,10 +259,10 @@ namespace Enf.OcsFFT.Core.Signals
                     builder.Append(',');
                     builder.Append(e.JudgedCount.ToString(CultureInfo.InvariantCulture));
                     builder.Append(',');
-                    builder.Append(e.FirstFailureSeconds.ToString("0.######",
+                    builder.Append(e.FirstFailureSeconds.ToString("G17",
                         CultureInfo.InvariantCulture));
                     builder.Append(',');
-                    builder.Append(e.FirstFailureValue.ToString("0.###",
+                    builder.Append(e.FirstFailureValue.ToString("G17",
                         CultureInfo.InvariantCulture));
                     builder.Append(',');
                     builder.Append(ActionsCsv(e.Actions));

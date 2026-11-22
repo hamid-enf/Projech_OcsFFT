@@ -138,6 +138,7 @@ namespace LazyCaptureProbe
 {
     internal sealed class FakeScope
     {
+        internal string _maskOverlaySignature = "";
         private const long BigFileLazySamples = 4000000;
         private const long MaxWindowSamples = 2000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
@@ -216,6 +217,7 @@ namespace LazyCaptureProbe
         internal readonly int[] _frozenPre = new int[2], _frozenDrawnStart = new int[2];
         internal double[] _chanSkew = new double[2];
         internal double _displayGroupCenterSeconds;
+        internal bool _maskHasTriggerOrigin;
         private double XPosSeconds(int ch) { return 0; }
         internal readonly double[][] _frozenRecord = new double[2][];
         internal bool _deepWindowFullRate, _triggerMode;

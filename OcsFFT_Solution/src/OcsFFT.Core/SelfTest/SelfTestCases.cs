@@ -30646,6 +30646,13 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && afterReset != MaskActionKind.None && fresh.FailEpisodes == 1,
                 "Reset clears the verdict memory and the counters (a new run)");
 
+            var rearmed = new MaskActionPolicy();
+            rearmed.Feed(false, all);
+            rearmed.RetireVerdict();
+            SelfTest.Check(rearmed.Feed(false, all) != MaskActionKind.None
+                && rearmed.FailEpisodes == 2 && rearmed.TotalVerdicts == 2,
+                "retiring an unknown mask verdict re-arms the next failure without discarding run counters");
+
             // ---- the archive (the event log) ---------------------------
             var log = new MaskEventLog();
             var t1 = new DateTime(2026, 9, 25, 14, 3, 2, 123);
@@ -30661,12 +30668,22 @@ VAL_ 300 Bbb 0 ""x"" ;
 
             string wantCsv =
                 "index,timestamp_utc,fail_count,judged,first_failure_s,first_failure_v,actions,saved_file\n"
-                + "0,2026-09-25T14:03:02.123Z,3,40,0.000123,-0.512,stop+log,\n"
-                + "1,2026-09-25T14:03:08.009Z,17,41,0.000457,2,save,"
+                + "0,2026-09-25T14:03:02.123Z,3,40,"
+                + 0.000123.ToString("G17", CultureInfo.InvariantCulture) + ","
+                + (-0.512).ToString("G17", CultureInfo.InvariantCulture) + ",stop+log,\n"
+                + "1,2026-09-25T14:03:08.009Z,17,41,"
+                + 0.000456789.ToString("G17", CultureInfo.InvariantCulture) + ",2,save,"
                 + "maskfail-20260925-140302.123.enfcap\n";
             SelfTest.Check(log.ToCsv() == wantCsv,
-                "ToCsv is the exact file format (trimmed 6/3 decimals, the 9th ms zero-padded, "
+                "ToCsv is the exact file format (round-trip numbers, the 9th ms zero-padded, "
                 + "'+'-joined actions, empty saved_file)");
+
+            var tinyLog = new MaskEventLog();
+            tinyLog.Add(t1, 1, 1, 1e-9, 1e-6, MaskActionKind.LogEvent, null);
+            string[] tinyCsv = tinyLog.ToCsv().Split('\n')[1].Split(',');
+            SelfTest.Check(double.Parse(tinyCsv[4], CultureInfo.InvariantCulture) == 1e-9
+                && double.Parse(tinyCsv[5], CultureInfo.InvariantCulture) == 1e-6,
+                "mask CSV preserves a nanosecond and a micro-unit failure value");
 
             var quoted = new MaskEventLog();
             quoted.Add(t1, 1, 5, 0.0, 1.25, MaskActionKind.SaveCapture,

@@ -915,7 +915,8 @@ namespace Enf.OcsFFT.App.Views
         // only when the reference's length changes (the old DrawRefA
         // allocated up to three window-sized arrays on EVERY tick: at a
         // slow timebase that is 24 MB per tick of LOH churn)
-        private double[] _refAxScratch;      // the sample-index axis (length-pure)
+        private double[] _refAPlotScratch; // channel units -> chart divisions
+        private double[] _refAxScratch;      // reusable plotted time coordinates
         private double[] _refALiveScratch;   // the live tail snapshot
         private double[] _refADiffScratch;   // the sample-aligned difference
         private bool _zoomOn;
@@ -1138,7 +1139,15 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<MaskSegment> _maskSegments = new List<MaskSegment>();
         private bool _maskValid;
         private string _maskParseError = "define at least one segment.";
+        // CH3 is retired; give the mask its own line rather than sharing
+        // line 6 with the trend and Ref A overlays.
+        private const int MaskOverlayLine = 2;
         private string _maskOverlaySignature = "";
+        private string _maskCriteriaText;
+        private int _maskCriteriaChannel = -1;
+        private bool _maskCriteriaEnabled;
+        // The last retained record, not an AUTO tail or untriggered replay.
+        private bool _maskHasTriggerOrigin;
         // R67 (S8-04): the mask-fail save queue — the WRITE leaves the UI
         // thread (DisplayTriggered -> DrawMask -> FeedMaskVerdict used to
         // write up to 16 MB of .enfcap SYNCHRONOUSLY on every pass->fail
@@ -1152,6 +1161,8 @@ namespace Enf.OcsFFT.App.Views
         {
             public string Path;
             public CaptureData Data;
+            public MaskEventLog EventOwner;
+            public MaskEventEntry Event;
         }
         private readonly object _maskSaveGateR67 = new object();
         private Queue<MaskSaveJobR67> _maskSaveQueueR67;
@@ -3478,7 +3489,14 @@ namespace Enf.OcsFFT.App.Views
                         return;
                     }
                     _refA = new double[n];
-                    _deepBuffer[ch].CopyTail(_refA);
+                    if (!TryCopyContinuousDeepTail(ch, _refA))
+                    {
+                        _refA = null;
+                        _refAState = 0;
+                        if (RefAButton != null) RefAButton.Content = "Ref A";
+                        if (DisplayHint != null) DisplayHint.Text = "Ref A unavailable — the rolling tail contains a known gap or incomplete seam ledger.";
+                        return;
+                    }
                     _refAFromWindow = false;
                     _refARateHz = MeasurementRateHz();
                 }
@@ -3512,6 +3530,8 @@ namespace Enf.OcsFFT.App.Views
                             + ", " + _refA.Length.ToString(CultureInfo.InvariantCulture)
                             + " samples in display volts) is drawn on line 6."
                         : "Ref A − live: the sample-aligned difference (live tail − the reference) is drawn on line 6 — the DUT's drift against its own past.";
+                if (_refAState != 0 && !_refAFromWindow)
+                    DisplayHint.Text += " Rolling placement is approximate: chart and deep-buffer snapshots are not atomic.";
             }
         }
 
@@ -4194,6 +4214,7 @@ namespace Enf.OcsFFT.App.Views
         /// trend drew a step the signal never made.</summary>
         private void ResetAcquisitionMeters()
         {
+            if (StatsReadoutText != null) StatsReadoutText.Text = "No acquisition statistics yet.";
             if (_acqStats != null)
             {
                 for (int ch = 0; ch < _acqStats.Length; ch++)
@@ -4271,7 +4292,8 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
-            if (StatsReadoutText != null && sb.Length > 0) StatsReadoutText.Text = sb.ToString();
+            if (StatsReadoutText != null)
+                StatsReadoutText.Text = sb.Length > 0 ? sb.ToString() : "No acquisition statistics yet.";
             if (_hideChartRender) UpdateChartRenderPausedBanner();
             if (!IsChartRenderMuted)
             {
@@ -4295,19 +4317,9 @@ namespace Enf.OcsFFT.App.Views
         private void DrawRefA()
         {
             if (_refA == null || _refA.Length < 2) return;
-            // R25/V2 S5-05: the sample-index axis is LENGTH-PURE — one
-            // cached array, rebuilt only when the reference's length
-            // changes (the old shape allocated a window-sized xs on every
-            // tick, in BOTH states). SetParametricData copies into
-            // SciChart's own series, so scratch reuse is safe.
-            if (_refAxScratch == null || _refAxScratch.Length != _refA.Length)
-            {
-                _refAxScratch = new double[_refA.Length];
-                for (int i = 0; i < _refAxScratch.Length; i++) _refAxScratch[i] = i;
-            }
             if (_refAState == 1)
             {
-                ScopeChart.SetParametricData(6, _refAxScratch, _refA);
+                DrawRefAValues(_refA, false);
                 return;
             }
             // state 2: the sample-aligned difference (live tail - the reference)
@@ -4404,12 +4416,10 @@ namespace Enf.OcsFFT.App.Views
             if (liveFromWindow) Array.Copy(_deepWindow[ch], 0, _refALiveScratch, 0, n);
             else
             {
-                var ring = _deepBuffer[ch];
-                if (ring == null || ring.CopyTail(_refALiveScratch) != n
-                    || !object.ReferenceEquals(ring, _deepBuffer[ch]))
+                if (!TryCopyContinuousDeepTail(ch, _refALiveScratch))
                 {
                     ScopeChart.ClearLine(6);
-                    if (DisplayHint != null) DisplayHint.Text = "Ref A difference unavailable — rolling memory changed during the copy.";
+                    if (DisplayHint != null) DisplayHint.Text = "Ref A difference unavailable — the rolling tail contains a known gap or incomplete seam ledger.";
                     return;
                 }
             }
@@ -4417,7 +4427,53 @@ namespace Enf.OcsFFT.App.Views
             {
                 _refADiffScratch[i] = _refALiveScratch[i] - _refA[i];
             }
-            ScopeChart.SetParametricData(6, _refAxScratch, _refADiffScratch);
+            DrawRefAValues(_refADiffScratch, true);
+        }
+
+        // Ref A data are physical channel units, whereas the main chart's
+        // axes are seconds and divisions. The rolling anchor is the current
+        // chart mirror head; mirror and deep-ring snapshots are not jointly
+        // atomic, so it is an approximate overlay rather than proof of timing.
+        private void DrawRefAValues(double[] values, bool difference)
+        {
+            int ch = _refACh;
+            double rate = _refARateHz;
+            if (!(rate > 0) || double.IsInfinity(rate) || _refAFromWindow != _triggerMode)
+            {
+                ScopeChart.ClearLine(6);
+                if (DisplayHint != null) DisplayHint.Text = "Ref A unavailable — the retained grid no longer matches the display mode.";
+                return;
+            }
+            double first;
+            if (_refAFromWindow)
+                first = -_refAPre / rate + _refAGroupCenterSeconds + XPosSeconds(ch) + _chanSkew[ch];
+            else
+            {
+                double latest, span;
+                if (!ScopeChart.TryGetDrawnWindow(ch, out latest, out span))
+                {
+                    ScopeChart.ClearLine(6);
+                    if (DisplayHint != null) DisplayHint.Text = "Ref A unavailable — no rolling time anchor is visible.";
+                    return;
+                }
+                first = latest - (values.Length - 1) / rate;
+            }
+            double scale = VdivOf(ch), offset = difference ? 0 : PositionOf(ch);
+            if (!(scale > 0) || double.IsInfinity(scale))
+            {
+                ScopeChart.ClearLine(6);
+                return;
+            }
+            if (_refAxScratch == null || _refAxScratch.Length != values.Length)
+                _refAxScratch = new double[values.Length];
+            if (_refAPlotScratch == null || _refAPlotScratch.Length != values.Length)
+                _refAPlotScratch = new double[values.Length];
+            for (int i = 0; i < values.Length; i++)
+            {
+                _refAxScratch[i] = first + i / rate;
+                _refAPlotScratch[i] = (values[i] - offset) / scale;
+            }
+            ScopeChart.SetParametricData(6, _refAxScratch, _refAPlotScratch);
         }
 
         private void DrawZoom()
@@ -5197,7 +5253,9 @@ namespace Enf.OcsFFT.App.Views
                 // marks for the current (empty) window.
                 RefreshOrInvalidateSearchForNewWindow(false);
             }
+            _maskHasTriggerOrigin = false;
             _lastTriggerStatus = "AUTO (free-run)";
+            if (display == 0) DrawMask(); // the previous triggered verdict no longer owns this tail
             // If the operator switched to Runt/Glitch before any window was captured (or before manually
             // tuning the thresholds), automatically fit unedited defaults to the observed waveform
             // so Runt [0.1..0.7 V] and Glitch [0 V / 100 us] don't silently miss 0..3.3 V or AC-coupled signals.
@@ -5692,6 +5750,7 @@ namespace Enf.OcsFFT.App.Views
             // The growth is IN PLACE (GrowStreamMirrorCapacity copies the
             // history forward — nothing is dropped, the R282g law).
             EnsureRollingRetention();
+            _maskOverlaySignature = ""; // BeginFixedFifoStream clears every line.
             ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());   // R66 scrollback (mirror) + R282at-B13 (agent 3): FIFO-ONCE — the render series ride the fixed 2.10 Mpts ceiling, the retarget class is dead
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
@@ -6325,6 +6384,7 @@ namespace Enf.OcsFFT.App.Views
             // lines — fast. Every triggered run now starts with the same
             // clean slate (the first capture redraws within one window).
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             _viewLocked = false;
             ReleasePageAnchor();
             if (_activeSampleRate > 0 && _preSamples + _postSamples > 0)
@@ -7539,6 +7599,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
+            _maskHasTriggerOrigin = result.Triggered;
             _lastTriggerStatus = result.Triggered
                 ? "TRIGGERED (T at " + result.TriggerIndexInWindow + " of "
                   + maxWindowLength + ", examined " + result.Examined + " samples)"
@@ -8715,6 +8776,7 @@ namespace Enf.OcsFFT.App.Views
         {
             BeginLiveView();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             ResetDisplayBuffers();
             for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
             _lastWindowT0 = 0;
@@ -14306,6 +14368,9 @@ namespace Enf.OcsFFT.App.Views
         /// denotes an empty file or display-only sparse preview.</summary>
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            // A file view is a new owner; do not inherit a previous live
+            // trigger flag. This format does not prove a trigger origin.
+            _maskHasTriggerOrigin = false;
             _rollingFrozenTraceNote = null;
             _displayGroupCenterSeconds = 0; // an .enfcap is not the last live decimation group
             RetireDeepMeasureForNewOwner();
@@ -14447,6 +14512,7 @@ namespace Enf.OcsFFT.App.Views
                 _lastWindowSpanSeconds = 0;
                 _triggerMode = true;
                 ScopeChart.ClearAll();
+                _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
                 if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
                 ShowGoControls(false);
                 ConfigHint.Text = "File: " + _loadedFileName + " — no samples.";
@@ -14520,6 +14586,7 @@ namespace Enf.OcsFFT.App.Views
             _triggerMode = true; // static view semantics (fixed X window)
             ApplyGraticule();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             double t0 = -pre / fs;
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
@@ -15799,6 +15866,7 @@ namespace Enf.OcsFFT.App.Views
                 _triggerMode = true;
                 ApplyGraticule();
                 ScopeChart.ClearAll();
+                _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
                 // Drawn samples at their TRUE positions (the envelope) or
                 // stride apart (the placeholder) — parametric X grid.
                 double[] xs = new double[view.Length];
@@ -16317,6 +16385,7 @@ namespace Enf.OcsFFT.App.Views
             _triggerMode = true; // static view semantics (fixed X window)
             ApplyGraticule();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             double t0 = -pre / fs;
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
@@ -16410,6 +16479,7 @@ namespace Enf.OcsFFT.App.Views
             _triggerMode = true;
             ApplyGraticule();
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             double t0 = 0.0;   // view[0] is the requested sample, the local window origin
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
@@ -17523,9 +17593,14 @@ namespace Enf.OcsFFT.App.Views
                 UpdateTraceNotices();
                 InvalidateSearchForNewWindow();
             }
-            if (mode != 0) ScopeChart.ClearAll();
+            if (mode != 0) { ScopeChart.ClearAll(); _maskOverlaySignature = ""; }
             if (mode != 0) ClearMaskOverlay("mask needs the YT (time) display");   // R123
-            else if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMaskOverlay();   // R123b
+            else if (MaskCheck != null && MaskCheck.IsChecked == true)
+            {
+                if (_running && !_triggerMode)
+                    ClearMaskOverlay("the mask tests triggered windows — rolling has no trigger-relative window");
+                else DrawMaskOverlay();
+            }
             bool xy = mode == 1;
             bool persist = mode == 2;
             // X-Y consumes the same per-channel display transform as Y-T:
@@ -17691,6 +17766,29 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // Ref A uses relative sample positions to subtract rolling tails.
+        // A reported seam inside either tail destroys that uniform grid.
+        private bool TryCopyContinuousDeepTail(int ch, double[] destination)
+        {
+            if (destination == null || destination.Length == 0) return false;
+            lock (_deepContinuityGate)
+            {
+                if (ch < 0 || ch >= _deepBuffer.Length || _deepBuffer[ch] == null
+                    || _deepBuffer[ch].Count < destination.Length) return false;
+                long end = _deepFedTotalR65[ch];
+                long floor = end - destination.Length;
+                if (floor < 0 || _deepDroppedSeamR65[ch] > floor) return false;
+                foreach (long seam in _deepSeamsR65[ch])
+                    if (seam > floor && seam < end) return false;
+                if (_deepBuffer[ch].CopyTail(destination) != destination.Length) return false;
+            }
+            // The private destination is stable; scan it after releasing the
+            // producer gate, not while blocking acquisition on a large tail.
+            for (int i = 0; i < destination.Length; i++)
+                if (double.IsNaN(destination[i]) || double.IsInfinity(destination[i])) return false;
+            return true;
+        }
+
         private void ResetPersistenceBuffers()
         {
             lock (_persistRingGate)
@@ -17707,6 +17805,7 @@ namespace Enf.OcsFFT.App.Views
             _displayGroupCenterSeconds = 0;
             InvalidateSearchForNewWindow();
             ResetPersistenceBuffers();
+            _maskHasTriggerOrigin = false;
             lock (_deepContinuityGate)
             {
                 for (int i = 0; i < _deepBuffer.Length; i++)
@@ -19480,6 +19579,16 @@ namespace Enf.OcsFFT.App.Views
         private void OnMaskChanged(object sender, RoutedEventArgs e)
         {
             if (MaskStatusText == null || MaskCheck == null) return;   // during InitializeComponent
+            string criteria = MaskSegmentsBox == null ? null : MaskSegmentsBox.Text;
+            int channel = MaskChannelCombo == null ? -1 : MaskChannelCombo.SelectedIndex;
+            bool enabled = MaskCheck.IsChecked == true;
+            if (criteria != _maskCriteriaText || channel != _maskCriteriaChannel || enabled != _maskCriteriaEnabled)
+            {
+                _maskPolicy.RetireVerdict();
+                _maskCriteriaText = criteria;
+                _maskCriteriaChannel = channel;
+                _maskCriteriaEnabled = enabled;
+            }
             ParseMaskSegments();
             UpdateMaskParseStatus();
             if (!_maskValid)
@@ -19799,11 +19908,33 @@ namespace Enf.OcsFFT.App.Views
                 MaskStatusText.Foreground = Brushes.IndianRed;
                 return;
             }
+            // A trigger-relative mask cannot judge a free-run tail or a
+            // capture whose saved metadata explicitly has no trigger.
+            if (!_maskHasTriggerOrigin)
+            {
+                if (!forceMarkers) _maskPolicy.RetireVerdict();
+                if (!IsChartRenderMuted && !_displayHold)
+                    ClearMaskOverlay("Mask unavailable — this window has no recorded trigger origin.");
+                MaskStatusText.Text = "Mask unavailable — this window has no recorded trigger origin.";
+                MaskStatusText.Foreground = Brushes.Gray;
+                return;
+            }
             if (!IsChartRenderMuted && !_displayHold) DrawMaskOverlay();   // frozen glass, live verdict
             int ch = MaskChannelCombo != null ? MaskChannelCombo.SelectedIndex : 0;
+            // The event schema and .enfcap replay label these values as V;
+            // they cannot faithfully archive current-channel measurements.
+            if (ch >= 0 && ch < _deepWindow.Length && DisplayDataUnit(ch) != "V")
+            {
+                if (!forceMarkers) _maskPolicy.RetireVerdict();
+                if (!IsChartRenderMuted && !_displayHold) ScopeChart.ClearPointMarkers("scope.mask-fail");
+                MaskStatusText.Text = "Mask unavailable — current-channel units cannot be preserved by the mask log/capture format.";
+                MaskStatusText.Foreground = Brushes.Gray;
+                return;
+            }
             double[] window = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
             if (window == null || window.Length == 0)
             {
+                if (!forceMarkers) _maskPolicy.RetireVerdict();
                 if (!_displayHold)
                 {
                     ScopeChart.ClearPointMarkers("scope.mask-fail");
@@ -19851,6 +19982,7 @@ namespace Enf.OcsFFT.App.Views
                 WaveformMaskResult result = mask.Evaluate(window, StaticWindowRateHz(), _lastWindowT0);
                 if (result.PassCount + result.FailCount == 0)
                 {
+                    if (!forceMarkers) _maskPolicy.RetireVerdict();
                     // A vacuous Core pass is not an observed PASS and must
                     // neither reset nor feed the acquisition action policy.
                     if (!IsChartRenderMuted && !_displayHold) ScopeChart.ClearPointMarkers("scope.mask-fail");
@@ -19904,6 +20036,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex)
             {
+                if (!forceMarkers) _maskPolicy.RetireVerdict();
                 MaskStatusText.Text = "mask error — " + ex.Message;
                 MaskStatusText.Foreground = Brushes.IndianRed;
             }
@@ -19937,36 +20070,42 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>Every window verdict feeds the policy (PASS and FAIL
         /// both — the edge rule needs both); a FAIL TRANSITION asks for
-        /// the configured actions, and this is where they run. Order:
-        /// save first (the data is the evidence), log second, stop LAST
-        /// (Stop mutates the run state this method returns into).</summary>
+        /// the configured actions, and this is where they run. Insert a
+        /// pending log entry before enqueuing the save; record the filename
+        /// only when the worker confirms success. Stop remains last.</summary>
         private void FeedMaskVerdict(int channel, WaveformMaskResult result)
         {
             MaskActionKind fire = _maskPolicy.Feed(result.Passed, CurrentMaskActionSettings());
+            UpdateMaskRunStats();
             if (result.Passed || fire == MaskActionKind.None)
             {
                 return;
+            }
+            // Insert the event before enqueueing. The worker can finish
+            // immediately; its completion may then fill in the filename on
+            // the UI thread, but a queued/failed write is never called saved.
+            MaskEventLog eventOwner = _maskEvents;
+            MaskEventEntry entry = null;
+            if ((fire & MaskActionKind.LogEvent) != 0)
+            {
+                try
+                {
+                    entry = eventOwner.Add(DateTime.UtcNow, result.FailCount,
+                        result.PassCount + result.FailCount,
+                        result.FirstFailure.TimeSeconds, result.FirstFailure.Value,
+                        fire, null);
+                }
+                catch (ArgumentException ex)
+                {
+                    ConfigHint.Text = "Mask event refused: " + ex.Message;
+                }
             }
             string saved = null;
             if ((fire & MaskActionKind.SaveCapture) != 0)
             {
                 double[] window = (channel >= 0 && channel < _deepWindow.Length)
                     ? _deepWindow[channel] : null;
-                saved = SaveMaskFailCapture(channel, window, result);
-            }
-            if ((fire & MaskActionKind.LogEvent) != 0)
-            {
-                try
-                {
-                    _maskEvents.Add(DateTime.UtcNow, result.FailCount,
-                        result.PassCount + result.FailCount,
-                        result.FirstFailure.TimeSeconds, result.FirstFailure.Value,
-                        fire, saved == null ? null : Path.GetFileName(saved));
-                }
-                catch (ArgumentException ex)
-                {
-                    ConfigHint.Text = "Mask event refused: " + ex.Message;
-                }
+                saved = SaveMaskFailCapture(channel, window, result, eventOwner, entry);
             }
             UpdateMaskActionFeed();
             if ((fire & MaskActionKind.StopRun) != 0 && _running)
@@ -19976,7 +20115,11 @@ namespace Enf.OcsFFT.App.Views
                 string reason = "Mask FAIL — the run stopped (the on-fail action).";
                 if (saved != null)
                 {
-                    reason += "  Capture: " + saved;
+                    reason += "  Capture queued: " + saved;
+                }
+                else if ((fire & MaskActionKind.SaveCapture) != 0)
+                {
+                    reason += "  Capture save was not queued.";
                 }
                 Stop(reason);
             }
@@ -19992,9 +20135,10 @@ namespace Enf.OcsFFT.App.Views
         /// judged — which is the property this file needs. No dialog: an action must
         /// never block the render path. Returns the full PATH (the stop
         /// reason and the hint carry it; the log row keeps just the
-        /// name), or null on a refusal — the hint says why, the log row
-        /// stays honest.</summary>
-        private string SaveMaskFailCapture(int channel, double[] window, WaveformMaskResult result)
+        /// name only after the worker confirms success), or null on a
+        /// refusal — the hint says why, the log row stays honest.</summary>
+        private string SaveMaskFailCapture(int channel, double[] window, WaveformMaskResult result,
+            MaskEventLog eventOwner, MaskEventEntry entry)
         {
             if (window == null || window.Length == 0)
             {
@@ -20007,7 +20151,7 @@ namespace Enf.OcsFFT.App.Views
                 Directory.CreateDirectory(dir);
                 string name = "maskfail-"
                     + DateTime.Now.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture)
-                    + ".enfcap";
+                    + "-" + Guid.NewGuid().ToString("N") + ".enfcap";
                 string path = Path.Combine(dir, name);
                 var parameters = new Dictionary<string, object>();
                 parameters["channel"] = "CH" + (channel + 1).ToString(CultureInfo.InvariantCulture);
@@ -20041,7 +20185,8 @@ namespace Enf.OcsFFT.App.Views
                     }
                     else
                     {
-                        _maskSaveQueueR67.Enqueue(new MaskSaveJobR67 { Path = path, Data = data });
+                        _maskSaveQueueR67.Enqueue(new MaskSaveJobR67
+                        { Path = path, Data = data, EventOwner = eventOwner, Event = entry });
                         queuedR67 = true;
                         if (!_maskSaveWorkerRunningR67)
                         {
@@ -20060,7 +20205,7 @@ namespace Enf.OcsFFT.App.Views
                         + " write(s) dropped: " + MaskSaveQueueCapR67.ToString(CultureInfo.InvariantCulture)
                         + " already queued (the disk cannot keep up; the earliest failures are kept)";
                 }
-                return path;
+                return queuedR67 ? path : null;
             }
             catch (Exception ex)
             {
@@ -20094,6 +20239,11 @@ namespace Enf.OcsFFT.App.Views
                     string savedPath = job.Path;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        if (job.Event != null && object.ReferenceEquals(_maskEvents, job.EventOwner))
+                        {
+                            job.Event.SavedFile = Path.GetFileName(savedPath);
+                            UpdateMaskActionFeed();
+                        }
                         ConfigHint.Text = "Mask-fail capture saved: " + savedPath;
                     }));
                 }
@@ -20165,8 +20315,8 @@ namespace Enf.OcsFFT.App.Views
             ConfigHint.Text = "Mask event log cleared.";
         }
 
-        /// <summary>The STATIC overlay — envelope (line 6) + bands, redrawn
-        /// only when the segment text changes (the freeze fix).</summary>
+        /// <summary>The STATIC overlay — envelope + bands, redrawn
+        /// only when its text or placement changes (the freeze fix).</summary>
         private void DrawMaskOverlay()
         {
             if (MaskCheck == null || MaskCheck.IsChecked != true) return;   // off
@@ -20203,7 +20353,7 @@ namespace Enf.OcsFFT.App.Views
                 xs.Add(segment.EndSeconds);   ys.Add(lo);
                 xs.Add(double.NaN);           ys.Add(double.NaN);
             }
-            ScopeChart.SetParametricData(6, xs.ToArray(), ys.ToArray());   // the DEDICATED mask line
+            ScopeChart.SetParametricData(MaskOverlayLine, xs.ToArray(), ys.ToArray());
             ScopeChart.ClearPointMarkers("scope.mask-fail"); // failures belonged to the previous mask
             DrawMaskBands();
         }
@@ -20227,7 +20377,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (ScopeChart != null)
             {
-                ScopeChart.ClearLine(6);     // the dedicated mask line
+                ScopeChart.ClearLine(MaskOverlayLine);
                 ScopeChart.ClearPointMarkers("scope.mask-fail");
                 ScopeChart.ClearRegionMarkers();
             }
@@ -23309,6 +23459,7 @@ namespace Enf.OcsFFT.App.Views
             _searchHasDisplayedResult = false;
             _searchCriteria = null;
             ScopeChart.ClearAll();
+            _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
             ResetDisplayBuffers();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {

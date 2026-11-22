@@ -1013,7 +1013,7 @@
                         <StackPanel Orientation="Horizontal">
                             <CheckBox x:Name="MaskCheck" Content="enable" VerticalAlignment="Center"
                                       Checked="OnMaskChanged" Unchecked="OnMaskChanged"
-                                      ToolTip="Evaluate every triggered window in display units; segment times are seconds from the trigger point." />
+                                      ToolTip="Evaluate triggered voltage windows; current channels are unavailable because mask logs and captures do not preserve their units. Segment times are seconds from the trigger point." />
                             <TextBlock Text="channel:" Margin="12,0,6,0" VerticalAlignment="Center" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <ComboBox x:Name="MaskChannelCombo" MinWidth="68" SelectedIndex="0" SelectionChanged="OnMaskChanged">
@@ -1087,7 +1087,7 @@
                                       ToolTip="Stop the acquisition the moment a window FAILs. Fires once per fail episode — a continuous FAIL does not re-trigger (a PASS resets the edge)." />
                             <CheckBox x:Name="MaskActionSaveCheck" Content="Save capture" Margin="10,0,0,0"
                                       VerticalAlignment="Center"
-                                      ToolTip="Auto-save the failing window's raw samples as a .enfcap in the app's mask-fails folder (the status line shows the full path). No dialog — it must never block the run." />
+                                      ToolTip="Auto-save the failing window's conditioned display samples as a .enfcap in the app's mask-fails folder (the status line shows the full path). No dialog — it must never block the run." />
                             <CheckBox x:Name="MaskActionLogCheck" Content="Log event" Margin="10,0,0,0"
                                       VerticalAlignment="Center" IsChecked="True"
                                       ToolTip="Append the event to the in-app mask log (the feed below, exportable as CSV)." />
