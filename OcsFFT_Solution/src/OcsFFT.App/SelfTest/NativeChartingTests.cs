@@ -201,6 +201,16 @@ namespace Enf.OcsFFT.App
                 && !Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseCanPublish(7, 8, false)
                 && !Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseCanPublish(7, 7, true),
                 "a Quick Phase worker may publish only for its current capture and an unfrozen glass");
+            CoreSelfTest.Check(
+                Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseStaticGridAligned(1024, 1024,
+                    500, 500, 100, 100)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseStaticGridAligned(1024, 1024,
+                    500, 500, 100, 101)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseStaticGridAligned(1024, 1023,
+                    500, 500, 100, 100)
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseStaticGridAligned(1024, 1024,
+                    501, 500, 101, 100),
+                "Quick Phase requires equal trigger-relative slice origins as well as equal lengths; a stopped zoom cannot end-align two different physical grids");
             object captureA = new object(), captureB = new object();
             CoreSelfTest.Check(
                 Enf.OcsFFT.App.Views.OscilloscopeWindow.TriggerDisplayIsNew(captureB, captureA)

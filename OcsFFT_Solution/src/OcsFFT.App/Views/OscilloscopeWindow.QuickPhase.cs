@@ -26,6 +26,15 @@ namespace Enf.OcsFFT.App.Views
             return workerEpoch == currentEpoch && !held;
         }
 
+        internal static bool QuickPhaseStaticGridAligned(int length1, int length2,
+            int pre1, int pre2, int drawnStart1, int drawnStart2)
+        {
+            // A stopped zoom can cut two equally long slices at different
+            // offsets. Equal length alone is not a common physical grid.
+            return length1 >= 2 && length1 == length2
+                && pre1 - (long)drawnStart1 == pre2 - (long)drawnStart2;
+        }
+
         private void OnQuickPhaseSettingChanged(object sender, RoutedEventArgs e)
         {
             _quickPhaseEpoch++;
@@ -129,7 +138,15 @@ namespace Enf.OcsFFT.App.Views
             if (_quickPhaseBusy) return;
             bool staticPair = _triggerMode && _deepWindow != null && _deepWindow.Length >= 2
                 && _deepWindow[0] != null && _deepWindow[1] != null
-                && _deepWindow[0].Length == _deepWindow[1].Length;
+                && QuickPhaseStaticGridAligned(_deepWindow[0].Length, _deepWindow[1].Length,
+                    _frozenPre[0], _frozenPre[1], _frozenDrawnStart[0], _frozenDrawnStart[1]);
+            if (_triggerMode && !staticPair)
+            {
+                _quickPhaseHasValue = false;
+                QuickPhaseText.Text = "Δφ — (triggered channel slices have different sample grids)";
+                QuickPhaseText.ToolTip = null;
+                return;
+            }
             // Only an actual triggered record is a static-pair candidate;
             // rolling tails never acquire pairing by having equal lengths.
             if (_running && !staticPair && (_sources == null || _sources.Length < 2
