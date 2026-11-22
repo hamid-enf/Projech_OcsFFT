@@ -769,8 +769,17 @@ namespace Enf.OcsFFT.Core.Signals
             return values.ToArray();
         }
 
+        private const int MaxNestingDepth = 16;
+
         public static SignalRecipe FromDict(object raw)
         {
+            return FromDict(raw, 0);
+        }
+
+        internal static SignalRecipe FromDict(object raw, int depth)
+        {
+            if (depth > MaxNestingDepth)
+                throw new InvalidOperationException("Signal recipe nesting exceeds maximum depth (" + MaxNestingDepth + ").");
             var recipe = new SignalRecipe();
             var dict = raw as IDictionary<string, object>;
             if (dict == null) return recipe;
@@ -836,7 +845,7 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.ChannelBMutualAmDepth = Dicts.AsDouble(dict, "channel_b_mutual_am_depth", 0);
             recipe.ChannelBSumEnabled = Dicts.AsBool(dict, "channel_b_sum", false);
             object channelB = Dicts.Get(dict, "channel_b");
-            if (channelB != null) recipe.ChannelB = FromDict(channelB);
+            if (channelB != null) recipe.ChannelB = FromDict(channelB, depth + 1);
 
             var tones = Dicts.Get(dict, "tones") as System.Collections.IList;
             if (tones != null)
@@ -901,7 +910,7 @@ namespace Enf.OcsFFT.Core.Signals
             object modulator = Dicts.Get(dict, "modulator");
             if (modulator is IDictionary<string, object>)
             {
-                recipe.Modulator = FromDict(modulator);
+                recipe.Modulator = FromDict(modulator, depth + 1);
             }
             return recipe;
         }
