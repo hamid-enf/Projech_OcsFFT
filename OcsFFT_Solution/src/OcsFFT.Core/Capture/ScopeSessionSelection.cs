@@ -8,12 +8,23 @@ namespace Enf.OcsFFT.Core.Capture
     {
         public const int FftMetricCount = 14;
         private static readonly string[] Names = { "FFT block length", "FFT bin width", "Fundamental frequency",
-            "Fundamental level", "Fundamental amplitude", "THD", "SNR", "SINAD", "ENOB", "SFDR",
+            "Fundamental level", "Fundamental amplitude", "THD", "SNR", "SINAD", "ENOB (noise/SINAD fallback)", "SFDR",
             "Noise floor", "DC offset", "FFT RMS", "FFT sample rate" };
         private static readonly string[] Units = { "samples", "Hz", "Hz", "dB", null, "%", "dB",
             "dB", "bits", "dB", "dB", null, null, "Hz" };
         public static string MetricName(int index) { return Names[index]; }
         public static string MetricUnit(int index, string channelUnit) { return Units[index] ?? channelUnit; }
+        /// <summary>The ENOB scalar's meaning depends on which FFT metric
+        /// supplied it. Preserve that distinction in the recorded frame,
+        /// not only in the scope's transient readout.</summary>
+        public static string RecordedMetricName(int index, double[] metrics)
+        {
+            if (index != 8) return MetricName(index);
+            if (metrics == null || metrics.Length != FftMetricCount)
+                throw new ArgumentException("An ENOB name requires the full FFT metric snapshot.", "metrics");
+            return !double.IsNaN(metrics[6]) && !double.IsInfinity(metrics[6])
+                ? "ENOB (noise)" : "ENOBst (sine-test)";
+        }
 
         public static void WriteFft(ScopeSessionWriter writer, int channel, double[] metrics,
             bool[] selected, bool spectrumSelected, double[] binsDb, double binWidthHz,
@@ -42,7 +53,7 @@ namespace Enf.OcsFFT.Core.Capture
                 double value = metrics[i];
                 if (!selected[i] || double.IsNaN(value) || double.IsInfinity(value)) continue;
                 writer.TryAdd(ScopeLogKind.FftMetric, channel, new[] { value }, -1, 1,
-                    MetricUnit(i, channelUnit), MetricName(i), utcTicks);
+                    MetricUnit(i, channelUnit), RecordedMetricName(i, metrics), utcTicks);
             }
         }
     }

@@ -203,6 +203,14 @@ namespace Enf.OcsFFT.Core
         }
         private static void CompleteRoundTrip(string dir)
         {
+            var enobMetrics = new double[ScopeSessionSelection.FftMetricCount];
+            enobMetrics[6] = 42; enobMetrics[7] = 30; enobMetrics[8] = 4.7;
+            bool noiseName = ScopeSessionSelection.RecordedMetricName(8, enobMetrics) == "ENOB (noise)";
+            enobMetrics[6] = double.NaN;
+            SelfTest.Check(noiseName
+                && ScopeSessionSelection.RecordedMetricName(8, enobMetrics) == "ENOBst (sine-test)"
+                && ScopeSessionSelection.RecordedMetricName(7, enobMetrics) == "SINAD",
+                "scope FFT logger names noise-derived and SINAD-derived effective bits distinctly");
             string path = CreateFixture(dir);
             ScopeSessionInspection audit = ScopeSessionFormat.Inspect(path);
             SelfTest.Check(audit.Complete && !audit.Recovered && !audit.Legacy

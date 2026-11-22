@@ -15688,6 +15688,13 @@ namespace Enf.OcsFFT.App.Views
         // cooperatively; generation checks still reject any late delivery.
         private void RetireFileViewJobs()
         {
+            // A new file/log preview or run can leave _deepWindow holding a
+            // previous verified triggered pair. The preview's two static
+            // lines (and their equal lengths) cannot inherit its wire proof
+            // or an in-flight Quick Phase result from that previous owner.
+            _quickPhaseVerifiedWirePair = false;
+            _quickPhaseEpoch++;
+            _quickPhaseHasValue = false;
             _stopHoldRefreshPending = false; // a new file/live/clear owner has its own view
             // The bounded .enflog preview also runs on a worker. A retired
             // screen owner must never be stopped/replaced by its late post.
