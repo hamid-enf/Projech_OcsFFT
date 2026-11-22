@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.IO;
 using System.Threading;
@@ -345,10 +345,15 @@ namespace Enf.OcsFFT.App.Views
                 // 2^53 first can erase a real one-sample separation.
                 double start = preview.TimeAligned
                     ? (double)(preview.FirstIndices[ch] - first) / rate : 0.0;
-                double end = start + samples.Length * step;
+                // The last SAMPLE sits at (length-1)*step, not at length*step.
+                // Using the exclusive end as the view overstates every short
+                // file's span by one sample, and the visible right edge then
+                // disagrees with the same window's own sample times.
+                double end = start + (samples.Length - 1) * step;
                 if (!(step > 0) || double.IsInfinity(step) || double.IsNaN(start)
                     || double.IsInfinity(start) || double.IsNaN(end) || double.IsInfinity(end)
-                    || !(end > start) || (samples.Length > 1 && !(start + step > start))) return false;
+                    || (samples.Length > 1 && !(end > start))
+                    || (samples.Length > 1 && !(start + step > start))) return false;
                 starts[ch] = start;
                 span = Math.Max(span, end);
                 any = true;

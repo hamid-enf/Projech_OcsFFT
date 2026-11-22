@@ -133,7 +133,7 @@ namespace Enf.OcsFFT.App
             bool alignedAxis = Enf.OcsFFT.App.Views.OscilloscopeWindow.TrySessionPreviewAxis(
                 sessionPreview, out starts, out previewSpan)
                 && starts[0] == 0 && Math.Abs(starts[1] - 0.001) < 1e-12
-                && Math.Abs(previewSpan - 0.003) < 1e-12;
+                && Math.Abs(previewSpan - 0.002) < 1e-12;
             sessionPreview.Rates[1] = 1e-310; // reciprocal is infinity
             bool overflowRefused = !Enf.OcsFFT.App.Views.OscilloscopeWindow.TrySessionPreviewAxis(
                 sessionPreview, out starts, out previewSpan);
@@ -142,7 +142,7 @@ namespace Enf.OcsFFT.App
             bool unresolvableRefused = !Enf.OcsFFT.App.Views.OscilloscopeWindow.TrySessionPreviewAxis(
                 sessionPreview, out starts, out previewSpan);
             CoreSelfTest.Check(alignedAxis && overflowRefused && unresolvableRefused,
-                "session preview preserves one-sample offsets beyond 2^53 and refuses unrenderable axes before replacing the live glass");
+                "session preview preserves one-sample offsets beyond 2^53, spans to its last real sample, and refuses unrenderable axes before replacing the live glass");
             var overviewCodes = new double[10000];
             overviewCodes[17] = 3;
             overviewCodes[6999] = double.NaN;
