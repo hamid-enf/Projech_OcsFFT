@@ -5052,6 +5052,48 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(r20Adv.Triggered && r20LiveAdv.Waits >= 1 && r20Adv.Windows[0].Length == 20,
                 "R20 advanced path: the same live law (CaptureMultiAdvanced waits the silence out too)");
 
+            // A trigger can fire before Stop (or an arm revision) cancels its
+            // POST. In particular ch0 can fill its post while ch1 is still
+            // waiting; equal search-round tails must not become a purported
+            // triggered pair with one full and one short post.
+            var cancelledPostData = new double[128];
+            for (int i = 2; i < cancelledPostData.Length; i++) cancelledPostData[i] = 1.0;
+            int postPolls = 0;
+            var cancelledPost = TriggeredAcquisition.CaptureMulti(
+                new ISampleSource[] {
+                    new R20ScriptedFiniteSource(cancelledPostData, 128, int.MaxValue),
+                    new R20ScriptedFiniteSource(cancelledPostData, 128, int.MaxValue) },
+                0, 0.5, TriggerEdge.Rising, 2, 10, 4,
+                delegate { return ++postPolls >= 5; });
+            SelfTest.Check(!cancelledPost.Triggered && cancelledPost.TriggerIndexInWindow == -1
+                && cancelledPost.TriggerAbsoluteIndex == -1 && cancelledPost.Windows[0].Length == 4
+                && cancelledPost.Windows[1].Length == 4 && postPolls == 5,
+                "post cancellation after ch0 completes cannot publish a partly assembled two-channel triggered window");
+            int advPostPolls = 0;
+            var cancelledAdvPost = TriggeredAcquisition.CaptureMultiAdvanced(
+                new ISampleSource[] {
+                    new R20ScriptedFiniteSource(cancelledPostData, 128, int.MaxValue),
+                    new R20ScriptedFiniteSource(cancelledPostData, 128, int.MaxValue) },
+                0, new EdgeStreamTrigger(0.5, TriggerEdge.Rising), 2, 10, 4,
+                delegate { return ++advPostPolls >= 5; });
+            SelfTest.Check(!cancelledAdvPost.Triggered && cancelledAdvPost.TriggerIndexInWindow == -1
+                && cancelledAdvPost.TriggerAbsoluteIndex == -1 && cancelledAdvPost.Windows[0].Length == 4
+                && cancelledAdvPost.Windows[1].Length == 4 && advPostPolls == 5,
+                "advanced post cancellation cannot publish a partly assembled triggered window");
+            var preCancelledSibling = new R20ScriptedFiniteSource(cancelledPostData, 2, int.MaxValue);
+            double[] preCancelledChunk;
+            bool preCancelledOk = TriggeredAcquisition.TryFillPairedChunk(preCancelledSibling,
+                4, delegate { return true; }, out preCancelledChunk);
+            int midFillPolls = 0;
+            var midFillSibling = new R20ScriptedFiniteSource(cancelledPostData, 2, int.MaxValue);
+            double[] midFillChunk;
+            bool midFillOk = TriggeredAcquisition.TryFillPairedChunk(midFillSibling,
+                4, delegate { return ++midFillPolls >= 2; }, out midFillChunk);
+            SelfTest.Check(!preCancelledOk && preCancelledSibling.SamplesEmitted == 0
+                && preCancelledChunk.Length == 0 && !midFillOk
+                && midFillSibling.SamplesEmitted == 2 && midFillChunk.Length == 2,
+                "paired segmented chunk refuses pre-cancel without consuming and returns only real partial data on mid-fill cancel");
+
             // Cancel stays prompt: a wire that never delivers must exit on
             // cancel within a couple of slices, never hang.
             int r20CancelCalls = 0;

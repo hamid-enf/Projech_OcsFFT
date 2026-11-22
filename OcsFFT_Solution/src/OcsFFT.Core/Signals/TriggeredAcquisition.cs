@@ -141,6 +141,13 @@ namespace Enf.OcsFFT.Core.Signals
                 chunk = new double[0];
                 return true;
             }
+            // The segmented capture also calls this helper directly: a
+            // pre-cancelled arm must not consume its sibling's next frame.
+            if (cancel != null && cancel())
+            {
+                chunk = new double[0];
+                return false;
+            }
             double[] first = src.Generate(want);
             if (first.Length >= want)
             {
@@ -152,6 +159,11 @@ namespace Enf.OcsFFT.Core.Signals
             ILiveSampleSource live = src as ILiveSampleSource;
             while (acc.Count < want)
             {
+                if (cancel != null && cancel())
+                {
+                    chunk = acc.ToArray();
+                    return false;
+                }
                 double[] next = src.Generate(want - acc.Count);
                 if (next.Length == 0)
                 {
@@ -379,6 +391,7 @@ namespace Enf.OcsFFT.Core.Signals
                 // generating other channels here would desynchronize them.
                 var windows = new double[n][];
                 int triggerIndexInWindow = -1;
+                bool postCancelled = false;
                 for (int ch = 0; ch < n; ch++)
                 {
                     double[] preSnap = preTrigger > 0 ? preRings[ch].Snapshot().Samples : new double[0];
@@ -395,7 +408,7 @@ namespace Enf.OcsFFT.Core.Signals
                     // postTrigger samples, or it exhausts / the run cancels.
                     while (post.Count < postTrigger)
                     {
-                        if (cancel != null && cancel()) break;
+                        if (cancel != null && cancel()) { postCancelled = true; break; }
                         double[] next = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
                         if (next.Length == 0)
                         {
@@ -410,7 +423,7 @@ namespace Enf.OcsFFT.Core.Signals
                             ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;
                             if (liveCh != null)
                             {
-                                if (cancel != null && cancel()) break;
+                                if (cancel != null && cancel()) { postCancelled = true; break; }
                                 liveCh.WaitForData(LiveWaitSliceMs);
                                 continue;
                             }
@@ -421,6 +434,8 @@ namespace Enf.OcsFFT.Core.Signals
                             post.Add(next[i]);
                         }
                     }
+                    // A cancelled post is not a completed triggered record.
+                    if (postCancelled) break;
 
                     var window = new double[preSnap.Length + post.Count];
                     Array.Copy(preSnap, 0, window, 0, preSnap.Length);
@@ -433,6 +448,15 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
 
+                if (postCancelled)
+                {
+                    // No partial paired or single-channel capture is published.
+                    // The tail is only the already-observed search round.
+                    for (int ch = 0; ch < n; ch++)
+                        result.Windows[ch] = tailRings[ch].Snapshot().Samples;
+                    result.Examined = examined;
+                    return result;
+                }
                 result.Windows = windows;
                 result.Triggered = true;
                 result.TriggerIndexInWindow = triggerIndexInWindow;
@@ -631,6 +655,7 @@ namespace Enf.OcsFFT.Core.Signals
 
                 var windows = new double[n][];
                 int triggerIndexInWindow = -1;
+                bool postCancelled = false;
                 for (int ch = 0; ch < n; ch++)
                 {
                     double[] preSnap = preTrigger > 0 ? preRings[ch].Snapshot().Samples : new double[0];
@@ -642,7 +667,7 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     while (post.Count < postTrigger)
                     {
-                        if (cancel != null && cancel()) break;
+                        if (cancel != null && cancel()) { postCancelled = true; break; }
                         double[] next = sources[ch] != null ? sources[ch].Generate(chunkSize) : new double[0];
                         if (next.Length == 0)
                         {
@@ -653,7 +678,7 @@ namespace Enf.OcsFFT.Core.Signals
                             ILiveSampleSource liveCh = sources[ch] as ILiveSampleSource;
                             if (liveCh != null)
                             {
-                                if (cancel != null && cancel()) break;
+                                if (cancel != null && cancel()) { postCancelled = true; break; }
                                 liveCh.WaitForData(LiveWaitSliceMs);
                                 continue;
                             }
@@ -664,6 +689,8 @@ namespace Enf.OcsFFT.Core.Signals
                             post.Add(next[i]);
                         }
                     }
+                    // A cancelled post is not a completed triggered record.
+                    if (postCancelled) break;
 
                     var window = new double[preSnap.Length + post.Count];
                     Array.Copy(preSnap, 0, window, 0, preSnap.Length);
@@ -676,6 +703,13 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
 
+                if (postCancelled)
+                {
+                    for (int ch = 0; ch < n; ch++)
+                        result.Windows[ch] = tailRings[ch].Snapshot().Samples;
+                    result.Examined = examined + local + 1;
+                    return result;
+                }
                 if (paired != null && (windows[pairedIndex].Length != windows[triggerChannel].Length
                     || triggerIndexInWindow < 0
                     || windows[triggerChannel].Length - triggerIndexInWindow < postTrigger))
