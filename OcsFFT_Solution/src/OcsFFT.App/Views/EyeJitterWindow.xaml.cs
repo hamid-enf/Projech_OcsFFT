@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _fileSamples;
         private double _fileSampleRateHz;
         private string _fileSourceLabel;
+        private ScopeTapHub.Tap _liveTap;
 
         public EyeJitterWindow()
         {
@@ -36,10 +37,18 @@ namespace Enf.OcsFFT.App.Views
             EyeChart.EnableInteractiveNavigation(true);
 
             HintText.Text = "build " + BuildInfo.Id
-                + " — Demo PRBS, Live Scope Tap (CH1..CH4), STM32H743 Port H (D0..D6), or .enfcap ready. "
+                + " — Demo PRBS, Live Scope Tap, STM32H743 Port H (D0..D6), or .enfcap ready. "
                 + "Click Auto-CDR to lock bit rate & Vth automatically, or Capture & Build Eye (Left-drag = Pan, Right-drag = Zoom).";
             SourceCombo.SelectionChanged += delegate { UpdateSourceDeck(); };
+            Closed += delegate { ReleaseLiveTap(); };
             UpdateSourceDeck();
+        }
+
+        private void ReleaseLiveTap()
+        {
+            if (_liveTap == null) return;
+            _liveTap.Dispose();
+            _liveTap = null;
         }
 
         private void UpdateSourceDeck()
@@ -49,6 +58,13 @@ namespace Enf.OcsFFT.App.Views
             bool file = mode == 1;
             bool scopeTap = mode == 2;
             bool boardPortH = mode == 3;
+            // The scope feeds only while a consumer holds a subscription.
+            // Own one while this source is selected and release it on exit.
+            if (scopeTap)
+            {
+                if (_liveTap == null) _liveTap = ScopeTapHub.Subscribe();
+            }
+            else ReleaseLiveTap();
 
             LoadButton.Visibility = file ? Visibility.Visible : Visibility.Collapsed;
             if (DemoParamsPanel != null)
@@ -63,10 +79,8 @@ namespace Enf.OcsFFT.App.Views
                 if (scopeTap)
                 {
                     ChannelLaneCombo.Items.Clear();
-                    ChannelLaneCombo.Items.Add("CH1");
-                    ChannelLaneCombo.Items.Add("CH2");
-                    ChannelLaneCombo.Items.Add("CH3");
-                    ChannelLaneCombo.Items.Add("CH4");
+                    for (int ch = 0; ch < ScopeTapHub.Channels.Length; ch++)
+                        ChannelLaneCombo.Items.Add("CH" + (ch + 1).ToString(CultureInfo.InvariantCulture));
                     ChannelLaneCombo.SelectedIndex = 0;
                     ChannelLaneCombo.Visibility = Visibility.Visible;
                 }
@@ -139,6 +153,11 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        internal static int ResolveEyeTapChannel(int selectedIndex, int availableChannels)
+        {
+            return selectedIndex >= 0 && selectedIndex < availableChannels ? selectedIndex : -1;
+        }
+
         private bool AcquireSelectedSource(out string failReason)
         {
             failReason = null;
@@ -191,10 +210,23 @@ namespace Enf.OcsFFT.App.Views
                     failReason = "Live Scope Tap is idle — start a capture run in Oscilloscope first, or select Demo / Port H / .enfcap.";
                     return false;
                 }
-                int ch = ChannelLaneCombo != null && ChannelLaneCombo.SelectedIndex >= 0
-                    ? Math.Min(ScopeTapHub.Channels.Length - 1, ChannelLaneCombo.SelectedIndex) : 0;
+                int ch = ResolveEyeTapChannel(ChannelLaneCombo == null ? -1 : ChannelLaneCombo.SelectedIndex,
+                    ScopeTapHub.Channels.Length);
+                if (ch < 0)
+                {
+                    failReason = "Select an available Scope Tap channel.";
+                    return false;
+                }
                 var buf = new double[65536];
-                int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
+                long endWritten;
+                long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
+                int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, hdr, out endWritten);
+                if (!ReferenceEquals(hdr, ScopeTapHub.Current)
+                    || subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+                {
+                    failReason = "Scope Tap changed while copying; retry the capture.";
+                    return false;
+                }
                 if (got < 32)
                 {
                     failReason = "Scope Tap CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " has fewer than 32 samples yet.";
@@ -211,7 +243,8 @@ namespace Enf.OcsFFT.App.Views
                     _samples = buf;
                 }
                 _fs = hdr.SampleRateHz;
-                _sourceLabel = "Live Scope Tap CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " @ " + FormatHz(_fs);
+                _sourceLabel = "Live Scope Tap CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " @ " + FormatHz(_fs)
+                    + " [software epoch only; physical continuity unverified]";
                 return true;
             }
             if (mode == 3)
@@ -245,17 +278,13 @@ namespace Enf.OcsFFT.App.Views
                     {
                         wave[i] = (rec.Words[i] & mask) != 0 ? 3.3 : 0.0;
                     }
-                    // Light 3-tap slew kernel (0.2, 0.6, 0.2) preserves sub-sample centroid while giving clean eye rails
-                    var shaped = new double[wave.Length];
-                    shaped[0] = wave[0];
-                    shaped[wave.Length - 1] = wave[wave.Length - 1];
-                    for (int i = 1; i < wave.Length - 1; i++)
-                    {
-                        shaped[i] = 0.20 * wave[i - 1] + 0.60 * wave[i] + 0.20 * wave[i + 1];
-                    }
-                    _samples = shaped;
+                    // These are sampled logic levels, not an analog edge
+                    // waveform. Keep every code: smoothing can erase narrow
+                    // pulses or move a threshold crossing and fake jitter.
+                    _samples = wave;
                     _fs = rec.ActualRateHz > 0 ? rec.ActualRateHz : askRate;
-                    _sourceLabel = "STM32H743 Port H D" + laneIdx.ToString(CultureInfo.InvariantCulture) + " @ " + FormatHz(_fs);
+                    _sourceLabel = "STM32H743 Port H D" + laneIdx.ToString(CultureInfo.InvariantCulture) + " @ " + FormatHz(_fs)
+                        + " (sampled logic levels; no analog edge shape)";
                     return true;
                 }
                 catch (Exception ex)
@@ -330,11 +359,17 @@ namespace Enf.OcsFFT.App.Views
             }
 
             double ui = 1.0 / bitRate;
-            double vMax = double.MinValue, vMin = double.MaxValue;
+            double vMax = double.NegativeInfinity, vMin = double.PositiveInfinity;
             for (int i = 0; i < _samples.Length; i++)
             {
+                if (double.IsNaN(_samples[i]) || double.IsInfinity(_samples[i])) continue;
                 if (_samples[i] < vMin) vMin = _samples[i];
                 if (_samples[i] > vMax) vMax = _samples[i];
+            }
+            if (double.IsInfinity(vMin) || double.IsInfinity(vMax))
+            {
+                HintText.Text = "No finite waveform samples for eye analysis.";
+                return;
             }
             double pad = 0.12 * (vMax - vMin) + 0.01;
             vMin -= pad;
@@ -363,13 +398,13 @@ namespace Enf.OcsFFT.App.Views
                 DualDiracReport dd = JitterClockRecovery.DecomposeDualDirac(tie, bitRate, threshold);
 
                 StatsText.Text =
-                    "eye height  " + eye.EyeHeightV.ToString("0.000", CultureInfo.InvariantCulture) + " V"
-                    + "      eye width  " + (eye.EyeWidthSeconds / ui * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + " %UI"
+                    "eye height  " + FormatValue(eye.EyeHeightV, "0.000") + " V"
+                    + "      eye width  " + FormatValue(eye.EyeWidthSeconds / ui * 100.0, "0.0") + " %UI"
                     + " (" + FormatTime(eye.EyeWidthSeconds) + ")"
                     + "      bit rate  " + FormatHz(bitRate) + (cdrLocked ? " [CDR locked]" : "")
                     + "\r\nTIE edges   " + tie.EdgeCount.ToString("N0", CultureInfo.InvariantCulture)
                     + "      TIE rms  " + FormatTime(tie.RmsSeconds)
-                    + " (" + (tie.RmsSeconds / ui * 100.0).ToString("0.00", CultureInfo.InvariantCulture) + " %UI)"
+                    + " (" + FormatValue(tie.RmsSeconds / ui * 100.0, "0.00") + " %UI)"
                     + "      TIE p-p  " + FormatTime(tie.PeakToPeakSeconds)
                     // R668 (MM-03): the floor, printed BESIDE the reading
                     // it governs and in the same unit, because the whole
@@ -384,18 +419,20 @@ namespace Enf.OcsFFT.App.Views
                         : (tie.EdgeNoiseVoltsRms * 1e3).ToString("0.###", CultureInfo.InvariantCulture)) + " mV rms"
                     + " / " + (double.IsNaN(tie.SlewVoltsPerSecond) ? "?"
                         : (tie.SlewVoltsPerSecond * 1e-9).ToString("0.###", CultureInfo.InvariantCulture)) + " V/ns"
-                    + (tie.ExceedsFloor
-                        ? ("      signal jitter " + FormatTime(tie.TrueRmsSeconds)
-                            + " (reading with the floor removed in quadrature)")
-                        : "      READING IS AT OR BELOW ITS OWN FLOOR \u2014 this is the instrument, not the clock")
+                    + (double.IsNaN(tie.FloorSeconds)
+                        ? "      noise floor unavailable; corrected jitter unavailable"
+                        : tie.ExceedsFloor
+                            ? ("      signal jitter " + FormatTime(tie.TrueRmsSeconds)
+                                + " (reading with the floor removed in quadrature)")
+                            : "      READING IS AT OR BELOW ITS OWN FLOOR \u2014 this is the instrument, not the clock")
                     + "      [grid T/\u221a12 = " + FormatTime(tie.QuantizationFloorSeconds)
                     + ", not a floor here: the crossings are interpolated]"
                     + "\r\nDual-Dirac  RJ rms  " + FormatTime(dd.RjRmsSeconds)
-                    + " (" + dd.RjPercentUi.ToString("0.00", CultureInfo.InvariantCulture) + " %UI)"
+                    + " (" + FormatValue(dd.RjPercentUi, "0.00") + " %UI)"
                     + "      DJ(\u03b4\u03b4)  " + FormatTime(dd.DjPeakToPeakSeconds)
-                    + " (" + dd.DjPercentUi.ToString("0.00", CultureInfo.InvariantCulture) + " %UI)"
+                    + " (" + FormatValue(dd.DjPercentUi, "0.00") + " %UI)"
                     + "      TJ @ BER 10\u207b\u00b9\u00b2  " + FormatTime(dd.TjBer12Seconds)
-                    + " (" + dd.TjBer12PercentUi.ToString("0.0", CultureInfo.InvariantCulture) + " %UI)"
+                    + " (" + FormatValue(dd.TjBer12PercentUi, "0.0") + " %UI)"
                     + "\r\nplaced " + eye.Placed.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples (" + _sourceLabel + "), dropped " + eye.Dropped.ToString("N0", CultureInfo.InvariantCulture);
 
@@ -458,7 +495,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
                 HintText.Text = "Eye built (" + _sourceLabel + ") — "
-                    + (eye.EyeWidthSeconds / ui * 100.0).ToString("0.0", CultureInfo.InvariantCulture)
+                    + FormatValue(eye.EyeWidthSeconds / ui * 100.0, "0.0")
                     + "% UI open, TJ(1e-12) = " + FormatTime(dd.TjBer12Seconds)
                     + ". Left-drag = Pan, Right-drag = Zoom, Fit Home = reset.";
             }
@@ -468,8 +505,15 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private static string FormatValue(double value, string format)
+        {
+            return double.IsNaN(value) || double.IsInfinity(value)
+                ? "—" : value.ToString(format, CultureInfo.InvariantCulture);
+        }
+
         private static string FormatTime(double sec)
         {
+            if (double.IsNaN(sec) || double.IsInfinity(sec)) return "—";
             double a = Math.Abs(sec);
             if (a >= 1e-3) return (sec * 1e3).ToString("0.000", CultureInfo.InvariantCulture) + " ms";
             if (a >= 1e-6) return (sec * 1e6).ToString("0.000", CultureInfo.InvariantCulture) + " \u00b5s";

@@ -222,7 +222,9 @@ namespace Enf.OcsFFT.Core.Signals
             if (!FirstRise(x, i0, i1, mid, out stepUp, out tUp)) return double.NaN;
             int stepDown;
             double tDown;
-            if (!FirstFall(x, stepUp + 1, i1, mid, out stepDown, out tDown)) return double.NaN;
+            // FirstFall searches from its start + 1: pass the crossing
+            // step itself so the immediately adjacent edge is not skipped.
+            if (!FirstFall(x, stepUp, i1, mid, out stepDown, out tDown)) return double.NaN;
             return (tDown - tUp) / sampleRateHz;
         }
 
@@ -239,10 +241,12 @@ namespace Enf.OcsFFT.Core.Signals
             if (!FirstRise(x, i0, i1, mid, out stepUp, out tUp)) return double.NaN;
             int stepDown;
             double tDown;
-            if (!FirstFall(x, stepUp + 1, i1, mid, out stepDown, out tDown)) return double.NaN;
+            // FirstFall searches from its start + 1: pass the crossing
+            // step itself so the immediately adjacent edge is not skipped.
+            if (!FirstFall(x, stepUp, i1, mid, out stepDown, out tDown)) return double.NaN;
             int stepNext;
             double tNext;
-            if (!FirstRise(x, stepDown + 1, i1, mid, out stepNext, out tNext)) return double.NaN;
+            if (!FirstRise(x, stepDown, i1, mid, out stepNext, out tNext)) return double.NaN;
             return (tNext - tDown) / sampleRateHz;
         }
 

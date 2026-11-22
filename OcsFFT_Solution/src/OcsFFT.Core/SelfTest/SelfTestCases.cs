@@ -28606,6 +28606,12 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && Math.Abs(ThresholdMath.DutyCycle(demo, Fs, 0, 111, rel) - 38.0 / 48.0) < 1e-15,
                 "widths/duty: pos width 38 samples, neg width 10 samples, duty 38/48 - the strict-inequality rule puts an at-level sample on the high side");
 
+            double[] oneSamplePulse = { 0, 1, 0, 1, 0 };
+            SelfTest.Check(ThresholdMath.PositiveWidth(oneSamplePulse, 1, 0, 4, rel) == 1
+                && ThresholdMath.NegativeWidth(oneSamplePulse, 1, 0, 4, rel) == 1
+                && ThresholdMath.DutyCycle(oneSamplePulse, 1, 0, 4, rel) == 0.5,
+                "adjacent pulse edges: a one-sample high and low measure one sample each, not three or NaN");
+
             ThresholdSet abs = ThresholdSet.Absolute(0.4, 0.5, 0.6);
             SelfTest.Check(ThresholdMath.RiseTime(demo, Fs, 0, 111, abs) == 2.0 / Fs
                 && ThresholdMath.FallTime(demo, Fs, 0, 111, abs) == 2.0 / Fs,
@@ -30352,6 +30358,20 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(Math.Abs(eye.EyeHeightV - 1.0) < 1e-9
                 && eye.EyeWidthSeconds == Ui,
                 "eye on the clean signal: the full gap between the rails (1.0 V) and the fully open width (1 UI)");
+
+            EyeResult emptyEye = EyeDiagram.Build(new double[] { 5, 5, 5, 5 }, 8, 2, 0, 0, 8, 8, -1, 1);
+            EyeResult gapEye = EyeDiagram.Build(new double[] { -1, double.NaN, 1 }, 8, 2, 0, 0, 8, 8, -2, 2);
+            SelfTest.Check(emptyEye.Placed == 0 && double.IsNaN(emptyEye.EyeWidthSeconds)
+                && double.IsNaN(emptyEye.EyeHeightV) && gapEye.Dropped == 1 && gapEye.Placed == 2,
+                "eye honesty: no samples cannot open an eye; a NaN is dropped, not histogram-indexed");
+            TieReport noEdges = TieAnalysis.Analyze(new double[20], 8, 2, 0.5);
+            TieReport infiniteEdges = TieAnalysis.Analyze(new double[] { 0, double.PositiveInfinity, 0, double.PositiveInfinity, 0 }, 8, 2, 0.5);
+            TieReport noNoiseEstimate = TieAnalysis.Analyze(new double[] { 0, 1, 0, 1, 0, 1, 0 }, 8, 2, 0.5);
+            DualDiracReport noDual = JitterClockRecovery.DecomposeDualDirac(noEdges, 2, 0.5);
+            SelfTest.Check(double.IsNaN(noEdges.RmsSeconds) && double.IsNaN(noDual.TjBer12Seconds)
+                && infiniteEdges.EdgeCount == 0 && double.IsNaN(noNoiseEstimate.FloorSeconds)
+                && double.IsNaN(noNoiseEstimate.TrueRmsSeconds),
+                "jitter honesty: missing evidence is unavailable, infinities cannot generate edges, and an unknown floor is not zero");
 
             // ---- the clean TIE: the phase fit absorbs the offset --------
             int transitions = 0;

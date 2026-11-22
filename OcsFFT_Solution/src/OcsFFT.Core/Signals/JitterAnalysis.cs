@@ -161,14 +161,14 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Hit counts, [voltBin, timeBin] (the heatmap's z).</summary>
         public long[,] Histogram;
         /// <summary>The eye height in V (the largest empty volt run at the
-        /// centre column; 0 when the centre never opens).</summary>
-        public double EyeHeightV;
+        /// centre column; NaN when there is insufficient evidence at the centre).</summary>
+        public double EyeHeightV = double.NaN;
         /// <summary>The CYCLIC eye width in seconds (the largest empty
-        /// column run at the threshold's row).</summary>
-        public double EyeWidthSeconds;
+        /// column run at the threshold's row; NaN without both signal levels).</summary>
+        public double EyeWidthSeconds = double.NaN;
         /// <summary>Samples placed into the histogram.</summary>
         public long Placed;
-        /// <summary>Samples outside [vMin, vMax] — dropped, never faked.</summary>
+        /// <summary>Non-finite or outside-range samples — dropped, never faked.</summary>
         public long Dropped;
     }
 
@@ -201,21 +201,27 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentOutOfRangeException("timeBins",
                     "The eye histogram needs at least 8 bins per axis.");
             }
+            if (double.IsNaN(phaseSeconds) || double.IsInfinity(phaseSeconds)
+                || double.IsNaN(thresholdV) || double.IsInfinity(thresholdV)
+                || double.IsNaN(vMin) || double.IsInfinity(vMin)
+                || double.IsNaN(vMax) || double.IsInfinity(vMax)
+                || double.IsInfinity(vMax - vMin))
+                throw new ArgumentException("The eye phase, threshold and voltage range must be finite.");
             if (vMax <= vMin)
-            {
-                throw new ArgumentOutOfRangeException("vMax",
-                    "vMax must be greater than vMin.");
-            }
+                throw new ArgumentOutOfRangeException("vMax", "vMax must be greater than vMin.");
+            if (thresholdV < vMin || thresholdV > vMax)
+                throw new ArgumentException("The eye threshold must be inside the histogram voltage range.");
 
             var result = new EyeResult
             {
                 Histogram = new long[voltBins, timeBins]
             };
             double span = vMax - vMin;
+            bool belowThreshold = false, aboveThreshold = false;
             for (int i = 0; i < samples.Length; i++)
             {
                 double v = samples[i];
-                if (v < vMin || v > vMax)
+                if (double.IsNaN(v) || double.IsInfinity(v) || v < vMin || v > vMax)
                 {
                     result.Dropped++;
                     continue;
@@ -228,6 +234,8 @@ namespace Enf.OcsFFT.Core.Signals
                 if (row >= voltBins) row = voltBins - 1;
                 result.Histogram[row, col]++;
                 result.Placed++;
+                if (v < thresholdV) belowThreshold = true;
+                else if (v > thresholdV) aboveThreshold = true;
             }
 
             // the eye HEIGHT: the centre column's largest empty volt run
@@ -242,11 +250,7 @@ namespace Enf.OcsFFT.Core.Signals
                     last = r;
                 }
             }
-            if (first < 0 || first == last)
-            {
-                result.EyeHeightV = 0.0;
-            }
-            else
+            if (first >= 0 && first != last)
             {
                 int run = 0, best = 0;
                 for (int r = first; r <= last; r++)
@@ -255,6 +259,14 @@ namespace Enf.OcsFFT.Core.Signals
                     if (run > best) best = run;
                 }
                 result.EyeHeightV = best * span / voltBins;
+            }
+
+            // A blank histogram or a one-level trace is not evidence of a
+            // full eye. Leave both dimensions unavailable without two rails.
+            if (!belowThreshold || !aboveThreshold)
+            {
+                result.EyeHeightV = double.NaN;
+                return result;
             }
 
             // the eye WIDTH: CYCLIC (the open middle wraps across the phase
@@ -301,11 +313,11 @@ namespace Enf.OcsFFT.Core.Signals
         /// ideal slot).</summary>
         public double[] TieSeconds = new double[0];
         /// <summary>1-sigma jitter of the edges.</summary>
-        public double RmsSeconds;
+        public double RmsSeconds = double.NaN;
         /// <summary>max − min.</summary>
-        public double PeakToPeakSeconds;
-        public double MinSeconds;
-        public double MaxSeconds;
+        public double PeakToPeakSeconds = double.NaN;
+        public double MinSeconds = double.NaN;
+        public double MaxSeconds = double.NaN;
         /// <summary>Edges the report is built from.</summary>
         public int EdgeCount;
 
@@ -411,6 +423,7 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 1; i < samples.Length; i++)
             {
                 double a = samples[i - 1], b = samples[i];
+                if (double.IsNaN(a) || double.IsInfinity(a) || double.IsNaN(b) || double.IsInfinity(b)) continue;
                 if ((a < thresholdV && b >= thresholdV)
                     || (a >= thresholdV && b < thresholdV))
                 {
@@ -419,7 +432,9 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             report.EdgeCount = edges.Count;
-            if (edges.Count == 0) return report;
+            // Fitting the clock to a single edge makes its TIE identically
+            // zero by construction; it is not a jitter measurement.
+            if (edges.Count < 2) return report;
 
             // the circular mean of the edge PHASES (seconds throughout)
             double ss = 0, sc = 0;
@@ -530,12 +545,14 @@ namespace Enf.OcsFFT.Core.Signals
             // The floor is the noise term alone. See the paragraph above
             // for why the grid term is reported beside it rather than
             // added into it.
-            report.FloorSeconds = double.IsNaN(report.NoiseFloorSeconds)
-                ? 0.0 : report.NoiseFloorSeconds;
-            report.ExceedsFloor = report.RmsSeconds > report.FloorSeconds;
-            double excess = report.RmsSeconds * report.RmsSeconds
-                - report.FloorSeconds * report.FloorSeconds;
-            report.TrueRmsSeconds = excess > 0.0 ? Math.Sqrt(excess) : 0.0;
+            report.FloorSeconds = report.NoiseFloorSeconds;
+            if (!double.IsNaN(report.FloorSeconds) && !double.IsInfinity(report.FloorSeconds))
+            {
+                report.ExceedsFloor = report.RmsSeconds > report.FloorSeconds;
+                double excess = report.RmsSeconds * report.RmsSeconds
+                    - report.FloorSeconds * report.FloorSeconds;
+                report.TrueRmsSeconds = excess > 0.0 ? Math.Sqrt(excess) : 0.0;
+            }
 
             // The histogram. 64 bins over the observed span, or one bin
             // when every edge landed on the same TIE (a synthetic record
@@ -573,12 +590,12 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public double RecoveredBitRateHz;
         public double DecisionThresholdVolts;
-        public double RjRmsSeconds;
-        public double DjPeakToPeakSeconds;
-        public double TjBer12Seconds;
-        public double RjPercentUi;
-        public double DjPercentUi;
-        public double TjBer12PercentUi;
+        public double RjRmsSeconds = double.NaN;
+        public double DjPeakToPeakSeconds = double.NaN;
+        public double TjBer12Seconds = double.NaN;
+        public double RjPercentUi = double.NaN;
+        public double DjPercentUi = double.NaN;
+        public double TjBer12PercentUi = double.NaN;
     }
 
     public static class JitterClockRecovery
@@ -612,6 +629,7 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 1; i < samples.Length; i++)
             {
                 double a = samples[i - 1], b = samples[i];
+                if (double.IsNaN(a) || double.IsInfinity(a) || double.IsNaN(b) || double.IsInfinity(b)) continue;
                 if ((a < thresholdV && b >= thresholdV) || (a >= thresholdV && b < thresholdV))
                 {
                     double denom = b - a;

@@ -16,7 +16,7 @@
                 <ComboBox x:Name="SourceCombo" MinWidth="178" Margin="6,0,0,4" SelectedIndex="0">
                     <ComboBoxItem Content="Demo PRBS (jitter + slew)" />
                     <ComboBoxItem Content="Open .enfcap…" />
-                    <ComboBoxItem Content="Live Scope Tap (CH1..CH4)" />
+                    <ComboBoxItem Content="Live Scope Tap (available channels)" />
                     <ComboBoxItem Content="STM32H743 Port H (D0..D6)" />
                 </ComboBox>
                 <ComboBox x:Name="ChannelLaneCombo" Width="88" Margin="6,0,0,4" Visibility="Collapsed"

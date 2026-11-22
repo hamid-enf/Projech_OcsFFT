@@ -7721,12 +7721,35 @@ namespace Enf.OcsFFT.App.Views
         // history ring AND are displayed live through DisplayTriggered,
         // so XY/persistence/math/statistics all work on them for free.
         // ------------------------------------------------------------------
+        // App policy, not a hardware limit: the segmented collector holds
+        // every completed trigger array, even after history evicts it. The
+        // queued display callbacks can also retain every companion array.
+        // Reserve their worst-case sample payload plus collector/queue
+        // working windows before allocating any of them. This is not a
+        // bound on the rest of the process or on previously saved history.
+        internal static string SegmentedPayloadRefusal(int pre, int post, int segments, int channels)
+        {
+            const long sampleBudget = 16L * 1024 * 1024; // 128 MiB of doubles
+            if (pre < 0 || post < 1 || segments < 1 || channels < 1)
+                return "Invalid segmented acquisition dimensions.";
+            long window = (long)pre + post;
+            long sampleArrays = (long)segments * channels + channels + 2L;
+            if (window > sampleBudget / sampleArrays)
+                return "Segmented acquisition exceeds the 128 MiB new sample-payload budget. Reduce segment count, window length, or enabled channels.";
+            return null;
+        }
+
         private bool RunSegmentedCapture(int generation, ScopeTapProducer producer)
         {
             // R255-b: the segmented run's windows are fixed at collector
             // construction — read the CURRENT knob once (a mid-run drag
             // re-arms the run through the debounce timer, as before).
             RefreshTriggerWindow();
+            int segmentChannels = 0;
+            for (int ch = 0; ch < _sources.Length; ch++)
+                if (_sources[ch] != null) segmentChannels++;
+            string payloadRefusal = SegmentedPayloadRefusal(_preSamples, _postSamples, _segmentCount, segmentChannels);
+            if (payloadRefusal != null) throw new InvalidOperationException(payloadRefusal);
             int segmentTriggerChannel, segmentTriggerType, segmentDataChannel;
             IStreamTrigger trigger;
             // A segmented collector is armed once for its whole run. Freeze
@@ -7763,7 +7786,8 @@ namespace Enf.OcsFFT.App.Views
             var queues = new Queue<double>[channels];
             for (int ch = 0; ch < channels; ch++)
             {
-                queues[ch] = ch == segmentTriggerChannel ? null : new Queue<double>(windowLength + 1);
+                queues[ch] = ch == segmentTriggerChannel || _sources[ch] == null
+                    ? null : new Queue<double>(windowLength + 1);
             }
             long index = 0;
             int pushed = 0;
