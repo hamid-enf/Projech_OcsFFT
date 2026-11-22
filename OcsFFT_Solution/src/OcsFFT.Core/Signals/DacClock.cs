@@ -249,7 +249,7 @@ namespace Enf.OcsFFT.Core.Signals
             // "Exact" is reserved for a zero numerical frequency error.
             // Half a divider step is NOT an exact divider (997 Hz is a
             // counterexample); do not advertise a nonzero residual as 0 ppm.
-            plan.Path = bestF == targetHz ? "exact" : "approx";
+            plan.Path = Math.Abs(bestF - targetHz) <= 1e-9 * Math.Max(1.0, Math.Abs(targetHz)) ? "exact" : "approx";
             plan.Psc = bestA - 1;
             plan.Arr = bestB - 1;
             plan.Fs = bestFs;

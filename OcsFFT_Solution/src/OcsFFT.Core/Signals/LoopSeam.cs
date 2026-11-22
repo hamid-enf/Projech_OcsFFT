@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / LoopSeam.cs
 // ---------------------------------------------------------------------------
 // R225 (ENF's law — «پیوستگی سیگنال در عمل از بین نره — خروجی ملاک عمله»):
@@ -96,7 +96,7 @@ namespace Enf.OcsFFT.Core.Signals
         public static bool IsSeamless(double[] table)
         {
             double ratio = SeamRatio(table);
-            return !double.IsInfinity(ratio) && ratio <= 1.0 + RatioTolerance;
+            return !double.IsNaN(ratio) && !double.IsInfinity(ratio) && ratio <= 1.0 + RatioTolerance;
         }
 
         // ------------------------------------------------------------------

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / SweepGenerator.cs
 // ---------------------------------------------------------------------------
 // Frequency sweep (chirp) source: linear or exponential, periodic and
@@ -126,6 +126,8 @@ namespace Enf.OcsFFT.Core.Signals
             NumericGuard.PositiveFinite(endHz, "endHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
             if (endHz <= 0 || endHz >= sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("endHz", "Sweep end must be > 0 and < SampleRate/2.");
+            if (mode != SweepMode.Linear && mode != SweepMode.Exponential)
+                throw new ArgumentOutOfRangeException("mode", "Sweep mode must be Linear or Exponential.");
 
             SampleRateHz = sampleRateHz;
             _startHz = startHz;

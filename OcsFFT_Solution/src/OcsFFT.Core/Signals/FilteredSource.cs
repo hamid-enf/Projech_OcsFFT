@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // Enf.OcsFFT — Core / Signals / FilteredSource.cs
 // ---------------------------------------------------------------------------
 // R163 (Epoch 4.7, gap G8): the BANDWIDTH KNOB — a one-pole low-pass
@@ -113,6 +113,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 return x;   // the full band: the inner stream, untouched
             }
+            var y = new double[x.Length];
             for (int i = 0; i < x.Length; i++)
             {
                 if (!_started)
@@ -128,9 +129,9 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     _last = _last + _alpha * (x[i] - _last);
                 }
-                x[i] = _last;
+                y[i] = _last;
             }
-            return x;
+            return y;
         }
     }
 }
