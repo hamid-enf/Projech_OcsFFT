@@ -353,6 +353,10 @@ namespace Enf.OcsFFT.Core.Signals
         // end-of-chunk hook would make the rebuild timing chunk-dependent
         // and break it).
         private long _adaptFed;
+        // Number of finite samples in the current edge epoch, capped above
+        // the largest record. Record moments can retain pre-gap samples;
+        // those must not seed a post-gap Schmitt reference.
+        private long _edgeEpochFinite;
         private const long AdaptCadence = 1024;
 
         /// <summary>Read the SCPI set from ONE meter state. Monitor locks
@@ -554,6 +558,7 @@ namespace Enf.OcsFFT.Core.Signals
             _lastSample = 0;
             _nonFinite = 0;   // S11-08
             _adaptFed = 0;      // R276: the adaptation cadence starts with the run
+            _edgeEpochFinite = 0;
             _recWindow = 0;     // R275: a full reset returns to the since-reset law
             _recOpenBuf = null;
             _segMin = null;
@@ -870,6 +875,9 @@ namespace Enf.OcsFFT.Core.Signals
             if (_recWindow <= 0) return;   // the rolling law only (window 0 = the R256 trigger regime)
             if (!_refHas) return;
             if (RecordCount() == 0) return;
+            // Record extrema may still include samples before a NaN gap.
+            // Wait until the retained record lies wholly in this epoch.
+            if (_edgeEpochFinite < RecordCount()) return;
             double rmin = RecordMin();
             double rmax = RecordMax();
             if (rmax <= rmin) return;   // a flat window: silence belongs to the R275 guard, not to a rebuild
@@ -993,6 +1001,7 @@ namespace Enf.OcsFFT.Core.Signals
             _hasLastSample = false;
             _lastSample = 0;
             _samplesSinceUp = 0;
+            _edgeEpochFinite = 0;
             ResetTransitionsLocked();
         }
 
@@ -1217,6 +1226,7 @@ namespace Enf.OcsFFT.Core.Signals
             // an idle stream (trigger waiting) advances nothing, so a
             // frozen reading survives; zeroed the moment an up-crossing
             // stamps (a live tone keeps it under one period).
+            if (_edgeEpochFinite < RecWindowCap + RecSegment) _edgeEpochFinite++;
             if (sample < _epochMin) _epochMin = sample;   // R127 (A-14): every finite sample feeds the witness (it is judged at the stamp site against the then-mid)
             _samplesSinceUp++;
 

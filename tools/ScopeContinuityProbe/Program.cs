@@ -41,6 +41,18 @@ internal static class ScopeContinuityProbe
         Check(continuous.FrequencyHz(1000) == 0 && continuous.Duty == 0,
             "unknown post-gap edge epoch cannot reuse the old frequency/duty");
 
+        var adapt = new RunningMeasurements();
+        adapt.SetRecordWindow(2048);
+        var oldEpoch = new double[1023];
+        for (int i = 0; i < oldEpoch.Length; i++) oldEpoch[i] = (i % 2 == 0 ? -1000 : 1000);
+        adapt.Add(oldEpoch);
+        adapt.Add(new double[] { double.NaN, 0 }); // the next finite point hits the adaptation cadence
+        var newEpoch = new double[200];
+        for (int i = 0; i < newEpoch.Length; i++) newEpoch[i] = i % 20 < 10 ? 0 : 1;
+        adapt.Add(newEpoch);
+        Check(Math.Abs(adapt.FrequencyHz(1000) - 50) < 1e-9 && adapt.Count == 1224,
+            "old record extrema cannot rebuild the post-gap edge reference at the adaptation cadence");
+
         var dec = new OscilloscopeWindow.AveragingDecimator();
         double[] first = OscilloscopeWindow.ProcessDecimatorSegment(dec, new double[] { 1, 1 }, 4, false, false);
         double[] lastPre = OscilloscopeWindow.ProcessDecimatorSegment(dec, new double[] { 1, 1 }, 4, false, true);

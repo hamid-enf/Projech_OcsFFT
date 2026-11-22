@@ -1616,7 +1616,7 @@ namespace Enf.OcsFFT.Core
             bool acqHasGlitch = false;
             for (int ci = 0; ci < acqPk.Length; ci++) if (acqPk[ci] == 3.7) acqHasGlitch = true;
             SelfTest.Check(acqPk.Length == 400 && acqHasGlitch,
-                "acquisition modes: peak detect CAPTURES the 1-sample glitch (3.7 V present; 2 points per pair — 400 in, 200 pairs, 400 out, the interval rate halves)");
+                "acquisition modes: peak detect CAPTURES the 1-sample glitch (3.7 V present; 2 points per pair — 400 in, 200 pairs, 400 out, the point rate is preserved)");
             double[] acqPkClean = ScopeAcquisition.PeakDetect(acqClean);
             double acqPkMin = double.PositiveInfinity, acqPkMax = double.NegativeInfinity;
             for (int ci = 0; ci < acqPkClean.Length; ci++)
@@ -1627,25 +1627,32 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(Math.Abs(acqPkMin + 1.0) <= 1e-12 && Math.Abs(acqPkMax - 1.0) <= 1e-12,
                 "acquisition modes: peak detect keeps a clean sine's extremes exactly (min -1, max 1)");
 
-            // R63 (S3-06): THE PAIR LAW — a non-finite sample never enters a
-            // min or a max. The old sort ('a <= b' with its else-swap)
-            // parked NaN in the MAX slot; the R19 doctrine (this file's
-            // own Averager law) says: one finite sample in the pair is the
-            // honest envelope of what was observed (x, x); none is the
-            // honest no-observation (NaN, NaN) — a gap, never a fabricated
-            // value.
+            // A pair containing a missing slot must not fabricate two known values.
             double[] acqNan = ScopeAcquisition.PeakDetect(new double[]
                 { double.NaN, 5.0, 1.0, double.NaN, double.NaN, double.NaN });
-            SelfTest.Check(acqNan[0] == 5.0 && acqNan[1] == 5.0
-                && acqNan[2] == 1.0 && acqNan[3] == 1.0
-                && double.IsNaN(acqNan[4]) && double.IsNaN(acqNan[5]),
-                "R63 the pair law: (NaN,5) -> (5,5) and (1,NaN) -> (1,1) — one observed "
-                + "sample IS the envelope; (NaN,NaN) -> the honest gap (the old sort "
-                + "parked NaN in the MAX slot: 'a <= b' is false for NaN)");
+            bool acqAllGap = true;
+            for (int i = 0; i < acqNan.Length; i++) acqAllGap &= double.IsNaN(acqNan[i]);
+            SelfTest.Check(acqAllGap, "peak detect preserves a non-finite input as a pair-sized gap");
             double[] acqHr = ScopeAcquisition.HighRes(new double[] { 2.5, 2.5, 2.5, 2.5, 1.0 });
             SelfTest.Check(ScopeAcquisition.HighRes(new double[800]).Length == 400
                 && acqHr[0] == 2.5 && acqHr[1] == 2.5,
                 "acquisition modes: hi-res averages each pair (a DC level survives exactly; 800 in, 400 out — the rate halves, the resolution gains)");
+            var pairStream = new ScopeAcquisition.StreamPairs();
+            double[] pairFirst = pairStream.Process(new double[] { 1, 2, 3 }, AcquireMode.HighRes);
+            double[] pairSecond = pairStream.Process(new double[] { 4, 5, 6 }, AcquireMode.HighRes);
+            SelfTest.Check(pairFirst.Length == 1 && pairFirst[0] == 1.5
+                && pairSecond.Length == 2 && pairSecond[0] == 3.5 && pairSecond[1] == 5.5,
+                "rolling HighRes retains an odd sample across chunk boundaries");
+            SelfTest.Check(ScopeAcquisition.HighRes(new double[] { double.MaxValue, double.MaxValue })[0] == double.MaxValue,
+                "HighRes does not overflow a representable pair mean");
+            var extremeStreamAvg = new ScopeAcquisition.StreamAverager(4);
+            double[] extremeAvg = extremeStreamAvg.Process(new double[] { double.MaxValue, -double.MaxValue });
+            var extremeAlignedAvg = new ScopeAcquisition.Averager(4);
+            extremeAlignedAvg.Process(new double[] { double.MaxValue });
+            double extremeAligned = extremeAlignedAvg.Process(new double[] { -double.MaxValue })[0];
+            SelfTest.Check(Math.Abs(extremeAvg[1] / double.MaxValue - 0.2) < 1e-15
+                && Math.Abs(extremeAligned / double.MaxValue - 0.2) < 1e-15,
+                "EMA variants avoid overflow when finite inputs have opposite extreme signs");
             // R233 (the run's finding): the INPUT sigma is MEASURED on the
             // same seeded stream — a golden must never assume the noise it
             // built (the old golden demanded a sigma the uniform generator
@@ -18137,6 +18144,16 @@ namespace Enf.OcsFFT.Core
             // ---- R127 (AUDIT V3 A-07/A-09/A-14/A-17): frequency & time truth ----
             {
                 // A-07: born-high gates on the static Frequency.
+                double[] gapFrequency = { 0, 1, 0, double.NaN, 1 };
+                SelfTest.Check(double.IsNaN(MeasurementMath.Frequency(gapFrequency, 1000, 0, 4)),
+                    "static frequency never measures a period across a NaN gap");
+                var autoGap = new double[80];
+                for (int i = 0; i < autoGap.Length; i++)
+                    autoGap[i] = i % 2 == 0 ? double.NaN : i % 4 == 1 ? 1 : 0;
+                var autoPlan = AutoSet.Plan(autoGap, 0, autoGap.Length - 1, 1000,
+                    new double[] { 0.1, 0.5, 1 }, new double[] { 0.001, 0.01, 0.1 }, 10, 8);
+                SelfTest.Check(!autoPlan.Periodic && autoPlan.TimeDivIndex == -1,
+                    "full auto-set does not manufacture a periodic signal by filling missing slots");
                 var r127Sq = new double[170];
                 for (int i = 0; i < r127Sq.Length; i++) r127Sq[i] = ((i + 40) % 100) < 50 ? 1.0 : 0.0;
                 double r127F = MeasurementMath.Frequency(r127Sq, 100000.0, 0, 169);
@@ -18170,6 +18187,17 @@ namespace Enf.OcsFFT.Core
 
                 // A-14 born-LOW anti-regression (the R241/R282z golden's
                 // shape): a DC-low era, then exactly two real rises.
+                var gapAdapt = new RunningMeasurements();
+                gapAdapt.SetRecordWindow(2048);
+                var oldLevel = new double[1023];
+                for (int i = 0; i < oldLevel.Length; i++) oldLevel[i] = i % 2 == 0 ? -1000 : 1000;
+                gapAdapt.Add(oldLevel);
+                gapAdapt.Add(new double[] { double.NaN, 0 });
+                var afterGap = new double[200];
+                for (int i = 0; i < afterGap.Length; i++) afterGap[i] = i % 20 < 10 ? 0 : 1;
+                gapAdapt.Add(afterGap);
+                SelfTest.Check(Math.Abs(gapAdapt.FrequencyHz(1000) - 50) < 1e-9,
+                    "old record extrema cannot re-contaminate a post-gap edge epoch");
                 var r127Low = new RunningMeasurements();
                 var r127LowX = new double[520];
                 for (int i = 300; i < r127LowX.Length; i++) r127LowX[i] = ((i - 300) % 100) >= 50 ? 1.0 : 0.0;

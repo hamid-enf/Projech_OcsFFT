@@ -480,63 +480,55 @@ namespace Enf.OcsFFT.Core.Signals
             double min = double.PositiveInfinity, max = double.NegativeInfinity;
             for (int i = i0; i <= i1; i++)
             {
-                if (x[i] < min) min = x[i];
-                if (x[i] > max) max = x[i];
+                double v = x[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (v < min) min = v;
+                if (v > max) max = v;
             }
+            if (!(max > min)) return double.NaN;
             double mid = (min + max) / 2.0;
-            // S11-02 (the V2 audit's hysteresis item) + S11-03: the static
-            // gate now rides the LIVE engine's own law (R282x) — arm below
-            // mid, stamp at mid + 5% of Vpp — with the INTERPOLATED
-            // sub-sample crossing. The raw midpoint rule fired on every
-            // noise wiggle at the mid (a 10 Hz sine + 1 mV of noise minted
-            // dozens of crossings per true edge and the median read the
-            // NOISE period — tens of kHz), and the integer stamps quantized
-            // a 100.4-sample period to 100/101.
             double band = 0.05 * (max - min);
-            List<double> rising = new List<double>();
-            // R58 (the console-debt round): the static gate rides the LIVE
-            // engine's own R282z law — ARMED AT REST (a signal that starts
-            // at mid going up keeps its first rise; the cold start lost it
-            // and Phase read NaN on exactly that fixture) + the born-high
-            // marker at the gate's first sample (the live law's own shape).
-            bool armed = !(x[i0] >= mid + band);   // armed at rest unless born-high
-            // R127 (A-07): NO born-high marker in the span math. The
-            // R58 marker fabricated a rise at i0 the signal never made;
-            // with one or two real edges in the gate its partial span
-            // entered the median (readings up to +67% high), and a
-            // one-edge gate read a confident lie instead of NaN. Spans
-            // open only between REAL consecutive rises now; Phase
-            // inherits the honesty through this same method.
-            double prev = x[i0];
-            for (int i = i0 + 1; i <= i1; i++)
+            List<double> spans = new List<double>();
+            bool armed = false, havePrevious = false, haveRise = false;
+            double prev = 0, lastRise = 0;
+            for (int i = i0; i <= i1; i++)
             {
-                double s = x[i];
-                // R127: a non-finite sample is skipped (R19) — prev
-                // keeps the last FINITE sample as the bracket instead
-                // of a NaN zeroing the interpolated fraction.
-                if (double.IsNaN(s) || double.IsInfinity(s)) continue;
+                double sample = x[i];
+                if (double.IsNaN(sample) || double.IsInfinity(sample))
+                {
+                    // Neither interpolation nor periods can cross a gap.
+                    havePrevious = false;
+                    haveRise = false;
+                    continue;
+                }
+                if (!havePrevious)
+                {
+                    armed = !(sample >= mid + band);
+                    prev = sample;
+                    havePrevious = true;
+                    continue;
+                }
                 if (!armed)
                 {
-                    if (s < mid) armed = true;
+                    if (sample < mid) armed = true;
                 }
-                else if (s >= mid + band)
+                else if (sample >= mid + band)
                 {
-                    double denom = s - prev;
+                    double denom = sample - prev;
                     double f = denom > 0 ? (mid + band - prev) / denom : 0.0;
                     if (f < 0.0) f = 0.0;
                     if (f > 1.0) f = 1.0;
-                    rising.Add(i - 1 + f);
+                    double rise = i - 1 + f;
+                    if (haveRise) spans.Add(rise - lastRise);
+                    lastRise = rise;
+                    haveRise = true;
                     armed = false;
                 }
-                prev = s;
+                prev = sample;
             }
-            if (rising.Count < 2) return double.NaN;
-            double[] spans = new double[rising.Count - 1];
-            for (int k = 0; k < spans.Length; k++)
-            {
-                spans[k] = rising[k + 1] - rising[k];
-            }
-            return sampleRateHz / Median(spans, 0, spans.Length - 1);
+            if (spans.Count == 0) return double.NaN;
+            double[] measured = spans.ToArray();
+            return sampleRateHz / Median(measured, 0, measured.Length - 1);
         }
 
         /// <summary>Cross-correlation delay in seconds; POSITIVE = b lags a.

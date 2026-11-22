@@ -281,7 +281,7 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>R654: the spike guard. A COPY of the window with the
-        /// non-finite samples replaced by the nearest kept value and the
+        /// non-finite samples preserved as gaps and the finite
         /// extremes clipped to the 0.5 % / 99.5 % quantiles. Clipped, not
         /// removed: dropping samples would shorten the record and move
         /// every crossing interval the period measurement depends on.
@@ -314,11 +314,14 @@ namespace Enf.OcsFFT.Core.Signals
             if (highIdx > finite - 1) highIdx = finite - 1;
             double low = sorted[lowIdx];
             double high = sorted[highIdx];
-            double fill = sorted[finite / 2];
             for (int i = 0; i < n; i++)
             {
                 double v = copy[i];
-                if (double.IsNaN(v) || double.IsInfinity(v)) v = fill;
+                if (double.IsNaN(v) || double.IsInfinity(v))
+                {
+                    copy[i] = double.NaN;
+                    continue;
+                }
                 if (v < low) v = low;
                 if (v > high) v = high;
                 copy[i] = v;

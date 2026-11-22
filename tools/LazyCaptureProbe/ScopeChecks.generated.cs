@@ -998,7 +998,7 @@ namespace LazyCaptureProbe
                 double dummyRate;
                 double baseFs = _activeSampleRate > 0 ? _activeSampleRate
                     : (_sources[ch] != null ? _sources[ch].SampleRateHz : 1.0);
-                ReadAutoSetScan(ch, _running && !_triggerMode, baseFs, out scan, out scan0, out scan1, out dummyRate);
+                ReadAutoSetScan(ch, _running && !_triggerMode, baseFs, false, out scan, out scan0, out scan1, out dummyRate);
                 if (scan != null && scan1 >= scan0)
                 {
                     int finiteScan = 0;

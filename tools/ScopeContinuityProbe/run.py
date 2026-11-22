@@ -16,6 +16,7 @@ p.add_argument('--dotnet', required=True)
 p.add_argument('--csc', required=True)
 p.add_argument('--runtime-dir', type=Path, required=True)
 p.add_argument('--native-lib-dir', default='')
+p.add_argument('--baseline-adapt', action='store_true', help='run the post-gap adaptation witness against commit 3e9fd7b')
 a = p.parse_args()
 source = (ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs').read_text(encoding='utf-8-sig')
 parts = [extract_method(source, signature) for signature in (
@@ -30,7 +31,7 @@ assert drain.index('_measurements[ch].MarkDiscontinuity()') < drain.index('if (c
 wrapper = 'using System; namespace Enf.OcsFFT.App.Views { public class OscilloscopeWindow {\n' + '\n'.join(parts) + '\n}}\n'
 acq_source = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeAcquisition.cs').read_text(encoding='utf-8-sig')
 acq = [extract_method(acq_source, signature) for signature in (
-    'public sealed class StreamAverager', 'public sealed class StreamEnvelope')]
+    'private static double BlendFinite(', 'public sealed class StreamAverager', 'public sealed class StreamEnvelope')]
 assert drain.index('if (rawSeamBefore)') < drain.index('_avgers[ch].Process(chunk)')
 assert '_avgers[ch].Reset()' in drain and '_envelopes[ch].Reset()' in drain
 env = dict(os.environ, DOTNET_SYSTEM_GLOBALIZATION_INVARIANT='1')
@@ -39,6 +40,10 @@ if a.native_lib_dir:
 with tempfile.TemporaryDirectory(prefix='scope-continuity-') as d:
     out = Path(d)
     (out / 'Extracted.cs').write_text(wrapper)
+    meter = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/RunningMeasurements.cs'
+    if a.baseline_adapt:
+        (out / 'Meter.cs').write_bytes(subprocess.check_output(['git', 'show', '3e9fd7b:OcsFFT_Solution/src/OcsFFT.Core/Signals/RunningMeasurements.cs'], cwd=ROOT))
+        meter = out / 'Meter.cs'
     (out / 'Acquisition.cs').write_text('using System; namespace Enf.OcsFFT.Core.Signals { public static class ScopeAcquisition {\n' + '\n'.join(acq) + '\n}}\n')
     # The compiler's runtime is the supplied framework; no SDK/restore needed.
     version = a.runtime_dir.name
@@ -46,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix='scope-continuity-') as d:
     refs = ['-r:' + str(x) for x in a.runtime_dir.glob('*.dll')]
     args = [a.dotnet, a.csc, '-nologo', '-noconfig', '-nostdlib+', '-target:exe', '-out:' + str(out / 'probe.dll')]
     args += refs + [str(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/NumericGuard.cs'),
-                    str(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/RunningMeasurements.cs'),
-                    str(out / 'Extracted.cs'), str(out / 'Acquisition.cs'), str(ROOT / 'tools/ScopeContinuityProbe/Program.cs')]
+                    str(meter), str(out / 'Extracted.cs'), str(out / 'Acquisition.cs'),
+                    str(ROOT / 'tools/ScopeContinuityProbe' / ('AdaptBaseline.cs' if a.baseline_adapt else 'Program.cs'))]
     subprocess.run(args, env=env, check=True)
     subprocess.run([a.dotnet, str(out / 'probe.dll')], env=env, check=True)

@@ -10,8 +10,8 @@
 // guide, Hantek DSO2000) — the modes every real scope carries:
 //   SAMPLE      — one sample per interval (the default; what we had).
 //   PEAK DETECT — the highest and lowest of each consecutive PAIR of
-//                 intervals: 2 points per pair (the interval rate
-//                 halves), and a glitch narrower than the interval can
+//                 intervals: 2 points per pair (the point rate is
+//                 preserved), and a glitch narrower than the interval can
 //                 never hide again.
 //   HI-RES      — the average of each consecutive pair: 1 point per
 //                 pair (the rate halves, the vertical resolution gains;
@@ -45,19 +45,8 @@ namespace Enf.OcsFFT.Core.Signals
 
     public static class ScopeAcquisition
     {
-        /// <summary>Peak Detect: the highest and lowest of each
-        /// consecutive pair — 2 points per pair, so the point count (and
-        /// the interval rate — R282as's law: two extrema per pair ride the
-        /// FULL rate; only HighRes halves) is preserved and a 1-sample
-        /// glitch between grid points can never hide again. An odd
-        /// trailing sample is dropped (pairs only).</summary>
-        /// <summary>R63 (S3-06): the pair min/max under the file's own
-        /// R19 doctrine — a non-finite sample never enters a min or a
-        /// max. One finite sample in the pair: the honest envelope of
-        /// what was observed (x, x). None: the honest no-observation
-        /// (NaN, NaN) — a gap, never a fabricated value. The OLD pair
-        /// sort ('a <= b' with its else-swap) parked NaN in the MAX
-        /// slot: every comparison with NaN is false.</summary>
+        // Acquisition-aligned envelope combines independent captures:
+        // a single finite member can contribute its observed extremum.
         private static void PairMinMax(double a, double b, out double min, out double max)
         {
             bool aFinite = !double.IsNaN(a) && !double.IsInfinity(a);
@@ -71,6 +60,41 @@ namespace Enf.OcsFFT.Core.Signals
             else { min = double.NaN; max = double.NaN; }
         }
 
+        // Peak-detect occupies both input slots. If either is unknown,
+        // duplicating the known neighbour would erase the gap downstream.
+        private static void PeakPair(double a, double b, out double min, out double max)
+        {
+            if (double.IsNaN(a) || double.IsInfinity(a) || double.IsNaN(b) || double.IsInfinity(b))
+            {
+                min = max = double.NaN;
+                return;
+            }
+            PairMinMax(a, b, out min, out max);
+        }
+
+        // Preserve subnormal precision in the usual case; halve the terms
+        // first only when their sum could overflow.
+        private static double PairMean(double a, double b)
+        {
+            if (Math.Abs(a) <= double.MaxValue * 0.5 && Math.Abs(b) <= double.MaxValue * 0.5)
+                return (a + b) * 0.5;
+            return a * 0.5 + b * 0.5;
+        }
+
+        private static double BlendFinite(double previous, double value, double alpha)
+        {
+            double delta = value - previous;
+            // Opposite large finite values can overflow the difference even
+            // when the convex weighted mean is representable.
+            return double.IsInfinity(delta)
+                ? (1.0 - alpha) * previous + alpha * value
+                : previous + alpha * delta;
+        }
+
+        /// <summary>Peak detect emits min and max per consecutive pair,
+        /// at the full point rate. An odd capture tail is dropped; use
+        /// StreamPairs for rolling data. A pair containing a missing input
+        /// emits two NaNs so the gap remains visible downstream.</summary>
         public static double[] PeakDetect(double[] chunk)
         {
             if (chunk == null) throw new ArgumentNullException("chunk");
@@ -83,10 +107,9 @@ namespace Enf.OcsFFT.Core.Signals
             for (int p = 0; p < pairs; p++)
             {
                 double a = chunk[2 * p], b = chunk[2 * p + 1];
-                // R63 (S3-06): the pair law — non-finite never enters a
-                // min or a max (the old sort parked NaN in the MAX slot).
+                // A hole in either input slot remains visible to downstream consumers.
                 double pairMin, pairMax;
-                PairMinMax(a, b, out pairMin, out pairMax);
+                PeakPair(a, b, out pairMin, out pairMax);
                 result[2 * p] = pairMin;
                 result[2 * p + 1] = pairMax;
             }
@@ -105,9 +128,60 @@ namespace Enf.OcsFFT.Core.Signals
             var result = new double[pairs];
             for (int p = 0; p < pairs; p++)
             {
-                result[p] = 0.5 * (chunk[2 * p] + chunk[2 * p + 1]);
+                result[p] = PairMean(chunk[2 * p], chunk[2 * p + 1]);
             }
             return result;
+        }
+
+        /// <summary>Pair-based acquisition for a continuous rolling stream.
+        /// The odd tail belongs to the next chunk, not to a new capture.
+        /// A mode change or explicit discontinuity discards that tail.</summary>
+        public sealed class StreamPairs
+        {
+            private bool _hasCarry;
+            private double _carry;
+            private AcquireMode _mode;
+            private bool _hasMode;
+
+            public double[] Process(double[] chunk, AcquireMode mode)
+            {
+                if (chunk == null) throw new ArgumentNullException("chunk");
+                if (!_hasMode || _mode != mode)
+                {
+                    _hasCarry = false;
+                    _mode = mode;
+                    _hasMode = true;
+                }
+                if (mode != AcquireMode.PeakDetect && mode != AcquireMode.HighRes) return chunk;
+                if (chunk.Length == 0) return chunk;
+                int extra = _hasCarry ? 1 : 0;
+                int pairs = (chunk.Length + extra) / 2;
+                var output = new double[mode == AcquireMode.HighRes ? pairs : 2 * pairs];
+                for (int p = 0; p < pairs; p++)
+                {
+                    double a = p == 0 && extra != 0 ? _carry : chunk[2 * p - extra];
+                    double b = chunk[2 * p + 1 - extra];
+                    if (mode == AcquireMode.HighRes) output[p] = PairMean(a, b);
+                    else
+                    {
+                        double low, high;
+                        PeakPair(a, b, out low, out high);
+                        output[2 * p] = low;
+                        output[2 * p + 1] = high;
+                    }
+                }
+                int consumed = 2 * pairs - extra;
+                _hasCarry = chunk.Length - consumed == 1;
+                if (_hasCarry) _carry = chunk[chunk.Length - 1];
+                return output;
+            }
+
+            public void Reset()
+            {
+                _hasCarry = false;
+                _carry = 0;
+                _hasMode = false;
+            }
         }
 
         /// <summary>R235 (the researched canon): ENVELOPE — the minimum
@@ -261,7 +335,7 @@ namespace Enf.OcsFFT.Core.Signals
                         _accumulator[i] = x;
                         continue;
                     }
-                    _accumulator[i] = acc + alpha * (x - acc);
+                    _accumulator[i] = BlendFinite(acc, x, alpha);
                 }
                 _count++;
                 return _accumulator;
@@ -328,7 +402,7 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     else
                     {
-                        _y += _alpha * (x - _y);
+                        _y = BlendFinite(_y, x, _alpha);
                     }
                     _out[i] = _y;
                 }

@@ -863,6 +863,7 @@ namespace Enf.OcsFFT.App.Views
         // (the box keeps the text it typed; the meters never adopt it).
         private string _avgCountRefused;
         private int _avgCount = 16;
+        private ScopeAcquisition.StreamPairs[] _streamPairs;
         private ScopeAcquisition.StreamAverager[] _avgers;   // R26/V2 S6-02: the STREAM engines — the time-domain law for a continuous run
         // R282as: the lossless low-rate decimator (per-channel carry) and
         // the measurement stream's OWN rate (the acquire-mode law — the
@@ -1678,6 +1679,7 @@ namespace Enf.OcsFFT.App.Views
             _deepBuffer = new ScopeAcquisition.DeepRing[ChannelCatalog.AnalogInputCount];
             _deepFedTotalR65 = new long[ChannelCatalog.AnalogInputCount];   // R65: the seam ledger's coordinate system
             _deepSeamsR65 = new Queue<long>[ChannelCatalog.AnalogInputCount];
+            _streamPairs = new ScopeAcquisition.StreamPairs[ChannelCatalog.AnalogInputCount];
             _avgers = new ScopeAcquisition.StreamAverager[ChannelCatalog.AnalogInputCount];
             _decimators = new AveragingDecimator[ChannelCatalog.AnalogInputCount];
             _chanCfg = new ScopeChannel[ChannelCatalog.AnalogInputCount];
@@ -1695,6 +1697,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _deepBuffer[ch] = new ScopeAcquisition.DeepRing(DeepBufferCap);
                 _deepSeamsR65[ch] = new Queue<long>();   // R65: the seam ledger is born empty with its ring
+                _streamPairs[ch] = new ScopeAcquisition.StreamPairs();
                 _avgers[ch] = new ScopeAcquisition.StreamAverager(_avgCount);
                 _decimators[ch] = new AveragingDecimator();   // R282as: the low-rate carry, per channel
                 _chanCfg[ch] = new ScopeChannel();       // R235: the front end (DC, 1X, no limit — the canon defaults)
@@ -3131,7 +3134,7 @@ namespace Enf.OcsFFT.App.Views
             DisplayHint.Text = _acquireMode == AcquireMode.Sample
                 ? "Sample: one point per interval — the default acquisition."
                 : _acquireMode == AcquireMode.PeakDetect
-                    ? "Peak detect: the highest and lowest of each consecutive pair — a glitch narrower than the interval can never hide again (the interval rate halves; the time axis follows honestly)."
+                    ? "Peak detect: the highest and lowest of each consecutive pair — two points per pair preserve the full point rate."
                     : _acquireMode == AcquireMode.HighRes
                         ? "Hi-Res: the pairwise average — more vertical resolution, less bandwidth (the boxcar rolls off like a one-pole filter; the interval rate halves)."
                         : _acquireMode == AcquireMode.Average
@@ -5556,6 +5559,10 @@ namespace Enf.OcsFFT.App.Views
             UpdateSearchLiveBadge();
             InvalidateSearchForNewWindow();
             _lastTriggerStatus = "";
+            if (_streamPairs != null)
+            {
+                for (int ch = 0; ch < _streamPairs.Length; ch++) _streamPairs[ch].Reset();
+            }
             if (_avgers != null)
             {
                 for (int ch = 0; ch < _avgers.Length; ch++) _avgers[ch].Reset();   // R232: a new run is a new experiment
@@ -12841,6 +12848,7 @@ namespace Enf.OcsFFT.App.Views
                 // extrema or an odd sample across missing wire data.
                 _avgers[ch].Reset();
                 _envelopes[ch].Reset();
+                _streamPairs[ch].Reset();
             }
             // R270: the low-rate path — the raw slice becomes the effective
             // grid BEFORE the front end and every consumer (chart, math,
@@ -12928,13 +12936,11 @@ namespace Enf.OcsFFT.App.Views
             double groupCentreR634 =
                 Core.Signals.DecimationGeometry.GroupCenterOffsetSeconds(
                     groupSpanR634, rate * groupSpanR634);
-            if (geo.AcquireMode == AcquireMode.PeakDetect)
+            // Always report the current mode, even a non-pair mode, so a
+            // later switch back cannot inherit a stale odd sample.
+            chunk = _streamPairs[ch].Process(chunk, geo.AcquireMode);
+            if (geo.AcquireMode == AcquireMode.HighRes)
             {
-                chunk = ScopeAcquisition.PeakDetect(chunk);
-            }
-            else if (geo.AcquireMode == AcquireMode.HighRes)
-            {
-                chunk = ScopeAcquisition.HighRes(chunk);
                 rate *= 0.5;
             }
             else if (geo.AcquireMode == AcquireMode.Average)
@@ -20077,7 +20083,7 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private double[] _autoSetScanScratch;
 
-        private bool ReadAutoSetScan(int ch, bool preferRing, double baseRateHz,
+        private bool ReadAutoSetScan(int ch, bool preferRing, double baseRateHz, bool fullRate,
             out double[] scan, out int scan0, out int scan1, out double effectiveRateHz)
         {
             const int MaxScan = 65536;
@@ -20090,6 +20096,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 var ring = _deepBuffer[ch];
                 int want = ring.Count;
+                // Frequency measurement cannot use an unfiltered stride:
+                // above its new Nyquist it aliases to a convincing false tone.
+                // Prefer the newest bounded contiguous window instead.
+                if (fullRate && want > MaxScan) want = MaxScan;
                 if (want <= MaxScan)
                 {
                     if (_autoSetScanScratch == null || _autoSetScanScratch.Length != MaxScan)
@@ -20132,6 +20142,14 @@ namespace Enf.OcsFFT.App.Views
                     effectiveRateHz = baseRateHz;
                     return true;
                 }
+                if (fullRate)
+                {
+                    scan = window;
+                    scan0 = window.Length - MaxScan;
+                    scan1 = window.Length - 1;
+                    effectiveRateHz = baseRateHz;
+                    return true;
+                }
                 if (_autoSetScanScratch == null || _autoSetScanScratch.Length != MaxScan)
                     _autoSetScanScratch = new double[MaxScan];
                 int stride = (window.Length + MaxScan - 1) / MaxScan;
@@ -20156,8 +20174,10 @@ namespace Enf.OcsFFT.App.Views
                 var ring = _deepBuffer[ch];
                 if (_autoSetScanScratch == null || _autoSetScanScratch.Length != MaxScan)
                     _autoSetScanScratch = new double[MaxScan];
-                int stride;
-                int got = ring.CopyTailWindowStrided(_autoSetScanScratch, ring.Count, out stride);
+                int stride = 1;
+                int got = fullRate
+                    ? ring.CopyTail(_autoSetScanScratch, 0, Math.Min(ring.Count, MaxScan))
+                    : ring.CopyTailWindowStrided(_autoSetScanScratch, ring.Count, out stride);
                 if (got >= 2)
                 {
                     scan = _autoSetScanScratch;
@@ -20193,12 +20213,14 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            double fs = _activeSampleRate > 0 ? _activeSampleRate : _sources[ch].SampleRateHz;
+            // The ring/window contains ACQUIRED samples (e.g. HighRes is
+            // half-rate), not the board's raw sampling grid.
+            double fs = MeasurementRateHz();
             double[] scan;
             int scan0, scan1;
             double scanRate;
             bool preferRing = _running && !_triggerMode;
-            if (!ReadAutoSetScan(ch, preferRing, fs, out scan, out scan0, out scan1, out scanRate))
+            if (!ReadAutoSetScan(ch, preferRing, fs, true, out scan, out scan0, out scan1, out scanRate))
             {
                 ConfigHint.Text = "Full auto-set: no data on CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                     + " yet — press Run first.";
@@ -20235,7 +20257,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] oScan;
                 int o0, o1;
                 double oRate;
-                if (!ReadAutoSetScan(otherCh, preferRing, fs, out oScan, out o0, out o1, out oRate))
+                if (!ReadAutoSetScan(otherCh, preferRing, fs, false, out oScan, out o0, out o1, out oRate))
                     continue;
                 double oMin = double.NaN, oMax = double.NaN;
                 int finite = 0;
@@ -20298,6 +20320,8 @@ namespace Enf.OcsFFT.App.Views
                 + (extraAdjusted > 0
                     ? " (+" + extraAdjusted.ToString(CultureInfo.InvariantCulture) + " other channel(s) synced)"
                     : "");
+
+            note += "  ·  Primary scan uses at most the latest 65,536 full-rate points; long periods may be unresolved.";
 
             // R654 (F3): the rate is the last decision, and it is the one
             // that needs the measurement the plan just made. The ceiling
@@ -20411,7 +20435,7 @@ namespace Enf.OcsFFT.App.Views
                 double dummyRate;
                 double baseFs = _activeSampleRate > 0 ? _activeSampleRate
                     : (_sources[ch] != null ? _sources[ch].SampleRateHz : 1.0);
-                ReadAutoSetScan(ch, _running && !_triggerMode, baseFs, out scan, out scan0, out scan1, out dummyRate);
+                ReadAutoSetScan(ch, _running && !_triggerMode, baseFs, false, out scan, out scan0, out scan1, out dummyRate);
                 if (scan != null && scan1 >= scan0)
                 {
                     int finiteScan = 0;
