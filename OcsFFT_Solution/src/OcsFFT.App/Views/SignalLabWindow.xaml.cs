@@ -3289,8 +3289,8 @@ namespace Enf.OcsFFT.App.Views
             double ratio = LoopSeam.SeamRatio(samples);
             if (double.IsNaN(ratio) || double.IsInfinity(ratio))
             {
-                ContinuityBadgeText.Text = "seam \u03c1 = 0.00 \u2713";
-                ContinuityBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(0x7A, 0xC8, 0x20));
+                ContinuityBadgeText.Text = "seam \u03c1 = \u2014";
+                ContinuityBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xA0, 0x20));
                 return;
             }
             bool seamless = LoopSeam.IsSeamless(samples);

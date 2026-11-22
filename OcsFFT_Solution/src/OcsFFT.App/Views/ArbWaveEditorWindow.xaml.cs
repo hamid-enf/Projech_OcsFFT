@@ -633,8 +633,9 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
+                double[] normalized = ArbTableOps.NormalizeToPeak(Active.Table, peak);
                 PushUndo("normalize");
-                Active.Table = ArbTableOps.NormalizeToPeak(Active.Table, peak);
+                Active.Table = normalized;
                 Active.SourceNote = Active.SourceNote + " · normalized";
                 RenderAll();
                 // R282ak: the amplitude ops ride the audit line too (the
@@ -1256,7 +1257,7 @@ namespace Enf.OcsFFT.App.Views
             // needs the timer fs' = f*·S/K), never in bent data.
             LoopSeam.FirstReturnReport fr;
             double[] cut = LoopSeam.CutToFirstReturn(table,
-                Math.Min(256, table.Length), table.Length, out fr);
+                Math.Min(16, table.Length), table.Length, out fr);
             if (cut == null)
             {
                 HintText.Text = "Seam cut REFUSED for channel " + (_editingB ? "B" : "A")
