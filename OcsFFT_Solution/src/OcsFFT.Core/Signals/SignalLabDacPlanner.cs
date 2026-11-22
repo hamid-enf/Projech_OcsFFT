@@ -357,7 +357,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (adjusted == null || !LoopSeam.IsSeamless(adjusted))
             {
                 double[] basis = adjusted ?? samples;
-                int fade = Math.Max(4, Math.Min(basis.Length / 4, basis.Length / 12));
+                int fade = Math.Max(4, basis.Length / 12);
                 adjusted = LoopSeam.Crossfade(basis, fade);
                 postRatio = LoopSeam.SeamRatio(adjusted);
                 closed = LoopSeam.IsSeamless(adjusted);
