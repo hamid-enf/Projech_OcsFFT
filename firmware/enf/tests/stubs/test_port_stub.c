@@ -1860,7 +1860,7 @@ int main(void)
         uint16_t pairs;
         uint32_t k;
 
-        /* 1) ADC 65,536-sample deep SDRAM staging ring across 3x RAM_D2 wraps (CH1 = ADC3 = ring[2]) */
+        /* 1) ADC 1,048,576-sample SDRAM staging ring across RAM_D2 wraps (CH1 = ADC3 = ring[2]) */
         ENF_STM32_SetAdcStageForce(1u);
         check("r186: ADC deep SDRAM staging arms cleanly",
               port->engine_start(NULL, 500000u, 16u, 85u) == 0);
@@ -1879,7 +1879,7 @@ int main(void)
         stub_dma1_stream1.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
         stub_dma1_stream4.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
         stub_dma1_stream5.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
-        /* Batch 3: wrap again to 40,000 total samples (still <= 65,536 SDRAM stage!) */
+        /* Batch 3: wrap again to 40,000 total samples (still within SDRAM stage) */
         (void)port->engine_status(NULL, 0u, &adc_lost);
         for (k = 26000u; k < 40000u; k++) {
             stub_adc_ring[2][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 9000u + (k & 0x0FFFu));
@@ -1887,11 +1887,30 @@ int main(void)
         stub_dma1_stream1.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
         stub_dma1_stream4.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
         stub_dma1_stream5.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
-        check("r186: 40,000 ADC samples across 3x RAM_D2 wraps stage into 65,536-sample SDRAM ring with 0 loss and preserve early sample #500",
+        check("r186: 40,000 ADC samples across RAM_D2 wraps stage into SDRAM with 0 loss and preserve early sample #500",
               port->engine_status(NULL, 0u, &adc_lost) == 40000u
               && adc_lost == 0u
               && port->engine_sample(0u, 500u, 16u) == (int16_t)(500u & 0x0FFFu)
               && port->engine_sample(0u, 39500u, 16u) == (int16_t)(9000u + (39500u & 0x0FFFu)));
+        /* New 1 Mi-sample stage must retain #500 even after the old
+         * 65,536-sample ring would have overwritten it. Every DMA poll
+         * advances by <16,384 so no front-end lap is hidden. */
+        for (k = 40000u; k < 110000u; k += 14000u) {
+            uint32_t end = k + 14000u;
+            uint32_t j;
+            for (j = k; j < end; j++)
+                stub_adc_ring[2][j & (ENF_ADC_RING - 1u)] =
+                    (uint16_t)(0x8000u + ((j + 123u) & 0x0FFFu));
+            stub_dma1_stream1.NDTR = ENF_ADC_RING - (end & (ENF_ADC_RING - 1u));
+            stub_dma1_stream4.NDTR = ENF_ADC_RING - (end & (ENF_ADC_RING - 1u));
+            stub_dma1_stream5.NDTR = ENF_ADC_RING - (end & (ENF_ADC_RING - 1u));
+            (void)port->engine_status(NULL, 0u, &adc_lost);
+        }
+        check("ADC SDRAM stage keeps early grid after >65k captured without a host drain",
+              adc_lost == 0u
+              && port->engine_sample(0u, 500u, 16u) == (int16_t)(500u & 0x0FFFu)
+              && port->engine_sample(0u, 109500u, 16u) ==
+                 (int16_t)((109500u + 123u) & 0x0FFFu));
         port->engine_stop(NULL);
         ENF_STM32_SetAdcStageForce(0u);
 

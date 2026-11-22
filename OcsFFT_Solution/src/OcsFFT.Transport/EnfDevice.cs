@@ -437,7 +437,8 @@ namespace Enf.OcsFFT.Transport
     public struct EnfSessionFinals
     {
         public uint Produced, Sent, Dropped;
-        public bool Valid;
+        public bool Valid, WideValid;
+        public ulong Produced64, Sent64, Dropped64, DmaOverruns64;
     }
 
     /// <summary>Conservative comparison with legacy 32-bit STOP finals.
@@ -639,7 +640,8 @@ namespace Enf.OcsFFT.Transport
         private const int StartupByteLimit = 4 * 1024 * 1024;
         private readonly Queue<byte[]> _startupPackets = new Queue<byte[]>();
         private EnfStreamParser _startupControlParser;
-        private bool _startupBuffering, _startupCancelled, _startupOverflow, _starting;
+        private volatile bool _startupBuffering;
+        private bool _startupCancelled, _startupOverflow, _starting;
         private bool _configuring, _configurationCancelled, _closing, _stopping;
         private int _startupBytes, _startupBuffered, _startupReplayed, _startupPeakBytes;
         private long _startupUnbuffered;
@@ -775,6 +777,7 @@ namespace Enf.OcsFFT.Transport
         /// A zero gap counter alone cannot license a lossless claim when a
         /// unique out-of-order packet was discarded.</summary>
         public int OutOfOrderDatagrams { get { lock (_gate) { return _parser.OutOfOrderDatagrams; } } }
+        public int DuplicateDatagrams { get { lock (_gate) { return _parser.DuplicateDatagrams; } } }
         /// <summary>A presumed gap or ambiguous ordering has made later
         /// absolute indices estimates. False is not proof of continuity.</summary>
         public bool WireAxisEstimated { get { lock (_gate) { return _wireAxisEstimated; } } }
@@ -2135,7 +2138,7 @@ namespace Enf.OcsFFT.Transport
         public void Start(bool preferPackedRaw)
         {
             byte packedBits = 0, packedMask = 0;
-            bool recoverUnconfirmedStop;
+            bool recoverUnconfirmedStop, requestReplay;
             lock (_gate)
             {
                 if (_logicMaxPerfTransition || _logicMaxPerfStateUnknown || _logicMaxPerfActive)
@@ -2148,6 +2151,8 @@ namespace Enf.OcsFFT.Transport
                 // A failed/timeout STOP leaves the board's physical state
                 // unknown, even though the host has returned to Idle.
                 recoverUnconfirmedStop = _logicAdcStopUnconfirmed;
+                requestReplay = _config != null && _config.Transfer == EnfProtocol.TmRaw
+                    && _rawAdcHandlerSnapshot.Length != 0;
                 // Finals belong to one completed STOP only. Once a fresh
                 // START is attempted, an older response cannot describe it.
                 LastFinals = default(EnfSessionFinals); // START epoch
@@ -2178,6 +2183,14 @@ namespace Enf.OcsFFT.Transport
             try
             {
                 if (recoverUnconfirmedStop) RecoverUnconfirmedAdcStop();
+                if (requestReplay)
+                {
+                    EnfCtlResponse setup = SendCommand(EnfProtocol.CmdReplaySetup,
+                        new byte[] { 1 }, _options.CommandTimeoutMs, 2);
+                    RequireOk(setup, "RAW UDP replay setup");
+                    if (setup.Body.Length != 1 || setup.Body[0] != 1)
+                        throw new InvalidOperationException("RAW UDP replay version was not confirmed; acquisition was not started.");
+                }
                 bool packed = packedBits != 0;
                 byte[] startPayload = packed
                     ? new byte[] { (byte)'P', (byte)'K', EnfProtocol.PackedRawVersion, packedBits }
@@ -2235,6 +2248,9 @@ namespace Enf.OcsFFT.Transport
                     // admitted another command, whose answer belongs to it.
                     _state = DeviceState.Streaming;
                 }
+                // No _gate -> _repairGate inversion: the receive plane is
+                // still buffering until this epoch is ready to replay.
+                StartOrderedRecovery(requestReplay, response.Body[0]);
                 ReplayStartupDatagrams();
             }
             catch
@@ -2253,6 +2269,11 @@ namespace Enf.OcsFFT.Transport
                     if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                         _state = DeviceState.Idle;
                 }
+                // If START's buffered replay failed after the SID was
+                // published, retire its repair worker and held packets too.
+                // Never let an old epoch's replay command/UDP suffix bleed
+                // into a later Configure/START or keep an idle device armed.
+                StopOrderedRecovery();
                 // No START was sent when the recovery STOP itself refused.
                 // Otherwise even a malformed/lost START ACK could mean the
                 // board is running. Only an OK STOP confirms physical idle;
@@ -2301,7 +2322,7 @@ namespace Enf.OcsFFT.Transport
                 }
                 // No gate is held across callbacks. New arrivals remain in
                 // the FIFO, while their control responses can still pass.
-                OnDatagramCore(packet, packet.Length, true);
+                OnOrderedSessionDatagram(packet, packet.Length, true);
                 lock (_gate) { _startupReplayed++; }
             }
         }
@@ -2353,6 +2374,21 @@ namespace Enf.OcsFFT.Transport
                 {
                     response = SendCommand(EnfProtocol.CmdStop, null,
                         _options.CommandTimeoutMs, _options.StopRetries);
+                    // Only the new DRN response proves that the ADC is
+                    // frozen while the board retains a TX-blocked tail.
+                    // Issue a FRESH command sequence on every retry (the
+                    // firmware caches duplicate (cmd,seq) responses). Keep
+                    // the old SID and RAW callback until a final OK+EOS.
+                    var drainDeadline = System.Diagnostics.Stopwatch.StartNew();
+                    while (response != null && response.Status == EnfProtocol.StBusy
+                        && response.Body != null && response.Body.Length == 3
+                        && response.Body[0] == 'D' && response.Body[1] == 'R'
+                        && response.Body[2] == 'N' && drainDeadline.ElapsedMilliseconds < 3000)
+                    {
+                        Thread.Sleep(10);
+                        response = SendCommand(EnfProtocol.CmdStop, null,
+                            _options.CommandTimeoutMs, _options.StopRetries);
+                    }
                     // A response is not an acknowledgement unless its
                     // status is OK. A refusal leaves physical STOP unknown,
                     // just like a timeout; never publish stale finals.
@@ -2373,6 +2409,8 @@ namespace Enf.OcsFFT.Transport
                     }
                     throw;
                 }
+                if (observeTail && stoppingSid != 0)
+                    RequestTerminalRecovery(stoppingSid);
                 bool markerObserved = false;
                 lock (_gate)
                 {
@@ -2385,6 +2423,29 @@ namespace Enf.OcsFFT.Transport
                         LastFinals.Sent = ReadU32(response.Body, 4);
                         LastFinals.Dropped = ReadU32(response.Body, 8);
                         LastFinals.Valid = true;
+                        if (response.Body.Length == 48 && response.Body[12] == 'W'
+                            && response.Body[13] == '6' && response.Body[14] == '4'
+                            && response.Body[15] == 1)
+                        {
+                            ulong produced = EnfProtocol.ReadU64(response.Body, 16);
+                            ulong sent = EnfProtocol.ReadU64(response.Body, 24);
+                            ulong dropped = EnfProtocol.ReadU64(response.Body, 32);
+                            ulong dma = EnfProtocol.ReadU64(response.Body, 40);
+                            if ((uint)produced == LastFinals.Produced
+                                && (uint)sent == LastFinals.Sent
+                                && (uint)dropped == LastFinals.Dropped
+                                && dropped <= produced && sent == produced - dropped)
+                            {
+                                LastFinals.WideValid = true;
+                                LastFinals.Produced64 = produced;
+                                LastFinals.Sent64 = sent;
+                                LastFinals.Dropped64 = dropped;
+                                LastFinals.DmaOverruns64 = dma;
+                            }
+                            else LastFinals.Valid = false; // contradictory proof, not a legacy STOP
+                        }
+                        else if (response.Body.Length != 12)
+                            LastFinals.Valid = false; // truncated/unknown suffix is not legacy evidence
                     }
                     // Firmware flushes the last data, sends the STOP ACK,
                     // then emits END_OF_SESSION on the same UDP SID. Leave
@@ -2414,6 +2475,7 @@ namespace Enf.OcsFFT.Transport
             {
                 // Keep the lifecycle lease through state/final publication;
                 // no new Open/Configure/START may overtake its cleanup.
+                StopOrderedRecovery();
                 lock (_gate) { _stopping = false; }
             }
         }
@@ -2474,7 +2536,11 @@ namespace Enf.OcsFFT.Transport
                 }
                 try { _command.Close(); } catch (Exception) { }
             }
-            finally { lock (_gate) { _closing = false; } }
+            finally
+            {
+                StopOrderedRecovery();
+                lock (_gate) { _closing = false; }
+            }
         }
 
         public void Dispose() { Close(); }
@@ -2585,7 +2651,11 @@ namespace Enf.OcsFFT.Transport
 
         private void OnDatagram(byte[] dgram, int length)
         {
-            OnDatagramCore(dgram, length, false);
+            // START's shadow queue owns ingress until the negotiated SID is
+            // known. After that, hold later session packets ONLY when a
+            // missing dseq is being recovered; ctl SID 0 remains responsive.
+            if (_startupBuffering) OnDatagramCore(dgram, length, false);
+            else OnOrderedSessionDatagram(dgram, length, false);
         }
 
         private void OnDatagramHandlerFault(Exception ex, Action<byte[], int> failedHandler,
@@ -2748,6 +2818,13 @@ namespace Enf.OcsFFT.Transport
                     int garbageBefore = _parser.Garbage;
                     int gapsBefore = _parser.DseqGaps;
                     bool accepted = _parser.Feed(dgram, length);
+                    if (dgram != null && length >= 12 && length <= dgram.Length && dgram[5] != 0)
+                    {
+                        _lastOrderedFeedSid = dgram[5];
+                        _lastOrderedFeedDseq = (uint)(dgram[8] | (dgram[9] << 8)
+                            | (dgram[10] << 16) | (dgram[11] << 24));
+                        _lastOrderedFeedAccepted = accepted;
+                    }
                     bool ambiguous = !accepted && _parser.LastRejectedAmbiguous;
                     // A valid-header, malformed packet for this live SID may
                     // have carried samples. Even the first reject has no prior
@@ -2819,6 +2896,11 @@ namespace Enf.OcsFFT.Transport
                         eos = _parser.EndOfSession;
                         _parser.EndOfSession = null;
                         eosForLiveSid = live && eos.Sid == _sid;
+                        if (eosForLiveSid && eos.CapacityStopped && !_runIntegrityFaultAnnounced)
+                        {
+                            runIntegrityFault = "board froze ADC early at retention high-water: source rate exceeded sustainable delivery";
+                            _runIntegrityFaultAnnounced = true;
+                        }
                         eosWireLine = "EOS: device produced=" + eos.Produced + " sent=" + eos.Sent
                             + " (u32 low words) — host datagrams=" + _datagramsReceived
                             + " malformed=" + _parser.MalformedDatagrams

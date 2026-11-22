@@ -55,7 +55,16 @@ extern "C" {
 #define ENF_CMD_START        0x11
 #define ENF_CMD_STOP         0x12
 #define ENF_CMD_SET_TRIGGER  0x13
+/* Optional RAW UDP recovery: setup [version=1] before START, then
+ * fetch [sid u8][dseq u32 LE] from the bounded datagram retention window.
+ * A cache miss is reported, never replaced with synthetic ADC codes. */
+#define ENF_CMD_REPLAY_SETUP 0x14
 #define ENF_CMD_SET_NET      0x15
+#define ENF_CMD_REPLAY_GET   0x2A
+#define ENF_REPLAY_VERSION   1u
+#define ENF_REPLAY_SLOTS     4096u
+#define ENF_REPLAY_SLOT_BYTES (ENF_MTU_PAYLOAD + 8u)
+#define ENF_REPLAY_BYTES (ENF_REPLAY_SLOTS * ENF_REPLAY_SLOT_BYTES)
 /* R280: the on-board FFT channel (his FFTA library). Legal while
  * STREAMING - the analyzer's live config changes must reach the board
  * without Stop/Run (his order: the same config, both sides). */
@@ -600,6 +609,13 @@ typedef struct {
 #define ENF_TAG_STAT_SENT    0x31
 #define ENF_TAG_STAT_DROPPED 0x32
 #define ENF_TAG_STAT_MBPS    0x33
+/* Additive v1.1 terminal evidence. STOP retains its 12-byte u32 prefix,
+ * followed by 'W','6','4',version=1 and four u64 grid counters.
+ * EOS retains its eight-byte prefix and carries this event in the same
+ * datagram, so old parsers can still read the marker unchanged. */
+#define ENF_EV_FINALS64      0x07u
+#define ENF_EV_CAPACITY_STOP 0x08u /* physically frozen at retention high-water */
+#define ENF_FINALS64_VERSION 1u
 
 /* board facts (this build) */
 #define ENF_ADC_COUNT        3
@@ -678,17 +694,14 @@ typedef struct {
  * repeated. Adding or growing a pool without coming back here is a
  * compile error, which is the only kind of budget that stays true.
  *
- *   adc_stage    3 x 65536 x u16   384 KiB   interleaved ADC staging ring
- *   la_rle_q     2 x 65536 x u16   256 KiB   logic RLE queue (word + run)
- *   la_pool          49152 x u16    96 KiB   logic record pool
- *   pat_buf      4 x  4096 x u32    64 KiB   pattern generator tables
- *   awg_dma_buf  2 x  4096 x u16    16 KiB   DAC/AWG DMA tables
- *                                   ------
- *                                  816 KiB   = 2.49% of the 32 MiB bank
- *
- * THE FINDING IS THE HEADROOM, NOT THE FIT. 31.2 MiB of this bank are
- * untouched, so SDRAM is not what limits this instrument - R166 moved
- * 160 KiB out of RAM_D1 and the bank has been 97.5% idle ever since.
+ *   adc_stage  3 x 1048576 x u16      6 MiB  ADC staging ring (.sdram)
+ *   replay     4096 x 1480 B     ~5.78 MiB  optional ADC UDP cache (.sdram)
+ *   la_rle_q     2 x 65536 x u16    256 KiB  logic RLE queue (internal RAM)
+ *   la_pool          49152 x u16     96 KiB  logic record pool (internal RAM)
+ *   pat_buf      4 x  4096 x u32     64 KiB  pattern tables (internal RAM)
+ *   awg_dma_buf  2 x  4096 x u16     16 KiB  DAC tables (internal RAM)
+ * adc_stage occupies 6 MiB; the opt-in replay cache reserves a further
+ * 5.78 MiB. Finite burst/replay headroom does not cure sustained underspeed.
  * Any future "we are out of memory" belongs to RAM_D1 or to the wire
  * (see A-FW-05), and a plan that proposes to buy headroom by trimming
  * these pools is solving a problem this firmware does not have. */
@@ -700,8 +713,8 @@ typedef struct {
  * AWG high-rate fix: awg_dma_buf (16 KiB) also moved from SDRAM into
  * RAM_D1 (.dma_buffer_d1) so >=1 MS/s DAC DMA1_Stream2/3 never hit FMC
  * SDRAM row-miss underrun (DAC_SR_DMAUDR1/2).
- * Remaining SDRAM tenant: adc_stage (393,216 B = 384 KiB). */
-#define ENF_SDRAM_TENANTS_BYTES  393216u
+ * SDRAM tenants: adc_stage + replay slots. */
+#define ENF_SDRAM_TENANTS_BYTES  (6291456u + ENF_REPLAY_BYTES)
 #define ENF_SDRAM_FREE_BYTES     (ENF_SDRAM_BYTES - ENF_SDRAM_TENANTS_BYTES)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
 
@@ -1989,6 +2002,10 @@ typedef struct ENF_Port {
     /* Optional GET_INFO silicon revision (HAL_GetREVID on STM32). Ports
      * without this hook omit the tag: never advertise an assumed clock. */
     uint32_t (*adc_revision)(void *ctx);
+    /* Optional usable ADC grid slots per active channel. Enables an
+     * opt-in RAW run to freeze BEFORE finite staging is overwritten when
+     * sustained sink throughput is lower than the physical source. */
+    uint32_t (*engine_retention_samples)(void *ctx);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 
@@ -2286,6 +2303,8 @@ typedef struct enf_device {
     uint8_t    output_quiesce_fault;
     /* Set only by an explicitly negotiated START, cleared after STOP. */
     uint8_t    packed_raw;
+    uint8_t    replay_enabled;      /* opt-in RAW cache, negotiated before START */
+    uint8_t    adc_capacity_stopped; /* physically frozen before stage overwrite */
     uint8_t    sid;                 /* 0 = none; >=1 after START */
     uint32_t   ses_dseq, ctl_dseq;
     /* Session-local grid counters and cursor are main-loop owned. Legacy
@@ -2457,6 +2476,10 @@ int ENF_FftResultsPacket(const ENF_FftResults *r, uint8_t *out, uint16_t cap);
 int ENF_FftEngineTick(ENF_Device *dev);
 /* The emitter (enf_stream.c): the results event datagram on the wire. */
 int ENF_EmitFftResults(ENF_Device *dev, const ENF_FftResults *r);
+/* Optional bounded UDP replay, valid only for this session SID. 0 = sent,
+ * 1 = no longer retained, -1 = TX backpressure. */
+void ENF_ReplayReset(void);
+int ENF_ReplayFetch(ENF_Device *dev, uint8_t sid, uint32_t dseq);
 
 /* Wire the device to its port. fw_version e.g. "enf-hw 0.1.0-p0". */
 void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version);

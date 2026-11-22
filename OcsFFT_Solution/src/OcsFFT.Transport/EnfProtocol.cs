@@ -45,7 +45,9 @@ namespace Enf.OcsFFT.Transport
         public const byte CmdStart = 0x11;
         public const byte CmdStop = 0x12;
         public const byte CmdSetTrigger = 0x13;
+        public const byte CmdReplaySetup = 0x14; // opt-in before RAW START, [version=1]
         public const byte CmdSetNet = 0x15;
+        public const byte CmdReplayGet = 0x2A; // [sid][dseq u32], original session datagram
         /// <summary>R280 (the hardware-FFT parity): the FFT engine's
         /// config — LEGAL WHILE STREAMING (the analyzer's live-change
         /// law, the one command 0x10 refuses). Echo law: [ck u16][TLVs],
@@ -351,6 +353,10 @@ namespace Enf.OcsFFT.Transport
         /// whole 0xFC family was counted as GARBAGE and the board's loss
         /// reports died in the dark (the R278 audit's silent-drop).</summary>
         public const byte EvOverflow = 0x01;
+        // Same-datagram EOS extension: event 0x07, version 1, four LE u64
+        // grid counters. The legacy eight-byte EOS remains unchanged.
+        public const byte EvFinals64 = 0x07;
+        public const byte EvCapacityStop = 0x08;
 
         /// <summary>CRC-16/MODBUS (poly 0x8005 reflected, init 0xFFFF, no
         /// final xor). Check value: crc16("123456789") == 0x4B37.</summary>
@@ -557,6 +563,14 @@ namespace Enf.OcsFFT.Transport
             return (uint)(d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24));
         }
 
+        /// <summary>Bounds-checked little-endian u64 for wide STOP finals.</summary>
+        public static ulong ReadU64(byte[] d, int o)
+        {
+            if (d == null) throw new ArgumentNullException("d");
+            if (o < 0 || o > d.Length - 8) throw new ArgumentException("u64 out of bounds.");
+            return (ulong)ReadU32(d, o) | ((ulong)ReadU32(d, o + 4) << 32);
+        }
+
         public static bool TryParseTlvs(byte[] data, int offset, int count,
                                         out List<KeyValuePair<byte, byte[]>> tlvs)
         {
@@ -623,6 +637,8 @@ namespace Enf.OcsFFT.Transport
     public sealed class EnfEndOfSession
     {
         public uint Sid, Produced, Sent;
+        public bool WideValid, CapacityStopped;
+        public ulong Produced64, Sent64, Dropped64, DmaOverruns64;
     }
 
     /// <summary>GPT-F01 (the external audit's sample-axis item): the
@@ -993,6 +1009,8 @@ namespace Enf.OcsFFT.Transport
             List<EnfCtlResponse> stCtl = null;
             List<EnfStats> stStats = null;
             EnfEndOfSession stEos = null;
+            bool stWideFinals = false, stCapacityStop = false;
+            ulong stProduced64 = 0, stSent64 = 0, stDropped64 = 0, stDma64 = 0;
             List<EnfFftResults> stFft = null;
             List<EnfLogicStreamEvent> stLogic = null;
             Dictionary<byte, List<short>> stChannels = null;
@@ -1239,6 +1257,22 @@ namespace Enf.OcsFFT.Transport
                             break;
                         }
                     }
+                    else if (ev == EnfProtocol.EvFinals64)
+                    {
+                        if (len != 34 || dgram[off + 1] != 1 || sid == 0 || stWideFinals)
+                        { malformed = true; break; }
+                        stProduced64 = ReadU64(dgram, off + 2);
+                        stSent64 = ReadU64(dgram, off + 10);
+                        stDropped64 = ReadU64(dgram, off + 18);
+                        stDma64 = ReadU64(dgram, off + 26);
+                        stWideFinals = true;
+                    }
+                    else if (ev == EnfProtocol.EvCapacityStop)
+                    {
+                        if (len != 2 || dgram[off + 1] != 1 || sid == 0 || stCapacityStop)
+                        { malformed = true; break; }
+                        stCapacityStop = true;
+                    }
                     else if (ev == EnfProtocol.EvOverflow)
                     {
                         stOverflow++;             // the board's own loss report — never garbage again
@@ -1256,6 +1290,30 @@ namespace Enf.OcsFFT.Transport
                 off += len;
             }
 
+            // Atomic terminal evidence: a wide event must accompany THIS
+            // datagram's EOS, and its low words must equal the old prefix.
+            // No cross-packet or cross-Run pairing is ever inferred.
+            if (stWideFinals)
+            {
+                if (stEos == null || (uint)stProduced64 != stEos.Produced
+                    || (uint)stSent64 != stEos.Sent
+                    || stSent64 > stProduced64 || stDropped64 > stProduced64
+                    || stProduced64 - stDropped64 != stSent64)
+                    malformed = true;
+                else
+                {
+                    stEos.WideValid = true;
+                    stEos.Produced64 = stProduced64;
+                    stEos.Sent64 = stSent64;
+                    stEos.Dropped64 = stDropped64;
+                    stEos.DmaOverruns64 = stDma64;
+                }
+            }
+            if (stCapacityStop)
+            {
+                if (stEos == null || !stWideFinals) malformed = true;
+                else stEos.CapacityStopped = true;
+            }
             if (fmt == EnfProtocol.FmtPackedRaw && hasData && stPackedMask != _packedMask)
                 malformed = true;
             if (_legacyGridSid != 0 && sid == _legacyGridSid && hasData

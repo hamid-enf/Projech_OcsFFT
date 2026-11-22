@@ -191,6 +191,40 @@ void ENF_Poll(ENF_Device *dev)
                 }
             }
             dev->produced = w;
+            if (dev->replay_enabled && !dev->adc_capacity_stopped
+                && dev->port->engine_freeze64 != NULL
+                && dev->port->engine_retention_samples != NULL) {
+                uint32_t cap = dev->port->engine_retention_samples(dev->port->ctx);
+                /* The ADC is unpausable without creating a new physical
+                 * acquisition boundary. Stop it BEFORE the stage laps;
+                 * draining a frozen prefix can then take as long as the
+                 * link needs. This is an explicit early end of Run, not
+                 * an invented continuous capture at an impossible rate. */
+                if (cap >= 4096u && dev->produced - dev->pack_pos >= 3u * (uint64_t)(cap / 4u)) {
+                    uint64_t frozen = 0u, frozen_lost = 0u, live_common;
+                    if (dev->port->engine_freeze64(dev->port->ctx, dev->pack_pos,
+                                                   &frozen, &frozen_lost) != 0
+                        || frozen < dev->produced) {
+                        dev->engine_freeze_fault = 1u;
+                        dev->streaming = 0u;
+                        dev->eos_pending = 0u;
+                        return; /* physical state unknown: STOP must retry */
+                    }
+                    live_common = frozen > dev->pack_pos ? frozen - dev->pack_pos : 0u;
+                    if (frozen_lost > live_common) frozen_lost = live_common;
+                    if (frozen_lost != 0u) {
+                        dev->pack_pos += frozen_lost;
+                        dev->dropped += frozen_lost;
+                        dev->dma_overruns += frozen_lost;
+                        if (!dev->overflow_evented) {
+                            dev->overflow_evented = 1u;
+                            (void)ENF_EmitOverflowEvent(dev);
+                        }
+                    }
+                    dev->produced = frozen;
+                    dev->adc_capacity_stopped = 1u;
+                }
+            }
             if (dev->produced > dev->pack_pos) {
                 uint64_t pending = dev->produced - dev->pack_pos;
                 uint32_t hw = (pending > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)pending;
@@ -219,22 +253,23 @@ void ENF_Poll(ENF_Device *dev)
                     avail = (ENF_POLL_BATCH_MAX / k) * k;
                 if (avail != 0u) {
                     uint64_t before = dev->pack_pos;
-                    ENF_StreamDataBatch(dev, before, avail, 0);
-                    /* A saturated two-channel RAW stream can leave more than
-                     * one batch in SDRAM every poll. Previously a poll sent
-                     * exactly one batch regardless of its backlog: a fixed
-                     * per-poll ceiling could turn a recoverable burst into
-                     * permanent DMA overwrite. Allow ONE extra bounded
-                     * catch-up batch, but only when the first made progress,
-                     * a full second batch is waiting, and the UART command
-                     * plane still has time to service STOP. No recursion,
-                     * no free-running loop, no cursor advance on TX refusal.
-                     * Re-sample the ADC cursor on the next poll, as before. */
+                    ENF_StreamDataBatch(dev, before, avail,
+                                        dev->adc_capacity_stopped ? 1u : 0u);
+                    /* Catch up even when the second batch is only PARTIAL:
+                     * at a fixed ~3k grids/poll, requiring a full second
+                     * 2048 makes every poll fall behind by ~1k forever.
+                     * Keep the UART time guard and at most one extra bounded
+                     * call; the packer itself retains sub-threshold tails.
+                     * No cursor movement after a TX refusal. */
                     if (dev->streaming && dev->pack_pos > before
-                        && dev->produced - dev->pack_pos >= ENF_POLL_BATCH_MAX
+                        && dev->produced - dev->pack_pos >= 512u
                         && dev->port->now_us(dev->port->ctx) - now < 1500ull) {
-                        ENF_StreamDataBatch(dev, dev->pack_pos,
-                                            ENF_POLL_BATCH_MAX, 0);
+                        uint64_t remaining = dev->produced - dev->pack_pos;
+                        if (remaining > ENF_POLL_BATCH_MAX) remaining = ENF_POLL_BATCH_MAX;
+                        remaining = (remaining / k) * k;
+                        if (remaining != 0u)
+                            ENF_StreamDataBatch(dev, dev->pack_pos, remaining,
+                                                dev->adc_capacity_stopped ? 1u : 0u);
                     }
                 }
             }
@@ -277,11 +312,27 @@ void ENF_Poll(ENF_Device *dev)
             dev->port->fft_poll(dev->port->ctx, dev);
         }
 
+        /* Frozen high-water acquisition: continue draining the original
+         * multi-channel grid without moving the physical source. Once all
+         * produced codes have been sent, publish an EOS with the explicit
+         * capacity-stop event; a later user STOP reads these same finals. */
+        if (dev->adc_capacity_stopped && dev->pack_pos == dev->produced) {
+            dev->streaming = 0u;
+            dev->packed_raw = 0u;
+            dev->eos_pending = 1u;
+        }
         /* STATS cadence ~100 ms */
         if ((now - dev->last_stats_us) >= ENF_STATS_PERIOD_US) {
             dev->last_stats_us = now;
             (void)ENF_EmitStats(dev);
         }
+    }
+
+    /* STOP ACK may have succeeded while the EOS UDP send met transient
+     * backpressure. Retry the exact terminal marker with the old SID and
+     * dseq; never start a new acquisition before it is accepted by TX. */
+    if (dev->eos_pending && !dev->streaming) {
+        if (ENF_EmitEndOfSession(dev) == 0) dev->eos_pending = 0u;
     }
 
     /* 3. R186: autonomous Double-Buffer -> SDRAM RLE Logic Analyzer UDP push */

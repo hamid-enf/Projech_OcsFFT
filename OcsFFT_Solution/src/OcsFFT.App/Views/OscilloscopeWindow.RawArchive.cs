@@ -244,30 +244,47 @@ namespace Enf.OcsFFT.App.Views
                 EnfEndOfSession eos = _board.LastEndOfSession;
                 int rxErrors = _board.DatagramReceiveErrors - _receiveErrorsAtArm;
                 if (rxErrors < 0) rxErrors = int.MaxValue; // saturated/reset counter: unknown, not zero
-                // Board finals and EOS are u32 LOW words. Compare only when
-                // the observed per-channel grid fits one word and is not
-                // already inconsistent. A hidden 2^32 wrap remains possible.
-                bool comparable = finals.Valid && perChannel >= 0 && perChannel < (1L << 32)
-                    && finals.Produced >= finals.Dropped
-                    && finals.Sent == finals.Produced - finals.Dropped;
+                // Versioned wide STOP + same-datagram EOS counters, where
+                // available. Legacy boards retain the explicitly weaker
+                // u32 comparison; never let one wide marker corroborate
+                // a different-width STOP or silently truncate a wrap.
+                bool comparable = finals.Valid && perChannel >= 0
+                    && (finals.WideValid
+                        ? finals.Produced64 <= long.MaxValue
+                          && finals.Sent64 <= long.MaxValue
+                          && finals.Dropped64 <= finals.Produced64
+                          && finals.Sent64 == finals.Produced64 - finals.Dropped64
+                        : perChannel < (1L << 32)
+                          && finals.Produced >= finals.Dropped
+                          && finals.Sent == finals.Produced - finals.Dropped);
                 bool countMatches = comparable && sameChannelCounts
-                    && perChannel == finals.Sent && perChannel == _board.SamplesEmitted
+                    && (finals.WideValid ? (ulong)perChannel == finals.Sent64
+                        : perChannel == finals.Sent)
+                    && perChannel == _board.SamplesEmitted
                     && (perChannel == 0 ? firstIndex == -1 : firstIndex == 0);
                 bool eosMatches = tailMarkerObserved && eos != null && finals.Valid
-                    && eos.Produced == finals.Produced && eos.Sent == finals.Sent;
+                    && eos.Produced == finals.Produced && eos.Sent == finals.Sent
+                    && eos.WideValid == finals.WideValid
+                    && (!finals.WideValid || (eos.Produced64 == finals.Produced64
+                        && eos.Sent64 == finals.Sent64
+                        && eos.Dropped64 == finals.Dropped64
+                        && eos.DmaOverruns64 == finals.DmaOverruns64));
                 bool anomalies = failure != null || failed != 0 || refused != 0
                     || gapBoundaries != 0 || estimatedIndex || !allFiles || !stopConfirmed
                     || !tailMarkerObserved || !eosMatches || !countMatches
+                    || (eos != null && eos.CapacityStopped)
                     || _board.DseqGaps != 0 || _board.DseqGapsSaturated
-                    || _board.OutOfOrderDatagrams != 0
+                    // A late duplicate after byte-exact replay is harmless;
+                    // actual missing data still trip the dseq/index/file laws.
                     || _board.AmbiguousSequenceDatagrams != 0 || _board.WireGapSamples != 0
                     || _board.WireAxisEstimated || _board.MalformedDatagrams != 0
                     || _board.UnpositionableAxisFrames != 0 || _board.OverflowEvents != 0
-                    || _board.StartupUnbufferedDatagrams != 0 || finals.Dropped != 0
+                    || _board.StartupUnbufferedDatagrams != 0 || _board.ReplayFailures != 0
+                    || (finals.WideValid ? finals.Dropped64 != 0 : finals.Dropped != 0)
                     || rxErrors != 0 || _receiveErrorsAtArm == int.MaxValue;
                 string result = "RAW ADC archive — " + (anomalies
                     ? "INCOMPLETE / INTEGRITY NOT VERIFIED"
-                    : "file prefix + EOS/u32 counts agree; PHYSICAL TAIL STILL UNPROVEN")
+                    : "file prefix + EOS/STOP counts agree; PHYSICAL TAIL STILL UNPROVEN")
                     + ": " + DirectoryPath + "; frames=" + frames.ToString(CultureInfo.InvariantCulture)
                     + " accepted-all-ch=" + accepted.ToString(CultureInfo.InvariantCulture)
                     + " written-all-ch=" + written.ToString(CultureInfo.InvariantCulture)
@@ -275,15 +292,29 @@ namespace Enf.OcsFFT.App.Views
                     + " callback-unaccepted(at least)=" + failed.ToString(CultureInfo.InvariantCulture)
                     + " index-gap-boundaries=" + gapBoundaries.ToString(CultureInfo.InvariantCulture)
                     + " wire-dseq-gaps=" + _board.DseqGaps.ToString(CultureInfo.InvariantCulture)
+                    + " late/duplicate-udp=" + _board.OutOfOrderDatagrams.ToString(CultureInfo.InvariantCulture)
+                    + "/" + _board.DuplicateDatagrams.ToString(CultureInfo.InvariantCulture)
+                    + " udp-replay-requests/recovered/failures="
+                    + _board.ReplayRequests.ToString(CultureInfo.InvariantCulture) + "/"
+                    + _board.RecoveredUdpDatagrams.ToString(CultureInfo.InvariantCulture) + "/"
+                    + _board.ReplayFailures.ToString(CultureInfo.InvariantCulture)
                     + " stop-ACK=" + stopConfirmed + " eos-observed=" + tailMarkerObserved
+                    + " board-capacity-stop=" + (eos != null && eos.CapacityStopped)
                     + " eos-vs-stop=" + eosMatches
-                    + " board-SENT-vs-file-u32=" + (comparable ? (countMatches ? "match" : "MISMATCH") : "unknown")
+                    + " board-SENT-vs-file-" + (finals.WideValid ? "u64=" : "u32=")
+                    + (comparable ? (countMatches ? "match" : "MISMATCH") : "unknown")
                     + " per-channel=" + perChannel.ToString(CultureInfo.InvariantCulture)
                     + " board-finals-valid=" + finals.Valid
                     + " board-produced/sent/dropped-u32="
                     + finals.Produced.ToString(CultureInfo.InvariantCulture) + "/"
                     + finals.Sent.ToString(CultureInfo.InvariantCulture) + "/"
                     + finals.Dropped.ToString(CultureInfo.InvariantCulture)
+                    + " board-finals-wide=" + finals.WideValid
+                    + (finals.WideValid ? " board-produced/sent/dropped/dma-u64="
+                        + finals.Produced64.ToString(CultureInfo.InvariantCulture) + "/"
+                        + finals.Sent64.ToString(CultureInfo.InvariantCulture) + "/"
+                        + finals.Dropped64.ToString(CultureInfo.InvariantCulture) + "/"
+                        + finals.DmaOverruns64.ToString(CultureInfo.InvariantCulture) : "")
                     + " udp-buffer-B=" + _board.ReceiveBufferBytes.ToString(CultureInfo.InvariantCulture)
                     + " udp-receive-errors-this-run="
                     + (_receiveErrorsAtArm == int.MaxValue ? "unknown (saturated)"
@@ -292,7 +323,9 @@ namespace Enf.OcsFFT.App.Views
                     + " first-index=" + firstIndex.ToString(CultureInfo.InvariantCulture)
                     + " index-estimated=" + estimatedIndex + " verified-files=" + allFiles
                     + (failure != null ? " reason=" + failure : "")
-                    + ". An EOS + u32 comparison cannot rule out a full counter wrap, physical DMA loss or unobserved UDP loss.";
+                    + (finals.WideValid && eosMatches
+                        ? ". Wide counters exclude a hidden u32 wrap, not unobserved physical conversions; UDP repair is limited to packets still in the firmware cache."
+                        : ". Legacy u32 counts cannot exclude a wrap; neither format proves every physical conversion or arbitrary UDP recovery.");
                 if (anomalies) Enf.OcsFFT.Core.Log.Warn(result);
                 else Enf.OcsFFT.Core.Log.Info(result);
                 _scope.Dispatcher.BeginInvoke(new Action(delegate

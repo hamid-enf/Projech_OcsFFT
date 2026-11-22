@@ -1058,19 +1058,26 @@ static void engine_disarm(int i)
     }
 }
 
-/* R186: 4x deep power-of-two SDRAM staging ring per ADC (3 x 65,536 x 2 B =
- * 384 KB in .sdram). Each ENF_Poll drains newly completed conversions from
- * the 16,384-sample RAM_D2 circular ping-pong DMA front-end into CPU-cached
- * SDRAM so transient Ethernet/LwIP TX backpressure holds up to 65,536 samples
- * per channel without sample loss and without live-DMA read contention. */
-#define ENF_ADC_STAGE_RING  65536u
+/* Power-of-two SDRAM staging ring per ADC (3 x 1,048,576 x 2 B = 6 MiB).
+ * At 3 MS/s this is ~350 ms of burst headroom per channel, not a guarantee
+ * against sustained network/consumer underspeed. Keep the DMA front-end's
+ * 16,384-sample RAM_D2 ring and its cache-coherent copy path unchanged.
+ * The stage is a section tenant: the linker must place .sdram inside the
+ * board's actual 32 MiB FMC region (see enf_sdram.ld). */
+#define ENF_ADC_STAGE_RING  1048576u
 #define ENF_ADC_STAGE_MASK  (ENF_ADC_STAGE_RING - 1u)
 #define ENF_ADC_STAGE_BYTES (3u * ENF_ADC_STAGE_RING * 2u)
 static uint16_t adc_stage[3][ENF_ADC_STAGE_RING] ENF_SECTION_SDRAM;
 ENF_STATIC_ASSERT(sizeof(adc_stage) == ENF_ADC_STAGE_BYTES,
-                  adc_stage_is_384k_in_sdram);
+                  adc_stage_is_6mib_in_sdram);
 static uint8_t  adc_stage_on;
 static uint8_t  adc_stage_force;
+
+static uint32_t port_engine_retention_samples(void *ctx)
+{
+    (void)ctx;
+    return adc_stage_on != 0u ? ENF_ADC_STAGE_RING : ENF_ADC_RING;
+}
 
 void ENF_STM32_SetAdcStageForce(uint8_t force)
 {
@@ -1487,7 +1494,7 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
 
 static int16_t port_engine_sample64(uint8_t ch, uint64_t n, uint8_t resolution)
 {
-    /* STM32's 16,384/65,536 rings divide 2^32, so low bits select
+    /* STM32's 16,384/1,048,576 rings divide 2^32, so low bits select
      * precisely the same slot on both sides of a 32-bit wrap. */
     return port_engine_sample(ch, (uint32_t)n, resolution);
 }
@@ -3679,12 +3686,12 @@ static uint64_t la_stream_last_us;
  * awg_dma_buf moved to internal RAM_D1 .dma_buffer_d1). If a pool is added,
  * grown or removed without updating ENF_SDRAM_TENANTS_BYTES in enf.h, this
  * stops compiling - which is the point. */
-ENF_STATIC_ASSERT(sizeof(adc_stage)
+ENF_STATIC_ASSERT(sizeof(adc_stage) + ENF_REPLAY_BYTES
                   == ENF_SDRAM_TENANTS_BYTES, sdram_tenancy_matches_objects);
 ENF_STATIC_ASSERT(ENF_SDRAM_TENANTS_BYTES < ENF_SDRAM_BYTES,
                   sdram_tenancy_fits_the_bank);
-ENF_STATIC_ASSERT(ENF_SDRAM_FREE_BYTES > 31u * 1024u * 1024u,
-                  sdram_headroom_is_the_finding);
+ENF_STATIC_ASSERT(ENF_SDRAM_FREE_BYTES >= 20u * 1024u * 1024u,
+                  sdram_retention_leaves_20mib_headroom);
 
 /* ---- R1 region 6 (R682e): the bank's SIZE is now its GEOMETRY.
  * `32 MiB` used to be a literal in enf.h that nothing compared to the
@@ -5406,7 +5413,8 @@ static const ENF_Port stm32_port = {
     port_engine_sample_raw_block, /* fast linear RAW 8/16-bit block packer */
     port_dac_set_buffer,          /* explicit DAC output buffer ON/OFF/Auto */
     1u,                          /* shared TIM1 CH1/CH2N/CH3N held group */
-    port_adc_revision             /* silicon revision in GET_INFO, before first START */
+    port_adc_revision,            /* silicon revision in GET_INFO, before first START */
+    port_engine_retention_samples /* finite physical grid capacity */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

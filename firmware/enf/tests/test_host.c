@@ -47,6 +47,7 @@ static uint32_t last_dest_ip = 0;
 static uint16_t last_dest_port = 0;
 
 static int mock_send_fail_next = 0;
+static int mock_fail_eos_once = 0;
 
 static const uint8_t *r662_dg_ptr[8];
 static int r662_dg_ptr_n;
@@ -59,6 +60,11 @@ static int mock_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
     if (r662_dg_ptr_n < 8) r662_dg_ptr[r662_dg_ptr_n++] = dgram;
     if (mock_send_fail_next > 0) {
         mock_send_fail_next--;
+        return -1;
+    }
+    if (mock_fail_eos_once && len == 60u && dgram[5] != 0u
+        && dgram[12] == ENF_CH_END_OF_SESSION) {
+        mock_fail_eos_once = 0;
         return -1;
     }
     if (dg_count < MAX_DG) {
@@ -325,7 +331,8 @@ static ENF_Port mock_port = {
     NULL,                         /* fast RAW block packer */
     NULL,                         /* DAC output buffer hook */
     0u,                           /* no shared TIM1 on the mock port */
-    NULL                          /* no ADC silicon revision on mock */
+    NULL,                         /* no ADC silicon revision on mock */
+    NULL                          /* no retention capacity on generic mock */
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -3850,11 +3857,9 @@ static int16_t r662_counting_sample_fn(uint8_t ch, uint32_t n,
 static void r662_b12_pool_tests(void)
 {
     /* ---- 1. the pool total, and what it means --------------------- */
-    check("R719 / R718 / R662 B12: the remaining .sdram pool (adc_stage) "
-          "totals 384 KiB of a 32 MiB bank after LA + pat_buf + awg_dma_buf moved to SRAM",
-          ENF_SDRAM_TENANTS_BYTES == 393216u
-          && ENF_SDRAM_FREE_BYTES == 33161216u
-          && ENF_SDRAM_TENANTS_BYTES * 80u < ENF_SDRAM_BYTES);
+    check("ADC staging and opt-in replay reserve less than 12 MiB SDRAM",
+          ENF_SDRAM_TENANTS_BYTES == 6291456u + ENF_REPLAY_BYTES
+          && ENF_SDRAM_FREE_BYTES >= 20u * 1024u * 1024u);
     check("R718: FFT ceiling is N=4096 (LOG2=12) so arena+scratch+state fit 128K DTCMRAM",
           ENF_FFT_MAX_LOG2 == 12u && ENF_FFT_MAX_N == 4096u);
 
@@ -4469,6 +4474,21 @@ static void adc_bounded_catchup_bench(void)
     mock_now_us = 1000ull;
     mock_now_advance_us = 0ull;
     n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 68u, payload, n);
+    feed_cmd(ENF_CMD_START, 69u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = ENF_POLL_BATCH_MAX + 1024u;
+    ENF_Poll(&dev);
+    check("ADC catch-up: partial second batch advances beyond 2048; sub-700B tail stays for STOP",
+          dev.sent > ENF_POLL_BATCH_MAX && dev.sent < eng_w64_val
+          && dev.pack_pos == dev.sent && dev.dropped == 0u);
+    engine_detach_wide();
+
+    dev_reset();
+    engine_attach_wide();
+    mock_now_us = 1000ull;
+    mock_now_advance_us = 0ull;
+    n = doc_cfg_payload(payload);
     feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 70u, payload, n);
     feed_cmd(ENF_CMD_START, 71u, NULL, 0u);
     capture_reset();
@@ -4500,6 +4520,247 @@ static void adc_bounded_catchup_bench(void)
           dev.sent > ENF_POLL_BATCH_MAX
           && dev.sent <= 2u * ENF_POLL_BATCH_MAX
           && dev.pack_pos == dev.sent && dev.dropped == 0u);
+    engine_detach_wide();
+}
+
+static uint32_t mock_retention_samples(void *ctx);
+
+static void udp_replay_bench(void)
+{
+    uint8_t cfg[64], request[5], setup = ENF_REPLAY_VERSION;
+    uint8_t original[ENF_MTU_PAYLOAD];
+    uint16_t n, original_len = 0u;
+    uint32_t dseq = 0u, sent;
+    int i;
+    dev_reset();
+    engine_attach_wide();
+    n = doc_cfg_payload(cfg);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 86u, cfg, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 85u, &setup, 1u);
+    check("replay refuses setup without physical freeze and stage capacity hooks",
+          dg_store[dg_count - 1][17] == ENF_ST_UNSUPPORTED
+          && dev.replay_enabled == 0u);
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 87u, &setup, 1u);
+    check("replay: explicit RAW wide-engine negotiation precedes START",
+          dev.replay_enabled == 1u && dg_store[dg_count - 1][17] == ENF_ST_OK);
+    feed_cmd(ENF_CMD_START, 88u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 1024u;
+    mock_now_us = 1000ull;
+    ENF_Poll(&dev);
+    for (i = 0; i < dg_count; i++) {
+        if (dg_store[i][5] == dev.sid && dg_len[i] > 20u && dg_store[i][20] < 3u) {
+            original_len = dg_len[i];
+            memcpy(original, dg_store[i], original_len);
+            dseq = (uint32_t)original[8] | ((uint32_t)original[9] << 8)
+                 | ((uint32_t)original[10] << 16) | ((uint32_t)original[11] << 24);
+            break;
+        }
+    }
+    sent = (uint32_t)dev.sent;
+    request[0] = dev.sid;
+    request[1] = (uint8_t)dseq;
+    request[2] = (uint8_t)(dseq >> 8);
+    request[3] = (uint8_t)(dseq >> 16);
+    request[4] = (uint8_t)(dseq >> 24);
+    capture_reset();
+    feed_cmd(ENF_CMD_REPLAY_GET, 89u, request, sizeof(request));
+    check("replay: original SID/dseq and all channel bytes, no double-accounting",
+          original_len > 0u && dg_count == 2
+          && dg_len[0] == original_len && bytes_eq(dg_store[0], original, original_len)
+          && dg_store[1][17] == ENF_ST_OK && dev.sent == sent
+          && dev.ses_dseq == dseq + 1u);
+    mock_send_fail_next = 1;
+    capture_reset();
+    feed_cmd(ENF_CMD_REPLAY_GET, 90u, request, sizeof(request));
+    check("replay: TX refusal retains cache and sequence for a fresh retry",
+          dg_count == 1 && dg_store[0][17] == ENF_ST_BUSY
+          && dev.sent == sent && dev.ses_dseq == dseq + 1u);
+    request[4] ^= 0x40u;
+    capture_reset();
+    feed_cmd(ENF_CMD_REPLAY_GET, 91u, request, sizeof(request));
+    check("replay: missing packet is explicitly unavailable, never invented",
+          dg_count == 1 && dg_store[0][17] == ENF_ST_ORDER);
+    {
+        uint32_t before = dev.ses_dseq, j;
+        mock_send_fail_next = 1;
+        check("session STATS TX refusal must not create an unreplayable dseq hole",
+              ENF_EmitStats(&dev) != 0 && dev.ses_dseq == before
+              && ENF_EmitStats(&dev) == 0 && dev.ses_dseq == before + 1u);
+        for (j = 0u; j < ENF_REPLAY_SLOTS; j++)
+            (void)ENF_EmitStats(&dev); /* finite ring overwrites original slot */
+        request[4] ^= 0x40u; /* restore original dseq */
+        capture_reset();
+        feed_cmd(ENF_CMD_REPLAY_GET, 92u, request, sizeof(request));
+        check("replay: an evicted datagram cannot be reported as recoverable",
+              dg_count == 1 && dg_store[0][17] == ENF_ST_ORDER);
+    }
+    mock_port.engine_freeze64 = NULL;
+    mock_port.engine_retention_samples = NULL;
+    engine_detach_wide();
+}
+
+static void frozen_tail_backpressure_bench(void)
+{
+    uint8_t payload[64];
+    uint16_t n;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_freeze_fail = 0;
+    mock_now_us = 1000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 77u, payload, n);
+    feed_cmd(ENF_CMD_START, 78u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 512u;
+    mock_send_fail_next = 1;
+    feed_cmd(ENF_CMD_STOP, 79u, NULL, 0u);
+    check("frozen STOP: TX refusal reports DRN and retains the exact SDRAM cursor",
+          dev.streaming == 1u && dev.pack_pos == 0u && dev.produced == 512u
+          && dev.sent == 0u && dev.dropped == 0u
+          && dg_count == 1 && dg_store[0][17] == ENF_ST_BUSY
+          && dg_store[0][18] == 'D' && dg_store[0][19] == 'R'
+          && dg_store[0][20] == 'N');
+    capture_reset();
+    feed_cmd(ENF_CMD_STOP, 80u, NULL, 0u); /* fresh seq, not cached BUSY */
+    check("frozen STOP: later TX capacity drains every grid and emits OK/EOS",
+          dev.streaming == 0u && dev.pack_pos == 512u
+          && dev.sent == 512u && dev.dropped == 0u
+          && dg_count >= 3 && dg_store[dg_count - 2][17] == ENF_ST_OK
+          && dg_store[dg_count - 1][5] == dev.sid);
+    mock_port.engine_freeze64 = NULL;
+    engine_detach_wide();
+}
+
+static void eos_retry_bench(void)
+{
+    uint8_t payload[64];
+    uint16_t n;
+    uint32_t dseq;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_freeze_fail = 0;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 81u, payload, n);
+    feed_cmd(ENF_CMD_START, 82u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 0u;
+    mock_fail_eos_once = 1;
+    feed_cmd(ENF_CMD_STOP, 83u, NULL, 0u);
+    dseq = dev.ses_dseq;
+    check("EOS TX backpressure retains marker, old SID and original dseq",
+          dev.eos_pending == 1u && dev.streaming == 0u
+          && dev.ses_dseq == dseq && dg_count == 1
+          && dg_store[0][17] == ENF_ST_OK);
+    feed_cmd(ENF_CMD_START, 84u, NULL, 0u);
+    check("pending EOS refuses a new Run before a terminal marker is accepted",
+          dg_store[dg_count - 1][17] == ENF_ST_BUSY && dev.streaming == 0u);
+    ENF_Poll(&dev);
+    check("next Poll retries EOS once with the original session sequence",
+          dev.eos_pending == 0u && dev.ses_dseq == dseq + 1u
+          && dg_store[dg_count - 1][5] == dev.sid
+          && dg_store[dg_count - 1][12] == ENF_CH_END_OF_SESSION);
+    mock_port.engine_freeze64 = NULL;
+    engine_detach_wide();
+}
+
+static uint32_t mock_retention_samples(void *ctx)
+{
+    (void)ctx;
+    return 8192u;
+}
+
+static void capacity_stop_bench(void)
+{
+    uint8_t payload[64], setup = ENF_REPLAY_VERSION;
+    uint16_t n;
+    int i, found = 0;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_port.engine_retention_samples = mock_retention_samples;
+    mock_freeze_fail = 0;
+    mock_freeze_calls = 0;
+    mock_now_us = 1000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 92u, payload, n);
+    feed_cmd(ENF_CMD_REPLAY_SETUP, 93u, &setup, 1u);
+    feed_cmd(ENF_CMD_START, 94u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 6500u; /* 79% full; 75% threshold */
+    ENF_Poll(&dev);
+    check("retention high-water freezes physical source before a ring lap",
+          dev.adc_capacity_stopped == 1u && mock_freeze_calls == 1
+          && dev.dropped == 0u && dev.produced == 6500u);
+    for (i = 0; i < 12 && dev.streaming; i++) ENF_Poll(&dev);
+    for (i = 0; i < dg_count; i++) {
+        if (dg_len[i] == 65u && dg_store[i][5] == dev.sid
+            && dg_store[i][60] == ENF_CH_EVENT
+            && dg_store[i][63] == ENF_EV_CAPACITY_STOP) found = 1;
+    }
+    check("retention stop drains all 6500 grids with no invented drop, announces early EOS",
+          dev.streaming == 0u && dev.sent == 6500u && dev.dropped == 0u
+          && dev.pack_pos == dev.produced && dev.eos_pending == 0u && found);
+    mock_port.engine_retention_samples = NULL;
+    mock_port.engine_freeze64 = NULL;
+    engine_detach_wide();
+}
+
+static uint64_t terminal_u64(const uint8_t *p)
+{
+    uint64_t result = 0u;
+    unsigned i;
+    for (i = 0u; i < 8u; i++) result |= (uint64_t)p[i] << (8u * i);
+    return result;
+}
+
+static void wide_terminal_bench(void)
+{
+    uint8_t payload[64];
+    uint16_t n;
+    uint64_t produced = (1ull << 32) + 41u;
+    uint64_t dropped = (1ull << 32) + 7u;
+    const uint8_t *ack = NULL, *eos = NULL;
+    int i;
+    dev_reset();
+    engine_attach_wide();
+    mock_port.engine_freeze64 = mock_engine_freeze64;
+    mock_freeze_fail = 0;
+    mock_now_us = 1000ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 74u, payload, n);
+    feed_cmd(ENF_CMD_START, 75u, NULL, 0u);
+    capture_reset();
+    dev.produced = produced;
+    dev.sent = produced - dropped;
+    dev.dropped = dropped;
+    dev.dma_overruns = dropped;
+    dev.pack_pos = produced;
+    eng_w64_val = produced;
+    feed_cmd(ENF_CMD_STOP, 76u, NULL, 0u);
+    for (i = 0; i < dg_count; i++) {
+        if (dg_len[i] > 65u && dg_store[i][5] == 0u) ack = dg_store[i];
+        if (dg_len[i] == 60u && dg_store[i][5] != 0u) eos = dg_store[i];
+    }
+    check("terminal: STOP retains u32 prefix and appends coherent u64 totals after wrap",
+          ack != NULL && ack[17] == ENF_ST_OK
+          && terminal_u64(ack + 34) == produced
+          && terminal_u64(ack + 42) == produced - dropped
+          && terminal_u64(ack + 50) == dropped
+          && terminal_u64(ack + 58) == dropped);
+    check("terminal: legacy EOS prefix and wide event share one session UDP datagram",
+          eos != NULL && eos[12] == ENF_CH_END_OF_SESSION
+          && eos[23] == ENF_CH_EVENT && eos[26] == ENF_EV_FINALS64
+          && eos[27] == ENF_FINALS64_VERSION
+          && terminal_u64(eos + 28) == produced
+          && terminal_u64(eos + 36) == produced - dropped
+          && terminal_u64(eos + 44) == dropped
+          && terminal_u64(eos + 52) == dropped);
+    mock_port.engine_freeze64 = NULL;
     engine_detach_wide();
 }
 
@@ -8212,7 +8473,8 @@ int main(void)
                 NULL,        /* + engine_sample_raw_block */
                 NULL,        /* + dac_set_buffer */
                 0u,          /* + shared TIM1 capability */
-                NULL          /* + ADC silicon revision */
+                NULL,         /* + ADC silicon revision */
+                NULL          /* + ADC retention capacity */
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8379,7 +8641,8 @@ int main(void)
                 NULL,        /* + engine_sample_raw_block */
                 NULL,        /* + dac_set_buffer */
                 0u,          /* + shared TIM1 capability */
-                NULL          /* + ADC silicon revision */
+                NULL,         /* + ADC silicon revision */
+                NULL          /* + ADC retention capacity */
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8412,7 +8675,8 @@ int main(void)
                 NULL,        /* + engine_sample_raw_block */
                 NULL,        /* + dac_set_buffer */
                 0u,          /* + shared TIM1 capability */
-                NULL          /* + ADC silicon revision */
+                NULL,         /* + ADC silicon revision */
+                NULL          /* + ADC retention capacity */
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -9590,6 +9854,11 @@ int main(void)
     r662_b12_pool_tests();
     r661_ring_lap_bench();
     adc_bounded_catchup_bench();
+    wide_terminal_bench();
+    frozen_tail_backpressure_bench();
+    eos_retry_bench();
+    udp_replay_bench();
+    capacity_stop_bench();
     r661_refusal_evidence_tests();
     scope_stop_restart_recovery_tests();
     r661_paced_counter_tests();

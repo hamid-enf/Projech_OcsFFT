@@ -31,6 +31,38 @@ static void wr64(uint8_t *p, uint64_t v)
     wr32(p + 4, (uint32_t)(v >> 32));
 }
 
+/* Optional bounded replay window. Metadata and bytes are never indexed
+ * by channel independently: one datagram contains every active channel's
+ * common grid. A missing packet is either replayed byte-for-byte in its
+ * original place or reported unavailable; no invented codes or new dseq.
+ * Section placement and actual bank capacity are checked by the port. */
+typedef struct {
+    uint32_t dseq;
+    uint16_t len;
+    uint8_t sid, reserved;
+    uint8_t bytes[ENF_MTU_PAYLOAD];
+} EnfReplaySlot;
+static EnfReplaySlot replay_slots[ENF_REPLAY_SLOTS] ENF_SECTION_SDRAM;
+ENF_STATIC_ASSERT(sizeof(replay_slots) == ENF_REPLAY_BYTES,
+                  replay_pool_matches_sdram_budget);
+
+void ENF_ReplayReset(void)
+{
+    uint32_t i;
+    for (i = 0u; i < ENF_REPLAY_SLOTS; i++) replay_slots[i].len = 0u;
+}
+
+int ENF_ReplayFetch(ENF_Device *dev, uint8_t sid, uint32_t dseq)
+{
+    const EnfReplaySlot *slot = &replay_slots[dseq & (ENF_REPLAY_SLOTS - 1u)];
+    if (dev == NULL || dev->port == NULL || dev->port->stream_send == NULL
+        || !dev->replay_enabled || sid == 0u || sid != dev->sid
+        || slot->len == 0u || slot->sid != sid || slot->dseq != dseq)
+        return 1;
+    return dev->port->stream_send(dev->port->ctx, slot->bytes, slot->len) == 0
+        ? 0 : -1;
+}
+
 /* ---- the central TX path (goodput accounting + the port) --------------- */
 
 static int enf_tx(ENF_Device *dev, const uint8_t *dgram, uint16_t len)
@@ -43,6 +75,17 @@ static int enf_tx(ENF_Device *dev, const uint8_t *dgram, uint16_t len)
         dev->gp_bytes = 0;
     }
     rc = dev->port->stream_send(dev->port->ctx, dgram, len);
+    if (rc == 0 && dev->replay_enabled && len >= 12u
+        && len <= ENF_MTU_PAYLOAD && dgram[5] == dev->sid && dev->sid != 0u) {
+        uint32_t dseq = (uint32_t)dgram[8] | (uint32_t)dgram[9] << 8
+            | (uint32_t)dgram[10] << 16 | (uint32_t)dgram[11] << 24;
+        EnfReplaySlot *slot = &replay_slots[dseq & (ENF_REPLAY_SLOTS - 1u)];
+        slot->len = 0u;
+        memcpy(slot->bytes, dgram, len);
+        slot->sid = dev->sid;
+        slot->dseq = dseq;
+        slot->len = len; /* publish last, single main-loop owner */
+    }
     return rc;
 }
 
@@ -125,8 +168,11 @@ int ENF_EmitStats(ENF_Device *dev)
     wr32(dev->dg + h + 7, (uint32_t)dev->sent);
     wr32(dev->dg + h + 11, (uint32_t)dev->dropped);
     wr32(dev->dg + h + 15, (uint32_t)dev->dma_overruns);
-    dev->ses_dseq++;
-    return enf_tx(dev, dev->dg, (uint16_t)(h + 19));
+    {
+        int rc = enf_tx(dev, dev->dg, (uint16_t)(h + 19));
+        if (rc == 0) dev->ses_dseq++;
+        return rc;
+    }
 }
 
 /* R280: the on-board FFT's results event — a SESSION product like STATS
@@ -143,8 +189,11 @@ int ENF_EmitFftResults(ENF_Device *dev, const ENF_FftResults *r)
     dev->dg[h] = ENF_CH_EVENT;
     wr16(dev->dg + h + 1, 47);
     memcpy(dev->dg + h + 3, payload, 47);
-    dev->ses_dseq++;
-    return enf_tx(dev, dev->dg, (uint16_t)(h + 3 + 47));
+    {
+        int rc = enf_tx(dev, dev->dg, (uint16_t)(h + 3 + 47));
+        if (rc == 0) dev->ses_dseq++;
+        return rc;
+    }
 }
 
 int ENF_EmitEndOfSession(ENF_Device *dev)
@@ -154,8 +203,31 @@ int ENF_EmitEndOfSession(ENF_Device *dev)
     wr16(dev->dg + h + 1, 8);
     wr32(dev->dg + h + 3, (uint32_t)dev->produced);
     wr32(dev->dg + h + 7, (uint32_t)dev->sent);
-    dev->ses_dseq++;
-    return enf_tx(dev, dev->dg, (uint16_t)(h + 11));
+    h = (uint16_t)(h + 11u);
+    /* Old parsers still see their exact eight-byte EOS. The additional
+     * session-SID event is committed atomically in this SAME UDP datagram;
+     * lost EOS cannot be paired with a later or previous run's counters. */
+    dev->dg[h] = ENF_CH_EVENT;
+    wr16(dev->dg + h + 1, 34u);
+    dev->dg[h + 3] = ENF_EV_FINALS64;
+    dev->dg[h + 4] = ENF_FINALS64_VERSION;
+    wr64(dev->dg + h + 5, dev->produced);
+    wr64(dev->dg + h + 13, dev->sent);
+    wr64(dev->dg + h + 21, dev->dropped);
+    wr64(dev->dg + h + 29, dev->dma_overruns);
+    h = (uint16_t)(h + 37u);
+    if (dev->adc_capacity_stopped) {
+        dev->dg[h] = ENF_CH_EVENT;
+        wr16(dev->dg + h + 1, 2u);
+        dev->dg[h + 3] = ENF_EV_CAPACITY_STOP;
+        dev->dg[h + 4] = 1u;
+        h = (uint16_t)(h + 5u);
+    }
+    {
+        int rc = enf_tx(dev, dev->dg, h);
+        if (rc == 0) dev->ses_dseq++;
+        return rc;
+    }
 }
 
 int ENF_EmitOverflowEvent(ENF_Device *dev)
@@ -437,8 +509,9 @@ static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count
             if (failed) wire_bits = 16u;    /* lossless retry from scratch */
         } while (failed);
         if (enf_tx(dev, dev->dg, h) != 0) {
-            if (!flush && dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL))
-                break;                      /* live backpressure: keep cursor */
+            if (dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)
+                && (!flush || dev->port->engine_freeze64 != NULL))
+                break;                      /* keep live/frozen hardware cursor for retry */
             dev->ses_dseq++;
             dev->dropped += count;           /* once per grid, not per channel */
             if (!dev->overflow_evented) {
@@ -553,7 +626,8 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
             return;
         }
         if (enf_tx(dev, dev->dg, h) != 0) {
-            if (!flush && dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)) {
+            if (dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)
+                && (!flush || dev->port->engine_freeze64 != NULL)) {
                 /* R186: transient UDP TX backpressure (e.g. LwIP pbuf pool
                  * temporarily full) during live hardware streaming — HOLD n
                  * in the deep SDRAM staging ring without advancing ses_dseq or

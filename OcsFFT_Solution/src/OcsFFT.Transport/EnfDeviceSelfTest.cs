@@ -505,6 +505,46 @@ namespace Enf.OcsFFT.Transport
 
         private static void CheckArchiveStopMarker()
         {
+            // The versioned wide event shares the EOS datagram. Even if
+            // the low words match, a divergent wide counter invalidates
+            // the WHOLE datagram rather than certifying a hidden u32 wrap.
+            {
+                ulong made = (1UL << 32) + 44UL;
+                ulong lost = (1UL << 32) + 4UL;
+                byte[] marker = EnfTestBytes.Concat(
+                    EnfProtocol.StreamHeader(1, 0, 0),
+                    EnfProtocol.Chunk(EnfProtocol.ChEndOfSession,
+                        EnfTestBytes.Concat(EnfTestBytes.U32((uint)made), EnfTestBytes.U32(40))),
+                    EnfProtocol.Chunk(EnfProtocol.ChEvent,
+                        EnfTestBytes.Concat(new byte[] { EnfProtocol.EvFinals64, 1 },
+                            EnfTestBytes.U64(made), EnfTestBytes.U64(40),
+                            EnfTestBytes.U64(lost), EnfTestBytes.U64(lost))));
+                var parser = new EnfStreamParser();
+                SelfTest.Check(parser.Feed(marker) && parser.EndOfSession != null
+                    && parser.EndOfSession.WideValid
+                    && parser.EndOfSession.Produced64 == made
+                    && parser.EndOfSession.Dropped64 == lost,
+                    "EOS: same-datagram wide grid counters distinguish a full u32 wrap");
+                byte[] corrupted = (byte[])marker.Clone();
+                corrupted[corrupted.Length - 32] ^= 1; // contradict EOS produced low word
+                parser.Reset();
+                SelfTest.Check(!parser.Feed(corrupted) && parser.EndOfSession == null,
+                    "EOS: contradictory wide totals reject the whole datagram atomically");
+                byte[] capacity = EnfTestBytes.Concat(marker,
+                    EnfProtocol.Chunk(EnfProtocol.ChEvent,
+                        new byte[] { EnfProtocol.EvCapacityStop, 1 }));
+                parser.Reset();
+                SelfTest.Check(parser.Feed(capacity) && parser.EndOfSession != null
+                    && parser.EndOfSession.CapacityStopped,
+                    "EOS: explicit retention stop is a separate, same-datagram physical boundary");
+                parser.Reset();
+                SelfTest.Check(!parser.Feed(EnfTestBytes.Concat(
+                    EnfProtocol.StreamHeader(1, 0, 0),
+                    EnfProtocol.Chunk(EnfProtocol.ChEvent,
+                        new byte[] { EnfProtocol.EvCapacityStop, 1 })))
+                    && parser.EndOfSession == null,
+                    "retention stop event without its EOS is rejected atomically");
+            }
             // Firmware sends its EOS *after* STOP ACK, on the old UDP SID.
             // A normal Stop retires the SID immediately; the archive opt-in
             // instead gives that final data packet time to reach its callback.
@@ -546,6 +586,156 @@ namespace Enf.OcsFFT.Transport
                         && dev.DseqGaps == 0 && dev.State == DeviceState.Idle,
                         "RAW archive STOP keeps SID and callback live through post-ACK data + same-SID EOS");
                 }
+            }
+            var frozen = new FakeEnfBoard { AcqStopDrainReplies = 2 };
+            using (var dev = new EnfDevice(frozen, frozen.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.Start();
+                frozen.AfterStopAck = delegate { frozen.PushEos(0, 440000, 439000); };
+                bool observed = dev.StopAndObserveTail(1000);
+                SelfTest.Check(observed && frozen.CommandCount(EnfProtocol.CmdStop) == 3
+                    && dev.LastFinals.Valid && dev.LastEndOfSession != null
+                    && dev.State == DeviceState.Idle,
+                    "STOP: frozen TX tail retries typed DRN with fresh sequences before EOS");
+            }
+            var repairedBoard = new FakeEnfBoard();
+            using (var dev = new EnfDevice(repairedBoard, repairedBoard.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                var left = new List<short>();
+                var right = new List<short>();
+                var indices = new List<long>();
+                object resultGate = new object();
+                dev.RawAdcAvailable += delegate(object sender, EnfRawAdcEventArgs frame)
+                {
+                    lock (resultGate)
+                    {
+                        indices.Add(frame.FirstSampleIndex);
+                        left.AddRange(frame.Codes[0]);
+                        right.AddRange(frame.Codes[1]);
+                    }
+                };
+                dev.Start();
+                Func<uint, byte[]> packet = delegate(uint dseq)
+                {
+                    return EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, dseq),
+                        EnfTestBytes.U32(1000000u + dseq * 2u), new byte[4],
+                        EnfProtocol.Chunk(0, I16Data((short)(10 + 2 * dseq), (short)(11 + 2 * dseq))),
+                        EnfProtocol.Chunk(1, I16Data((short)(20 + 2 * dseq), (short)(21 + 2 * dseq))));
+                };
+                repairedBoard.PushData(packet(0));
+                repairedBoard.RetainForReplay(packet(1)); // first UDP copy lost
+                repairedBoard.PushData(packet(2));
+                WaitFor(delegate { lock (resultGate) return left.Count == 6; }, 3000);
+                repairedBoard.PushData(packet(1)); // original arrives late after its replay
+                repairedBoard.AfterStopAck = delegate { repairedBoard.PushEos(3, 6, 6); };
+                bool tail = dev.StopAndObserveTail(1000);
+                lock (resultGate)
+                {
+                    SelfTest.Check(tail && repairedBoard.CommandCount(EnfProtocol.CmdReplayGet) >= 1
+                        && dev.DseqGaps == 0 && dev.WireGapSamples == 0
+                        && dev.OutOfOrderDatagrams == 1 && dev.RecoveredUdpDatagrams >= 1
+                        && indices.Count == 3 && indices[0] == 0 && indices[1] == 2 && indices[2] == 4
+                        && left.Count == 6 && right.Count == 6
+                        && left[0] == 10 && left[2] == 12 && left[4] == 14
+                        && right[0] == 20 && right[2] == 22 && right[4] == 24,
+                        "RAW replay: missing 2-channel datagram restored byte-exact in shared grid order before EOS");
+                }
+            }
+            var damagedHead = new FakeEnfBoard();
+            using (var dev = new EnfDevice(damagedHead, damagedHead.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                var codes = new List<short>();
+                dev.RawAdcAvailable += delegate(object sender, EnfRawAdcEventArgs frame)
+                { lock (codes) codes.AddRange(frame.Codes[0]); };
+                dev.Start();
+                byte[] good = EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, 0),
+                    EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, I16Data(7, 8)));
+                byte[] bad = (byte[])good.Clone();
+                bad[21] = 0xFF; // expected dseq, invalid chunk length; no later dseq to expose a hole
+                damagedHead.RetainForReplay(good);
+                damagedHead.PushData(bad);
+                WaitFor(delegate { lock (codes) return codes.Count == 2; }, 3000);
+                lock (codes)
+                    SelfTest.Check(codes.Count == 2 && codes[0] == 7 && codes[1] == 8
+                        && dev.RecoveredUdpDatagrams == 1 && dev.DseqGaps == 0,
+                        "RAW replay repairs a rejected expected dseq even without a later packet");
+                dev.Stop();
+            }
+            var missingEnd = new FakeEnfBoard();
+            using (var dev = new EnfDevice(missingEnd, missingEnd.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.RawAdcAvailable += delegate { }; // negotiate bounded UDP replay
+                dev.Start();
+                missingEnd.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 3, 0),
+                    EnfTestBytes.U32(1000000), new byte[4],
+                    EnfProtocol.Chunk(0, new byte[] { 12, 13 })));
+                missingEnd.AfterStopAck = delegate
+                {
+                    // The original EOS was transmitted but lost as the
+                    // LAST UDP packet. No later dseq exists to reveal a gap.
+                    missingEnd.RetainForReplay(EnfTestBytes.Concat(
+                        EnfProtocol.StreamHeader(1, 0, 1),
+                        EnfProtocol.Chunk(EnfProtocol.ChEndOfSession,
+                            EnfTestBytes.Concat(EnfTestBytes.U32(2), EnfTestBytes.U32(2)))));
+                };
+                bool tail = dev.StopAndObserveTail(1000);
+                SelfTest.Check(tail && dev.DseqGaps == 0
+                    && missingEnd.CommandCount(EnfProtocol.CmdReplayGet) >= 1
+                    && dev.LastEndOfSession != null && dev.LastEndOfSession.Sid == 1,
+                    "RAW replay: proactive post-ACK probe recovers the terminal EOS even with no later dseq");
+            }
+            var oldFlash = new FakeEnfBoard { ReplaySupported = false };
+            using (var dev = new EnfDevice(oldFlash, oldFlash.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                dev.RawAdcAvailable += delegate { };
+                bool refused = false;
+                try { dev.Start(); }
+                catch (InvalidOperationException) { refused = true; }
+                SelfTest.Check(refused && oldFlash.CommandCount(EnfProtocol.CmdStart) == 0,
+                    "RAW archive requires explicit firmware replay negotiation before ADC START");
+            }
+            var expired = new FakeEnfBoard();
+            using (var dev = new EnfDevice(expired, expired.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                int alerts = 0;
+                dev.RawAdcAvailable += delegate { };
+                dev.RunIntegrityFaultObserved += delegate(string reason)
+                { if (reason.Contains("unavailable")) Interlocked.Increment(ref alerts); };
+                dev.Start();
+                expired.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, 0),
+                    EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, I16Data(1, 2))));
+                expired.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, 2),
+                    EnfTestBytes.U32(1000004), new byte[4], EnfProtocol.Chunk(0, I16Data(5, 6))));
+                WaitFor(delegate { return Volatile.Read(ref alerts) != 0; }, 3000);
+                SelfTest.Check(Volatile.Read(ref alerts) != 0 && dev.DseqGaps == 1
+                    && dev.WireAxisEstimated && expired.CommandCount(EnfProtocol.CmdReplayGet) >= 1,
+                    "RAW replay: expired datagram fails integrity explicitly; suffix is not falsely contiguous");
+                dev.Stop();
             }
             var withoutMarker = new FakeEnfBoard();
             using (var dev = new EnfDevice(withoutMarker, withoutMarker.Source, null))
@@ -2359,6 +2549,11 @@ namespace Enf.OcsFFT.Transport
                 (byte)((v >> 16) & 0xFF), (byte)((v >> 24) & 0xFF)
             };
         }
+
+        internal static byte[] U64(ulong v)
+        {
+            return Concat(U32((uint)v), U32((uint)(v >> 32)));
+        }
     }
 
     // ====================================================================
@@ -2378,6 +2573,11 @@ namespace Enf.OcsFFT.Transport
         public bool DoubleRespond;   // R62 (S1-16's cache law): re-emit every response twice — the straggler laws must survive it
         public bool CorruptEcho;
         public byte AcqStopStatus = EnfProtocol.StOk; // injected physical STOP refusal
+        public int AcqStopDrainReplies; // frozen tail: retry with fresh command sequence
+        public bool ReplaySupported = true;
+        public bool DropReplay;
+        private bool _replayEnabled;
+        private readonly Dictionary<uint, byte[]> _replayPackets = new Dictionary<uint, byte[]>();
         public Action AfterStopAck; // optional archive-tail ordering witness
         public byte AcqStartStatus = EnfProtocol.StOk;
         public byte[] AcqStartFaultBody = new byte[0];
@@ -2630,6 +2830,7 @@ namespace Enf.OcsFFT.Transport
                     break;
                 case EnfProtocol.CmdSetAcqConfig:
                 {
+                    _replayEnabled = false;
                     byte[] echo = payload;
                     if ((ResolveEchoRate || RateEchoOverride != 0) && echo.Length > 4)
                     {
@@ -2683,7 +2884,27 @@ namespace Enf.OcsFFT.Transport
                         EnfTestBytes.Concat(new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, echo));
                     break;
                 }
+                case EnfProtocol.CmdReplaySetup:
+                    _replayEnabled = ReplaySupported && payload.Length == 1 && payload[0] == 1;
+                    Respond(cmd, seq, _replayEnabled ? EnfProtocol.StOk : EnfProtocol.StBadCmd,
+                        _replayEnabled ? new byte[] { 1 } : new byte[0]);
+                    break;
+                case EnfProtocol.CmdReplayGet:
+                {
+                    byte[] cached;
+                    uint dseq = payload.Length == 5 ? EnfProtocol.ReadU32(payload, 1) : 0u;
+                    if (!_replayEnabled || payload.Length != 5 || payload[0] != 1
+                        || !_replayPackets.TryGetValue(dseq, out cached))
+                        Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]);
+                    else
+                    {
+                        if (!DropReplay) Source.Raise(cached);
+                        Respond(cmd, seq, EnfProtocol.StOk, payload);
+                    }
+                    break;
+                }
                 case EnfProtocol.CmdStart:
+                    _replayPackets.Clear();
                     if (BeforeStartAck != null) BeforeStartAck();
                     Respond(cmd, seq, AcqStartStatus,
                         AcqStartStatus == EnfProtocol.StOk ? new byte[] { 1 } : AcqStartFaultBody);
@@ -2719,6 +2940,12 @@ namespace Enf.OcsFFT.Transport
                     break;
                 }
                 case EnfProtocol.CmdStop:
+                    if (AcqStopDrainReplies > 0)
+                    {
+                        AcqStopDrainReplies--;
+                        Respond(cmd, seq, EnfProtocol.StBusy, new byte[] { (byte)'D', (byte)'R', (byte)'N' });
+                        break;
+                    }
                     Respond(cmd, seq, AcqStopStatus,
                         AcqStopStatus == EnfProtocol.StOk
                             ? EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000))
@@ -3427,8 +3654,16 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>Retain a fixture packet even when the first UDP send
+        /// is deliberately lost; a replay still carries the original bytes.</summary>
+        public void RetainForReplay(byte[] dgram)
+        {
+            if (!_replayEnabled || dgram == null || dgram.Length < 12 || dgram[5] != 1) return;
+            lock (_gate) _replayPackets[EnfProtocol.ReadU32(dgram, 8)] = (byte[])dgram.Clone();
+        }
+
         /// <summary>Test-side: push a data datagram "from the board".</summary>
-        public void PushData(byte[] dgram) { Source.Raise(dgram); }
+        public void PushData(byte[] dgram) { RetainForReplay(dgram); Source.Raise(dgram); }
 
         /// <summary>Test-side: push a STATS datagram "from the board" with
         /// an explicit dseq — STATS rides the SESSION's dseq series (the
@@ -3439,6 +3674,7 @@ namespace Enf.OcsFFT.Transport
             byte[] dgram = EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, dseq),
                 EnfProtocol.Chunk(EnfProtocol.ChStats,
                     EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000), EnfTestBytes.U32(5))));
+            RetainForReplay(dgram);
             Source.Raise(dgram);
         }
 
@@ -3450,6 +3686,7 @@ namespace Enf.OcsFFT.Transport
             byte[] dgram = EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, dseq),
                 EnfProtocol.Chunk(EnfProtocol.ChEndOfSession,
                     EnfTestBytes.Concat(EnfTestBytes.U32(produced), EnfTestBytes.U32(sent))));
+            RetainForReplay(dgram);
             Source.Raise(dgram);
         }
 

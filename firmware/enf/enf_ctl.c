@@ -70,7 +70,23 @@ static uint8_t stop_session(ENF_Device *dev)
             dev->overflow_evented = 1u;
             (void)ENF_EmitOverflowEvent(dev);
         }
-        flush_session_tail(dev);
+        /* Once physically frozen, a TX refusal is NOT permission to
+         * discard the surviving SDRAM tail. Leave the SID and cursor live,
+         * return a typed BUSY answer; the next Poll/retry may drain it.
+         * Only an incomplete aggregate K window is unrepresentable. */
+        if (dev->produced > dev->pack_pos) {
+            uint64_t attempt = dev->produced - dev->pack_pos;
+            if (dev->replay_enabled && attempt > ENF_POLL_BATCH_MAX)
+                attempt = (ENF_POLL_BATCH_MAX / k) * k;
+            if (attempt != 0u) ENF_StreamDataBatch(dev, dev->pack_pos, attempt, 1u);
+            if (dev->produced - dev->pack_pos >= k) {
+                dev->resp_body[0] = 'D'; dev->resp_body[1] = 'R'; dev->resp_body[2] = 'N';
+                dev->resp_body_len = 3u;
+                return ENF_ST_BUSY;
+            }
+            dev->dropped += dev->produced - dev->pack_pos;
+            dev->pack_pos = dev->produced;
+        }
         dev->streaming = 0u;
     } else {
         flush_session_tail(dev);
@@ -499,6 +515,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             return apply_st;
         }
         dev->has_config = 1;
+        dev->replay_enabled = 0u; /* every Run must opt in explicitly */
         ck = ENF_ConfigChecksum(&dev->cfg);
         dev->echo_len = ENF_ConfigEcho(&dev->cfg, dev->echo, ENF_ECHO_BUF);
         if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
@@ -507,6 +524,35 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         o = (uint16_t)(o + wr16b(b + o, ck));
         memcpy(b + o, dev->echo, dev->echo_len);
         o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_REPLAY_SETUP: {
+        if (len != 1u || payload == NULL || payload[0] != ENF_REPLAY_VERSION)
+            return ENF_ST_BAD_LEN;
+        if (!dev->has_config || dev->streaming || dev->eos_pending)
+            return ENF_ST_ORDER;
+        if (dev->cfg.transfer != ENF_TM_RAW || dev->port == NULL
+            || dev->port->engine_status64 == NULL
+            || dev->port->engine_freeze64 == NULL
+            || dev->port->engine_retention_samples == NULL
+            || dev->port->engine_retention_samples(dev->port->ctx) < 4096u)
+            return ENF_ST_UNSUPPORTED;
+        dev->replay_enabled = 1u;
+        b[o++] = ENF_REPLAY_VERSION;
+        break;
+    }
+
+    case ENF_CMD_REPLAY_GET: {
+        uint32_t dseq;
+        int rc;
+        if (len != 5u || payload == NULL) return ENF_ST_BAD_LEN;
+        dseq = (uint32_t)payload[1] | ((uint32_t)payload[2] << 8)
+             | ((uint32_t)payload[3] << 16) | ((uint32_t)payload[4] << 24);
+        rc = ENF_ReplayFetch(dev, payload[0], dseq);
+        if (rc != 0) return rc < 0 ? ENF_ST_BUSY : ENF_ST_ORDER;
+        b[o++] = payload[0];
+        o = (uint16_t)(o + wr32b(b + o, dseq));
         break;
     }
 
@@ -539,6 +585,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (dev->streaming) {
             return start_refuse(dev, b, ENF_START_SUB_ALREADY, ENF_ST_ORDER);
         }
+        /* Do not let the next Run reuse a SID/counter epoch while the old
+         * terminal marker is still retrying after LwIP TX backpressure. */
+        if (dev->eos_pending)
+            return start_refuse(dev, b, ENF_START_SUB_ALREADY, ENF_ST_BUSY);
         /* A newly supplied but unpaired wide callback must not silently
          * fall back to the synthetic P0 source, including on legacy START.
          * Old ports with no wide callbacks retain their existing behavior. */
@@ -640,6 +690,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             }
         }
         dev->packed_raw = wants_packed;  /* never sticky across STARTs */
+        dev->adc_capacity_stopped = 0u;
+        if (dev->replay_enabled) ENF_ReplayReset();
         dev->streaming = 1;
         dev->sid = (dev->sid < 255) ? (uint8_t)(dev->sid + 1) : 1;
         dev->ses_dseq = 0;
@@ -712,6 +764,20 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         dev->packed_raw = 0u;          /* only after the packed tail flush */
         /* idempotent: already-stopped reports the last session's finals */
         o = stats_body(dev, b);
+        /* Optional wide suffix, with the legacy u32 prefix unchanged.
+         * The board's grid counters are u64 internally: silently reducing
+         * them to their low words at STOP makes a 2^32 wrap look like a
+         * complete file. Old hosts ignore the extra body bytes. */
+        b[o++] = 'W'; b[o++] = '6'; b[o++] = '4';
+        b[o++] = ENF_FINALS64_VERSION;
+        o = (uint16_t)(o + wr32b(b + o, (uint32_t)dev->produced));
+        o = (uint16_t)(o + wr32b(b + o, (uint32_t)(dev->produced >> 32)));
+        o = (uint16_t)(o + wr32b(b + o, (uint32_t)dev->sent));
+        o = (uint16_t)(o + wr32b(b + o, (uint32_t)(dev->sent >> 32)));
+        o = (uint16_t)(o + wr32b(b + o, (uint32_t)dev->dropped));
+        o = (uint16_t)(o + wr32b(b + o, (uint32_t)(dev->dropped >> 32)));
+        o = (uint16_t)(o + wr32b(b + o, (uint32_t)dev->dma_overruns));
+        o = (uint16_t)(o + wr32b(b + o, (uint32_t)(dev->dma_overruns >> 32)));
         break;
     }
 
@@ -1673,7 +1739,8 @@ void ENF_CtlDispatch(ENF_Device *dev, uint8_t cmd, uint8_t seq,
      * Submit EOS after its response; UDP delivery order is not guaranteed. */
     if ((cmd == ENF_CMD_STOP || cmd == ENF_CMD_LOGIC_MAXPERF ||
          cmd == ENF_CMD_SET_LOGIC) && dev->eos_pending) {
-        dev->eos_pending = 0;
-        (void)ENF_EmitEndOfSession(dev);
+        if (ENF_EmitEndOfSession(dev) == 0) dev->eos_pending = 0;
+        /* On TX refusal keep the SID, sequence and marker pending; Poll
+         * retries it before any later START may create a new Run. */
     }
 }

@@ -1,0 +1,341 @@
+// Bounded, opt-in, byte-exact RAW UDP recovery. The receive plane never
+// waits for a serial command: a worker requests missing dseqs while later
+// multi-channel datagrams wait in a bounded FIFO. Failure is explicit;
+// a cache miss or sustained outrun is not renamed a complete acquisition.
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
+namespace Enf.OcsFFT.Transport
+{
+    public sealed partial class EnfDevice
+    {
+        private sealed class HeldUdp
+        {
+            public byte[] Bytes;
+            public bool Counted; // START shadow queue already counted its arrivals
+        }
+
+        private readonly object _repairGate = new object();
+        private readonly Dictionary<uint, HeldUdp> _repairPending = new Dictionary<uint, HeldUdp>();
+        private volatile bool _repairActive;
+        private bool _repairWorkerRunning, _repairTerminal, _repairHole;
+        private volatile byte _repairSid;
+        private uint _repairNext;
+        // Session-only feed witness: SID-0 control responses run concurrently
+        // with repairs and may replace the parser's LastAccepted afterwards.
+        private bool _lastOrderedFeedAccepted;
+        private byte _lastOrderedFeedSid;
+        private uint _lastOrderedFeedDseq;
+        private int _repairGeneration;
+        private int _repairRequests, _repairedPackets, _repairFailures;
+        public int ReplayRequests { get { lock (_repairGate) return _repairRequests; } }
+        public int RecoveredUdpDatagrams { get { lock (_repairGate) return _repairedPackets; } }
+        public int ReplayFailures { get { lock (_repairGate) return _repairFailures; } }
+        private const int RepairWindow = 4096; // matches firmware retention slots
+
+        private void StartOrderedRecovery(bool enabled, byte sid)
+        {
+            lock (_repairGate)
+            {
+                _repairPending.Clear();
+                _repairRequests = _repairedPackets = _repairFailures = 0;
+                _repairGeneration++;
+                _repairSid = sid;
+                _repairTerminal = _repairHole = false;
+                _repairNext = 0u; // firmware START resets ses_dseq to zero
+                _repairActive = enabled;
+                // A worker from an older Run must see the new SID before it
+                // can submit another serial command. It will exit on change.
+                Monitor.PulseAll(_repairGate);
+            }
+        }
+
+        private static bool TrySessionHeader(byte[] packet, int length, out byte sid, out uint dseq)
+        {
+            sid = 0;
+            dseq = 0;
+            if (packet == null || length < 12 || length > packet.Length
+                || packet[0] != 'E' || packet[1] != 'N'
+                || packet[2] != 'F' || packet[3] != 'S'
+                || packet[4] != EnfProtocol.ProtoVer) return false;
+            sid = packet[5];
+            dseq = (uint)(packet[8] | (packet[9] << 8)
+                | (packet[10] << 16) | (packet[11] << 24));
+            return sid != 0;
+        }
+
+        private void CountHeldArrival(byte[] packet)
+        {
+            lock (_gate)
+            {
+                _datagramsReceived++;
+                _bytesReceived += packet.Length;
+            }
+            Action<string>[] tap = _wireHandlerSnapshot;
+            if (tap.Length != 0) PublishWireLine(tap, DescribeDatagram(packet, packet.Length));
+        }
+
+        private void RequestRepairLocked()
+        {
+            if (!_repairActive || (_repairPending.Count == 0 && !_repairTerminal && !_repairHole)
+                || _repairWorkerRunning) return;
+            _repairWorkerRunning = true;
+            byte sid = _repairSid;
+            int generation = _repairGeneration;
+            ThreadPool.QueueUserWorkItem(delegate { RepairWorker(sid, generation); });
+        }
+
+        private void CommitOrderedLocked(byte[] packet, int length, bool alreadyCounted,
+                                         byte sid, uint dseq)
+        {
+            OnDatagramCore(packet, length, alreadyCounted);
+            if (!_lastOrderedFeedAccepted || _lastOrderedFeedSid != sid
+                || _lastOrderedFeedDseq != dseq)
+            {
+                // A malformed replacement did not advance the parser's
+                // ledger. Even with no later datagram, fetch this same dseq;
+                // a pending-map-only trigger would silently strand the tail.
+                _repairHole = true;
+                RequestRepairLocked();
+                return;
+            }
+            if (_repairPending.Count != 0 || _repairHole) _repairedPackets++;
+            _repairHole = false;
+            _repairNext++;
+            EnfEndOfSession terminal = LastEndOfSession;
+            if (terminal != null && terminal.Sid == sid) _repairTerminal = false;
+            HeldUdp held;
+            while (_repairPending.TryGetValue(_repairNext, out held))
+            {
+                uint next = _repairNext;
+                _repairPending.Remove(next);
+                OnDatagramCore(held.Bytes, held.Bytes.Length, held.Counted);
+                if (!_lastOrderedFeedAccepted || _lastOrderedFeedSid != sid
+                    || _lastOrderedFeedDseq != next)
+                {
+                    _repairHole = true;
+                    RequestRepairLocked();
+                    break;
+                }
+                _repairNext++;
+                terminal = LastEndOfSession;
+                if (terminal != null && terminal.Sid == sid) _repairTerminal = false;
+            }
+            Monitor.PulseAll(_repairGate);
+        }
+
+        private void OnOrderedSessionDatagram(byte[] packet, int length, bool alreadyCounted)
+        {
+            if (!_repairActive)
+            {
+                OnDatagramCore(packet, length, alreadyCounted);
+                return; // normal mode keeps its original socket hot path
+            }
+            byte sid;
+            uint dseq;
+            if (!TrySessionHeader(packet, length, out sid, out dseq))
+            {
+                OnDatagramCore(packet, length, alreadyCounted);
+                return;
+            }
+            if (!_repairActive || sid != _repairSid)
+            {
+                OnDatagramCore(packet, length, alreadyCounted);
+                return; // ordinary acquisition pays no reorder lock/copy
+            }
+            bool exhausted = false;
+            lock (_repairGate)
+            {
+                if (!_repairActive || sid != _repairSid)
+                {
+                    OnDatagramCore(packet, length, alreadyCounted);
+                    return;
+                }
+                uint ahead = dseq - _repairNext; // serial arithmetic, wraps at u32
+                if (ahead == 0)
+                {
+                    CommitOrderedLocked(packet, length, alreadyCounted, sid, dseq);
+                    return;
+                }
+                if (ahead < 0x80000000u && ahead <= RepairWindow
+                    && _repairPending.Count < RepairWindow)
+                {
+                    if (!alreadyCounted) CountHeldArrival(packet);
+                    if (!_repairPending.ContainsKey(dseq))
+                    {
+                        var bytes = new byte[length];
+                        Buffer.BlockCopy(packet, 0, bytes, 0, length);
+                        _repairPending.Add(dseq, new HeldUdp { Bytes = bytes, Counted = true });
+                    }
+                    RequestRepairLocked();
+                    return;
+                }
+                if (ahead >= 0x80000000u)
+                {
+                    // An old duplicate belongs to the parser's ordinary
+                    // rejection ledger. Never submit it again to the archive.
+                    OnDatagramCore(packet, length, alreadyCounted);
+                    return;
+                }
+                exhausted = true;
+            }
+            if (exhausted) AbandonRecovery(sid, _repairGeneration, "RAW UDP reorder window exceeded before a missing datagram could be replayed");
+            OnDatagramCore(packet, length, alreadyCounted);
+        }
+
+        private void RequestTerminalRecovery(byte sid)
+        {
+            // EOS is the last datagram: without a later dseq there is no
+            // passive way to discover that it was lost. Probe the next
+            // sequence after STOP ACK on a separate command worker. First
+            // check published EOS WITHOUT holding the reorder gate.
+            EnfEndOfSession observed = LastEndOfSession;
+            if (observed != null && observed.Sid == sid) return;
+            lock (_repairGate)
+            {
+                if (!_repairActive || _repairSid != sid) return;
+                observed = LastEndOfSession; // close the check-to-arm race
+                if (observed != null && observed.Sid == sid) return;
+                _repairTerminal = true;
+                RequestRepairLocked();
+            }
+        }
+
+        private void RepairWorker(byte sid, int generation)
+        {
+            try
+            {
+                while (true)
+                {
+                    uint missing;
+                    bool terminalProbe;
+                    lock (_repairGate)
+                    {
+                        if (!_repairActive || _repairSid != sid || _repairGeneration != generation
+                            || (_repairPending.Count == 0 && !_repairTerminal && !_repairHole)) return;
+                        missing = _repairNext;
+                        terminalProbe = _repairTerminal && _repairPending.Count == 0;
+                    }
+                    byte[] ask = BuildReplayRequest(sid, missing);
+                    bool recovered = false;
+                    for (int attempt = 0; attempt < (terminalProbe ? 12 : 3); attempt++)
+                    {
+                        lock (_repairGate)
+                        {
+                            if (!_repairActive || _repairSid != sid || _repairGeneration != generation) return;
+                            if (_repairNext != missing) { recovered = true; break; }
+                            _repairRequests++;
+                        }
+                        EnfCtlResponse response = null;
+                        try { response = SendCommand(EnfProtocol.CmdReplayGet, ask,
+                            _options.CommandTimeoutMs, 1); }
+                        catch (TimeoutException) { /* the UDP copy may still have arrived */ }
+                        lock (_repairGate)
+                        {
+                            if (!_repairActive || _repairSid != sid || _repairGeneration != generation) return;
+                            if (_repairNext != missing) { recovered = true; break; }
+                            if (response != null && response.Status == EnfProtocol.StOk
+                                && response.Body != null && response.Body.Length == 5
+                                && response.Body[0] == sid
+                                && EnfProtocol.ReadU32(response.Body, 1) == missing)
+                            {
+                                Monitor.Wait(_repairGate, 150); // UDP may follow ACK
+                                if (_repairNext != missing) { recovered = true; break; }
+                            }
+                            else if (response != null && response.Status == EnfProtocol.StOrder
+                                && _repairTerminal && _repairPending.Count == 0)
+                                Monitor.Wait(_repairGate, 100); // EOS may not have been emitted yet
+                            else if (response != null && response.Status != EnfProtocol.StBusy)
+                                break; // expired/unsupported: cannot manufacture codes
+                        }
+                    }
+                    if (!recovered)
+                    {
+                        AbandonRecovery(sid, generation, "RAW UDP packet " + missing + " on SID " + sid
+                            + " was unavailable or its retransmission never arrived");
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AbandonRecovery(sid, generation, "RAW UDP retransmission command failed: " + ex.Message);
+            }
+            finally
+            {
+                lock (_repairGate)
+                {
+                    _repairWorkerRunning = false;
+                    RequestRepairLocked(); // a new Run/gap may have arrived meanwhile
+                }
+            }
+        }
+
+        private static byte[] BuildReplayRequest(byte sid, uint dseq)
+        {
+            return new byte[] { sid, (byte)dseq, (byte)(dseq >> 8),
+                (byte)(dseq >> 16), (byte)(dseq >> 24) };
+        }
+
+        private void AbandonRecovery(byte sid, int generation, string reason)
+        {
+            bool wasActive;
+            lock (_repairGate)
+            {
+                if (_repairSid != sid || _repairGeneration != generation) return;
+                wasActive = _repairActive;
+                if (wasActive) _repairFailures++;
+                _repairActive = false;
+                var order = new List<uint>(_repairPending.Keys);
+                uint first = _repairNext;
+                order.Sort(delegate(uint a, uint b)
+                { return (a - first).CompareTo(b - first); });
+                foreach (uint seq in order)
+                {
+                    HeldUdp held = _repairPending[seq];
+                    OnDatagramCore(held.Bytes, held.Bytes.Length, held.Counted);
+                }
+                _repairPending.Clear();
+                _repairHole = _repairTerminal = false;
+                Monitor.PulseAll(_repairGate);
+            }
+            if (wasActive)
+            {
+                lock (_gate) { _wireAxisEstimated = true; }
+                Action<string> observer = RunIntegrityFaultObserved;
+                if (observer != null)
+                    foreach (Action<string> callback in observer.GetInvocationList())
+                        try { callback(reason); }
+                        catch (Exception ex) { Enf.OcsFFT.Core.Log.Error("UDP recovery fault observer failed", ex); }
+                PublishError(reason + "; acquisition is incomplete.", null);
+            }
+        }
+
+        private void StopOrderedRecovery()
+        {
+            bool pending;
+            byte sid;
+            int generation;
+            lock (_repairGate)
+            {
+                pending = _repairActive && (_repairPending.Count != 0 || _repairTerminal || _repairHole);
+                sid = _repairSid;
+                generation = _repairGeneration;
+            }
+            if (pending) AbandonRecovery(sid, generation,
+                "RAW UDP recovery did not finish before STOP retired the session");
+            lock (_repairGate)
+            {
+                if (_repairGeneration == generation)
+                {
+                    _repairActive = false;
+                    _repairPending.Clear();
+                    _repairHole = _repairTerminal = false;
+                    _repairGeneration++;
+                    Monitor.PulseAll(_repairGate);
+                }
+            }
+        }
+    }
+}

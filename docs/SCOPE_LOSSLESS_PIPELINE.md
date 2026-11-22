@@ -113,7 +113,7 @@ The archive subscribes before START, creates a unique subfolder per Run and
 one `.enfraw` per channel, and keeps its subscriber alive through the STOP
 attempt. The background teardown waits for the writer and verifies the file
 CRC/count/index ledger, then logs `INCOMPLETE / INTEGRITY NOT VERIFIED` or
-`file prefix + EOS/u32 counts agree; PHYSICAL TAIL STILL UNPROVEN`. A queue
+`file prefix + EOS/STOP counts agree; PHYSICAL TAIL STILL UNPROVEN`. A queue
 refusal requests a controlled
 Scope stop; it is never counted as a successful lossless run. No archive is
 started unless requested. For 3 MS/s, budget at least ~1.8 GB/10 min for I8
@@ -126,39 +126,69 @@ up to 1.5 seconds **after STOP ACK** while waiting for the firmware's
 same-SID `END_OF_SESSION` UDP marker. The marker is signalled only after
 receiver callbacks finish. File readback checks CRC, count, first index,
 estimated-index flag and per-channel alignment; the verdict compares the
-per-channel count with the STOP/EOS u32 low words and the transport count.
-The per-Run verdict also exposes produced/sent/dropped u32, the actual OS
+per-channel count with the STOP/EOS u64 counters on new firmware (generic
+non-archive clients still parse legacy u32 STOP/EOS). The opt-in RAW archive
+requires replay setup version 1 before START; older firmware refuses that
+archive Run rather than silently reverting to best-effort UDP. STOP retains its
+old 12-byte prefix and appends `W64`, version 1 and four LE u64 counters;
+EOS retains its eight-byte prefix and shares its UDP datagram with a
+versioned 34-byte event containing the same four counters. A partial or
+contradictory wide extension invalidates the corresponding terminal evidence.
+The per-Run verdict also exposes produced/sent/dropped u32 and u64 where
+available, the actual OS
 UDP receive-buffer size, receive errors since arming and each writer's peak
 queued samples for a hardware-only diagnosis (all-channel accepted/written
 sums are labelled separately from per-channel samples). Missing EOS, a
 mismatch, estimated axis or any writer fault yields
 `INCOMPLETE / INTEGRITY NOT VERIFIED`. For opt-in RAW Runs, the first
-nonzero dropped-grid STATS or session dseq hole now requests
-an immediate controlled Stop (after the current receive callback), rather
-than knowingly running on and accumulating millions more dropped codes.
-Previously accepted codes still drain to disk; the final verdict stays
-incomplete. The ordinary `Stop()` and non-archive Runs are unchanged.
+nonzero dropped-grid STATS still requests a controlled Stop. Session dseq
+holes now wait in a bounded 4096-datagram reorder buffer while a separate
+command worker requests the original datagram by SID+dseq; successful replay
+commits the missing packet *before* its two-channel successors, so it does
+not fabricate a gap or relabel sample indices. Failure/eviction triggers
+an explicit incomplete verdict and drains only the actually received suffix.
+The ordinary non-archive `Stop()` and Runs remain unchanged.
 
-**Still not end-to-end lossless:** existing firmware exposes only u32 low
-words; a whole unseen wrap or physical DMA loss may evade the comparison.
-UDP delivers neither retransmissions nor a guarantee that missing packets
-can be recovered. A received EOS is stronger tail evidence than a STOP ACK
-alone, but not an independent proof of every physical ADC conversion. This
-path cannot recover UDP gaps or remove tap overflow. Do not call
-`RawAdcJournal.Append` from the UDP receiver; it only enqueues. A full queue
-is an *incomplete run*, not a successful request to slow the board.
+**Bounded, not unconditional lossless:** wide counters rule out a hidden u32
+wrap when STOP/EOS agree, but the hardware's observed DMA write cursor is not
+an independent count of every physical conversion. The firmware caches the
+last 4096 successfully submitted *whole* session datagrams in SDRAM; control
+commands `0x14` (versioned setup) and `0x2A` (fetch SID+dseq) replay original
+bytes, never new sample values. The receiver buffers later packets while a
+command worker retrieves holes. The final EOS can also be requested
+proactively after STOP ACK when no later dseq exists. Expired slots, three
+failed attempts, a 4096-packet reorder overrun or a missing EOS fail the Run
+rather than filling holes with synthetic codes. A kernel/network pause longer
+than the finite cache's time coverage is not recoverable.
+
+A received EOS is stronger tail evidence than STOP ACK alone, but not an
+independent proof of every physical ADC conversion. A full writer queue is
+an *incomplete run*, not permission to block the UDP receiver. Do not call
+`RawAdcJournal.Append` from the receiver; it only enqueues.
 
 ### Bounded board catch-up and shared-grid Scope alignment (current branch)
 
 For hardware ADC, `ENF_Poll` still first services the UART and sends at most
-2048 grid samples in its ordinary batch. If a **full second batch** is
-already staged, the first TX advanced the cursor, and under 1.5 ms has
-elapsed in this poll, it may send **one** more batch. A failed TX leaves the
-cursor for retry; the non-ADC pattern source, STOP flush and the unit of
-board `produced/sent/dropped` are unchanged. This removes the hard
-2048-samples-per-poll throughput ceiling when board/lwIP has actual spare
-capacity. It does **not** increase 100BASE-TX capacity, add recovery, or
-prove the 2-channel 16-bit demand sustainable. Firmware host/port tests
+2048 grid samples in its ordinary batch. If at least 512 more grids
+remain after the first TX advances the cursor, and under 1.5 ms has
+elapsed in this poll, it may send **one** bounded partial/full batch; the
+coalescer still holds sub-threshold tails. The hardware staging ring is
+now 1,048,576 samples per channel (6 MiB across three channels), giving
+~350 ms of burst headroom at 3 MS/s, not indefinite storage. The separate
+5.78 MiB replay cache is opt-in; both together use <12 MiB of 32 MiB SDRAM.
+A failed live TX leaves the cursor for retry. On physically frozen hardware
+a TX refusal at STOP retains the tail and returns typed `BUSY/DRN`; the host
+retries fresh STOP command sequences for up to 3 s before declaring an
+unconfirmed STOP. EOS also retries on transient TX failure and prevents a
+later START from overtaking an unsent marker. If the opt-in RAW grid backlog
+reaches 75% of physical staging capacity, firmware **freezes acquisition
+before overwrite**, drains the finite frozen prefix and emits an explicit
+capacity-stop event with EOS. The archive flags this as an incomplete
+*requested duration*: it has preserved the captured prefix, not continued
+sampling past an unsustainable rate. The non-ADC pattern source and the unit
+of board `produced/sent/dropped` are unchanged. None of this increases
+100BASE-TX capacity or proves two-channel 16-bit throughput sustainable.
+Firmware host/port tests
 include backpressure, timer expiry, ring overrun and accounting; only the
 real board can establish the new sustainable rate.
 
@@ -172,19 +202,26 @@ samples shows an honest blank tail rather than a privately shifted waveform.
 Synthetic sources and the math line keep independent anchors; user channel
 X-position offsets remain intentional and separate. The UDP receive thread
 runs `AboveNormal` (not real-time) so a CPU-only chart fold has less chance
-of letting the finite kernel socket buffer overflow; this cannot recover an
-already-lost datagram or make an oversubscribed link sustainable. Existing render min/max
+of letting the finite kernel socket buffer overflow. Bounded replay can
+recover a retained UDP packet but cannot make an oversubscribed link
+sustainable. Existing render min/max
 and full-precision calculation paths are unchanged. This addresses a
 presentation/alignment mechanism; it cannot reconstruct codes that the board
 or UDP never delivered. A 2-second host UI freeze or a sustained ingress
 shortfall still requires measured improvement, not a claim of verified
 losslessness.
 
-Next for an end-to-end guarantee: independently measured capacity at each
-advertised configuration, versioned wide counters/physical tail evidence,
-and recoverable delivery/flow control for any configuration whose sink can
-fall behind. Continuous, unpausable ADC sampling through best-effort UDP and
-finite RAM cannot be promised lossless at arbitrary load.
+Remaining for a verified end-to-end guarantee: real-board measurement of
+*sustained* capacity at every offered configuration and independent physical
+conversion/tail evidence. Bounded replay repairs packet loss only while the
+original bytes are retained; finite SDRAM cannot cover an arbitrarily long
+receiver stall. At an actual sustained deficit the opt-in firmware stops the
+acquisition early, rather than claiming a continuous lossless stream or
+silently overwriting the stage. No software can preserve arbitrary-duration,
+unpausable ADC acquisition on a link slower than the offered source without
+additional nonvolatile storage or a physically pausable trigger. A second
+channel cannot be assigned fabricated missing codes or shifted against its
+sibling to hide such a loss.
 
 The existing `.enflog` and `.enfcap` paths are after processing/Scope drain or
 have bounded queues; neither can be used as evidence that the original ADC
