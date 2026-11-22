@@ -2002,6 +2002,31 @@ namespace Enf.OcsFFT.App.Controls
             return dg;
         }
 
+        /// <summary>Exact static-pixel extrema. Never stride over a narrow
+        /// peak or an invalid sample: a mixed bucket is left blank so the
+        /// pen cannot connect across a missing code. Called only when the
+        /// static trace scene is rebuilt, not on every overlay repaint.</summary>
+        internal static bool TryUniformBucketExtrema(double[] y, int first, int last,
+            out double min, out double max, out bool gap)
+        {
+            min = double.PositiveInfinity;
+            max = double.NegativeInfinity;
+            gap = false;
+            if (y == null || first < 0 || last >= y.Length || first > last) return false;
+            for (int i = first; i <= last; i++)
+            {
+                double v = y[i];
+                if (double.IsNaN(v) || double.IsInfinity(v))
+                {
+                    gap = true;
+                    continue;
+                }
+                if (v < min) min = v;
+                if (v > max) max = v;
+            }
+            return min <= max;
+        }
+
         private void DrawUniformLine(DrawingContext dc, Rect plot, Pen pen, double[] y, double x0, double dx)
         {
             if (y == null || y.Length == 0 || dx <= 0) return;
@@ -2040,18 +2065,11 @@ namespace Enf.OcsFFT.App.Controls
                         int bLo = iStart + (int)(c * step);
                         int bHi = Math.Min(iEnd, iStart + (int)((c + 1) * step) - 1);
                         if (bHi < bLo) bHi = bLo;
-                        int innerStep = Math.Max(1, (bHi - bLo + 1) / 16);
-                        double minV = double.PositiveInfinity, maxV = double.NegativeInfinity;
-                        bool any = false;
-                        for (int i = bLo; i <= bHi; i += innerStep)
-                        {
-                            double v = y[i];
-                            if (double.IsNaN(v) || double.IsInfinity(v)) continue;
-                            if (v < minV) minV = v;
-                            if (v > maxV) maxV = v;
-                            any = true;
-                        }
-                        if (!any) { open = false; continue; }
+                        double minV, maxV;
+                        bool gap;
+                        bool any = TryUniformBucketExtrema(y, bLo, bHi,
+                            out minV, out maxV, out gap);
+                        if (!any || gap) { open = false; continue; }
                         double px = XToScreen(x0 + 0.5 * (bLo + bHi) * dx, plot);
                         Point pMin = new Point(px, YToScreen(minV, plot));
                         Point pMax = new Point(px, YToScreen(maxV, plot));

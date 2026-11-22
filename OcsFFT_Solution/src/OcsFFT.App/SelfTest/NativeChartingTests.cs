@@ -94,8 +94,29 @@ namespace Enf.OcsFFT.App
             SpectrumPath();
             EdgeCursor();
             SharedAdcMirrorPhase();
+            UniformStaticBuckets();
             AutoSweepBounds();
             LiveFftSnapshotOwnership();
+        }
+
+        private static void UniformStaticBuckets()
+        {
+            var codes = new double[128];
+            codes[17] = 9; // old stride-4 preview skipped this narrow peak
+            codes[33] = double.NaN; // ...and silently joined across this hole
+            double low, high;
+            bool gap;
+            bool peak = Enf.OcsFFT.App.Controls.NativeScopeChart.TryUniformBucketExtrema(
+                codes, 0, 31, out low, out high, out gap)
+                && low == 0 && high == 9 && !gap;
+            bool seam = Enf.OcsFFT.App.Controls.NativeScopeChart.TryUniformBucketExtrema(
+                codes, 32, 63, out low, out high, out gap)
+                && low == 0 && high == 0 && gap;
+            bool mixed = Enf.OcsFFT.App.Controls.NativeScopeChart.TryUniformBucketExtrema(
+                codes, 0, 63, out low, out high, out gap)
+                && low == 0 && high == 9 && gap;
+            CoreSelfTest.Check(peak && seam && mixed,
+                "static/triggered envelope sees off-stride peaks and refuses to connect a mixed finite/NaN pixel");
         }
 
         private static void AutoSweepBounds()
