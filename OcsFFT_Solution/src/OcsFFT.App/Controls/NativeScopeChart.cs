@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Controls / NativeScopeChart.cs
 // ---------------------------------------------------------------------
 // 100% SciChart-free native high-FPS Oscilloscope chart control built atop
@@ -385,6 +385,14 @@ namespace Enf.OcsFFT.App.Controls
         private double[] _regionStarts = new double[0];
         private double[] _regionEnds = new double[0];
         private string[] _regionLabels = new string[0];
+        // R667: WHO SET THIS REGION FAMILY. Point markers have carried an
+        // owner string since they were introduced; regions did not, so
+        // ClearRegionMarkers() was all-or-nothing and the scope's mask had
+        // no way to clear its own bands without erasing every other
+        // window's regions. The owner is opaque to the chart and empty for
+        // the legacy unnamed callers (which keep the old replace/clear
+        // semantics).
+        private string _regionOwner = string.Empty;
         private readonly Dictionary<string, PointMarkerGroup> _pointMarkers = new Dictionary<string, PointMarkerGroup>(StringComparer.Ordinal);
 
         // Cursors
@@ -2066,6 +2074,7 @@ namespace Enf.OcsFFT.App.Controls
             _regionStarts = starts != null ? (double[])starts.Clone() : new double[0];
             _regionEnds = ends != null ? (double[])ends.Clone() : new double[0];
             _regionLabels = labels != null ? (string[])labels.Clone() : new string[0];
+            _regionOwner = string.Empty;   // R667: an unnamed set is nobody's family
             InvalidateOverlays();
         }
 
@@ -2074,7 +2083,32 @@ namespace Enf.OcsFFT.App.Controls
             _regionStarts = new double[0];
             _regionEnds = new double[0];
             _regionLabels = new string[0];
+            _regionOwner = string.Empty;
             InvalidateOverlays();
+        }
+
+        /// <summary>R667: the owner-tagged region family — the shape point
+        /// markers have had all along. Setting a different owner REPLACES
+        /// the family (one region owner at a time, exactly like the unnamed
+        /// API), and clearing by name removes the regions only when that
+        /// name still owns them.</summary>
+        public void SetRegionMarkers(string owner, double[] starts, double[] ends, string[] labels)
+        {
+            SetRegionMarkers(starts, ends, labels);
+            _regionOwner = owner ?? string.Empty;
+        }
+
+        public void ClearRegionMarkers(string owner)
+        {
+            if (!string.Equals(_regionOwner, owner ?? string.Empty, StringComparison.Ordinal)) return;
+            ClearRegionMarkers();
+        }
+
+        /// <summary>R667: which owner the drawn region family belongs to
+        /// (empty when unnamed).</summary>
+        public string RegionOwner
+        {
+            get { return _regionOwner; }
         }
 
         // =====================================================================

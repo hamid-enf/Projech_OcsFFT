@@ -25,10 +25,11 @@ class FilePane {
  public bool _deepWindowFullRate,IsLazyFileCapture=false,_running=false; public double _activeSampleRate=1000; public long _loadedBigCount; public long _deepWindowFileStart;public double[] _deepWindowFileSamples;public double _deepWindowFileRate;
  public CaptureData _loadedCapture; public RunningMeasurements[] _measurements={new RunningMeasurements(),new RunningMeasurements()};
  void RetireDeepMeasureForNewOwner(){} void InvalidateSearchForNewWindow(){}
+ public AcquisitionStats[] _acqStats={new AcquisitionStats(),new AcquisitionStats()}; public ScopeAcquisition.DeepRing[] _trendRing={new ScopeAcquisition.DeepRing(4),new ScopeAcquisition.DeepRing(4)}; public TextBlock StatsReadoutText=new TextBlock(); public TextBlock StatsGateText=new TextBlock(); public TextBlock StatsTrendText=new TextBlock(); public int DisplayMode=0; public bool _displayHold=false; public bool _triggerMode=true; public bool _hideChartRender=false; public bool IsChartRenderMuted=true; public bool _trendOn=false; public bool _zoomOn=false; public int _refAState=0; public object[] _sources={new object(),new object()}; public Chart ScopeTrendChart=new Chart(); void UpdateChartRenderPausedBanner(){} void DrawTrend(){} void DrawRefA(){} void DrawZoom(){}
  public void Run(double[] x,bool gap){_loadedCapture=new CaptureData{Samples=x,SampleRateHz=1000,Gaps=gap?new[]{new CaptureGap(3,10)}:new CaptureGap[0],GapsTotalMissing=gap?10:0};SetFileMeasurementWindow(x,0);}
 /*VALIDATE*/
 /*FILE*/ }
-class Chart {public double rate,t0;public void ClearLine(int c){} public void SetLineData(int c,double[] x,double r,double t,int p){rate=r;t0=t;}}
+class Chart {public double rate,t0;public void ClearAll(){} public void ClearLine(int c){} public void SetLineData(int c,double[] x,double r,double t,int p){rate=r;t0=t;}}
 class Profile{public int ScopeMaxPointsPerRender=500;}
 class Redraw {
  public bool _triggerMode=true,_displayHold=false,_running=false;public int DisplayMode=0;public double _activeSampleRate=1000,_displayGroupCenterSeconds=0;
@@ -50,7 +51,7 @@ class Program {static int Main(){
 #endif
  return 0;}}
 '''
-harness=harness.replace('/*STATS*/',get('private bool TryGetGateSeconds(out','private bool TryGetGateSeconds(double','private void UpdateStatsPanel()','private void BlankStatsRow(')).replace('/*FILE*/',get('private void SetFileMeasurementWindow(')).replace('/*REDRAW*/',get('private void RedrawTriggeredVertical()')).replace('/*VALIDATE*/',get('private void ValidateFileMathWindow('))
+harness=harness.replace('/*STATS*/',get('private bool TryGetGateSeconds(out','private bool TryGetGateSeconds(double','private void UpdateStatsPanel()','private void BlankStatsRow(')).replace('/*FILE*/',get('private void SetFileMeasurementWindow(','private void ResetAcquisitionMeters(')).replace('/*REDRAW*/',get('private void RedrawTriggeredVertical()')).replace('/*VALIDATE*/',get('private void ValidateFileMathWindow('))
 rt=Path(a.runtime_dir);core=Path(a.core_dir)/'Enf.OcsFFT.Core.dll';env=dict(os.environ,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT='1');env['LD_LIBRARY_PATH']=a.native_lib_dir+(':'+env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')
 with tempfile.TemporaryDirectory(prefix='panel-stats-') as d:
  out=Path(d);shutil.copyfile(core,out/core.name);(out/'P.cs').write_text(harness);(out/'probe.runtimeconfig.json').write_text('{"runtimeOptions":{"tfm":"netcoreapp3.1","framework":{"name":"Microsoft.NETCore.App","version":"'+rt.name+'"}}}')

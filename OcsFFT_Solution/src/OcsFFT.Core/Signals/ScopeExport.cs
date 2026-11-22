@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / ScopeExport.cs
 // ---------------------------------------------------------------------------
 // Stage 4.9: data export for the OSCILLOSCOPE — the live rolling buffers,
@@ -73,12 +73,28 @@ namespace Enf.OcsFFT.Core.Signals
         public static void WriteCsv(TextWriter writer, double[][] channels, string[] channelNames,
             double sampleRateHz, double t0Seconds, Action<long> progress = null)
         {
+            WriteCsv(writer, channels, channelNames, sampleRateHz, t0Seconds, null, progress);
+        }
+
+        /// <summary>R667: the same table with each channel's UNIT in its
+        /// header. The suffix used to be the literal "_V" for every
+        /// channel, so a shunt channel the app prints as 0.100 A left the
+        /// building labelled CH1_V with 0.1 under it — a silently wrong
+        /// unit in the one artefact that outlives the screen. Callers that
+        /// do not know a unit keep the old spelling by passing null.</summary>
+        public static void WriteCsv(TextWriter writer, double[][] channels, string[] channelNames,
+            double sampleRateHz, double t0Seconds, string[] channelUnits, Action<long> progress = null)
+        {
             if (writer == null) throw new ArgumentNullException("writer");
             int rows = Validate(channels, channelNames, sampleRateHz);
+            if (channelUnits != null && channelUnits.Length != channels.Length)
+                throw new ArgumentException("Channel units must match the channels array.", "channelUnits");
             writer.Write("time_s");
             for (int c = 0; c < channels.Length; c++)
             {
-                writer.Write(','); writer.Write(channelNames[c]); writer.Write("_V");
+                string unit = channelUnits != null && !string.IsNullOrWhiteSpace(channelUnits[c])
+                    ? channelUnits[c].Trim() : "V";
+                writer.Write(','); writer.Write(channelNames[c]); writer.Write("_" + unit);
             }
             writer.Write("\r\n");
             long doneR67 = 0;
@@ -130,8 +146,23 @@ namespace Enf.OcsFFT.Core.Signals
         public static void WriteJson(TextWriter writer, double[][] channels, string[] channelNames,
             double sampleRateHz, double t0Seconds, string sourceDescription, Action<long> progress = null)
         {
+            WriteJson(writer, channels, channelNames, sampleRateHz, t0Seconds, sourceDescription, null, progress);
+        }
+
+        /// <summary>R667: the JSON document with each channel's UNIT. The
+        /// document carried no unit at all, so a reader had to assume volts
+        /// — and under a shunt it was wrong. A null array keeps the
+        /// document byte-identical to the pre-R667 shape (no "unit" key),
+        /// so existing readers and the pinned self-tests stay honest about
+        /// what the writer actually knows.</summary>
+        public static void WriteJson(TextWriter writer, double[][] channels, string[] channelNames,
+            double sampleRateHz, double t0Seconds, string sourceDescription,
+            string[] channelUnits, Action<long> progress = null)
+        {
             if (writer == null) throw new ArgumentNullException("writer");
             int rows = Validate(channels, channelNames, sampleRateHz);
+            if (channelUnits != null && channelUnits.Length != channels.Length)
+                throw new ArgumentException("Channel units must match the channels array.", "channelUnits");
             RequireFiniteJsonNumbers(channels, t0Seconds); // no partial or non-standard JSON
             // The document's own head, at Json.Write's exact indentation.
             writer.Write('{');
@@ -172,6 +203,13 @@ namespace Enf.OcsFFT.Core.Signals
                 writer.Write(channels[c].Length.ToString(CultureInfo.InvariantCulture));
                 writer.Write(',');
                 writer.Write('\n'); IndentR67(writer, 3);
+                if (channelUnits != null)
+                {
+                    writer.Write("\"unit\": ");
+                    writer.Write(JsonString(string.IsNullOrWhiteSpace(channelUnits[c]) ? "V" : channelUnits[c].Trim()));
+                    writer.Write(',');
+                    writer.Write('\n'); IndentR67(writer, 3);
+                }
                 writer.Write("\"samples\": [");
                 for (int i = 0; i < rows; i++)
                 {

@@ -6090,6 +6090,15 @@ namespace Enf.OcsFFT.App.Views
             // than silently floored: a sticky band is a safety rail, and a
             // rail the operator thinks is set but is not is worse than no
             // rail at all.
+            //
+            // R667: AND THE EDGE FAMILY'S STALE TEXT IS NOT AN ERROR. The
+            // box is disabled there (UpdateTriggerFamilyControls), but its
+            // TEXT survives the family switch, and it is saved to and
+            // restored from the session. Because the holdoff box is parsed
+            // in this same unit, a leftover "1e" or "-0.2" refused the
+            // WHOLE live update — level, edge, holdoff — while the search
+            // builder beside it (fixed the same round) happily armed. The
+            // edge family now parses exactly what it uses: nothing here.
             if (next_trigType != 0 && TrigHystBox != null)
             {
                 next_trigHyst = Parse(TrigHystBox.Text, 0, ref error, "trigger hysteresis");
@@ -6097,6 +6106,10 @@ namespace Enf.OcsFFT.App.Views
                 {
                     error = "trigger hysteresis must be >= 0";
                 }
+            }
+            else
+            {
+                next_trigHyst = 0;   // the edge family's band is the coupling knob's
             }
             if (next_trigType == 0 && next_trigCoupling == TriggerCoupling.HfReject)
             {
@@ -6358,6 +6371,16 @@ namespace Enf.OcsFFT.App.Views
             // strip and the Vpp trend are the RUN's meters in this mode
             // too — they were built once per WINDOW and never reset.
             ResetAcquisitionMeters();
+            // R667: THE MASK RUN IS PER-RUN STATE TOO. Clear retired the
+            // buffers and the trace statistics but left the mask policy's
+            // verdict counts, its FAIL edge and the logged events on
+            // screen: the next capture's first verdict continued «run: N
+            // windows» from a run that Clear had just erased, and a fresh
+            // FAIL could be suppressed by the retired run's edge.
+            _maskPolicy.Reset();
+            _maskEvents = new MaskEventLog();
+            UpdateMaskRunStats();
+            UpdateMaskActionFeed();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
@@ -6913,7 +6936,21 @@ namespace Enf.OcsFFT.App.Views
                 ScopeChart.SetHorizontalGuides(NoGuideValues, NoGuideLabels, NoGuideAbove);
                 _trigMarkerOn = false;
             }
-            ScopeChart.SetTriggerTimeGuide(true, 0.0, "TRIG 0s");
+            // R667: THE GUIDE NAMED A TIME IT DID NOT KNOW. It was pinned
+            // to 0 s with the label "TRIG 0s" while DisplayTriggered builds
+            // the trace's origin as -pre/fs + XPos + the decimation group's
+            // centre: the trigger instant is XPos + groupCentre, not 0. An
+            // X-position knob at 25 ms therefore slid the trace 25 ms right
+            // and left the trigger line behind, labelling a sample that is
+            // no longer the trigger. The line now rides the same origin the
+            // trace does, and says the number it draws.
+            double trigGuideSeconds = XPosSeconds(ch) + _displayGroupCenterSeconds;
+            if (double.IsNaN(trigGuideSeconds) || double.IsInfinity(trigGuideSeconds))
+                trigGuideSeconds = 0.0;
+            ScopeChart.SetTriggerTimeGuide(true, trigGuideSeconds,
+                Math.Abs(trigGuideSeconds) < 1e-15
+                    ? "TRIG 0s"
+                    : "TRIG " + KnobFormat.Engineering(trigGuideSeconds, "s"));
             _trigMarkerOn = true;
 
             string note = offScreenMsgs.Count == 0 ? null
@@ -8722,6 +8759,19 @@ namespace Enf.OcsFFT.App.Views
             _displayGroupCenterSeconds = savedCentre; // older entry: do not borrow last live D
             _activeSampleRate = entry.SampleRateHz;
             _runAcqCensusToken = "";   // R282am: a replay carries no live acquisition law
+            // R667: THE REPLAY IS A NEW EXPERIMENT. BeginLiveView retires
+            // the FILE owner, but the run's own meters, statistics strip,
+            // trend ring, mask policy counters and logged mask events are
+            // per-RUN state and used to survive: after Clear, history load
+            // left the previous run's Vpp population in the strip and its
+            // mask verdict counters in «run: N windows», so a replay's
+            // first verdict continued a run that had ended. Reset them to
+            // the same clean slate Run/Clear install.
+            ResetAcquisitionMeters();
+            _maskPolicy.Reset();
+            _maskEvents = new MaskEventLog();
+            UpdateMaskRunStats();
+            UpdateMaskActionFeed();
             // R665: -1 IS THE CONTAINER'S "NO TRIGGER" SENTINEL, and the
             // replay used to flatten it into a claim. The session writer
             // stores TriggerIndex = -1 for a capture that carries no
@@ -14480,6 +14530,12 @@ namespace Enf.OcsFFT.App.Views
             _deepWindowFileSamples = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.Samples : null;
             _deepWindowFileRate = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.SampleRateHz : 0;
             for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
+            // R667: the acquisition strip and the trend ring are per-RUN
+            // statistics ("Vpp … since Run"). A file view installed its own
+            // meter window but left the previous LIVE run's population and
+            // its text strip on screen, so «CH1 Vpp 1.02±0.01 [1.00..1.04]
+            // n=240 since Run» sat beside a replay that never ran.
+            ResetAcquisitionMeters();
             if (_deepWindowFullRate)
             {
                 try
@@ -14810,8 +14866,20 @@ namespace Enf.OcsFFT.App.Views
             // to 0.02 V on a 10X probe -- a band that silently does
             // nothing, which is the exact failure R654's own summary warns
             // about.
-            double hyst = Parse(TrigHystBox.Text, 0, ref parseError, "trigger hysteresis");
-            if (parseError == null && hyst < 0) parseError = "trigger hysteresis must be >= 0";
+            // R667: THE BOX IS DISABLED ON THE EDGE FAMILY (R654: the edge
+            // band is the coupling knob's, not this one's), and
+            // TryReadTriggerOptions has skipped it there for the same
+            // reason. This builder parsed it unconditionally, so a leftover
+            // "1e" in the greyed-out box — or a negative band typed for a
+            // Window family and then abandoned — refused the WHOLE search
+            // with "trigger hysteresis" while the live trigger beside it
+            // armed happily. One control state, one parse.
+            double hyst = 0;
+            if (type != 0)
+            {
+                hyst = Parse(TrigHystBox.Text, 0, ref parseError, "trigger hysteresis");
+                if (parseError == null && hyst < 0) parseError = "trigger hysteresis must be >= 0";
+            }
             double lower = Parse(TrigLowerBox.Text, 0.1, ref parseError, "trigger lower level");
             double upper = Parse(TrigUpperBox.Text, 0.7, ref parseError, "trigger upper level");
             double pmin = Parse(PulseMinBox.Text, 0.0001, ref parseError, "pulse width");
@@ -15013,8 +15081,7 @@ namespace Enf.OcsFFT.App.Views
             long nowTicks = MonoClock.Ticks;
             if (immediate || MonoClock.MsBetween(_lastSignalStatsTicks, nowTicks) >= 180.0)
             {
-                _lastSignalStatsTicks = nowTicks;
-                UpdateTriggerSignalStats();
+                RefreshTriggerSignalStatsForControls();   // R667: stamp AND refresh, never one alone
             }
             UpdateSearchLiveBadge();
             if (_liveSearchActive && DisplayMode == 0 && _deepWindowFullRate && (!_running || _triggerMode))
@@ -15126,6 +15193,27 @@ namespace Enf.OcsFFT.App.Views
             InvalidateSearchForNewCriteria();
         }
 
+        /// <summary>R667: THE TRIGGER STRIP DID NOT FOLLOW ITS OWN KNOB —
+        /// and the throttle that was supposed to bound the refresh was a
+        /// ONE-WAY GATE. UpdateTriggerSignalStats prints the chosen
+        /// channel's fs, min/max, period and edges; it ran from the status
+        /// tick, the cursor refresh and the fit, never from the panel's own
+        /// change handler. Meanwhile _lastSignalStatsTicks was stamped by
+        /// RefreshOrInvalidateSearchForNewWindow WITHOUT calling the
+        /// refresh: that path consumed the 180 ms budget for a call it did
+        /// not make, so the next honest refresh (an immediate capture or a
+        /// cursor move) was skipped — the strip kept describing the
+        /// PREVIOUS capture's channel. One owner now does the stamping:
+        /// this method, which always refreshes when it stamps, and the
+        /// control handler, which additionally FORCES the refresh because
+        /// the operator just changed the thing the strip describes.
+        /// </summary>
+        private void RefreshTriggerSignalStatsForControls()
+        {
+            _lastSignalStatsTicks = MonoClock.Ticks;
+            UpdateTriggerSignalStats();
+        }
+
         private void RefuseTriggerSearch(string reason)
         {
             // A refusal must not leave earlier marks looking like a result
@@ -15163,11 +15251,42 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartSearchScan(bool isLiveRefresh)
         {
+            // R667: A REFUSAL MUST RETIRE THE MARKS ON SCREEN. Every gate
+            // in this method that returns without going through
+            // RefuseTriggerSearch (the stopped-HOLD refresh, a held display,
+            // an empty/decimated window on a live refresh) left the previous
+            // window's marks and badge exactly where they were: the status
+            // line said why the NEW scan could not run, while the OLD scan's
+            // marks still answered a window that is no longer on the glass.
+            // Retire on the way out, once, for all of them.
+            bool refused = true;
+            try
+            {
+                refused = !StartSearchScanCore(isLiveRefresh);
+            }
+            finally
+            {
+                if (refused) InvalidateSearchForNewWindow();
+            }
+        }
+
+        /// <summary>R667: the scan's body. Returns true when it actually
+        /// started a worker; every early return means "these marks are
+        /// stale".</summary>
+        private bool StartSearchScanCore(bool isLiveRefresh)
+        {
+            // R667: every `return false;` below means "no scan started", and the
+            // only exits that answer true are the one that hands the work
+            // to a worker. A live refresh that cannot run says so through
+            // the caller, which retires the old marks.
             if (!_running && _stopHoldRefreshPending)
             {
+                // A live cadence refresh must not keep trying through the
+                // pending gate; the queued redraw starts the next one.
+                if (isLiveRefresh) _liveSearchPending = true;
                 if (SearchStatusText != null)
                     SearchStatusText.Text = "Search: stopped HOLD view is refreshing — mark again after the redraw.";
-                return;
+                return false;
             }
             if (_running && _displayHold)
             {
@@ -15176,19 +15295,19 @@ namespace Enf.OcsFFT.App.Views
                 // explicitly refreshes the live search against the new view.
                 if (!isLiveRefresh && SearchStatusText != null)
                     SearchStatusText.Text = "Search: HOLD freezes the trace; release Hold to search the latest captured window.";
-                return;
+                return false;
             }
             if (_running && !_triggerMode)
             {
                 _liveSearchActive = false;
                 UpdateSearchLiveBadge();
                 RefuseTriggerSearch("Rolling has no fixed window to search - stop it, or switch to trigger mode (its window is stable while it runs).");
-                return;
+                return false;
             }
             if (DisplayMode != 0)
             {
                 RefuseTriggerSearch("Search needs the YT (time) display.");
-                return;
+                return false;
             }
             int searchChannel = TrigChannelCombo == null ? 0
                 : Math.Max(0, TrigChannelCombo.SelectedIndex);
@@ -15207,7 +15326,7 @@ namespace Enf.OcsFFT.App.Views
                     SearchStatusText.Text = "Search: selected channel has no samples in the current window.";
                 }
                 else RefuseTriggerSearch("Nothing to search yet - take a triggered window (Single) or load a capture first.");
-                return;
+                return false;
             }
             if (!_deepWindowFullRate)
             {
@@ -15217,7 +15336,7 @@ namespace Enf.OcsFFT.App.Views
                     InvalidateSearchForNewWindow();
                 }
                 else RefuseTriggerSearch("The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.");
-                return;
+                return false;
             }
             double[] scan = view;
             int scanOffset = 0;
@@ -15241,24 +15360,24 @@ namespace Enf.OcsFFT.App.Views
                 if (!_running && _loadedCapture != null)
                 {
                     RefuseTriggerSearch("Setup & hold requires a live/captured two-channel oscilloscope window (not available on single-channel file replay).");
-                    return;
+                    return false;
                 }
                 int dataChannel = ShDataChannelCombo == null ? 1 : Math.Max(0, ShDataChannelCombo.SelectedIndex);
                 if (dataChannel == searchChannel)
                 {
                     RefuseTriggerSearch("Setup & hold needs a distinct data channel (Data ch != Trigger Source).");
-                    return;
+                    return false;
                 }
                 if (!_quickPhaseVerifiedWirePair)
                 {
                     RefuseTriggerSearch("Setup & hold needs a verified paired clock/data capture; independent or unindexed windows cannot be compared.");
-                    return;
+                    return false;
                 }
                 double[] dataView = dataChannel < _deepWindow.Length ? _deepWindow[dataChannel] : null;
                 if (dataView == null || dataView.Length < 2)
                 {
                     RefuseTriggerSearch("Setup & hold data channel CH" + (dataChannel + 1).ToString(CultureInfo.InvariantCulture) + " has no captured samples yet.");
-                    return;
+                    return false;
                 }
                 double[] dataRec = dataChannel < _frozenRecord.Length ? _frozenRecord[dataChannel] : null;
                 dataScan = (scan != view && dataRec != null && dataRec.Length == scan.Length) ? dataRec : dataView;
@@ -15273,7 +15392,7 @@ namespace Enf.OcsFFT.App.Views
                     else
                     {
                         RefuseTriggerSearch("Clock and Data windows have different sample counts.");
-                        return;
+                        return false;
                     }
                 }
                 double clkLevel = Parse(TrigLevelBox.Text, 0, ref parseError, "clock level");
@@ -15289,7 +15408,7 @@ namespace Enf.OcsFFT.App.Views
                 if (parseError != null)
                 {
                     RefuseTriggerSearch(parseError);
-                    return;
+                    return false;
                 }
                 int edgeIdx = TrigEdgeCombo == null ? 0 : TrigEdgeCombo.SelectedIndex;
                 TriggerEdge clkEdge = edgeIdx == 1 ? TriggerEdge.Falling : edgeIdx == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
@@ -15302,7 +15421,7 @@ namespace Enf.OcsFFT.App.Views
                 catch (ArgumentException ex)
                 {
                     RefuseTriggerSearch(ex.Message);
-                    return;
+                    return false;
                 }
             }
             else
@@ -15312,7 +15431,7 @@ namespace Enf.OcsFFT.App.Views
             if (trigger == null || parseError != null)
             {
                 RefuseTriggerSearch(parseError ?? "The current trigger family could not be built.");
-                return;
+                return false;
             }
             IPairedStreamTrigger pairedTrigger = trigger as IPairedStreamTrigger;
             int[] seams = new int[0];
@@ -15332,7 +15451,7 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
             {
                 RefuseTriggerSearch(ex.Message);
-                return;
+                return false;
             }
             var segmented = (SegmentedTrigger)trigger;
 
@@ -15358,7 +15477,7 @@ namespace Enf.OcsFFT.App.Views
                 if (zoneError != null)
                 {
                     RefuseTriggerSearch("Zone: " + zoneError);
-                    return;
+                    return false;
                 }
                 condition = ZoneCondCombo.SelectedIndex == 1
                     ? ZoneCondition.MustNotEnter
@@ -15492,6 +15611,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }));
             });
+            return true;   // R667: a worker was started — the marks on screen are this scan's question
         }
 
         /// <summary>R665: the scan's answer, marshalled back to the UI
@@ -16203,6 +16323,12 @@ namespace Enf.OcsFFT.App.Views
             _mathTraceNote = null;
             if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _refDisplayNote = null; // the previous file/reference lines have left the live view
+            // R667: A FILE'S SESSION SETTINGS ARE NOT A LIVE RUN'S. Speed
+            // and memory depth were applied for the replay's window, but a
+            // live start kept them — the board then armed for a rate the
+            // depth was never chosen for (and the transfer budget with it).
+            // The operator's own saved dial value says which one to use.
+            _activeSampleRate = SelectedSampleRate();
             UpdateTraceNotices();
             _loadedFileName = null;
             _loadedBigPath = null;
@@ -16210,6 +16336,11 @@ namespace Enf.OcsFFT.App.Views
             _loadedBigHeader = null;
             _deepWindowFileStart = -1;
             _deepWindowFileSamples = null; _deepWindowFileRate = 0;
+            // R667: THE KNOWN FILE GAP LEDGER ENDED WITH THE FILE. Every
+            // file-owned copy of it is retired here, including the seam
+            // marker list the cursor gate reads — a live window that
+            // inherited a file's gap boundaries would offer "cursor readout
+            // unavailable" on a trace that has no gaps.
             _lazyDisplayFailed = false;
             ShowGoControls(false);
         }
@@ -18504,11 +18635,15 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>The freshest RAW data per channel (pre-transform volts).</summary>
+        /// <summary>R667: the selection plus each exported channel's OWN
+        /// unit, so CSV/JSON can label the columns honestly (a shunt
+        /// channel is amperes; a file is volts).</summary>
         private double[][] CollectExportChannels(out string[] names, out double fs,
-            out double t0, out string source, out string refusal)
+            out double t0, out string source, out string refusal, out string[] units)
         {
             fs = _activeSampleRate;
             t0 = 0.0;
+            units = new string[0];
             source = "";
             refusal = null;
             if (!_running && _stopHoldRefreshPending)
@@ -18528,6 +18663,7 @@ namespace Enf.OcsFFT.App.Views
                 refusal = FileExportRefusal(_loadedCapture.Samples.Length, 0, _loadedCapture.Samples.Length);
                 if (refusal != null) { names = new string[0]; return new double[0][]; }
                 names = new[] { "CH1" };
+                units = new[] { "V" };   // R667: file payload is analog volts
                 fs = _loadedCapture.SampleRateHz;
                 source = "file (payload checksum verified when loaded" + (_loadedCapture.Interrupted ? "; interrupted prefix" : "") + ") " + _loadedFileName;
                 return new double[][] { _loadedCapture.Samples };
@@ -18544,6 +18680,7 @@ namespace Enf.OcsFFT.App.Views
                 refusal = FileExportRefusal(_loadedBigCount, _deepWindowFileStart, _deepWindow[0].Length);
                 if (refusal != null) { names = new string[0]; return new double[0][]; }
                 names = new[] { "CH1" };
+                units = new[] { "V" };   // R667: file payload is analog volts
                 fs = _loadedCapture.SampleRateHz;
                 t0 = _lastWindowT0;
                 source = "file (deep; payload checksum not verified" + (_loadedCapture.Interrupted ? "; interrupted prefix" : "") + ") shown window " + _loadedFileName;
@@ -18551,6 +18688,7 @@ namespace Enf.OcsFFT.App.Views
             }
             var channels = new List<double[]>();
             var labels = new List<string>();
+            var unitLabels = new List<string>();   // R667: parallel to labels
             bool anyWindow = false;
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
@@ -18582,6 +18720,7 @@ namespace Enf.OcsFFT.App.Views
                     if (channels.Count == 0) firstPreOut = preOut;
                     channels.Add(window);
                     labels.Add("CH" + (ch + 1));
+                    unitLabels.Add(DisplayDataUnit(ch));   // R667
                 }
                 bool autoTail = string.Equals(_lastTriggerStatus, "AUTO (free-run)", StringComparison.Ordinal);
                 if (AutoExportPairIsUnverified(_lastTriggerStatus, channels.Count))
@@ -18649,11 +18788,13 @@ namespace Enf.OcsFFT.App.Views
                         if (deepSnapshot.Length == 0) continue;
                         channels.Add(deepSnapshot);
                         labels.Add("CH" + (ch + 1));
+                        unitLabels.Add(DisplayDataUnit(ch));   // R667
                     }
                 }
                 source = "rolling buffer (since Run)";
             }
             names = labels.ToArray();
+            units = unitLabels.ToArray();
             return channels.ToArray();
         }
 
@@ -18664,10 +18805,10 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "Export is still writing; wait for it to finish before starting another.";
                 return;
             }
-            string[] names;
+            string[] names, units;
             double fs, t0;
             string source, refusal;
-            double[][] channels = CollectExportChannels(out names, out fs, out t0, out source, out refusal);
+            double[][] channels = CollectExportChannels(out names, out fs, out t0, out source, out refusal, out units);
             if (channels.Length == 0)
             {
                 ConfigHint.Text = refusal ?? "Export: no data yet — Run, trigger, or open a .enfcap first.";
@@ -18700,6 +18841,9 @@ namespace Enf.OcsFFT.App.Views
             // waste (one full N x 8 bytes per channel — 40 MB each at 5M).
             double[][] snapshot = channels;
             var namesCopy = (string[])names.Clone();
+            // R667: the units travel with the snapshot — the writer names
+            // the column from what the data ARE, not from a default.
+            var unitsCopy = units == null ? new string[0] : (string[])units.Clone();
             string path = dialog.FileName;
             double rate = fs, origin = t0;
             string src = source;
@@ -18808,12 +18952,12 @@ namespace Enf.OcsFFT.App.Views
                             if (json)
                             {
                                 ScopeExport.WriteJson(exportWriterR67, snapshot, namesCopy, rate, origin, src,
-                                    delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
+                                    unitsCopy, delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
                             }
                             else
                             {
                                 ScopeExport.WriteCsv(exportWriterR67, snapshot, namesCopy, rate, origin,
-                                    delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
+                                    unitsCopy, delegate (long doneR67) { ExportProgressR67(generation, doneR67); });
                             }
                         }
                     }
@@ -19933,6 +20077,24 @@ namespace Enf.OcsFFT.App.Views
                     _maskParseError = "line " + lineNumber + ": start must be < end and min <= max.";
                     return;
                 }
+                // R667: A BAND NO SAMPLE CAN WEAR IS NOT A MASK. The
+                // constructor checks finiteness and ORDER only, so
+                // "1e308, 1e308+1e300, ..." or a band narrower than the
+                // smallest representable gap at that time passed as VALID
+                // and then judged every sample outside — a green PASS over
+                // an empty band, which is the vacuous-verdict failure the
+                // mask is supposed to refuse. The editor's own units run
+                // 1e-9..1e9; a segment outside that, or a span whose two
+                // ends are the same double, cannot be reached by a trace.
+                if (Math.Abs(start) > 1e9 || Math.Abs(end) > 1e9
+                    || Math.Abs(min) > 1e12 || Math.Abs(max) > 1e12
+                    || !(end - start > 0) || !(max - min >= 0))
+                {
+                    _maskValid = false;
+                    _maskParseError = "line " + lineNumber
+                        + ": bounds are outside the representable range (|t| <= 1e9 s, |v| <= 1e12) or collapse to a zero-width span — no sample could be judged.";
+                    return;
+                }
                 if (_maskSegments.Count > 0 && start < _maskSegments[_maskSegments.Count - 1].EndSeconds)
                 {
                     _maskValid = false;
@@ -20310,6 +20472,25 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>R667: retire the mask-fail save queue at close. The
+        /// worker stops at its next gate and the queued jobs are dropped
+        /// (their paths were already announced, so nothing is silently
+        /// invented); returns how many were abandoned.</summary>
+        private int RetireMaskSaveQueueR667()
+        {
+            int dropped = 0;
+            lock (_maskSaveGateR67)
+            {
+                if (_maskSaveQueueR67 != null)
+                {
+                    dropped = _maskSaveQueueR67.Count;
+                    _maskSaveQueueR67.Clear();
+                }
+                _maskSaveWorkerRunningR67 = false;   // no new job may start a worker after close
+            }
+            return dropped;
+        }
+
         /// <summary>R67 (S8-04): the mask-fail save WORKER — drains the
         /// queue in order on one background thread; the UI thread pays
         /// microseconds per verdict, never the disk. A failed write
@@ -20478,8 +20659,16 @@ namespace Enf.OcsFFT.App.Views
                 ends[i] = _maskSegments[i].EndSeconds + maskX;
                 labels[i] = "mask " + (i + 1);
             }
-            ScopeChart.SetRegionMarkers(starts, ends, labels);
+            // R667: the mask's bands are the MASK's regions. The old call
+            // was the chart's unnamed set, so this window's band family and
+            // any other region family shared one slot — and the clear path
+            // below used ClearRegionMarkers(), which drops whatever was
+            // there whoever set it. The family is owned by name now.
+            ScopeChart.SetRegionMarkers(MaskRegionOwner, starts, ends, labels);
         }
+
+        /// <summary>R667: the mask's region-marker family name.</summary>
+        private const string MaskRegionOwner = "scope.mask";
 
         private void ClearMaskOverlay(string note)
         {
@@ -20487,7 +20676,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 ScopeChart.ClearLine(MaskOverlayLine);
                 ScopeChart.ClearPointMarkers("scope.mask-fail");
-                ScopeChart.ClearRegionMarkers();
+                ScopeChart.ClearRegionMarkers(MaskRegionOwner);
             }
             _maskOverlaySignature = "";
             if (MaskStatusText != null)
@@ -20836,7 +21025,7 @@ namespace Enf.OcsFFT.App.Views
         private bool ReadAutoSetRingTail(int ch, double baseRateHz,
             out double[] scan, out int scan0, out int scan1, out double effectiveRateHz)
         {
-            const int MaxScan = 65536;
+            const int MaxScan = AutoSetScanMax;
             scan = null; scan0 = 0; scan1 = -1; effectiveRateHz = baseRateHz;
             lock (_deepContinuityGate)
             {
@@ -20866,7 +21055,7 @@ namespace Enf.OcsFFT.App.Views
         private bool ReadAutoSetFileTail(int ch, double baseRateHz,
             out double[] scan, out int scan0, out int scan1, out double effectiveRateHz)
         {
-            const int MaxScan = 65536;
+            const int MaxScan = AutoSetScanMax;
             scan = null; scan0 = 0; scan1 = -1; effectiveRateHz = baseRateHz;
             if (ch != 0 || !_deepWindowFullRate || _deepWindowFileStart < 0
                 || _deepWindow == null || _deepWindow[0] == null
@@ -20897,7 +21086,7 @@ namespace Enf.OcsFFT.App.Views
         private bool ReadAutoSetScan(int ch, bool preferRing, double baseRateHz, bool fullRate,
             out double[] scan, out int scan0, out int scan1, out double effectiveRateHz)
         {
-            const int MaxScan = 65536;
+            const int MaxScan = AutoSetScanMax;
             scan = null;
             scan0 = 0;
             scan1 = -1;
@@ -21014,6 +21203,12 @@ namespace Enf.OcsFFT.App.Views
             return false;
         }
 
+        /// <summary>R667: the AUTO-set scan budget — one constant for the
+        /// three extractors, because the planner's honesty rule (a strided
+        /// view cannot establish a period) has to compare against the same
+        /// number the extractors apply.</summary>
+        private const int AutoSetScanMax = 65536;
+
         private void OnFullAutoSet(object sender, RoutedEventArgs e)
         {
             if (!_running && IsLazyFileCapture && !_deepWindowFullRate)
@@ -21051,6 +21246,17 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // R667: A STRIDED SCAN IS NOT A WAVEFORM. When the record is
+            // longer than the scan budget the extractor keeps every k-th
+            // sample and reports the halved rate — honest for the VERTICAL
+            // half (min/max survive a stride) but not for the period: the
+            // stride aliases the signal, so a 400 Hz tone inside a 100 kS/s
+            // record is measured at whatever frequency the decimated grid
+            // happens to fold it to (the R654 planner then chooses a
+            // time/div and parks the trigger for a signal that is not on
+            // the glass). The vertical plan still applies; the horizontal
+            // half is refused with the reason, and it says how to get it.
+            bool stridedScan = scanRate < fs * 0.999;
             AutoSetPlan plan = AutoSet.Plan(scan, scan0, scan1, scanRate,
                 VdivValues, SdivLadderValues, 10.0, 8.0);
             if (plan.VdivIndex < 0)
@@ -21058,6 +21264,13 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "Full auto-set: " + plan.Reason;
                 return;
             }
+            if (stridedScan)
+                plan.TimeDivIndex = -1;   // leave the operator's time base alone
+            string strideNote = stridedScan
+                ? " — horizontal half skipped: the record is longer than the "
+                  + AutoSetScanMax.ToString(CultureInfo.InvariantCulture)
+                  + "-sample scan budget, so the strided view cannot establish a period (Go to sample / a shorter window does)."
+                : null;
 
             // Reset any manual mouse zoom/pan so the auto-scaled waveform lands cleanly on screen.
             _viewLocked = false;
@@ -21143,7 +21356,8 @@ namespace Enf.OcsFFT.App.Views
             string note = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " — " + plan.Reason
                 + (extraAdjusted > 0
                     ? " (+" + extraAdjusted.ToString(CultureInfo.InvariantCulture) + " other channel(s) synced)"
-                    : "");
+                    : "")
+                + (strideNote ?? "");
 
             note += "  ·  Primary scan uses at most the latest 65,536 full-rate points and starts after the latest known gap. Long periods may be unresolved.";
 
@@ -22196,7 +22410,9 @@ namespace Enf.OcsFFT.App.Views
             // drawn under the old criteria are now retired here (no-op
             // unless the search's own fingerprint actually moved).
             InvalidateSearchForNewCriteria();
-            UpdateTriggerSignalStats();
+            // R667: the panel's own change handler is where the strip must
+            // follow the knob (see RefreshTriggerSignalStatsForControls).
+            RefreshTriggerSignalStatsForControls();
             // R282u (the dead-code census — his «کدهایی که اعمال نمیشن»):
             // the pulse-condition row's OWN refresh law existed as a
             // handler (OnPulseCondChanged) but NO combo was wired to it —
@@ -22879,10 +23095,16 @@ namespace Enf.OcsFFT.App.Views
             }
             if (userRequested)
             {
-                string summary = "Trigger fitted to CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
-                    + " signal (" + FormatTrigVolt(minV) + " .. " + FormatTrigVolt(maxV) + " V @ "
-                    + KnobFormat.Engineering(fs, "S/s") + ")"
-                    + (familyFitNote != null ? " — " + familyFitNote : ".");
+                // R667: the fit summary reports the channel's own unit and
+                // never invents a level from an all-gap window.
+                string fitUnit = DisplayDataUnit(ch);
+                string summary = double.IsNaN(minV)
+                    ? "Trigger fit refused: CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                        + " holds no finite sample — gaps are not measurements."
+                    : "Trigger fitted to CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                        + " signal (" + FormatTrigVolt(minV) + " .. " + FormatTrigVolt(maxV) + " " + fitUnit + " @ "
+                        + KnobFormat.Engineering(fs, "S/s") + ")"
+                        + (familyFitNote != null ? " — " + familyFitNote : ".");
                 _lastFitSummaryNote = summary;
                 if (ConfigHint != null) ConfigHint.Text = summary;
             }
@@ -23100,13 +23322,31 @@ namespace Enf.OcsFFT.App.Views
             out double riseS, out double fallS, out double posPulseS, out double negPulseS,
             out double periodS, out int crossings)
         {
-            minV = samples[0];
-            maxV = samples[0];
-            for (int i = 1; i < samples.Length; i++)
+            // R667: A NON-FINITE SAMPLE IS NOT A MEASUREMENT. The old seed
+            // `min = max = samples[0]` and the two range comparisons took
+            // whatever sat at index 0 — a NaN readout window (an all-gap
+            // slice, a saturated device word, a hand-edited capture) left
+            // min/max/… all NaN and every later comparison false, so the
+            // panel printed «NaN..NaN V (mid NaN V)» and the fit wrote NaN
+            // thresholds into the trigger boxes. Scan the finite observation
+            // only, and say so when there is none (the callers below).
+            minV = double.PositiveInfinity;
+            maxV = double.NegativeInfinity;
+            int finite = 0;
+            for (int i = 0; i < samples.Length; i++)
             {
                 double v = samples[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
                 if (v < minV) minV = v;
                 if (v > maxV) maxV = v;
+                finite++;
+            }
+            if (finite == 0)
+            {
+                minV = maxV = midV = lo20 = hi80 = double.NaN;
+                riseS = fallS = posPulseS = negPulseS = periodS = 0.0;
+                crossings = 0;
+                return;
             }
             double span = maxV - minV;
             midV = 0.5 * (minV + maxV);
@@ -23125,10 +23365,20 @@ namespace Enf.OcsFFT.App.Views
             double posSum = 0; int posCount = 0;
             double negSum = 0; int negCount = 0;
             double band = 0.02 * span;
-            bool above = samples[0] >= midV;
-            for (int i = 1; i < samples.Length; i++)
+            bool above = false;
+            int first = -1;
+            for (int i = 0; i < samples.Length; i++)
             {
                 double v = samples[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                first = i;
+                above = v >= midV;
+                break;
+            }
+            for (int i = first + 1; i < samples.Length; i++)
+            {
+                double v = samples[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
                 if (!above && v >= midV + band)
                 {
                     above = true;
@@ -23149,9 +23399,22 @@ namespace Enf.OcsFFT.App.Views
             if (posCount > 0) posPulseS = posSum / posCount;
             if (negCount > 0) negPulseS = negSum / negCount;
 
-            double rMs, fMs;
-            if (FirstTransitionSpanMs(samples, fs, lo20, hi80, true, out rMs)) riseS = rMs * 0.001;
-            if (FirstTransitionSpanMs(samples, fs, lo20, hi80, false, out fMs)) fallS = fMs * 0.001;
+            // R667: the transition search can only read a contiguous finite
+            // run; a first sample that is a gap must not become a crossing.
+            if (first >= 0 && first < samples.Length - 1
+                && !IsNonFinite(samples, first))
+            {
+                double rMs, fMs;
+                if (FirstTransitionSpanMs(samples, fs, lo20, hi80, true, out rMs)) riseS = rMs * 0.001;
+                if (FirstTransitionSpanMs(samples, fs, lo20, hi80, false, out fMs)) fallS = fMs * 0.001;
+            }
+        }
+
+        /// <summary>R667: non-finite at an index (the summary's gap law).</summary>
+        private static bool IsNonFinite(double[] samples, int index)
+        {
+            return samples == null || index < 0 || index >= samples.Length
+                || double.IsNaN(samples[index]) || double.IsInfinity(samples[index]);
         }
 
         private void UpdateTriggerSignalStats(double sampleRateOverride = 0, double[] samplesOverride = null)
@@ -23174,11 +23437,23 @@ namespace Enf.OcsFFT.App.Views
             int crossings;
             MeasureSignalSummary(samples, fs, out minV, out maxV, out midV, out lo20, out hi80,
                 out riseS, out fallS, out posPulseS, out negPulseS, out periodS, out crossings);
+            // R667: the strip names the channel's OWN unit (a shunt channel
+            // is amperes, a file is volts) and never prints a number it does
+            // not have: an all-gap window says "no finite sample".
+            string statUnit = DisplayDataUnit(ch);
+            if (double.IsNaN(minV) || double.IsNaN(maxV))
+            {
+                TriggerSignalStatsText.Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                    + " · fs=" + KnobFormat.Engineering(fs, "S/s")
+                    + " · no finite sample in the current window (gaps are not measurements).";
+                TriggerParamHintText.Text = "1 sample = " + KnobFormat.Engineering(1.0 / fs, "s") + ".";
+                return;
+            }
             string info = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                 + " · fs=" + KnobFormat.Engineering(fs, "S/s")
                 + " · " + minV.ToString("0.###", CultureInfo.InvariantCulture)
-                + ".." + maxV.ToString("0.###", CultureInfo.InvariantCulture) + " V"
-                + " (mid " + midV.ToString("0.###", CultureInfo.InvariantCulture) + " V)";
+                + ".." + maxV.ToString("0.###", CultureInfo.InvariantCulture) + " " + statUnit
+                + " (mid " + midV.ToString("0.###", CultureInfo.InvariantCulture) + " " + statUnit + ")";
             if (periodS > 0) info += " · f≈" + KnobFormat.Engineering(1.0 / periodS, "Hz");
             if (riseS > 0) info += " · tr=" + KnobFormat.Engineering(riseS, "s");
             if (fallS > 0) info += " · tf=" + KnobFormat.Engineering(fallS, "s");
@@ -23571,12 +23846,30 @@ namespace Enf.OcsFFT.App.Views
             _searchCriteria = null;
             ScopeChart.ClearAll();
             _maskOverlaySignature = ""; // ClearAll also retires the mask geometry.
+            // R667: ClearAll retires traces, points and regions — NOT the
+            // panel's own guides. The trigger level guide, its hysteresis
+            // pair and the "TRIG 0s" line are chart state owned here, and
+            // an empty graticule wearing a 2.5 V threshold and a trigger
+            // origin is the panel claiming a capture it no longer has.
+            ScopeChart.ClearHorizontalGuides();
+            ScopeChart.SetTriggerTimeGuide(false, 0.0, string.Empty);
+            _trigMarkerOn = false;
+            _trigLevelTraceNote = null;
+            UpdateTraceNotices();
             ResetDisplayBuffers();
             ResetAcquisitionMeters();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
             }
+            // R667: An empty graticule has no mask episodes, no logged
+            // verdicts and no acquisition population. They belonged to the
+            // capture Clear just discarded; the next run starts its own
+            // bookkeeping (the same three resets Run installs).
+            _maskPolicy.Reset();
+            _maskEvents = new MaskEventLog();
+            UpdateMaskRunStats();
+            UpdateMaskActionFeed();
             // Clear retires both reference owners, not only the file-backed
             // line. Otherwise a later capture can resurrect an old Ref A.
             _refA = null;
@@ -23827,6 +24120,31 @@ namespace Enf.OcsFFT.App.Views
             _fileZoomPyramid.Dispose();
             RetireReferenceRead();   // a closed window owns no reference read or late delivery
             StopScopeLogger();   // async flush/export off UI thread
+            // R667: THE SAVED MASK EVIDENCE OUTLIVED THE WINDOW. The
+            // mask-fail writer is a background queue started by the LAST
+            // FAIL; nothing on the close path drained it or retired it, so
+            // (a) a job still queued when the window closed was written by
+            // a worker owned by a dead window, and (b) its completion
+            // marshalled ConfigHint/UpdateMaskActionFeed back onto the
+            // closing dispatcher. Retire the queue as one operation and
+            // say how many writes were abandoned rather than dropping
+            // them silently.
+            int maskJobsDroppedR667 = RetireMaskSaveQueueR667();
+            if (maskJobsDroppedR667 > 0)
+                Log.Info("Scope closed: " + maskJobsDroppedR667.ToString(CultureInfo.InvariantCulture)
+                    + " queued mask-fail write(s) abandoned (the window is gone; their paths were announced and never written).");
+            // R667: a window that closes mid-export leaves its gate latched
+            // — the next scope window (same process) inherited nothing but
+            // the hint text, while the worker's finally block still posted
+            // to this dead dispatcher. The generation bump retires those
+            // posts; the flag is cleared on the UI thread that owns it.
+            System.Threading.Interlocked.Increment(ref _exportGeneration);
+            _exportInFlight = false;
+            // R667: the inspect freeze is window state too. A reopened
+            // scope seeded its badge and its pan/zoom gates from a field
+            // that only the old window's events ever changed.
+            _viewLocked = false;
+            _displayHold = false;
             StopRunDevice();       // R115: never leak a device on close
             // R8-2 (the audit's close-path item): the close path NEVER
             // blocks the UI on the board's teardown — the old
@@ -23906,25 +24224,49 @@ namespace Enf.OcsFFT.App.Views
                     string numPart = trimmed.Substring(0, split);
                     string unitPart = trimmed.Substring(split);
                     double mult = 0.0;
+                    // R667: THE SUFFIX TABLE WAS TWO TABLES IN ONE.
+                    //   * "mV" and "MV" both folded to 1e-3 because the
+                    //     millivolt test used OrdinalIgnoreCase: typing the
+                    //     megavolt spelling bought a thousandth.
+                    //   * a bare "m" was 1e-3 while a bare "M" was 1e6, so
+                    //     the SAME KEY AT A DIFFERENT SHIFT was silent.
+                    // The table is case-exact for the single-letter
+                    // prefixes now ("m" milli, "M" mega, "k" kilo), and a
+                    // unit whose letter is not one of the field's own
+                    // dimensions is REFUSED rather than guessed. A value
+                    // pair that overflows is refused too, before it can
+                    // become an Infinity threshold.
+                    string fieldName = field ?? string.Empty;
+                    bool timeField = fieldName.IndexOf("time", StringComparison.OrdinalIgnoreCase) >= 0
+                        || fieldName.IndexOf("width", StringComparison.OrdinalIgnoreCase) >= 0
+                        || fieldName.IndexOf("hold", StringComparison.OrdinalIgnoreCase) >= 0
+                        || fieldName.IndexOf("setup", StringComparison.OrdinalIgnoreCase) >= 0
+                        || fieldName.IndexOf("pulse", StringComparison.OrdinalIgnoreCase) >= 0
+                        || fieldName.IndexOf("glitch", StringComparison.OrdinalIgnoreCase) >= 0
+                        || fieldName.IndexOf("zone", StringComparison.OrdinalIgnoreCase) >= 0;
                     if (unitPart.Equals("ns", StringComparison.OrdinalIgnoreCase)) mult = 1e-9;
                     else if (unitPart.Equals("us", StringComparison.OrdinalIgnoreCase)
                         || unitPart.Equals("\u00b5s", StringComparison.OrdinalIgnoreCase)
                         || unitPart.Equals("\u03bcs", StringComparison.OrdinalIgnoreCase)
                         || unitPart.Equals("u", StringComparison.OrdinalIgnoreCase)) mult = 1e-6;
-                    else if (unitPart.Equals("ms", StringComparison.OrdinalIgnoreCase)
-                        || unitPart.Equals("mv", StringComparison.OrdinalIgnoreCase)
-                        || unitPart.Equals("m", StringComparison.Ordinal)) mult = 1e-3;
+                    else if (unitPart.Equals("ms", StringComparison.OrdinalIgnoreCase)) mult = 1e-3;
                     else if (unitPart.Equals("s", StringComparison.OrdinalIgnoreCase)
-                        || unitPart.Equals("v", StringComparison.OrdinalIgnoreCase)
-                        || unitPart.Equals("hz", StringComparison.OrdinalIgnoreCase)) mult = 1.0;
+                        || unitPart.Equals("V", StringComparison.Ordinal)
+                        || unitPart.Equals("v", StringComparison.Ordinal))
+                        mult = 1.0;
+                    else if (unitPart.Equals("hz", StringComparison.OrdinalIgnoreCase)) mult = 1.0;
                     else if (unitPart.Equals("k", StringComparison.OrdinalIgnoreCase)
                         || unitPart.Equals("khz", StringComparison.OrdinalIgnoreCase)) mult = 1e3;
                     else if (unitPart.Equals("mhz", StringComparison.OrdinalIgnoreCase)
                         || unitPart.Equals("M", StringComparison.Ordinal)) mult = 1e6;
+                    else if (unitPart.Equals("mV", StringComparison.Ordinal)) mult = 1e-3;
+                    else if (unitPart.Equals("MV", StringComparison.Ordinal)) mult = 1e6;
+                    else if (unitPart.Equals("m", StringComparison.Ordinal)) mult = timeField ? 1e-3 : 0.0;
                     if (mult > 0.0 && double.TryParse(numPart, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
                         && !double.IsNaN(value) && !double.IsInfinity(value))
                     {
-                        return value * mult;
+                        double scaled = value * mult;
+                        if (!double.IsNaN(scaled) && !double.IsInfinity(scaled)) return scaled;
                     }
                 }
             }
