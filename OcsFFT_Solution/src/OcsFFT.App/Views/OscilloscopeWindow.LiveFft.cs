@@ -70,6 +70,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly double[][] _scopeFftReadBuf = new double[2][];
         private readonly long[] _scopeFftLastWritten = new long[2];
         private long _scopeFftLastRunId = -1;
+        private object _scopeFftLastFeedEpoch;
         private double _scopeFftLastFs;
         private bool _scopeFftClosed;
 
@@ -128,7 +129,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnExternalLiveFftResultPublished(int channel, ScopeTapHub.LiveFftChannelSnapshot snap)
         {
-            if (_scopeFftClosed || snap == null) return;
+            if (_scopeFftClosed || snap == null
+                || !object.ReferenceEquals(ScopeTapHub.GetLiveFftSnapshot(channel), snap)) return;
             LogScopeFft(channel, snap); // enqueue only; no disk or export on the FFT worker
             if (Dispatcher.CheckAccess())
                 UpdateScopeFftSnapshotUi(channel, snap);
@@ -142,6 +144,11 @@ namespace Enf.OcsFFT.App.Views
         private void ApplyLiveFftConfigToScopeUi(ScopeTapHub.LiveFftConfig cfg)
         {
             if (cfg == null) return;
+            if (_scopeFftLastConfigVersion != cfg.Version)
+            {
+                _scopeFftLastWritten[0] = 0;
+                _scopeFftLastWritten[1] = 0;
+            }
             _scopeFftLastConfigVersion = cfg.Version;
             _scopeFftUiSyncing = true;
             try
@@ -330,12 +337,18 @@ namespace Enf.OcsFFT.App.Views
                 UpdateScopeFftStatusLine(cfg, header);
                 return;
             }
-            if (_scopeFftLastRunId != header.RunId || Math.Abs(_scopeFftLastFs - header.SampleRateHz) > 1e-9)
+            if (_scopeFftLastRunId != header.RunId || Math.Abs(_scopeFftLastFs - header.SampleRateHz) > 1e-9
+                || !object.ReferenceEquals(_scopeFftLastFeedEpoch, header.MsoFeedEpoch))
             {
                 _scopeFftLastRunId = header.RunId;
+                _scopeFftLastFeedEpoch = header.MsoFeedEpoch;
                 _scopeFftLastFs = header.SampleRateHz;
                 _scopeFftLastWritten[0] = 0;
                 _scopeFftLastWritten[1] = 0;
+                // No new spectrum exists yet. Retire the old run's text
+                // and preview immediately instead of leaving a plausible
+                // number on screen through the next FFT warm-up.
+                if (_optionsTab == 4) RefreshScopeFftTabUi();
                 if (_scopeFftTimer != null)
                 {
                     int targetMs = ScopeFftCadenceMs(cfg.BlockSize, header.SampleRateHz);
@@ -351,8 +364,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 try
                 {
-                    ScopeTapRunHeader h = ScopeTapHub.Current;
-                    if (h == null || h.SampleRateHz <= 0) return;
+                    ScopeTapRunHeader h = header;
+                    if (h == null || h.SampleRateHz <= 0
+                        || !object.ReferenceEquals(ScopeTapHub.Current, h)) return;
 
                     SpectrumEligibilityVerdict verdict = SpectrumEligibility.Evaluate(h.Provenance);
                     if (!verdict.SpectrumAllowed)
@@ -370,7 +384,7 @@ namespace Enf.OcsFFT.App.Views
                                 Sequence = Interlocked.Increment(ref _scopeFftSeq),
                                 TimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp(),
                                 StatusNote = verdict.RepresentationName + " — " + verdict.Reason
-                            });
+                            }, h, cfg.Version);
                         }
                         return;
                     }
@@ -416,7 +430,6 @@ namespace Enf.OcsFFT.App.Views
                         int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
                         int minWarmup = triggered ? 16 : Math.Min(wanted, 4096);
                         if (got < minWarmup) continue;
-                        _scopeFftLastWritten[ch] = chWritten;
 
                         int analyzeN = LargestPowerOfTwoLE(got);
                         double[] input = buf;
@@ -467,7 +480,8 @@ namespace Enf.OcsFFT.App.Views
                                 ? (res.NonFiniteSamples.ToString(CultureInfo.InvariantCulture) + " non-finite samples")
                                 : (h.Mode ?? "live")
                         };
-                        ScopeTapHub.PublishLiveFftSnapshot(ch, snap);
+                        if (ScopeTapHub.PublishLiveFftSnapshot(ch, snap, h, cfg.Version))
+                            AcknowledgeScopeFftSnapshot(h, cfg.Version, ch, chWritten, snap);
                     }
                 }
                 catch (Exception ex)
@@ -479,6 +493,22 @@ namespace Enf.OcsFFT.App.Views
                     Interlocked.Exchange(ref _scopeFftBusy, 0);
                 }
             });
+        }
+
+        /// <summary>The written cursor is UI-owned. A worker that finishes
+        /// after a config edit must not undo the UI's zero-reset and prevent
+        /// a stopped buffer from ever being recomputed with new settings.</summary>
+        private void AcknowledgeScopeFftSnapshot(ScopeTapRunHeader owner, long configVersion,
+            int channel, long written, ScopeTapHub.LiveFftChannelSnapshot snap)
+        {
+            if (_scopeFftClosed || Dispatcher.HasShutdownStarted) return;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_scopeFftClosed || !object.ReferenceEquals(ScopeTapHub.Current, owner)
+                    || ScopeTapHub.GetLiveFftConfig().Version != configVersion
+                    || !object.ReferenceEquals(ScopeTapHub.GetLiveFftSnapshot(channel), snap)) return;
+                if (written > _scopeFftLastWritten[channel]) _scopeFftLastWritten[channel] = written;
+            }));
         }
 
         private static void ComputeFastLiveDistortionMetrics(SpectrumResult res,
@@ -605,6 +635,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateScopeFftSnapshotUi(int channel, ScopeTapHub.LiveFftChannelSnapshot snap)
         {
+            if (!object.ReferenceEquals(ScopeTapHub.GetLiveFftSnapshot(channel), snap)) return;
             UpdateChannelMetricText(channel, snap);
             if (_optionsTab != 4) return;
             ScopeTapHub.LiveFftConfig cfg = ScopeTapHub.GetLiveFftConfig();

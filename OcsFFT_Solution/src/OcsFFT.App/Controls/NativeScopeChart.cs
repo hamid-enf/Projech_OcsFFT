@@ -84,6 +84,9 @@ namespace Enf.OcsFFT.App.Controls
             public double[] BucketMin;
             public double[] BucketMax;
             public bool[] BucketHas;
+            // A non-finite code inside an otherwise populated pixel must
+            // still break the line; extrema alone cannot represent a gap.
+            public bool[] BucketGap;
             public int BucketCount;
             public double BucketLeftX;
             public double BucketRightX;
@@ -164,6 +167,7 @@ namespace Enf.OcsFFT.App.Controls
         private readonly double[][] _mirrorTileMin = new double[LineCount][];
         private readonly double[][] _mirrorTileMax = new double[LineCount][];
         private readonly bool[][] _mirrorTileHas = new bool[LineCount][];
+        private readonly bool[][] _mirrorTileGap = new bool[LineCount][];
         private readonly bool[][] _mirrorTileDirty = new bool[LineCount][];
         private readonly bool[] _sharedStaticMirror = new bool[LineCount];
         /// <summary>Opt-in for immutable, UI-owned finite captures. Readout and
@@ -1076,6 +1080,7 @@ namespace Enf.OcsFFT.App.Controls
                 _mirrorTileMin[line] = new double[tiles];
                 _mirrorTileMax[line] = new double[tiles];
                 _mirrorTileHas[line] = new bool[tiles];
+                _mirrorTileGap[line] = new bool[tiles];
                 _mirrorTileDirty[line] = new bool[tiles];
                 for (int i = 0; i < tiles; i++) _mirrorTileDirty[line][i] = true;
             }
@@ -1083,16 +1088,22 @@ namespace Enf.OcsFFT.App.Controls
             {
                 int begin = tile * MirrorTileSize;
                 double low = double.PositiveInfinity, high = double.NegativeInfinity;
+                bool gap = false;
                 for (int i = begin; i < begin + MirrorTileSize; i++)
                 {
                     double value = ring[i];
-                    if (double.IsNaN(value) || double.IsInfinity(value)) continue;
+                    if (double.IsNaN(value) || double.IsInfinity(value))
+                    {
+                        gap = true;
+                        continue;
+                    }
                     if (value < low) low = value;
                     if (value > high) high = value;
                 }
                 _mirrorTileMin[line][tile] = low;
                 _mirrorTileMax[line][tile] = high;
                 _mirrorTileHas[line][tile] = low <= high;
+                _mirrorTileGap[line][tile] = gap;
                 _mirrorTileDirty[line][tile] = false;
             }
             has = _mirrorTileHas[line][tile];
@@ -1122,7 +1133,8 @@ namespace Enf.OcsFFT.App.Controls
 
         private void FoldMirrorRangeLocked(int line, double[] ring, long g0, long g1,
             MirrorEpoch ep, double left, double invSpan, int bucketCount,
-            double[] bx, double[] bmin, double[] bmax, bool[] bhas, ref int filled)
+            double[] bx, double[] bmin, double[] bmax, bool[] bhas,
+            bool[] bgap, ref int filled)
         {
             long g = g0;
             while (g <= g1)
@@ -1145,6 +1157,7 @@ namespace Enf.OcsFFT.App.Controls
                         bool has; double low, high;
                         ReadMirrorTileLocked(line, ring, slot / MirrorTileSize,
                             out has, out low, out high);
+                        if (_mirrorTileGap[line][slot / MirrorTileSize]) bgap[b] = true;
                         if (has) AddMirrorBucket(b, left, invSpan, low, high,
                             bx, bmin, bmax, bhas, ref filled);
                         g += MirrorTileSize;
@@ -1155,11 +1168,15 @@ namespace Enf.OcsFFT.App.Controls
                 for (int j = 0; j < n; j++)
                 {
                     double y = ring[slot + j];
-                    if (double.IsNaN(y) || double.IsInfinity(y)) continue;
                     double px = ep.X0 + (g + j - ep.Start) * ep.Dx;
                     int bin = (int)((px - left) * invSpan);
                     if (bin < 0) bin = 0;
                     if (bin >= bucketCount) bin = bucketCount - 1;
+                    if (double.IsNaN(y) || double.IsInfinity(y))
+                    {
+                        bgap[bin] = true;
+                        continue;
+                    }
                     AddMirrorBucket(bin, left, invSpan, y, y,
                         bx, bmin, bmax, bhas, ref filled);
                 }
@@ -1229,6 +1246,7 @@ namespace Enf.OcsFFT.App.Controls
                 lr.BucketMin = new double[maxBuckets];
                 lr.BucketMax = new double[maxBuckets];
                 lr.BucketHas = new bool[maxBuckets];
+                lr.BucketGap = new bool[maxBuckets];
             }
 
             double latestX = 0.0;
@@ -1318,6 +1336,7 @@ namespace Enf.OcsFFT.App.Controls
                     // tiles, never sparse picks that alias a periodic tone.
                     outCount = maxBuckets;
                     Array.Clear(lr.BucketHas, 0, maxBuckets);
+                    Array.Clear(lr.BucketGap, 0, maxBuckets);
                     double invSpan = maxBuckets / windowSeconds;
 
                     for (int ei = 0; ei < epCount; ei++)
@@ -1336,7 +1355,17 @@ namespace Enf.OcsFFT.App.Controls
 
                         FoldMirrorRangeLocked(line, ring, g0, g1, ep,
                             leftEdge, invSpan, maxBuckets, lr.BucketX,
-                            lr.BucketMin, lr.BucketMax, lr.BucketHas, ref filledBuckets);
+                            lr.BucketMin, lr.BucketMax, lr.BucketHas,
+                            lr.BucketGap, ref filledBuckets);
+                    }
+                    // A single missing code can share a wide pixel with
+                    // valid samples. Remove that pixel rather than draw a
+                    // continuous min/max bridge over an unknown interval.
+                    for (int b = 0; b < maxBuckets; b++)
+                    {
+                        if (!lr.BucketGap[b] || !lr.BucketHas[b]) continue;
+                        lr.BucketHas[b] = false;
+                        filledBuckets--;
                     }
                 }
             }
@@ -1506,11 +1535,13 @@ namespace Enf.OcsFFT.App.Controls
                     long i1 = Math.Min(i0 + 1, eLast);
                     double frac = pos - i0;
                     double y0, y1;
-                    if (!TryGetSampleLocked(line, i0, out y0)) return false;
+                    if (!TryGetSampleLocked(line, i0, out y0)
+                        || double.IsNaN(y0) || double.IsInfinity(y0)) return false;
                     if (i1 == i0 || frac <= 0) { value = y0; return true; }
-                    if (!TryGetSampleLocked(line, i1, out y1)) return false;
+                    if (!TryGetSampleLocked(line, i1, out y1)
+                        || double.IsNaN(y1) || double.IsInfinity(y1)) return false;
                     value = y0 + frac * (y1 - y0);
-                    return true;
+                    return !double.IsNaN(value) && !double.IsInfinity(value);
                 }
                 return false;
             }
@@ -2086,6 +2117,7 @@ namespace Enf.OcsFFT.App.Controls
             double[] bmin = null;
             double[] bmax = null;
             bool[] bhas = null;
+            bool[] bgap = null;
             double[] ptX = null;
             double[] ptY = null;
             int count = 0;
@@ -2154,6 +2186,7 @@ namespace Enf.OcsFFT.App.Controls
                     bmin = new double[maxBuckets];
                     bmax = new double[maxBuckets];
                     bhas = new bool[maxBuckets];
+                    bgap = new bool[maxBuckets];
                     count = maxBuckets;
                     double invSpan = maxBuckets / span;
                     int filled = 0;
@@ -2171,8 +2204,11 @@ namespace Enf.OcsFFT.App.Controls
                         if (g1 > epEnd) g1 = epEnd;
                         if (g1 < g0) continue;
                         FoldMirrorRangeLocked(line, ring, g0, g1, ep,
-                            left, invSpan, maxBuckets, bx, bmin, bmax, bhas, ref filled);
+                            left, invSpan, maxBuckets, bx, bmin, bmax,
+                            bhas, bgap, ref filled);
                     }
+                    for (int b = 0; b < maxBuckets; b++)
+                        if (bgap[b]) bhas[b] = false;
                 }
             }
 
@@ -2440,6 +2476,8 @@ namespace Enf.OcsFFT.App.Controls
                         if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line] + 1) continue;
                         long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : _gridTotal[line];
                         long lo = Math.Max(_mirrorStart[line], _gridTotal[line] - fifo);
+                        if (_mirrorEpochs[line].Count == 0) continue;
+                        lo = Math.Max(lo, _mirrorEpochs[line][0].Start);
                         long hi = _gridTotal[line] - 1;
                         long count = hi - lo + 1;
                         if (count < 2) continue;
@@ -3236,6 +3274,14 @@ namespace Enf.OcsFFT.App.Controls
                         {
                             long fifo = _gridFifoCap[i] > 0 ? _gridFifoCap[i] : _gridTotal[i];
                             long loIdx = Math.Max(_mirrorStart[i], _gridTotal[i] - fifo);
+                            // The epoch ledger is bounded. Once its oldest
+                            // entries are pruned, the earlier ring codes no
+                            // longer have a trustworthy X mapping; Fit and
+                            // overview must not use MirrorXLocked's fallback
+                            // (absolute index * newest dx) for those codes.
+                            if (_mirrorEpochs[i].Count == 0) continue;
+                            loIdx = Math.Max(loIdx, _mirrorEpochs[i][0].Start);
+                            if (loIdx >= _gridTotal[i] - 1) continue;
                             double x0 = MirrorXLocked(i, loIdx);
                             double x1 = MirrorXLocked(i, _gridTotal[i] - 1);
                             if (x0 < minX) minX = x0;

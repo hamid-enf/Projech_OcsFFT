@@ -94,6 +94,80 @@ namespace Enf.OcsFFT.App
             SpectrumPath();
             EdgeCursor();
             SharedAdcMirrorPhase();
+            LiveFftSnapshotOwnership();
+        }
+
+        // Exercise the real hub, not a text-pattern/model of its guards.
+        // Only a fresh self-test process may own the global run header;
+        // never clear an operator's existing scope run for this test.
+        private static void LiveFftSnapshotOwnership()
+        {
+            if (Enf.OcsFFT.App.Services.ScopeTapHub.Current.RunId != 0) return;
+            var hub = Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftConfig();
+            Enf.OcsFFT.App.Services.ScopeTapProducer producer = null, nextProducer = null;
+            bool accepted = false, retiredConfig = false, wrongOwner = false, retiredRun = false;
+            try
+            {
+                Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(2, 100000, "rolling", 12,
+                    Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default, out producer);
+                var owner = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+                var cfg = Enf.OcsFFT.App.Services.ScopeTapHub.UpdateLiveFftConfig(c =>
+                {
+                    c.Enabled = true;
+                    c.ComputeCh1 = true;
+                    return c;
+                }, "selftest");
+                var sample = new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot
+                { Channel = 0, Valid = false, StatusNote = "selftest" };
+                accepted = Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
+                    0, sample, owner, cfg.Version)
+                    && object.ReferenceEquals(
+                        Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftSnapshot(0), sample);
+                var changed = Enf.OcsFFT.App.Services.ScopeTapHub.UpdateLiveFftConfig(c =>
+                {
+                    c.Window = c.Window == Enf.OcsFFT.Core.Fft.WindowKind.Hann
+                        ? Enf.OcsFFT.Core.Fft.WindowKind.Rect : Enf.OcsFFT.Core.Fft.WindowKind.Hann;
+                    return c;
+                }, "selftest");
+                retiredConfig = !Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
+                    0, new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot(),
+                    owner, cfg.Version)
+                    && Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftSnapshot(0) == null;
+                var other = new Enf.OcsFFT.App.Services.ScopeTapRunHeader(owner.RunId,
+                    owner.Channels, owner.SampleRateHz, owner.Mode, true,
+                    owner.ResolutionBits, owner.Provenance);
+                wrongOwner = !Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
+                    0, new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot(),
+                    other, changed.Version);
+                var second = new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot
+                    { Channel = 0, Valid = false };
+                bool publishedAgain = Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
+                    0, second, owner, changed.Version);
+                Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(2, 100000, "rolling", 12,
+                    Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default, out nextProducer);
+                retiredRun = publishedAgain
+                    && Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftSnapshot(0) == null
+                    && !Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
+                        0, new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot(),
+                        owner, changed.Version);
+            }
+            finally
+            {
+                if (nextProducer != null)
+                    Enf.OcsFFT.App.Services.ScopeTapHub.TryRunStopped(nextProducer);
+                else if (producer != null)
+                    Enf.OcsFFT.App.Services.ScopeTapHub.TryRunStopped(producer);
+                Enf.OcsFFT.App.Services.ScopeTapHub.ClearLiveFftSnapshots();
+                Enf.OcsFFT.App.Services.ScopeTapHub.UpdateLiveFftConfig(c =>
+                {
+                    c.Enabled = hub.Enabled;
+                    c.ComputeCh1 = hub.ComputeCh1;
+                    c.Window = hub.Window;
+                    return c;
+                }, "selftest restore");
+            }
+            CoreSelfTest.Check(accepted && retiredConfig && wrongOwner && retiredRun,
+                "live FFT publisher rejects obsolete config/foreign/retired run headers and getters retire old snapshots");
         }
 
         // WPF controls require STA even when the self-test runner uses a
@@ -106,7 +180,8 @@ namespace Enf.OcsFFT.App
             bool rateEpoch = false, skewAccepted = false, pairedRate = false;
             bool knobShift = false, timebaseSweep = true, extrema = false;
             bool groupCentreStable = false, historySpan = false, runReset = false;
-            bool wrappedTiles = false, tailWitness = false;
+            bool wrappedTiles = false, tailWitness = false, shortGapBucket = false;
+            bool trimmedEpochFit = false;
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -288,6 +363,51 @@ namespace Enf.OcsFFT.App
                     wrapChart.EndStreamRenderPass();
                     wrappedTiles = wrapChart.TryGetRenderedEnvelopeExtrema(0,
                         out minimum, out maximum) && minimum == -4 && maximum == 5;
+
+                    // 128 samples per output pixel: one missing code
+                    // inside a populated, full physical tile must create
+                    // one visibly empty pixel, not a bridge between peaks.
+                    var gapChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    gapChart.BeginFixedFifoStream(8192);
+                    var gapped = new double[8192];
+                    for (int i = 0; i < gapped.Length; i++) gapped[i] = 1;
+                    gapped[200] = double.NaN;
+                    gapChart.FeedStreamMirror(0, gapped, 100000, 0, 0);
+                    gapChart.BeginStreamRenderPass();
+                    gapChart.RenderStreamWindow(0, 0.08192, 0, 128, 1);
+                    gapChart.EndStreamRenderPass();
+                    double gapCoverage;
+                    double gapValue;
+                    shortGapBucket = gapChart.TryGetDrawnCoverage(0, out gapCoverage)
+                        && Math.Abs(gapCoverage - 63.0 / 64) < 1e-9
+                        && !gapChart.TryGetDrawnValueAt(0, 200.0 / 100000, out gapValue)
+                        && !gapChart.TryGetDrawnValueAt(0, 199.5 / 100000, out gapValue);
+                    gapped[200] = 1;
+                    gapChart.FeedStreamMirror(0, gapped, 100000, 0, 8192);
+                    gapChart.BeginStreamRenderPass();
+                    gapChart.RenderStreamWindow(0, 0.08192, 0, 128, 1);
+                    gapChart.EndStreamRenderPass();
+                    shortGapBucket = shortGapBucket
+                        && gapChart.TryGetDrawnCoverage(0, out gapCoverage)
+                        && Math.Abs(gapCoverage - 1.0) < 1e-9;
+
+                    // Force the bounded epoch ledger to evict its initial
+                    // mapping while the ring still holds those codes.
+                    // Fit must begin at the first still-mapped sample.
+                    var epochChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    epochChart.BeginFixedFifoStream(4096);
+                    epochChart.FeedStreamMirror(0, new double[100], 1000, 0, 1000000);
+                    for (int i = 0; i < 300; i++)
+                        epochChart.FeedStreamMirror(0, new double[1],
+                            i % 2 == 0 ? 1000 : 2000, 0, 1000100 + i);
+                    epochChart.BeginStreamRenderPass();
+                    epochChart.RenderStreamWindow(0, 0.4, 0, 128, 1);
+                    epochChart.EndStreamRenderPass();
+                    epochChart.ZoomExtents();
+                    double fitLo, fitHi;
+                    trimmedEpochFit = epochChart.StreamEpochCount(0) == 256
+                        && epochChart.TryGetVisibleXRange(out fitLo, out fitHi)
+                        && Math.Abs(fitLo - epochChart.StreamOldestX(0)) < 1e-9;
                 }
                 catch (Exception ex) { failure = ex; }
             });
@@ -319,6 +439,10 @@ namespace Enf.OcsFFT.App
                 "non-64-aligned ring wrap preserves exact extrema across physical tile boundaries");
             CoreSelfTest.Check(tailWitness,
                 "render-tail census distinguishes a blank lagging CH2 from its mirror head and sees its recovery without Stop/Run");
+            CoreSelfTest.Check(shortGapBucket,
+                "a missing sample inside an otherwise populated envelope tile blanks its pixel; overwriting the tile restores coverage");
+            CoreSelfTest.Check(trimmedEpochFit,
+                "after epoch ledger eviction, ZoomExtents starts at the first time-mapped sample, not an absolute-index fallback");
             CoreSelfTest.Check(timebaseSweep,
                 "100 kS/s and 1 MS/s, 1 ms and 50 ms windows: rendering density never changes the phase pair's absolute sample identities");
             CoreSelfTest.Check(extrema,

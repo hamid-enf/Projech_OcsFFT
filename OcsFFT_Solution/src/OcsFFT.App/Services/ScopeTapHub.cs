@@ -1809,6 +1809,11 @@ namespace Enf.OcsFFT.App.Services
             public long Sequence;
             public long TimestampTicks;
             public string StatusNote;
+            // Set only by the guarded publisher. A queued UI notification
+            // must never present a result from a retired run or FFT config.
+            public long RunId;
+            public long ConfigVersion;
+            internal object FeedEpoch;
         }
 
         private static readonly object _liveFftGate = new object();
@@ -1852,14 +1857,27 @@ namespace Enf.OcsFFT.App.Services
             return next;
         }
 
-        public static void PublishLiveFftSnapshot(int channel, LiveFftChannelSnapshot snapshot)
+        /// <summary>Accept only the FFT task launched for this exact run
+        /// header and configuration. The config gate serializes publication
+        /// with UI edits; the getter also filters a concurrent RunStarted
+        /// after the check (RunStarted does not hold this gate).</summary>
+        public static bool PublishLiveFftSnapshot(int channel, LiveFftChannelSnapshot snapshot,
+            ScopeTapRunHeader owner, long configVersion)
         {
-            if (channel < 0 || channel >= _liveFftSnapshots.Length || snapshot == null) return;
+            if (channel < 0 || channel >= _liveFftSnapshots.Length || snapshot == null
+                || owner == null || owner.RunId <= 0 || channel >= owner.Channels) return false;
             lock (_liveFftGate)
             {
+                if (!_liveFftConfig.Enabled || _liveFftConfig.Version != configVersion
+                    || !(channel == 0 ? _liveFftConfig.ComputeCh1 : _liveFftConfig.ComputeCh2)
+                    || !object.ReferenceEquals(Current, owner)) return false;
+                snapshot.RunId = owner.RunId;
+                snapshot.ConfigVersion = configVersion;
+                snapshot.FeedEpoch = owner.MsoFeedEpoch;
                 _liveFftSnapshots[channel] = snapshot;
             }
-            if (snapshot.Valid && snapshot.FundamentalHz > 0)
+            if (snapshot.Valid && snapshot.FundamentalHz > 0
+                && object.ReferenceEquals(GetLiveFftSnapshot(channel), snapshot))
             {
                 ReportSpectrumPeak(channel, snapshot.FundamentalHz);
             }
@@ -1873,6 +1891,7 @@ namespace Enf.OcsFFT.App.Services
                     catch { }
                 }
             }
+            return true;
         }
 
         public static LiveFftChannelSnapshot GetLiveFftSnapshot(int channel)
@@ -1880,7 +1899,13 @@ namespace Enf.OcsFFT.App.Services
             if (channel < 0 || channel >= _liveFftSnapshots.Length) return null;
             lock (_liveFftGate)
             {
-                return _liveFftSnapshots[channel];
+                LiveFftChannelSnapshot snapshot = _liveFftSnapshots[channel];
+                ScopeTapRunHeader now = Current;
+                return snapshot != null && _liveFftConfig.Enabled
+                    && snapshot.ConfigVersion == _liveFftConfig.Version
+                    && now != null && snapshot.RunId == now.RunId
+                    && object.ReferenceEquals(snapshot.FeedEpoch, now.MsoFeedEpoch)
+                    ? snapshot : null;
             }
         }
 
