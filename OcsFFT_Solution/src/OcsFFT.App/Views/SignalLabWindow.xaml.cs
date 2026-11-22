@@ -4683,7 +4683,7 @@ namespace Enf.OcsFFT.App.Views
             int index = VdivCombo.SelectedIndex;
             if (index <= 0)
             {
-                PreviewChart.SetAxisAutoRange(true, true);
+                PreviewChart.SetAxisAutoRange(false, true);
                 return;
             }
             double vdiv = VdivLadder[index - 1];
