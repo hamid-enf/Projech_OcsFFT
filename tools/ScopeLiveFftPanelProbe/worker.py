@@ -11,9 +11,9 @@ methods='\n'.join(extract_method(s,x) for x in ('private void TriggerScopeLiveFf
 code=r'''using System;using System.Collections.Generic;using System.Globalization;using System.Threading;using System.Threading.Tasks;using Enf.OcsFFT.Core.Fft;using Enf.OcsFFT.Core.Signals;using Enf.OcsFFT.App.Services;
 namespace Enf.OcsFFT.Transport {public sealed class EnfDevice {}} class Log {public static void Error(string x,Exception e){Console.WriteLine(x+e);}}
 class Timer {public TimeSpan Interval;}
-class Harness {public bool _scopeFftClosed;public int _scopeFftBusy;long _scopeFftSeq;long _scopeFftLastRunId=-1;object _scopeFftLastFeedEpoch;double _scopeFftLastFs;long[] _scopeFftLastWritten=new long[2];double[][] _scopeFftReadBuf=new double[2][];int _optionsTab;Timer _scopeFftTimer;
+class Harness {public bool _scopeFftClosed;public int _scopeFftBusy;long _scopeFftSeq;long _scopeFftLastRunId=-1;object _scopeFftLastFeedEpoch;double _scopeFftLastFs;long[] _scopeFftLastWritten=new long[2],_scopeFftLastMeasurementEpoch=new long[2],_scopeFftLastSubscriptionEpoch=new long[2];double[][] _scopeFftReadBuf=new double[2][];int _optionsTab;Timer _scopeFftTimer;
  void UpdateScopeFftStatusLine(ScopeTapHub.LiveFftConfig c,ScopeTapRunHeader h){} void RefreshScopeFftTabUi(){}static int ScopeFftCadenceMs(int n,double f){return 250;}bool WantsLogFftSpectrum(int c){return false;}
- void AcknowledgeScopeFftSnapshot(ScopeTapRunHeader h,long cfg,int ch,long written,ScopeTapHub.LiveFftChannelSnapshot s){_scopeFftLastWritten[ch]=written;}
+ void AcknowledgeScopeFftSnapshot(ScopeTapRunHeader h,long cfg,int ch,long written,ScopeTapHub.LiveFftChannelSnapshot s){_scopeFftLastWritten[ch]=written;if(s.MeasurementEpoch.HasValue){_scopeFftLastMeasurementEpoch[ch]=s.MeasurementEpoch.Value;_scopeFftLastSubscriptionEpoch[ch]=s.SubscriptionEpoch;}}
  public void Run(){TriggerScopeLiveFftCompute();if(!SpinWait.SpinUntil(()=>Interlocked.CompareExchange(ref _scopeFftBusy,0,0)==0,10000))throw new Exception("worker timeout");}
  /*METHODS*/ }
 class Program {static double[] Signal(int n){var x=new double[n];for(int i=0;i<n;i++)x[i]=Math.Sin(2*Math.PI*i/32);return x;}

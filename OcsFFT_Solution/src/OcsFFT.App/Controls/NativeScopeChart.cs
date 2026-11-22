@@ -964,6 +964,36 @@ namespace Enf.OcsFFT.App.Controls
 
         public void SetParametricData(int line, double[] xs, double[] ys)
         {
+            SetParametricDataCore(line, xs, ys, true);
+        }
+
+        /// <summary>Present an X-Y frame while the two input mirrors remain
+        /// the live acquisition owners. The curve is not a time mirror.</summary>
+        public void SetLiveXyData(int line, double[] xs, double[] ys)
+        {
+            SetParametricDataCore(line, xs, ys, false);
+        }
+
+        /// <summary>Clear only a previously drawn X-Y curve, retaining its
+        /// acquisition mirrors so a later aligned pair can recover.</summary>
+        public void ClearLiveXyData(int line)
+        {
+            CheckLine(line);
+            var lr = _renderLines[line];
+            if (lr.Kind != LineKind.Parametric) return;
+            lr.Kind = LineKind.None;
+            lr.ParamX = null;
+            lr.ParamY = null;
+            lr.StaticOverview = null;
+            lr.OverviewSourceX = null;
+            lr.OverviewSourceY = null;
+            _staticHasBounds[line] = false;
+            _lastDrawnCoverage[line] = 0;
+            InvalidateTraces();
+        }
+
+        private void SetParametricDataCore(int line, double[] xs, double[] ys, bool retireMirror)
+        {
             CheckLine(line);
             if (xs == null || ys == null) return;
             var lr = _renderLines[line];
@@ -973,7 +1003,7 @@ namespace Enf.OcsFFT.App.Controls
             // phase snapshot must not read the previous capture behind the
             // newly drawn line. Do not set _streaming=false here: line 6's
             // live reference/mask overlay shares a rolling chart.
-            InvalidateMirror(line);
+            if (retireMirror) InvalidateMirror(line);
             lr.Kind = LineKind.Parametric;
             lr.TimeAxisSkew = false; // XY/generic parametric X has no time origin
             lr.StaticY = null;

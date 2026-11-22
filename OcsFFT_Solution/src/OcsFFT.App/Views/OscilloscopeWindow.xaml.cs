@@ -8755,6 +8755,8 @@ namespace Enf.OcsFFT.App.Views
             var config = document.Config;
             SaveChannelConfig(config, 1, Ch1Enable, Ch1Vdiv, Ch1Position);   // R253-c: the real-data law — the generator fields are gone
             SaveChannelConfig(config, 2, Ch2Enable, Ch2Vdiv, Ch2Position);
+            SaveSessionQuantity(config, "ch1.quantity", Ch1QuantityCombo);
+            SaveSessionQuantity(config, "ch2.quantity", Ch2QuantityCombo);
             config["sdiv"] = (int)Math.Round(SdivSlider.Value); // legacy readers
             config["sdivSeconds"] = TimebaseSeconds; // stable across ladder extensions
             config["mode"] = ModeCombo.SelectedIndex;
@@ -8927,9 +8929,10 @@ namespace Enf.OcsFFT.App.Views
                 RunningMeasurements m = _measurements[ch];
                 if (m == null || m.Count <= 0) continue;
                 string channel = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
-                document.Results.Add(new SessionResult { Name = "Vpp", Channel = channel, Value = m.Vpp, Unit = "V" });
-                document.Results.Add(new SessionResult { Name = "mean", Channel = channel, Value = m.Mean, Unit = "V" });
-                document.Results.Add(new SessionResult { Name = "rms", Channel = channel, Value = m.Rms, Unit = "V" });
+                string unit = ChannelUnit(ch);
+                document.Results.Add(new SessionResult { Name = "Vpp", Channel = channel, Value = m.Vpp, Unit = unit });
+                document.Results.Add(new SessionResult { Name = "mean", Channel = channel, Value = m.Mean, Unit = unit });
+                document.Results.Add(new SessionResult { Name = "rms", Channel = channel, Value = m.Rms, Unit = unit });
                 if (fs > 0)
                 {
                     double freq = m.FrequencyHz(fs);
@@ -9089,9 +9092,13 @@ namespace Enf.OcsFFT.App.Views
             }
             if (config.ContainsKey("trig.coupling")) TrigCouplingCombo.SelectedIndex = (int)CfgDouble(config, "trig.coupling", 0);
             if (config.ContainsKey("trig.hyst")) TrigHystBox.Text = CfgDouble(config, "trig.hyst", 0)
-                .ToString("0.####", CultureInfo.InvariantCulture);   // R654 (F6)
+                .ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("trig.reject")) TrigRejectBox.Text = CfgDouble(config, "trig.reject", 0.05).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("display.mode")) DisplayCombo.SelectedIndex = (int)CfgDouble(config, "display.mode", 0);
+            // Changing quantity resets scale/offset to its defaults. Restore
+            // it first; the saved external scale and offset follow below.
+            RestoreSessionQuantity(config, "ch1.quantity", Ch1QuantityCombo);
+            RestoreSessionQuantity(config, "ch2.quantity", Ch2QuantityCombo);
             // R267: the external front end + the position pair restore
             if (config.ContainsKey("ch1.scale")) Ch1ExtScale.Text = CfgDouble(config, "ch1.scale", 1).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch1.offset")) Ch1ExtOffset.Text = CfgDouble(config, "ch1.offset", 0).ToString("R", CultureInfo.InvariantCulture);
@@ -9145,27 +9152,24 @@ namespace Enf.OcsFFT.App.Views
                 SegmentCountBox.Text = ((int)CfgDouble(config, "segment.count", 8)).ToString(CultureInfo.InvariantCulture);
             }
             if (config.ContainsKey("math.formula"))
-            {
                 MathFormulaBox.Text = CfgString(config, "math.formula", "CH1 + CH2");
-                // R262: the ADC resolution + the overview toggle come back with the session
-                int[] resBits = { 8, 10, 12, 14, 16 };   // R264: the H7's native set
+            // These are independent settings; partial/older sessions need
+            // not contain a math formula. Missing keys retain current state.
+            if (config.ContainsKey("adc.resolution"))
+            {
+                int[] resBits = { 8, 10, 12, 14, 16 };
                 int resIndex = Array.IndexOf(resBits, (int)CfgDouble(config, "adc.resolution", 16));
                 AdcResolutionCombo.SelectedIndex = resIndex >= 0 ? resIndex : 4;
-                OverviewCheck.IsChecked = CfgBool(config, "chart.overview", false);
-                bool hideRender = CfgBool(config, "chart.hide_render", false);
-                SetHideChartRender(hideRender);
-                ScopeChart.IsOverviewVisible = !hideRender && OverviewCheck.IsChecked == true;
-                if (config.ContainsKey("math.vdiv")) MathVdiv.Value = CfgDouble(config, "math.vdiv", 8);
-                // R74 (C19): the versioned schema — .div first (the slider's
-                // own divisions, a direct clamp, immune to the conversion's
-                // denominator); the legacy volts path only when .div is
-                // absent (a pre-R74 file), its V/div dependence documented —
-                // a bare math.pos without math.vdiv divided by TODAY'S
-                // V/div and could pin the slider to its rail.
-                if (config.ContainsKey("math.pos.div")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos.div", 0)));
-                else if (config.ContainsKey("math.pos")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos", 0) / MathVdivOf()));   // R268: volts -> div at the restored V/div (the legacy path)
-                if (config.ContainsKey("math.xpos") && MathXPos != null) MathXPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.xpos", 0)));
             }
+            if (config.ContainsKey("chart.overview"))
+                OverviewCheck.IsChecked = CfgBool(config, "chart.overview", false);
+            if (config.ContainsKey("chart.hide_render"))
+                SetHideChartRender(CfgBool(config, "chart.hide_render", false));
+            ScopeChart.IsOverviewVisible = !_hideChartRender && OverviewCheck.IsChecked == true;
+            if (config.ContainsKey("math.vdiv")) MathVdiv.Value = CfgDouble(config, "math.vdiv", 8);
+            if (config.ContainsKey("math.pos.div")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos.div", 0)));
+            else if (config.ContainsKey("math.pos")) MathPosition.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.pos", 0) / MathVdivOf()));
+            if (config.ContainsKey("math.xpos") && MathXPos != null) MathXPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "math.xpos", 0)));
             if (config.ContainsKey("math.active") && CfgBool(config, "math.active", false))
             {
                 OnMathApply(null, new RoutedEventArgs());   // re-arm the math channel
@@ -9228,6 +9232,19 @@ namespace Enf.OcsFFT.App.Views
             {
                 MaskCheck.IsChecked = CfgBool(config, "mask.enable", false);
             }
+        }
+
+        private static void SaveSessionQuantity(Dictionary<string, object> config, string key, ComboBox combo)
+        {
+            if (combo != null && (combo.SelectedIndex == 0 || combo.SelectedIndex == 1))
+                config[key] = combo.SelectedIndex;
+        }
+
+        private static void RestoreSessionQuantity(Dictionary<string, object> config, string key, ComboBox combo)
+        {
+            if (combo == null || !config.ContainsKey(key)) return;
+            double saved = CfgDouble(config, key, -1);
+            if (saved == 0 || saved == 1) combo.SelectedIndex = (int)saved;
         }
 
         private static void SaveChannelConfig(Dictionary<string, object> config, int ch,
@@ -17360,9 +17377,9 @@ namespace Enf.OcsFFT.App.Views
             else if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMaskOverlay();   // R123b
             bool xy = mode == 1;
             bool persist = mode == 2;
-            // R269: the axis titles follow the mode (X-Y plots values, not
-            // time) — the units stay on the graticule in every view.
-            ScopeChart.SetAxisStyle(xy ? "X (V)" : "Time (s)", xy ? "Y (V)" : "Level (div)",
+            // X-Y consumes the same per-channel display transform as Y-T:
+            // its coordinates are divisions, not volts or amperes.
+            ScopeChart.SetAxisStyle(xy ? "X (div)" : "Time (s)", xy ? "Y (div)" : "Level (div)",
                 AxisTickStyle.Si, xy ? AxisTickStyle.Si : AxisTickStyle.Plain);
             XyXCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
             XyYCombo.Visibility = xy ? Visibility.Visible : Visibility.Collapsed;
@@ -17438,6 +17455,18 @@ namespace Enf.OcsFFT.App.Views
                 ApplyGraticule();
                 Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark(
                     "scope.restart.end", RollingMirrorTarget(), (long)_activeSampleRate);
+            }
+            // Switching to X-Y cleared the time traces. A triggered record
+            // may be the last capture (Single, or a trigger still waiting),
+            // so restore its existing Y-T window without re-acquiring it.
+            // HOLD and file-owned views have separate display ownership.
+            if (mode == 0 && _triggerMode && !_displayHold && !IsChartRenderMuted
+                && (_running || _loadedCapture == null))
+            {
+                ApplyGraticule();
+                if (_lastWindowSpanSeconds > 0)
+                    ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
+                RedrawTriggeredVertical();
             }
             // A stopped file's retained Y-T window is not an X-Y axis; a
             // persistence switch can also retire that window altogether.
@@ -17636,9 +17665,12 @@ namespace Enf.OcsFFT.App.Views
             _xyCensusN = drew && px != null ? px.Length : 0;
             if (!drew)
             {
-                return;   // no coherent pair yet — the last drawn frame stands
+                // A vanished/incoherent pair is not the last valid frame.
+                // Do not leave a plausible old curve on the live X-Y axes.
+                ScopeChart.ClearLiveXyData(0);
+                return;
             }
-            ScopeChart.SetParametricData(0, px, py);
+            ScopeChart.SetLiveXyData(0, px, py);
         }
 
         private void RenderPersistenceHeatmap(double xStart, double spanSeconds)
@@ -20595,20 +20627,20 @@ namespace Enf.OcsFFT.App.Views
                 _suppressAutoSeed = true;
                 try
                 {
-                    TrigLevelBox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                    TrigLevelBox.Text = plan.TriggerLevel.ToString("R", CultureInfo.InvariantCulture);
                     double spanV = plan.Top - plan.Base;
                     if (spanV > 0)
                     {
                         double lo20 = plan.Base + 0.2 * spanV;
                         double hi80 = plan.Base + 0.8 * spanV;
                         if (TrigLowerBox != null)
-                            TrigLowerBox.Text = lo20.ToString("0.####", CultureInfo.InvariantCulture);
+                            TrigLowerBox.Text = lo20.ToString("R", CultureInfo.InvariantCulture);
                         if (TrigUpperBox != null)
-                            TrigUpperBox.Text = hi80.ToString("0.####", CultureInfo.InvariantCulture);
+                            TrigUpperBox.Text = hi80.ToString("R", CultureInfo.InvariantCulture);
                         if (CmbLevelABox != null)
-                            CmbLevelABox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                            CmbLevelABox.Text = plan.TriggerLevel.ToString("R", CultureInfo.InvariantCulture);
                         if (CmbLevelBBox != null)
-                            CmbLevelBBox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                            CmbLevelBBox.Text = plan.TriggerLevel.ToString("R", CultureInfo.InvariantCulture);
                     }
                     if (TrigEdgeCombo != null && TrigEdgeCombo.SelectedIndex == 1 && plan.TriggerRising)
                     {
@@ -22573,7 +22605,7 @@ namespace Enf.OcsFFT.App.Views
 
         private static string FormatTrigVolt(double v)
         {
-            return v.ToString("0.######", CultureInfo.InvariantCulture);
+            return v.ToString("R", CultureInfo.InvariantCulture);
         }
 
         private static string FormatTrigTime(double t, double dt)
@@ -23202,7 +23234,7 @@ namespace Enf.OcsFFT.App.Views
                         if (action.Params.TryGetValue("value", out valObj) && TrigLevelBox != null)
                         {
                             double v = Convert.ToDouble(valObj, CultureInfo.InvariantCulture);
-                            TrigLevelBox.Text = v.ToString("0.####", CultureInfo.InvariantCulture);
+                            TrigLevelBox.Text = v.ToString("R", CultureInfo.InvariantCulture);
                         }
                     }
                     else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.SetTriggerEdge)

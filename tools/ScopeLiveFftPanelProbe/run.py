@@ -10,7 +10,7 @@ path='OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs'
 s=subprocess.check_output(['git','show','8b66db4:'+path],cwd=ROOT).decode('utf-8-sig') if a.baseline else (ROOT/path).read_text(encoding='utf-8-sig')
 worker=extract_method(s,'private void TriggerScopeLiveFftCompute()')
 if a.baseline: assert '.SnapshotLatest(buf)' in worker and '.LastChunkLength' in worker
-else: assert '.SnapshotLatestForMeasurement(buf, h, out copiedEnd)' in worker and 'ch, copiedEnd, snap' in worker and 'waiting for a coherent FFT window' in worker
+else: assert '.SnapshotLatestForMeasurement(buf, h, out copiedEnd' in worker and 'ch, copiedEnd, snap' in worker and 'waiting for a coherent FFT window' in worker
 sigs=['private void RenderScopeFftPreview(', 'private void RefreshScopeFftTabUi()', 'private void UpdateChannelMetricText(', 'private static string FormatFftFreq(']
 if not a.baseline:sigs.append('private static string FormatFftQuantity(')
 methods='\n'.join(extract_method(s,x) for x in sigs)

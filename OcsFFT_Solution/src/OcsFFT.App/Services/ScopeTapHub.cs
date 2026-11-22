@@ -74,6 +74,19 @@ namespace Enf.OcsFFT.App.Services
             get { lock (_gate) { return _written; } }
         }
 
+        /// <summary>Position and observed population epoch, captured under the
+        /// same channel lock. The epoch records software-observed boundaries,
+        /// not proof of device-level continuity.</summary>
+        internal void GetMeasurementCursor(out long written, out long epoch)
+        {
+            lock (_gate) { written = _written; epoch = _measurementEpochVersion; }
+        }
+
+        internal bool IsMeasurementEpochCurrent(long epoch)
+        {
+            lock (_gate) { return _measurementEpochVersion == epoch; }
+        }
+
         // The observed-feed API carries a snapshot captured around the
         // actual Process call; compatibility feeds still sample at feed
         // time and do not prove that timing. Null means no trusted label,
@@ -372,6 +385,12 @@ namespace Enf.OcsFFT.App.Services
                     unchecked { _measurementEpochVersion++; }
                     _msoEpochStart = _written;
                 }
+                // A triggered acquisition is a new window even if its
+                // front-end and subscription did not change. Invalidate
+                // FFTs computed from the previous window without changing
+                // the rolling measurement epoch's sample boundary.
+                if (!object.ReferenceEquals(_msoLastWindowId, windowId))
+                    unchecked { _measurementEpochVersion++; }
                 _msoLastSubscriptionEpoch = subscriptionEpoch;
                 _msoLastFeedHeader = header;
                 _msoLastWindowId = windowId;
@@ -1817,6 +1836,9 @@ namespace Enf.OcsFFT.App.Services
             // mutable channel configuration at a later worker callback.
             public string Unit;
             internal object FeedEpoch;
+            // Null for legacy/API publishers with no channel snapshot stamp.
+            internal long? MeasurementEpoch;
+            internal long SubscriptionEpoch;
         }
 
         private static readonly object _liveFftGate = new object();
@@ -1867,13 +1889,30 @@ namespace Enf.OcsFFT.App.Services
         public static bool PublishLiveFftSnapshot(int channel, LiveFftChannelSnapshot snapshot,
             ScopeTapRunHeader owner, long configVersion)
         {
+            return PublishLiveFftSnapshotCore(channel, snapshot, owner, configVersion, null, 0);
+        }
+
+        internal static bool PublishLiveFftSnapshot(int channel, LiveFftChannelSnapshot snapshot,
+            ScopeTapRunHeader owner, long configVersion, long measurementEpoch, long subscriptionEpoch)
+        {
+            return PublishLiveFftSnapshotCore(channel, snapshot, owner, configVersion,
+                measurementEpoch, subscriptionEpoch);
+        }
+
+        private static bool PublishLiveFftSnapshotCore(int channel, LiveFftChannelSnapshot snapshot,
+            ScopeTapRunHeader owner, long configVersion, long? measurementEpoch, long subscriptionEpoch)
+        {
             if (channel < 0 || channel >= _liveFftSnapshots.Length || snapshot == null
                 || owner == null || owner.RunId <= 0 || channel >= owner.Channels) return false;
             lock (_liveFftGate)
             {
                 if (!_liveFftConfig.Enabled || _liveFftConfig.Version != configVersion
                     || !(channel == 0 ? _liveFftConfig.ComputeCh1 : _liveFftConfig.ComputeCh2)
-                    || !object.ReferenceEquals(Current, owner)) return false;
+                    || !object.ReferenceEquals(Current, owner)
+                    || (measurementEpoch.HasValue && (subscriptionEpoch != MsoSubscriptionEpoch
+                        || !_channels[channel].IsMeasurementEpochCurrent(measurementEpoch.Value)))) return false;
+                snapshot.MeasurementEpoch = measurementEpoch;
+                snapshot.SubscriptionEpoch = subscriptionEpoch;
                 snapshot.RunId = owner.RunId;
                 snapshot.ConfigVersion = configVersion;
                 snapshot.FeedEpoch = owner.MsoFeedEpoch;
@@ -1909,6 +1948,9 @@ namespace Enf.OcsFFT.App.Services
                     && snapshot.ConfigVersion == _liveFftConfig.Version
                     && now != null && snapshot.RunId == now.RunId
                     && object.ReferenceEquals(snapshot.FeedEpoch, now.MsoFeedEpoch)
+                    && (!snapshot.MeasurementEpoch.HasValue
+                        || (snapshot.SubscriptionEpoch == MsoSubscriptionEpoch
+                            && _channels[channel].IsMeasurementEpochCurrent(snapshot.MeasurementEpoch.Value)))
                     ? snapshot : null;
             }
         }

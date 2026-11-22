@@ -69,6 +69,8 @@ namespace Enf.OcsFFT.App.Views
         private long _scopeFftLastConfigVersion = -1;
         private readonly double[][] _scopeFftReadBuf = new double[2][];
         private readonly long[] _scopeFftLastWritten = new long[2];
+        private readonly long[] _scopeFftLastMeasurementEpoch = new long[2];
+        private readonly long[] _scopeFftLastSubscriptionEpoch = new long[2];
         private long _scopeFftLastRunId = -1;
         private object _scopeFftLastFeedEpoch;
         private double _scopeFftLastFs;
@@ -317,6 +319,15 @@ namespace Enf.OcsFFT.App.Views
         private void OnScopeFftTimerTick(object sender, EventArgs e)
         {
             if (_scopeFftClosed) return;
+            var cfg = ScopeTapHub.GetLiveFftConfig();
+            if (_optionsTab == 4 && cfg.Enabled
+                && ((cfg.ComputeCh1 && FftScopeCh1MetricsText != null
+                        && FftScopeCh1MetricsText.Text != "— (no snapshot yet)"
+                        && ScopeTapHub.GetLiveFftSnapshot(0) == null)
+                    || (cfg.ComputeCh2 && FftScopeCh2MetricsText != null
+                        && FftScopeCh2MetricsText.Text != "— (no snapshot yet)"
+                        && ScopeTapHub.GetLiveFftSnapshot(1) == null)))
+                RefreshScopeFftTabUi();
             TriggerScopeLiveFftCompute();
         }
 
@@ -402,13 +413,17 @@ namespace Enf.OcsFFT.App.Views
                         bool wantCh = ch == 0 ? cfg.ComputeCh1 : cfg.ComputeCh2;
                         if (!wantCh || ch >= h.Channels) continue;
 
-                        long chWritten = ScopeTapHub.Channels[ch].Written;
-                        if (chWritten <= 0 || chWritten == _scopeFftLastWritten[ch]) continue;
+                        long chWritten, cursorEpoch;
+                        ScopeTapHub.Channels[ch].GetMeasurementCursor(out chWritten, out cursorEpoch);
+                        long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
+                        bool sameEpoch = cursorEpoch == _scopeFftLastMeasurementEpoch[ch]
+                            && subscriptionEpoch == _scopeFftLastSubscriptionEpoch[ch];
+                        if (chWritten <= 0 || (sameEpoch && chWritten == _scopeFftLastWritten[ch])) continue;
 
                         int wanted = cfg.BlockSize;
                         if (wanted < 16) wanted = 16;
 
-                        if (!triggered && _scopeFftLastWritten[ch] > 0 && h.SampleRateHz > 0 && h.SampleRateHz < 10000.0)
+                        if (sameEpoch && !triggered && _scopeFftLastWritten[ch] > 0 && h.SampleRateHz > 0 && h.SampleRateHz < 10000.0)
                         {
                             long delta = chWritten - _scopeFftLastWritten[ch];
                             long minDelta = Math.Max(32L, Math.Min(wanted / 8L, (long)Math.Round(h.SampleRateHz * 0.15)));
@@ -423,8 +438,10 @@ namespace Enf.OcsFFT.App.Views
                         }
                         // The sample copy, position, observed front-end epoch and
                         // latest trigger-window boundary must describe one snapshot.
-                        long copiedEnd;
-                        int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, h, out copiedEnd);
+                        long copiedEnd, copiedVersion, copiedEpoch;
+                        object copiedWindow;
+                        int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, h, out copiedEnd,
+                            out copiedWindow, out copiedVersion, out copiedEpoch);
                         int minWarmup = triggered ? 16 : Math.Min(wanted, 4096);
                         if (got < minWarmup)
                         {
@@ -435,7 +452,7 @@ namespace Enf.OcsFFT.App.Views
                                 TimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp(),
                                 StatusNote = "waiting for a coherent FFT window"
                             };
-                            if (ScopeTapHub.PublishLiveFftSnapshot(ch, pending, h, cfg.Version))
+                            if (ScopeTapHub.PublishLiveFftSnapshot(ch, pending, h, cfg.Version, copiedEpoch, subscriptionEpoch))
                                 AcknowledgeScopeFftSnapshot(h, cfg.Version, ch, copiedEnd, pending);
                             continue;
                         }
@@ -489,7 +506,7 @@ namespace Enf.OcsFFT.App.Views
                                 ? (res.NonFiniteSamples.ToString(CultureInfo.InvariantCulture) + " non-finite samples")
                                 : (h.Mode ?? "live")
                         };
-                        if (ScopeTapHub.PublishLiveFftSnapshot(ch, snap, h, cfg.Version))
+                        if (ScopeTapHub.PublishLiveFftSnapshot(ch, snap, h, cfg.Version, copiedEpoch, subscriptionEpoch))
                             AcknowledgeScopeFftSnapshot(h, cfg.Version, ch, copiedEnd, snap);
                     }
                 }
@@ -517,6 +534,11 @@ namespace Enf.OcsFFT.App.Views
                     || ScopeTapHub.GetLiveFftConfig().Version != configVersion
                     || !object.ReferenceEquals(ScopeTapHub.GetLiveFftSnapshot(channel), snap)) return;
                 if (written > _scopeFftLastWritten[channel]) _scopeFftLastWritten[channel] = written;
+                if (snap.MeasurementEpoch.HasValue)
+                {
+                    _scopeFftLastMeasurementEpoch[channel] = snap.MeasurementEpoch.Value;
+                    _scopeFftLastSubscriptionEpoch[channel] = snap.SubscriptionEpoch;
+                }
             }));
         }
 
