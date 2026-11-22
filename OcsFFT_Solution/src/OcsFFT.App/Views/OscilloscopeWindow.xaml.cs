@@ -5353,6 +5353,7 @@ namespace Enf.OcsFFT.App.Views
             _restartTicket++;
             _singleRollingPending = false;
             _triggerMode = triggeredMode;
+            _quickPhaseVerifiedWirePair = false;
             _idleZeroChannelRun = true;
             _running = true;
             RunButton.Content = "Stop";
@@ -6148,6 +6149,7 @@ namespace Enf.OcsFFT.App.Views
 
             _singleRollingPending = false;   // R269: a triggered start is not the rolling single
             _triggerMode = true;
+            _quickPhaseVerifiedWirePair = false; // no previous run owns this arm
             _singleShot = single;
             _stopTriggered = false;
             _captureCount = 0;
@@ -6890,6 +6892,16 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                 }
+                catch (WireCaptureDiscontinuityException ex)
+                {
+                    // A recoverable wire hole aborts ONLY this candidate.
+                    // The next arm reads each tap's true next index and
+                    // catches the slower channel up without Stop/Run.
+                    Log.Warn("Triggered candidate rejected: " + ex.Message);
+                    if (_stopTriggered || generation != _triggerGeneration) break;
+                    System.Threading.Thread.Sleep(40);
+                    continue;
+                }
                 catch (Exception ex)
                 {
                     faulted = true;
@@ -7108,6 +7120,7 @@ namespace Enf.OcsFFT.App.Views
             // copied. A newer real trigger (or history replay) revokes the
             // older fit even if both have the same run and settings.
             _quickPhaseEpoch++;
+            _quickPhaseVerifiedWirePair = requireRunning && result.Triggered && result.VerifiedWirePair;
             if (!_displayHold && QuickPhaseCheck != null && QuickPhaseCheck.IsChecked == true
                 && QuickPhaseText != null)
             {
@@ -7198,7 +7211,12 @@ namespace Enf.OcsFFT.App.Views
                 {
                     ChannelFrontEndState frontEnd = capturedFrontEnds != null && ch < capturedFrontEnds.Length
                         ? capturedFrontEnds[ch] : null;
-                    ScopeTapHub.TryFeedObservedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, frontEnd, capturedSubscriptionEpoch);
+                    // A shared id tells downstream MSO these channels are
+                    // physically paired. Unverified history/segmented or
+                    // non-indexed sources must never inherit that claim.
+                    object channelWindowId = result.VerifiedWirePair && result.Triggered
+                        ? tapWindowId : new object();
+                    ScopeTapHub.TryFeedObservedTriggeredWindow(requireRunning, producer, channelWindowId, ch, window, frontEnd, capturedSubscriptionEpoch);
                 }
 
                 // R255-a (the channel continuity law): a channel toggled off

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Devices / DeviceStreamSource.cs
 // ---------------------------------------------------------------------------
 // R115 (Epoch 2, App adoption): the bridge that lets a workbench instrument
@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core.Devices
     /// zero-alloc slice path never engaged (the board ran the old code;
     /// ENF's battery caught it with 'DeviceStreamSource IS the buffered
     /// source' FAILING). The static check pins this line now.</summary>
-    public sealed class DeviceStreamSource : ISampleSource, IBufferedSampleSource, ILiveSampleSource, IDisposable
+    public sealed class DeviceStreamSource : IWireIndexedSampleSource, IBufferedSampleSource, ILiveSampleSource, IDisposable
     {
         /// <summary>Default ring capacity: 256k samples per channel.</summary>
         public const int DefaultCapacity = 1 << 18;
@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core.Devices
         private long _framesReceived;
         private long _nextIndex;     // expected next FirstSampleIndex
         private bool _sawIndex;
+        private long _wireEpoch;
         private int _gapCount;
         private long _gapSamples;
         private bool _gapCountSaturated, _gapSamplesSaturated;
@@ -559,6 +560,31 @@ namespace Enf.OcsFFT.Core.Devices
             }
         }
 
+        public object WireClockIdentity { get { return _device; } }
+        public long WireEpoch { get { lock (_gate) { return _wireEpoch; } } }
+        public long NextWireIndex { get { return EmitWireIndex; } }
+        public bool WireIndexVerified
+        {
+            get { lock (_gate) { return !_disposed && _invalidIndexFrames == 0
+                && !_gapCountSaturated && !_gapSamplesSaturated && !_invalidIndexCountersSaturated
+                && _estimatedIndexFrames == 0 && !_estimatedIndexFramesSaturated
+                && _invalidRateMetadataFrames == 0 && _observedRateChanges == 0; } }
+        }
+
+        public double[] GenerateWireSegment(int count, out long wireStartIndex)
+        {
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            wireStartIndex = 0;
+            if (count == 0) return new double[0];
+            // The trigger pulls 4096-code rounds; unlike Generate this
+            // atomic read never crosses a ledger boundary.
+            var buffer = new double[count];
+            int got = GenerateIntoSegments(buffer, count, out wireStartIndex);
+            if (got == 0) return new double[0];
+            if (got != count) Array.Resize(ref buffer, got);
+            return buffer;
+        }
+
         // Caller holds _gate. Refuse before copying or moving the read
         // pointer, so an unrepresentable emitted count cannot wrap or
         // silently consume the still-buffered samples.
@@ -598,6 +624,8 @@ namespace Enf.OcsFFT.Core.Devices
         {
             lock (_gate)
             {
+                if (_wireEpoch == long.MaxValue)
+                    throw new InvalidOperationException("Device wire epoch counter exhausted.");
                 _drained = _appended;
                 _emitted = 0;
                 // R282ac: the pending ledger dies with the pending data — the
@@ -617,6 +645,7 @@ namespace Enf.OcsFFT.Core.Devices
                 // never launders losses — the R282ac law rides).
                 _nextIndex = 0;
                 _sawIndex = false;
+                _wireEpoch++;
                 _hasFrameRate = false;
             }
         }

@@ -44,6 +44,27 @@ namespace Enf.OcsFFT.Core.Signals
         void Reset();
     }
 
+    /// <summary>Optional wire-indexed sample source for physical scope
+    /// pairing. Unlike SamplesEmitted (a consumer count), these coordinates
+    /// come from the acquisition device. Each read returns ONE contiguous
+    /// segment and its first device sample index; it must never sew across
+    /// a missing frame, staging overflow or reset. Zero read means no
+    /// segment yet. The acquisition path refuses to claim a paired capture
+    /// when any source cannot certify this grid.</summary>
+    public interface IWireIndexedSampleSource : ISampleSource
+    {
+        /// <summary>Reference identity of the clock/epoch owner (the same
+        /// acquisition device instance for all paired channels). Equal
+        /// integer coordinates from two independent devices are not sync.</summary>
+        object WireClockIdentity { get; }
+        /// <summary>Reset/rewind generation of that device tap. Channels
+        /// from different epochs cannot share an absolute sample origin.</summary>
+        long WireEpoch { get; }
+        long NextWireIndex { get; }
+        bool WireIndexVerified { get; }
+        double[] GenerateWireSegment(int count, out long wireStartIndex);
+    }
+
     /// <summary>
     /// R20 (the V2 audit's S5-01 — the live-source law): a source whose
     /// stream is STILL ARRIVING. For such a source a dry Generate means

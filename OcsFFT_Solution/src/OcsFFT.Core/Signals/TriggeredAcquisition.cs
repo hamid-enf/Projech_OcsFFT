@@ -44,16 +44,176 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>R260 (the frequency-clock law): the trigger sample's
         /// TRUE absolute index in the trigger source's stream (the
-        /// source's own SamplesEmitted is the clock; -1 when not
-        /// triggered). The window's absolute start = this minus
+        /// device's wire coordinate for indexed sources, emitted count
+        /// for synthetic sources; -1 when not triggered). The window's
+        /// absolute start = this minus
         /// TriggerIndexInWindow — the measurement engine adopts it so
         /// cross-window crossing spans carry the REAL re-arm gap instead
         /// of a contiguous fiction (the 50 Hz that read 54 Hz).</summary>
         public long TriggerAbsoluteIndex;
+
+        /// <summary>All acquired channels shared the same device clock,
+        /// contiguous wire coordinates, and verified rate epoch through
+        /// this completed capture. Never infer this from array lengths.</summary>
+        public bool VerifiedWirePair;
+    }
+
+    /// <summary>The wire moved between two expected contiguous reads (or
+    /// channels entered one trigger round at different device indices).
+    /// Re-arm from the new wire position; never present the aborted
+    /// candidate as a simultaneous capture.</summary>
+    public sealed class WireCaptureDiscontinuityException : InvalidOperationException
+    {
+        public WireCaptureDiscontinuityException(string message) : base(message) { }
     }
 
     public static class TriggeredAcquisition
     {
+        private class IndexedCaptureSource : ISampleSource
+        {
+            private readonly IWireIndexedSampleSource _source;
+            private readonly double _rate;
+            private readonly long _epoch;
+            private long? _lastEnd;
+            private long _roundStart = -1;
+            public long RoundStart { get { return _roundStart; } }
+            public long RoundEnd { get; private set; }
+            public bool IsStillVerified { get { return _source.WireIndexVerified
+                && _source.SampleRateHz == _rate && _source.WireEpoch == _epoch; } }
+
+            public IndexedCaptureSource(IWireIndexedSampleSource source)
+            {
+                _source = source;
+                _rate = source.SampleRateHz;
+                _epoch = source.WireEpoch;
+            }
+            public double SampleRateHz { get { return _rate; } }
+            // Unlike the consumer's emitted count, this is the absolute
+            // wire position at the END of the last returned segment. The
+            // source's next cursor may already have jumped a pending hole.
+            public long SamplesEmitted { get { return _lastEnd ?? _source.NextWireIndex; } }
+            public void BeginRound() { _roundStart = -1; RoundEnd = -1; }
+
+            public double[] Generate(int count)
+            {
+                if (!IsStillVerified)
+                    throw new InvalidOperationException("Triggered capture cannot verify the device index/rate epoch; refusing a physical time/phase claim.");
+                // Detect the normal boundary jump BEFORE consuming any of
+                // the post-gap segment. An overflow racing this check is
+                // also checked after the atomic pull, before publication.
+                if (_lastEnd.HasValue && _source.NextWireIndex != _lastEnd.Value)
+                    throw new WireCaptureDiscontinuityException("Wire gap before the next triggered sample; re-arming on the true device grid.");
+                long start;
+                double[] data = _source.GenerateWireSegment(count, out start);
+                if (!IsStillVerified)
+                    throw new InvalidOperationException("Device index/rate changed during a triggered read; partial candidate discarded.");
+                if (data.Length == 0) return data;
+                if (_lastEnd.HasValue && start != _lastEnd.Value)
+                    throw new WireCaptureDiscontinuityException("Wire gap during triggered acquisition; the partial candidate is discarded.");
+                if (start < 0 || start > long.MaxValue - data.Length)
+                    throw new InvalidOperationException("Device wire index is not representable for a triggered window.");
+                _lastEnd = start + data.Length;
+                if (_roundStart < 0) _roundStart = start;
+                RoundEnd = _lastEnd.Value;
+                return data;
+            }
+
+            public void Reset() { _source.Reset(); _lastEnd = null; BeginRound(); }
+        }
+
+        private sealed class IndexedLiveCaptureSource : IndexedCaptureSource, ILiveSampleSource
+        {
+            private readonly ILiveSampleSource _live;
+            public IndexedLiveCaptureSource(IWireIndexedSampleSource source, ILiveSampleSource live)
+                : base(source) { _live = live; }
+            public bool WaitForData(int timeoutMs) { return _live.WaitForData(timeoutMs); }
+        }
+
+        private static ISampleSource[] PrepareIndexedSources(ISampleSource[] sources)
+        {
+            bool indexed = false, unindexed = false;
+            for (int i = 0; i < sources.Length; i++)
+            {
+                if (sources[i] == null) continue;
+                if (sources[i] is IWireIndexedSampleSource) indexed = true;
+                else unindexed = true;
+            }
+            if (!indexed) return sources; // deterministic and finite source contracts unchanged
+            if (unindexed) throw new ArgumentException(
+                "A device-indexed capture cannot pair with a source that has no wire-index ledger.", "sources");
+            object clock = null;
+            long? epoch = null;
+            for (int i = 0; i < sources.Length; i++)
+            {
+                var src = sources[i] as IWireIndexedSampleSource;
+                if (src == null) continue;
+                if (src.WireClockIdentity == null)
+                    throw new ArgumentException("Wire source has no acquisition clock identity.", "sources");
+                if (clock == null) clock = src.WireClockIdentity;
+                else if (!object.ReferenceEquals(clock, src.WireClockIdentity))
+                    throw new ArgumentException("Independent device clocks cannot certify a physical cross-channel phase.", "sources");
+                if (!epoch.HasValue) epoch = src.WireEpoch;
+                else if (epoch.Value != src.WireEpoch)
+                    throw new ArgumentException("Device tap reset epochs disagree; cannot pair their samples.", "sources");
+            }
+            var wrapped = new ISampleSource[sources.Length];
+            for (int i = 0; i < sources.Length; i++)
+            {
+                var src = sources[i] as IWireIndexedSampleSource;
+                if (src == null) continue;
+                var live = sources[i] as ILiveSampleSource;
+                wrapped[i] = live != null
+                    ? (ISampleSource)new IndexedLiveCaptureSource(src, live)
+                    : new IndexedCaptureSource(src);
+            }
+            return wrapped;
+        }
+
+        private static void BeginIndexedRound(ISampleSource[] sources)
+        {
+            for (int i = 0; i < sources.Length; i++)
+            {
+                var indexed = sources[i] as IndexedCaptureSource;
+                if (indexed != null) indexed.BeginRound();
+            }
+        }
+
+        private static void RequireIndexedRound(ISampleSource[] sources, int triggerChannel, int length)
+        {
+            var trigger = sources[triggerChannel] as IndexedCaptureSource;
+            if (trigger == null) return;
+            long start = trigger.RoundStart;
+            if (start < 0 || trigger.RoundEnd - start != length)
+                throw new WireCaptureDiscontinuityException("Trigger round has no contiguous device-index span.");
+            for (int i = 0; i < sources.Length; i++)
+            {
+                var sibling = sources[i] as IndexedCaptureSource;
+                if (sibling == null) continue;
+                if (sibling.RoundStart != start || sibling.RoundEnd != trigger.RoundEnd)
+                    throw new WireCaptureDiscontinuityException("Trigger channels did not return the same device-index span; re-arming instead of pairing by count.");
+            }
+        }
+
+        private static bool RequireIndexedWindows(ISampleSource[] sources, double[][] windows,
+            int triggerChannel, int triggerIndex)
+        {
+            if (!(sources[triggerChannel] is IndexedCaptureSource)) return false;
+            double[] master = windows[triggerChannel];
+            int present = 0;
+            for (int i = 0; i < sources.Length; i++)
+            {
+                if (sources[i] == null) continue;
+                if (windows[i] == null || master == null || windows[i].Length != master.Length
+                    || triggerIndex < 0 || triggerIndex >= windows[i].Length)
+                    throw new WireCaptureDiscontinuityException("Triggered device windows have unequal extents; no cross-channel pairing was published.");
+                var indexed = (IndexedCaptureSource)sources[i];
+                if (indexed.RoundEnd < 0 || !indexed.IsStillVerified)
+                    throw new WireCaptureDiscontinuityException("Device clock/rate epoch changed before publication.");
+                present++;
+            }
+            return present >= 2;
+        }
+
         /// <summary>R20 (V2 S5-01): how long one wait slice lasts when a
         /// LIVE source (ILiveSampleSource — the device wire) runs dry
         /// mid-capture. The capture loop re-checks its cancel between
@@ -267,6 +427,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             int n = sources.Length;
             double fs = RequireCommonRate(sources, triggerChannel);
+            sources = PrepareIndexedSources(sources);
 
             // Bounded pre-trigger history + not-triggered tail, per channel.
             var preRings = new CaptureBuffer[n];
@@ -309,6 +470,7 @@ namespace Enf.OcsFFT.Core.Signals
                 // the same count, and a dry round consumes NOTHING
                 // anywhere (the old generate-all-then-continue
                 // discarded the siblings' chunks and jumped them ahead).
+                BeginIndexedRound(sources);
                 double[] triggerChunk;
                 if (!PullTriggerChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)) break;
                 if (triggerChunk.Length == 0) break;
@@ -327,6 +489,7 @@ namespace Enf.OcsFFT.Core.Signals
                     chunks[ch] = sibling;
                 }
                 if (roundCancelled) break;
+                RequireIndexedRound(sources, triggerChannel, triggerChunk.Length);
                 examined += triggerChunk.Length;
 
                 // Tail rings see everything (for the not-triggered result).
@@ -475,6 +638,7 @@ namespace Enf.OcsFFT.Core.Signals
                     result.Examined = examined;
                     return result;
                 }
+                result.VerifiedWirePair = RequireIndexedWindows(sources, windows, triggerChannel, triggerIndexInWindow);
                 result.Windows = windows;
                 result.Triggered = true;
                 result.TriggerIndexInWindow = triggerIndexInWindow;
@@ -552,6 +716,7 @@ namespace Enf.OcsFFT.Core.Signals
             // Keep every later array index in range even for a single-input
             // engine. The -1 public sentinel is never itself an array index.
             int pairedIndex = paired != null ? dataChannel : triggerChannel;
+            sources = PrepareIndexedSources(sources);
 
             var preRings = new CaptureBuffer[n];
             var tailRings = new CaptureBuffer[n];
@@ -599,6 +764,7 @@ namespace Enf.OcsFFT.Core.Signals
                 // the same count, and a dry round consumes NOTHING
                 // anywhere (the old generate-all-then-continue
                 // discarded the siblings' chunks and jumped them ahead).
+                BeginIndexedRound(sources);
                 double[] triggerChunk;
                 if (!PullTriggerChunk(sources[triggerChannel], chunkSize, cancel, out triggerChunk)) break;
                 if (triggerChunk.Length == 0) break;
@@ -617,6 +783,7 @@ namespace Enf.OcsFFT.Core.Signals
                     chunks[ch] = sibling;
                 }
                 if (roundCancelled) break;
+                RequireIndexedRound(sources, triggerChannel, triggerChunk.Length);
                 if (paired != null && (chunks[pairedIndex].Length != triggerChunk.Length
                     || sources[pairedIndex].SamplesEmitted != sources[triggerChannel].SamplesEmitted))
                     throw new InvalidOperationException("Paired trigger data is short or not index-aligned; no samples were substituted.");
@@ -736,6 +903,7 @@ namespace Enf.OcsFFT.Core.Signals
                     if (cancel != null && cancel()) return result;
                     throw new InvalidOperationException("Paired trigger post-window data is short; no samples were substituted.");
                 }
+                result.VerifiedWirePair = RequireIndexedWindows(sources, windows, triggerChannel, triggerIndexInWindow);
                 result.Windows = windows;
                 result.Triggered = true;
                 result.TriggerIndexInWindow = triggerIndexInWindow;

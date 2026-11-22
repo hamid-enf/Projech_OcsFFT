@@ -14,6 +14,10 @@ namespace Enf.OcsFFT.App.Views
         private int _quickPhaseEpoch;
         private double _quickPhaseX, _quickPhaseY;
         private bool _quickPhaseHasValue;
+        // Only a completed device-indexed capture may turn two static
+        // chart arrays into a physical phase pair. History, segmented
+        // queues, AUTO and independently re-zeroed static mirrors do not.
+        private bool _quickPhaseVerifiedWirePair;
         private bool _quickPhaseWasDynamic;
         private const int QuickPhaseMaxSamples = 65536;
 
@@ -98,6 +102,14 @@ namespace Enf.OcsFFT.App.Views
                 _quickPhaseEpoch++;
                 _quickPhaseHasValue = false;
                 QuickPhaseText.Text = "Δφ — (frozen rolling tails have no verified paired index)";
+                QuickPhaseText.ToolTip = null;
+                return;
+            }
+            if (_triggerMode && !_quickPhaseVerifiedWirePair)
+            {
+                _quickPhaseEpoch++;
+                _quickPhaseHasValue = false;
+                QuickPhaseText.Text = "Δφ — (no verified paired device index for this window)";
                 QuickPhaseText.ToolTip = null;
                 return;
             }

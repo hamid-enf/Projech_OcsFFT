@@ -151,6 +151,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             TriggeredCaptureResult dst = new TriggeredCaptureResult();
             dst.Triggered = src.Triggered;
+            dst.VerifiedWirePair = src.VerifiedWirePair;
             dst.Examined = src.Examined;
             // The absolute index keeps the RAW clock: it is the board's own
             // sample count and the R260 frequency law reads it as such.

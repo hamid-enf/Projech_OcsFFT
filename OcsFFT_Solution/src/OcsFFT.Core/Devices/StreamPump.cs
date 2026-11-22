@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Devices / StreamPump.cs
 // ---------------------------------------------------------------------------
 // R251m (the stall wall): the pump that takes the border ring's drain
@@ -63,8 +63,8 @@ namespace Enf.OcsFFT.Core.Devices
     /// thread sees them. Same interface, same honesty counters, same
     /// live-stream contract as the border ring it shields — the tick's
     /// slice law (R251c) engages on it unchanged.</summary>
-    public sealed class PumpedSampleSource : ISampleSource, IBufferedSampleSource,
-        IDisposable
+    public sealed class PumpedSampleSource : IWireIndexedSampleSource, IBufferedSampleSource,
+        ILiveSampleSource, IDisposable
     {
         /// <summary>Default staging depth: 1M samples per channel — ten
         /// seconds at 100 kS/s, four border-rings deep. The wall must be
@@ -200,6 +200,7 @@ namespace Enf.OcsFFT.Core.Devices
         internal void MarkPumpFaulted()
         {
             _pumpFaulted = true;
+            lock (_gate) Monitor.PulseAll(_gate);
         }
 
         /// <summary>R32/V2 S2-03: the tap's own channel id — the honest
@@ -422,6 +423,7 @@ namespace Enf.OcsFFT.Core.Devices
             if (first2 < n) Array.Copy(values, first2, _staging, 0, n - first2);
             _appended += n;
             AddAccounting(ref _totalAppended, n);
+            Monitor.PulseAll(_gate); // wake triggered post/round waiters
         }
 
         /// <summary>R32/V2 S2-02: the R282ao fence's ONE composer — the
@@ -656,6 +658,21 @@ namespace Enf.OcsFFT.Core.Devices
             AppendPlainLocked(values, n);
         }
 
+        /// <summary>The pump can be dry between passes even though the
+        /// underlying device is still streaming. Wait on staging's own
+        /// gate, not on the tap (the pump may already have drained it).</summary>
+        public bool WaitForData(int timeoutMs)
+        {
+            if (timeoutMs < 0) timeoutMs = 0;
+            lock (_gate)
+            {
+                if (_disposed || _pumpFaulted) return false;
+                if (_appended > _drained) return true;
+                Monitor.Wait(_gate, timeoutMs);
+                return !_disposed && !_pumpFaulted && _appended > _drained;
+            }
+        }
+
         public double[] Generate(int count)
         {
             if (count < 0) throw new ArgumentOutOfRangeException("count");
@@ -765,6 +782,26 @@ namespace Enf.OcsFFT.Core.Devices
             }
         }
 
+        public object WireClockIdentity { get { return _tap.WireClockIdentity; } }
+        public long WireEpoch { get { return _tap.WireEpoch; } }
+        public long NextWireIndex { get { return EmitWireIndex; } }
+        public bool WireIndexVerified
+        {
+            get { lock (_gate) { return !_disposed && !_pumpFaulted && _tap.WireIndexVerified; } }
+        }
+
+        public double[] GenerateWireSegment(int count, out long wireStartIndex)
+        {
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            wireStartIndex = 0;
+            if (count == 0) return new double[0];
+            var buffer = new double[count];
+            int got = GenerateIntoSegments(buffer, count, out wireStartIndex);
+            if (got == 0) return new double[0];
+            if (got != count) Array.Resize(ref buffer, got);
+            return buffer;
+        }
+
         // Caller holds _gate. Refuse before copying or moving the read
         // pointer, so an unrepresentable emitted count cannot wrap or
         // silently consume the still-buffered samples.
@@ -820,6 +857,7 @@ namespace Enf.OcsFFT.Core.Devices
             lock (_gate)
             {
                 _disposed = true;
+                Monitor.PulseAll(_gate);
             }
         }
     }

@@ -20283,6 +20283,7 @@ namespace Enf.OcsFFT.Core
                 "a first-index jump counts 1 gap / 6 samples and the data itself shows the jump (4 -> 11)",
                 "gaps " + gapTap.GapCount + "/" + gapTap.GapSamples);
             gapTap.Dispose();
+            TestIndexedTriggerCapture();
 
             // ---- duplicates: overlapping frames skipped whole, counted ----
             FakeDevice dupDevice = new FakeDevice();
@@ -20441,6 +20442,104 @@ namespace Enf.OcsFFT.Core
                 "the drain law: the tail drains later through the SAME accounting (Generate and GenerateInto share one stream)");
             sliceTap.Dispose();
             intoTap.Dispose();
+        }
+
+        private static void TestIndexedTriggerCapture()
+        {
+            // Normal and advanced triggers must not weld a sibling's
+            // lost-wire interval into a plausible equal-count phase pair.
+            // CH1 continues at index 8; CH2's next segment begins at 12.
+            // The first attempt consumes CH1 8..11 but MUST reject the
+            // missing CH2 span; the next arm realigns on index 12 without
+            // a Stop/Run or a fabricated index.
+            for (int engine = 0; engine < 2; engine++)
+            {
+                FakeDevice wire = new FakeDevice();
+                DeviceStreamSource one = new DeviceStreamSource(wire, "CH1", 48000, 64);
+                DeviceStreamSource two = new DeviceStreamSource(wire, "CH2", 48000, 64);
+                wire.Push(Frame(0, new[] {
+                    new DeviceChannelData { ChannelId = "CH1", Unit = "V", Analog = new double[] { -1,-1,-1,-1,-1,-1,-1,-1 } },
+                    new DeviceChannelData { ChannelId = "CH2", Unit = "V", Analog = new double[] { 100,101,102,103,104,105,106,107 } }
+                }));
+                wire.Push(Frame(8, "CH1", -1,-1,-1,-1,-1,-1,-1,1));
+                wire.Push(Frame(16, "CH1", 1,1,1,1));
+                wire.Push(Frame(12, "CH2", 212,213,214,215,216,217,218,219));
+                ISampleSource[] pair = { one, two };
+                bool gapRejected = SelfTest.Throws<WireCaptureDiscontinuityException>(delegate {
+                    if (engine == 0)
+                        TriggeredAcquisition.CaptureMulti(pair, 0, 0, TriggerEdge.Rising, 2, 3, 4, null, true);
+                    else
+                        TriggeredAcquisition.CaptureMultiAdvanced(pair, 0,
+                            new EdgeStreamTrigger(0, TriggerEdge.Rising), 2, 3, 4, null, -1, true);
+                });
+                SelfTest.Check(gapRejected && one.SamplesEmitted == 12 && two.SamplesEmitted == 8,
+                    "wire trigger: a sibling gap aborts a candidate even when sample counts could be equal");
+                TriggeredCaptureResult recovered = engine == 0
+                    ? TriggeredAcquisition.CaptureMulti(pair, 0, 0, TriggerEdge.Rising, 2, 3, 4, null, true)
+                    : TriggeredAcquisition.CaptureMultiAdvanced(pair, 0,
+                        new EdgeStreamTrigger(0, TriggerEdge.Rising), 2, 3, 4, null, -1, true);
+                SelfTest.Check(recovered.Triggered && recovered.VerifiedWirePair
+                    && recovered.TriggerAbsoluteIndex == 15 && recovered.TriggerIndexInWindow == 2
+                    && recovered.Windows[0].Length == 5 && recovered.Windows[1].Length == 5
+                    && Near(recovered.Windows[1][0], 213) && Near(recovered.Windows[1][4], 217),
+                    "wire trigger: re-arm pairs the SAME physical indices [13,18) in both engines");
+                var decimated = TriggeredDecimation.DecimateResult(recovered, 2);
+                SelfTest.Check(decimated.VerifiedWirePair && decimated.Triggered
+                    && decimated.TriggerAbsoluteIndex == 15,
+                    "wire trigger: closed low-rate decimation retains verified-pair provenance and raw clock");
+                one.Dispose(); two.Dispose();
+            }
+            FakeDevice devA = new FakeDevice(), devB = new FakeDevice();
+            DeviceStreamSource clockA = new DeviceStreamSource(devA, "CH1", 48000, 16);
+            DeviceStreamSource clockB = new DeviceStreamSource(devB, "CH1", 48000, 16);
+            ISampleSource[] strangers = { clockA, clockB };
+            SelfTest.Check(SelfTest.Throws<ArgumentException>(delegate {
+                TriggeredAcquisition.CaptureMulti(strangers, 0, 0, TriggerEdge.Rising, 1, 2, 4, null);
+            }) && clockA.SamplesEmitted == 0 && clockB.SamplesEmitted == 0,
+                "wire trigger: two independent device clocks are refused before consumption");
+            clockA.Dispose(); clockB.Dispose();
+
+            FakeDevice sameDevice = new FakeDevice();
+            DeviceStreamSource epochA = new DeviceStreamSource(sameDevice, "CH1", 48000, 16);
+            DeviceStreamSource epochB = new DeviceStreamSource(sameDevice, "CH2", 48000, 16);
+            epochA.Reset();
+            SelfTest.Check(SelfTest.Throws<ArgumentException>(delegate {
+                TriggeredAcquisition.CaptureMulti(new ISampleSource[] { epochA, epochB },
+                    0, 0, TriggerEdge.Rising, 1, 2, 4, null);
+            }), "wire trigger: a one-channel reset cannot masquerade as the same device epoch");
+            SelfTest.Check(SelfTest.Throws<ArgumentException>(delegate {
+                TriggeredAcquisition.CaptureMulti(new ISampleSource[] {
+                    epochA, SignalGenerator.Sine(48000, 1000, 1, 0, 4) },
+                    0, 0, TriggerEdge.Rising, 1, 2, 4, null);
+            }), "wire trigger: an indexed channel cannot certify an unindexed companion");
+            epochA.Dispose(); epochB.Dispose();
+
+            FakeDevice changedDevice = new FakeDevice();
+            DeviceStreamSource changed = new DeviceStreamSource(changedDevice, "CH1", 48000, 16);
+            changedDevice.Push(Frame(0, -1, -1));
+            DeviceFrame changedFrame = Frame(2, -1, 1);
+            changedFrame.SampleRateHz = 24000;
+            changedDevice.Push(changedFrame);
+            SelfTest.Check(SelfTest.Throws<InvalidOperationException>(delegate {
+                TriggeredAcquisition.CaptureMulti(new ISampleSource[] { changed },
+                    0, 0, TriggerEdge.Rising, 1, 2, 4, null);
+            }) && changed.SamplesEmitted == 0,
+                "wire trigger: an accepted rate transition in queued frames cannot be labelled one constant clock");
+            changed.Dispose();
+
+            FakeDevice pumpDevice = new FakeDevice();
+            DeviceStreamSource pumpTap = new DeviceStreamSource(pumpDevice, "CH1", 48000, 16);
+            PumpedSampleSource stage = new PumpedSampleSource(pumpTap, 16);
+            SelfTest.Check(stage is ILiveSampleSource && !stage.WaitForData(0),
+                "staging is live: a dry pump pass is not finite-source exhaustion");
+            pumpDevice.Push(Frame(50, -1, 1, 1));
+            stage.PumpOnce();
+            long first;
+            double[] staged = stage.GenerateWireSegment(3, out first);
+            SelfTest.Check(first == 50 && staged.Length == 3 && stage.WireIndexVerified
+                && object.ReferenceEquals(stage.WireClockIdentity, pumpTap.WireClockIdentity),
+                "staging forwards device identity and the exact wire segment, not an emitted-count grid");
+            stage.Dispose(); pumpTap.Dispose();
         }
 
         private static bool Near(double a, double b)
