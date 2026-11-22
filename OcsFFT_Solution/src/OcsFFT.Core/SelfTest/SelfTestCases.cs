@@ -37399,6 +37399,21 @@ steps:
                 + "THREE upper 0.03 (never a lying 0); the policy counts "
                 + "every verdict (10 total, 3 fails)");
 
+            // A non-quarter-aligned slice must include the actual corner.
+            var fiveSlices = MaskLibrary.TriangleMask(100, 1, 1, 1, 0, 0, 5);
+            var corner = new WaveformMask(fiveSlices).Evaluate(new double[] { 1 }, 100, 0.25);
+            SelfTest.Check(corner.FailCount == 0,
+                "triangle mask contains its corner even with five slices");
+            SelfTest.Check(
+                Refuses(delegate { MaskLibrary.SquareMask(100, 1, 1, 1, 0, 0, 0.3); },
+                    "The edge exclusion must be a fraction of the period strictly between 0 and 0.25.")
+                && Refuses(delegate { MaskLibrary.SineMask(100, 1, 1073741824, 1, 0, 0, 4); },
+                    "The mask exceeds the 4096-segment generation limit.")
+                && Refuses(delegate { MaskLibrary.SineMask(100, 1, 1, 1e308, 0, 1, 4); },
+                    "The mask duration or amplitude bounds are not finite.")
+                && MaskRunStats.FromVerdicts(1, 0).Upper3Sigma == 1,
+                "mask generation refuses invalid geometry and excess output; run rate stays within 100 percent");
+
             // ---- M4: the library refusals --------------------------------
             SelfTest.Check(
                 Refuses(delegate { MaskLibrary.SineMask(48000.0, 24000.0,

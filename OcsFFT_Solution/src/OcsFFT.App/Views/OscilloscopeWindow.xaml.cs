@@ -19473,16 +19473,21 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private void OnMaskSegmentsChanged(object sender, TextChangedEventArgs e)
         {
-            ParseMaskSegments();
-            UpdateMaskParseStatus();
-            DrawMaskOverlay();   // signature-guarded: only when segments changed
+            // Editing obeys the same mode/owner rules as enabling the mask.
+            OnMaskChanged(sender, e);
         }
 
         private void OnMaskChanged(object sender, RoutedEventArgs e)
         {
-            if (MaskStatusText == null) return;   // during InitializeComponent
+            if (MaskStatusText == null || MaskCheck == null) return;   // during InitializeComponent
             ParseMaskSegments();
             UpdateMaskParseStatus();
+            if (!_maskValid)
+            {
+                ClearMaskOverlay("invalid mask");
+                UpdateMaskParseStatus(); // retain the useful parse error
+                return;
+            }
             if (MaskCheck.IsChecked == true)
             {
                 if (_running && !_triggerMode)
@@ -19567,17 +19572,17 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (shape == 2)
                 {
-                    segs = MaskLibrary.SquareMask(_activeSampleRate, freq,
+                    segs = MaskLibrary.SquareMask(StaticWindowRateHz(), freq,
                         cycles, amp, 0.0, tol, edge);
                 }
                 else if (shape == 1)
                 {
-                    segs = MaskLibrary.TriangleMask(_activeSampleRate, freq,
+                    segs = MaskLibrary.TriangleMask(StaticWindowRateHz(), freq,
                         cycles, amp, 0.0, tol, segments);
                 }
                 else
                 {
-                    segs = MaskLibrary.SineMask(_activeSampleRate, freq,
+                    segs = MaskLibrary.SineMask(StaticWindowRateHz(), freq,
                         cycles, amp, 0.0, tol, segments);
                 }
             }
@@ -19669,7 +19674,7 @@ namespace Enf.OcsFFT.App.Views
 
         // R194 (the scan's A10): the RUN STATISTICS line — the binomial
         // sigma quality over the run's verdicts. Zero fails reads the
-        // RULE OF THREE (3/N), never a lying 0.
+        // approximate 95% rule of three, not a 3-sigma bound.
         private void UpdateMaskRunStats()
         {
             if (MaskRunStatsText == null) return;   // during InitializeComponent
@@ -19684,10 +19689,8 @@ namespace Enf.OcsFFT.App.Views
                 + " windows · " + stats.FailWindows.ToString(CultureInfo.InvariantCulture)
                 + " fail · rate " + stats.FailRate.ToString("P3", CultureInfo.InvariantCulture)
                 + " · sigma " + stats.BinomialSigma.ToString("P3", CultureInfo.InvariantCulture)
-                + " · 3-sigma upper " + stats.Upper3Sigma.ToString("P3", CultureInfo.InvariantCulture)
-                + (stats.FailWindows == 0
-                    ? " (the rule of three — zero seen, no more than this)"
-                    : "");
+                + (stats.FailWindows == 0 ? " · approximate 95% upper (rule of three) " : " · estimated 3-sigma upper ")
+                + stats.Upper3Sigma.ToString("P3", CultureInfo.InvariantCulture);
         }
 
         /// <summary>Parse the segment editor (plain-language refusals).</summary>
@@ -19723,6 +19726,12 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _maskValid = false;
                     _maskParseError = "line " + lineNumber + ": start must be < end and min <= max.";
+                    return;
+                }
+                if (_maskSegments.Count > 0 && start < _maskSegments[_maskSegments.Count - 1].EndSeconds)
+                {
+                    _maskValid = false;
+                    _maskParseError = "line " + lineNumber + ": segments must be ordered and must not overlap.";
                     return;
                 }
                 _maskSegments.Add(new MaskSegment

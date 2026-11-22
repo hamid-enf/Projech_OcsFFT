@@ -25,7 +25,7 @@
 //     exclusion; the engine's gap semantics do exactly this);
 //   * MaskRunStats.FromVerdicts(N, fails): rate, the binomial sigma
 //     sqrt(p(1-p)/N), the 3-sigma upper bound; ZERO fails in N reads
-//     the RULE OF THREE — the upper bound is 3/N, never a lying 0.
+//     the approximate 95% RULE OF THREE — min(1, 3/N), never a lying 0.
 //
 // Refusals (ArgumentException, the messages exact — mirror_r194 M4):
 //   "The sample rate must be positive."
@@ -35,7 +35,7 @@
 //   "The mask tolerance must not be negative."
 //   "The mask needs at least 4 segments per period."
 //   "The edge exclusion must be a fraction of the period strictly
-//   between 0 and 0.5."
+//   between 0 and 0.25."
 //   "The run needs at least one window."
 //   "The fail count must sit between 0 and the window count."
 // =====================================================================
@@ -50,6 +50,16 @@ namespace Enf.OcsFFT.Core.Signals
     /// R119 engine evaluates them unchanged).</summary>
     public static class MaskLibrary
     {
+        // Masks are edited and rendered on the UI thread. Bound both the
+        // generated text and its chart geometry before allocating/looping.
+        public const int MaxGeneratedSegments = 4096;
+
+        private static void ValidateSegmentBudget(int cycles, int perCycle)
+        {
+            if ((long)cycles * perCycle > MaxGeneratedSegments)
+                throw new ArgumentException("The mask exceeds the 4096-segment generation limit.");
+        }
+
         /// <summary>The piecewise envelope of a reference sine — each
         /// slice's bounds are the TRUE extrema of the sine over the
         /// slice (the analytic peaks, never a sampled miss) plus the
@@ -60,6 +70,8 @@ namespace Enf.OcsFFT.Core.Signals
         {
             ValidateCommon(sampleRateHz, frequencyHz, cycles, amplitude,
                 tolerance, segmentsPerPeriod);
+            ValidateSegmentBudget(cycles, segmentsPerPeriod);
+            ValidateGeneratedGeometry(frequencyHz, cycles, amplitude, offset, tolerance);
             double period = 1.0 / frequencyHz;
             double tol = tolerance * amplitude;
             double step = period / segmentsPerPeriod;
@@ -83,13 +95,15 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>The piecewise envelope of a reference triangle
-        /// (linear pieces — the extrema are the slice endpoints).</summary>
+        /// (linear pieces — include any corner inside each slice).</summary>
         public static List<MaskSegment> TriangleMask(double sampleRateHz,
             double frequencyHz, int cycles, double amplitude,
             double offset, double tolerance, int segmentsPerPeriod)
         {
             ValidateCommon(sampleRateHz, frequencyHz, cycles, amplitude,
                 tolerance, segmentsPerPeriod);
+            ValidateSegmentBudget(cycles, segmentsPerPeriod);
+            ValidateGeneratedGeometry(frequencyHz, cycles, amplitude, offset, tolerance);
             double period = 1.0 / frequencyHz;
             double tol = tolerance * amplitude;
             double step = period / segmentsPerPeriod;
@@ -105,6 +119,13 @@ namespace Enf.OcsFFT.Core.Signals
                 double b = TriangleRef(frequencyHz, amplitude, offset, t1);
                 double lo = Math.Min(a, b);
                 double hi = Math.Max(a, b);
+                // The slice can straddle a quarter-cycle corner when the
+                // selected segment count is not divisible by four.
+                double phase0 = t0 * frequencyHz, phase1 = t1 * frequencyHz;
+                double peakCycle = Math.Ceiling(phase0 - 0.25);
+                double troughCycle = Math.Ceiling(phase0 - 0.75);
+                if (peakCycle + 0.25 <= phase1) hi = Math.Max(hi, offset + amplitude);
+                if (troughCycle + 0.75 <= phase1) lo = Math.Min(lo, offset - amplitude);
                 segments.Add(Segment(t0, t1, lo - tol, hi + tol));
             }
             return segments;
@@ -143,12 +164,13 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException(
                     "The mask tolerance must not be negative.");
             }
-            if (!(edgeFraction > 0) || !(edgeFraction < 0.5))
+            if (!(edgeFraction > 0) || !(edgeFraction < 0.25))
             {
                 throw new ArgumentException("The edge exclusion must be a "
-                    + "fraction of the period strictly between 0 and "
-                    + "0.5.");
+                    + "fraction of the period strictly between 0 and 0.25.");
             }
+            ValidateSegmentBudget(cycles, 2);
+            ValidateGeneratedGeometry(frequencyHz, cycles, amplitude, offset, tolerance);
             double period = 1.0 / frequencyHz;
             double tol = tolerance * amplitude;
             double edge = edgeFraction * period;
@@ -252,6 +274,20 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        private static void ValidateGeneratedGeometry(double frequency, int cycles,
+            double amplitude, double offset, double tolerance)
+        {
+            double period = 1.0 / frequency;
+            double tol = tolerance * amplitude;
+            double end = cycles * period;
+            double lo = offset - amplitude - tol, hi = offset + amplitude + tol;
+            if (double.IsNaN(period) || double.IsInfinity(period) || !(period > 0)
+                || double.IsNaN(end) || double.IsInfinity(end)
+                || double.IsNaN(lo) || double.IsInfinity(lo)
+                || double.IsNaN(hi) || double.IsInfinity(hi))
+                throw new ArgumentException("The mask duration or amplitude bounds are not finite.");
+        }
+
         private static MaskSegment Segment(double start, double end,
             double min, double max)
         {
@@ -276,9 +312,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// (0 with zero fails — see Upper3Sigma).</summary>
         public double BinomialSigma;
         /// <summary>The 3-sigma UPPER BOUND on the fail rate. With
-        /// zero fails in N this is the RULE OF THREE: 3/N — never a
-        /// lying 0 (the honest "we have seen none, but no more than
-        /// this").</summary>
+        /// zero fails this is instead the approximate 95% rule of three,
+        /// min(1, 3/N), not a 3-sigma bound or a hard guarantee.</summary>
         public double Upper3Sigma;
 
         /// <summary>Compute the statistics. Throws ArgumentException
@@ -303,7 +338,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (failWindows == 0)
             {
                 stats.BinomialSigma = 0;
-                stats.Upper3Sigma = 3.0 / totalWindows;   // the rule of three
+                stats.Upper3Sigma = Math.Min(1.0, 3.0 / totalWindows); // approximate 95% rule of three
                 return stats;
             }
             stats.BinomialSigma = Math.Sqrt(

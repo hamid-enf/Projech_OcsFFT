@@ -1057,7 +1057,7 @@
                             <TextBox x:Name="MaskLibSegBox" Width="36" Text="16" />
                             <TextBlock Text="edge %:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}"
-                                       ToolTip="Square only: the fraction of the period at each transition that becomes a GAP — counted, never judged." />
+                                       ToolTip="Square only: fraction of a period excluded on each side of a transition; greater than 0 and less than 25%. Gaps are counted, never judged." />
                             <TextBox x:Name="MaskLibEdgeBox" Width="36" Text="10" />
                             <Button Content="Build" MinHeight="24" Padding="8,1"
                                     Margin="8,0,0,0" Click="OnMaskLibBuild"
