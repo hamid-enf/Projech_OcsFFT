@@ -406,12 +406,6 @@ namespace Enf.OcsFFT.App.Views
                         if (chWritten <= 0 || chWritten == _scopeFftLastWritten[ch]) continue;
 
                         int wanted = cfg.BlockSize;
-                        if (triggered)
-                        {
-                            int winLen = ScopeTapHub.Channels[ch].LastChunkLength;
-                            if (winLen >= 16 && winLen < wanted)
-                                wanted = LargestPowerOfTwoLE(winLen);
-                        }
                         if (wanted < 16) wanted = 16;
 
                         if (!triggered && _scopeFftLastWritten[ch] > 0 && h.SampleRateHz > 0 && h.SampleRateHz < 10000.0)
@@ -427,9 +421,24 @@ namespace Enf.OcsFFT.App.Views
                             buf = new double[wanted];
                             _scopeFftReadBuf[ch] = buf;
                         }
-                        int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
+                        // The sample copy, position, observed front-end epoch and
+                        // latest trigger-window boundary must describe one snapshot.
+                        long copiedEnd;
+                        int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, h, out copiedEnd);
                         int minWarmup = triggered ? 16 : Math.Min(wanted, 4096);
-                        if (got < minWarmup) continue;
+                        if (got < minWarmup)
+                        {
+                            var pending = new ScopeTapHub.LiveFftChannelSnapshot
+                            {
+                                Channel = ch, Valid = false, SampleRateHz = h.SampleRateHz,
+                                Window = cfg.Window, Sequence = Interlocked.Increment(ref _scopeFftSeq),
+                                TimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp(),
+                                StatusNote = "waiting for a coherent FFT window"
+                            };
+                            if (ScopeTapHub.PublishLiveFftSnapshot(ch, pending, h, cfg.Version))
+                                AcknowledgeScopeFftSnapshot(h, cfg.Version, ch, copiedEnd, pending);
+                            continue;
+                        }
 
                         int analyzeN = LargestPowerOfTwoLE(got);
                         double[] input = buf;
@@ -481,7 +490,7 @@ namespace Enf.OcsFFT.App.Views
                                 : (h.Mode ?? "live")
                         };
                         if (ScopeTapHub.PublishLiveFftSnapshot(ch, snap, h, cfg.Version))
-                            AcknowledgeScopeFftSnapshot(h, cfg.Version, ch, chWritten, snap);
+                            AcknowledgeScopeFftSnapshot(h, cfg.Version, ch, copiedEnd, snap);
                     }
                 }
                 catch (Exception ex)
@@ -672,7 +681,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (ScopeFftPreviewChart != null) ScopeFftPreviewChart.Visibility = Visibility.Visible;
                 if (ScopeFftRenderPausedBanner != null) ScopeFftRenderPausedBanner.Visibility = Visibility.Collapsed;
-                if (cfg.Enabled) RenderScopeFftPreview(cfg);
+                // Also clear the old traces when FFT is switched off.
+                RenderScopeFftPreview(cfg);
             }
         }
 
@@ -691,30 +701,33 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             tb.Text = string.Format(CultureInfo.InvariantCulture,
-                "f0: {0}   Peak: {1:F1} dB ({2})\nTHD: {3:F2}%   SFDR: {4} dB   Floor: {5:F1} dB\nSNR: {6} dB   SINAD: {7} dB   {12}: {8}\nRMS: {9}   DC: {10}   Δf: {11:F2} Hz",
+                "f0: {0}   Peak: {1:F1} dB ({2})\nTHD: {3:F2}%   SFDR: {4} dB   Floor: {5:F1} dB\nSNR: {6} dB   SINAD: {7} dB   {12}: {8}\nRMS: {9}   DC: {10}   Δf: {11}",
                 FormatFftFreq(snap.FundamentalHz),
                 snap.FundamentalDb,
-                FormatTrigVolt(snap.FundamentalAmplitudeV),
+                FormatFftQuantity(snap.FundamentalAmplitudeV, snap.Unit),
                 snap.ThdPercent,
                 double.IsNaN(snap.SfdrDb) ? "—" : snap.SfdrDb.ToString("F1", CultureInfo.InvariantCulture),
                 snap.NoiseFloorDb,
                 double.IsNaN(snap.SnrDb) ? "—" : snap.SnrDb.ToString("F1", CultureInfo.InvariantCulture),
                 double.IsNaN(snap.SinadDb) ? "—" : snap.SinadDb.ToString("F1", CultureInfo.InvariantCulture),
                 double.IsNaN(snap.Enob) ? "—" : (snap.Enob.ToString("F2", CultureInfo.InvariantCulture) + " b"),
-                FormatTrigVolt(snap.RmsV),
-                FormatTrigVolt(snap.DcOffsetV),
-                snap.BinWidthHz,
+                FormatFftQuantity(snap.RmsV, snap.Unit),
+                FormatFftQuantity(snap.DcOffsetV, snap.Unit),
+                FormatFftFreq(snap.BinWidthHz),
                 // The noise-only ADC metric is not the sine-test metric:
                 // when SNR is unavailable the fallback uses SINAD instead.
                 double.IsNaN(snap.SnrDb) ? "ENOBst (sine-test)" : "ENOB (noise)");
         }
 
+        private static string FormatFftQuantity(double value, string unit)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return "—";
+            return value.ToString("G5", CultureInfo.InvariantCulture) + " " + (unit ?? "");
+        }
+
         private static string FormatFftFreq(double hz)
         {
-            if (!(hz > 0)) return "—";
-            if (hz >= 1e6) return (hz / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MHz";
-            if (hz >= 1e3) return (hz / 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " kHz";
-            return hz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz";
+            return hz > 0 && !double.IsInfinity(hz) ? FormatFftQuantity(hz, "Hz") : "—";
         }
 
         private void RenderScopeFftPreview(ScopeTapHub.LiveFftConfig cfg)
@@ -724,8 +737,8 @@ namespace Enf.OcsFFT.App.Views
             bool showCh1 = (mode == 0 || mode == 2) && cfg.ComputeCh1;
             bool showCh2 = (mode == 1 || mode == 2) && cfg.ComputeCh2;
 
-            ScopeTapHub.LiveFftChannelSnapshot s1 = showCh1 ? ScopeTapHub.GetLiveFftSnapshot(0) : null;
-            ScopeTapHub.LiveFftChannelSnapshot s2 = showCh2 ? ScopeTapHub.GetLiveFftSnapshot(1) : null;
+            ScopeTapHub.LiveFftChannelSnapshot s1 = cfg.Enabled && showCh1 ? ScopeTapHub.GetLiveFftSnapshot(0) : null;
+            ScopeTapHub.LiveFftChannelSnapshot s2 = cfg.Enabled && showCh2 ? ScopeTapHub.GetLiveFftSnapshot(1) : null;
 
             bool has1 = s1 != null && s1.Valid && s1.SpectrumDb != null && s1.BinWidthHz > 0;
             bool has2 = s2 != null && s2.Valid && s2.SpectrumDb != null && s2.BinWidthHz > 0;
@@ -757,15 +770,26 @@ namespace Enf.OcsFFT.App.Views
                     : nyquist;
                 if (xHi <= 0) xHi = 1000.0;
 
-                double minFloor = Math.Min(
-                    has1 ? s1.NoiseFloorDb : 0.0,
-                    has2 ? s2.NoiseFloorDb : 0.0);
-                double maxPeak = Math.Max(
-                    has1 ? s1.FundamentalDb : -120.0,
-                    has2 ? s2.FundamentalDb : -120.0);
-                double yLo = Math.Max(-200.0, Math.Floor((minFloor - 15.0) / 10.0) * 10.0);
-                double yHi = Math.Min(40.0, Math.Ceiling((maxPeak + 12.0) / 10.0) * 10.0);
-                if (yHi <= yLo + 20.0) { yLo = -120.0; yHi = 0.0; }
+                // Range the actual plotted values, including DC, rather than
+                // clipping a quiet or large signal at fixed dB limits.
+                double minLevel = double.PositiveInfinity, maxLevel = double.NegativeInfinity;
+                for (int ch = 0; ch < 2; ch++)
+                {
+                    double[] levels = ch == 0 ? (has1 ? s1.SpectrumDb : null) : (has2 ? s2.SpectrumDb : null);
+                    if (levels == null) continue;
+                    for (int i = 0; i < levels.Length; i++)
+                    {
+                        double level = levels[i];
+                        if (double.IsNaN(level) || double.IsInfinity(level)) continue;
+                        if (level < minLevel) minLevel = level;
+                        if (level > maxLevel) maxLevel = level;
+                    }
+                }
+                if (double.IsInfinity(minLevel) || double.IsInfinity(maxLevel))
+                { minLevel = -120.0; maxLevel = 0.0; }
+                double yLo = Math.Floor((minLevel - 10.0) / 10.0) * 10.0;
+                double yHi = Math.Ceiling((maxLevel + 10.0) / 10.0) * 10.0;
+                if (yHi <= yLo) { yLo = minLevel - 10.0; yHi = maxLevel + 10.0; }
 
                 ScopeFftPreviewChart.SetAxisAutoRange(false, false);
                 ScopeFftPreviewChart.SetXRange(0.0, xHi);
