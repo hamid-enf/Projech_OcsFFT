@@ -105,6 +105,10 @@ namespace Enf.OcsFFT.App.Controls
             /// whose remaining points in that bin are real, so the bin is
             /// still painted and only the path is cut before it.</summary>
             public bool GapCutsPath;
+            /// <summary>An X-Y curve may legitimately leave a column
+            /// empty (a steep or sparse loop). Those columns are absent,
+            /// not missing data, so they must not shred the polyline.</summary>
+            public bool EmptyKeepsPath;
             public int Count { get { return Index.Length; } }
         }
 
@@ -126,6 +130,7 @@ namespace Enf.OcsFFT.App.Controls
                 result.Index[b] = 0.5 * ((double)begin + end);
                 result.Has[b] = TryUniformBucketExtrema(samples, begin, end,
                     out result.Min[b], out result.Max[b], out result.Gap[b]);
+                result.GapCutsPath = false;
                 if (result.Gap[b]) result.Has[b] = false;
             }
             return result;
@@ -164,6 +169,57 @@ namespace Enf.OcsFFT.App.Controls
                 // pixel column of a seam-heavy file. Horizontal bridging
                 // is already impossible wherever no sample falls in a
                 // bin, because the bin stays empty and breaks the path.
+                if (double.IsNaN(y) || double.IsInfinity(y)) { result.Gap[bin] = true; continue; }
+                if (!result.Has[bin])
+                { result.Has[bin] = true; result.Min[bin] = result.Max[bin] = y; }
+                else
+                { if (y < result.Min[bin]) result.Min[bin] = y;
+                  if (y > result.Max[bin]) result.Max[bin] = y; }
+            }
+            return result;
+        }
+
+        /// <summary>Exact per-column extrema for an X-Y (non-monotone)
+        /// curve. A stride over array positions can step over a narrow
+        /// peak or a NaN; folding every point into its column cannot.</summary>
+        internal static OverviewSummary BuildXyOverview(double[] xs, double[] ys)
+        {
+            if (xs == null || ys == null || xs.Length != ys.Length)
+                throw new ArgumentException("An X-Y overview requires paired coordinates.");
+            if (xs.Length == 0) return new OverviewSummary {
+                Index = new double[0], Min = new double[0], Max = new double[0],
+                Has = new bool[0], Gap = new bool[0]
+            };
+            double left = double.PositiveInfinity, right = double.NegativeInfinity;
+            for (int i = 0; i < xs.Length; i++)
+            {
+                double x = xs[i];
+                if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                if (x < left) left = x;
+                if (x > right) right = x;
+            }
+            // Callers are other windows' charts, not the scope's own
+            // validated file reader: an X-Y set with no finite X simply
+            // has no thumbnail, and must never throw on their UI thread.
+            if (!(right >= left)) return new OverviewSummary {
+                Index = new double[0], Min = new double[0], Max = new double[0],
+                Has = new bool[0], Gap = new bool[0]
+            };
+            double span = right - left;
+            int buckets = span == 0 ? 1 : Math.Min(320, xs.Length);
+            var result = new OverviewSummary {
+                Index = new double[buckets], Min = new double[buckets], Max = new double[buckets],
+                Has = new bool[buckets], Gap = new bool[buckets],
+                GapCutsPath = true, EmptyKeepsPath = true
+            };
+            for (int b = 0; b < buckets; b++)
+                result.Index[b] = left + (b + 0.5) * span / buckets;
+            for (int i = 0; i < xs.Length; i++)
+            {
+                double x = xs[i], y = ys[i];
+                if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                int bin = span == 0 ? 0 : (int)((x - left) / span * buckets);
+                if (bin >= buckets) bin = buckets - 1;
                 if (double.IsNaN(y) || double.IsInfinity(y)) { result.Gap[bin] = true; continue; }
                 if (!result.Has[bin])
                 { result.Has[bin] = true; result.Min[bin] = result.Max[bin] = y; }
@@ -907,6 +963,7 @@ namespace Enf.OcsFFT.App.Controls
             lr.BucketCount = 0;
             lr.ParamX = xs;
             lr.ParamY = ys;
+            lr.StaticOverview = BuildXyOverview(xs, ys);
             _lastDrawnCoverage[line] = 0; // not a live envelope anymore
             UpdateBoundsForParametric(line, xs, ys);
             if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
@@ -2639,7 +2696,11 @@ namespace Enf.OcsFFT.App.Controls
                 bool open = false;
                 for (int b = 0; b < buckets.Count; b++)
                 {
-                    if (!buckets.Has[b]) { open = false; continue; }
+                    if (!buckets.Has[b])
+                    {
+                        if (!buckets.EmptyKeepsPath) open = false;
+                        continue;
+                    }
                     if (buckets.Gap[b] && !buckets.GapCutsPath) { open = false; continue; }
                     double xv = uniform ? x0 + buckets.Index[b] * dx : buckets.Index[b];
                     if (double.IsNaN(xv) || double.IsInfinity(xv)) { open = false; continue; }
@@ -2758,29 +2819,14 @@ namespace Enf.OcsFFT.App.Controls
                     DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
                         false, 0, 0, dMin, xSpanFull, ySpanFull);
                 }
-                else if (lr.Kind == LineKind.Parametric && lr.ParamX != null && lr.ParamY != null && lr.ParamX.Length > 1)
+                else if (lr.Kind == LineKind.Parametric && lr.StaticOverview != null
+                    && lr.StaticOverview.Count > 0)
                 {
-                    int len = Math.Min(lr.ParamX.Length, lr.ParamY.Length);
-                    int stride = Math.Max(1, len / Math.Max(32, Math.Min(320, (int)r.Width)));
-                    var geom = new StreamGeometry();
-                    using (StreamGeometryContext ctx = geom.Open())
-                    {
-                        bool open = false;
-                        for (int i = 0; i < len; i += stride)
-                        {
-                            double xv = lr.ParamX[i];
-                            double yv = lr.ParamY[i];
-                            if (double.IsNaN(xv) || double.IsNaN(yv) || double.IsInfinity(xv) || double.IsInfinity(yv)) { open = false; continue; }
-                            double sx = r.Left + ((xv - dMin) / xSpanFull) * r.Width;
-                            double sy = r.Bottom - ((yv - _yMin) / ySpanFull) * r.Height;
-                            if (sy < r.Top) sy = r.Top; if (sy > r.Bottom) sy = r.Bottom;
-                            var pt = new Point(sx, sy);
-                            if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
-                            else ctx.LineTo(pt, true, false);
-                        }
-                    }
-                    geom.Freeze();
-                    dc.DrawGeometry(null, GetLinePen(line), geom);
+                    // X-Y has no sorted time axis, but it still has columns:
+                    // fold every point into its column so a narrow peak or a
+                    // NaN cannot hide between stride picks.
+                    DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
+                        false, 0, 0, dMin, xSpanFull, ySpanFull);
                 }
             }
 

@@ -383,7 +383,7 @@ namespace Enf.OcsFFT.App
             bool wrappedTiles = false, tailWitness = false, shortGapBucket = false;
             bool trimmedEpochFit = false, parametricRetired = false, staticSnapshotOwned = false;
             bool triggeredDeskew = false, sparseDeskew = false, overviewExact = false;
-            bool timeAxisOverview = false;
+            bool timeAxisOverview = false, xyOverviewExact = false;
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -644,6 +644,23 @@ namespace Enf.OcsFFT.App
                         && !timeOverview.Has[1] && !timeOverview.Has[2]
                         && timeOverview.Has[3] && !timeOverview.Gap[3];
 
+                    // An X-Y loop leaves most columns empty; a stride can
+                    // also step over the single sharp peak entirely.
+                    var xySamples = new double[1000];
+                    var xyValues = new double[1000];
+                    for (int i = 0; i < 1000; i++) { xySamples[i] = i * 0.01; xyValues[i] = 1.0; }
+                    xyValues[500] = 9.0;
+                    xyValues[700] = double.NaN;
+                    var xyOverview = Enf.OcsFFT.App.Controls.NativeScopeChart.BuildXyOverview(
+                        xySamples, xyValues);
+                    var xyEmpty = Enf.OcsFFT.App.Controls.NativeScopeChart.BuildXyOverview(
+                        new[] { double.NaN, double.NaN }, new[] { 1.0, 2.0 });
+                    xyOverviewExact = xyOverview.Count == 320 && xyOverview.EmptyKeepsPath
+                        && xyOverview.GapCutsPath
+                        && xyOverview.Has[160] && xyOverview.Max[160] == 9.0
+                        && xyOverview.Gap[224] && xyOverview.Has[224]
+                        && xyOverview.Has[319] && xyEmpty.Count == 0;
+
                     var overviewChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
                     overviewChart.BeginFixedFifoStream(4096);
                     var overviewStream = new double[4096];
@@ -759,6 +776,8 @@ namespace Enf.OcsFFT.App
                 "sparse and gap-aware time-axis pixels and bounds follow deskew without mutating source X, while generic XY X remains unchanged");
             CoreSelfTest.Check(overviewExact,
                 "rolling overview folds exact dirty-on-write extrema and breaks a mixed finite/NaN tile instead of sampling a stride");
+            CoreSelfTest.Check(xyOverviewExact,
+                "X-Y overview folds every point into its column, keeps a seam's real extrema and does not throw on an all-NaN axis");
             CoreSelfTest.Check(timeAxisOverview,
                 "capture/sparse time-axis overview keeps a seam bucket's real extrema while cutting the path at its NaN");
             CoreSelfTest.Check(wrappedTiles,
