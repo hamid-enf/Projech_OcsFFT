@@ -1776,8 +1776,8 @@ namespace Enf.OcsFFT.App.Views
         /// judge it.</summary>
         private static string BuildPinVoltsNote(int codeMin, int codeMax, double vref)
         {
-            double lo = codeMin / 4095.0 * vref;
-            double hi = codeMax / 4095.0 * vref;
+            double lo = codeMin / 4096.0 * vref;
+            double hi = codeMax / 4096.0 * vref;
             // R282ak (his 2.77 V question): the pin rides the DAC's OUTPUT
             // BUFFER, whose linear span is ~0.2 V short of each rail
             // (AN4566 typ) — his own bench proves it: the boot default
