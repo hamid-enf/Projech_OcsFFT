@@ -562,11 +562,27 @@ static uint64_t port_now_us(void *ctx)
  * a silently truncated ARR (the latent -p1a..-p1e bug). */
 #define ENF_ADC_RATE_MIN 3663u
 /* R278: the kernel clock, named once — the sampling-time coupling law's
- * own constant. At 36 MHz and 8-bit 1.5c (6 cycles), max silicon rate is
- * 6.0 MS/s; higher kernel clocks or external ADCs scale via this constant
- * and port_rate_ceiling_hz() with no artificial 2 MS/s cap. */
+ * own constant. At the NOMINAL 36 MHz, 8-bit 1.5c (6 cycles) is 6.0 MS/s
+ * and 16-bit 8.5c (17 cycles) is 2.118 MS/s; port_rate_ceiling_hz()
+ * scales both by whatever the silicon really delivers, with no
+ * artificial 2 MS/s cap. On Rev V the delivered clock is HALF this
+ * constant (see the R700 note below) — never quote a rate from here. */
 #define ENF_ADC_KERNEL_HZ 36000000u   /* the .ioc's PLL2P (DIVM2=5, DIVN2=72, DIVP2=10) */
-#define ENF_ADC_RATE_MAX (ENF_ADC_KERNEL_HZ / 6u)
+/* R739 (the "raise the ADC clock?" study, docs/ADC_CLOCK_RESEARCH.md):
+ * there is deliberately NO ENF_ADC_RATE_MAX here any more.
+ *
+ * The old line was `#define ENF_ADC_RATE_MAX (ENF_ADC_KERNEL_HZ / 6u)`
+ * = 6 MS/s. Nothing ever read it, and nothing should: /6 is the 8-bit
+ * 1.5-cycle ceiling of the NOMINAL clock, so the number was the exact
+ * shape of the R700 bug — a rate law built on a clock tree the silicon
+ * does not honour. On Rev V the real ceiling at that rung is 3 MS/s,
+ * and at the 16-bit 8.5-cycle default it is 1.059 MS/s. A define that
+ * only exists to be quoted in a README is worse than no define: it
+ * cannot be wrong at compile time, and it cannot be right at run time.
+ *
+ * Everything that needs a ceiling calls port_rate_ceiling_hz(), which
+ * reads the silicon's own kernel (port_adc_kernel_hz) and the caller's
+ * (sample_time, resolution). Nothing else may name a maximum. */
 
 /* R700 (his 2x bench: «دو برابر هر چیزی که من می‌دم اونجا ران می‌شه»).
  * The compile-time 36 MHz above is the CLOCK TREE'S wish, not the

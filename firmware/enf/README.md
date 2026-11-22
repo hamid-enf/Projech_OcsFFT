@@ -239,6 +239,17 @@ replaced the single engine with THREE (one ADC per channel) and moved
 the kernel to the 36 MHz async source — see the P1f section below; the
 P1 1.6 MS/s ceiling is superseded by the 2.0 MS/s window.**
 
+> **R739 correction — the numbers below are NOMINAL, and the board runs
+> at half of them.** On Rev V silicon (> Rev Y) the ADC kernel clock is
+> divided by 2 inside the die, so the 36 MHz PLL2P delivers an 18 MHz
+> analog clock. Every "2.117 MS/s" in this README is that nominal
+> figure; the measured ceiling at the 16-bit / 8.5-cycle default is
+> **1.059 MS/s**, and the port refuses anything above it (R700). The
+> 3-arm / 3-channel link budget binds at 1.620 MS/s anyway, so raising
+> the clock would buy at most that. Full analysis, including why the
+> HAL's automatic BOOST setting already sits on the correct rung, is in
+> **`docs/ADC_CLOCK_RESEARCH.md`**.
+
 ### P1f (R250): the 3-engine front end — one ADC per channel + the PWM generator
 
 ENF's ruling (R249/R250, synced against his helper v0.2 CubeMX source):
@@ -248,8 +259,12 @@ DMA is DMA1_Stream5** (CubeMX had drawn BDMA_Channel0, the D3 trap:
 BDMA writes only SRAM4 0x38000000 while the rings live in D2 — the S5
 switch keeps all three engines on one proven pattern), and the engines
 adopt the **36 MHz async kernel** (the helper's PLL2 tree,
-`ADC_CLOCK_ASYNC_DIV1`): 17 cycles = 472 ns → a 2.117 MS/s hard ceiling,
-the port caps at **2.0 MS/s**. The 16-bit ARR also gained an honest
+`ADC_CLOCK_ASYNC_DIV1`): 17 cycles = 472 ns → a 2.117 MS/s hard ceiling
+**at the nominal clock**. The port enforces that ceiling through
+`port_rate_ceiling_hz()`, which divides by what the silicon delivers —
+so on a Rev V part the same line reads 1.059 MS/s and the arm refuses
+above it (R700; see the correction note above and
+`docs/ADC_CLOCK_RESEARCH.md`). The 16-bit ARR also gained an honest
 **floor**: a rate below 240 MHz/65536 ≈ 3663 Hz has no PSC=0 solution
 and is REJECTED at START (the -p1a..-p1e builds silently truncated ARR
 there — a latent bug nobody had configured a slow enough rate to see).
