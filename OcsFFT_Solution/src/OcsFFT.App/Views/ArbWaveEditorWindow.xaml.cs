@@ -558,9 +558,9 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 double fs;
-                int length;
-                if (!TryGetSettings(out fs, out length))
+                if (!TryParseDouble(SampleRateBox.Text, out fs) || fs <= 0)
                 {
+                    HintText.Text = "Sample rate must be a positive finite number.";
                     return;   // fs needed for the preview time axis
                 }
                 double[] table = WaveImport.FromCsv(File.ReadAllText(dialog.FileName));

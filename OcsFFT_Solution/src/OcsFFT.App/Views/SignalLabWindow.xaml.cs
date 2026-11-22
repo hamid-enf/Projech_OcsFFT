@@ -4977,9 +4977,17 @@ namespace Enf.OcsFFT.App.Views
                 if (SimExportStatusText != null) SimExportStatusText.Text = summary;
                 return;
             }
-            Clipboard.SetText(text);
-            if (SimExportStatusText != null)
-                SimExportStatusText.Text = "Copied " + summary + " to clipboard.";
+            try
+            {
+                Clipboard.SetText(text);
+                if (SimExportStatusText != null)
+                    SimExportStatusText.Text = "Copied " + summary + " to clipboard.";
+            }
+            catch (Exception ex)
+            {
+                if (SimExportStatusText != null)
+                    SimExportStatusText.Text = "Clipboard copy failed: " + ex.Message;
+            }
         }
 
         private void OnSendToDspLab(object sender, RoutedEventArgs e)
