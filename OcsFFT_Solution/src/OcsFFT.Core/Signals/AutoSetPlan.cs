@@ -26,13 +26,10 @@
 // matters: a plan that cannot be inspected is the «هیچ اتفاقی نمیافته»
 // complaint waiting to happen again.
 //
-// The frequency estimate rides MeasurementMath.Frequency, whose own
-// remark has said since R134: "No production consumer as of R134 —
-// retained deliberately as golden-tested public surface. Wiring a
-// consumer is a feature decision, not a fix." This IS that feature
-// decision. The robustness it brings is not decoration: the median of
-// mid-level crossing intervals with a 5 % hysteresis band is what keeps
-// one glitch from choosing the operator's time/div.
+// The frequency estimate rides MeasurementMath.Frequency: mid-level
+// crossings with hysteresis, a robust median, and an inlier average for
+// sufficiently supported short periods. It is still an estimate, not a
+// guarantee for sparse, noisy or near-Nyquist data.
 // =====================================================================
 
 using System;

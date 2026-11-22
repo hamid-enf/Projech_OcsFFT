@@ -26,12 +26,11 @@
 //              edge is the first mid-crossing that HOLDS for >= 5% of
 //              the gate (pre-edge ringing does not count as the edge);
 //              no edge (or an empty pre-region) -> 0.
-//   FREQUENCY  R5-1 (the audit's median law, RunningMeasurements' own):
-//              the MEDIAN of the intervals between up-crossings of the
-//              mid level — the mean period borrowed every dropout's gap
-//              and every glitch's extra crossing (one glitch double-cross
-//              on a 250 Hz square read 250.25; the median answers 250).
-//              NaN with fewer than 2 crossings.
+//   FREQUENCY  Median mid-level crossing intervals, with a bounded
+//              inlier average for well-supported short periods so sampled
+//              phase jitter does not systematically bias the median.
+//              Non-finite gaps never contribute an interval. NaN with
+//              fewer than 2 crossings.
 //   DELAY      Cross-correlation lag within +/-maxLag samples over the
 //              gated overlap; POSITIVE = b lags a. Ties keep the
 //              smallest lag. Default maxLag = clamp(count/4, 1, 1024).
@@ -459,16 +458,12 @@ namespace Enf.OcsFFT.Core.Signals
         // ------------------------------------------------------------------
         // Frequency / delay / phase
         // ------------------------------------------------------------------
-        /// <summary>R5-1 (the audit's median law, RunningMeasurements'
-        /// own): the MEDIAN of the intervals between mid-level
-        /// up-crossings — the old mean period (k-1)/(t_last - t_first)
-        /// borrowed every dropout's gap and every glitch's extra
-        /// crossing. PHASE rides this frequency, so every phase readout
-        /// inherits the robustness. NaN with fewer than 2 crossings.</summary>
-        /// <remarks>R134: No production consumer as of R134 — retained
-        /// deliberately as golden-tested public surface (the mechanical
-        /// census: tools/mirrors/mirror_r134_measurementmath_census.py).
-        /// Wiring a consumer is a feature decision, not a fix.</remarks>
+        /// <summary>Frequency from observed mid-level up-crossing intervals.
+        /// The robust median serves long or sparse periods. For at least
+        /// five short-period intervals, a well-supported cluster within
+        /// 1.01 samples of that median is averaged to reduce phase-dependent
+        /// sampling bias. Large outliers are excluded; noisy or near-Nyquist
+        /// signals can still be ambiguous. NaN with fewer than two rises.</summary>
         public static double Frequency(double[] x, double sampleRateHz, int i0, int i1)
         {
             if (x == null) throw new ArgumentNullException("x");
@@ -528,7 +523,31 @@ namespace Enf.OcsFFT.Core.Signals
             }
             if (spans.Count == 0) return double.NaN;
             double[] measured = spans.ToArray();
-            return sampleRateHz / Median(measured, 0, measured.Length - 1);
+            double median = Median(measured, 0, measured.Length - 1);
+            // On short periods the interpolation error is phase-dependent:
+            // a median selects the majority phase instead of cancelling the
+            // alternating sub-sample errors (e.g. 400 Hz reads 418.7 Hz on a
+            // 1 kS/s grid). Average a well-supported local cluster around the
+            // robust median (1.01 samples also includes the one-sample
+            // dither of sampled square edges), excluding large outliers.
+            // Keep the median for sparse evidence and longer periods.
+            if (median < 10.0 && measured.Length >= 5)
+            {
+                double sum = 0.0;
+                int kept = 0;
+                for (int i = 0; i < measured.Length; i++)
+                {
+                    if (Math.Abs(measured[i] - median) > 1.01) continue;
+                    sum += measured[i];
+                    kept++;
+                }
+                if (kept >= 5 && (long)kept * 5 >= (long)measured.Length * 4)
+                    median = sum / kept;
+            }
+            double frequency = sampleRateHz / median;
+            // A uniformly sampled input cannot substantiate a frequency
+            // above Nyquist, even if noisy crossing interpolation says so.
+            return frequency > sampleRateHz * 0.5 ? double.NaN : frequency;
         }
 
         /// <summary>Cross-correlation delay in seconds; POSITIVE = b lags a.

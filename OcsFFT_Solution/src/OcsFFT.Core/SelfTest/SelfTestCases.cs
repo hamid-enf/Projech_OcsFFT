@@ -18509,6 +18509,12 @@ namespace Enf.OcsFFT.Core
                 "frequency (R5-1): the glitch double-cross — the median answers 250.0 exactly (the old mean period read 250.25)",
                 MeasurementMath.Frequency(glitch, 1000.0, 0, 3999).ToString("R", CultureInfo.InvariantCulture));
 
+            var fastTone = new double[65536];
+            for (int k = 0; k < fastTone.Length; k++)
+                fastTone[k] = Math.Sin(2.0 * Math.PI * 400.0 * k / 1000.0);
+            SelfTest.Check(Math.Abs(MeasurementMath.Frequency(fastTone, 1000.0, 0, fastTone.Length - 1) - 400.0) < 0.1,
+                "short-period phase dithering: a sampled 400 Hz sine reads near 400 Hz, not the biased median near 418.7 Hz");
+
             // ---- delay / phase ----------------------------------------------------
             var a = new double[600];
             for (int i = 0; i < a.Length; i++) a[i] = Math.Sin(2.0 * Math.PI * i / 100.0);
