@@ -353,7 +353,7 @@ namespace LazyCaptureProbe
                 int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
                     _profile.ScopeMaxPointsPerRender, seams);
                 _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
+                    + " coarse bucket(s) hidden; cursor readout unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
             {
@@ -2192,7 +2192,7 @@ namespace LazyCaptureProbe
                     int hidden = ScopeChart.SetCaptureTraceData(4, transformed, _refFs, t0,
                         _profile.ScopeMaxPointsPerRender, viewSeams);
                     _refDisplayNote = "Reference Y-T: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                        + " coarse bucket(s) hidden; cursor/overview unavailable for this line.";
+                        + " coarse bucket(s) hidden; cursor readout unavailable for this line.";
                 }
             }
             catch (Exception ex) when (ex is ArgumentException || ex is OverflowException)
@@ -3269,7 +3269,7 @@ namespace LazyCaptureProbe
             Check(scope.ScopeChart.LastGapLine == 0 && scope.ScopeChart.LastGapSeams.Length == 1
                 && scope.ScopeChart.LastGapSeams[0] == 4 && HasNaN(scope.ScopeChart.LastGapY),
                 "CAP-D67: full file display passes its declared seam to the bounded chart projection");
-            Check(scope.CaptureTraceHint.Text.Contains("gap-aware preview") && scope.CaptureTraceHint.Text.Contains("cursor/overview unavailable")
+            Check(scope.CaptureTraceHint.Text.Contains("gap-aware preview") && scope.CaptureTraceHint.Text.Contains("cursor readout unavailable")
                 && scope.CaptureTraceHint.Text.Contains("X-Y/persistence, Math and meter are not seam-aware"),
                 "CAP-D67: the dedicated warning retains display and analysis limitations after open");
             Check(scope._deepWindowFullRate && scope._deepWindowFileStart == 0 && scope._deepWindow[0].Length == 8

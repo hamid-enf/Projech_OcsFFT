@@ -1163,7 +1163,7 @@ namespace LazyCaptureProbe
             Check(scope.ScopeChart.LastGapLine == 0 && scope.ScopeChart.LastGapSeams.Length == 1
                 && scope.ScopeChart.LastGapSeams[0] == 4 && HasNaN(scope.ScopeChart.LastGapY),
                 "CAP-D67: full file display passes its declared seam to the bounded chart projection");
-            Check(scope.CaptureTraceHint.Text.Contains("gap-aware preview") && scope.CaptureTraceHint.Text.Contains("cursor/overview unavailable")
+            Check(scope.CaptureTraceHint.Text.Contains("gap-aware preview") && scope.CaptureTraceHint.Text.Contains("cursor readout unavailable")
                 && scope.CaptureTraceHint.Text.Contains("X-Y/persistence, Math and meter are not seam-aware"),
                 "CAP-D67: the dedicated warning retains display and analysis limitations after open");
             Check(scope._deepWindowFullRate && scope._deepWindowFileStart == 0 && scope._deepWindow[0].Length == 8

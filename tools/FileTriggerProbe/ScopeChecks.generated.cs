@@ -476,7 +476,7 @@ namespace FileTriggerProbe
                 int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
                     _profile.ScopeMaxPointsPerRender, seams);
                 _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
+                    + " coarse bucket(s) hidden; cursor readout unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
             {
@@ -1464,7 +1464,7 @@ namespace FileTriggerProbe
                     int hidden = ScopeChart.SetCaptureTraceData(4, transformed, _refFs, t0,
                         _profile.ScopeMaxPointsPerRender, viewSeams);
                     _refDisplayNote = "Reference Y-T: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                        + " coarse bucket(s) hidden; cursor/overview unavailable for this line.";
+                        + " coarse bucket(s) hidden; cursor readout unavailable for this line.";
                 }
             }
             catch (Exception ex) when (ex is ArgumentException || ex is OverflowException)
