@@ -4836,6 +4836,13 @@ namespace Enf.OcsFFT.App.Views
             return channelCount > 1 && string.Equals(status, "AUTO (free-run)", StringComparison.Ordinal);
         }
 
+        internal static bool RollingExportPairNeedsIndexProof(int channelCount)
+        {
+            // The deep rings store received samples but no per-sample wire
+            // coordinates; equal array lengths cannot make a shared row.
+            return channelCount > 1;
+        }
+
         /// <summary>MSO treats reference-equal IDs as one simultaneous
         /// triggered window. AUTO's channel pulls are independent, so each
         /// observed channel gets a fresh identity rather than one per sweep.</summary>
@@ -17687,6 +17694,27 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
+                if (_triggerMode)
+                {
+                    // A previous AUTO/trigger record can remain in the
+                    // deep ring after its current window was retired. It
+                    // is not a rolling run or the capture now on screen.
+                    names = new string[0];
+                    refusal = "Export refused: no current triggered/AUTO window is available.";
+                    return new double[0][];
+                }
+                int populated = 0;
+                for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                    if (_deepBuffer[ch].Count > 0) populated++;
+                if (RollingExportPairNeedsIndexProof(populated))
+                {
+                    // The rolling deep rings have values but NO wire-index
+                    // ledger. The indexed chart mirror is display-scaled,
+                    // so it cannot silently replace these raw export rows.
+                    names = new string[0];
+                    refusal = "Export refused: rolling channels have no verified common wire-index rows in the raw deep buffers. Acquire one channel per export or use an indexed paired capture.";
+                    return new double[0][];
+                }
                 // Rolling deep rings hold acquired samples too; their
                 // export clock follows HighRes/decimation, not the dial.
                 fs = MeasurementRateHz();
