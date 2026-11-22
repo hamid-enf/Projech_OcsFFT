@@ -331,7 +331,7 @@ namespace Enf.OcsFFT.App.Views
             if (index < 0 || index >= SignalPresets.All.Length) return;
             SignalPreset preset = SignalPresets.All[index];
             PresetDescription.Text = preset.Description;
-            ApplyRecipeToForm(preset.Recipe);
+            ApplyRecipeToForm(SignalRecipe.FromDict(preset.Recipe.ToDict()));
             HighlightPresetChip(index);
             UpdateStatus("preset loaded: " + preset.Name);
         }

@@ -189,22 +189,32 @@ namespace Enf.OcsFFT.App.Views
             get { return _editingB ? _chB : _chA; }
         }
 
+        private bool _switchingChannel;
+
         private void SetEditingChannel(bool b)
         {
             _editingB = b;
-            // the fields carry the ACTIVE channel's own authored state
-            PointsBox.Text = Active.PointsText;
-            ExpressionBox.Text = Active.ExpressionText;
-            SampleRateBox.Text = Active.Fs > 0
-                ? Active.Fs.ToString("0.###", CultureInfo.InvariantCulture) : "48000";
-            LengthBox.Text = Active.LengthText;
-            InterpolationCombo.SelectedIndex = 0;   // per-build choice, honest v1
-            ScaleBox.Text = Active.ScaleText;
-            OffsetBox.Text = Active.OffsetText;
-            InvertToggle.IsChecked = Active.Invert;
-            RangeFitToggle.IsChecked = Active.RangeFit;
-            RangeMinBox.Text = Active.RangeMinText;
-            RangeMaxBox.Text = Active.RangeMaxText;
+            _switchingChannel = true;
+            try
+            {
+                // the fields carry the ACTIVE channel's own authored state
+                PointsBox.Text = Active.PointsText;
+                ExpressionBox.Text = Active.ExpressionText;
+                SampleRateBox.Text = Active.Fs > 0
+                    ? Active.Fs.ToString("0.###", CultureInfo.InvariantCulture) : "48000";
+                LengthBox.Text = Active.LengthText;
+                InterpolationCombo.SelectedIndex = 0;   // per-build choice, honest v1
+                ScaleBox.Text = Active.ScaleText;
+                OffsetBox.Text = Active.OffsetText;
+                InvertToggle.IsChecked = Active.Invert;
+                RangeFitToggle.IsChecked = Active.RangeFit;
+                RangeMinBox.Text = Active.RangeMinText;
+                RangeMaxBox.Text = Active.RangeMaxText;
+            }
+            finally
+            {
+                _switchingChannel = false;
+            }
             ApplyRangeFitMode();
             PaintSegment(EditChAButton, !_editingB);
             PaintSegment(EditChBButton, _editingB);
@@ -1135,6 +1145,7 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnChannelParameterChanged(object sender, RoutedEventArgs e)
         {
+            if (_switchingChannel) return;
             if (ScaleBox == null || OffsetBox == null || InvertToggle == null) return;   // during InitializeComponent
             Active.ScaleText = ScaleBox.Text;
             Active.OffsetText = OffsetBox.Text;
