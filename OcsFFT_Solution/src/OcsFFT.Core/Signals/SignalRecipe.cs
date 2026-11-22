@@ -13,6 +13,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -1599,7 +1600,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     try
                     {
-                        SignalRecipe probeRecipe = FromDict(recipe.ToDict());
+                        SignalRecipe probeRecipe = SignalRecipe.FromDict(recipe.ToDict());
                         probeRecipe.RuntEveryNPulses = 0;
                         // The probe must span at least two turns of the
                         // SLOWEST component or its "global" span is not
@@ -1610,20 +1611,15 @@ namespace Enf.OcsFFT.Core.Signals
                         // span from the recipe's own fundamental, then clamp
                         // it — cost is bounded, and a probe that cannot span
                         // two turns simply keeps the old adaptive law.
-                        double probeFundamental = recipe.FrequencyHz;
-                        if (!(probeFundamental > 0) || double.IsNaN(probeFundamental)
-                            || double.IsInfinity(probeFundamental))
-                        {
-                            probeFundamental = 0.0;
-                        }
+                        double probeFundamental = LowestFundamentalHz(recipe);
                         for (int li = 0; li < (recipe.Layers == null ? 0 : recipe.Layers.Count); li++)
                         {
                             SignalLayerRecipe lr = recipe.Layers[li];
-                            if (lr != null && lr.Enabled && lr.Recipe != null
-                                && lr.Recipe.FrequencyHz > 0
-                                && (probeFundamental <= 0 || lr.Recipe.FrequencyHz < probeFundamental))
+                            if (lr == null || !lr.Enabled || lr.Recipe == null) continue;
+                            double layerHz = LowestFundamentalHz(lr.Recipe);
+                            if (layerHz > 0 && (probeFundamental <= 0 || layerHz < probeFundamental))
                             {
-                                probeFundamental = lr.Recipe.FrequencyHz;
+                                probeFundamental = layerHz;
                             }
                         }
                         int probeCount;
@@ -1658,6 +1654,84 @@ namespace Enf.OcsFFT.Core.Signals
                 source = injected;
             }
             return source;
+        }
+
+        /// <summary>R719 (F-54): the SLOWEST fundamental the recipe actually
+        /// contains, in Hz — the period the runt probe must span two turns
+        /// of. SignalRecipe has no single "frequency" field (that is why the
+        /// first draft of this fix did not compile): the base frequency is
+        /// kind-dependent, so it is resolved here, per kind, and 0 means
+        /// "unknown", which makes the probe fall back to its flat length.</summary>
+        private static double LowestFundamentalHz(SignalRecipe r)
+        {
+            if (r == null) return 0.0;
+            double hz = 0.0;
+            switch (r.Kind)
+            {
+                case SignalRecipeKind.Sweep:
+                    hz = r.SweepStartHz;
+                    if (r.SweepMode == SweepMode.List && r.SweepListHz != null && r.SweepListHz.Length > 0)
+                    {
+                        double lowest = double.MaxValue;
+                        for (int i = 0; i < r.SweepListHz.Length; i++)
+                        {
+                            if (r.SweepListHz[i] > 0 && r.SweepListHz[i] < lowest) lowest = r.SweepListHz[i];
+                        }
+                        if (lowest != double.MaxValue) hz = lowest;
+                    }
+                    break;
+                case SignalRecipeKind.Pulse:
+                    hz = r.PulsePeriodSec > 0 ? 1.0 / r.PulsePeriodSec : 0.0;
+                    break;
+                case SignalRecipeKind.Pwm:
+                    hz = r.PwmFrequencyHz;
+                    break;
+                case SignalRecipeKind.Prbs:
+                    // one full sequence is the period, so its rate is the
+                    // bit rate divided by 2^n - 1
+                    if (r.PrbsBitRateHz > 0 && r.PrbsOrder >= 2)
+                    {
+                        hz = r.PrbsBitRateHz / (double)((1L << Math.Min(32, r.PrbsOrder)) - 1L);
+                    }
+                    break;
+                case SignalRecipeKind.Fsk:
+                    hz = r.CarrierHz;
+                    break;
+                case SignalRecipeKind.Harmonic:
+                    hz = r.HarmonicFundamentalHz;
+                    break;
+                case SignalRecipeKind.Library:
+                case SignalRecipeKind.Arbitrary:
+                    // a table's loop is its own length
+                    int len = r.Kind == SignalRecipeKind.Library
+                        ? r.LibraryPoints
+                        : (r.Table == null ? 0 : r.Table.Length);
+                    hz = (len > 0 && r.SampleRateHz > 0) ? r.SampleRateHz / len : 0.0;
+                    break;
+                case SignalRecipeKind.Tones:
+                default:
+                    // the LOWEST tone is the slowest component
+                    if (r.Tones != null)
+                    {
+                        double lowest = double.MaxValue;
+                        for (int i = 0; i < r.Tones.Count; i++)
+                        {
+                            if (r.Tones[i] != null && r.Tones[i].FrequencyHz > 0
+                                && r.Tones[i].FrequencyHz < lowest)
+                            {
+                                lowest = r.Tones[i].FrequencyHz;
+                            }
+                        }
+                        if (lowest != double.MaxValue) hz = lowest;
+                    }
+                    else if (r.CarrierHz > 0)
+                    {
+                        hz = r.CarrierHz;
+                    }
+                    break;
+            }
+            if (!(hz > 0) || double.IsNaN(hz) || double.IsInfinity(hz)) return 0.0;
+            return hz;
         }
 
         private static ISampleSource CreateInner(SignalRecipe recipe)

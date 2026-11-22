@@ -641,13 +641,25 @@ def main():
           "20 Hz/44.1k -> 4411)")
     check("54e", probe_n(0.0, 48000.0) == 1024,
           "an unknown/unset fundamental falls back to the flat 1024 probe")
+    # R719 compile repair: the first draft of this fix named a field that
+    # SignalRecipe does not HAVE (FrequencyHz belongs to ToneRecipe) and
+    # called FromDict unqualified from inside SignalFactory -- a separate
+    # CLASS, where SignalRecipe's members are not in scope. The .NET build
+    # caught both; the pin is rewritten to the shipped shape AND made to
+    # reject the two shapes that did not compile.
     check("54f", "R719 (F-54)" in rec
-          and "double probeFundamental = recipe.FrequencyHz;" in rec
+          and "SignalRecipe probeRecipe = SignalRecipe.FromDict(recipe.ToDict());" in rec
+          and "double probeFundamental = LowestFundamentalHz(recipe);" in rec
+          and "private static double LowestFundamentalHz(SignalRecipe r)" in rec
           and "double need = 2.0 * recipe.SampleRateHz / probeFundamental;" in rec
           and "probeCount = (int)Math.Max(256.0, Math.Min(65536.0, need + 1.0));" in rec
-          and "probeRecipe.RuntEveryNPulses = 0;" in rec,
+          and "probeRecipe.RuntEveryNPulses = 0;" in rec
+          and "= FromDict(recipe.ToDict());" not in rec
+          and "recipe.FrequencyHz" not in rec,
           "the seeding lives in SignalFactory.Create -- ONE law for the "
-          "preview, the sim export, the DSP send and the DAC plan")
+          "preview, the sim export, the DSP send and the DAC plan -- and the "
+          "fundamental is RESOLVED per kind (SignalRecipe has no single "
+          "FrequencyHz; ToneRecipe does)")
     check("54g", "if (pMax > pMin) injected.SeedRuntLevels(pMin, pMax, 0);" in rec,
           "the learned levels are the probe's global span, seeded once")
     check("54h", "catch (Exception)" in rec

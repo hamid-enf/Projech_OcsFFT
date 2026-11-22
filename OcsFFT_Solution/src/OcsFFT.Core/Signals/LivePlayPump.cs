@@ -108,10 +108,18 @@ namespace Enf.OcsFFT.Core.Signals
         private volatile bool _exhausted;
         private volatile string _failure;
         /// <summary>R719 (F-03): Stop() gave up waiting for the producer.
-        /// The producer re-checks it before publishing, so a block that
-        /// arrives after Stop is counted as dropped instead of landing in a
-        /// ring nobody will ever drain again.</summary>
+        /// The producer re-checks <c>_running</c> before publishing, so a
+        /// block that arrives after Stop is counted as dropped instead of
+        /// landing in a ring nobody will ever drain again. THIS flag records
+        /// that the join itself timed out — the honest "the stop could not
+        /// prove the producer was gone" signal, which Accounting() reports.
+        /// (The compiler was right to warn: it was written and never read.)</summary>
         private volatile bool _abandoned;
+
+        /// <summary>R719 (F-03): true when Stop() timed out waiting for the
+        /// producer. A true here means the late-block path is EXPECTED, not
+        /// exceptional — the operator should read LateBlocks, not panic.</summary>
+        public bool ProducerAbandoned { get { return _abandoned; } }
 
         private long _generated;
         private long _drained;
@@ -391,6 +399,14 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 s += " \u00b7 " + late.ToString("N0", CultureInfo.InvariantCulture)
                     + " late block(s) arrived after stop and were discarded, not queued";
+            }
+            // R719 (F-03): say WHY the late blocks were possible at all. A
+            // timed-out join is a fact about the stop, not a mystery in the
+            // numbers, and it is the one thing an operator can act on.
+            if (ProducerAbandoned)
+            {
+                s += " \u00b7 the producer did not answer Stop() within 250 ms (abandoned; "
+                    + "its next block is booked as dropped, never queued)";
             }
             if (un > 0)
             {
