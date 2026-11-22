@@ -627,6 +627,18 @@ namespace Enf.OcsFFT.App.Controls
                     lr.BucketLeftX += shift;
                     lr.BucketRightX += shift;
                 }
+                else if (lr.Kind == LineKind.UniformStatic && lr.StaticY != null)
+                {
+                    // The knob can change while a triggered/file window is
+                    // frozen. Pixels, bounds and cursor epochs must move as
+                    // ONE view, rather than only the mirror moving.
+                    lr.StaticX0 += shift;
+                    if (_staticHasBounds[line])
+                    {
+                        _staticMinX[line] += shift;
+                        _staticMaxX[line] += shift;
+                    }
+                }
             }
             InvalidateTraces();
         }
@@ -641,6 +653,9 @@ namespace Enf.OcsFFT.App.Controls
             lr.ParamY = null;
             lr.BucketCount = 0;
             _staticHasBounds[line] = false;
+            _lastDrawnCoverage[line] = 0;
+            _lastDrawnLatestX[line] = 0;
+            _lastDrawnSpanSec[line] = 0;
             InvalidateMirror(line);
             InvalidateTraces();
         }
@@ -684,33 +699,35 @@ namespace Enf.OcsFFT.App.Controls
 
             _streaming = false;
             double dx = 1.0 / sampleRateHz;
+            // Triggered/static callers pass trigger origin + X-position;
+            // rolling feeds carry deskew separately. Apply the current
+            // knob also to this static trace's origin, including its very
+            // first publication after a run with no rolling feed.
+            double staticX0 = t0Seconds + _lineUserSkewSeconds[line];
+            // The scope's Transform reuses its per-channel scratch array.
+            // A static trace must not change behind the chart's cached
+            // geometry or diverge from the cursor mirror when that scratch
+            // is rewritten for Zoom/Math/a different view. Default mode
+            // leases ONE exact-length copy to both pixels and the mirror;
+            // explicit opt-in still borrows an immutable caller array.
+            double[] retained = ShareStaticSamplesWithoutCopy ? samples : (double[])samples.Clone();
             var lr = _renderLines[line];
             lr.Kind = LineKind.UniformStatic;
-            lr.StaticY = samples;
-            lr.StaticX0 = t0Seconds;
+            lr.StaticY = retained;
+            lr.StaticX0 = staticX0;
             lr.StaticDx = dx;
             lr.ParamX = null;
             lr.ParamY = null;
             lr.BucketCount = 0;
 
-            // Update uniform mirror for cursors / TryGetDrawnValueAt
+            // The mirror sees precisely the same immutable view as pixels.
+            // Treat even an owned retained copy as shared so the next live
+            // feed detaches before writing into the static chart's array.
             lock (_mirrorGates[line])
             {
-                int n = samples.Length;
-                if (ShareStaticSamplesWithoutCopy)
-                {
-                    _mirrorY[line] = samples;
-                    _sharedStaticMirror[line] = true;
-                }
-                else
-                {
-                    // Never copy into an array previously borrowed from a
-                    // capture, even if its size happens to be sufficient.
-                    if (_sharedStaticMirror[line] || _mirrorY[line] == null || _mirrorY[line].Length < n)
-                        _mirrorY[line] = new double[Math.Max(n, 1024)];
-                    if (n > 0) Array.Copy(samples, 0, _mirrorY[line], 0, n);
-                    _sharedStaticMirror[line] = false;
-                }
+                int n = retained.Length;
+                _mirrorY[line] = retained;
+                _sharedStaticMirror[line] = true;
                 _mirrorHead[line] = 0;
                 _mirrorStart[line] = 0;
                 _gridTotal[line] = n;
@@ -719,12 +736,12 @@ namespace Enf.OcsFFT.App.Controls
                 _gridUniform[line] = n > 0;
                 _gridLinear[line] = false;
                 _mirrorEpochs[line].Clear();
-                if (n > 0) _mirrorEpochs[line].Add(new MirrorEpoch { Start = 0, X0 = t0Seconds, Dx = dx });
+                if (n > 0) _mirrorEpochs[line].Add(new MirrorEpoch { Start = 0, X0 = staticX0, Dx = dx });
             }
 
-            UpdateBoundsForUniform(line, samples, t0Seconds, dx);
+            UpdateBoundsForUniform(line, retained, staticX0, dx);
             if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
-            _lastDrawnCoverage[line] = samples.Length > 0 ? 1.0 : 0.0;
+            _lastDrawnCoverage[line] = retained.Length > 0 ? 1.0 : 0.0;
             InvalidateTraces();
         }
 
@@ -776,9 +793,19 @@ namespace Enf.OcsFFT.App.Controls
             CheckLine(line);
             if (xs == null || ys == null) return;
             var lr = _renderLines[line];
+            // Replacing a uniform line (notably scope CH1 with an X-Y or
+            // file preview) must retire its old sample-index mirror. The
+            // parametric X values are not a uniform ADC grid; a cursor or
+            // phase snapshot must not read the previous capture behind the
+            // newly drawn line. Do not set _streaming=false here: line 6's
+            // live reference/mask overlay shares a rolling chart.
+            InvalidateMirror(line);
             lr.Kind = LineKind.Parametric;
+            lr.StaticY = null;
+            lr.BucketCount = 0;
             lr.ParamX = xs;
             lr.ParamY = ys;
+            _lastDrawnCoverage[line] = 0; // not a live envelope anymore
             UpdateBoundsForParametric(line, xs, ys);
             if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
             InvalidateTraces();
@@ -789,9 +816,12 @@ namespace Enf.OcsFFT.App.Controls
             _streaming = false;
             var lr = _renderLines[line];
             lr.Kind = LineKind.Parametric;
+            lr.StaticY = null; // release an old large uniform capture
+            lr.BucketCount = 0;
             lr.ParamX = xs;
             lr.ParamY = ys;
             InvalidateMirror(line);
+            _lastDrawnCoverage[line] = 0;
             UpdateBoundsForParametric(line, xs, ys);
             if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
             InvalidateTraces();

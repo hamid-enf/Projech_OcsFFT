@@ -315,7 +315,8 @@ namespace Enf.OcsFFT.App
             bool knobShift = false, timebaseSweep = true, extrema = false;
             bool groupCentreStable = false, historySpan = false, runReset = false;
             bool wrappedTiles = false, tailWitness = false, shortGapBucket = false;
-            bool trimmedEpochFit = false;
+            bool trimmedEpochFit = false, parametricRetired = false, staticSnapshotOwned = false;
+            bool triggeredDeskew = false;
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -480,6 +481,66 @@ namespace Enf.OcsFFT.App
                             out retiredX, out retiredY)
                         && aliasChart.StreamMirrorHeld(0) == 0;
 
+                    var xyChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    var transformScratch = new[] { 1.0, 2.0, 3.0 };
+                    xyChart.SetLineData(0, transformScratch, 1000, 32);
+                    xyChart.SetLineData(1, new[] { 4.0, 5.0, 6.0 }, 1000, 32);
+                    // Inspect the actual trace payload, not just its cursor
+                    // mirror (the old code copied the mirror but borrowed a
+                    // mutable Transform scratch array for the pixels).
+                    var linesField = typeof(Enf.OcsFFT.App.Controls.NativeScopeChart)
+                        .GetField("_renderLines", System.Reflection.BindingFlags.Instance
+                            | System.Reflection.BindingFlags.NonPublic);
+                    var lines = (Array)linesField.GetValue(xyChart);
+                    object firstLine = lines.GetValue(0);
+                    var renderedSamples = (double[])firstLine.GetType().GetField("StaticY")
+                        .GetValue(firstLine);
+                    transformScratch[0] = 99;
+                    staticSnapshotOwned = !object.ReferenceEquals(renderedSamples, transformScratch)
+                        && renderedSamples.Length == 3 && renderedSamples[0] == 1.0;
+                    double previousValue;
+                    bool hadUniformValue = xyChart.TryGetDrawnValueAt(0, 0.001, out previousValue)
+                        && previousValue == 2.0;
+                    bool hadPair = xyChart.TrySnapshotPhasePair(0, 1, 2, 2,
+                        out retiredX, out retiredY, out pairHz);
+                    xyChart.SetParametricData(0, new[] { 20.0, 30.0 }, new[] { 7.0, 8.0 });
+                    parametricRetired = hadUniformValue && hadPair
+                        && !xyChart.TryGetDrawnValueAt(0, 0.001, out previousValue)
+                        && !xyChart.TrySnapshotPhasePair(0, 1, 2, 2,
+                            out retiredX, out retiredY, out pairHz);
+                    xyChart.FeedStreamMirror(0, new[] { 8.0, 9.0 }, 1000, 0, 3);
+                    staticSnapshotOwned = staticSnapshotOwned && renderedSamples[0] == 1.0;
+                    var borrowChart = new Enf.OcsFFT.App.Controls.NativeScopeChart
+                        { ShareStaticSamplesWithoutCopy = true };
+                    var immutableCapture = new[] { 11.0, 12.0, 13.0 };
+                    borrowChart.SetLineData(0, immutableCapture, 1000, 32);
+                    object borrowedLine = ((Array)linesField.GetValue(borrowChart)).GetValue(0);
+                    var borrowedPixels = (double[])borrowedLine.GetType().GetField("StaticY")
+                        .GetValue(borrowedLine);
+                    borrowChart.FeedStreamMirror(0, new[] { 7.0, 8.0 }, 1000, 0, 3);
+                    staticSnapshotOwned = staticSnapshotOwned
+                        && object.ReferenceEquals(borrowedPixels, immutableCapture)
+                        && immutableCapture[0] == 11.0;
+
+                    var staticChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    staticChart.SetLineSkew(0, 0.002);
+                    staticChart.SetLineData(0, new[] { 1.0, 2.0, 3.0 }, 1000, 32);
+                    double staticValue;
+                    bool initialDeskew = staticChart.TryGetDrawnValueAt(0, 0.003, out staticValue)
+                        && Math.Abs(staticValue - 2.0) < 1e-9
+                        && !staticChart.TryGetDrawnValueAt(0, 0.001, out staticValue);
+                    staticChart.SetLineSkew(0, 0.003);
+                    object staticLine = ((Array)linesField.GetValue(staticChart)).GetValue(0);
+                    double staticTraceX0 = (double)staticLine.GetType().GetField("StaticX0").GetValue(staticLine);
+                    staticChart.ZoomExtents();
+                    double skewMin, skewMax;
+                    triggeredDeskew = initialDeskew && Math.Abs(staticTraceX0 - 0.003) < 1e-12
+                        && staticChart.TryGetDrawnValueAt(0, 0.004, out staticValue)
+                        && Math.Abs(staticValue - 2.0) < 1e-9
+                        && staticChart.TryGetVisibleXRange(out skewMin, out skewMax)
+                        && Math.Abs(skewMin - 0.003) < 1e-12
+                        && Math.Abs(skewMax - 0.005) < 1e-12;
+
                     // Non-multiple-of-64 physical ring: wrap its head and
                     // cover a partial last tile; no stale/out-of-range tile.
                     var wrapChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
@@ -524,6 +585,10 @@ namespace Enf.OcsFFT.App
                     shortGapBucket = shortGapBucket
                         && gapChart.TryGetDrawnCoverage(0, out gapCoverage)
                         && Math.Abs(gapCoverage - 1.0) < 1e-9;
+                    gapChart.ClearLine(0);
+                    shortGapBucket = shortGapBucket
+                        && gapChart.TryGetDrawnCoverage(0, out gapCoverage)
+                        && gapCoverage == 0;
 
                     // Force the bounded epoch ledger to evict its initial
                     // mapping while the ring still holds those codes.
@@ -569,6 +634,12 @@ namespace Enf.OcsFFT.App
                 "mirror history uses first retained epoch and integrated rate, not absolute wire index or newest-rate multiplied by total count");
             CoreSelfTest.Check(runReset,
                 "new scope run keeps allocated scratch but retires the prior run's visible trace and mirror before the first new packet");
+            CoreSelfTest.Check(parametricRetired,
+                "X-Y/parametric replacement retires the old uniform sample mirror: cursors and phase cannot read the prior capture behind new pixels");
+            CoreSelfTest.Check(staticSnapshotOwned,
+                "default static chart pixels own an exact-length snapshot rather than a reused Transform buffer, matching the cursor mirror");
+            CoreSelfTest.Check(triggeredDeskew,
+                "static triggered trace, cursor epoch and X bounds inherit initial deskew and all move with a later deskew knob change");
             CoreSelfTest.Check(wrappedTiles,
                 "non-64-aligned ring wrap preserves exact extrema across physical tile boundaries");
             CoreSelfTest.Check(tailWitness,
