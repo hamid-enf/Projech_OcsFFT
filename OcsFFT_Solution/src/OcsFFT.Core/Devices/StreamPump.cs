@@ -217,6 +217,15 @@ namespace Enf.OcsFFT.Core.Devices
         /// in the tap, counted there, never lost mid-chain.</summary>
         public int PumpOnce()
         {
+            return PumpOnce(int.MaxValue);
+        }
+
+        /// <summary>A bounded share for a multi-channel pump round. The
+        /// remaining tap samples stay at their ORIGINAL indices for the
+        /// next round; a busy first stage cannot monopolize the worker.</summary>
+        public int PumpOnce(int maxSlices)
+        {
+            if (maxSlices <= 0) throw new ArgumentOutOfRangeException("maxSlices");
             lock (_gate)
             {
                 if (_disposed) return 0;
@@ -228,16 +237,18 @@ namespace Enf.OcsFFT.Core.Devices
                 _pumpSlice = new double[StreamDrain.SlicePointsPerPull];
             }
             int moved = 0;
+            int slices = 0;
             int got;
             long batchWire;
             bool growthPending;   // R32/V2 S2-02: the verdict's handoff — the growth protocol runs OUTSIDE the gate
             // R282ac: the SEGMENT pull — a batch never spans a wire hole,
-            // and its own true device start rides along (the loop crosses
-            // holes; it ends only when the tap is dry, so one pass still
-            // moves everything the tap holds — the R251m contract).
-            while ((got = _tap.GenerateIntoSegments(_pumpSlice,
+            // and its own true device start rides along. Direct PumpOnce()
+            // still empties the tap; the worker uses bounded, rotating
+            // shares so a continuously refilling CH1 cannot starve CH2.
+            while (slices < maxSlices && (got = _tap.GenerateIntoSegments(_pumpSlice,
                        _pumpSlice.Length, out batchWire)) > 0)
             {
+                slices++;
                 growthPending = false;
                 lock (_gate)
                 {
@@ -917,17 +928,23 @@ namespace Enf.OcsFFT.Core.Devices
                 PumpedSampleSource first = _stages[i];
                 if (first != null && !first.PumpFaulted) live++;
             }
+            // Each channel gets at most 16 x 4096 samples per round.
+            // Rotate the starting channel as well as the share: a busy CH1
+            // cannot defer CH2 until its own tap becomes empty, nor always
+            // take the first slice when the CPU is oversubscribed.
+            const int stageSlicesPerRound = 16;
+            int head = 0;
             try
             {
                 while (!_stop && live > 0)
                 {
                     for (int i = 0; i < _stages.Count; i++)
                     {
-                        PumpedSampleSource stage = _stages[i];
+                        PumpedSampleSource stage = _stages[(head + i) % _stages.Count];
                         if (stage == null || stage.PumpFaulted) continue;
                         try
                         {
-                            stage.PumpOnce();
+                            stage.PumpOnce(stageSlicesPerRound);
                         }
                         catch (Exception stageEx)
                         {
@@ -961,6 +978,7 @@ namespace Enf.OcsFFT.Core.Devices
                             }
                         }
                     }
+                    head = (head + 1) % _stages.Count;
                     if (live > 0) Thread.Sleep(1);
                 }
             }

@@ -201,6 +201,24 @@ namespace Enf.OcsFFT.Core.Signals
             return lead >= slice ? 0 : slice - (int)lead;
         }
 
+        /// <summary>Newest common, half-open sample-index window for two
+        /// independently drained channels of ONE ADC grid. A faster sibling
+        /// must never make an older but still valid paired suffix vanish.
+        /// Never tail-align by received count or synthesize missing codes.</summary>
+        public static bool TryCommonPairWindow(long startA, long endA,
+            long startB, long endB, long maxSamples, out long lo, out long hi)
+        {
+            lo = hi = 0;
+            if (maxSamples <= 0 || startA < 0 || startB < 0
+                || endA <= startA || endB <= startB) return false;
+            hi = Math.Min(endA, endB); // exclusive shared head, NOT the faster head
+            lo = Math.Max(startA, startB);
+            // Subtract only the window length that actually exists, avoiding
+            // overflow at Int64 extremes and preserving the absolute grid.
+            if (hi - lo > maxSamples) lo = hi - maxSamples;
+            return hi - lo >= 2;
+        }
+
         public static double TimeBoxFraction(long backlogSamples, int pointsPerTick)
         {
             if (pointsPerTick <= 0) return BaseTimeBoxFraction;

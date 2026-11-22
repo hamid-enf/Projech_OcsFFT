@@ -24,6 +24,25 @@ namespace Enf.OcsFFT.Core.Signals
             internal double FitQuality; // rank alternate frequency hints; not a metrology uncertainty
         }
 
+        /// <summary>Bound the UI snapshot for the phase worker. At high
+        /// tone frequencies a fixed 65k-sample window repeats millions of
+        /// trig operations on every tick and allocates two large arrays;
+        /// 64 cycles suffice for the qualified fit. Keep a 4096-sample
+        /// floor and the full window when no credible hint exists. The
+        /// worker still verifies the tone; the hint is NOT a result.</summary>
+        public static int SnapshotSamples(double fs, double f1, double f2, int maxSamples)
+        {
+            if (maxSamples < 2) throw new ArgumentOutOfRangeException("maxSamples");
+            // With only ONE counter (or conflicting counters), keep the
+            // full range: FFT may need to discover a lower actual tone.
+            if (!(fs > 0) || double.IsInfinity(fs) || double.IsNaN(fs)
+                || !(f1 > 0 && f1 < fs / 8) || !(f2 > 0 && f2 < fs / 8)
+                || double.IsInfinity(f1) || double.IsInfinity(f2)
+                || Math.Abs(f1 - f2) > 0.10 * Math.Max(f1, f2)) return maxSamples;
+            double needed = Math.Ceiling(64.0 * fs / Math.Min(f1, f2));
+            return (int)Math.Min(maxSamples, Math.Max(Math.Min(4096, maxSamples), needed));
+        }
+
         private struct Fit
         {
             public bool Ok;

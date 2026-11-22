@@ -2259,6 +2259,28 @@ namespace Enf.OcsFFT.Core
                 && StreamDrain.SharedGridAllowance(long.MaxValue, long.MaxValue - 1, 4096, true) == 4095,
                 "ADC alignment: a dry sibling cannot freeze the live channel, and Int64 grid limits cannot wrap the allowance");
 
+            // The readout/XY pair must sample the newest COMMON grid, not
+            // the faster head's private tail. At 1 MS/s a 120 ms CH2 debt
+            // exceeded the old 65,536-sample phase window; both mirrors
+            // still held a complete overlap, but the chip vanished until
+            // Stop/Run. This law is independent of time/div and sample rate.
+            long pairLo, pairHi;
+            bool pairValid = StreamDrain.TryCommonPairWindow(
+                800000, 1000000, 680000, 880000, 65536, out pairLo, out pairHi);
+            SelfTest.Check(pairValid && pairLo == 814464 && pairHi == 880000,
+                "shared ADC pair: 120 ms asymmetric drain lag keeps the newest 65,536 SAME-index samples; the faster head cannot hide the phase window");
+            pairValid = StreamDrain.TryCommonPairWindow(
+                900000, 1000000, 680000, 880000, 65536, out pairLo, out pairHi);
+            SelfTest.Check(!pairValid
+                && StreamDrain.TryCommonPairWindow(0, 100000, 0, 88000,
+                    200, out pairLo, out pairHi)
+                && pairLo == 87800 && pairHi == 88000
+                && StreamDrain.TryCommonPairWindow(long.MaxValue - 100,
+                    long.MaxValue, long.MaxValue - 90, long.MaxValue - 1,
+                    80, out pairLo, out pairHi)
+                && pairLo == long.MaxValue - 81 && pairHi == long.MaxValue - 1,
+                "shared ADC pair: no overlap is refused, 100 kS/s remains index-aligned and Int64 edge arithmetic cannot wrap");
+
             // --- R282at A3 (the retirement): the R251e render-density law
             //     and the R251f flow census rode StreamEnvelope — the pair
             //     decimator the rolling path abandoned at R282y (channels)
@@ -20496,6 +20518,40 @@ namespace Enf.OcsFFT.Core
                 "SampleRateHz passes through to the live frames",
                 stage.SampleRateHz.ToString(CultureInfo.InvariantCulture));
             tap.Dispose();
+
+            // One busy tap must yield after a bounded share. The next
+            // channel can now be serviced before this tap empties; the
+            // following round resumes at the exact original wire index.
+            FakeDevice fairDevice = new FakeDevice();
+            DeviceStreamSource fairTap = new DeviceStreamSource(fairDevice, "CH1", 1000, 16384);
+            PumpedSampleSource fairStage = new PumpedSampleSource(fairTap, 16384);
+            double[] fairFirst = new double[StreamDrain.SlicePointsPerPull];
+            double[] fairSecond = new double[fairFirst.Length];
+            for (int i = 0; i < fairFirst.Length; i++)
+            { fairFirst[i] = i; fairSecond[i] = i + fairFirst.Length; }
+            fairDevice.Push(Frame(0, fairFirst));
+            fairDevice.Push(Frame(fairFirst.Length, fairSecond));
+            SelfTest.Check(fairStage.PumpOnce(1) == fairFirst.Length
+                && fairTap.BufferedCount == fairSecond.Length
+                && fairStage.BufferedCount == fairFirst.Length,
+                "bounded pump share yields to the sibling with the busy CH1 tap still intact");
+            SelfTest.Check(fairStage.PumpOnce(1) == fairSecond.Length
+                && fairTap.BufferedCount == 0 && fairStage.BufferedCount == 2 * fairFirst.Length,
+                "next pump round resumes the same tap without skipping or relabelling ADC indices");
+            long fairWire;
+            var fairBuffer = new double[fairFirst.Length];
+            int fairGot = fairStage.GenerateIntoSegments(fairBuffer,
+                fairBuffer.Length, out fairWire);
+            SelfTest.Check(fairGot == fairFirst.Length && fairWire == 0
+                && fairBuffer[0] == 0 && fairBuffer[fairGot - 1] == fairFirst.Length - 1,
+                "first bounded pump share retains exact wire start and sample order");
+            fairGot = fairStage.GenerateIntoSegments(fairBuffer,
+                fairBuffer.Length, out fairWire);
+            SelfTest.Check(fairGot == fairSecond.Length && fairWire == fairFirst.Length
+                && fairBuffer[0] == fairFirst.Length
+                && fairBuffer[fairGot - 1] == 2 * fairFirst.Length - 1,
+                "second bounded pump share retains the sibling grid and the contiguous wire index");
+            fairTap.Dispose();
 
             // ---- GenerateInto: the tick's zero-alloc slice law ------------
             FakeDevice intoDevice = new FakeDevice();
@@ -41722,6 +41778,24 @@ steps:
                 a[i] = 1.2 + 0.7 * Math.Cos(angle + Math.PI / 3.0);
                 b[i] = -0.2 + 1.4 * Math.Cos(angle);
             }
+            SelfTest.Check(ScopePhaseDifference.SnapshotSamples(1000000, 100000, 100000, 65536) == 4096
+                && ScopePhaseDifference.SnapshotSamples(1000000, 10000, 10000, 65536) == 6400
+                && ScopePhaseDifference.SnapshotSamples(1000000, 50000, 50000, 65536) == 4096
+                && ScopePhaseDifference.SnapshotSamples(100000, 100000, 100000, 65536) == 65536
+                && ScopePhaseDifference.SnapshotSamples(100000, 0, 0, 65536) == 65536
+                && ScopePhaseDifference.SnapshotSamples(1000000, 100000, 0, 65536) == 65536
+                && ScopePhaseDifference.SnapshotSamples(1000000, 100000, 10000, 65536) == 65536
+                && ScopePhaseDifference.SnapshotSamples(fs, f, f, 65536) < 65536,
+                "phase worker snapshot uses bounded 64-cycle windows at valid rates and retains full depth when hints are missing or invalid");
+            var nyquistA = new double[512]; var nyquistB = new double[512];
+            for (int i = 0; i < nyquistA.Length; i++)
+            {
+                nyquistA[i] = Math.Cos(2 * Math.PI * i);
+                nyquistB[i] = Math.Cos(2 * Math.PI * i + Math.PI / 3);
+            }
+            SelfTest.Check(!ScopePhaseDifference.EstimateAuto(
+                nyquistA, nyquistB, 100000, 100000, 100000).Valid,
+                "100 kS/s cannot resolve a 100 kHz phase difference: repeated samples are DC, never a fabricated angle");
             ScopePhaseDifference.Result forward = ScopePhaseDifference.Estimate(a, b, fs, f * 1.01);
             ScopePhaseDifference.Result reverse = ScopePhaseDifference.Estimate(b, a, fs, f);
             SelfTest.Check(forward.Valid && reverse.Valid

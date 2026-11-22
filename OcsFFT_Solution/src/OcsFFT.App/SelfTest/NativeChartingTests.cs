@@ -93,6 +93,70 @@ namespace Enf.OcsFFT.App
             XyPlot();
             SpectrumPath();
             EdgeCursor();
+            SharedAdcMirrorPhase();
+        }
+
+        // WPF controls require STA even when the self-test runner uses a
+        // worker thread. Exercise the REAL mirror and render pass with a
+        // deliberately delayed CH2, then the same channel caught up.
+        private static void SharedAdcMirrorPhase()
+        {
+            Exception failure = null;
+            bool retained = false, sharedRender = false, resumed = false;
+            var thread = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    var chart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    chart.BeginFixedFifoStream(16384);
+                    const double fs = 100000.0;
+                    var a = new double[8192];
+                    var b = new double[4096];
+                    for (int i = 0; i < a.Length; i++)
+                        a[i] = Math.Sin(2 * Math.PI * 1000 * i / fs);
+                    for (int i = 0; i < b.Length; i++) b[i] = a[i];
+                    chart.FeedStreamMirror(0, a, fs, 0, 0);
+                    chart.FeedStreamMirror(1, b, fs, 0, 0);
+                    double[] x, y;
+                    bool paired = chart.TrySnapshotXyPair(0, 1, 1024, 1024, out x, out y);
+                    retained = paired && x != null && y != null
+                        && x.Length == 1024 && y.Length == 1024
+                        && Math.Abs(x[0] - a[3072]) < 1e-12
+                        && Math.Abs(y[1023] - a[4095]) < 1e-12;
+                    chart.BeginStreamRenderPass(3);
+                    chart.RenderStreamWindow(0, 0.01, 0, 2048, 1);
+                    chart.RenderStreamWindow(1, 0.01, 0, 2048, 1);
+                    chart.EndStreamRenderPass();
+                    double covA, covB;
+                    bool coverage = chart.TryGetDrawnCoverage(0, out covA)
+                        && chart.TryGetDrawnCoverage(1, out covB);
+                    sharedRender = coverage && covA > 0.8 && covB == 0;
+                    var catchUp = new double[4096];
+                    Array.Copy(a, 4096, catchUp, 0, 4096);
+                    chart.FeedStreamMirror(1, catchUp, fs, 0, 4096);
+                    paired = chart.TrySnapshotXyPair(0, 1, 1024, 1024, out x, out y);
+                    chart.BeginStreamRenderPass(3);
+                    chart.RenderStreamWindow(0, 0.01, 0, 2048, 1);
+                    chart.RenderStreamWindow(1, 0.01, 0, 2048, 1);
+                    chart.EndStreamRenderPass();
+                    coverage = chart.TryGetDrawnCoverage(1, out covB);
+                    resumed = paired && x != null && y != null
+                        && x.Length == 1024 && y.Length == 1024
+                        && Math.Abs(x[1023] - y[1023]) < 1e-12
+                        && coverage && covB > 0.8;
+                }
+                catch (Exception ex) { failure = ex; }
+            });
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (failure != null) throw new InvalidOperationException("WPF shared ADC mirror test", failure);
+            CoreSelfTest.Check(retained,
+                "real WPF mirror: late CH2 keeps the newest common ADC index window despite the leader being 4096 samples ahead");
+            CoreSelfTest.Check(sharedRender,
+                "real WPF render: one shared right-edge leaves the delayed channel honestly blank, never shifts its samples into the leader's present");
+            CoreSelfTest.Check(resumed,
+                "real WPF mirror/render: CH2 catches up in the SAME wire index grid without Stop/Run");
         }
 
         private static void DecoderBandDensityTests()

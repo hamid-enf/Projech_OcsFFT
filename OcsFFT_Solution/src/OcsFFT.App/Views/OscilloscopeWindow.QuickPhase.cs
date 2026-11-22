@@ -52,13 +52,13 @@ namespace Enf.OcsFFT.App.Views
                 QuickPhaseText.Text = "Δφ — (Y-T sample grid required)";
                 return;
             }
-            if (_running && HasDeviceIndexIntegrityAnomaly())
-            {
-                _quickPhaseEpoch++;
-                _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "Δφ — (sample index uncertain)";
-                return;
-            }
+            // An old, run-sticky absolute-index warning must not disable
+            // relative phase forever. Both ADC channels in an ENF packet
+            // share ONE grid index; the mirror snapshot below pairs only
+            // their actual common indices and the fitter refuses NaN seams.
+            // Preserve the warning explicitly: this is local RELATIVE phase,
+            // not a claim that the physical run had no missing samples.
+            bool indexUncertain = _running && HasDeviceIndexIntegrityAnomaly();
             if (_quickPhaseBusy) return;
             if (!_running && (_deepWindow == null || _deepWindow.Length < 2
                 || _deepWindow[0] == null || _deepWindow[1] == null))
@@ -72,6 +72,7 @@ namespace Enf.OcsFFT.App.Views
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
             double f1 = _measurements[0].FrequencyHz(fs);
             double f2 = _measurements[1].FrequencyHz(fs);
+            int phaseSamples = ScopePhaseDifference.SnapshotSamples(fs, f1, f2, QuickPhaseMaxSamples);
             // These are edge-counter HINTS, not independent proof that the
             // paired waveforms have unequal fundamentals. When both are
             // absent the worker can seed each sine fit with a bounded Hann
@@ -87,13 +88,13 @@ namespace Enf.OcsFFT.App.Views
                 // Triggered/static windows were cut on the same capture
                 // indices. Static chart lines may not expose a streaming
                 // mirror; take only a bounded, equal-index tail instead.
-                int n = Math.Min(QuickPhaseMaxSamples, _deepWindow[0].Length);
+                int n = Math.Min(phaseSamples, _deepWindow[0].Length);
                 ch1 = new double[n]; ch2 = new double[n];
                 Array.Copy(_deepWindow[0], _deepWindow[0].Length - n, ch1, 0, n);
                 Array.Copy(_deepWindow[1], _deepWindow[1].Length - n, ch2, 0, n);
             }
-            else if (!ScopeChart.TrySnapshotXyPair(0, 1, QuickPhaseMaxSamples,
-                QuickPhaseMaxSamples, out ch1, out ch2))
+            else if (!ScopeChart.TrySnapshotXyPair(0, 1, phaseSamples,
+                phaseSamples, out ch1, out ch2))
             {
                 QuickPhaseText.Text = "Δφ — (no aligned sample grid)";
                 _quickPhaseHasValue = false;
@@ -135,7 +136,8 @@ namespace Enf.OcsFFT.App.Views
                             + angle.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " rad · "
                             + (angle * 180 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "°"
                             + "\nΔf " + df.ToString("+0.###;-0.###;0", CultureInfo.InvariantCulture)
-                            + " Hz · phase moves " + (360 * df).ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) + " °/s";
+                            + " Hz · phase moves " + (360 * df).ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) + " °/s"
+                            + (indexUncertain ? " · index uncertain" : "");
                         QuickPhaseText.ToolTip = "TWO different narrowband tones fitted on one aligned sample grid. "
                             + "The displayed phase is at the CENTER of the newest clean paired window ("
                             + (1000 * result.WindowSeconds).ToString("0.###", CultureInfo.InvariantCulture)
@@ -143,7 +145,8 @@ namespace Enf.OcsFFT.App.Views
                             + result.FirstFrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
                             + " Hz; CH2 " + result.SecondFrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
                             + " Hz. Principal phase wraps at ±180° as the beat evolves; no static phase exists. "
-                            + "Positive Δf means the selected first channel advances. Visual X-position/deskew not applied.";
+                            + "Positive Δf means the selected first channel advances. Visual X-position/deskew not applied. "
+                            + (indexUncertain ? "Absolute sample index uncertain in this run; only the local paired relative phase is measured." : "");
                         return;
                     }
                     if (!_quickPhaseHasValue || _quickPhaseWasDynamic)
@@ -159,12 +162,14 @@ namespace Enf.OcsFFT.App.Views
                     double radians = Math.Atan2(_quickPhaseY, _quickPhaseX);
                     QuickPhaseText.Text = "Δφ " + pair + " (steady in window)  "
                         + (radians * 180.0 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
-                        + "°  ·  " + radians.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " rad";
+                        + "°  ·  " + radians.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " rad"
+                        + (indexUncertain ? " · index uncertain" : "");
                     QuickPhaseText.ToolTip = "Shared-frequency sine fit on aligned raw sample-grid points; "
                         + "phase(A) − phase(B), wrapped ±180°. Tone "
                         + result.FrequencyHz.ToString("0.##", CultureInfo.InvariantCulture)
                         + " Hz. Steady within the measured window, not a proof of indefinite frequency lock. "
-                        + "Positive: first channel leads. Visual X-position/deskew not applied.";
+                        + "Positive: first channel leads. Visual X-position/deskew not applied. "
+                        + (indexUncertain ? "Absolute sample index uncertain in this run; only the local paired relative phase is measured." : "");
                 }));
             });
         }

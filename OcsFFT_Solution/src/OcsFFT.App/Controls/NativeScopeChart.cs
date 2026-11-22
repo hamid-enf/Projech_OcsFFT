@@ -1337,15 +1337,28 @@ namespace Enf.OcsFFT.App.Controls
             {
                 if (!_gridUniform[xLine] || !_gridUniform[yLine]) { LastXyGuardBits = 4; return false; }
                 if (_gridLinear[xLine] || _gridLinear[yLine]) { LastXyGuardBits = 8; return false; }
+                // Identical integer indices mean identical time only when
+                // both mirrors are on the SAME effective output grid.
+                double xDx = _gridDx[xLine], yDx = _gridDx[yLine];
+                if (!(xDx > 0) || !(yDx > 0)
+                    || Math.Abs(xDx - yDx) > Math.Min(xDx, yDx) * 1e-6)
+                { LastXyGuardBits = 256; return false; }
                 long xTotal = _gridTotal[xLine];
                 long yTotal = _gridTotal[yLine];
                 if (xTotal < 2 || yTotal < 2) { LastXyGuardBits = 16; return false; }
 
                 long xStart = _mirrorStart[xLine];
                 long yStart = _mirrorStart[yLine];
-                long lo = Math.Max(Math.Max(xStart, yStart), Math.Max(xTotal, yTotal) - windowSamples);
-                long hi = Math.Min(xTotal, yTotal) - 1;
-                if (hi - lo < 1) { LastXyGuardBits = 32; return false; }
+                long lo, end;
+                // Both mirror gates are held: take the newest SHARED index
+                // range. Previously the faster channel's head chose lo,
+                // so when CH2 lagged by >= windowSamples the phase chip
+                // said "no aligned grid" even though both retained an
+                // entire older paired window. This never moves a sample.
+                if (!Enf.OcsFFT.Core.Signals.StreamDrain.TryCommonPairWindow(
+                    xStart, xTotal, yStart, yTotal, windowSamples, out lo, out end))
+                { LastXyGuardBits = 32; return false; }
+                long hi = end - 1;
 
                 double[] ringX = _mirrorY[xLine];
                 double[] ringY = _mirrorY[yLine];
