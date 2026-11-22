@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / SignalRecipe.cs
 // ---------------------------------------------------------------------------
 // The standardized signal definition ("Create Signal"). A recipe fully and
@@ -1348,6 +1348,8 @@ namespace Enf.OcsFFT.Core.Signals
                         return "The width (the 50% distance) cannot be below the edge budget (rise+fall)/2.";
                     if (PulsePeriodSec < PulseDelaySec + PulseWidthSec + (PulseRiseSec + PulseFallSec) / 2)
                         return "The period cannot fit delay + width + the edge budget.";
+                    if (1.0 / PulsePeriodSec >= SampleRateHz * 0.5)
+                        return "Pulse repetition rate must be below Nyquist (fs/2).";
                     return null;
 
                 case SignalRecipeKind.Library:
