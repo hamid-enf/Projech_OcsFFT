@@ -2699,6 +2699,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.SetLineVisible(1, false);
             ChartReadoutText.Text = "XY: " + xs.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " points (A=" + a.Length + ", B=" + b.Length + ")"
+                + (Math.Abs(_chA.Fs - _chB.Fs) > 1e-6 ? " · warning: fsA != fsB" : "")
                 + (HasIntactXyArtPair()
                     ? " · PREVIEW figure " + EngineeringFormat.Format(_xyArtTurns * _chA.Fs / a.Length, "Hz")
                         + " (" + _xyArtTurns + " turns/table; board frequency is f* in XY Studio)"
