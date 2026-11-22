@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Transport
                     + (caps.Negotiated ? "reports a maximum of " : "is assumed to hold at most ")
                     + caps.MaxPoints + ".");
             }
-            using (BeginCommandBatch())
+            using (BeginPwmOperation())
             {
                 EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwmPattern,
                     request.BuildPayload(), _options.CommandTimeoutMs, 2);
@@ -191,25 +191,28 @@ namespace Enf.OcsFFT.Transport
         {
             startedMask = 0;
             if (outputMask == 0) throw new ArgumentOutOfRangeException("outputMask", "A synchronized start needs at least one output.");
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdPwmSyncStart,
-                new byte[] { outputMask }, _options.CommandTimeoutMs, 2);
-            if (response == null)
+            using (BeginPwmOperation())
             {
-                return false;
+                EnfCtlResponse response = SendCommand(EnfProtocol.CmdPwmSyncStart,
+                    new byte[] { outputMask }, _options.CommandTimeoutMs, 2);
+                if (response == null)
+                {
+                    return false;
+                }
+                if (response.Status == EnfProtocol.StBadCmd
+                    || response.Status == EnfProtocol.StUnsupported)
+                {
+                    return false;
+                }
+                RequireOk(response, "PWM_SYNC_START");
+                if (response.Body == null || response.Body.Length != 1)
+                    throw new InvalidOperationException("PWM_SYNC_START did not report a complete started mask.");
+                startedMask = response.Body[0];
+                if (startedMask != outputMask)
+                    throw new InvalidOperationException("PWM_SYNC_START acknowledged mask 0x"
+                        + startedMask.ToString("X2") + ", not requested mask 0x" + outputMask.ToString("X2") + ".");
+                return true;
             }
-            if (response.Status == EnfProtocol.StBadCmd
-                || response.Status == EnfProtocol.StUnsupported)
-            {
-                return false;
-            }
-            RequireOk(response, "PWM_SYNC_START");
-            if (response.Body == null || response.Body.Length != 1)
-                throw new InvalidOperationException("PWM_SYNC_START did not report a complete started mask.");
-            startedMask = response.Body[0];
-            if (startedMask != outputMask)
-                throw new InvalidOperationException("PWM_SYNC_START acknowledged mask 0x"
-                    + startedMask.ToString("X2") + ", not requested mask 0x" + outputMask.ToString("X2") + ".");
-            return true;
         }
     }
 }

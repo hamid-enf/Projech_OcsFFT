@@ -1653,76 +1653,80 @@ namespace Enf.OcsFFT.App.Views
             return null;
         }
 
-        private bool FireHardwareBurstSegment(EnfDevice board, CompiledProtocolPlan plan, ProtocolBurstSegment seg)
+        private bool FireHardwareBurstSegment(EnfDevice board, CompiledProtocolPlan plan, ProtocolBurstSegment seg, long safetyEpoch)
         {
-            bool multiWire = plan.Outputs.Length > 1;
-            bool sharedTim1 = false;
-            if (multiWire)
+            using (board.BeginPwmOperation(safetyEpoch))
             {
-                for (int r = 0; r < plan.Timers.Length; r++)
-                    for (int k = 0; k < r; k++)
-                        if (plan.Timers[k] == plan.Timers[r])
-                        {
-                            EnfEncoderCaps caps = board.GetEncoderCaps();
-                            if (!caps.SupportsSharedTim1 || plan.Timers[r] != 1)
-                                throw new InvalidOperationException("Shared TIM1 encoder output requires firmware advertising the shared-channel capability.");
-                            sharedTim1 = true;
-                        }
-            }
-            byte syncMask = 0;
-            // R682e (B14): negotiate BEFORE the first upload of the segment.
-            // GetEncoderCaps caches per connection, so this is one command
-            // on the first segment and a field read on every one after.
-            EnfEncoderCaps encoderCaps = NegotiateEncoderCapsR682e(board);
-            if (multiWire)
-            {
-                // The wire command carries exactly eight bits. Validate the
-                // complete set before uploading any table, never omit a line.
+                if (_encoderCancel) throw new InvalidOperationException("Encoder TX cancelled before upload.");
+                bool multiWire = plan.Outputs.Length > 1;
+                bool sharedTim1 = false;
+                if (multiWire)
+                {
+                    for (int r = 0; r < plan.Timers.Length; r++)
+                        for (int k = 0; k < r; k++)
+                            if (plan.Timers[k] == plan.Timers[r])
+                            {
+                                EnfEncoderCaps caps = board.GetEncoderCaps();
+                                if (!caps.SupportsSharedTim1 || plan.Timers[r] != 1)
+                                    throw new InvalidOperationException("Shared TIM1 encoder output requires firmware advertising the shared-channel capability.");
+                                sharedTim1 = true;
+                            }
+                }
+                byte syncMask = 0;
+                // R682e (B14): negotiate BEFORE the first upload of the segment.
+                // GetEncoderCaps caches per connection, so this is one command
+                // on the first segment and a field read on every one after.
+                EnfEncoderCaps encoderCaps = NegotiateEncoderCapsR682e(board);
+                if (multiWire)
+                {
+                    // The wire command carries exactly eight bits. Validate the
+                    // complete set before uploading any table, never omit a line.
+                    for (int r = 0; r < plan.Outputs.Length; r++)
+                    {
+                        int output = plan.Outputs[r];
+                        if (output < 0 || output >= 8 || (syncMask & (1 << output)) != 0)
+                            throw new InvalidOperationException("The synchronized plan has an invalid or duplicate PWM output.");
+                        syncMask |= (byte)(1 << output);
+                    }
+                }
+                bool syncUsed = false;
                 for (int r = 0; r < plan.Outputs.Length; r++)
                 {
-                    int output = plan.Outputs[r];
-                    if (output < 0 || output >= 8 || (syncMask & (1 << output)) != 0)
-                        throw new InvalidOperationException("The synchronized plan has an invalid or duplicate PWM output.");
-                    syncMask |= (byte)(1 << output);
+                    int outIdx = plan.Outputs[r];
+                    bool isNeg = (outIdx >= 0 && outIdx < _encoderBoardOutputs.Count)
+                        && _encoderBoardOutputs[outIdx].IsNegative;
+                    uint[] ccrTable = PwmPatterns.CcrTable(seg.RoleDuties[r], plan.Clock.Arr, isNeg);
+                    var req = new EnfPwmPatternRequest
+                    {
+                        Output = outIdx,
+                        Psc = plan.Clock.Psc,
+                        Arr = plan.Clock.Arr,
+                        Points = ccrTable.Length,
+                        // TIM1 CH2N/CH3N must not inherit unrelated rack PWM
+                        // dead time: it would shift the encoder's logical edges.
+                        Dtg = sharedTim1 ? 0 : -1,
+                        Invert = 0,
+                        RepeatCount = seg.HardwareRepeatCount,
+                        HoldStart = multiWire
+                    };
+                    string refusal = RefuseAgainstEncoderCapsR682e(
+                        encoderCaps, ccrTable.Length, multiWire, seg.HardwareRepeatCount);
+                    if (refusal != null)
+                    {
+                        throw new InvalidOperationException(
+                            "The pattern was not uploaded: " + refusal + ".");
+                    }
+                    board.SetPwmPatternEx(req, ccrTable);
                 }
-            }
-            bool syncUsed = false;
-            for (int r = 0; r < plan.Outputs.Length; r++)
-            {
-                int outIdx = plan.Outputs[r];
-                bool isNeg = (outIdx >= 0 && outIdx < _encoderBoardOutputs.Count)
-                    && _encoderBoardOutputs[outIdx].IsNegative;
-                uint[] ccrTable = PwmPatterns.CcrTable(seg.RoleDuties[r], plan.Clock.Arr, isNeg);
-                var req = new EnfPwmPatternRequest
+                if (multiWire)
                 {
-                    Output = outIdx,
-                    Psc = plan.Clock.Psc,
-                    Arr = plan.Clock.Arr,
-                    Points = ccrTable.Length,
-                    // TIM1 CH2N/CH3N must not inherit unrelated rack PWM
-                    // dead time: it would shift the encoder's logical edges.
-                    Dtg = sharedTim1 ? 0 : -1,
-                    Invert = 0,
-                    RepeatCount = seg.HardwareRepeatCount,
-                    HoldStart = multiWire
-                };
-                string refusal = RefuseAgainstEncoderCapsR682e(
-                    encoderCaps, ccrTable.Length, multiWire, seg.HardwareRepeatCount);
-                if (refusal != null)
-                {
-                    throw new InvalidOperationException(
-                        "The pattern was not uploaded: " + refusal + ".");
+                    byte started = 0;
+                    syncUsed = board.TrySyncStartPwmPatterns(syncMask, out started);
+                    if (!syncUsed)
+                        throw new InvalidOperationException("Synchronized PWM start is unsupported; no sequential fallback was attempted.");
                 }
-                board.SetPwmPatternEx(req, ccrTable);
+                return syncUsed;
             }
-            if (multiWire)
-            {
-                byte started = 0;
-                syncUsed = board.TrySyncStartPwmPatterns(syncMask, out started);
-                if (!syncUsed)
-                    throw new InvalidOperationException("Synchronized PWM start is unsupported; no sequential fallback was attempted.");
-            }
-            return syncUsed;
         }
 
         private void OnEncoderRunHardware(object sender, RoutedEventArgs e)
@@ -1738,6 +1742,11 @@ namespace Enf.OcsFFT.App.Views
                 _encVerdictText.Text = "Stopping hardware TX sequence\u2026";
                 return;
             }
+            if (RefuseDigitalOutputStartWhileHeld())
+            {
+                _encVerdictText.Text = HintText.Text;
+                return;
+            }
             EnfDevice board = SessionBoard();
             if (board == null || !_hardwareLive)
             {
@@ -1746,9 +1755,11 @@ namespace Enf.OcsFFT.App.Views
             }
 
             CompiledProtocolPlan plan = null;
+            long safetyEpoch = 0;
             int parity = 0, cpol = 0, cpha = 0;
             try
             {
+                safetyEpoch = board.CapturePwmSafetyEpoch();
                 // Negotiate before compilation: old firmware must never see a
                 // shared-timer plan that its port would silently evict.
                 board.GetEncoderCaps();
@@ -1800,7 +1811,7 @@ namespace Enf.OcsFFT.App.Views
                         for (int segIdx = 0; segIdx < plan.Segments.Count && !_encoderCancel; segIdx++)
                         {
                             ProtocolBurstSegment seg = plan.Segments[segIdx];
-                            syncUsed = FireHardwareBurstSegment(board, plan, seg);
+                            syncUsed = FireHardwareBurstSegment(board, plan, seg, safetyEpoch);
                             if (seg.HardwareRepeatCount == 0)
                             {
                                 break;
@@ -1831,7 +1842,7 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 ProtocolBurstSegment seg = plan.PassTemplateSegments[s];
                                 Stopwatch uploadWatch = Stopwatch.StartNew();
-                                syncUsed = FireHardwareBurstSegment(board, plan, seg);
+                                syncUsed = FireHardwareBurstSegment(board, plan, seg, safetyEpoch);
                                 uploadWatch.Stop();
                                 maxUploadMs = Math.Max(maxUploadMs, uploadWatch.Elapsed.TotalMilliseconds);
                                 double wireSec = (seg.Points * Math.Max(1, seg.HardwareRepeatCount)) / Math.Max(1.0, plan.Clock.Fout);

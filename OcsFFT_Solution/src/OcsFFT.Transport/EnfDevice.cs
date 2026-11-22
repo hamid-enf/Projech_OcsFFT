@@ -1881,6 +1881,50 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>Capture the current output epoch for a multi-step producer.
+        /// A MAXPERF ON attempt invalidates it, even if OFF follows before
+        /// the producer wakes. It does not certify physical pin state.</summary>
+        public long CapturePwmSafetyEpoch()
+        {
+            lock (_gate)
+            {
+                GuardPwmStartLocked();
+                return _pwmSafetyEpoch;
+            }
+        }
+
+        private void GuardPwmStartLocked()
+        {
+            if (_logicMaxPerfActive || _logicMaxPerfStateUnknown || _logicMaxPerfTransition)
+                throw new InvalidOperationException("PWM start refused: MAXPERF is active, changing or unconfirmed; confirm OFF first.");
+            if (_state == DeviceState.Disconnected || _closing)
+                throw new InvalidOperationException("PWM start refused: the device is closed or closing.");
+        }
+
+        /// <summary>Reserve the wire and verify output admission atomically
+        /// with respect to MAXPERF's queued command. An operation admitted
+        /// before a transition may finish first; it cannot land after the
+        /// MAXPERF command. Stop commands intentionally do not use this gate.</summary>
+        public IDisposable BeginPwmOperation(long? expectedEpoch = null)
+        {
+            IDisposable batch = BeginCommandBatch();
+            try
+            {
+                lock (_gate)
+                {
+                    GuardPwmStartLocked();
+                    if (expectedEpoch.HasValue && expectedEpoch.Value != _pwmSafetyEpoch)
+                        throw new InvalidOperationException("PWM operation retired by a MAXPERF request; start it again explicitly.");
+                }
+                return batch;
+            }
+            catch
+            {
+                batch.Dispose();
+                throw;
+            }
+        }
+
         /// <summary>Run one PWM output with the solved integers (the
         /// caller passes PwmClockSolver's plan; this method never
         /// invents numbers). The echo must confirm every integer we
@@ -1891,28 +1935,31 @@ namespace Enf.OcsFFT.Transport
         {
             if (request == null) throw new ArgumentNullException("request");
             GuardPwmOutput(request.Output);
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwm,
-                request.BuildPayload(), _options.CommandTimeoutMs, 2);
-            RequireOk(response, "SET_PWM");
-            EnfPwmEcho echo = VerifyPwmEcho(response, request.Output, true);
-            if (echo.Psc != request.Psc || echo.Arr != request.Arr
-                || echo.Ccr != request.Ccr
-                || (request.Dtg >= 0 && echo.Dtg != request.Dtg)
-                || (request.Invert >= 0 && echo.Invert != (request.Invert != 0)))
+            using (BeginPwmOperation())
             {
-                throw new InvalidOperationException(
-                    "SET_PWM echo mismatch: requested PSC=" + request.Psc
-                    + " ARR=" + request.Arr + " CCR=" + request.Ccr
-                    + (request.Dtg >= 0 ? " DTG=" + request.Dtg : "")
-                    + (request.Invert >= 0 ? " INVERT=" + request.Invert : "")
-                    + " but the board reports PSC=" + echo.Psc
-                    + " ARR=" + echo.Arr + " CCR=" + echo.Ccr
-                    + " DTG=" + echo.Dtg + " INVERT=" + (echo.Invert ? 1 : 0)
-                    + " — the board's numbers are the truth; the rack "
-                    + "was NOT updated locally.");
+                EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwm,
+                    request.BuildPayload(), _options.CommandTimeoutMs, 2);
+                RequireOk(response, "SET_PWM");
+                EnfPwmEcho echo = VerifyPwmEcho(response, request.Output, true);
+                if (echo.Psc != request.Psc || echo.Arr != request.Arr
+                    || echo.Ccr != request.Ccr
+                    || (request.Dtg >= 0 && echo.Dtg != request.Dtg)
+                    || (request.Invert >= 0 && echo.Invert != (request.Invert != 0)))
+                {
+                    throw new InvalidOperationException(
+                        "SET_PWM echo mismatch: requested PSC=" + request.Psc
+                        + " ARR=" + request.Arr + " CCR=" + request.Ccr
+                        + (request.Dtg >= 0 ? " DTG=" + request.Dtg : "")
+                        + (request.Invert >= 0 ? " INVERT=" + request.Invert : "")
+                        + " but the board reports PSC=" + echo.Psc
+                        + " ARR=" + echo.Arr + " CCR=" + echo.Ccr
+                        + " DTG=" + echo.Dtg + " INVERT=" + (echo.Invert ? 1 : 0)
+                        + " — the board's numbers are the truth; the rack "
+                        + "was NOT updated locally.");
+                }
+                lock (_gate) { _pwmEchoed[request.Output] = echo; }
+                return echo;
             }
-            lock (_gate) { _pwmEchoed[request.Output] = echo; }
-            return echo;
         }
 
         /// <summary>Stop one PWM output (the pin parks at its idle
@@ -1987,7 +2034,7 @@ namespace Enf.OcsFFT.Transport
             // SET_PWM could land BETWEEN chunks (the board's shared
             // staging + per-output plan then refuse or apply the wrong
             // table — his serial-interference report).
-            using (BeginCommandBatch())
+            using (BeginPwmOperation())
             {
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwmPattern,
                 request.BuildPayload(), _options.CommandTimeoutMs, 2);

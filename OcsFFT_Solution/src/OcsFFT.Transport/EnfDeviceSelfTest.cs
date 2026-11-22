@@ -1912,6 +1912,81 @@ namespace Enf.OcsFFT.Transport
                     }
 
                 }
+                // MAXPERF admission is tested against the actual device queue,
+                // not just a UI check. The fake ACKs do not measure pins.
+                var fakePwmHold = new FakeEnfBoard();
+                using (EnfDevice device = new EnfDevice(fakePwmHold, fakePwmHold.Source,
+                    new EnfDeviceOptions { CommandTimeoutMs = 100 }))
+                {
+                    device.Open();
+                    var req = new EnfPwmRequest { Output = 0, Psc = 3, Arr = 239, Ccr = 120, Dtg = -1, Invert = -1 };
+                    var pat = new EnfPwmPatternRequest { Output = 7, Psc = 3, Arr = 239, Points = 4, Dtg = 0, Invert = 0 };
+                    uint[] table = { 0, 60, 120, 240 };
+                    long oldEpoch = device.CapturePwmSafetyEpoch();
+                    bool on = device.SetLogicMaxPerf(true);
+                    int pwmBefore = fakePwmHold.CommandCount(EnfProtocol.CmdSetPwm);
+                    int patternBefore = fakePwmHold.CommandCount(EnfProtocol.CmdSetPwmPattern);
+                    int syncBefore = fakePwmHold.CommandCount(EnfProtocol.CmdPwmSyncStart);
+                    bool refusedPwm = false, refusedPat = false, refusedEx = false, refusedSync = false;
+                    try { device.SetPwm(req); } catch (InvalidOperationException) { refusedPwm = true; }
+                    try { device.SetPwmPattern(pat, table); } catch (InvalidOperationException) { refusedPat = true; }
+                    try { device.SetPwmPatternEx(pat, table); } catch (InvalidOperationException) { refusedEx = true; }
+                    try { byte mask; device.TrySyncStartPwmPatterns(1, out mask); } catch (InvalidOperationException) { refusedSync = true; }
+                    SelfTest.Check(on && refusedPwm && refusedPat && refusedEx && refusedSync
+                        && fakePwmHold.CommandCount(EnfProtocol.CmdSetPwm) == pwmBefore
+                        && fakePwmHold.CommandCount(EnfProtocol.CmdSetPwmPattern) == patternBefore
+                        && fakePwmHold.CommandCount(EnfProtocol.CmdPwmSyncStart) == syncBefore,
+                        "MAXPERF host gate refuses PWM, both pattern uploads and sync before their wire commands");
+                    bool stopped = device.SetPwmStop(0) != null && device.SetPwmPatternStop(7) != null;
+                    SelfTest.Check(stopped, "MAXPERF host gate keeps best-effort PWM and pattern stops available");
+                    bool off = device.SetLogicMaxPerf(false);
+                    bool retired = false;
+                    try { using (device.BeginPwmOperation(oldEpoch)) { } }
+                    catch (InvalidOperationException) { retired = true; }
+                    SelfTest.Check(off && retired && device.SetPwm(req) != null,
+                        "MAXPERF OFF permits an explicit new output but not a producer from before ON");
+
+                    // Reserve the wire, queue a PWM request, then reserve an ON
+                    // transition before either command can reach the fake.
+                    bool queuedRefused = false, queuedSent = false, transitionOk = false;
+                    Exception transitionFailure = null, queuedFailure = null;
+                    var queued = new Thread(delegate()
+                    {
+                        try { device.SetPwm(req); queuedSent = true; }
+                        catch (InvalidOperationException) { queuedRefused = true; }
+                        catch (Exception ex) { queuedFailure = ex; }
+                    });
+                    var transition = new Thread(delegate()
+                    {
+                        try { transitionOk = device.SetLogicMaxPerf(true); }
+                        catch (Exception ex) { transitionFailure = ex; }
+                    });
+                    queued.IsBackground = transition.IsBackground = true;
+                    bool queuedAtDoor, transitionReserved;
+                    int beforeQueued = fakePwmHold.CommandCount(EnfProtocol.CmdSetPwm);
+                    using (device.BeginCommandBatch())
+                    {
+                        queued.Start();
+                        queuedAtDoor = SpinWait.SpinUntil(() => device.CommandQueueDepth >= 2, 2000);
+                        transition.Start();
+                        transitionReserved = SpinWait.SpinUntil(() => device.IsLogicMaxPerfStateUnknown, 2000);
+                    }
+                    bool queuedJoined = queued.Join(5000);
+                    bool transitionJoined = transition.Join(5000);
+                    SelfTest.Check(queuedAtDoor && transitionReserved && queuedJoined && transitionJoined && queuedRefused && !queuedSent
+                        && queuedFailure == null && transitionFailure == null && transitionOk
+                        && fakePwmHold.CommandCount(EnfProtocol.CmdSetPwm) == beforeQueued,
+                        "queued PWM checks MAXPERF after wire admission and is not sent during a reserved transition");
+                    device.SetLogicMaxPerf(false);
+                    fakePwmHold.Silent = true;
+                    try { device.SetLogicMaxPerf(true); } catch (Exception) { }
+                    fakePwmHold.Silent = false;
+                    bool uncertainRefused = false;
+                    try { device.SetPwm(req); } catch (InvalidOperationException) { uncertainRefused = true; }
+                    SelfTest.Check(device.IsLogicMaxPerfStateUnknown && uncertainRefused,
+                        "unacknowledged MAXPERF ON leaves PWM starts blocked until explicit OFF acknowledgement");
+                    device.SetLogicMaxPerf(false);
+                }
                 // This fixture implements the older pattern protocol and
                 // ignores repeat/hold TLVs. Do not upload data if the requested
                 // execution semantics were not echoed by that firmware.

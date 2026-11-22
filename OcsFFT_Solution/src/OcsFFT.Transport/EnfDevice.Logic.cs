@@ -77,6 +77,7 @@ namespace Enf.OcsFFT.Transport
         // A timeout can mean the board applied a command whose ACK was lost.
         private bool _logicMaxPerfActive, _logicMaxPerfStateUnknown;
         private bool _logicMaxPerfTransition, _logicConfiguring;
+        private long _pwmSafetyEpoch; // incremented even for an unsuccessful ON attempt
         // A failed ADC STOP is separate from MAXPERF's own state. An OFF ACK
         // alone cannot prove the ADC stopped, including an earlier Scope STOP.
         private bool _logicAdcStopUnconfirmed;
@@ -178,6 +179,7 @@ namespace Enf.OcsFFT.Transport
                 priorActive = _logicMaxPerfActive;
                 wasStreaming = _state == DeviceState.Streaming
                     || (_state == DeviceState.Faulted && _sid != 0);
+                if (enable) unchecked { _pwmSafetyEpoch++; }
                 _logicMaxPerfTransition = true;
                 // Reserve before STOP or sending: a failure/timeout cannot
                 // prove what the hardware is doing, even if its ACK was lost.

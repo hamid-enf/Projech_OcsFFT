@@ -967,6 +967,7 @@ namespace Enf.OcsFFT.App.Views
         // ---------------------------------------------------------------
         private void SendMotorActions(List<MotorWireAction> actions, string what)
         {
+            if (RefuseDigitalOutputStartWhileHeld()) return;
             EnfDevice board = SessionBoard();
             if (board == null || !_hardwareLive)
             {
@@ -989,6 +990,8 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "The wire is busy — that motor command was not sent. Press again in a moment.";
                 return;
             }
+            long safetyEpoch;
+            if (!TryCaptureOutputEpoch(board, out safetyEpoch)) return;
             _applyBusy = true;
             SetWireButtons(false);
             EnfDevice captured = board;
@@ -997,6 +1000,7 @@ namespace Enf.OcsFFT.App.Views
                 string failure = null;
                 try
                 {
+                    using (captured.BeginPwmOperation(safetyEpoch))
                     foreach (MotorWireAction action in actions)
                     {
                         if (action.IsPattern)

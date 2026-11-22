@@ -164,6 +164,7 @@ namespace Enf.OcsFFT.App.Views
             // faults land in the hint (one stable subscription; the
             // session outlives the window).
             Enf.OcsFFT.App.Services.BoardSession.Error += OnBoardSessionError;
+            Workbench.Current.DisabledChanged += OnDigitalOutputHoldChanged;
             Closed += OnWindowClosed;
             RefreshBoard();
             UpdateStatus();
@@ -1029,6 +1030,7 @@ namespace Enf.OcsFFT.App.Views
                 StopPattern(row);
                 return;
             }
+            if (RefuseDigitalOutputStartWhileHeld()) return;
             if (!row.Info.PatternCapable)
             {
                 // R174.3: the reason has ONE home (Core), so the panel and the
@@ -1088,6 +1090,8 @@ namespace Enf.OcsFFT.App.Views
                 QueuePatternAction(row, true);
                 return;
             }
+            long safetyEpoch;
+            if (!TryCaptureOutputEpoch(board, out safetyEpoch)) return;
             _applyBusy = true;
             SetWireButtons(false);
             Enf.OcsFFT.Transport.EnfDevice captured = board;
@@ -1096,7 +1100,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 Enf.OcsFFT.Transport.EnfPwmPatternEcho echo = null;
                 string failure = null;
-                try { echo = captured.SetPwmPattern(request, table); }
+                try
+                {
+                    using (captured.BeginPwmOperation(safetyEpoch))
+                        echo = captured.SetPwmPattern(request, table);
+                }
                 catch (Exception ex) { failure = ex.Message; }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -1873,6 +1881,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnLiveTimerTick(object sender, EventArgs e)
         {
+            if (RefuseDigitalOutputStartWhileHeld())
+            {
+                foreach (PwmRow row in _rows) row.LivePending = false;
+                _liveTimer.Stop();
+                return;
+            }
             if (_applyBusy) return;   // an Apply is on the wire — next tick
             var actions = new List<PwmAction>();
             foreach (PwmRow row in _rows)
@@ -1886,6 +1900,8 @@ namespace Enf.OcsFFT.App.Views
             if (actions.Count == 0) { _liveTimer.Stop(); return; }
             Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
             if (!_hardwareLive || board == null) { _liveTimer.Stop(); return; }
+            long safetyEpoch;
+            if (!TryCaptureOutputEpoch(board, out safetyEpoch)) { _liveTimer.Stop(); return; }
             _applyBusy = true;
             Enf.OcsFFT.Transport.EnfDevice captured = board;
             List<PwmAction> work = actions;
@@ -1895,9 +1911,10 @@ namespace Enf.OcsFFT.App.Views
                 string failure = null;
                 try
                 {
-                    foreach (PwmAction action in work)
+                    using (captured.BeginPwmOperation(safetyEpoch))
                     {
-                        echoes[action.Row.OutputIndex] = captured.SetPwm(action.Run);
+                        foreach (PwmAction action in work)
+                            echoes[action.Row.OutputIndex] = captured.SetPwm(action.Run);
                     }
                 }
                 catch (Exception ex)
@@ -1934,17 +1951,10 @@ namespace Enf.OcsFFT.App.Views
 
         private void SendActions(List<PwmAction> actions)
         {
-            // R174.10: this window drives the board's PWM/DAC — one of the two
-            // engines the max-performance LA holds down. A held window is
-            // blocked from the board, so the send is refused by name (the
-            // reason names the holder); nothing here guesses at the cause.
-            string held = Workbench.Current.DisabledReason(WorkbenchInstruments.DigitalScope);
-            if (held != null)
-            {
-                HintText.Text = "⚠ Digital Output held down: " + held
-                    + " — the pattern is not sent while the max-performance LA holds it.";
-                return;
-            }
+            bool hasStarts = false;
+            foreach (PwmAction action in actions) if (action.Run != null) hasStarts = true;
+            // Stops remain available as best effort even during a hold.
+            if (hasStarts && RefuseDigitalOutputStartWhileHeld()) return;
             Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
             if (!_hardwareLive || board == null)
             {
@@ -1952,6 +1962,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             if (_applyBusy) return;
+            long safetyEpoch = 0;
+            if (hasStarts && !TryCaptureOutputEpoch(board, out safetyEpoch)) return;
             _applyBusy = true;
             SetWireButtons(false);
             Enf.OcsFFT.Transport.EnfDevice captured = board;
@@ -1962,12 +1974,15 @@ namespace Enf.OcsFFT.App.Views
                 string failure = null;
                 try
                 {
-                    foreach (PwmAction action in work)
+                    using (hasStarts ? captured.BeginPwmOperation(safetyEpoch) : captured.BeginCommandBatch())
                     {
-                        Enf.OcsFFT.Transport.EnfPwmEcho echo = action.Run != null
-                            ? captured.SetPwm(action.Run)
-                            : captured.SetPwmStop(action.Row.OutputIndex);
-                        echoes[action.Row.OutputIndex] = echo;
+                        foreach (PwmAction action in work)
+                        {
+                            Enf.OcsFFT.Transport.EnfPwmEcho echo = action.Run != null
+                                ? captured.SetPwm(action.Run)
+                                : captured.SetPwmStop(action.Row.OutputIndex);
+                            echoes[action.Row.OutputIndex] = echo;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -1992,7 +2007,7 @@ namespace Enf.OcsFFT.App.Views
                         : "⚠ REFUSED — " + failure
                           + (failure.IndexOf("bad command", StringComparison.OrdinalIgnoreCase) >= 0
                              ? " → the flash predates R148 (reflash the board)." : "")
-                          + " Outputs already sent keep their PREVIOUS program; the readouts name what the board last confirmed.";
+                          + " Earlier commands may have changed outputs; the readouts show only their last confirmed echoes, not physical pin state.";
                     _previewPaintedSig = null;   // R154: the pattern-owner marks moved
                     RequestPreview();
                     UpdateStatus();
@@ -2056,6 +2071,50 @@ namespace Enf.OcsFFT.App.Views
                 + " · B @ " + FormatSeconds(tb.Value)
                 + " · Δt = " + FormatSeconds(delta)
                 + " · 1/Δt = " + (delta > 0 ? FormatHz(1.0 / delta) : "—");
+        }
+
+        // UI ownership complements the transport gate: it also applies when
+        // LA is held without a connected board. Never suppress explicit stops.
+        private bool TryCaptureOutputEpoch(Enf.OcsFFT.Transport.EnfDevice board, out long epoch)
+        {
+            epoch = 0;
+            try { epoch = board.CapturePwmSafetyEpoch(); return true; }
+            catch (Exception ex) { HintText.Text = "⚠ " + ex.Message; return false; }
+        }
+
+        private bool RefuseDigitalOutputStartWhileHeld()
+        {
+            string held = Workbench.Current.DisabledReason(WorkbenchInstruments.DigitalScope);
+            if (held == null) return false;
+            HintText.Text = "⚠ Digital Output held down: " + held + " — no new output command sent.";
+            return true;
+        }
+
+        private void OnDigitalOutputHoldChanged(object sender, BusyChangedEventArgs e)
+        {
+            if (e.InstrumentId != WorkbenchInstruments.DigitalScope || !e.Busy) return;
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(() => RetireOutputWorkForHold()));
+                return;
+            }
+            RetireOutputWorkForHold();
+        }
+
+        private void RetireOutputWorkForHold()
+        {
+            if (_windowClosed) return;
+            // Keep queued explicit stops; discard only queued starts.
+            _patternQueue.RemoveAll(item => item.Value);
+            _liveTimer.Stop();
+            foreach (PwmRow row in _rows)
+            {
+                row.LivePending = false;
+                if (row.LiveBox != null) row.LiveBox.IsChecked = false;
+            }
+            _encoderCancel = true;
+            if (_encoderRunning && _encVerdictText != null)
+                _encVerdictText.Text = "MAXPERF requested; encoder cancellation requested. Output state is not physically verified; use a driver-specific safe stop.";
         }
 
         // ==================================================================
@@ -2137,6 +2196,7 @@ namespace Enf.OcsFFT.App.Views
                 ProtocolEncoderHost.IsVisibleChanged -= OnEncoderHostVisibilityChanged;
             SaveLastRackOnClose();   // R159: the rack survives the window
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;
+            Workbench.Current.DisabledChanged -= OnDigitalOutputHoldChanged;
             _statusTimer.Stop();
             _liveTimer.Stop();
             Workbench.Current.SetBusy(WorkbenchInstruments.DigitalScope, false, null);
