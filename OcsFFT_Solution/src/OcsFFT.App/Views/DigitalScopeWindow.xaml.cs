@@ -1376,6 +1376,8 @@ namespace Enf.OcsFFT.App.Views
                 sb.Append('#').Append(r.OutputIndex).Append(':')
                   .Append(r.Group.Plan == null ? "x" : (r.Group.Plan.Refused ? "r" : r.Group.Plan.Psc + "/" + r.Group.Plan.Arr))
                   .Append('/').Append(r.DutyFraction.ToString("R", CultureInfo.InvariantCulture))
+                  // PreviewLevel uses the quantized dead time on pair groups.
+                  .Append('/').Append(r.Group.HasPair ? GroupDtg(r.Group) : 0)
                   // R173 (his bench: n = 1 and n = 2 painted the same
                   // picture, and every later n showed the PREVIOUS design
                   // until a resize): the old signature carried the table's

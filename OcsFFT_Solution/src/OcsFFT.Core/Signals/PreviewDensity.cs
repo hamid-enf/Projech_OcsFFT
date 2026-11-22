@@ -110,8 +110,7 @@ namespace Enf.OcsFFT.Core.Signals
                 for (int i = 0; i < carriers.Length; i++)
                 {
                     if (carriers[i] <= 0) continue;
-                    if (unit == 0) { unit = carriers[i]; continue; }
-                    unit = Lcm(unit, carriers[i]);
+                    unit = unit == 0 ? carriers[i] : Lcm(unit, carriers[i]);
                     if (unit <= 0 || unit > ceiling) { whole = false; return 0; }
                 }
             }
@@ -124,7 +123,13 @@ namespace Enf.OcsFFT.Core.Signals
             long x = a, y = b;
             while (y != 0) { long t = x % y; x = y; y = t; }
             if (x <= 0) return 0;
-            long l = a / x * b;
+            long reduced = a / x;
+            // The product can exceed long.MaxValue for two large coprime
+            // loops; an unchecked wrap could land positive and be
+            // mistaken for a real (small) unit. Bail to 0 (not whole)
+            // instead of returning a wrapped decoy.
+            if (reduced > long.MaxValue / b) return 0;
+            long l = reduced * b;
             return l < 0 ? 0 : l;
         }
 

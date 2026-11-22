@@ -46,12 +46,18 @@ namespace Enf.OcsFFT.Core.Signals
 
     public static class PatternFormula
     {
+        // Also bounds left-associative AST depth during evaluation.
+        public const int MaxExpressionLength = 512;
+
         /// <summary>Bake a formula into a normalized table (each value
         /// clamped to 0..1; map through min/max like the built-in
         /// shapes). points: 1..PwmPatterns.MaxPoints.</summary>
         public static double[] Evaluate(string expression, int points)
         {
             if (expression == null) throw new ArgumentNullException("expression");
+            if (expression.Length > MaxExpressionLength)
+                throw new PatternFormulaException("the formula is too long (maximum "
+                    + MaxExpressionLength + " characters)", MaxExpressionLength);
             if (points < 1 || points > PwmPatterns.MaxPoints)
             {
                 throw new ArgumentOutOfRangeException("points",
@@ -169,13 +175,35 @@ namespace Enf.OcsFFT.Core.Signals
         // --------------------------------------------------------------
         private sealed class Parser
         {
+            // A formula is typed by hand; a few hundred nesting levels is
+            // already absurd. Without a cap, "((((...))))" or "-----x"
+            // recurses until the stack overflows (an uncatchable crash).
+            private const int MaxDepth = 128;
+
             private readonly string _s;
             private int _pos;
+            private int _depth;
 
             public Parser(string s)
             {
                 _s = s;
                 _pos = 0;
+            }
+
+            private void Enter()
+            {
+                _depth++;
+                if (_depth > MaxDepth)
+                {
+                    throw new PatternFormulaException(
+                        "the formula nests too deeply (over " + MaxDepth
+                        + " levels) — simplify it", _pos);
+                }
+            }
+
+            private void Leave()
+            {
+                _depth--;
             }
 
             public Node ParseAll()
@@ -219,13 +247,21 @@ namespace Enf.OcsFFT.Core.Signals
             // power  := primary ('^' factor)?    (right-associative)
             private Node ParseFactor()
             {
-                SkipSpaces();
-                if (Eat('-')) return new NegNode(ParseFactor());
-                if (Eat('+')) return ParseFactor();
-                Node baseNode = ParsePrimary();
-                SkipSpaces();
-                if (Eat('^')) return new BinaryNode('^', baseNode, ParseFactor());
-                return baseNode;
+                Enter();
+                try
+                {
+                    SkipSpaces();
+                    if (Eat('-')) return new NegNode(ParseFactor());
+                    if (Eat('+')) return ParseFactor();
+                    Node baseNode = ParsePrimary();
+                    SkipSpaces();
+                    if (Eat('^')) return new BinaryNode('^', baseNode, ParseFactor());
+                    return baseNode;
+                }
+                finally
+                {
+                    Leave();
+                }
             }
 
             private Node ParsePrimary()
@@ -240,13 +276,21 @@ namespace Enf.OcsFFT.Core.Signals
                 if (c == '(')
                 {
                     _pos++;
-                    Node inner = ParseExpr();
-                    SkipSpaces();
-                    if (!Eat(')'))
+                    Enter();
+                    try
                     {
-                        throw new PatternFormulaException("missing ')'", _pos);
+                        Node inner = ParseExpr();
+                        SkipSpaces();
+                        if (!Eat(')'))
+                        {
+                            throw new PatternFormulaException("missing ')'", _pos);
+                        }
+                        return inner;
                     }
-                    return inner;
+                    finally
+                    {
+                        Leave();
+                    }
                 }
                 if ((c >= '0' && c <= '9') || c == '.') return ParseNumber();
                 if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return ParseName();

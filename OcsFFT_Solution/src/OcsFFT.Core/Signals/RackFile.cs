@@ -123,8 +123,14 @@ namespace Enf.OcsFFT.Core.Signals
         private static string Escape(string text)
         {
             // '=' and whitespace would break the line format; the URI
-            // escape keeps the file diff-friendly and reversible
+            // escape keeps the file diff-friendly and reversible.
+            // A space reads as '_' (nicer diffs), but a LITERAL '_' must
+            // survive the round-trip: EscapeDataString leaves '_' alone,
+            // so protect it as %5F BEFORE the space placeholder is
+            // installed. Unescape turns '_' back into a space and %5F
+            // back into '_' (UnescapeDataString decodes %5F to '_').
             string escaped = Uri.EscapeDataString(text);
+            escaped = escaped.Replace("_", "%5F");
             return escaped.Replace("%20", "_");   // a space reads as '_' (nicer diffs)
         }
 

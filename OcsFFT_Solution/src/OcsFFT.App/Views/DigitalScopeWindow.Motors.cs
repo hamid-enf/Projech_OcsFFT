@@ -8,9 +8,9 @@
 //   SERVO   — one output per servo, 50 Hz frame, a static duty; the
 //             travel is a host ramp at the frame rate (a pattern is not
 //             needed and would waste the timer's one DMA path).
-//   DC      — PWM + DIR, an S-curve host ramp, coast and brake, and the
-//             two numbers that matter on a bench (estimated RPM and the
-//             stall current the driver must survive).
+//   DC      — PWM + DIR, an S-curve host ramp and coast. Brake is
+//             disabled until a driver-specific brake contract exists.
+//             Estimated RPM and stall current are shown for the bench.
 //   STEPPER — driver mode: a DMA PULSE TABLE on STEP (zero CPU, exact
 //             rate) + DIR static; 4/5-wire mode: four static duties
 //             clocked by the host, at the honest ceiling.
@@ -604,9 +604,12 @@ namespace Enf.OcsFFT.App.Views
                 Content = "Brake",
                 MinWidth = 60,
                 Margin = new Thickness(6, 0, 0, 0),
-                ToolTip = "Both bridge sides on — a shorting brake (requires Arm Output)."
+                // A generic PWM + DIR interface does not specify how to
+                // short the bridge. Sending 100% forward is not a brake.
+                IsEnabled = false,
+                ToolTip = "Brake unavailable: PWM + DIR does not specify this driver's brake state. Use a driver-specific safe stop."
             };
-            brake.Click += delegate { if (slot.Armed) SendDc(slot, 100.0, true); speed.Value = 0; };
+            ToolTipService.SetShowOnDisabled(brake, true);
             rel.Click += delegate
             {
                 if (slot.Armed && slot.Pins.Count > 0) SendMotorStop(slot);

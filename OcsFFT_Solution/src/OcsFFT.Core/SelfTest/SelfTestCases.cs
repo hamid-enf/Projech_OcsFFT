@@ -44117,6 +44117,17 @@ steps:
                 SelfTest.CheckThrows<PatternFormulaException>(
                     delegate { PatternFormula.Evaluate("x y", 8); },
                     "R152: trailing junk after a complete formula refuses");
+                SelfTest.CheckThrows<PatternFormulaException>(
+                    delegate { PatternFormula.Evaluate(new string('-', 200) + "x", 1); },
+                    "Pattern formula rejects deeply nested unary operators without overflowing the stack");
+                SelfTest.CheckThrows<PatternFormulaException>(
+                    delegate { PatternFormula.Evaluate(new string('(', 100) + "x" + new string(')', 100), 1); },
+                    "Pattern formula rejects excessive parenthesis nesting");
+                SelfTest.CheckThrows<PatternFormulaException>(
+                    delegate { PatternFormula.Evaluate(string.Concat(System.Linq.Enumerable.Repeat("0+", 300)) + "0", 1); },
+                    "Pattern formula bounds long left-associative evaluation trees");
+                SelfTest.Check(PatternFormula.Evaluate(new string('(', 20) + "x" + new string(')', 20), 2)[1] == 0.5,
+                    "Pattern formula still accepts ordinary nesting");
             }
 
             // --------------------------------------------------------------
@@ -44508,6 +44519,19 @@ steps:
                     && firstRack.Formula == "x*2" && firstRack.Uart == "ENF test",
                     "R158: a rack file round-trips every field (duty, invert, pattern, formula, UART text)",
                     rackBack.Error ?? ("rows=" + rackBack.Rows.Count.ToString(CultureInfo.InvariantCulture)));
+
+                var escapedRack = RackFile.Load(RackFile.Save("bench_a 100%", new List<RackPin>
+                {
+                    new RackPin { Timer = 1, Channel = 1, Formula = "x + _ %5F", Uart = "A_B C %_ فارسی" }
+                }));
+                SelfTest.Check(escapedRack.Error == null && escapedRack.Title == "bench_a 100%"
+                    && escapedRack.Rows.Count == 1 && escapedRack.Rows[0].Formula == "x + _ %5F"
+                    && escapedRack.Rows[0].Uart == "A_B C %_ فارسی",
+                    "Rack text round-trips literal underscores, spaces, percent sequences and Unicode");
+                var oldRack = RackFile.Load("ENFRACK 1\ntitle=old_bench\nrow timer=1 channel=1 uart=old_text\n");
+                SelfTest.Check(oldRack.Error == null && oldRack.Title == "old bench"
+                    && oldRack.Rows.Count == 1 && oldRack.Rows[0].Uart == "old text",
+                    "Previously saved underscore space placeholders remain readable");
 
                 RackDocument foreign = RackFile.Load("NOTARACK 9\nrow timer=1 channel=1 duty=50");
                 SelfTest.Check(foreign.Error != null && foreign.Rows.Count == 0,
@@ -45065,6 +45089,12 @@ steps:
                 SelfTest.Check(PreviewDensity.DesignUnit(new long[] { 5000000L },
                         new long[] { 1L }, out r174Whole, 4000000L) == 0L && !r174Whole,
                     "R174: a unit past the ceiling is REFUSED (the caller falls back and says so)");
+                SelfTest.Check(PreviewDensity.DesignUnit(null, new long[] { 5000001L },
+                        out r174Whole, 4000000L) == 0 && !r174Whole,
+                    "Preview refuses a single carrier beyond the design-unit ceiling");
+                SelfTest.Check(PreviewDensity.DesignUnit(new long[] { 4294967297L, 4294967299L },
+                        null, out r174Whole, long.MaxValue) == 0 && !r174Whole,
+                    "Preview refuses LCM overflow even when unchecked multiplication wraps positive");
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
