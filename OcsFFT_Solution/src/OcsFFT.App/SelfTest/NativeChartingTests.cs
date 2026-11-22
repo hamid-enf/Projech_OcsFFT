@@ -197,6 +197,9 @@ namespace Enf.OcsFFT.App
                     "AUTO (free-run)", 1)
                 && !Enf.OcsFFT.App.Views.OscilloscopeWindow.AutoExportPairIsUnverified(
                     "TRIGGERED", 2)
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.TriggeredExportPairNeedsIndexProof(2, false)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.TriggeredExportPairNeedsIndexProof(2, true)
+                && !Enf.OcsFFT.App.Views.OscilloscopeWindow.TriggeredExportPairNeedsIndexProof(1, false)
                 && Enf.OcsFFT.App.Views.OscilloscopeWindow.RollingExportPairNeedsIndexProof(2)
                 && !Enf.OcsFFT.App.Views.OscilloscopeWindow.RollingExportPairNeedsIndexProof(1)
                 && !object.ReferenceEquals(

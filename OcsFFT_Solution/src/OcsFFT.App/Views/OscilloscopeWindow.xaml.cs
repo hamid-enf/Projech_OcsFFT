@@ -4836,6 +4836,13 @@ namespace Enf.OcsFFT.App.Views
             return channelCount > 1 && string.Equals(status, "AUTO (free-run)", StringComparison.Ordinal);
         }
 
+        internal static bool TriggeredExportPairNeedsIndexProof(int channelCount, bool verifiedWirePair)
+        {
+            // Equal trigger offsets and array lengths are geometry, not
+            // evidence that the rows came from the same ADC indices.
+            return channelCount > 1 && !verifiedWirePair;
+        }
+
         internal static bool RollingExportPairNeedsIndexProof(int channelCount)
         {
             // The deep rings store received samples but no per-sample wire
@@ -6861,7 +6868,9 @@ namespace Enf.OcsFFT.App.Views
                     {
                         triedNormalAutoFit = true;
                         int probeCount = Math.Max(256, Math.Min(8192, (_preSamples + _postSamples) * capDecim));
-                        double[] probeRaw = _sources[triggerChannel].Generate(probeCount);
+                        long probeWireStart;
+                        double[] probeRaw = PullAutoRawSegment(_sources[triggerChannel],
+                            probeCount, out probeWireStart);
                         if (probeRaw != null && probeRaw.Length >= 8)
                         {
                             double[] probeDisp = Transform(triggerChannel, probeRaw);
@@ -6869,20 +6878,22 @@ namespace Enf.OcsFFT.App.Views
                             int fitType = triggerType;
                             Dispatcher.BeginInvoke(new Action(delegate
                             {
-                                if (!_running || generation != _triggerGeneration || _autoMode) return;
+                                if (!_running || generation != _triggerGeneration || _autoMode
+                                    || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision)) return;
                                 if (fitType < _userEditedTrigFamily.Length && _userEditedTrigFamily[fitType]) return;
                                 if (fitCh >= 0 && fitCh < _deepWindow.Length)
                                 {
-                                    _deepWindow[fitCh] = probeDisp;
                                     bool observedHit;
-                                    // This probe consumed RAW board codes,
-                                    // not the last AUTO/HighRes output grid.
+                                    // Fitting may inspect a private probe,
+                                    // but it must NOT replace the retained
+                                    // displayed/captured window: export and
+                                    // Quick Phase own that provenance.
                                     if (FitTriggerParametersForFamilyCore(fitType, fitCh, false,
-                                        out observedHit, _activeSampleRate * capDecim))
+                                        out observedHit, _activeSampleRate * capDecim, probeDisp))
                                     {
                                         if (observedHit) _userEditedTrigFamily[fitType] = true;
                                         UpdateTriggerControls();
-                                        UpdateTriggerSignalStats(_activeSampleRate * capDecim);
+                                        UpdateTriggerSignalStats(_activeSampleRate * capDecim, probeDisp);
                                         ApplyTriggerOptionsLive();
                                     }
                                 }
@@ -17748,6 +17759,15 @@ namespace Enf.OcsFFT.App.Views
                     refusal = "Export refused: AUTO free-run channels have no verified common wire index. Export a single enabled channel or acquire a verified paired capture.";
                     return new double[0][];
                 }
+                if (TriggeredExportPairNeedsIndexProof(channels.Count, _quickPhaseVerifiedWirePair))
+                {
+                    // Segmented queues, synthetic/file replay and history
+                    // restoration do not carry a verified shared raw grid.
+                    // A shared trigger offset cannot make CSV rows physical.
+                    names = new string[0];
+                    refusal = "Export refused: these triggered channels have no verified paired device wire index. Export one channel or acquire a verified two-channel trigger record.";
+                    return new double[0][];
+                }
                 t0 = _lastWindowT0;
                 source = autoTail ? "AUTO free-run window (single channel)" : "last triggered window";
             }
@@ -21579,10 +21599,10 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private bool FitTriggerParametersForFamilyCore(int type, int ch, bool userRequested, out bool observedHit,
-            double sampleRateOverride = 0)
+            double sampleRateOverride = 0, double[] samplesOverride = null)
         {
             observedHit = false;
-            double[] samples = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
+            double[] samples = samplesOverride ?? ((ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null);
             double fs = sampleRateOverride > 0 ? sampleRateOverride : MeasurementRateHz();
             if (!(fs > 0)) fs = SelectedSampleRate();
             if (samples == null || samples.Length < 4 || !(fs > 0))
@@ -22073,14 +22093,14 @@ namespace Enf.OcsFFT.App.Views
             if (FirstTransitionSpanMs(samples, fs, lo20, hi80, false, out fMs)) fallS = fMs * 0.001;
         }
 
-        private void UpdateTriggerSignalStats(double sampleRateOverride = 0)
+        private void UpdateTriggerSignalStats(double sampleRateOverride = 0, double[] samplesOverride = null)
         {
             if (TriggerSignalStatsText == null || TriggerParamHintText == null) return;
             int ch = TrigChannelCombo == null ? 0 : Math.Max(0, Math.Min(_deepWindow.Length - 1, TrigChannelCombo.SelectedIndex));
             int type = TrigTypeCombo == null ? 0 : Math.Max(0, TrigTypeCombo.SelectedIndex);
             double fs = sampleRateOverride > 0 ? sampleRateOverride : MeasurementRateHz();
             if (!(fs > 0)) fs = SelectedSampleRate();
-            double[] samples = (ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null;
+            double[] samples = samplesOverride ?? ((ch >= 0 && ch < _deepWindow.Length) ? _deepWindow[ch] : null);
             if (samples == null || samples.Length < 4 || !(fs > 0))
             {
                 TriggerSignalStatsText.Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
