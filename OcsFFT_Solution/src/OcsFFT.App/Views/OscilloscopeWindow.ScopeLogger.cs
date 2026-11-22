@@ -270,7 +270,7 @@ namespace Enf.OcsFFT.App.Views
                 snap.SnrDb, snap.SinadDb, snap.Enob, snap.SfdrDb, snap.NoiseFloorDb,
                 snap.DcOffsetV, snap.RmsV, snap.SampleRateHz };
             ScopeSessionSelection.WriteFft(log, ch, scalars, _logFftMetrics[ch], _logFft[ch],
-                snap.SpectrumDb, snap.BinWidthHz, ChannelUnit(ch), snap.Window.ToString(), DateTime.UtcNow.Ticks);
+                snap.SpectrumDb, snap.BinWidthHz, snap.Unit, snap.Window.ToString(), DateTime.UtcNow.Ticks);
         }
         private void OnLogBrowseFull(object sender, RoutedEventArgs e)
         {
@@ -286,6 +286,11 @@ namespace Enf.OcsFFT.App.Views
             int generation = ++_logPreviewGeneration;
             var d = new Microsoft.Win32.OpenFileDialog { Filter = "ENF session (*.enflog)|*.enflog" };
             if (d.ShowDialog(this) != true) return;
+            // Modal dialogs pump the dispatcher: Run, a new recording, close,
+            // or another file owner may have superseded this request while
+            // the chooser was open. Do not even queue a stale file scan.
+            if (generation != _logPreviewGeneration || _scopeLog != null
+                || _logFinalizing || _logClosePending || _fileZoomPyramidClosed) return;
             string path = d.FileName;
             if (!_logConverting) LogConvertSourcePath.Text = path;
             int choice = LogReplayChannel.SelectedIndex;
@@ -313,6 +318,44 @@ namespace Enf.OcsFFT.App.Views
                 }
             });
         }
+        // A valid file record does not guarantee a drawable floating-point
+        // axis. Check the entire proposed view before stopping acquisition or
+        // replacing the previous glass: SetXRange silently rejects infinity.
+        internal static bool TrySessionPreviewAxis(ScopeSessionPreview preview,
+            out double[] starts, out double span)
+        {
+            starts = new double[2];
+            span = 0;
+            if (preview == null || preview.Samples == null || preview.Rates == null
+                || preview.FirstIndices == null || preview.Samples.Length < 2
+                || preview.Rates.Length < 2 || preview.FirstIndices.Length < 2) return false;
+            long first = preview.TimeAligned
+                ? Math.Min(preview.FirstIndices[0], preview.FirstIndices[1]) : 0;
+            bool any = false;
+            for (int ch = 0; ch < 2; ch++)
+            {
+                double[] samples = preview.Samples[ch];
+                if (samples == null) return false;
+                if (samples.Length == 0) continue;
+                double rate = preview.Rates[ch];
+                if (!(rate > 0) || double.IsNaN(rate) || double.IsInfinity(rate)) return false;
+                double step = 1.0 / rate;
+                if (preview.TimeAligned && (first < 0 || preview.FirstIndices[ch] < first)) return false;
+                // Subtract *before* conversion: casting two indices above
+                // 2^53 first can erase a real one-sample separation.
+                double start = preview.TimeAligned
+                    ? (double)(preview.FirstIndices[ch] - first) / rate : 0.0;
+                double end = start + samples.Length * step;
+                if (!(step > 0) || double.IsInfinity(step) || double.IsNaN(start)
+                    || double.IsInfinity(start) || double.IsNaN(end) || double.IsInfinity(end)
+                    || !(end > start) || (samples.Length > 1 && !(start + step > start))) return false;
+                starts[ch] = start;
+                span = Math.Max(span, end);
+                any = true;
+            }
+            return any && span > 0 && !double.IsInfinity(span);
+        }
+
         private void ShowScopeSessionPreview(string path, ScopeSessionPreview preview, ScopeSessionInspection audit)
         {
             int count = preview.Samples[0].Length + preview.Samples[1].Length;
@@ -320,6 +363,13 @@ namespace Enf.OcsFFT.App.Views
                 : "INTERRUPTED/CORRUPT: only checksum-verified prefix; " + audit.Warning;
             if (audit.Legacy) integrity = "LEGACY UNCHECKSUMMED v1: " + audit.Warning;
             if (count == 0) { LogStatus.Text = "No selected-channel waveform in verified prefix. " + integrity; return; }
+            double[] starts;
+            double span;
+            if (!TrySessionPreviewAxis(preview, out starts, out span))
+            {
+                LogStatus.Text = "Session preview refused: the selected channel time axis is not finite or resolvable. Previous display preserved.";
+                return;
+            }
             if (_running) Stop(null);
             RetireFileViewJobs();
             _loadedCapture = null; // never pass a two-channel preview to the single-channel .enfcap file tools
@@ -331,16 +381,12 @@ namespace Enf.OcsFFT.App.Views
             ApplyGraticule();
             ScopeChart.ClearAll();
             if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
-            long first = preview.TimeAligned ? Math.Min(preview.FirstIndices[0], preview.FirstIndices[1]) : 0;
-            double span = 0;
             for (int ch = 0; ch < 2; ch++)
             {
                 double[] samples = preview.Samples[ch];
                 if (samples.Length == 0) continue;
-                double t0 = preview.TimeAligned ? (preview.FirstIndices[ch] - first) / preview.Rates[ch] : 0;
-                ScopeChart.SetLineData(ch, Transform(ch, samples), preview.Rates[ch], t0,
+                ScopeChart.SetLineData(ch, Transform(ch, samples), preview.Rates[ch], starts[ch],
                     _profile.ScopeMaxPointsPerRender);
-                span = Math.Max(span, t0 + samples.Length / preview.Rates[ch]);
             }
             _lastWindowT0 = 0;
             _lastWindowSpanSeconds = span;
@@ -358,12 +404,19 @@ namespace Enf.OcsFFT.App.Views
         }
         private void OnLogRecover(object sender, RoutedEventArgs e)
         {
-            if (_scopeLog != null || _logFinalizing) return;
+            if (_scopeLog != null || _logFinalizing || _logClosePending) return;
+            // A nested chooser must not resurrect an old request after a
+            // run, preview, second recovery, or close has taken ownership.
+            int generation = ++_logPreviewGeneration;
             var source = new Microsoft.Win32.OpenFileDialog { Filter = "ENF session (*.enflog)|*.enflog" };
             if (source.ShowDialog(this) != true) return;
+            if (generation != _logPreviewGeneration || _scopeLog != null
+                || _logFinalizing || _logClosePending || _fileZoomPyramidClosed) return;
             var target = new Microsoft.Win32.SaveFileDialog { Filter = "ENF session (*.enflog)|*.enflog",
                 FileName = System.IO.Path.GetFileNameWithoutExtension(source.FileName) + ".recovered.enflog" };
             if (target.ShowDialog(this) != true) return;
+            if (generation != _logPreviewGeneration || _scopeLog != null
+                || _logFinalizing || _logClosePending || _fileZoomPyramidClosed) return;
             string from = source.FileName, to = target.FileName;
             _logFinalizing = true;
             LogToggle.IsEnabled = false;

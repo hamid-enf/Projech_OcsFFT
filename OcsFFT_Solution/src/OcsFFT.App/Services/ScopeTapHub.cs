@@ -1813,6 +1813,9 @@ namespace Enf.OcsFFT.App.Services
             // must never present a result from a retired run or FFT config.
             public long RunId;
             public long ConfigVersion;
+            // The unit belongs to the accepted run header, not the UI's
+            // mutable channel configuration at a later worker callback.
+            public string Unit;
             internal object FeedEpoch;
         }
 
@@ -1874,6 +1877,7 @@ namespace Enf.OcsFFT.App.Services
                 snapshot.RunId = owner.RunId;
                 snapshot.ConfigVersion = configVersion;
                 snapshot.FeedEpoch = owner.MsoFeedEpoch;
+                snapshot.Unit = owner.UnitOf(channel);
                 _liveFftSnapshots[channel] = snapshot;
             }
             if (snapshot.Valid && snapshot.FundamentalHz > 0

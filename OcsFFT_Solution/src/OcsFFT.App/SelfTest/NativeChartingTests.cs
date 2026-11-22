@@ -121,6 +121,28 @@ namespace Enf.OcsFFT.App
 
         private static void AutoSweepBounds()
         {
+            var sessionPreview = new Enf.OcsFFT.Core.Capture.ScopeSessionPreview();
+            sessionPreview.Samples[0] = new[] { 1.0, 2.0 };
+            sessionPreview.Samples[1] = new[] { 3.0, 4.0 };
+            sessionPreview.Rates[0] = sessionPreview.Rates[1] = 1000.0;
+            sessionPreview.FirstIndices[0] = 9007199254741092L;
+            sessionPreview.FirstIndices[1] = 9007199254741093L;
+            sessionPreview.TimeAligned = true;
+            double[] starts;
+            double previewSpan;
+            bool alignedAxis = Enf.OcsFFT.App.Views.OscilloscopeWindow.TrySessionPreviewAxis(
+                sessionPreview, out starts, out previewSpan)
+                && starts[0] == 0 && Math.Abs(starts[1] - 0.001) < 1e-12
+                && Math.Abs(previewSpan - 0.003) < 1e-12;
+            sessionPreview.Rates[1] = 1e-310; // reciprocal is infinity
+            bool overflowRefused = !Enf.OcsFFT.App.Views.OscilloscopeWindow.TrySessionPreviewAxis(
+                sessionPreview, out starts, out previewSpan);
+            sessionPreview.Rates[1] = 1000;
+            sessionPreview.FirstIndices[1] = long.MaxValue; // step smaller than the X ULP
+            bool unresolvableRefused = !Enf.OcsFFT.App.Views.OscilloscopeWindow.TrySessionPreviewAxis(
+                sessionPreview, out starts, out previewSpan);
+            CoreSelfTest.Check(alignedAxis && overflowRefused && unresolvableRefused,
+                "session preview preserves one-sample offsets beyond 2^53 and refuses unrenderable axes before replacing the live glass");
             // A 5M-code record with many trigger fires cannot allocate a
             // list/marker per hit; the visible window receives at most one
             // true fire per display bin. The outside record is counted only.
@@ -268,9 +290,10 @@ namespace Enf.OcsFFT.App
                     return c;
                 }, "selftest");
                 var sample = new Enf.OcsFFT.App.Services.ScopeTapHub.LiveFftChannelSnapshot
-                { Channel = 0, Valid = false, StatusNote = "selftest" };
+                { Channel = 0, Valid = false, StatusNote = "selftest", Unit = "A" };
                 accepted = Enf.OcsFFT.App.Services.ScopeTapHub.PublishLiveFftSnapshot(
                     0, sample, owner, cfg.Version)
+                    && sample.Unit == owner.UnitOf(0)
                     && object.ReferenceEquals(
                         Enf.OcsFFT.App.Services.ScopeTapHub.GetLiveFftSnapshot(0), sample);
                 var changed = Enf.OcsFFT.App.Services.ScopeTapHub.UpdateLiveFftConfig(c =>
