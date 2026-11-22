@@ -111,13 +111,20 @@ namespace Enf.OcsFFT.Core.Signals
             // Setup uses an open lower boundary; hold uses a closed upper
             // boundary. Thus integer sample distances are < ceil(setup)
             // but <= floor(hold), never beyond the requested interval.
-            double count = seconds * rate;
+            double count = SnapIntegralSamples(seconds * rate);
             double samples = setup ? Math.Ceiling(count) : Math.Floor(count);
             // long.MaxValue rounds to 2^63 as a double; equality is already
             // outside the representable positive Int64 range.
             if (double.IsInfinity(samples) || samples >= long.MaxValue)
                 throw new ArgumentOutOfRangeException(name, "Duration exceeds the sample-index range.");
             return (long)samples;
+        }
+
+        private static double SnapIntegralSamples(double value)
+        {
+            if (value < 1 || double.IsInfinity(value)) return value;
+            double nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= 1e-15 * Math.Abs(value) ? nearest : value;
         }
 
         /// <summary>One sample pair (same index, same rate). Returns the
@@ -263,8 +270,15 @@ namespace Enf.OcsFFT.Core.Signals
             if (double.IsNaN(holdoffSeconds) || double.IsInfinity(holdoffSeconds) || holdoffSeconds < 0)
                 throw new ArgumentOutOfRangeException("holdoffSeconds", "Holdoff must be >= 0.");
             _engine = engine;
-            double count = holdoffSeconds * engine.SampleRateHz;
-            _holdoffSamples = count >= long.MaxValue ? long.MaxValue : (long)Math.Round(count);
+            double count = SnapIntegralSamples(holdoffSeconds * engine.SampleRateHz);
+            _holdoffSamples = count >= long.MaxValue ? long.MaxValue : (long)Math.Ceiling(count);
+        }
+
+        private static double SnapIntegralSamples(double value)
+        {
+            if (value < 1 || double.IsInfinity(value)) return value;
+            double nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= 1e-15 * Math.Abs(value) ? nearest : value;
         }
 
         /// <summary>The data channel's sample at the SAME index the next

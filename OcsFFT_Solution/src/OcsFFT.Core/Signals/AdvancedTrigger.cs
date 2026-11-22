@@ -127,6 +127,11 @@ namespace Enf.OcsFFT.Core.Signals
 
         public long Feed(long index, double sample)
         {
+            if (double.IsNaN(sample) || double.IsInfinity(sample))
+            {
+                Reset();
+                return -1;
+            }
             long result = -1;
             // The STATE is the band's own memory (h = 0 reproduces the
             // old previous-sample comparison exactly, because the entry
@@ -255,7 +260,17 @@ namespace Enf.OcsFFT.Core.Signals
 
         public long Feed(long index, double sample)
         {
-            double x = double.IsNaN(sample) || double.IsInfinity(sample) ? 0.0 : sample;
+            if (double.IsNaN(sample) || double.IsInfinity(sample))
+            {
+                // A missing observation is not a zero-volt impulse. Restart
+                // the filter and notify the inner state machine of the gap.
+                _count = 0;
+                _warmupSum = 0;
+                _warmupVaried = false;
+                _prevX = _y = 0;
+                return _inner.Feed(index, double.NaN);
+            }
+            double x = sample;
             double ac;
             if (_count == 0)
             {
@@ -313,6 +328,8 @@ namespace Enf.OcsFFT.Core.Signals
         private long _clkCount;
         private double _datPrevX, _datY, _datWarmupSum;
         private long _datCount;
+        private double _pendingData;
+        private bool _hasData;
 
         public AcCoupledPairedStreamTrigger(IPairedStreamTrigger inner,
             bool clockAc, bool dataAc, double sampleRateHz)
@@ -327,32 +344,48 @@ namespace Enf.OcsFFT.Core.Signals
 
         public void Reset()
         {
+            _hasData = false;
             _inner.Reset();
         }
 
         public void SetData(double data)
         {
-            if (!_dataAc)
-            {
-                _inner.SetData(data);
-                return;
-            }
-            double ac = FilterStep(data, _hpfA, ref _datPrevX, ref _datY, ref _datWarmupSum, ref _datCount);
-            _inner.SetData(ac);
+            _pendingData = data;
+            _hasData = true;
         }
 
         public long Feed(long index, double sample)
         {
+            if (!_hasData)
+            {
+                _inner.Reset();
+                throw new InvalidOperationException("Setup & hold requires fresh data before each clock sample.");
+            }
+            _hasData = false;
+            if (double.IsNaN(sample) || double.IsInfinity(sample)
+                || double.IsNaN(_pendingData) || double.IsInfinity(_pendingData))
+            {
+                // Neither channel is a trustworthy aligned observation.
+                _clkCount = _datCount = 0;
+                _clkPrevX = _clkY = _clkWarmupSum = 0;
+                _datPrevX = _datY = _datWarmupSum = 0;
+                _inner.SetData(double.NaN);
+                return _inner.Feed(index, double.NaN);
+            }
+            double dataVal = _dataAc
+                ? FilterStep(_pendingData, _hpfA, ref _datPrevX, ref _datY, ref _datWarmupSum, ref _datCount)
+                : _pendingData;
             double clockVal = _clockAc
                 ? FilterStep(sample, _hpfA, ref _clkPrevX, ref _clkY, ref _clkWarmupSum, ref _clkCount)
                 : sample;
+            _inner.SetData(dataVal);
             return _inner.Feed(index, clockVal);
         }
 
         private static double FilterStep(double raw, double hpfA,
             ref double prevX, ref double y, ref double warmupSum, ref long count)
         {
-            double x = double.IsNaN(raw) || double.IsInfinity(raw) ? 0.0 : raw;
+            double x = raw;
             if (count == 0)
             {
                 warmupSum = x;

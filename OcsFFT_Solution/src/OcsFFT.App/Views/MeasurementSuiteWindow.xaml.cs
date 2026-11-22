@@ -105,6 +105,10 @@ namespace Enf.OcsFFT.App.Views
         /// writes nothing to the face.</summary>
         private int _measureGeneration;
         private bool _measureBusy;
+        // A queued log belongs to the capture that requested it, not the
+        // previous report or a later, superseding capture.
+        private int _autoLogGeneration = -1;
+        private double[] _autoLogSamples;
         /// <summary>Passes abandoned because a newer one started first.
         /// A dropped measurement is a fact the readout owes the operator.</summary>
         private long _measureDropped;
@@ -748,6 +752,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnLiveMeasureTick(object sender, EventArgs e)
         {
             if (!_liveMeasuring) return;
+            if (_measureBusy)
+            {
+                _measureDropped++;
+                return;
+            }
             ExecuteSingleCapture(preserveZoomOnLive: true, interactiveErrors: false);
         }
 
@@ -1331,6 +1340,13 @@ namespace Enf.OcsFFT.App.Views
                 _measureDropped++;
             }
             int generation = ++_measureGeneration;
+            // A settings refresh of the same captured samples supersedes
+            // the old pass, but should still deliver its pending auto-log.
+            if (_autoLogGeneration >= 0)
+            {
+                if (ReferenceEquals(_autoLogSamples, _samples)) _autoLogGeneration = generation;
+                else { _autoLogGeneration = -1; _autoLogSamples = null; }
+            }
             double[] samples = _samples;
             double[] reference = _refSamples;
             // R668 (MM-12): flattened with the samples it describes. The
@@ -1345,32 +1361,51 @@ namespace Enf.OcsFFT.App.Views
             _measureBusy = true;
             System.Threading.Tasks.Task.Run(delegate
             {
-                IeeePulseReport ieee;
-                IeeeSpectralReport spectral;
-                if (whole)
+                try
                 {
-                    ieee = IeeePulseMetrics.Analyze(samples, rate, thresholds, refMode);
-                    spectral = ieee.NonFiniteSamples == 0
-                        ? IeeePulseMetrics.AnalyzeSpectralQuality(samples, rate) : null;
+                    IeeePulseReport ieee;
+                    IeeeSpectralReport spectral;
+                    if (whole)
+                    {
+                        ieee = IeeePulseMetrics.Analyze(samples, rate, thresholds, refMode);
+                        spectral = ieee.NonFiniteSamples == 0
+                            ? IeeePulseMetrics.AnalyzeSpectralQuality(samples, rate) : null;
+                    }
+                    else
+                    {
+                        ieee = IeeePulseMetrics.Analyze(samples, rate, gateStart, gateEnd, thresholds, refMode);
+                        spectral = ieee.NonFiniteSamples == 0
+                            ? IeeePulseMetrics.AnalyzeSpectralQuality(samples, rate, gateStart, gateEnd) : null;
+                    }
+                    double hint = (ieee != null && !double.IsNaN(ieee.MeanFrequencyHz) && ieee.MeanFrequencyHz > 0.0)
+                        ? ieee.MeanFrequencyHz
+                        : ((spectral != null && spectral.IsValid) ? spectral.FundamentalHz : double.NaN);
+                    IeeeSineFitReport sine = IeeePulseMetrics.AnalyzeSineFit(samples, rate, gateStart, gateEnd, hint);
+                    IeeeDualChannelReport dual = (reference != null && reference.Length >= 16)
+                        ? IeeePulseMetrics.AnalyzeDualChannel(samples, reference, rate, gateStart, gateEnd, hint, refAlignment)
+                        : null;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        ApplyMeasurementPass(generation, ieee, spectral, sine, dual,
+                            gateStart, gateEnd, countAsCapture, restartWithCurrent);
+                    }));
                 }
-                else
+                catch (Exception ex)
                 {
-                    ieee = IeeePulseMetrics.Analyze(samples, rate, gateStart, gateEnd, thresholds, refMode);
-                    spectral = ieee.NonFiniteSamples == 0
-                        ? IeeePulseMetrics.AnalyzeSpectralQuality(samples, rate, gateStart, gateEnd) : null;
+                    string message = ex.Message;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (generation != _measureGeneration) return;
+                        _measureBusy = false;
+                        _ieee = null;
+                        _spectral = null;
+                        _sineFit = null;
+                        _dualChannel = null;
+                        _autoLogGeneration = -1;
+                        _autoLogSamples = null;
+                        if (StatusText != null) StatusText.Text = "Analysis failed: " + message;
+                    }));
                 }
-                double hint = (ieee != null && !double.IsNaN(ieee.MeanFrequencyHz) && ieee.MeanFrequencyHz > 0.0)
-                    ? ieee.MeanFrequencyHz
-                    : ((spectral != null && spectral.IsValid) ? spectral.FundamentalHz : double.NaN);
-                IeeeSineFitReport sine = IeeePulseMetrics.AnalyzeSineFit(samples, rate, gateStart, gateEnd, hint);
-                IeeeDualChannelReport dual = (reference != null && reference.Length >= 16)
-                    ? IeeePulseMetrics.AnalyzeDualChannel(samples, reference, rate, gateStart, gateEnd, hint, refAlignment)
-                    : null;
-                Dispatcher.BeginInvoke(new Action(delegate
-                {
-                    ApplyMeasurementPass(generation, ieee, spectral, sine, dual,
-                        gateStart, gateEnd, countAsCapture, restartWithCurrent);
-                }));
             });
         }
 
@@ -1388,6 +1423,12 @@ namespace Enf.OcsFFT.App.Views
             _spectral = spectral;
             _sineFit = sine;
             _dualChannel = dual;
+            if (_autoLogGeneration == generation)
+            {
+                _autoLogGeneration = -1;
+                _autoLogSamples = null;
+                AppendCurrentMeasurementsToLog(showErrorDialog: false);
+            }
 
             UpdateWaveformGuides();
             UpdateLeftMeasurements(_ieee, _spectral);
@@ -1421,7 +1462,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _measureDropNote = _measureDropped > 0
                     ? " \u00b7 " + _measureDropped.ToString("N0", CultureInfo.InvariantCulture)
-                        + " analysis pass(es) superseded before they finished (the live tick is faster than the analysis)."
+                        + " analysis pass(es) skipped or superseded before they finished."
                     : string.Empty;
                 StatusText.Text = statusBase + _measureDropNote;
             }
@@ -2350,14 +2391,20 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private void MaybeAutoLog()
         {
-            if (AutoLogOnCaptureCheck != null && AutoLogOnCaptureCheck.IsChecked == true && _ieee != null)
+            if (AutoLogOnCaptureCheck != null && AutoLogOnCaptureCheck.IsChecked == true && _measureBusy)
             {
-                AppendCurrentMeasurementsToLog(showErrorDialog: false);
+                _autoLogGeneration = _measureGeneration;
+                _autoLogSamples = _samples;
             }
         }
 
         private void OnLog(object sender, RoutedEventArgs e)
         {
+            if (_measureBusy)
+            {
+                StatusText.Text = "Log unavailable while analysis is running; try again when it finishes.";
+                return;
+            }
             if (_samples == null || _ieee == null)
             {
                 MessageBox.Show(this, "Capture or open a waveform first.", "Log",

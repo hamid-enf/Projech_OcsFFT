@@ -631,12 +631,21 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>seconds x sampleRate -> a sample count, guarded against
         /// overflow (never a cast of an out-of-range double).</summary>
+        private static double SnapIntegralSamples(double value)
+        {
+            // A decimal UI duration times its rate may land one ulp to
+            // either side of an integral sample (e.g. 0.07 * 100).
+            if (value < 1 || double.IsInfinity(value)) return value;
+            double nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= 1e-15 * Math.Abs(value) ? nearest : value;
+        }
+
         private static long SamplesFrom(double seconds, double sampleRateHz)
         {
-            double d = seconds * sampleRateHz;
+            double d = SnapIntegralSamples(seconds * sampleRateHz);
             if (d >= long.MaxValue) return long.MaxValue;
             if (d <= 0) return 0;
-            return (long)Math.Round(d);   // half-to-even, like every round count
+            return (long)Math.Ceiling(d);   // minimum elapsed holdoff
         }
 
         // ---- the R152 rule contract, enforced on the stream path too ------
@@ -726,6 +735,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly long _windowSamples;
         private readonly long _holdoffSamples;
         private bool _armed;
+        private long _armedAt;
         private long _deadline;
         private long _holdoffUntil;
 
@@ -762,7 +772,7 @@ namespace Enf.OcsFFT.Core.Signals
             _fireTrigger = fireTrigger;
             _windowSamples = double.IsPositiveInfinity(windowSeconds)
                 ? Unbounded
-                : SamplesFrom(windowSeconds, sampleRateHz);
+                : WindowSamplesFrom(windowSeconds, sampleRateHz);
             _holdoffSamples = SamplesFrom(holdoffSeconds, sampleRateHz);
             Reset();
         }
@@ -778,6 +788,16 @@ namespace Enf.OcsFFT.Core.Signals
 
         public long Feed(long index, double sample)
         {
+            // Children retire their own edge state on missing data; the
+            // composite arm/count must not survive the gap either. Keep
+            // the existing holdoff on the monotonic sample clock.
+            if (double.IsNaN(sample) || double.IsInfinity(sample))
+            {
+                _armTrigger.Feed(index, sample);
+                _fireTrigger.Feed(index, sample);
+                _armed = false;
+                return -1;
+            }
             // Both children are fed EVERY sample - their state machines
             // must stay coherent with the stream even while the sequencer
             // ignores their fires.
@@ -791,12 +811,13 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 _armed = false;   // expiry happens on the ARRIVAL index
             }
-            if (a >= 0)
+            if (a >= _holdoffUntil && a >= 0)
             {
+                _armedAt = a;
                 _armed = true;   // the LATEST A re-arms the window
                 _deadline = AddClamped(a, _windowSamples);
             }
-            if (_armed && b >= 0 && a <= b && b <= _deadline)
+            if (_armed && b >= 0 && b >= _armedAt && b >= _holdoffUntil && b <= _deadline)
             {
                 _holdoffUntil = AddClamped(b, _holdoffSamples);
                 _armed = false;
@@ -816,12 +837,29 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>seconds x sampleRate -> a sample count, guarded against
         /// overflow (never a cast of an out-of-range double).</summary>
-        private static long SamplesFrom(double seconds, double sampleRateHz)
+        private static long WindowSamplesFrom(double seconds, double sampleRateHz)
         {
-            double d = seconds * sampleRateHz;
+            double d = SnapIntegralSamples(seconds * sampleRateHz);
             if (d >= long.MaxValue) return long.MaxValue;
             if (d <= 0) return 0;
-            return (long)Math.Round(d);
+            return (long)Math.Floor(d);
+        }
+
+        private static double SnapIntegralSamples(double value)
+        {
+            // A decimal UI duration times its rate may land one ulp to
+            // either side of an integral sample (e.g. 0.07 * 100).
+            if (value < 1 || double.IsInfinity(value)) return value;
+            double nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= 1e-15 * Math.Abs(value) ? nearest : value;
+        }
+
+        private static long SamplesFrom(double seconds, double sampleRateHz)
+        {
+            double d = SnapIntegralSamples(seconds * sampleRateHz);
+            if (d >= long.MaxValue) return long.MaxValue;
+            if (d <= 0) return 0;
+            return (long)Math.Ceiling(d);   // minimum elapsed holdoff
         }
     }
 
@@ -1076,6 +1114,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly long _holdoffSamples;
         private readonly bool _rearmResetsCount;
         private bool _armed;
+        private long _armedAt;
         private int _count;
         private long _holdoffUntil;
 
@@ -1137,6 +1176,17 @@ namespace Enf.OcsFFT.Core.Signals
 
         public long Feed(long index, double sample)
         {
+            // Children retire their own edge state on missing data; the
+            // composite arm/count must not survive the gap either. Keep
+            // the existing holdoff on the monotonic sample clock.
+            if (double.IsNaN(sample) || double.IsInfinity(sample))
+            {
+                _armTrigger.Feed(index, sample);
+                _fireTrigger.Feed(index, sample);
+                _armed = false;
+                _count = 0;
+                return -1;
+            }
             // Both children are fed EVERY sample - their state machines
             // must stay coherent with the stream even while the sequencer
             // ignores their fires.
@@ -1146,12 +1196,13 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 return -1;   // the sequencer is busy: fires ignored
             }
-            if (a >= 0 && (!_armed || _rearmResetsCount))
+            if (a >= 0 && a >= _holdoffUntil && (!_armed || _rearmResetsCount))
             {
                 _armed = true;
+                _armedAt = a;
                 _count = 0;   // arms (and resets count when configured for independent reset/clock)
             }
-            if (_armed && b >= 0)
+            if (_armed && b >= 0 && b >= _armedAt && b >= _holdoffUntil)
             {
                 _count++;
                 if (_count == _eventCount)
@@ -1174,12 +1225,21 @@ namespace Enf.OcsFFT.Core.Signals
             return value + span;
         }
 
+        private static double SnapIntegralSamples(double value)
+        {
+            // A decimal UI duration times its rate may land one ulp to
+            // either side of an integral sample (e.g. 0.07 * 100).
+            if (value < 1 || double.IsInfinity(value)) return value;
+            double nearest = Math.Round(value);
+            return Math.Abs(value - nearest) <= 1e-15 * Math.Abs(value) ? nearest : value;
+        }
+
         private static long SamplesFrom(double seconds, double sampleRateHz)
         {
-            double d = seconds * sampleRateHz;
+            double d = SnapIntegralSamples(seconds * sampleRateHz);
             if (d >= long.MaxValue) return long.MaxValue;
             if (d <= 0) return 0;
-            return (long)Math.Round(d);   // half-to-even, like every round count
+            return (long)Math.Ceiling(d);   // minimum elapsed holdoff
         }
     }
 }

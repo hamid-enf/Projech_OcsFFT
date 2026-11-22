@@ -77,7 +77,8 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 if (hyst > 0.0 && (triggerType == 0
                     ? (min > level - hyst && max < level + hyst)
-                    : ((max - min) <= 2.0 * hyst)))
+                    : !((min < level && max >= level + hyst)
+                        || (max >= level && min <= level - hyst))))
                 {
                     return string.Format(CultureInfo.InvariantCulture,
                         "CH{0} observed span [{1:+0.###;-0.###}, {2:+0.###;-0.###}] V cannot overcome hysteresis band ({3:0.###} V) around {4:+0.###;-0.###} V.",
@@ -173,45 +174,18 @@ namespace Enf.OcsFFT.Core.Signals
             // The diagnostic lacks that mode, so do not assert impossibility.
             if (triggerType == 4 && pulseMaxSec > 0.0)
             {
-                if (pulseMaxSec < samplePeriod)
+                // The rule engine admits widths within its numerical
+                // boundary tolerance, including a one-sample pulse.
+                double tolerance = 1e-9 * Math.Max(1e-12, pulseMaxSec);
+                if (pulseMaxSec + tolerance < samplePeriod)
                 {
                     return string.Format(CultureInfo.InvariantCulture,
                         "Glitch limit ({0:0.###} us) is shorter than one sample period ({1:0.###} us).",
                         pulseMaxSec * 1e6, samplePeriod * 1e6);
                 }
-                bool above = samples[0] >= level;
-                int lastCross = -1;
-                int shortestSamples = int.MaxValue;
-                double armHi = level + hyst;
-                double armLo = level - hyst;
-                for (int i = 1; i < samples.Length; i++)
-                {
-                    double v = samples[i];
-                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
-                    bool cross = (!above && v >= armHi) || (above && v <= armLo);
-                    if (!cross) continue;
-                    above = !above;
-                    if (lastCross >= 0)
-                    {
-                        int spanSamples = i - lastCross;
-                        if (spanSamples < shortestSamples) shortestSamples = spanSamples;
-                    }
-                    lastCross = i;
-                }
-                if (shortestSamples < int.MaxValue)
-                {
-                    double shortestSec = shortestSamples / sampleRateHz;
-                    if (shortestSec > pulseMaxSec)
-                    {
-                        return string.Format(CultureInfo.InvariantCulture,
-                            "No Glitch <= {0:0.###} ms in observed CH{1} window (shortest pulse is ~{2:0.###} ms).",
-                            pulseMaxSec * 1e3, clockChannel + 1, shortestSec * 1e3);
-                    }
-                }
-            }
-            if (triggerType == 1 && pulseMinSec > pulseMaxSec && pulseMaxSec > 0.0)
-            {
-                return "Pulse minimum width exceeds pulse maximum width.";
+                // Crossing confirmation may lag the stamped level crossing,
+                // and the configured polarity is not supplied here. Do not
+                // infer the shortest glitch from confirmation sample indices.
             }
 
             // Setup & Hold (11)

@@ -5141,7 +5141,7 @@ namespace Enf.OcsFFT.App.Views
             // pass _glitchMax for Glitch instead of _pulseMax.
             string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
                 _lastAutoSweepChunk, MeasurementRateHz(), _trigType, _trigLevel,
-                _trigLower, _trigUpper, _trigHyst,
+                _trigLower, _trigUpper, DiagnosticTriggerHysteresis(_trigType, _trigCoupling, _trigHyst, _trigBand),
                 _pulseMin, _trigType == 4 ? _glitchMax : _pulseMax,
                 _trigChannel, _setupHoldDataChannel,
                 null, _shDataLevel);
@@ -6375,7 +6375,7 @@ namespace Enf.OcsFFT.App.Views
                     string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
                         diagChunk, diagChunk != null ? MeasurementRateHz() : _activeSampleRate,
                         _trigType, _trigLevel,
-                        _trigLower, _trigUpper, _trigHyst,
+                        _trigLower, _trigUpper, DiagnosticTriggerHysteresis(_trigType, _trigCoupling, _trigHyst, _trigBand),
                         _pulseMin, _trigType == 4 ? _glitchMax : _pulseMax,
                         _trigChannel, _setupHoldDataChannel,
                         null, _shDataLevel);
@@ -6742,6 +6742,15 @@ namespace Enf.OcsFFT.App.Views
             bool dataInvert = trigger is IPairedStreamTrigger && _setupHoldDataChannel >= 0
                 && _setupHoldDataChannel < _chanCfg.Length && _chanCfg[_setupHoldDataChannel].Invert;
             return ScopeTriggerInput.Orient(trigger, _chanCfg[ch].Invert, dataInvert);
+        }
+
+        private static double DiagnosticTriggerHysteresis(int type, TriggerCoupling coupling,
+            double familyHysteresis, double noiseBand)
+        {
+            // Edge uses the noise-reject band, not a previously selected
+            // advanced family's hysteresis setting.
+            if (type == 0) return coupling == TriggerCoupling.NoiseReject ? noiseBand : 0.0;
+            return familyHysteresis;
         }
 
         private IStreamTrigger BuildEdgeStream(double sampleRateHz, double level, TriggerEdge edge)
