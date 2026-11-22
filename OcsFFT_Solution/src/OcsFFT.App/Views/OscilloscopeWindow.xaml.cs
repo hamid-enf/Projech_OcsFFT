@@ -7354,28 +7354,14 @@ namespace Enf.OcsFFT.App.Views
                     persistWindows.Add(view);
                 }
 
-                // R256 (BUG-018): the RECORD stats reset per capture (Vpp/
-                // mean/RMS describe THIS window — bench semantics), but the
-                // EDGE measurement (the crossing rings, the Schmitt
-                // reference, the absolute sample clock) is the RUN's — a
-                // 20 ms window at 50 Hz holds ONE cycle, so the old full
-                // Reset starved FrequencyHz/Duty to 0 capture after
-                // capture ("trigger freq/duty flickers between 0 and a
-                // real number" — ENF's log). The scope's frequency counter
-                // counts edges continuously; now so do we.
-                // A replay is a NEW data owner, not a continuation of the
-                // last live run's crossing rings. Keep ResetRecord's
-                // run-continuous edges for real captures only; a saved
-                // window starts an independent measurement epoch.
+                // Record statistics describe this capture. Edge state may
+                // survive only when the next indexed window is exactly
+                // adjacent; AddWindow resets it on a gap or overlap. A
+                // history replay starts an independent measurement.
                 if (requireRunning) _measurements[ch].ResetRecord();
                 else _measurements[ch].Reset();
-                // R260 (the frequency-clock law): the window feeds at its
-                // TRUE stream position — the crossings carry real absolute
-                // indices, so cross-window spans include the re-arm gap
-                // (the contiguous clock read the 50 Hz as 54: every
-                // straddling span lost the capture turnaround). Not
-                // triggered (the honest tail) has no position — the old
-                // contiguous feed.
+                // Absolute trigger positions use the raw source grid, but
+                // AddWindow consumes the output grid after decimation.
                 if (result.Triggered && result.TriggerAbsoluteIndex >= 0)
                 {
                     long windowStartAbs = TriggeredMeasurementStart(result.TriggerAbsoluteIndex,
@@ -7384,6 +7370,10 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
+                    // Segmented and untriggered windows have no absolute
+                    // position, so continuity with an earlier window is
+                    // unproven, even when every value is finite.
+                    _measurements[ch].MarkDiscontinuity();
                     _measurements[ch].Add(window);
                 }
 
@@ -17014,6 +17004,7 @@ namespace Enf.OcsFFT.App.Views
                 // نشون میده رو کنار خودش بذاره»): the FFT's own tone
                 // beside the edge-counter's — two engines, two numbers.
                 double fftHz = Enf.OcsFFT.App.Services.ScopeTapHub.SpectrumPeakHz(ch, 8.0);
+                double measuredHz = m.FrequencyHz(MeasurementRateHz());
                 if (_quickChips != null)
                 {
                     _quickChips[ch].Visibility = Visibility.Visible;
@@ -17021,7 +17012,7 @@ namespace Enf.OcsFFT.App.Views
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                         + (hidden ? " (hidden \u2014 still streaming)" : "")
                         + "  Vpp " + FormatValue(m.Vpp)
-                        + "  \u00b7  " + FormatFrequency(m.FrequencyHz(MeasurementRateHz()))
+                        + "  \u00b7  " + FormatMeasuredFrequency(measuredHz)
                         + (fftHz > 0
                             ? "  \u00b7  FFT " + FormatFrequency(fftHz)
                             : "");
@@ -17037,11 +17028,13 @@ namespace Enf.OcsFFT.App.Views
                 _cells[3, ch].Text = FormatValue(m.Max);
                 _cells[4, ch].Text = FormatValue(m.Mean);
                 _cells[5, ch].Text = FormatValue(m.Rms);
-                _cells[6, ch].Text = FormatFrequency(m.FrequencyHz(MeasurementRateHz()))
+                _cells[6, ch].Text = FormatMeasuredFrequency(measuredHz)
                     + (fftHz > 0
                         ? " \u00b7 FFT " + FormatFrequency(fftHz)
                         : "");
-                _cells[7, ch].Text = (m.Duty * 100).ToString("F3", CultureInfo.InvariantCulture) + " %"
+                _cells[6, ch].ToolTip = _cells[7, ch].ToolTip =
+                    "— means a complete period or duty cycle was not observed in the current continuous capture; re-arm gaps cannot establish one.";
+                _cells[7, ch].Text = FormatMeasuredDuty(m, measuredHz)
                     // R667 (MM-09): the edge, beside the duty that depends
                     // on it. The row has asked for rise/fall for ten
                     // rounds; the instrument had period and duty and no
@@ -17052,6 +17045,20 @@ namespace Enf.OcsFFT.App.Views
                     // 10%-90% transition has been timed.
                     + TransitionSuffix(m);
             }
+        }
+
+        // FrequencyHz uses zero as its no-observed-period sentinel. Do not
+        // print it (or an incomplete duty) as a physical measurement.
+        private static string FormatMeasuredFrequency(double hz)
+        {
+            return hz > 0.0 ? FormatFrequency(hz) : "\u2014";
+        }
+
+        private static string FormatMeasuredDuty(RunningMeasurements meter, double hz)
+        {
+            double duty = meter.Duty;
+            return hz > 0.0 && duty > 0.0
+                ? (duty * 100).ToString("F3", CultureInfo.InvariantCulture) + " %" : "\u2014";
         }
 
         private static string FormatValue(double value)

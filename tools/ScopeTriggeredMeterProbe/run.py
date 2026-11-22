@@ -17,15 +17,25 @@ assert 'TriggerIndexAfter(src.TriggerIndexInWindow, decimFactor)' in decimate
 start=display.index('if (result.Triggered && result.TriggerAbsoluteIndex >= 0)')
 end=display.index('// R663 (the option-audit round)',start)
 branch=display[start:end]
-helper='' if a.baseline else extract_method(s,'internal static long TriggeredMeasurementStart(')
+helper='' if a.baseline else '\n'.join(extract_method(s,signature) for signature in (
+ 'internal static long TriggeredMeasurementStart(', 'private static string FormatMeasuredFrequency(',
+ 'private static string FormatMeasuredDuty(', 'private static string FormatFrequency('))
+if not a.baseline:
+ assert s.count('FormatMeasuredFrequency(measuredHz)') == 2
+ assert 'FormatMeasuredDuty(m, measuredHz)' in s
+ logger=load('OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs')
+ assert 'observedFrequency > 0.0 ? observedFrequency : double.NaN' in logger
+ assert 'observedFrequency > 0.0 && observedDuty > 0.0 ? observedDuty * 100.0 : double.NaN' in logger
+ assert 'double.IsNaN(values[i])' in logger
+
 if a.baseline: assert 'result.TriggerAbsoluteIndex - result.TriggerIndexInWindow' in branch
 else: assert 'TriggeredMeasurementStart(result.TriggerAbsoluteIndex,' in branch and 'result.TriggerIndexInWindow, _decimFactor)' in branch
-wrapper='''using System; using Enf.OcsFFT.Core.Signals;
+wrapper='''using System; using System.Globalization; using Enf.OcsFFT.Core.Signals;
 class MeterHarness { static RunningMeasurements[] _measurements; static int _decimFactor;
  public static void Feed(RunningMeasurements meter,TriggeredCaptureResult result,int factor){_measurements=new[]{meter};_decimFactor=factor;int ch=0;double[] window=result.Windows[0];BRANCH}
  HELPER
  PUBLICSTART
-}'''.replace('BRANCH',branch).replace('HELPER',helper).replace('PUBLICSTART','' if a.baseline else 'public static long Start(long raw,int pre,int factor){return TriggeredMeasurementStart(raw,pre,factor);}')
+}'''.replace('BRANCH',branch).replace('HELPER',helper).replace('PUBLICSTART','' if a.baseline else 'public static long Start(long raw,int pre,int factor){return TriggeredMeasurementStart(raw,pre,factor);} public static string Freq(double hz){return FormatMeasuredFrequency(hz);} public static string Duty(RunningMeasurements m,double hz){return FormatMeasuredDuty(m,hz);}')
 env=dict(os.environ,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT='1')
 if a.native_lib_dir:env['LD_LIBRARY_PATH']=a.native_lib_dir+(':'+env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')
 rt=Path(a.runtime_dir)

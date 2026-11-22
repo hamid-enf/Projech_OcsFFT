@@ -13,18 +13,10 @@
 // identical no matter how the stream was chunked (the Signals/ house
 // rule — verified by self-test).
 //
-// R256 (BUG-018, the continuous-measurement law): the RECORD statistics
-// (count/min/max/sum/sumSquares — Vpp/mean/RMS) and the EDGE measurement
-// (crossing rings, Schmitt state, absolute sample clock, run-continuous
-// min/max reference) are now SEPARATE. ResetRecord() clears the record —
-// the trigger loop calls it per captured window so Vpp/mean/RMS describe
-// THIS acquisition, bench-style — while the edges survive the run: a 20 ms
-// window at 50 Hz holds one cycle, and the old full Reset() starved
-// FrequencyHz/Duty to 0 capture after capture («trigger freq/duty jumps
-// between 0 and a number»). The Schmitt reference is deliberately
-// RUN-continuous too: a per-record rebuild parks mid ON the opening
-// phase's level and mints false up-crossings (the python twin caught an
-// up stamped at a FALLING edge, zero downs).
+// Record statistics and edge state are separate. ResetRecord clears the
+// record per acquisition; edges survive only while the samples are known
+// contiguous. AddWindow retires edge state on gaps or overlaps, so a short
+// disjoint triggered record can honestly have no measured period.
 //
 // Honest-metrology notes (shown to users, not hidden): the mid-level
 // reference is (min+max)/2 of everything seen so far, so the first cycle
@@ -123,10 +115,8 @@
 // re-arms the Schmitt — the reading converges within a couple of
 // cycles of the NEW source, no restart. A FLAT window never rebuilds
 // (silence stays the R275 guard's honest 0 — a flat reference has no
-// crossings to miss). Window 0 (trigger/AUTO) never adapts: the R256
-// regime governs there — its windows are captures of one signal, and
-// the per-capture ResetRecord plus run-continuous edges are the bench
-// semantics those modes are pinned to.
+// crossings to miss). Window 0 (trigger/AUTO) never adapts. Captured
+// windows retain edges only when their indexed samples are contiguous.
 // =====================================================================
 
 using System;
@@ -262,36 +252,16 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly double[] _downCrossings = new double[CrossingRing];
         private int _downCount;
         private int _downHead;
-        // R260 (the frequency-clock law, ENF's bench: the 50 Hz that read
-        // 54 Hz at 50 kS/s, worse at 10 k, both channels wrong at 100 k):
-        // the triggered windows are SLICES of a live stream — the re-arm
-        // gap between captures is real time, but the contiguous sample
-        // clock denied it, shortening every CROSS-WINDOW crossing span by
-        // the capture turnaround (54 Hz = a 74-sample bite out of every
-        // 1000-sample period). Each crossing now carries its WINDOW
-        // serial: spans whose crossings share a window are period
-        // measurements BY CONSTRUCTION (a window is contiguous stream);
-        // cross-window spans (true absolute positions, gap included)
-        // serve only when no window held a pair.
+        // Crossings are tagged with a contiguous observation epoch. Indexed
+        // capture gaps and overlaps retire the prior edge state; truly
+        // adjacent windows retain the same serial.
         private readonly int[] _crossingWindow = new int[CrossingRing];
         private readonly int[] _downWindow = new int[CrossingRing];
         private int _windowSerial;   // 0 = the contiguous stream (rolling never bumps it)
-        // R256 (the continuous-measurement law, BUG-018): the trigger loop
-        // measures ONE WINDOW per capture, and a window can hold a single
-        // cycle of the signal — the OLD per-capture Reset() wiped the
-        // crossing rings with every window, so frequency needed two ups and
-        // duty a full pair INSIDE one 20 ms record: at 50 Hz the census
-        // read freq/duty = 0 most captures and a real number on the odd
-        // phase-aligned one (ENF: «بین صفر و یک عددی مدام جابه‌جا می‌شه»).
-        // Now the RECORD statistics (count/min/max/sum/sumSquares — Vpp,
-        // mean, RMS: what a scope measures per acquisition) reset per
-        // capture via ResetRecord(), while the EDGE MEASUREMENTS (the
-        // crossing rings, the Schmitt state, the chatter floor, the
-        // absolute sample clock and the run-continuous min/max REFERENCE)
-        // survive the whole run — a scope's frequency counter counts edges
-        // continuously, whatever the record length.
-        private long _absIndex;           // the absolute sample clock (crossing indices)
-        private double _refMin;           // the RUN-CONTINUOUS min/max — the Schmitt's reference
+        // Record counters may reset independently of the continuous edge
+        // epoch. Unobserved gaps and overlapping replays cannot share it.
+        private long _absIndex;
+        private double _refMin;
         private double _refMax;
         private bool _refHas;
         // R275 (the record window — the rolling-Vpp law): when positive,
@@ -552,6 +522,7 @@ namespace Enf.OcsFFT.Core.Signals
             _downHead = 0;
             ResetTransitionsLocked();   // R667 (MM-09)
             _absIndex = 0;      // R256: the whole instrument starts over
+            _windowSerial = 0;
             _refMin = 0;
             _refMax = 0;
             _refHas = false;
@@ -575,13 +546,10 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>
-        /// R256 (BUG-018): reset the RECORD statistics only — count, min/max,
-        /// sum, sumSquares (so Vpp/mean/RMS describe THIS capture, what a
-        /// scope measures per acquisition) — while the EDGE MEASUREMENTS
-        /// survive: the crossing rings, the Schmitt state, the chatter floor
-        /// and the absolute sample clock. The trigger loop calls this per
-        /// captured window; FrequencyHz/Duty then read the run's continuous
-        /// edge history instead of starving on single-cycle windows.
+        /// Reset record statistics only: count, min/max, sum and sumSquares.
+        /// Edge state and its clock remain unchanged by this operation.
+        /// AddWindow separately retires edges when indexed captures are not
+        /// adjacent; callers without an index must mark a discontinuity.
         /// </summary>
         public void ResetRecord()
         {
@@ -1052,21 +1020,28 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
-        /// <summary>R260 (the frequency-clock law): feed a CAPTURED
-        /// WINDOW that sits at a TRUE absolute stream position. The
-        /// window gets its own serial (its internal spans are trusted as
-        /// period measurements); the sample clock ADOPTS the true
-        /// position (forward-only) so cross-window spans carry the real
-        /// gap. The rolling path keeps the plain Add (serial 0, the
-        /// contiguous stream — its behavior is byte-for-byte
-        /// unchanged).</summary>
+        /// <summary>Feed a captured window at its output-grid position.
+        /// Only exactly adjacent windows are continuous observations. A gap
+        /// may hide any number of edges; an overlap repeats old samples.
+        /// Neither may be used to manufacture crossings, periods or partial
+        /// transitions across the boundary. Reset edge state but retain the
+        /// record, which callers may have reset separately for this capture.
+        /// Truly adjacent windows share an edge serial and can be measured
+        /// as one observed stream.</summary>
         public void AddWindow(double[] samples, long absoluteStartIndex)
         {
             if (samples == null) throw new ArgumentNullException("samples");
+            if (absoluteStartIndex < 0) throw new ArgumentOutOfRangeException("absoluteStartIndex");
             lock (_gate)
             {
-                _windowSerial++;
-                if (absoluteStartIndex > _absIndex) _absIndex = absoluteStartIndex;
+                if (samples.Length == 0) return;
+                bool continuous = absoluteStartIndex == _absIndex;
+                if (!continuous)
+                {
+                    ResetEdgeEpochLocked();
+                    _absIndex = absoluteStartIndex;
+                }
+                if (!continuous || _windowSerial == 0) _windowSerial++;
                 for (int i = 0; i < samples.Length; i++)
                 {
                     AddSample(samples[i]);
@@ -1111,13 +1086,10 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
-        /// <summary>R275: the median up-crossing interval in SAMPLES — the
-        /// R260 law extracted (spans whose crossings share a window serial
-        /// are period measurements by construction and decide whenever any
-        /// exist; cross-window spans carry the true re-arm gap and serve
-        /// the one-crossing-per-window regime). Shared by FrequencyHz and
-        /// the Duty stale-edge guard so the two can never disagree about
-        /// the signal's pace. Returns 0 when no two crossings exist.</summary>
+        /// <summary>Median observed up-crossing interval in samples, shared
+        /// by FrequencyHz and the Duty stale-edge guard. AddWindow retires
+        /// crossings at an unobserved gap or overlap. Returns 0 until two
+        /// crossings in a continuous observed epoch exist.</summary>
         private double MedianUpInterval()
         {
             if (_crossingCount < 2) return 0.0;

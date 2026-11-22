@@ -212,8 +212,14 @@ namespace Enf.OcsFFT.App.Views
                 var m = _measurements[ch];
                 if (m == null || m.Count == 0) continue;
                 double hz = MeasurementRateHz();
+                double observedFrequency = m.FrequencyHz(hz);
+                double observedDuty = m.Duty;
+                // Zero is the meter's unavailable-period sentinel; omit
+                // both frequency and duty rows instead of recording zeros.
                 double[] values = { m.Count, m.Vpp, m.Min, m.Max, m.Mean, m.Rms,
-                    m.FrequencyHz(hz), m.Duty * 100.0, m.RiseSeconds(hz), m.FallSeconds(hz) };
+                    observedFrequency > 0.0 ? observedFrequency : double.NaN,
+                    observedFrequency > 0.0 && observedDuty > 0.0 ? observedDuty * 100.0 : double.NaN,
+                    m.RiseSeconds(hz), m.FallSeconds(hz) };
                 long ticks = DateTime.UtcNow.Ticks;
                 string u = ChannelUnit(ch);
                 for (int i = 0; i < values.Length; i++)
