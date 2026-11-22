@@ -6052,6 +6052,17 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        // Sequence mode currently collects raw samples directly. Until it
+        // can decimate each segment and its companions together, refuse a
+        // low-rate request instead of stamping raw samples at the slower
+        // output rate. Normal and AUTO triggered capture remain available.
+        internal static string SegmentedRateRefusal(bool segmented, int decimation)
+        {
+            return segmented && decimation > 1
+                ? "Segmented acquisition below the 3.7 kS/s board floor is not supported: turn Segmented off or choose a higher sample rate."
+                : null;
+        }
+
         private void StartTriggered(bool single)
         {
             if (RefuseNewRunWhileHeld()) return; // queued Single/Run may arrive after LA claims the board
@@ -6165,6 +6176,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 ConfigHint.Text = error;
                 StopRunDevice();   // the borrowed stream was already started by TryBuildSources
+                return;
+            }
+
+            string segmentRateRefusal = SegmentedRateRefusal(_segmented, _decimFactor);
+            if (segmentRateRefusal != null)
+            {
+                ConfigHint.Text = segmentRateRefusal;
+                Log.Info("Triggered run refused: " + segmentRateRefusal);
+                StopRunDevice();
                 return;
             }
 
@@ -6981,7 +7001,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                 long capturedSubscriptionEpoch;
                 ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(captured, capDecim, out capturedSubscriptionEpoch);   // processing-time observations
-                PushCaptureHistory(captured, triggerChannel, triggerType, generation);   // R106: every triggered window lands in history
+                PushCaptureHistory(captured, triggerChannel, triggerType, generation, capDecim);   // R106: every triggered window lands in history
                 // R255-b (the display-coalescing law — the freeze storm's
                 // drowning half): the loop USED to BeginInvoke a full
                 // DisplayTriggered (SetLineData + measurements + history
@@ -8174,7 +8194,7 @@ namespace Enf.OcsFFT.App.Views
             return fullMean;
         }
 
-        private void PushCaptureHistory(TriggeredCaptureResult result, int triggerChannel, int triggerType, int generation)
+        private void PushCaptureHistory(TriggeredCaptureResult result, int triggerChannel, int triggerType, int generation, int captureDecimation)
         {
             if (result == null || !result.Triggered || result.Windows == null) return;
             var dense = new List<double[]>();
@@ -8187,7 +8207,10 @@ namespace Enf.OcsFFT.App.Views
                 map.Add(ch);
             }
             if (dense.Count == 0 || result.Windows[triggerChannel] == null) return;
-            double fs = _sources[triggerChannel].SampleRateHz;
+            // result.Windows have already been boxcar-decimated. Store the
+            // clock of those samples, not the raw device's input clock;
+            // history replay uses this field to set its axis and meters.
+            double fs = _sources[triggerChannel].SampleRateHz / Math.Max(1, captureDecimation);
             int offset = Math.Max(0, result.TriggerIndexInWindow);
             lock (_historySidecarGate)
             {
