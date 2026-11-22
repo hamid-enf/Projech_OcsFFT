@@ -26,7 +26,7 @@ usingplaceholder
 class SessionResult{public string Name,Channel,Unit;public double Value;}class SessionDocument{public List<SessionResult> Results=new List<SessionResult>();}class RunningMeasurements{public int Count=1;public double Vpp=2,Mean=1,Rms=1;public double FrequencyHz(double fs){return 10;}}
 class Box{public string Text;}class Check{public bool? IsChecked;}class Slider{public double Value;}class Chart{public bool IsOverviewVisible;}
 class Harness {
- public RunningMeasurements[] _measurements={new RunningMeasurements()};double MeasurementRateHz(){return 100;}string ChannelUnit(int ch){return Ch1QuantityCombo.SelectedIndex==1?"A":"V";}public SessionDocument Results(){var document=new SessionDocument();/*RESULTS*/return document;}
+ public RunningMeasurements[] _measurements={new RunningMeasurements()};double MeasurementRateHz(){return 100;}string ChannelUnit(int ch){return Ch1QuantityCombo.SelectedIndex==1?"A":"V";}string DisplayDataUnit(int ch){return ChannelUnit(ch);}public SessionDocument Results(){var document=new SessionDocument();/*RESULTS*/return document;}
  public System.Windows.Controls.ComboBox Ch1QuantityCombo=new System.Windows.Controls.ComboBox(),AdcResolutionCombo=new System.Windows.Controls.ComboBox();
  public Box TrigHystBox=new Box(),TrigLevelBox=new Box(),MathFormulaBox=new Box(),Ch1ExtScale=new Box{Text="1"},Ch1ExtOffset=new Box{Text="0"};
  public Check OverviewCheck=new Check{IsChecked=false};public Slider MathVdiv=new Slider(),MathPosition=new Slider(),MathXPos=new Slider();public Chart ScopeChart=new Chart();public bool _hideChartRender;void SetHideChartRender(bool x){_hideChartRender=x;}double MathVdivOf(){return 1;}

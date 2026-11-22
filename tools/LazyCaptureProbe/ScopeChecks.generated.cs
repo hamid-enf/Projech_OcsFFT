@@ -336,6 +336,7 @@ namespace LazyCaptureProbe
         }
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            _rollingFrozenTraceNote = null;
             _displayGroupCenterSeconds = 0; // an .enfcap is not the last live decimation group
             RetireDeepMeasureForNewOwner();
             InvalidateSearchForNewWindow();
@@ -412,6 +413,8 @@ namespace LazyCaptureProbe
         {
             if (CaptureTraceHint == null) return;
             string text = _fileTraceNote ?? "";
+            if (_rollingFrozenTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _rollingFrozenTraceNote;
             if (_refDisplayNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
             if (_zoomOn && _zoomTraceNote != null)
@@ -1201,6 +1204,16 @@ namespace LazyCaptureProbe
         }
         private void OnOpenCapture(object sender, RoutedEventArgs e)
         {
+            if (_displayHold)
+            {
+                ConfigHint.Text = "Release HOLD before opening a capture.";
+                return;
+            }
+            if (DisplayMode != 0)
+            {
+                ConfigHint.Text = "Select Y-T before opening a capture file.";
+                return;
+            }
             // A file dialog also pumps dispatcher callbacks; retire the
             // older preview before opening it, not only after a selection.
             _logPreviewGeneration++;
@@ -1401,6 +1414,7 @@ namespace LazyCaptureProbe
         }
         private void BeginLiveView()
         {
+            _rollingFrozenTraceNote = null;
             RetireFileViewJobs();
             _loadedCapture = null;
             _fileTraceNote = null;
@@ -2519,6 +2533,7 @@ namespace LazyCaptureProbe
                 _measurements[ch].Reset();
             }
             _loadedCapture = null;
+            _rollingFrozenTraceNote = null;
             _fileTraceNote = null;
             _zoomTraceNote = null;
             _mathTraceNote = null;

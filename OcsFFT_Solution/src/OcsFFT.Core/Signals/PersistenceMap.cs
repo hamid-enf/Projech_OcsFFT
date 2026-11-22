@@ -179,11 +179,20 @@ namespace Enf.OcsFFT.Core.Signals
             int drawn = (n + stride - 1) / stride;
             outXs = new double[drawn];
             outYs = new double[drawn];
+            // A decimated line must not sew across a hole that happens
+            // between selected endpoints. Suppress the next endpoint after
+            // any non-finite pair; NaN is the chart's path-break marker.
+            int checkedThrough = -1;
             for (int i = 0; i < drawn; i++)
             {
                 int index = i * stride;
-                outXs[i] = xs[index];
-                outYs[i] = ys[index];
+                bool gap = false;
+                for (int j = checkedThrough + 1; j <= index; j++)
+                    if (double.IsNaN(xs[j]) || double.IsInfinity(xs[j])
+                        || double.IsNaN(ys[j]) || double.IsInfinity(ys[j])) gap = true;
+                checkedThrough = index;
+                outXs[i] = gap ? double.NaN : xs[index];
+                outYs[i] = gap ? double.NaN : ys[index];
             }
         }
 
@@ -217,11 +226,20 @@ namespace Enf.OcsFFT.Core.Signals
             outYs = new double[drawn];
             int offX = xs.Count - n;   // tail alignment: ring x may hold more
             int offY = ys.Count - n;   // history than ring y (or vice versa)
+            int checkedThrough = -1;
             for (int i = 0; i < drawn; i++)
             {
                 int index = i * stride;
-                outXs[i] = xs[offX + index];
-                outYs[i] = ys[offY + index];
+                bool gap = false;
+                for (int j = checkedThrough + 1; j <= index; j++)
+                {
+                    double x = xs[offX + j], y = ys[offY + j];
+                    if (double.IsNaN(x) || double.IsInfinity(x)
+                        || double.IsNaN(y) || double.IsInfinity(y)) gap = true;
+                }
+                checkedThrough = index;
+                outXs[i] = gap ? double.NaN : xs[offX + index];
+                outYs[i] = gap ? double.NaN : ys[offY + index];
             }
         }
     }

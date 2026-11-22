@@ -19,7 +19,7 @@ class Chart {enum LineKind{None,Parametric}class LineRenderState{public LineKind
  void CheckLine(int i){}void InvalidateMirror(int i){mirror=false;}void UpdateBoundsForParametric(int i,double[] x,double[] y){}void FitDataBounds(bool a,bool b){}void InvalidateTraces(){}
  public bool TrySnapshotXyPair(int x,int y,long window,int budget,out double[] px,out double[] py){px=new[]{1.0,2.0};py=new[]{2.0,3.0};LastXyGuardBits=available&&mirror?128:4;return available&&mirror;}
  /*CHARTMETHODS*/ }
-class Harness{public Chart ScopeChart=new Chart();public Profile _profile=new Profile();public long _xyLastPaintTick,_xyCensusWindow;public int _xyCensusGuard,_xyCensusN,_displayWindowSamples=100;int ChartSinkBudgetCap{get{return 0;}}int SelectedXyXChannel(){return 0;}int SelectedXyYChannel(){return 1;}public void Run(){_xyLastPaintTick=0;RenderXy();}/*RENDER*/ }
+class Harness{public bool _triggerMode;void RefreshRollingDisplayWindow(){}public Chart ScopeChart=new Chart();public Profile _profile=new Profile();public long _xyLastPaintTick,_xyCensusWindow;public int _xyCensusGuard,_xyCensusN,_displayWindowSamples=100;int ChartSinkBudgetCap{get{return 0;}}int SelectedXyXChannel(){return 0;}int SelectedXyYChannel(){return 1;}public void Run(){_xyLastPaintTick=0;RenderXy();}/*RENDER*/ }
 class Program{static int Main(){var h=new Harness();h.Run();Console.WriteLine("first XY frame: drawn={0}, CH1 mirror retained={1}",h.ScopeChart.line,h.ScopeChart.mirror);
 #if BASELINE
  if(!h.ScopeChart.line||h.ScopeChart.mirror)return 1;

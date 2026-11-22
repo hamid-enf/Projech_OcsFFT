@@ -17,11 +17,11 @@ class Stats {
  public Check CursorsVerticalCheck=new Check{IsChecked=false};
  public Stats(){for(int c=0;c<2;c++)for(int i=0;i<7;i++)_statsCells[c][i]=new TextBlock();}
  double[] MeterWindowCached(int ch,out double t,out double span){t=0;span=_deepWindow[ch].Length;return _deepWindow[ch];}
- double MeterWindowRate(int ch){return 1;} double MeasurementRateHz(){return 1000;} string ChannelUnit(int ch){return "V";}
+ double MeterWindowRate(int ch){return 1;} double MeasurementRateHz(){return 1000;} string ChannelUnit(int ch){return "V";} string DisplayDataUnit(int ch){return ChannelUnit(ch);}
  public void Run(){UpdateStatsPanel();} public string Cell(int ch,int col){return _statsCells[ch][col].Text;}
 /*STATS*/ }
 class FilePane {
- public double _displayGroupCenterSeconds; public double[][] _deepWindow=new double[2][],_frozenRecord=new double[2][];public int[] _frozenDrawnStart=new int[2];
+ public string _rollingFrozenTraceNote; public double _displayGroupCenterSeconds; public double[][] _deepWindow=new double[2][],_frozenRecord=new double[2][];public int[] _frozenDrawnStart=new int[2];
  public bool _deepWindowFullRate,IsLazyFileCapture=false,_running=false; public double _activeSampleRate=1000; public long _loadedBigCount; public long _deepWindowFileStart;public double[] _deepWindowFileSamples;public double _deepWindowFileRate;
  public CaptureData _loadedCapture; public RunningMeasurements[] _measurements={new RunningMeasurements(),new RunningMeasurements()};
  void RetireDeepMeasureForNewOwner(){} void InvalidateSearchForNewWindow(){}

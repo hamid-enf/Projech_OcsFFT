@@ -8999,6 +8999,12 @@ namespace Enf.OcsFFT.Core
                 && oy[0] == 0.0 && oy[1] == 9.0 && oy[2] == 36.0 && oy[3] == 81.0,
                 "stride decimation keeps LOCKSTEP pairs: (0,0) (3,9) (6,36) (9,81) — never resampled independently");
 
+            XyFrame.Build(new double[] { 0, 1, 2, double.NaN, 4, 5, 6, 7 },
+                new double[] { 0, 1, 2, 3, 4, 5, 6, 7 }, 4, out ox, out oy);
+            SelfTest.Check(ox.Length == 4 && ox[0] == 0 && ox[1] == 2
+                && double.IsNaN(ox[2]) && double.IsNaN(oy[2]) && ox[3] == 6,
+                "X-Y stride does not bridge a non-finite input between plotted pairs");
+
             XyFrame.Build(new double[] { 1.5 }, new double[] { 2.5 }, 4, out ox, out oy);
             SelfTest.Check(ox.Length == 1 && ox[0] == 1.5 && oy[0] == 2.5,
                 "single-point pair passes through");

@@ -784,6 +784,7 @@ namespace Enf.OcsFFT.App.Views
         private int _xyCensusN;                        // R282at-B54: census xyn= — the points that call landed
         private long _xyLastPaintTick;                 // XY display budget; acquisition remains unthrottled
         private int _displayWindowSamples = 2000;
+        private double _persistRollingRateHz; // cells must not mix different output clocks
 
         // Stage 4.6: DeepMeasure inputs. Rolling keeps a bounded raw buffer
         // per channel (volts, newest kept); triggered keeps the last window;
@@ -1174,6 +1175,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _refSparseProtected; // only the verified, complete-ledger projection owns gap mode
         private int _refSparseHiddenBuckets, _refSparseEdgeBreakBuckets;
         private int[] _refSeams;      // validated retained indices for a full-rate ref; null for sparse/no ref
+        private string _rollingFrozenTraceNote; // durable stopped-rolling refusal, independent of transient status
         private string _fileTraceNote; // current file trace's display limits/refusal
         private string _zoomTraceNote; // current file Zoom selection and display limits/refusal
         private string _mathTraceNote; // current file Math guard, independent of transient status
@@ -2007,6 +2009,22 @@ namespace Enf.OcsFFT.App.Views
                 return ChannelUnits.Normalize(_chanCfg[ch].Unit);
             }
             return "V";
+        }
+
+        // File samples are stored in volts and bypass the live channel's
+        // quantity converter. Only raw-data readouts use this owner-aware
+        // unit; configuration controls still describe the live input.
+        private string DisplayDataUnit(int ch)
+        {
+            return !_running && _loadedCapture != null ? "V" : ChannelUnit(ch);
+        }
+
+        // The spectrum hub is a live-feed result, not a file or held-view
+        // measurement. Its age alone does not establish view ownership.
+        private double DisplayLiveFftPeakHz(int ch)
+        {
+            return !_running || _triggerMode || _displayHold || _loadedCapture != null ? 0.0
+                : Enf.OcsFFT.App.Services.ScopeTapHub.SpectrumPeakHz(ch, 8.0);
         }
 
         private string[] ActiveChannelUnits()
@@ -7581,6 +7599,8 @@ namespace Enf.OcsFFT.App.Views
         private void RedrawFrozenRecord()
         {
             if (_running || DisplayMode != 0 || _activeSampleRate <= 0) return;
+            _rollingFrozenTraceNote = null;
+            UpdateTraceNotices();
             double frozenRate = RetainedTriggeredGridRate(_frozenRecordRateHz, _activeSampleRate);
             long window = WindowSamples(_triggerMode ? frozenRate : _activeSampleRate);
             if (window < 2) return;
@@ -7729,6 +7749,7 @@ namespace Enf.OcsFFT.App.Views
                 retainedCount);
             long takeWindow = Math.Min(ringWindow, retainedCount);
             if (takeWindow < 2 || fullRecordCap < 2) return;
+            bool rollingGapRefused = false;
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 var chRing = _deepBuffer[ch];
@@ -7738,9 +7759,23 @@ namespace Enf.OcsFFT.App.Views
                     ScopeChart.ClearLine(ch);
                     continue;
                 }
-                int nAll = (int)Math.Min(fullRecordCap, chRing.Count);
+                double[] retained;
+                int[] seams;
+                if (!TrySnapshotDeep(ch, out retained, out seams) || seams.Length != 0
+                    || CaptureTraceProjection.ContainsNonFinite(retained))
+                {
+                    // The deep ring stores samples adjacent by count, not by
+                    // wire time. Do not turn a known/unknown seam into a
+                    // continuous frozen Y-T trace or a new math window.
+                    rollingGapRefused = true;
+                    _deepWindow[ch] = null;
+                    ScopeChart.ClearLine(ch);
+                    continue;
+                }
+                int nAll = (int)Math.Min(fullRecordCap, retained.Length);
                 var fullTail = new double[nAll];
-                int gotAll = chRing.CopyTail(fullTail);
+                Array.Copy(retained, retained.Length - nAll, fullTail, 0, nAll);
+                int gotAll = nAll;
                 bool showCh = _chanVisible == null || _chanVisible[ch];
                 if (showCh && gotAll >= 2)
                 {
@@ -7764,6 +7799,10 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+            _rollingFrozenTraceNote = rollingGapRefused
+                ? "Frozen rolling trace withheld: retained data contains a known gap, non-finite sample, or incomplete seam ledger."
+                : null;
+            UpdateTraceNotices();
             ScopeChart.SetXRange(-ringWindow / ringFs, 1.0 / ringFs);
             _lastWindowT0 = -(takeWindow - 1) / ringFs;
             _lastWindowSpanSeconds = takeWindow / Math.Max(1e-9, ringFs);
@@ -7776,6 +7815,7 @@ namespace Enf.OcsFFT.App.Views
                 + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div — "
                 + takeWindow.ToString("N0", CultureInfo.InvariantCulture) + " of "
                 + fullRecordCap.ToString("N0", CultureInfo.InvariantCulture) + " retained samples"
+                + (rollingGapRefused ? " · channel withheld: retained data contains a known gap, non-finite sample, or incomplete seam ledger" : "")
                 + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
         }
 
@@ -8481,6 +8521,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void LoadHistoryEntry(HistoryEntry entry)
         {
+            if (_displayHold)
+            {
+                ConfigHint.Text = "Release HOLD before loading history.";
+                return;
+            }
             if (_running)
             {
                 ConfigHint.Text = "Stop the acquisition to load history entries.";
@@ -8663,6 +8708,20 @@ namespace Enf.OcsFFT.App.Views
             return map;
         }
 
+        // Session loading replaces the current owner, even if the new
+        // session contains no captures. Retire file/live glass and meters
+        // only after the complete capture mapping has been validated.
+        private void PrepareSessionOwner()
+        {
+            BeginLiveView();
+            ScopeChart.ClearAll();
+            ResetDisplayBuffers();
+            for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
+            _lastWindowT0 = 0;
+            _lastWindowSpanSeconds = 0;
+            _lastTriggerStatus = "";
+        }
+
         private void OnOpenSession(object sender, RoutedEventArgs e)
         {
             if (_displayHold)
@@ -8698,6 +8757,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            PrepareSessionOwner();
             ApplySessionConfig(document.Config);
 
             // Refill the history ring oldest-first (so the newest lands at
@@ -8930,7 +8990,7 @@ namespace Enf.OcsFFT.App.Views
                 RunningMeasurements m = _measurements[ch];
                 if (m == null || m.Count <= 0) continue;
                 string channel = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
-                string unit = ChannelUnit(ch);
+                string unit = DisplayDataUnit(ch);
                 document.Results.Add(new SessionResult { Name = "Vpp", Channel = channel, Value = m.Vpp, Unit = unit });
                 document.Results.Add(new SessionResult { Name = "mean", Channel = channel, Value = m.Mean, Unit = unit });
                 document.Results.Add(new SessionResult { Name = "rms", Channel = channel, Value = m.Rms, Unit = unit });
@@ -11018,8 +11078,16 @@ namespace Enf.OcsFFT.App.Views
             if (stopGeneration != _triggerGeneration) return;
             _stopHoldRefreshPending = false; // only THIS stop can retire its pending consumer gate
             if (_running || _displayHold || _triggerMode != stoppedTriggerMode
-                || _loadedCapture != null || DisplayMode != 0 || IsChartRenderMuted
-                || _viewLocked) return;
+                || _loadedCapture != null || IsChartRenderMuted) return;
+            if (DisplayMode == 0 && _viewLocked) return;
+            if (DisplayMode != 0)
+            {
+                if (_triggerMode && DisplayMode == 1) RedrawTriggeredXy();
+                else if (_triggerMode && DisplayMode == 2) RedrawTriggeredPersistence();
+                else if (!_triggerMode && DisplayMode == 1) RenderXy();
+                else if (!_triggerMode && DisplayMode == 2) RenderPersistenceRolling();
+                return;
+            }
             // A newer informational hint must not leave the OLD held glass
             // in place. Reconcile the view, but never overwrite that hint.
             string currentHint = ConfigHint.Text;
@@ -14031,6 +14099,16 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnOpenCapture(object sender, RoutedEventArgs e)
         {
+            if (_displayHold)
+            {
+                ConfigHint.Text = "Release HOLD before opening a capture.";
+                return;
+            }
+            if (DisplayMode != 0)
+            {
+                ConfigHint.Text = "Select Y-T before opening a capture file.";
+                return;
+            }
             // A file dialog also pumps dispatcher callbacks; retire the
             // older preview before opening it, not only after a selection.
             _logPreviewGeneration++;
@@ -14228,6 +14306,7 @@ namespace Enf.OcsFFT.App.Views
         /// denotes an empty file or display-only sparse preview.</summary>
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            _rollingFrozenTraceNote = null;
             _displayGroupCenterSeconds = 0; // an .enfcap is not the last live decimation group
             RetireDeepMeasureForNewOwner();
             InvalidateSearchForNewWindow();
@@ -14329,6 +14408,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (CaptureTraceHint == null) return;
             string text = _fileTraceNote ?? "";
+            if (_rollingFrozenTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _rollingFrozenTraceNote;
             if (_refDisplayNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
             if (_zoomOn && _zoomTraceNote != null)
@@ -15953,6 +16034,7 @@ namespace Enf.OcsFFT.App.Views
         // and DeepMeasure silently select the old recording again.
         private void BeginLiveView()
         {
+            _rollingFrozenTraceNote = null;
             RetireFileViewJobs();
             _loadedCapture = null;
             _fileTraceNote = null;
@@ -17173,7 +17255,7 @@ namespace Enf.OcsFFT.App.Views
                 // R282q (his «اگر اف اف تی فعال بود ... همون فرکانسی که
                 // نشون میده رو کنار خودش بذاره»): the FFT's own tone
                 // beside the edge-counter's — two engines, two numbers.
-                double fftHz = Enf.OcsFFT.App.Services.ScopeTapHub.SpectrumPeakHz(ch, 8.0);
+                double fftHz = DisplayLiveFftPeakHz(ch);
                 double measuredHz = m.FrequencyHz(MeasurementRateHz());
                 if (_quickChips != null)
                 {
@@ -17181,10 +17263,10 @@ namespace Enf.OcsFFT.App.Views
                     _quickChips[ch].Opacity = hidden ? 0.45 : 1.0;
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                         + (hidden ? " (hidden \u2014 still streaming)" : "")
-                        + "  Vpp " + FormatValue(m.Vpp, ChannelUnit(ch))
+                        + "  Vpp " + FormatValue(m.Vpp, DisplayDataUnit(ch))
                         + "  \u00b7  " + FormatMeasuredFrequency(measuredHz)
                         + (fftHz > 0
-                            ? "  \u00b7  FFT " + FormatFrequency(fftHz)
+                            ? "  \u00b7  FFT live " + FormatFrequency(fftHz)
                             : "");
                 }
                 for (int metric = 0; metric < MetricCount; metric++)
@@ -17193,14 +17275,14 @@ namespace Enf.OcsFFT.App.Views
                 }
 
                 _cells[0, ch].Text = m.Count.ToString("N0", CultureInfo.InvariantCulture);
-                _cells[1, ch].Text = FormatValue(m.Vpp, ChannelUnit(ch));
-                _cells[2, ch].Text = FormatValue(m.Min, ChannelUnit(ch));
-                _cells[3, ch].Text = FormatValue(m.Max, ChannelUnit(ch));
-                _cells[4, ch].Text = FormatValue(m.Mean, ChannelUnit(ch));
-                _cells[5, ch].Text = FormatValue(m.Rms, ChannelUnit(ch));
+                _cells[1, ch].Text = FormatValue(m.Vpp, DisplayDataUnit(ch));
+                _cells[2, ch].Text = FormatValue(m.Min, DisplayDataUnit(ch));
+                _cells[3, ch].Text = FormatValue(m.Max, DisplayDataUnit(ch));
+                _cells[4, ch].Text = FormatValue(m.Mean, DisplayDataUnit(ch));
+                _cells[5, ch].Text = FormatValue(m.Rms, DisplayDataUnit(ch));
                 _cells[6, ch].Text = FormatMeasuredFrequency(measuredHz)
                     + (fftHz > 0
-                        ? " \u00b7 FFT " + FormatFrequency(fftHz)
+                        ? " \u00b7 FFT live " + FormatFrequency(fftHz)
                         : "");
                 _cells[6, ch].ToolTip = _cells[7, ch].ToolTip =
                     "— means a complete period or duty cycle was not observed in the current continuous capture; re-arm gaps cannot establish one.";
@@ -17359,6 +17441,7 @@ namespace Enf.OcsFFT.App.Views
 
         private int _heldDisplayMode, _heldXyX, _heldXyY, _heldPersistenceDecay;
         private bool _restoringHeldDisplaySelectors;
+        private bool _restoringFileDisplayMode;
 
         private void SetDisplaySelectorsHeld(bool held)
         {
@@ -17397,6 +17480,25 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // The mono file owner supplies a Y-T trace, not a paired XY
+            // capture or a persistence map. Keep the visible file instead
+            // of clearing it or exposing an unrelated old heatmap.
+            if (!_running && _loadedCapture != null && DisplayMode != 0)
+            {
+                if (!_restoringFileDisplayMode)
+                {
+                    _restoringFileDisplayMode = true;
+                    try { DisplayCombo.SelectedIndex = 0; }
+                    finally { _restoringFileDisplayMode = false; }
+                    if (ConfigHint != null)
+                        ConfigHint.Text = "File view supports Y-T only; X-Y and persistence require a live capture.";
+                }
+                return;
+            }
+            if (_restoringFileDisplayMode) return;
+            // The decay selector changes how future frames fade, not the
+            // identity of the phosphor already accumulated on the glass.
+            if (DisplayMode == 2 && ReferenceEquals(sender, PersistDecayCombo)) return;
             int mode = DisplayMode;
             _xyLastPaintTick = 0; // first frame after switch/selector change is immediate
             // R282at-B52 (the evidence hole, closed): the display switch is
@@ -17415,7 +17517,12 @@ namespace Enf.OcsFFT.App.Views
             // 930 kS/s dropping while the mode was on. A mode change now
             // starts the view CLEAN: every line detaches, stream positions
             // reset, and the new mode's renderer owns an empty chart.
-            if (mode != 0) InvalidateSearchForNewWindow();
+            if (mode != 0)
+            {
+                _rollingFrozenTraceNote = null;
+                UpdateTraceNotices();
+                InvalidateSearchForNewWindow();
+            }
             if (mode != 0) ScopeChart.ClearAll();
             if (mode != 0) ClearMaskOverlay("mask needs the YT (time) display");   // R123
             else if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMaskOverlay();   // R123b
@@ -17518,6 +17625,14 @@ namespace Enf.OcsFFT.App.Views
                 if (_lastWindowSpanSeconds > 0)
                     ScopeChart.SetXRange(_lastWindowT0, _lastWindowT0 + _lastWindowSpanSeconds);
                 RedrawTriggeredVertical();
+            }
+            // A stopped rolling record has no future tick to restore Y-T
+            // after X-Y cleared the chart or Persistence hid it.
+            if (mode == 0 && !_running && !_triggerMode && _loadedCapture == null
+                && _deepBuffer != null && !_displayHold && !IsChartRenderMuted)
+            {
+                ApplyGraticule();
+                RedrawFrozenRecord();
             }
             // A stopped file's retained Y-T window is not an X-Y axis; a
             // persistence switch can also retire that window altogether.
@@ -17651,9 +17766,9 @@ namespace Enf.OcsFFT.App.Views
             lock (_persistRingGate)
             {
                 EnsurePersistRings();
+                var ring = _persistRings[ch];
+                if (ring != null) ring.AddRange(view);
             }
-            var ring = _persistRings[ch];
-            if (ring != null) ring.AddRange(view);
         }
 
         private void EnsurePersistRings()
@@ -17713,6 +17828,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderXy()
         {
+            if (!_triggerMode) RefreshRollingDisplayWindow();
             // Rendering is presentation, never a capture clock. At 6 MS/s
             // and 1 ms/div the 60k-sample window need not be allocated and
             // re-painted 60 times/s. Leave mirrors/acquisition untouched;
@@ -17790,113 +17906,92 @@ namespace Enf.OcsFFT.App.Views
                 -GraticuleHalfDivisions, GraticuleHalfDivisions);
         }
 
+        // Rolling X-Y and phosphor consume the acquired output grid, which
+        // may be slower than the ADC after HighRes/other shaping.
+        private void RefreshRollingDisplayWindow()
+        {
+            double rate = MeasurementRateHz();
+            if (!(rate > 0) || double.IsInfinity(rate)) return;
+            int samples = (int)WindowSamples(rate);
+            bool changed = samples != _displayWindowSamples
+                || (DisplayMode == 2 && rate != _persistRollingRateHz);
+            _persistRollingRateHz = rate;
+            if (!changed) return;
+            _displayWindowSamples = samples;
+            if (DisplayMode == 2) ResetPersistenceBuffers();
+        }
+
         private void RenderPersistenceRolling()
         {
-            // R282at-B52 (his «persistence — not responding» verdict, round
-            // 2 — the off-arm acquittal): the drain is RATE-BOUNDED now.
-            // The old loop consumed one FULL map Decay (51,200 cells) per
-            // completed window with NO per-tick bound: at small windows the
-            // producer completes thousands of windows per second and the
-            // loop's cost explodes (his night census: tick= climbing
-            // 4 -> 25 ms as the window shrank 10 -> 1 ms; at ~100 µs
-            // windows the consumer mathematically cannot keep up — the UI
-            // thread never returns: Not Responding, Event 1002 — twice,
-            // the second time with the WHOLE SciChart ingestion cut by
-            // OCSFFT_CHART_SINK=off, which acquits the chart and convicts
-            // this loop's arithmetic). THE LAW: the fade is TIME-based
-            // (ONE decay per display tick — the fade speed no longer
-            // varies with the timebase), the drain is bounded (at most 16
-            // windows per tick), and when the producer outruns the bounded
-            // drain the STALE surplus is dropped in bulk and NAMED (the
-            // once-per-second warn + the counter — drops are honest, never
-            // silent). The phosphor paints the newest history it can
-            // afford; the UI thread always comes back.
-            lock (_persistRingGate)
-            {
-                EnsurePersistRings();   // B52: the rebuild is serialized against the worker's append-side ensure
-            }
+            if (!_triggerMode) RefreshRollingDisplayWindow();
+            double rate = MeasurementRateHz();
+            if (_displayWindowSamples <= 0 || !(rate > 0) || double.IsInfinity(rate)) return;
             if (_persistWindowScratch == null || _persistWindowScratchCap != _displayWindowSamples)
             {
-                _persistWindowScratch = new double[Math.Max(1, _displayWindowSamples)];   // B52: UI-only — the worker never touches the scratch again
+                _persistWindowScratch = new double[Math.Max(1, _displayWindowSamples)];
                 _persistWindowScratchCap = _displayWindowSamples;
             }
-            int firstEnabled = -1;
-            long minCarry = long.MaxValue;
-            for (int ch = 0; ch < _persistRings.Length; ch++)
-            {
-                if (_sources[ch] == null) continue;
-                if (firstEnabled < 0) firstEnabled = ch;
-                if (_persistRings[ch].Count < minCarry) minCarry = _persistRings[ch].Count;
-            }
-            if (firstEnabled < 0 || _displayWindowSamples <= 0) return;
-
             PersistenceMap map = EnsurePersistence();
-            map.Decay(DecayFactorFromCombo());   // B52: ONE decay per display tick — the time-based fade
-            // R282at-B53 (his «کلان چیز نمایش داده نمیشه» verdict): the
-            // B52 blunt 16-window cap starved the paint at small windows —
-            // 16 windows x 10 samples = 160 samples per tick against a
-            // phosphor that decays every tick = a dark screen. The real
-            // cost driver was never the paint (AddWindow bins each SAMPLE
-            // once — cheap) but the DECAY (51,200 cells per window, now
-            // once per tick). THE DUAL BUDGET: paint up to 256 windows AND
-            // ~131k samples per tick — his own death game needs ~233
-            // windows/tick (14k windows/s at 60 fps), so the paint is
-            // FULL-DENSITY at his rates and the work stays bounded
-            // (256 drain iterations + 131k bin-adds, well under 1 ms).
-            int drained = 0;
-            long painted = 0;
-            const int PersistWindowsPerTick = 256;
-            const long PersistSamplesPerTick = 131072;
-            while (minCarry >= _displayWindowSamples && drained < PersistWindowsPerTick
-                && (painted == 0 || painted + _displayWindowSamples <= PersistSamplesPerTick))
+            map.Decay(DecayFactorFromCombo());
+            long dropped = 0;
+            // Persistence is a superposition, not a paired measurement.
+            // Drain each visible input independently; a stalled sibling
+            // cannot prevent the healthy input from painting. Copy+remove
+            // is atomic with worker appends/rebuilds. Expensive binning
+            // runs outside the gate so the drain worker need not wait for it.
+            int sampleBudgetPerChannel = Math.Max(1, 131072 / _sources.Length);
+            for (int ch = 0; ch < _sources.Length; ch++)
             {
-                // every enabled channel paints its window into the shared phosphor map
-                for (int ch = 0; ch < _persistRings.Length; ch++)
+                if (_sources[ch] == null || (_chanVisible != null
+                    && ch < _chanVisible.Length && !_chanVisible[ch])) continue;
+                int drained = 0;
+                long painted = 0;
+                while (drained < 256
+                    && (painted == 0 || painted + _displayWindowSamples <= sampleBudgetPerChannel))
                 {
-                    if (_sources[ch] == null) continue;
-                    // R234: the drain copies the OLDEST window into the
-                    // REUSED scratch (the old path allocated a fresh window
-                    // array per channel per completed window) and drops it
-                    // from the ring's head in O(1) — no shift, no garbage.
-                    _persistRings[ch].CopyHead(_persistWindowScratch);
-                    _persistRings[ch].RemoveHead(_displayWindowSamples);
+                    bool copied;
+                    lock (_persistRingGate)
+                    {
+                        EnsurePersistRings();
+                        var ring = _persistRings[ch];
+                        copied = ring.Count >= _displayWindowSamples;
+                        if (copied)
+                        {
+                            ring.CopyHead(_persistWindowScratch);
+                            ring.RemoveHead(_displayWindowSamples);
+                        }
+                    }
+                    if (!copied) break;
                     map.AddWindow(_persistWindowScratch);
+                    drained++;
+                    painted += _displayWindowSamples;
+                    _persistPaintedCount++;
                 }
-                drained++;
-                painted += _displayWindowSamples;   // R282at-B53: the sample budget rides the loop
-                _persistPaintedCount++;             // R282at-B54: the census's pcnt= — the phosphor's own heartbeat
-                minCarry = long.MaxValue;
-                for (int ch = 0; ch < _persistRings.Length; ch++)
+                lock (_persistRingGate)
                 {
-                    if (_sources[ch] == null) continue;
-                    if (_persistRings[ch].Count < minCarry) minCarry = _persistRings[ch].Count;
+                    EnsurePersistRings();
+                    var ring = _persistRings[ch];
+                    long staleWindows = ring.Count / _displayWindowSamples;
+                    if (staleWindows > 0)
+                    {
+                        int dropSamples = (int)Math.Min(int.MaxValue, staleWindows * _displayWindowSamples);
+                        ring.RemoveHead(dropSamples);
+                        dropped += staleWindows;
+                    }
                 }
             }
-            if (minCarry >= _displayWindowSamples)
+            if (dropped > 0)
             {
-                // B52: the producer outran the bounded drain — drop the
-                // STALE surplus (the oldest, past the budget painted) in
-                // bulk and NAME it. The newest window stays for the next
-                // tick. (B53: with the dual budget this fires only past
-                // 256 windows/tick — beyond his own death game's ~233.)
-                long dropWindows = minCarry / _displayWindowSamples;
-                int dropSamples = (int)Math.Min(int.MaxValue, dropWindows * _displayWindowSamples);
-                for (int ch = 0; ch < _persistRings.Length; ch++)
-                {
-                    if (_sources[ch] == null) continue;
-                    _persistRings[ch].RemoveHead(dropSamples);   // RemoveHead clamps at 0 — channels with less are simply emptied
-                }
-                _persistDroppedWindows += dropWindows;
-                long nowTicks = MonoClock.Ticks;   // R655 (F7): the one clock
+                _persistDroppedWindows += dropped;
                 if (MonoClock.DueSince(_persistDropWarnTicks, 1000.0))
                 {
-                    _persistDropWarnTicks = nowTicks;
-                    Log.Warn("persistence drain capped — " + dropWindows.ToString(CultureInfo.InvariantCulture)
-                        + " stale window(s) dropped this tick (total " + _persistDroppedWindows.ToString(CultureInfo.InvariantCulture)
-                        + "): the producer outran the bounded drain; the phosphor keeps the newest history it can afford (R282at-B52).");
+                    _persistDropWarnTicks = MonoClock.Ticks;
+                    Log.Warn("persistence drain capped — " + dropped.ToString(CultureInfo.InvariantCulture)
+                        + " channel-window(s) dropped this tick (total " + _persistDroppedWindows.ToString(CultureInfo.InvariantCulture)
+                        + "): the producer outran the bounded drain.");
                 }
             }
-            RenderPersistenceHeatmap(0.0, _displayWindowSamples / _activeSampleRate);
+            RenderPersistenceHeatmap(0.0, _displayWindowSamples / rate);
         }
 
         // ==================================================================
@@ -19339,11 +19434,11 @@ namespace Enf.OcsFFT.App.Views
                     MeasurementStats s = MeasurementMath.Statistics(window, i0, i1);
                     TextBlock[] cells = _statsCells[ch];
                     cells[1].Text = s.Count.ToString(CultureInfo.InvariantCulture);
-                    cells[2].Text = ChannelUnits.Format(s.Mean, ChannelUnit(ch));
-                    cells[3].Text = ChannelUnits.Format(s.Min, ChannelUnit(ch));
-                    cells[4].Text = ChannelUnits.Format(s.Max, ChannelUnit(ch));
-                    cells[5].Text = ChannelUnits.Format(s.StdDev, ChannelUnit(ch));
-                    cells[6].Text = ChannelUnits.Format(s.Rms, ChannelUnit(ch));
+                    cells[2].Text = ChannelUnits.Format(s.Mean, DisplayDataUnit(ch));
+                    cells[3].Text = ChannelUnits.Format(s.Min, DisplayDataUnit(ch));
+                    cells[4].Text = ChannelUnits.Format(s.Max, DisplayDataUnit(ch));
+                    cells[5].Text = ChannelUnits.Format(s.StdDev, DisplayDataUnit(ch));
+                    cells[6].Text = ChannelUnits.Format(s.Rms, DisplayDataUnit(ch));
                 }
                 catch (ArgumentException)
                 {
@@ -21123,7 +21218,7 @@ namespace Enf.OcsFFT.App.Views
                     // drawn × Vdiv + position.
                     double chVdiv = VdivOf(ch);
                     double chPos = PositionOf(ch);
-                    string chUnit = ChannelUnit(ch);
+                    string chUnit = DisplayDataUnit(ch);
                     builder.Append("  ·  CH").Append(ch + 1)
                            .Append(" A ").Append(FormatCursorVolts(hasA ? (double?)(atAValue * chVdiv + chPos) : null, chUnit))
                            .Append(" B ").Append(FormatCursorVolts(hasB ? (double?)(atBValue * chVdiv + chPos) : null, chUnit));
@@ -21145,7 +21240,7 @@ namespace Enf.OcsFFT.App.Views
                 for (int ch = 0; ch < _enable.Length; ch++)
                 {
                     if (_enable[ch].IsChecked != true) continue;
-                    string chUnit = ChannelUnit(ch);
+                    string chUnit = DisplayDataUnit(ch);
                     string formattedDv = string.Equals(chUnit, "V", StringComparison.Ordinal)
                         ? FormatCursorVolts(dDiv * VdivOf(ch))
                         : FormatCursorVolts(dDiv * VdivOf(ch), chUnit);
@@ -23211,6 +23306,7 @@ namespace Enf.OcsFFT.App.Views
                 _measurements[ch].Reset();
             }
             _loadedCapture = null;
+            _rollingFrozenTraceNote = null;
             _fileTraceNote = null;
             _zoomTraceNote = null;
             _mathTraceNote = null;
