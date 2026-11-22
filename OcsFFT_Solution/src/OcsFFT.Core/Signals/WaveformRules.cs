@@ -231,8 +231,9 @@ namespace Enf.OcsFFT.Core.Signals
                     // A valid timeout can exceed Int64 or be unbounded.
                     // Saturate before casting, as the stream path does;
                     // casting infinity/out-of-range directly can invent a hit.
+                    // Round up: a minimum duration must actually elapse.
                     double count = rule.MinSeconds * sampleRateHz;
-                    long limit = count >= long.MaxValue ? long.MaxValue : (long)Math.Round(count);
+                    long limit = count >= long.MaxValue ? long.MaxValue : (long)Math.Ceiling(count);
                     int previous = i0;
                     for (int c = 0; c <= all.Count; c++)
                     {
@@ -300,9 +301,11 @@ namespace Enf.OcsFFT.Core.Signals
                     // the stream's own law). An anchor whose High
                     // crossing never arrives
                     // inside the gate is NOT judged (the gate-cut honesty).
-                    foreach (Crossing anchor in Crossings(samples, i0, i1,
-                        rule.LowLevel, rule.Hysteresis, true))
+                    List<Crossing> anchors = Crossings(samples, i0, i1,
+                        rule.LowLevel, rule.Hysteresis, true);
+                    for (int a = 0; a < anchors.Count; a++)
                     {
+                        Crossing anchor = anchors[a];
                         int completion;
                         if (samples[anchor.Index] >= rule.HighLevel + rule.Hysteresis)
                         {
@@ -315,6 +318,10 @@ namespace Enf.OcsFFT.Core.Signals
                             if (high == null) break;
                             completion = high.Index;
                         }
+                        // A second low crossing re-anchors the transition,
+                        // matching the live state machine. The abandoned
+                        // first attempt cannot borrow the later high edge.
+                        if (a + 1 < anchors.Count && anchors[a + 1].Index <= completion) continue;
                         double rise = (CrossingPos(samples, i0, completion, rule.HighLevel, true)
                             - CrossingPos(samples, i0, anchor.Index, rule.LowLevel, true)) / sampleRateHz;
                         bool hit = rule.Mode == WaveformWidthMode.Inside
@@ -329,9 +336,11 @@ namespace Enf.OcsFFT.Core.Signals
                     // The mirror: a FALLING High crossing anchors; the
                     // first FALLING Low crossing at index >= the anchor
                     // completes (the instant drop is width 0).
-                    foreach (Crossing anchor in Crossings(samples, i0, i1,
-                        rule.HighLevel, rule.Hysteresis, false))
+                    List<Crossing> anchors = Crossings(samples, i0, i1,
+                        rule.HighLevel, rule.Hysteresis, false);
+                    for (int a = 0; a < anchors.Count; a++)
                     {
+                        Crossing anchor = anchors[a];
                         int completion;
                         if (samples[anchor.Index] <= rule.LowLevel - rule.Hysteresis)
                         {
@@ -344,6 +353,7 @@ namespace Enf.OcsFFT.Core.Signals
                             if (low == null) break;
                             completion = low.Index;
                         }
+                        if (a + 1 < anchors.Count && anchors[a + 1].Index <= completion) continue;
                         double fall = (CrossingPos(samples, i0, completion, rule.LowLevel, false)
                             - CrossingPos(samples, i0, anchor.Index, rule.HighLevel, false)) / sampleRateHz;
                         bool hit = rule.Mode == WaveformWidthMode.Inside

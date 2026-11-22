@@ -432,7 +432,10 @@ namespace Enf.OcsFFT.Core.Signals
                         _firedInterval = false;
                         return -1;
                     }
-                    long limit = SamplesFrom(_rule.MinSeconds, _sampleRateHz);
+                    // A minimum duration cannot complete before it has
+                    // elapsed; rounding to nearest can fire one sample early.
+                    double count = _rule.MinSeconds * _sampleRateHz;
+                    long limit = count >= long.MaxValue ? long.MaxValue : (long)Math.Ceiling(count);
                     if (!_firedInterval && index - _lastActivity >= limit)
                     {
                         _firedInterval = true;

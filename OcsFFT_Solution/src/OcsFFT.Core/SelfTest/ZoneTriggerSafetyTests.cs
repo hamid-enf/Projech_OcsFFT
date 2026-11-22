@@ -169,10 +169,10 @@ namespace Enf.OcsFFT.Core
                 "TRIG-Z45: an unbounded timeout cannot fabricate a zone-qualified match");
             timeout.MinSeconds = 0.35;
             SelfTest.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 4,
-                "TRIG-Z45: a 3.5-sample timeout keeps round-to-even semantics");
+                "TRIG-Z45: a 3.5-sample minimum completes at the next sample");
             timeout.MinSeconds = 0.25;
-            SelfTest.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 2,
-                "TRIG-Z45: a 2.5-sample timeout keeps round-to-even semantics");
+            SelfTest.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 3,
+                "TRIG-Z45: a 2.5-sample minimum completes at the next sample");
             timeout.MinSeconds = 0.3;
             SelfTest.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 3,
                 "TRIG-Z45: an in-range timeout retains its inclusive completion point");

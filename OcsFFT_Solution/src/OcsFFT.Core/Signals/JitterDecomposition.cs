@@ -16,14 +16,13 @@
 // away.
 //
 // THE CONTRACT (the twin of mirror_r195.py's J pins):
-//   * a PURE bin-centered tone reads its exact rms A/sqrt(2) on the
-//     exact bin and leaves a NUMERICALLY ZERO residual — the split
-//     explains the total: TJ = sqrt(PJ^2 + RJ^2);
+//   * an observed pure bin-centered tone is fitted on the original
+//     samples and leaves a numerically zero residual; PJ is the observed
+//     rms of the centered fitted tone (including the unique Nyquist bin),
+//     and TJ = sqrt(PJ^2 + RJ^2) within numerical precision;
 //   * the spur search is k = 1..N2/2, the FIRST maximum wins;
-//   * the PJ tone is reconstructed in the TIME domain from the bin's
-//     complex value (the inverse-DFT relation for one conjugate pair),
-//     then subtracted over the ORIGINAL N samples — the zero padding
-//     never dilutes the estimate;
+//   * the FFT chooses a bin; a centered least-squares fit on the
+//     ORIGINAL N samples reconstructs the tone without padding dilution;
 //   * edgeRateHz is the AVERAGE edge rate of the TIE series (edges per
 //     second) — the caller supplies it; the spur frequency is
 //     k*·edgeRate/N2.
@@ -85,6 +84,7 @@ namespace Enf.OcsFFT.Core.Signals
             // Candidate grid is set by elapsed time, not by the number of
             // transitions. Intercept is removed from both basis vectors.
             double bestPower = -1, bestF = double.NaN, bestA = 0, bestB = 0;
+            double bestMeanCos = 0, bestMeanSin = 0;
             int candidates = (int)Math.Floor(0.48 * bitRateHz * duration * 8);
             for (int bin = 8; bin <= candidates; bin++)
             {
@@ -109,14 +109,18 @@ namespace Enf.OcsFFT.Core.Signals
                 double a = (yc*ss - ys*cs)/det, b = (ys*cc - yc*cs)/det;
                 double explained = a*yc + b*ys;
                 if (explained > bestPower)
-                { bestPower = explained; bestF = f; bestA = a; bestB = b; }
+                { bestPower = explained; bestF = f; bestA = a; bestB = b; bestMeanCos = mc; bestMeanSin = ms; }
             }
             double total = 0, residual = 0;
             for (int i = 0; i < n; i++)
             {
                 double x = tieSeconds[i] - mean;
                 double phi = 2*Math.PI*bestF*(idealTimesSeconds[i]-idealTimesSeconds[0]);
-                double r = x - (bestA*Math.Cos(phi)+bestB*Math.Sin(phi));
+                // The fitted regressors were mean-centered, so remove the
+                // same centered tone here; raw sin/cos restore a spurious DC
+                // offset for irregularly distributed transition times.
+                double r = x - (bestA * (Math.Cos(phi) - bestMeanCos)
+                    + bestB * (Math.Sin(phi) - bestMeanSin));
                 total += x*x; residual += r*r;
             }
             return new JitterSplit
@@ -187,30 +191,57 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
-            var result = new JitterSplit();
-            result.SpurBin = spur;
-            result.PjFrequencyHz = spur * edgeRateHz / n2;
-            result.PjRmsSeconds = Math.Sqrt(
-                re[spur] * re[spur] + im[spur] * im[spur])
-                * Math.Sqrt(2.0) / n2;
-
-            // the PJ tone reconstructed in the time domain (the
-            // inverse-DFT relation for one conjugate pair), subtracted
-            // over the ORIGINAL N samples — the padding never dilutes
-            double residualSq = 0, totalSq = 0;
+            // FFT chooses the spectral line, but fitting its amplitude
+            // must use the N observed samples, not the padded FFT length.
+            // Center both bases to fit the same intercept as x. Nyquist is
+            // a single real cosine bin, not a conjugate pair.
+            bool nyquist = spur == n2 / 2;
+            double meanCos = 0.0, meanSin = 0.0;
             for (int i = 0; i < n; i++)
             {
                 double angle = 2.0 * Math.PI * spur * i / n2;
-                double pj = (2.0 / n2)
-                    * (re[spur] * Math.Cos(angle)
-                       - im[spur] * Math.Sin(angle));
+                meanCos += Math.Cos(angle);
+                if (!nyquist) meanSin += Math.Sin(angle);
+            }
+            meanCos /= n; meanSin /= n;
+            double cc = 0.0, ss = 0.0, cs = 0.0, yc = 0.0, ys = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                double angle = 2.0 * Math.PI * spur * i / n2;
+                double c = Math.Cos(angle) - meanCos;
+                double q = nyquist ? 0.0 : Math.Sin(angle) - meanSin;
+                cc += c * c; ss += q * q; cs += c * q;
+                yc += x[i] * c; ys += x[i] * q;
+            }
+            double a, b;
+            if (nyquist)
+            {
+                a = yc / cc; b = 0.0;
+            }
+            else
+            {
+                double determinant = cc * ss - cs * cs;
+                if (!(determinant > 0.0))
+                    throw new ArgumentException("The selected spectral line cannot be fitted to this sample span.");
+                a = (yc * ss - ys * cs) / determinant;
+                b = (ys * cc - yc * cs) / determinant;
+            }
+            double residualSq = 0, totalSq = 0, pjSq = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double angle = 2.0 * Math.PI * spur * i / n2;
+                double pj = a * (Math.Cos(angle) - meanCos)
+                    + (nyquist ? 0.0 : b * (Math.Sin(angle) - meanSin));
                 double residual = x[i] - pj;
                 residualSq += residual * residual;
                 totalSq += x[i] * x[i];
+                pjSq += pj * pj;
             }
-            result.RjSeconds = Math.Sqrt(residualSq / n);
-            result.TjRmsSeconds = Math.Sqrt(totalSq / n);
-            return result;
+            return new JitterSplit {
+                SpurBin = spur, PjFrequencyHz = spur * edgeRateHz / n2,
+                PjRmsSeconds = Math.Sqrt(pjSq / n),
+                RjSeconds = Math.Sqrt(residualSq / n), TjRmsSeconds = Math.Sqrt(totalSq / n)
+            };
         }
     }
 }
