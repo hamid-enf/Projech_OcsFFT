@@ -4766,7 +4766,9 @@ namespace Enf.OcsFFT.App.Views
             editor.LoadExternalWave(table, fsHz, "Signal Lab (" + (route == SignalLabDacRoute.ChannelB ? "Signal 2" : "Signal 1") + ", f0=" + loopHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz)");
             editor.Show();
             editor.Activate();
-            UpdateStatus("Opened " + table.Length.ToString("N0", CultureInfo.InvariantCulture) + "-pt seamless period in Arb Wave Editor.");
+            bool isSeamless = LoopSeam.IsSeamless(table);
+            UpdateStatus("Opened " + table.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + (isSeamless ? "-pt seamless period in Arb Wave Editor." : "-pt period (open seam) in Arb Wave Editor."));
         }
 
         private void OnSendPairToArbEditor(object sender, RoutedEventArgs e)
