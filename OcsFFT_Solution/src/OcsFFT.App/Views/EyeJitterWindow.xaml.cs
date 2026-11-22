@@ -131,7 +131,7 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
                 DirectAnalysisIntegrity.RequireSupported(capture);
-                _fileSamples = channel.Samples;
+                _fileSamples = DirectAnalysisIntegrity.CopyVolts(channel);
                 _fileSampleRateHz = channel.SampleRateHz;
                 _fileSourceLabel = System.IO.Path.GetFileName(dialog.FileName) + " (" + channel.Name + ") "
                     + DirectAnalysisIntegrity.UnverifiedLabel;

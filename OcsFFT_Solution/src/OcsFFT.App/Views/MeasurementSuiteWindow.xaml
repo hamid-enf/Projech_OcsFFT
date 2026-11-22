@@ -346,7 +346,7 @@
 
                                 <TextBlock Grid.Row="1" Text="THD / SNR:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
                                            ToolTip="Total Harmonic Distortion (H2..H10) and harmonic-excluded Signal-to-Noise Ratio." />
-                                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ThdSnrText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ThdSnrText" ToolTip="Spectral harmonic bins include folded harmonics through order 10. A spur or noise in the same bins is indistinguishable; overlaps with DC or the carrier cannot be separated." FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
 
                                 <TextBlock Grid.Row="2" Text="SFDR / Spur:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
                                            ToolTip="Spurious-Free Dynamic Range (dBc) and dominant non-carrier spur frequency." />

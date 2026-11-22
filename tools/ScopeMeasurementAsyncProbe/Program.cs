@@ -17,8 +17,8 @@ class RoutedEventArgs:EventArgs{} enum MessageBoxButton{OK} enum MessageBoxImage
 class CheckBox{public bool? IsChecked=true;}class Label{public string Text="";}
 partial class Harness{
  bool _liveMeasuring=true,_measureBusy;int _measureGeneration;long _measureDropped;string _measureDropNote="";
- int _autoLogGeneration=-1;double[] _autoLogSamples;
- double[] _samples={2,2,2,2},_refSamples;TimeAlignment _refAlignment;double _sampleRateHz=10;ThresholdSet _thresholds;
+ int _autoLogGeneration=-1;double[] _autoLogSamples; double[] _pendingStatsRawSamples;long _statisticsResetEpoch;
+ double[] _samples={2,2,2,2},_rawSamples={2,2,2,2},_refSamples;TimeAlignment _refAlignment;double _sampleRateHz=10;ThresholdSet _thresholds;
  IeeePulseReport _ieee=new IeeePulseReport{MeanFrequencyHz=1};IeeeSpectralReport _spectral;IeeeSineFitReport _sineFit;IeeeDualChannelReport _dualChannel;
  FakeDispatcher Dispatcher=new FakeDispatcher();CheckBox AutoLogOnCaptureCheck=new CheckBox();Label StatusText=new Label();public List<double> logs=new List<double>();public int captures;
  void ResolveGateSampleSpan(out int a,out int b){a=0;b=_samples.Length-1;}IeeeReferenceMode SelectedReferenceMode(){return IeeeReferenceMode.Default;}bool ObserveStatisticsContext(int a,int b,IeeeReferenceMode c){return false;}

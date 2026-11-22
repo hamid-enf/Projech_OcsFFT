@@ -1,6 +1,6 @@
 # Oscilloscope 100-bug audit — current ledger
 
-**Target: 100 independently evidenced defects, fixed without padding. Current count: 68/100 (including the qualified API-only finding 100-44). Audit incomplete.** This ledger is separate from previous rounds. A finding counts once per distinct root cause, not once per symptom or affected channel. “Fixed” below means code changed and the listed targeted checks passed; it does **not** mean a full Windows/WPF build, UI end-to-end test, or board test has passed.
+**Target: 100 independently evidenced defects, fixed without padding. Current count: 75/100 (including the qualified API-only finding 100-44). Audit incomplete.** This ledger is separate from previous rounds. A finding counts once per distinct root cause, not once per symptom or affected channel. “Fixed” below means code changed and the listed targeted checks passed; it does **not** mean a full Windows/WPF build, UI end-to-end test, or board test has passed.
 
 Baseline is Git commit `a6972b4`. `tools/ScopeContinuityProbe/baseline.py` compiles original meter and extracted original acquisition/decimator classes from that commit and prints the numerical witnesses. `run.py` compiles the current real `RunningMeasurements` and extracted actual App/acquisition helpers; it also asserts source wiring. The reproduction scripts and results do not substitute for the untested Windows pipeline.
 
@@ -182,7 +182,7 @@ The existing Eye/Jitter integrity, jitter fit, transition, timeout, trigger coup
 
 **Corrections and safeguards not counted as extra findings.** The previous 100-55 hold-floor fix lost an exact decimal boundary because `0.29 × 100` evaluates slightly below 29; `ScopeSetupHoldPrecisionProbe --baseline-last` reproduces that introduced regression, and the current sample-count conversions snap values within a tiny floating-point tolerance of an integer before applying floor/ceiling. The diagnostic's pulse min/max warning also assumed a mode it was never given; it was removed as a follow-up to 100-57, not counted again. Window trigger, AC adapters, and A/B combos now retire state or propagate a NaN/Inf gap; their synthetic baseline witnesses are included in `ScopeAdvancedIntegrityProbe`, but **not counted** because stopped file search already rejects non-finite samples before the trigger and realistic live-device NaN reach has not been established. Paired AC propagation is exercised with a spy, not hardware.
 
-The auto-log policy deliberately drops a pending log for an explicitly superseded capture instead of attributing its older result to a new capture. Same-array settings refresh transfers the pending log; a failed latest worker emits an error and clears it. The test controls task order with stubs and does not establish all WPF event interleavings, actual ADC behavior, or process-wide worker bounds. Capture-statistics behavior on a settings change during analysis remains a separate area for review.
+The auto-log policy deliberately drops a pending log for an explicitly superseded capture instead of attributing its older result to a new capture. Same-array settings refresh transfers the pending log; a failed latest worker emits an error and clears it. The test controls task order with stubs and does not establish all WPF event interleavings, actual ADC behavior, or process-wide worker bounds. Capture-statistics supersession and explicit reset were subsequently addressed in 100-72 and 100-73, within the stated stub-test limits.
 
 ### New reproduction and validation
 
@@ -198,6 +198,36 @@ python3 tools/ScopeExistingCasesProbe/run.py $ARGS --core-dir "$CORE"
 ```
 
 The latter executes **44 existing checks** from the S1 completion, Eye/Jitter, and setup/hold cases against a precompiled real Core and a simple test sink. Targeted trigger/eye probes also passed. Non-WPF net472 compiler checks passed for Core, Transport, Licensing and Core.Tests; they are not execution of the full suite. The changed C# files passed a grammar parse; the LazyCapture synthetic fixture verified; `git diff --check` passed. Windows/WPF, full suite, real acquisition and hardware remain unverified.
+
+## Additional findings — baseline `0892da5` (partial round)
+
+**Seven additional fixed findings (100-69–75), not the requested ten.** One independently evidenced sine-fit limitation remains open below and is not included in the fixed count. These use synthetic numerical data or extracted handlers/stubs, not a WPF/device run.
+
+| ID | Defect and baseline evidence | Fix and regression evidence |
+|---|---|---|
+| 100-69 | Spectral harmonic accounting stopped at Nyquist and classified folded harmonic energy as noise. For a 384 Hz carrier plus 10% 768 Hz second harmonic at 1024 S/s, baseline returned THD 0% and SNR 20 dB, although the second harmonic folds to 256 Hz. | Include folded harmonic pockets through the existing 10th order, skipping pockets overlapping DC or the carrier; `ScopeSpectralAliasProbe` reports THD 10% and SINAD 20 dB. **This classification is an assumption**: an unrelated spur or noise in a harmonic pocket is indistinguishable, and harmonic aliases overlapping DC, the carrier, or each other cannot be separated. A UI tooltip states this; SNR is conditional on the assumption. A 64 Hz/100 Hz unrelated-spur control stays at 20 dB SNR. |
+| 100-70 | Spectral search omitted low non-DC bins and picked sidelobes: a pure 2 Hz tone at 1024 S/s, N=1024 was declared a valid 5 Hz fundamental. | Search all non-DC bins, then return invalid when the selected peak is too close to DC for the Blackman–Harris guard. The probe shows baseline 5 Hz and patched refusal. This is a conservative loss of low-frequency coverage, not a low-frequency estimator. |
+| 100-71 | Sine fit's final coefficients and residual were computed on a decimated grid. With 64 Hz amplitude 1 and 448 Hz amplitude 0.5 at 1024 S/s, N=32768, stride 2 aliases the distortion onto the carrier: baseline amplitude 1.5 and SINAD 83.79 dB. | Keep frequency search stride, but solve and score final fit on the full gate at the original rate. The real Core probe gives amplitude 1, residual 0.35355, SINAD 6.02 dB. Search itself still has aliasing and local-minimum limitations; the additional 384 Hz case below is not fixed. Full-gate fit increases per-analysis cost, not benchmarked. |
+| 100-72 | A newly captured population contribution is lost when a settings-only pass supersedes its pending worker: the second pass has `countAsCapture=false`; the extracted baseline methods finish with statistics N=0. | Carry pending population credit using the raw-capture identity until the latest matching pass delivers; controlled-dispatcher probe now gives N=1. This is separate from 100-67's auto-log. All WPF interleavings are not proven. |
+| 100-73 | Resetting capture statistics while a capture analysis is in flight leaves its accumulation flag intact, so its later delivery silently repopulates the cleared statistics. The baseline controlled worker gives N=1 after Reset. | Advance a reset epoch and discard pending credit; old workers may update the displayed report but cannot add to the reset population. Probe obtains N=0 and confirms the next new capture increments to 1. |
+| 100-74 | Eye/Jitter file loading used raw channel samples while `ProbeScale` is the display multiplier and the Measurement Suite and mixed-capture converter apply it. Real synthetic unified-file round trip with unit V and scale 10 supplies 0.2 and baseline eye loader sees 0.2 instead of 2 V. | Convert to a separate scaled array before accepting the file; the extracted real handler plus real capture I/O (with a **partial synthetic Framework JSON model** and fake dialog) sees 2 V. `AnalogChannel`'s summary says “volts at the probe tip” while its scale field explicitly says display multiplies; this inconsistency in the documentation warrants format-owner review, and does not prove every external writer follows the scale contract. |
+| 100-75 | Eye/Jitter and Measurement Suite accept a unified analog channel with unit `A` and display/analyze it with V labels. The Eye extracted handler accepts a real synthetic unit-A file; Measurement Suite's real load and reference methods similarly ignored the unit (source-wiring check). | Shared conversion requires unit V, positive finite scale and no finite-to-infinite scaling; Eye refuses the file, Measurement Suite refuses a non-V primary channel or omits an incompatible reference. The Eye handler test exercises file acceptance; Measurement Suite wiring is inspected, not run end-to-end. Other engineering units are conservatively refused, not converted. |
+
+**Open and not counted:** `AnalyzeSineFit` refuses a measurable 384 Hz cosine at 1024 S/s on a 32768-sample gate because its search stride 2 reduces the effective Nyquist below the carrier. `ScopeSineFitAliasProbe` demonstrates that baseline and current both return invalid. A trial of simply switching to full-rate search instead converged to 381.48 Hz due to the broad golden-section interval's multiple local minima; that trial was reverted. A safe search redesign and regression/latency coverage are still needed. The current fit's decimated frequency search can also be distorted by aliases; the full-gate scoring fix does not establish a correct frequency globally.
+
+```sh
+ARGS='--dotnet /tmp/scope-dotnet31/dotnetcore2/bin/dotnet --csc /tmp/scope-csc2/csc.dll --runtime-dir /tmp/scope-dotnet31/dotnetcore2/bin/shared/Microsoft.NETCore.App/3.1.23 --native-lib-dir /tmp/scope-openssl'
+for p in ScopeSpectralAliasProbe ScopeSineFitAliasProbe ScopeEyeFileVoltageProbe; do
+  python3 tools/$p/run.py $ARGS --core-dir "$BASELINE_CORE" --baseline
+  python3 tools/$p/run.py $ARGS --core-dir "$CORE"
+done
+python3 tools/ScopeMeasurementStatsProbe/run.py $ARGS --baseline
+python3 tools/ScopeMeasurementStatsProbe/run.py $ARGS
+python3 tools/ScopeMeasurementAsyncProbe/run.py $ARGS
+python3 tools/ScopeExistingCasesProbe/run.py $ARGS --core-dir "$CORE"
+```
+
+Core, Transport, Licensing and Core.Tests compiled using net472 reference assemblies; this is not a Windows build or a test run. The 44 extracted existing S1, Eye/Jitter and setup/hold checks passed. The XML is well formed. No actual WPF, full suite, device, hardware, or performance test was run.
 
 ## Reproduction and validation
 

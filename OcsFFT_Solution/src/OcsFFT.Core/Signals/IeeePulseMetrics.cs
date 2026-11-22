@@ -1073,10 +1073,12 @@ namespace Enf.OcsFFT.Core.Signals
 
             int bins = fftN / 2 + 1;
             int guard = WindowFunctions.MainLobeHalfWidthBins(WindowKind.BlackmanHarris, null);
-            int searchStart = (bins > guard + 4) ? (guard + 1) : 1;
-            int peak = searchStart;
+            // Search the complete non-DC band before deciding whether the
+            // carrier is resolvable. Skipping low bins can relabel a weak
+            // sidelobe or numerical noise as the fundamental.
+            int peak = 1;
             double peakPow = -1.0;
-            for (int k = searchStart; k < bins; k++)
+            for (int k = 1; k < bins; k++)
             {
                 double w = (k == bins - 1) ? 1.0 : 2.0;
                 double p = w * (spec.Re[k] * spec.Re[k] + spec.Re[k] * 0.0 + spec.Im[k] * spec.Im[k]);
@@ -1086,7 +1088,7 @@ namespace Enf.OcsFFT.Core.Signals
                     peak = k;
                 }
             }
-            if (!(peakPow > 0.0)) return EmptySpectralReport();
+            if (!(peakPow > 0.0) || peak <= guard) return EmptySpectralReport();
 
             int sigLo = Math.Max(1, peak - guard);
             int sigHi = Math.Min(bins - 1, peak + guard);
@@ -1107,9 +1109,14 @@ namespace Enf.OcsFFT.Core.Signals
             var isHarm = new bool[bins];
             for (int h = 2; h <= 10; h++)
             {
-                int hk = (int)Math.Round(h * k0Exact);
-                if (hk <= sigHi + guard || hk >= bins) continue;
-                int hLo = Math.Max(sigHi + 1, hk - guard);
+                // Real-sampled harmonics above Nyquist fold back into
+                // the one-sided spectrum; they are not broadband noise.
+                int hk = (int)Math.Round(h * k0Exact) % fftN;
+                if (hk > fftN / 2) hk = fftN - hk;
+                // An alias overlapping DC or the carrier cannot be
+                // separated from it; do not count carrier leakage as THD.
+                if (hk - guard <= dcPocket || (hk - guard <= sigHi && hk + guard >= sigLo)) continue;
+                int hLo = hk - guard;
                 int hHi = Math.Min(bins - 1, hk + guard);
                 for (int k = hLo; k <= hHi; k++) isHarm[k] = true;
             }
@@ -1745,21 +1752,26 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             double fBest = 0.5 * (fLo + fHi);
-            double ssrBest = Solve3ParamSineFit(samples, i0, stride, m, effFs, fBest, out a, out b, out c);
+            // The stride is only a frequency-search shortcut. Fitting and
+            // scoring the final coefficients on that decimated grid can
+            // alias an unobserved high-frequency spur into the fundamental
+            // and falsely report near-zero distortion. Evaluate the entire
+            // requested gate at the original sample rate once.
+            double ssrBest = Solve3ParamSineFit(samples, i0, 1, span, sampleRateHz, fBest, out a, out b, out c);
             if (double.IsInfinity(ssrBest) || double.IsNaN(ssrBest)) return empty;
 
             double ampPeak = Math.Sqrt(a * a + b * b);
             if (!(ampPeak > 1e-12)) return empty;
 
             double ampRms = ampPeak / 1.4142135623730951;
-            double resRms = Math.Sqrt(Math.Max(0.0, ssrBest / m));
+            double resRms = Math.Sqrt(Math.Max(0.0, ssrBest / span));
             double sinadDb = resRms > 1e-18 ? (20.0 * Math.Log10(ampRms / resRms)) : 140.0;
             if (sinadDb > 140.0) sinadDb = 140.0;
             double enob = Math.Max(0.0, (sinadDb - IdealQuantizationOffsetDb) / IdealDbPerBit);
 
             // Convert centered phase back to gate start t = i0 / fs
-            double halfCenter = 0.5 * (m - 1);
-            double wRadPerSample = 2.0 * Math.PI * fBest / effFs;
+            double halfCenter = 0.5 * (span - 1);
+            double wRadPerSample = 2.0 * Math.PI * fBest / sampleRateHz;
             // x[k] = A*cos(w*(k - kc)) + B*sin(w*(k - kc)) = R*sin(w*(k - kc) + phi_c) where sin(phi_c)=A/R, cos(phi_c)=B/R
             double phiCenter = Math.Atan2(a, b);
             double phiStart = phiCenter - wRadPerSample * halfCenter;

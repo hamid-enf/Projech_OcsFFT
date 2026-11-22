@@ -32,6 +32,29 @@ namespace Enf.OcsFFT.Core.Capture
             RequireRepresentableIntegrity(capture);
         }
 
+        /// <summary>Copy one channel into probe-tip volts for volt-labelled
+        /// direct analyzers. Other units must not be silently called volts.</summary>
+        public static double[] CopyVolts(AnalogChannel channel)
+        {
+            if (channel == null || channel.Samples == null)
+                throw new ArgumentException("The analog channel has no samples.", "channel");
+            if (channel.Unit == null || !string.Equals(channel.Unit.Trim(), "V", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("This analyzer requires a voltage channel (unit V).", "channel");
+            double scale = channel.ProbeScale;
+            if (!(scale > 0.0) || double.IsInfinity(scale))
+                throw new ArgumentException("The probe scale must be positive and finite.", "channel");
+            var volts = new double[channel.Samples.Length];
+            for (int i = 0; i < volts.Length; i++)
+            {
+                double raw = channel.Samples[i];
+                double value = raw * scale;
+                if (!double.IsNaN(raw) && !double.IsInfinity(raw) && double.IsInfinity(value))
+                    throw new ArgumentException("Probe scaling exceeds the voltage range.", "channel");
+                volts[i] = value;
+            }
+            return volts;
+        }
+
         /// <summary>The same whole-file integrity policy for MSO conversion,
         /// where a digital-only file is also a supported source. The caller
         /// must use the checksum-verifying loader first and keep the capture

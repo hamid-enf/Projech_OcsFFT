@@ -109,6 +109,10 @@ namespace Enf.OcsFFT.App.Views
         // previous report or a later, superseding capture.
         private int _autoLogGeneration = -1;
         private double[] _autoLogSamples;
+        // Pending population credit follows the capture across analysis
+        // generations; explicit reset retires already-running passes.
+        private double[] _pendingStatsRawSamples;
+        private long _statisticsResetEpoch;
         /// <summary>Passes abandoned because a newer one started first.
         /// A dropped measurement is a fact the readout owes the operator.</summary>
         private long _measureDropped;
@@ -401,9 +405,9 @@ namespace Enf.OcsFFT.App.Views
                     || primary.Samples.Length != _samples.Length || aCh.Samples.Length != _samples.Length
                     || !(primary.SampleRateHz > 0) || double.IsInfinity(primary.SampleRateHz)
                     || primary.SampleRateHz != _sampleRateHz || aCh.SampleRateHz != _sampleRateHz) return null;
-                double scale = aCh.ProbeScale == 0.0 ? 1.0 : aCh.ProbeScale;
-                var scaled = new double[aCh.Samples.Length];
-                for (int i = 0; i < scaled.Length; i++) scaled[i] = aCh.Samples[i] * scale;
+                double[] scaled;
+                try { scaled = DirectAnalysisIntegrity.CopyVolts(aCh); }
+                catch (ArgumentException) { return null; }
                 // R668 (MM-12): two rows of one unified file with equal
                 // length and equal rate. The format permits a file to be
                 // assembled from channels captured minutes apart, and
@@ -690,6 +694,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!IsLoaded || SourceCombo == null) return;
             int idx = SourceCombo.SelectedIndex;
+            DiscardPendingStatistics();
             ResetAllStatAccumulators();
             _statisticsContext = null;
             _hasStatsTapSnapshot = false;
@@ -1046,7 +1051,18 @@ namespace Enf.OcsFFT.App.Views
             int idx = EnfcapChannelCombo.SelectedIndex;
             if (idx >= 0 && idx < _loadedUnified.Analog.Count)
             {
-                LoadChannelFromUnified(idx);
+                try { LoadChannelFromUnified(idx); }
+                catch (ArgumentException ex)
+                {
+                    if (ReferenceEquals(_measurementFile, _loadedUnified))
+                    {
+                        _suppressEnfcapChannelChange = true;
+                        try { EnfcapChannelCombo.SelectedIndex = _measurementFileChannel; }
+                        finally { _suppressEnfcapChannelChange = false; }
+                    }
+                    StatusText.Text = "Channel refused; the previous measurement remains displayed.";
+                    MessageBox.Show(this, ex.Message, "Channel refused", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
         }
 
@@ -1056,9 +1072,7 @@ namespace Enf.OcsFFT.App.Views
             AnalogChannel aCh = _loadedUnified.Analog[chIdx];
             if (aCh.Samples == null || aCh.Samples.Length < 16) return;
 
-            double scale = aCh.ProbeScale == 0.0 ? 1.0 : aCh.ProbeScale;
-            var scaled = new double[aCh.Samples.Length];
-            for (int i = 0; i < scaled.Length; i++) scaled[i] = aCh.Samples[i] * scale;
+            double[] scaled = DirectAnalysisIntegrity.CopyVolts(aCh);
 
             _rawSamples = scaled;
             _samples = scaled;
@@ -1070,6 +1084,7 @@ namespace Enf.OcsFFT.App.Views
             _measurementSource = MeasurementSourceFile;
             _measurementFile = _loadedUnified;
             _measurementFileChannel = chIdx;
+            DiscardPendingStatistics();
             ResetAllStatAccumulators();
 
             RenderFullCapture(fitWaveform: true, countAsCapture: true);
@@ -1331,6 +1346,13 @@ namespace Enf.OcsFFT.App.Views
             ResolveGateSampleSpan(out gateStart, out gateEnd);
             IeeeReferenceMode refMode = SelectedReferenceMode();
             bool restartWithCurrent = ObserveStatisticsContext(gateStart, gateEnd, refMode);
+            if (countAsCapture || restartWithCurrent)
+                _pendingStatsRawSamples = _rawSamples;
+            else if (!ReferenceEquals(_pendingStatsRawSamples, _rawSamples))
+                _pendingStatsRawSamples = null;
+            countAsCapture = _pendingStatsRawSamples != null
+                && ReferenceEquals(_pendingStatsRawSamples, _rawSamples);
+            long statisticsEpoch = _statisticsResetEpoch;
 
             if (_measureBusy)
             {
@@ -1387,7 +1409,7 @@ namespace Enf.OcsFFT.App.Views
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         ApplyMeasurementPass(generation, ieee, spectral, sine, dual,
-                            gateStart, gateEnd, countAsCapture, restartWithCurrent);
+                            gateStart, gateEnd, countAsCapture, restartWithCurrent, statisticsEpoch);
                     }));
                 }
                 catch (Exception ex)
@@ -1403,6 +1425,7 @@ namespace Enf.OcsFFT.App.Views
                         _dualChannel = null;
                         _autoLogGeneration = -1;
                         _autoLogSamples = null;
+                        _pendingStatsRawSamples = null;
                         if (StatusText != null) StatusText.Text = "Analysis failed: " + message;
                     }));
                 }
@@ -1415,7 +1438,7 @@ namespace Enf.OcsFFT.App.Views
         private void ApplyMeasurementPass(int generation,
             IeeePulseReport ieee, IeeeSpectralReport spectral,
             IeeeSineFitReport sine, IeeeDualChannelReport dual,
-            int gateStart, int gateEnd, bool countAsCapture, bool restartWithCurrent)
+            int gateStart, int gateEnd, bool countAsCapture, bool restartWithCurrent, long statisticsEpoch)
         {
             if (generation != _measureGeneration) return;
             _measureBusy = false;
@@ -1438,7 +1461,11 @@ namespace Enf.OcsFFT.App.Views
             // currently displayed capture once; redraws do not add it again.
             // Explicit Reset leaves all accumulators empty and therefore is
             // not undone by a subsequent settings-only refresh.
-            if (countAsCapture || restartWithCurrent) AccumulateCaptureStatistics();
+            if (statisticsEpoch == _statisticsResetEpoch && (countAsCapture || restartWithCurrent))
+            {
+                _pendingStatsRawSamples = null;
+                AccumulateCaptureStatistics();
+            }
             UpdateCaptureStatsCard();
             RefreshLogReadout();
             UpdateTrend();
@@ -1513,8 +1540,15 @@ namespace Enf.OcsFFT.App.Views
             UpdateCaptureStatsCard();
         }
 
+        private void DiscardPendingStatistics()
+        {
+            unchecked { _statisticsResetEpoch++; }
+            _pendingStatsRawSamples = null;
+        }
+
         private void OnResetCaptureStats(object sender, RoutedEventArgs e)
         {
+            DiscardPendingStatistics();
             ResetAllStatAccumulators();
             // Reset really means N=0. The next NEW tap window or explicit
             // demo/file analysis begins the population; the displayed old

@@ -9,6 +9,7 @@ p.add_argument('--native-lib-dir',default='');p.add_argument('--baseline',action
 s=subprocess.check_output(['git','show','f000442:'+path],cwd=ROOT).decode('utf-8-sig') if a.baseline else (ROOT/path).read_text(encoding='utf-8-sig');rt=Path(a.runtime_dir);env=dict(os.environ,DOTNET_SYSTEM_GLOBALIZATION_INVARIANT='1')
 if a.native_lib_dir:env['LD_LIBRARY_PATH']=a.native_lib_dir+(':'+env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')
 methods='\n'.join(extract_method(s,name) for name in ('private void OnLiveMeasureTick(', 'private void RefreshMeasurementsOnly(', 'private void ApplyMeasurementPass(', 'private void MaybeAutoLog(', 'private void OnLog('))
+if 'private void DiscardPendingStatistics(' in s: methods+='\n'+extract_method(s,'private void DiscardPendingStatistics(')
 assert s.count('MaybeAutoLog();')==4 and 'ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement' in s
 with tempfile.TemporaryDirectory(prefix='scope-measure-async-') as d:
  out=Path(d);(out/'Methods.cs').write_text('using System;using System.Globalization;partial class Harness {\n'+methods+'\n}')
