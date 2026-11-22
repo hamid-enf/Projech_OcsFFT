@@ -5156,6 +5156,25 @@ namespace Enf.OcsFFT.Core
                 if (multi.Windows[1][i] != directB[16 + i]) aligned = false;
             }
             SelfTest.Check(aligned, "multi-channel windows aligned on absolute indices");
+            // The old count-only clock would pair samples at unequal rates
+            // and label them the same time even though their physical times
+            // diverged across the window. Both trigger families must refuse
+            // this before consuming either source (including an advanced
+            // single-input engine with a non-trigger companion).
+            ISampleSource[] mismatchedGrid = {
+                SignalGenerator.Sine(48000, 1000, 1, 0, 42),
+                SignalGenerator.Sine(44100, 1000, 1, 0, 42) };
+            bool edgeGridRefused = SelfTest.Throws<ArgumentException>(delegate {
+                TriggeredAcquisition.CaptureMulti(mismatchedGrid, 0,
+                    0.25, TriggerEdge.Rising, 10, 10, 64, null);
+            });
+            bool advGridRefused = SelfTest.Throws<ArgumentException>(delegate {
+                TriggeredAcquisition.CaptureMultiAdvanced(mismatchedGrid, 0,
+                    new EdgeStreamTrigger(0.25, TriggerEdge.Rising), 10, 10, 64, null);
+            });
+            SelfTest.Check(edgeGridRefused && advGridRefused
+                && mismatchedGrid[0].SamplesEmitted == 0 && mismatchedGrid[1].SamplesEmitted == 0,
+                "ordinary and advanced capture refuse unequal sample-rate grids before pulling any source");
 
             // --------------------------------------------------------------
             // Zero pre-trigger: the window begins AT the trigger sample.

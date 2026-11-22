@@ -64,6 +64,24 @@ namespace Enf.OcsFFT.Core.Signals
         /// honest short-post law untouched.</summary>
         public const int LiveWaitSliceMs = 20;
 
+        /// <summary>Equal sample COUNTS are not equal elapsed time when
+        /// sources have different grids. Reject the mismatch before pulling
+        /// any channel, including non-trigger companions of a single-input
+        /// advanced trigger. This does not certify device wire-index parity
+        /// or a rate change in a queued frame during the capture.</summary>
+        private static double RequireCommonRate(ISampleSource[] sources, int triggerChannel)
+        {
+            double fs = sources[triggerChannel].SampleRateHz;
+            if (!(fs > 0.0) || double.IsNaN(fs) || double.IsInfinity(fs))
+                throw new ArgumentException("Trigger source must have a positive finite sample rate.", "sources");
+            for (int ch = 0; ch < sources.Length; ch++)
+            {
+                if (sources[ch] != null && sources[ch].SampleRateHz != fs)
+                    throw new ArgumentException("Triggered channels must share one sample rate before their indices can be paired.", "sources");
+            }
+            return fs;
+        }
+
         /// <summary>
         /// Stream every source in lockstep and cut one window per channel
         /// around the first edge crossing on the trigger channel.
@@ -91,8 +109,8 @@ namespace Enf.OcsFFT.Core.Signals
         // chunk fills FIRST (its R20 live-wait law rides inside
         // FillChunk), siblings fill to ITS length, so every channel
         // advances by the same count each round and a surplus stays
-        // in its pump. Same-rate channels remain the standing
-        // assumption (sample indices ARE the clock).
+        // in its pump. Declared same-rate channels are required at
+        // entry (sample counts alone cannot pair unequal time grids).
         // ------------------------------------------------------------------
         private static void EqualizeClocks(ISampleSource[] sources, int chunkSize, Func<bool> cancel)
         {
@@ -248,7 +266,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (preTrigger < 0) preTrigger = 0;
 
             int n = sources.Length;
-            double fs = sources[triggerChannel].SampleRateHz;
+            double fs = RequireCommonRate(sources, triggerChannel);
 
             // Bounded pre-trigger history + not-triggered tail, per channel.
             var preRings = new CaptureBuffer[n];
@@ -522,14 +540,12 @@ namespace Enf.OcsFFT.Core.Signals
             if (preTrigger < 0) preTrigger = 0;
 
             int n = sources.Length;
-            double fs = sources[triggerChannel].SampleRateHz;
+            double fs = RequireCommonRate(sources, triggerChannel);
             IPairedStreamTrigger paired = trigger as IPairedStreamTrigger;
             if (paired != null)
             {
                 if (dataChannel < 0 || dataChannel >= n || dataChannel == triggerChannel || sources[dataChannel] == null)
                     throw new ArgumentException("Paired trigger needs a distinct enabled data source.", "dataChannel");
-                if (sources[dataChannel].SampleRateHz != fs)
-                    throw new ArgumentException("Paired trigger sources must have the same sample rate.", "dataChannel");
             }
             else if (dataChannel != -1)
                 throw new ArgumentException("A data channel was supplied to a single-input trigger.", "dataChannel");
