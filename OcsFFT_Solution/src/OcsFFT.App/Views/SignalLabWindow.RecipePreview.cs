@@ -1,4 +1,4 @@
-// Actual Signal Lab recipe-preview body, split for a testable partial boundary.
+﻿// Actual Signal Lab recipe-preview body, split for a testable partial boundary.
 // The product XAML handler delegates here; generation and SciChart are unchanged.
 using System;
 using System.Windows;
@@ -84,7 +84,7 @@ namespace Enf.OcsFFT.App.Views
                     // — so "CH A sine x CH B 10 kHz PRBS" was judged on A's
                     // 1-sample grid. The enforcement above is gated on BOTH
                     // channels; the badge now agrees with it.
-                    int viewLoop = viewMode == 1 ? loopB
+                    double viewLoop = viewMode == 1 ? loopB
                         : (viewMode == 2 ? Math.Max(loopA, loopB) : loopA);
                     bool viewStep = viewMode == 1
                         ? SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe.ChannelB)

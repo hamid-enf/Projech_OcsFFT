@@ -28,6 +28,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 SLAB = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml.cs")
 PREV = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views", "SignalLabWindow.RecipePreview.cs")
 ARB = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml.cs")
+FFTA = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
 SIG = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "Signals")
 PUMP = os.path.join(SIG, "LivePlayPump.cs")
 PLAN = os.path.join(SIG, "SignalLabDacPlanner.cs")
@@ -65,6 +66,7 @@ def main():
     slab = read(SLAB)
     prev = read(PREV)
     arb = read(ARB)
+    ffta = read(FFTA)
     pump = read(PUMP)
     plan = read(PLAN)
     seam = read(SEAM)
@@ -752,10 +754,16 @@ def main():
           % ", ".join(["Sinc", "Gaussian", "Lorentz", "Exp Rise", "Exp Decay",
                        "Haversine", "Cardiac", "Dual Tone", "Chirp",
                        "Pulse Train", "ECG", "PAL Bars"][:4]) + ", ... 12 names")
-    check("14a", "int viewLoop = viewMode == 1 ? loopB" in prev
+    # R719 build-fix: the first shape typed viewLoop `int` while loopA/loopB
+    # are doubles (EstimatePreviewLoopHz), which the Windows build refused with
+    # CS0266. The law is unchanged -- the badge's period follows the drawn
+    # trace -- but the pin now freezes the DOUBLE shape and rejects the int one.
+    check("14a", "double viewLoop = viewMode == 1 ? loopB" in prev
+          and "int viewLoop = viewMode == 1 ? loopB" not in prev
           and ": (viewMode == 2 ? Math.Max(loopA, loopB) : loopA);" in prev,
           "the badge's period follows the drawn trace (math = the SLOWER of "
-          "the two, never A's by default)")
+          "the two, never A's by default) and it is a double, so it can hold "
+          "the loop frequency the estimate actually returns")
     check("14b", "|| SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe.ChannelB))" in prev,
           "the math view's step flag is B's OR A's, agreeing with the "
           "enforcement above it")
@@ -1015,6 +1023,51 @@ def main():
           "the refusal is SAID in the hint, not silently dropped")
     check("72d", "bool penHasRate = _view == ViewMode.ChA || _view == ViewMode.ChB;" in arb,
           "the hint's own predicate is the same rule as the gate")
+
+    # ------------------------------------------------- the build reports ---
+    # Four sites in the App project that the 4f781b3 import carried in a shape
+    # Roslyn refuses. Same story as the F-54/F-03 repairs above: the text
+    # looked right to every static check we own, and only a real compiler
+    # named it. Each pin freezes the REPAIR and rejects the broken shape, so a
+    # re-import cannot quietly bring it back.
+    print()
+    print("the Windows build's App-project errors (CS0165 / CS0117 / CS0103)")
+    print("-" * 74)
+    print("  ArbWaveEditorWindow.OnFreehandEdit: rmin/rmax are assigned only")
+    print("  through a chain held in a local bool. C# definite assignment does")
+    print("  not follow an intermediate bool, so the reads at the law capture")
+    print("  are CS0165. Seeding them at the declaration is the repair; the")
+    print("  read is still guarded by [rangeLaw], which requires both parses.")
+    check("bf1a", "double rmin = 0, rmax = 0;" in arb,
+          "the pen's range bounds are seeded, so definite assignment holds")
+    check("bf1b", "double rmin, rmax;\n            bool rangeLaw" not in arb,
+          "the unseeded declaration is gone -- the CS0165 shape cannot return")
+    print()
+    print("  The enum is [ChA, ChB, Overlay, MathResult, Xy]. A lone")
+    print("  [ViewMode.Sum] survived the rename to MathResult (OnViewSum has")
+    print("  always selected MathResult), so the cursor readout was CS0117.")
+    check("bf2a", "ViewMode.ChA || _view == ViewMode.MathResult || (_view == ViewMode.Overlay" in arb,
+          "the cursor readout names the enum's real sum view")
+    check("bf2b", "_view == ViewMode.Sum" not in arb,
+          "no reference to the dead name survives anywhere in the editor")
+    print()
+    print("  FftAnalyzerWindow's CH2 bar block declared its own barLo2/barHi2")
+    print("  but handed SetLineData the CH1 block's barLo, which is not in")
+    print("  scope there -- CS0103. The two blocks are otherwise identical")
+    print("  (same yMin floor, same staircase), so the CH2 name is the repair.")
+    check("bf3a", "SpectrumChart.SetLineData(2, barYs2, barRate2, barLo2, SpectrumChart.PointBudget);" in ffta,
+          "CH2's staircase rides CH2's own lower edge")
+    check("bf3b", "SetLineData(2, barYs2, barRate2, barLo," not in ffta,
+          "the CH1 local is not reached for from the CH2 block")
+    print()
+    print("  SignalLabWindow.RecipePreview: viewLoop folds two doubles")
+    print("  (EstimatePreviewLoopHz -> double) and was typed int -- CS0266.")
+    print("  The double shape is already pinned by 14a; here only that the")
+    print("  consumers agree it is a frequency, not a count.")
+    check("bf4a", "UpdateContinuityBadge(" in prev and "viewLoop,\n" in prev,
+          "the badge receives the folded period unchanged")
+    check("bf4b", "private void UpdateContinuityBadge(double[] samples, double sampleRateHz, double loopHz, bool intentionalStep)" in slab,
+          "and its parameter is a double, so no narrowing is implied")
 
     # ---------------------------------------------------------- verdict ---
     print()

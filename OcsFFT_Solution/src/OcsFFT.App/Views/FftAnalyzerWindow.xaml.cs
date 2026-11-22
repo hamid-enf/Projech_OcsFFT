@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / FftAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 5 flagship instrument. Stage 5.1: block spectrum analysis over the
@@ -2518,7 +2518,9 @@ namespace Enf.OcsFFT.App.Views
                 double[] levels2 = SpectrumAnalyzer.BarLevels(_lastMeasureCh2.Db, fromBin2, toBin2, DisplayBarCount);
                 double[] barYs2 = SpectrumAnalyzer.BarStaircase(levels2, yMin);
                 double barRate2 = 4.0 * DisplayBarCount / Math.Max(1e-9, (toBin2 - fromBin2) * binHz2);
-                SpectrumChart.SetLineData(2, barYs2, barRate2, barLo, SpectrumChart.PointBudget);
+                // R719 build fix: this is the CH2 block — its lower edge is
+                // barLo2. barLo belongs to the CH1 block above and is not in scope.
+                SpectrumChart.SetLineData(2, barYs2, barRate2, barLo2, SpectrumChart.PointBudget);
             }
             else
             {

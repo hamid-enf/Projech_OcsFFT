@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / ArbWaveEditorWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R223 (ENF: "دو تا سیگنال رو ساپورت بکنه ... time division و volt division
@@ -1147,7 +1147,11 @@ namespace Enf.OcsFFT.App.Views
             // source span, b = min - a·tmin; the invert mirrors about the
             // range's midpoint) — the pen writes THAT inverse.
             double value;
-            double rmin, rmax;
+            // R719 build fix: rmin/rmax are filled by the TryParseDouble calls
+            // in the rangeLaw chain below; definite assignment does not follow a
+            // conjunctive chain held in a local bool, so seed them. They are read
+            // only when rangeLaw is true, which requires both parses to succeed.
+            double rmin = 0, rmax = 0;
             bool rangeLaw = Active.RangeFit
                 && TryParseDouble(Active.RangeMinText, out rmin)
                 && TryParseDouble(Active.RangeMaxText, out rmax)
@@ -2394,7 +2398,10 @@ namespace Enf.OcsFFT.App.Views
                 CursorReadoutText.Text = "";
                 return;
             }
-            bool showA = _view == ViewMode.ChA || _view == ViewMode.Sum || (_view == ViewMode.Overlay && !_editingB);
+            // R719 build fix: ViewMode.Sum is a dead name — the enum's sum view
+            // has been MathResult since the enum was written, and OnViewSum
+            // already selects it. This lone reference survived the rename.
+            bool showA = _view == ViewMode.ChA || _view == ViewMode.MathResult || (_view == ViewMode.Overlay && !_editingB);
             bool showB = _view == ViewMode.ChB || (_view == ViewMode.Overlay && _editingB);
             string a = showA ? DescribeCursors("A", _chA) : "";
             string b = showB ? DescribeCursors("B", _chB) : "";
