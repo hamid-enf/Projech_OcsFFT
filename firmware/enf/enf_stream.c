@@ -534,6 +534,7 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
     const ENF_Config *cfg = &dev->cfg;
     uint8_t chans[3];
     uint8_t nch = 0, ci;
+    uint32_t max_wire_windows;
     uint16_t k = (cfg->transfer != ENF_TM_RAW) ? cfg->k : 1;
     uint16_t wb = ENF_WindowWireBytes(cfg->transfer, k, cfg->resolution);
     uint64_t n = n_from, end;
@@ -553,23 +554,29 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
         }
     }
 
+    if (nch == 0u || k == 0u || wb == 0u) return;
+    /* Compute this once per bounded batch, not once per datagram. */
+    max_wire_windows = (ENF_MTU_PAYLOAD - 20u - 3u * (uint32_t)nch)
+                       / ((uint32_t)nch * wb);
     while (n < end) {
-        uint16_t wcount = 0;
-        uint16_t h;
+        uint32_t wcount32;
+        uint16_t wcount, h;
         uint64_t tstamp;
         uint32_t w;
 
         if (cfg->transfer != ENF_TM_RAW && end - n < k) {
             break;                          /* incomplete window: not sent */
         }
-        while ((uint32_t)nch * (3u + (uint32_t)(wcount + 1) * wb) <=
-                   (ENF_MTU_PAYLOAD - 20u) &&
-               ((uint64_t)(wcount + 1) * k) <= end - n) {
-            wcount++;
-        }
-        if (wcount == 0) {
-            break;
-        }
+        /* Same MTU/window bounds as the former per-sample while loop, but
+         * constant time. At 3 MS/s 2ch I8 that loop evaluated ~3 million
+         * multiply/compare pairs per second just to choose packet sizes.
+         * The division includes BOTH chunk headers and leaves the same
+         * unsent tail for STOP; neither the datagram shape nor dseq changes. */
+        wcount32 = max_wire_windows;
+        if ((uint64_t)wcount32 > (end - n) / k)
+            wcount32 = (uint32_t)((end - n) / k);
+        if (wcount32 == 0u) break;
+        wcount = (uint16_t)wcount32;
         if (!flush) {
             /* The coalescing target cannot exceed the most a bounded Poll
              * can pack: otherwise K=16 MINMAX on one channel (515 bytes)

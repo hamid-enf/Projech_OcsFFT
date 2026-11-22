@@ -255,21 +255,33 @@ void ENF_Poll(ENF_Device *dev)
                     uint64_t before = dev->pack_pos;
                     ENF_StreamDataBatch(dev, before, avail,
                                         dev->adc_capacity_stopped ? 1u : 0u);
-                    /* Catch up even when the second batch is only PARTIAL:
-                     * at a fixed ~3k grids/poll, requiring a full second
-                     * 2048 makes every poll fall behind by ~1k forever.
-                     * Keep the UART time guard and at most one extra bounded
-                     * call; the packer itself retains sub-threshold tails.
-                     * No cursor movement after a TX refusal. */
-                    if (dev->streaming && dev->pack_pos > before
-                        && dev->produced - dev->pack_pos >= 512u
-                        && dev->port->now_us(dev->port->ctx) - now < 1500ull) {
-                        uint64_t remaining = dev->produced - dev->pack_pos;
-                        if (remaining > ENF_POLL_BATCH_MAX) remaining = ENF_POLL_BATCH_MAX;
-                        remaining = (remaining / k) * k;
-                        if (remaining != 0u)
-                            ENF_StreamDataBatch(dev, dev->pack_pos, remaining,
+                    /* The old two-batch ceiling could service at most 4096
+                     * grid samples per poll, even if 1.5 ms of this poll's
+                     * UART-safe time remained. At 2-3 MS/s a 2 ms poll
+                     * would fall behind FOREVER with spare time available.
+                     * Allow up to three MORE bounded batches, checking the
+                     * elapsed guard before EACH one. Keep the 2048-sample
+                     * packer/MTU contract, finite work cap and TX refusal
+                     * stop; do not mistake this opportunity for a link-
+                     * capacity guarantee. The packer holds small tails. */
+                    {
+                        unsigned extra;
+                        for (extra = 0u; extra < 3u; extra++) {
+                            uint64_t remaining, cursor;
+                            if (!dev->streaming || dev->pack_pos <= before
+                                || dev->produced - dev->pack_pos < 512u
+                                || dev->port->now_us(dev->port->ctx) - now >= 1500ull)
+                                break;
+                            remaining = dev->produced - dev->pack_pos;
+                            if (remaining > ENF_POLL_BATCH_MAX) remaining = ENF_POLL_BATCH_MAX;
+                            remaining = (remaining / k) * k;
+                            if (remaining == 0u) break;
+                            cursor = dev->pack_pos;
+                            ENF_StreamDataBatch(dev, cursor, remaining,
                                                 dev->adc_capacity_stopped ? 1u : 0u);
+                            if (dev->pack_pos <= cursor) break;
+                            before = cursor;
+                        }
                     }
                 }
             }

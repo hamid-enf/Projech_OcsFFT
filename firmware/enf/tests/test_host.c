@@ -4392,6 +4392,9 @@ static void r661_ring_lap_bench(void)
     feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 60u, payload, n);
     feed_cmd(ENF_CMD_START, 61u, NULL, 0u);
     capture_reset();
+    /* A bounded but nonzero clock cost per read leaves room for three
+     * batches, still fewer than the 8192-sample producer lap. */
+    mock_now_advance_us = 500ull;
 
     for (lap = 0; lap < 40; lap++) {
         /* the DMA writes one whole lap before the main loop looks again */
@@ -4407,9 +4410,9 @@ static void r661_ring_lap_bench(void)
                 overruns++;
             }
         }
-        /* One poll per 8192-sample lap can send at most TWO 2048-sample
-         * batches. The ring is still outrun, so the overwrite path is
-         * exercised even with bounded catch-up enabled. */
+        /* The 1.5 ms time guard cuts this poll after three 2048-sample
+         * batches. The ring is still outrun and the overwrite path is
+         * exercised even with bounded multi-batch catch-up enabled. */
         for (poll = 0; poll < 1; poll++) {
             mock_now_us += 500ull;
             ENF_Poll(&dev);
@@ -4460,6 +4463,7 @@ static void r661_ring_lap_bench(void)
                  == dev.pack_pos - (s_before + d_before));
     }
 
+    mock_now_advance_us = 0ull;
     engine_detach_wide();
 }
 
@@ -4516,10 +4520,26 @@ static void adc_bounded_catchup_bench(void)
     check("ADC catch-up: TX backpressure holds cursor and emits no second batch",
           dev.sent == 0u && dev.pack_pos == 0u && dev.dropped == 0u);
     ENF_Poll(&dev);
-    check("ADC catch-up: retry delivers original grid, bounded to two batches",
-          dev.sent > ENF_POLL_BATCH_MAX
-          && dev.sent <= 2u * ENF_POLL_BATCH_MAX
+    check("ADC catch-up: retry delivers original grid across three batches",
+          dev.sent == 3u * ENF_POLL_BATCH_MAX
           && dev.pack_pos == dev.sent && dev.dropped == 0u);
+    engine_detach_wide();
+
+    dev_reset();
+    engine_attach_wide();
+    mock_now_us = 1000ull;
+    mock_now_advance_us = 0ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 74u, payload, n);
+    feed_cmd(ENF_CMD_START, 75u, NULL, 0u);
+    capture_reset();
+    eng_w64_val = 5u * ENF_POLL_BATCH_MAX;
+    eng_lost64_val = 0u;
+    ENF_Poll(&dev);
+    check("ADC catch-up: spare time services four batches, but not an unbounded fifth",
+          dev.sent == 4u * ENF_POLL_BATCH_MAX
+          && dev.pack_pos == dev.sent && dev.produced == eng_w64_val
+          && dev.dropped == 0u);
     engine_detach_wide();
 }
 
@@ -6834,9 +6854,9 @@ int main(void)
         ENF_Poll(&dev);
         check("engine: produced == the engine's write cursor (no time math)",
               dev.produced == 5000u && dev.dropped == 0u);
-        check("engine: bounded second batch repays backlog without losing the tail",
+        check("engine: bounded extra batches repay backlog without losing the tail",
               dev.sent > ENF_POLL_BATCH_MAX
-              && dev.sent <= 2u * ENF_POLL_BATCH_MAX
+              && dev.sent <= 5000u
               && dev.pack_pos == dev.sent && dev.produced == 5000u);
         {
             int found = 0;
