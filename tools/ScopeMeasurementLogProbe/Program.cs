@@ -1,0 +1,14 @@
+using System;using System.Globalization;using Enf.OcsFFT.Core.Signals;
+class TextBox{public string Text="";}class ComboBox{public int SelectedIndex=1;}class Label{public string Text="";}class FakeClock{public TimeSpan Elapsed=TimeSpan.FromSeconds(12.34);}enum MessageBoxButton{OK}enum MessageBoxImage{Warning}static class MessageBox{public static void Show(object owner,string text,string title,MessageBoxButton b,MessageBoxImage i){}}
+partial class Harness{
+ IeeePulseReport _ieee=new IeeePulseReport{MeanFrequencyHz=2};IeeeSpectralReport _spectral;MeasurementLog _log=new MeasurementLog();TextBox MinLimitBox=new TextBox(),MaxLimitBox=new TextBox();ComboBox LogTargetCombo=new ComboBox();Label StatusText=new Label();FakeClock _logClock=new FakeClock();void RefreshLogReadout(){}
+ public void SetLimits(string a,string b){MinLimitBox.Text=a;MaxLimitBox.Text=b;}public void Log(){AppendCurrentMeasurementsToLog(false);}public MeasurementLog LogObject{get{return _log;}}public void SetClock(double t){_logClock.Elapsed=TimeSpan.FromSeconds(t);}public string Status{get{return StatusText.Text;}}
+}
+class Program{static void Check(bool x,string s){Console.WriteLine((x?"PASS ":"FAIL ")+s);if(!x)Environment.ExitCode=1;}
+ static void Main(){var invalid=new Harness();invalid.SetLimits("1V","");invalid.Log();var rev=new Harness();rev.SetLimits("3","1");rev.Log();var valid=new Harness();valid.SetLimits("1","3");valid.Log();valid.SetClock(12.35);valid.Log();var log=new MeasurementLog();log.Add(0,"Rise (s)",1e-9,0,2e-9);string csv=log.ToCsv();Console.WriteLine("invalid count={0}, reversed count={1}, stamps={2:R},{3:R}, CSV={4}",invalid.LogObject.Entries.Count,rev.LogObject.Entries.Count,valid.LogObject.Entries[0].TimeSeconds,valid.LogObject.Entries[1].TimeSeconds,csv.Trim());
+#if BASELINE
+ Check(invalid.LogObject.Entries.Count==1&&invalid.LogObject.Entries[0].InLimits,"baseline malformed limit silently passes as unlimited");Check(rev.LogObject.Entries.Count==1,"baseline logs reversed bounds");Check(valid.LogObject.Entries[0].TimeSeconds==0&&valid.LogObject.Entries[1].TimeSeconds==1,"baseline row ordinal is mislabeled as seconds");Check(csv.Contains(",0,0,0,OK"),"baseline rounds nanosecond value and bound to zero");
+#else
+ Check(invalid.LogObject.Entries.Count==0&&invalid.Status.Contains("Log refused"),"invalid limits refuse automatic log visibly");Check(rev.LogObject.Entries.Count==0,"reversed bounds refused");Check(Math.Abs(valid.LogObject.Entries[0].TimeSeconds-12.34)<1e-7&&Math.Abs(valid.LogObject.Entries[1].TimeSeconds-12.35)<1e-7,"monotonic log event times replace row ordinals");string[] fields=csv.Split('\n')[1].Split(',');Check(double.Parse(fields[3],CultureInfo.InvariantCulture)==1e-9&&double.Parse(fields[5],CultureInfo.InvariantCulture)==2e-9,"nanosecond value and limit round-trip");
+#endif
+ }}

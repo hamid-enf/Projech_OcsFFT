@@ -28709,11 +28709,11 @@ VAL_ 300 Bbb 0 ""x"" ;
 
             string csv = log.ToCsv();
             string expectedCsv = "index,time_s,label,value,min_limit,max_limit,verdict\n"
-                + "0,0,Rise," + (8.0 / Fs).ToString("0.######", CultureInfo.InvariantCulture) + ",,0.0003,OK\n"
+                + "0,0,Rise," + (8.0 / Fs).ToString("G17", CultureInfo.InvariantCulture) + ",," + (0.0003).ToString("G17", CultureInfo.InvariantCulture) + ",OK\n"
                 + "1,0,Duty,0.5,0.5,0.5,OK\n"
-                + "2,1.25,\"Vmax, corner\",1.62,,1,ALARM\n";
+                + "2,1.25,\"Vmax, corner\"," + (1.62).ToString("G17", CultureInfo.InvariantCulture) + ",,1,ALARM\n";
             SelfTest.Check(csv == expectedCsv,
-                "log CSV: the exact file format - header, trimmed 6-decimal invariant numbers, empty limit fields, OK/ALARM verdict, comma labels quoted");
+                "log CSV: the exact file format - header, round-trip invariant numbers, empty limit fields, OK/ALARM verdict, comma labels quoted");
 
             int logRefusals = 0;
             TryDelegate(new Action(delegate { log.Add(0.0, "  ", 1.0, null, null); }), ref logRefusals);

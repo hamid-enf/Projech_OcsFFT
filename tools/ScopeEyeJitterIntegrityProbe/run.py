@@ -13,7 +13,7 @@ t=extract_method(u,'private static string FormatTime(')
 if a.baseline: v=''
 else:
  v=extract_method(u,'private static string FormatValue(')
- assert 'noise floor unavailable; corrected jitter unavailable' in u and 'FormatValue(eye.EyeWidthSeconds / ui * 100.0' in u
+ assert 'noise proxy unavailable; corrected estimate unavailable' in u and 'FormatValue(eye.EyeWidthSeconds / ui * 100.0' in u
 wrapper='using System;using System.Globalization; public static class UiFormat {public static string Time(double v){return FormatTime(v);} '+('public static string Value(double v){return FormatValue(v, "0.00");}' if not a.baseline else '')+t+v+'}'
 if a.native_lib_dir:env['LD_LIBRARY_PATH']=a.native_lib_dir+(':'+env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')
 with tempfile.TemporaryDirectory(prefix='scope-eye-jitter-') as d:

@@ -9,6 +9,6 @@ class Program{static int Main(){const int n=32768;var x=new double[n];for(int i=
 #if BASELINE
  if(q.IsValid)return 1;Console.WriteLine("PASS baseline rejects carrier above decimated Nyquist");
 #else
- if(q.IsValid)return 1;Console.WriteLine("PASS remaining limitation: carrier above decimated Nyquist is still refused");
+ if(!q.IsValid||Math.Abs(q.FittedFrequencyHz-384)>.01||Math.Abs(q.AmplitudePeak-1)>.01)return 1;Console.WriteLine("PASS long gate retains carrier above prior decimated Nyquist");
 #endif
  return 0;}}

@@ -568,7 +568,9 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Zero-based insertion index.</summary>
         public int Index;
 
-        /// <summary>Timestamp in seconds (the capture/gate time).</summary>
+        /// <summary>Timestamp in seconds, as supplied by the caller.
+        /// Measurement Suite supplies elapsed time since opening that window,
+        /// at log delivery; it is not a sample or capture timestamp.</summary>
         public double TimeSeconds;
 
         /// <summary>The measurement label (kept verbatim; CSV-quoted on export).</summary>
@@ -646,7 +648,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>
         /// The CSV file format:
         /// index,time_s,label,value,min_limit,max_limit,verdict — invariant
-        /// trimmed 6-decimal numbers, empty fields for unlimited limits,
+        /// round-trip invariant numbers, empty fields for unlimited limits,
         /// OK/ALARM verdict, labels quoted when they hold comma/quote/newline.
         /// </summary>
         public string ToCsv()
@@ -676,7 +678,9 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static string FormatNumber(double value)
         {
-            return value.ToString("0.######", CultureInfo.InvariantCulture);
+            // G17 is round-trip-safe even on older .NET Framework runtimes,
+            // where the legacy R formatter can fail for some doubles.
+            return value.ToString("G17", CultureInfo.InvariantCulture);
         }
 
         private static string CsvField(string label)

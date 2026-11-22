@@ -58,6 +58,29 @@ namespace Enf.OcsFFT.Core.Signals
     /// <summary>The spectral jitter decomposition.</summary>
     public static class JitterDecomposition
     {
+        /// <summary>Only a uniformly spaced ideal-edge sequence is suitable
+        /// for the edge-index FFT. Estimate its rate from edge timestamps,
+        /// not capture duration, which can include long idle portions.</summary>
+        public static bool TryUniformEdgeRate(double[] idealTimes, out double edgeRateHz)
+        {
+            edgeRateHz = double.NaN;
+            if (idealTimes == null || idealTimes.Length < 2) return false;
+            int n = idealTimes.Length;
+            double first = idealTimes[0], last = idealTimes[n - 1];
+            double step = (last - first) / (n - 1);
+            if (!(step > 0.0) || double.IsInfinity(step) || double.IsNaN(first) || double.IsInfinity(first)) return false;
+            for (int i = 1; i < n; i++)
+            {
+                double t = idealTimes[i];
+                if (double.IsNaN(t) || double.IsInfinity(t) || !(t > idealTimes[i - 1])) return false;
+                double expected = first + i * step;
+                double tolerance = 1e-7 * step + 1e-14 * Math.Abs(expected);
+                if (Math.Abs(t - expected) > tolerance) return false;
+            }
+            edgeRateHz = 1.0 / step;
+            return !double.IsInfinity(edgeRateHz);
+        }
+
         /// <summary>For irregular transitions, fit the measured TIE against
         /// the IDEAL timestamps of those transitions. A uniform FFT of only
         /// changed bits would falsely double the periodic frequency.</summary>

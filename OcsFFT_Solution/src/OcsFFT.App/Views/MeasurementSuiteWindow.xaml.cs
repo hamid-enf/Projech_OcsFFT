@@ -113,6 +113,8 @@ namespace Enf.OcsFFT.App.Views
         // generations; explicit reset retires already-running passes.
         private double[] _pendingStatsRawSamples;
         private long _statisticsResetEpoch;
+        // Elapsed time at logging, not a fabricated capture timestamp.
+        private readonly System.Diagnostics.Stopwatch _logClock = System.Diagnostics.Stopwatch.StartNew();
         /// <summary>Passes abandoned because a newer one started first.
         /// A dropped measurement is a fact the readout owes the operator.</summary>
         private long _measureDropped;
@@ -2451,14 +2453,17 @@ namespace Enf.OcsFFT.App.Views
         private void AppendCurrentMeasurementsToLog(bool showErrorDialog)
         {
             if (_ieee == null) return;
-            double? minLimit = ParseLimit(MinLimitBox);
-            double? maxLimit = ParseLimit(MaxLimitBox);
             int targetIdx = LogTargetCombo != null ? LogTargetCombo.SelectedIndex : 0;
-            double stampSec = _log.Entries.Count;
+            double stampSec = _logClock.Elapsed.TotalSeconds;
             int logged = 0;
+            double? minLimit, maxLimit;
 
             try
             {
+                minLimit = ParseLimit(MinLimitBox);
+                maxLimit = ParseLimit(MaxLimitBox);
+                if (minLimit.HasValue && maxLimit.HasValue && minLimit.Value > maxLimit.Value)
+                    throw new ArgumentException("Minimum limit must not exceed maximum limit.");
                 switch (targetIdx)
                 {
                     case 1: LogOne(stampSec, "Frequency (Hz)", _ieee.MeanFrequencyHz, minLimit, maxLimit, ref logged); break;
@@ -2489,6 +2494,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex)
             {
+                StatusText.Text = "Log refused: " + ex.Message;
                 if (showErrorDialog)
                 {
                     MessageBox.Show(this, ex.Message, "Log refused",
@@ -2522,13 +2528,13 @@ namespace Enf.OcsFFT.App.Views
 
         private static double? ParseLimit(TextBox box)
         {
+            string text = box == null ? "" : (box.Text ?? "").Trim();
+            if (text.Length == 0) return null;
             double value;
-            if (box != null && double.TryParse((box.Text ?? "").Trim(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out value))
-            {
-                return value;
-            }
-            return null;
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                || double.IsNaN(value) || double.IsInfinity(value))
+                throw new ArgumentException("Limits must be finite numbers or left blank.");
+            return value;
         }
 
         private void RefreshLogReadout()

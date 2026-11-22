@@ -350,7 +350,7 @@
 
                                 <TextBlock Grid.Row="2" Text="SFDR / Spur:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
                                            ToolTip="Spurious-Free Dynamic Range (dBc) and dominant non-carrier spur frequency." />
-                                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="SfdrSpurText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="SfdrSpurText" ToolTip="SFDR compares window-lobe powers and assumes the spur is isolated; nearby noise or another tone can contaminate its lobe. Spur frequency falls back to the FFT bin when interpolation fails." FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
 
                                 <TextBlock Grid.Row="3" Text="Carrier / FFT:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
                                 <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SpectralMetaText" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="—" Margin="0,2" TextWrapping="Wrap" />
@@ -385,7 +385,7 @@
 
                                 <TextBlock Grid.Row="3" Text="1057 Sine-Fit:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
                                            ToolTip="IEEE Std 1057-2017 Clause 4.1 4-Parameter Matrix Least-Squares Sine-Fit (accurate even on non-integer short gates without FFT leakage)." />
-                                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SineFitText" FontFamily="Consolas" Foreground="#FF8CE99A" Text="—" Margin="0,2" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SineFitText" ToolTip="The bounded frequency search assumes a stable near-sinusoidal carrier and a useful frequency hint; multitone or nonstationary records can converge to another minimum." FontFamily="Consolas" Foreground="#FF8CE99A" Text="—" Margin="0,2" TextWrapping="Wrap" />
 
                                 <TextBlock Grid.Row="4" Text="Dual-CH Δφ/Δt:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
                                            ToolTip="Quadrature lock-in Phase Difference Δφ°, Propagation Delay Δt, Gain (dB), and Pearson Correlation r vs selected Reference channel." />
@@ -563,7 +563,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Metric:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
                                     <ComboBox x:Name="LogTargetCombo" Grid.Column="1" SelectedIndex="0"
-                                              ToolTip="Choose which IEEE / JEDEC / Spectral measurement(s) to append and test against Min/Max pass-fail limits.">
+                                              ToolTip="Choose which IEEE / JEDEC / Spectral measurement(s) to append and test against Min/Max pass-fail limits. CSV time_s is elapsed time since this window opened, measured when the entry is logged, not the capture timestamp.">
                                         <ComboBoxItem Content="All Core Pulse Metrics" IsSelected="True" />
                                         <ComboBoxItem Content="Frequency (Hz)" />
                                         <ComboBoxItem Content="Period (s)" />

@@ -335,6 +335,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Signed per-edge errors, seconds (edge time − fitted
         /// ideal slot).</summary>
         public double[] TieSeconds = new double[0];
+        /// <summary>Fitted ideal time of each corresponding edge, seconds.</summary>
+        public double[] IdealEdgeTimesSeconds = new double[0];
         /// <summary>1-sigma jitter of the edges.</summary>
         public double RmsSeconds = double.NaN;
         /// <summary>max − min.</summary>
@@ -470,17 +472,20 @@ namespace Enf.OcsFFT.Core.Signals
             double phi = Math.Atan2(ss, sc) / (2.0 * Math.PI) * ui;
 
             var tie = new double[edges.Count];
+            var idealTimes = new double[edges.Count];
             double min = double.MaxValue, max = double.MinValue, sumSq = 0;
             for (int i = 0; i < edges.Count; i++)
             {
                 double t = edges[i] / fs;
                 double k = Math.Round((t - phi) / ui);
-                tie[i] = t - (phi + k * ui);
+                idealTimes[i] = phi + k * ui;
+                tie[i] = t - idealTimes[i];
                 if (tie[i] < min) min = tie[i];
                 if (tie[i] > max) max = tie[i];
                 sumSq += tie[i] * tie[i];
             }
             report.TieSeconds = tie;
+            report.IdealEdgeTimesSeconds = idealTimes;
             report.MinSeconds = min;
             report.MaxSeconds = max;
             report.PeakToPeakSeconds = max - min;

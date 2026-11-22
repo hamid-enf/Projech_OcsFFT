@@ -401,7 +401,7 @@ namespace Enf.OcsFFT.App.Views
                     "eye height  " + FormatValue(eye.EyeHeightV, "0.000") + " V"
                     + "      eye width  " + FormatValue(eye.EyeWidthSeconds / ui * 100.0, "0.0") + " %UI"
                     + " (" + FormatTime(eye.EyeWidthSeconds) + ")"
-                    + "      bit rate  " + FormatHz(bitRate) + (cdrLocked ? " [CDR locked]" : "")
+                    + "      bit rate  " + FormatHz(bitRate) + (cdrLocked ? " [CDR estimate; run-length ambiguity]" : "")
                     + "\r\nTIE edges   " + tie.EdgeCount.ToString("N0", CultureInfo.InvariantCulture)
                     + "      TIE rms  " + FormatTime(tie.RmsSeconds)
                     + " (" + FormatValue(tie.RmsSeconds / ui * 100.0, "0.00") + " %UI)"
@@ -414,17 +414,17 @@ namespace Enf.OcsFFT.App.Views
                     // jitter on a perfectly clean clock — the number
                     // above is the sum of the signal and the instrument
                     // until this line separates them.
-                    + "\r\nedge floor  " + FormatTime(tie.FloorSeconds)
+                    + "\r\nnoise proxy " + FormatTime(tie.FloorSeconds)
                     + " = " + (double.IsNaN(tie.EdgeNoiseVoltsRms) ? "?"
                         : (tie.EdgeNoiseVoltsRms * 1e3).ToString("0.###", CultureInfo.InvariantCulture)) + " mV rms"
                     + " / " + (double.IsNaN(tie.SlewVoltsPerSecond) ? "?"
                         : (tie.SlewVoltsPerSecond * 1e-9).ToString("0.###", CultureInfo.InvariantCulture)) + " V/ns"
                     + (double.IsNaN(tie.FloorSeconds)
-                        ? "      noise floor unavailable; corrected jitter unavailable"
+                        ? "      noise proxy unavailable; corrected estimate unavailable"
                         : tie.ExceedsFloor
-                            ? ("      signal jitter " + FormatTime(tie.TrueRmsSeconds)
-                                + " (reading with the floor removed in quadrature)")
-                            : "      READING IS AT OR BELOW ITS OWN FLOOR \u2014 this is the instrument, not the clock")
+                            ? ("      model-corrected estimate " + FormatTime(tie.TrueRmsSeconds)
+                                + " (independent noise assumed; not proof of signal jitter)")
+                            : "      reading at or below noise proxy; signal/instrument contributions are unresolved")
                     + "      [grid T/\u221a12 = " + FormatTime(tie.QuantizationFloorSeconds)
                     + ", not a floor here: the crossings are interpolated]"
                     + "\r\nDual-Dirac  RJ rms  " + FormatTime(dd.RjRmsSeconds)
@@ -483,12 +483,19 @@ namespace Enf.OcsFFT.App.Views
                 {
                     try
                     {
-                        double edgeRate = tie.EdgeCount / (_samples.Length / (double)_fs);
-                        JitterSplit split = JitterDecomposition.Analyze(tie.TieSeconds, edgeRate);
-                        StatsText.Text +=
-                            "\r\nspectral    RJ " + FormatTime(split.RjSeconds)
-                            + "      PJ " + FormatTime(split.PjRmsSeconds) + " @ " + FormatHz(split.PjFrequencyHz)
-                            + "      TJ rms " + FormatTime(split.TjRmsSeconds);
+                        double edgeRate;
+                        if (JitterDecomposition.TryUniformEdgeRate(tie.IdealEdgeTimesSeconds, out edgeRate))
+                        {
+                            JitterSplit split = JitterDecomposition.Analyze(tie.TieSeconds, edgeRate);
+                            StatsText.Text +=
+                                "\r\nspectral    RJ " + FormatTime(split.RjSeconds)
+                                + "      PJ " + FormatTime(split.PjRmsSeconds) + " @ " + FormatHz(split.PjFrequencyHz)
+                                + "      TJ rms " + FormatTime(split.TjRmsSeconds);
+                        }
+                        else
+                        {
+                            StatsText.Text += "\r\nspectral    unavailable: transition times are not uniformly spaced";
+                        }
                     }
                     catch (ArgumentException)
                     {

@@ -1148,7 +1148,36 @@ namespace Enf.OcsFFT.Core.Signals
             double carrierDb = spec.LobeFitAmplitude > 0.0
                 ? (20.0 * Math.Log10(spec.LobeFitAmplitude))
                 : (spec.Db != null && peak < spec.Db.Length ? spec.Db[peak] : 0.0);
-            double sfdrDb = spurBin > 0 ? Math.Max(0.0, carrierDb - spurDb) : 140.0;
+            // A raw spur-bin height suffers window scalloping for an
+            // off-bin tone. Apply the same window-matched interpolation
+            // used for the carrier when both neighbouring bins exist.
+            double spurDelta = 0.0;
+            if (spurBin > 0 && spurBin < bins - 1)
+            {
+                double fittedSpur;
+                double delta = PeakInterpolation.EstimateDeltaWindowMatched(
+                    spec.Re, spec.Im, spurBin, WindowFunctions.Coefficients(WindowKind.BlackmanHarris), true, out fittedSpur);
+                if (fittedSpur > 0.0 && !double.IsInfinity(fittedSpur))
+                {
+                    spurDelta = delta;
+                }
+            }
+            // Compare total window-lobe power to the carrier lobe, not a
+            // single scalloped bin. This assumes a resolvable isolated spur;
+            // nearby tones/noise can contaminate the same pocket.
+            double pSpur = 0.0;
+            if (spurBin > 0)
+            {
+                int spurLo = Math.Max(dcPocket + 1, spurBin - guard);
+                int spurHi = Math.Min(bins - 1, spurBin + guard);
+                for (int k = spurLo; k <= spurHi; k++)
+                {
+                    if (k >= sigLo && k <= sigHi) continue;
+                    double w = (k == bins - 1) ? 1.0 : 2.0;
+                    pSpur += w * (spec.Re[k] * spec.Re[k] + spec.Im[k] * spec.Im[k]);
+                }
+            }
+            double sfdrDb = pSpur > 0.0 ? Math.Max(0.0, 10.0 * Math.Log10(pSig / pSpur)) : 140.0;
 
             return new IeeeSpectralReport
             {
@@ -1163,7 +1192,7 @@ namespace Enf.OcsFFT.Core.Signals
                 ThdPercent = pHarm > 0.0 ? (100.0 * Math.Sqrt(pHarm / pSig)) : 0.0,
                 SnrDb = snrDb,
                 SfdrDb = sfdrDb,
-                SpurHz = spurBin > 0 ? (spurBin * sampleRateHz / fftN) : 0.0,
+                SpurHz = spurBin > 0 ? ((spurBin + spurDelta) * sampleRateHz / fftN) : 0.0,
                 NoiseFloorDb = spec.NoiseFloorDb - carrierDb
             };
         }
@@ -1701,10 +1730,13 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = i0; i <= i1; i++)
                 if (double.IsNaN(samples[i]) || double.IsInfinity(samples[i])) return empty;
 
-            // Cap matrix fit at 16,384 samples for crisp <2 ms interactive response
-            int stride = span > 16384 ? ((span + 16383) / 16384) : 1;
-            int m = (span + stride - 1) / stride;
-            double effFs = sampleRateHz / stride;
+            // Search on a bounded contiguous block at the original rate.
+            // Striding can alias another tone onto the carrier and can put
+            // a valid carrier above the decimated Nyquist limit.
+            int m = Math.Min(span, 8192);
+            int searchStart = i0 + (span - m) / 2;
+            int stride = 1;
+            double effFs = sampleRateHz;
 
             if (double.IsNaN(freqHintHz) || freqHintHz <= 0.0 || freqHintHz >= 0.49 * sampleRateHz)
             {
@@ -1721,42 +1753,76 @@ namespace Enf.OcsFFT.Core.Signals
             if (freqHintHz >= 0.49 * effFs) return empty;
 
             double df = Math.Max(0.5 * sampleRateHz / span, 0.02 * freqHintHz);
-            double fLo = Math.Max(1e-3, freqHintHz - df);
-            double fHi = Math.Min(0.485 * effFs, freqHintHz + df);
+            double lower = Math.Max(1e-3, freqHintHz - df);
+            double upper = Math.Min(0.485 * effFs, freqHintHz + df);
+            if (!(upper > lower)) return empty;
+            // The least-squares frequency objective is multimodal across a
+            // wide interval. Sample it at half a block Fourier bin before
+            // applying a local golden-section search around the best grid
+            // point; golden-section search alone assumes one minimum.
+            double targetStep = 0.5 * effFs / m;
+            int steps = Math.Max(1, (int)Math.Ceiling((upper - lower) / targetStep));
+            double gridStep = (upper - lower) / steps;
+            int best = 0;
+            double bestError = double.PositiveInfinity;
+            double a, b, c;
+            for (int j = 0; j <= steps; j++)
+            {
+                double freq = lower + j * gridStep;
+                double error = Solve3ParamSineFit(samples, searchStart, stride, m, effFs, freq, out a, out b, out c);
+                if (error < bestError) { bestError = error; best = j; }
+            }
+            if (double.IsInfinity(bestError) || double.IsNaN(bestError)) return empty;
+            double fLo = lower + Math.Max(0, best - 1) * gridStep;
+            double fHi = lower + Math.Min(steps, best + 1) * gridStep;
             const double invPhi = 0.6180339887498949;
-
             double f1 = fHi - invPhi * (fHi - fLo);
             double f2 = fLo + invPhi * (fHi - fLo);
-            double a, b, c;
-            double ssr1 = Solve3ParamSineFit(samples, i0, stride, m, effFs, f1, out a, out b, out c);
-            double ssr2 = Solve3ParamSineFit(samples, i0, stride, m, effFs, f2, out a, out b, out c);
-
+            double ssr1 = Solve3ParamSineFit(samples, searchStart, stride, m, effFs, f1, out a, out b, out c);
+            double ssr2 = Solve3ParamSineFit(samples, searchStart, stride, m, effFs, f2, out a, out b, out c);
             for (int iter = 0; iter < 28; iter++)
             {
                 if (ssr1 < ssr2)
                 {
-                    fHi = f2;
-                    f2 = f1;
-                    ssr2 = ssr1;
+                    fHi = f2; f2 = f1; ssr2 = ssr1;
                     f1 = fHi - invPhi * (fHi - fLo);
-                    ssr1 = Solve3ParamSineFit(samples, i0, stride, m, effFs, f1, out a, out b, out c);
+                    ssr1 = Solve3ParamSineFit(samples, searchStart, stride, m, effFs, f1, out a, out b, out c);
                 }
                 else
                 {
-                    fLo = f1;
-                    f1 = f2;
-                    ssr1 = ssr2;
+                    fLo = f1; f1 = f2; ssr1 = ssr2;
                     f2 = fLo + invPhi * (fHi - fLo);
-                    ssr2 = Solve3ParamSineFit(samples, i0, stride, m, effFs, f2, out a, out b, out c);
+                    ssr2 = Solve3ParamSineFit(samples, searchStart, stride, m, effFs, f2, out a, out b, out c);
                 }
             }
-
+            double seed = 0.5 * (fLo + fHi);
+            // Refine within one full-gate main lobe around the block seed.
+            // A frequency search has no global-optimum guarantee for an
+            // arbitrary multitone/nonstationary input.
+            double halfBin = 0.5 * sampleRateHz / span;
+            fLo = Math.Max(lower, seed - halfBin);
+            fHi = Math.Min(upper, seed + halfBin);
+            f1 = fHi - invPhi * (fHi - fLo);
+            f2 = fLo + invPhi * (fHi - fLo);
+            ssr1 = Solve3ParamSineFit(samples, i0, 1, span, sampleRateHz, f1, out a, out b, out c);
+            ssr2 = Solve3ParamSineFit(samples, i0, 1, span, sampleRateHz, f2, out a, out b, out c);
+            for (int iter = 0; iter < 24; iter++)
+            {
+                if (ssr1 < ssr2)
+                {
+                    fHi = f2; f2 = f1; ssr2 = ssr1;
+                    f1 = fHi - invPhi * (fHi - fLo);
+                    ssr1 = Solve3ParamSineFit(samples, i0, 1, span, sampleRateHz, f1, out a, out b, out c);
+                }
+                else
+                {
+                    fLo = f1; f1 = f2; ssr1 = ssr2;
+                    f2 = fLo + invPhi * (fHi - fLo);
+                    ssr2 = Solve3ParamSineFit(samples, i0, 1, span, sampleRateHz, f2, out a, out b, out c);
+                }
+            }
             double fBest = 0.5 * (fLo + fHi);
-            // The stride is only a frequency-search shortcut. Fitting and
-            // scoring the final coefficients on that decimated grid can
-            // alias an unobserved high-frequency spur into the fundamental
-            // and falsely report near-zero distortion. Evaluate the entire
-            // requested gate at the original sample rate once.
+            // Fit and score coefficients on the full requested gate.
             double ssrBest = Solve3ParamSineFit(samples, i0, 1, span, sampleRateHz, fBest, out a, out b, out c);
             if (double.IsInfinity(ssrBest) || double.IsNaN(ssrBest)) return empty;
 
