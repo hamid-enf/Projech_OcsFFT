@@ -121,6 +121,24 @@ namespace Enf.OcsFFT.App
 
         private static void AutoSweepBounds()
         {
+            // A 5M-code record with many trigger fires cannot allocate a
+            // list/marker per hit; the visible window receives at most one
+            // true fire per display bin. The outside record is counted only.
+            int bins = 1024;
+            var occupied = new bool[bins];
+            int plotted = 0;
+            for (int i = 0; i < 5000000; i++)
+            {
+                int bucket = Enf.OcsFFT.App.Views.OscilloscopeWindow.SearchVisibleBucket(
+                    i, 1000000, 2000000, bins);
+                if (bucket >= 0 && !occupied[bucket]) { occupied[bucket] = true; plotted++; }
+            }
+            CoreSelfTest.Check(plotted == bins
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.SearchVisibleBucket(999999, 1000000, 2000000, bins) == -1
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.SearchVisibleBucket(1000000, 1000000, 2000000, bins) == 0
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.SearchVisibleBucket(2999999, 1000000, 2000000, bins) == bins - 1
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.SearchVisibleBucket(3000000, 1000000, 2000000, bins) == -1,
+                "dense whole-record trigger search covers every displayed bin with bounded markers and never shifts offscreen fires into view");
             double left = double.PositiveInfinity, right = double.NegativeInfinity;
             Enf.OcsFFT.App.Views.OscilloscopeWindow.ExtendAutoSweepBounds(
                 128, 127, 1000, ref left, ref right);
@@ -316,7 +334,7 @@ namespace Enf.OcsFFT.App
             bool groupCentreStable = false, historySpan = false, runReset = false;
             bool wrappedTiles = false, tailWitness = false, shortGapBucket = false;
             bool trimmedEpochFit = false, parametricRetired = false, staticSnapshotOwned = false;
-            bool triggeredDeskew = false;
+            bool triggeredDeskew = false, sparseDeskew = false;
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -541,6 +559,30 @@ namespace Enf.OcsFFT.App
                         && Math.Abs(skewMin - 0.003) < 1e-12
                         && Math.Abs(skewMax - 0.005) < 1e-12;
 
+                    var sparseChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    var sparseX = new[] { 0.0, 0.001, 0.002 };
+                    sparseChart.SetLineSkew(0, 0.002);
+                    sparseChart.SetCaptureSparseData(0, sparseX, new[] { 1.0, 2.0, 3.0 });
+                    object sparseLine = ((Array)linesField.GetValue(sparseChart)).GetValue(0);
+                    var sparsePixels = (double[])sparseLine.GetType().GetField("ParamX").GetValue(sparseLine);
+                    sparseChart.SetLineSkew(0, 0.003);
+                    sparseChart.ZoomExtents();
+                    sparseDeskew = !object.ReferenceEquals(sparsePixels, sparseX)
+                        && Math.Abs(sparseX[1] - 0.001) < 1e-12
+                        && Math.Abs(sparsePixels[1] - 0.004) < 1e-12
+                        && sparseChart.TryGetVisibleXRange(out skewMin, out skewMax)
+                        && Math.Abs(skewMin - 0.003) < 1e-12
+                        && Math.Abs(skewMax - 0.005) < 1e-12;
+                    sparseChart.SetCaptureTraceData(0, new[] { 1.0, 2.0, 3.0 }, 1000,
+                        0.0, 32, new[] { 2 });
+                    var gapX = (double[])sparseLine.GetType().GetField("ParamX").GetValue(sparseLine);
+                    sparseDeskew = sparseDeskew && gapX.Length > 0
+                        && Math.Abs(gapX[0] - 0.003) < 1e-12;
+                    sparseChart.SetParametricData(0, new[] { 10.0, 11.0 }, new[] { 1.0, 2.0 });
+                    sparseChart.SetLineSkew(0, 0.004);
+                    var xyX = (double[])sparseLine.GetType().GetField("ParamX").GetValue(sparseLine);
+                    sparseDeskew = sparseDeskew && xyX[0] == 10.0;
+
                     // Non-multiple-of-64 physical ring: wrap its head and
                     // cover a partial last tile; no stale/out-of-range tile.
                     var wrapChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
@@ -640,6 +682,8 @@ namespace Enf.OcsFFT.App
                 "default static chart pixels own an exact-length snapshot rather than a reused Transform buffer, matching the cursor mirror");
             CoreSelfTest.Check(triggeredDeskew,
                 "static triggered trace, cursor epoch and X bounds inherit initial deskew and all move with a later deskew knob change");
+            CoreSelfTest.Check(sparseDeskew,
+                "sparse and gap-aware time-axis pixels and bounds follow deskew without mutating source X, while generic XY X remains unchanged");
             CoreSelfTest.Check(wrappedTiles,
                 "non-64-aligned ring wrap preserves exact extrema across physical tile boundaries");
             CoreSelfTest.Check(tailWitness,

@@ -1909,6 +1909,13 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 RefreshVerticalIfIdle();   // the stopped/triggered redraw path (the R68 law)
+                // The sample window is unchanged, but its screen X origin
+                // moved. Retire marks on the old origin and refresh the
+                // sticky live search against the newly positioned trace.
+                if (SearchStatusText != null && (TrigChannelCombo == null
+                        || Math.Max(0, TrigChannelCombo.SelectedIndex) == ch)
+                    && (_searchHasDisplayedResult || _liveSearchBusy || _liveSearchPending))
+                    RefreshOrInvalidateSearchForNewWindow(false);
             }
         }
 
@@ -3188,6 +3195,7 @@ namespace Enf.OcsFFT.App.Views
                 // rejects NaN with the same zero the out-of-range values
                 // already get (the knob's existing honest contract).
                 if (!(skewNs >= -1e6 && skewNs <= 1e6)) skewNs = 0;
+                double oldSkew = _chanSkew[ch];
                 _chanSkew[ch] = skewNs * 1e-9;
                 // R3-1 (the audit's live-deskew round): the knob goes
                 // STRAIGHT to the chart's label — every epoch's X0 moves
@@ -3198,6 +3206,10 @@ namespace Enf.OcsFFT.App.Views
                 // grid — an epoch split one way, a backward drop the
                 // other (the calibration knob could LOSE data).
                 ScopeChart.SetLineSkew(ch, _chanSkew[ch]);
+                if (oldSkew != _chanSkew[ch] && SearchStatusText != null
+                    && (TrigChannelCombo == null || Math.Max(0, TrigChannelCombo.SelectedIndex) == ch)
+                    && (_searchHasDisplayedResult || _liveSearchBusy || _liveSearchPending))
+                    RefreshOrInvalidateSearchForNewWindow(false);
                 if (DisplayHint != null)
                 {
                     DisplayHint.Text = "CH" + (ch + 1) + " deskew: " + skewNs.ToString("0.###", CultureInfo.InvariantCulture)
@@ -14522,10 +14534,13 @@ namespace Enf.OcsFFT.App.Views
         private bool _searchHasDisplayedResult;
         private string _searchCriteria;   // R665 (B12): the question the marks on screen answer
         private int _searchGeneration;    // R665 (B12): the worker's R282i supersession guard
+        private int _searchWorkerGeneration; // UI-owned busy lease: only its worker may release it
+        private const int SearchMaxVisibleMarkers = 1024;
         private bool _liveSearchActive;   // Sticky/live Mark-all across incoming triggered windows
         private volatile bool _liveSearchBusy;
         private volatile bool _liveSearchPending;
         private long _lastLiveSearchTicks;
+        private bool _searchCadenceScheduled; // one UI timer for a deferred, worker-free refresh
         private bool _suppressAutoSeed;
         private bool _suppressTriggerApply;
         private string _lastFitSummaryNote;
@@ -14569,7 +14584,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (!immediate && (_liveSearchBusy || MonoClock.MsBetween(_lastLiveSearchTicks, nowTicks) < 120.0))
                 {
+                    // The new glass must not retain old marks while the
+                    // old worker scans or the cadence gate waits. Its late
+                    // callback will start one scan for the newest window.
+                    InvalidateSearchForNewWindow();
                     _liveSearchPending = true;
+                    // A cadence-only deferral has no worker callback to
+                    // wake it. In Single mode there may be no next capture.
+                    // Coalesce refreshes into one timer against the latest
+                    // window; a busy worker instead owns the eventual wakeup.
+                    if (!_liveSearchBusy) SchedulePendingSearchRefresh();
                     return;
                 }
                 _liveSearchPending = false;
@@ -14579,6 +14603,27 @@ namespace Enf.OcsFFT.App.Views
             }
             _liveSearchPending = false;
             InvalidateSearchForNewWindow();
+        }
+
+        private void SchedulePendingSearchRefresh()
+        {
+            if (_searchCadenceScheduled) return;
+            _searchCadenceScheduled = true;
+            Task.Delay(120).ContinueWith(_ => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _searchCadenceScheduled = false;
+                if (!_liveSearchPending || _liveSearchBusy || !_liveSearchActive
+                    || _displayHold || DisplayMode != 0 || !_deepWindowFullRate
+                    || (_running && !_triggerMode)) return;
+                if (MonoClock.MsBetween(_lastLiveSearchTicks, MonoClock.Ticks) < 120.0)
+                {
+                    SchedulePendingSearchRefresh();
+                    return;
+                }
+                _liveSearchPending = false;
+                _lastLiveSearchTicks = MonoClock.Ticks;
+                StartSearchScan(true);
+            })));
         }
 
         // Marks belong to the shown sample window, not merely the time axis.
@@ -14604,10 +14649,11 @@ namespace Enf.OcsFFT.App.Views
                 StartSearchScan(true);
                 return;
             }
-            if (!_searchHasDisplayedResult) return;
+            if (!_searchHasDisplayedResult && !_liveSearchBusy) return;
             string now = SearchCriteriaFingerprint();
             if (now == null || now == _searchCriteria) return;
-            _searchGeneration++;   // R665: an in-flight scan of the OLD criteria never lands
+            _searchGeneration++;   // an in-flight scan of the OLD criteria never lands
+            _liveSearchBusy = _liveSearchPending = false;
             _searchHasDisplayedResult = false;
             _searchCriteria = null;
             if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
@@ -14646,11 +14692,28 @@ namespace Enf.OcsFFT.App.Views
         private void RefuseTriggerSearch(string reason)
         {
             // A refusal must not leave earlier marks looking like a result
-            // for the current file, trigger or zone.
+            // for the current file, trigger or zone. Retire its queued
+            // worker too: otherwise a late successful callback can repaint
+            // old marks AFTER the refusal was shown.
+            _searchGeneration++;
+            _liveSearchBusy = false;
+            _liveSearchPending = false;
             _searchHasDisplayedResult = false;
+            _searchCriteria = null;
             if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
             if (SearchStatusText != null) SearchStatusText.Text = "Search: " + reason;
             if (ConfigHint != null) ConfigHint.Text = "Search refused: " + reason;
+        }
+
+        // Use retained-sample indices rather than rounded doubles to decide
+        // whether a hit belongs on the current display. One true fire per
+        // visible bin preserves coverage across the whole window while the
+        // UI allocation stays bounded even for millions of dense hits.
+        internal static int SearchVisibleBucket(long fire, int viewStart, int viewLength, int buckets)
+        {
+            long relative = fire - (long)viewStart;
+            if (relative < 0 || relative >= viewLength || viewLength <= 0 || buckets <= 0) return -1;
+            return (int)(relative * buckets / viewLength);
         }
 
         private void OnSearchMarkAll(object sender, RoutedEventArgs e)
@@ -14873,14 +14936,28 @@ namespace Enf.OcsFFT.App.Views
             // retires the delivery instead of drawing marks for a trace
             // that is no longer on screen.
             int generation = ++_searchGeneration;
+            string question = SearchCriteriaFingerprint();
+            _searchCriteria = question; // also identify an in-flight (not yet drawn) answer
             long scanned = scan.LongLength;
-            double t0 = _lastWindowT0 + XPosSeconds(searchChannel);
+            // The viewport's left edge can be the UNION of unequal CH1/CH2
+            // windows; it is not the selected channel's sample-zero time.
+            // For a stopped redraw, the trigger's index within the slice
+            // is frozenPre minus drawnStart. File windows instead own their
+            // local t0 and do not apply the live X-position knob.
+            double viewT0 = !_running && _loadedCapture != null
+                ? _lastWindowT0
+                : -((double)_frozenPre[searchChannel] - scanOffset) / fs
+                    + XPosSeconds(searchChannel) + _displayGroupCenterSeconds;
+            double t0 = viewT0
+                + (_chanSkew != null && searchChannel < _chanSkew.Length
+                    ? _chanSkew[searchChannel] : 0.0);
             int viewLength = view.Length;
             // R664's zone-in-VOLTS law, unchanged, now evaluated on the
             // worker: `scan` is the coupled display volts every other
             // consumer judges (ApplyChannelFrontEnd ran in place at
             // capture time, the R260 law), NOT Transform()'s divisions.
             double[] displayView = scan;
+            _searchWorkerGeneration = generation;
             _liveSearchBusy = true;
             if (!isLiveRefresh)
             {
@@ -14892,65 +14969,50 @@ namespace Enf.OcsFFT.App.Views
                 var result = new SearchScanResult();
                 try
                 {
-                    var fires = new List<long>();
+                    var onScreen = new List<double>(Math.Min(viewLength, SearchMaxVisibleMarkers));
+                    var occupied = new bool[SearchMaxVisibleMarkers];
+                    var zones = zoneOn ? new List<MaskSegment> {
+                        new MaskSegment { StartSeconds = zs, EndSeconds = ze,
+                            MinValue = zmin, MaxValue = zmax }
+                    } : null;
                     for (long i = 0; i < scanned; i++)
                     {
+                        // Superseded scans must not keep burning through a
+                        // multi-million-code record after a new capture.
+                        if ((i & 4095) == 0 && Volatile.Read(ref _searchGeneration) != generation)
+                            break;
                         if (pairedTrigger != null)
                             pairedTrigger.SetData(dataScan[(int)i]);
                         // R182: the REPORTED position, not the confirming sample.
-                        long hit = segmented.Feed(i, displayView[(int)i]);
-                        if (hit >= 0) fires.Add(hit);
-                    }
-                    var times = new List<double>();
-                    if (zoneOn)
-                    {
-                        var zones = new List<MaskSegment>();
-                        zones.Add(new MaskSegment
-                        {
-                            StartSeconds = zs,
-                            EndSeconds = ze,
-                            MinValue = zmin,
-                            MaxValue = zmax
-                        });
-                        foreach (long fire in fires)
+                        long fire = segmented.Feed(i, displayView[(int)i]);
+                        if (fire < 0) continue;
+                        if (zoneOn)
                         {
                             int first, last;
                             segmented.BoundsAt((int)fire, out first, out last);
                             if (!segmented.ZoneWithinSegment((int)fire, zs, ze, fs))
                             {
-                                // Both zone modes are indeterminate when the
-                                // requested span crosses a declared gap.
                                 result.IncompleteZones++;
                                 continue;
                             }
-                            if (ZoneTrigger.Qualifies(displayView, fs, zones, condition,
+                            if (!ZoneTrigger.Qualifies(displayView, fs, zones, condition,
                                     (int)fire, first, last))
-                                times.Add(t0 + (fire - scanOffset) / fs);
-                            else
+                            {
                                 result.Vetoed++;
+                                continue;
+                            }
                         }
-                    }
-                    else
-                    {
-                        foreach (long fire in fires)
-                        {
-                            times.Add(t0 + (fire - scanOffset) / fs);
-                        }
-                        result.Vetoed = 0;
-                    }
-                    // The viewport split: a record-domain scan finds fires
-                    // the chart has no X for. They are reported, never
-                    // dropped and never drawn at a wrong time.
-                    double tFirst = t0 - 0.5 / fs;
-                    double tLast = t0 + (viewLength - 0.5) / fs;
-                    var onScreen = new List<double>();
-                    foreach (double t in times)
-                    {
-                        if (t >= tFirst && t <= tLast) onScreen.Add(t);
-                        else result.OffScreen++;
+                        result.Total++;
+                        // Whole-record fires outside the displayed slice
+                        // are counted but never re-zeroed into false marks.
+                        int bucket = SearchVisibleBucket(fire, scanOffset, viewLength,
+                            SearchMaxVisibleMarkers);
+                        if (bucket < 0) { result.OffScreen++; continue; }
+                        if (occupied[bucket]) { result.OmittedMarkers++; continue; }
+                        occupied[bucket] = true;
+                        onScreen.Add(t0 + (fire - scanOffset) / fs);
                     }
                     result.Times = onScreen.ToArray();
-                    result.Total = times.Count;
                 }
                 catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
                 {
@@ -14958,8 +15020,27 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (generation != _searchGeneration) return;   // superseded, cannot clear a newer scan's busy flag
+                    if (generation != _searchWorkerGeneration) return; // a newer worker owns busy
                     _liveSearchBusy = false;
+                    if (generation != _searchGeneration)
+                    {
+                        // This worker's marks were retired by a newer
+                        // window. If refresh was deferred while it ran,
+                        // start ONE scan against the newest window now.
+                        if (_liveSearchPending && _liveSearchActive && DisplayMode == 0
+                            && _deepWindowFullRate && (!_running || _triggerMode))
+                        {
+                            _liveSearchPending = false;
+                            _lastLiveSearchTicks = MonoClock.Ticks;
+                            StartSearchScan(true);
+                        }
+                        return;
+                    }
+                    if (question != SearchCriteriaFingerprint())
+                    {
+                        RefuseTriggerSearch("trigger/zone settings changed while scanning; mark again.");
+                        return;
+                    }
                     ApplySearchResult(result, fs, scan, searchChannel, seams.Length, scanned, viewLength);
                     if (_liveSearchPending && _liveSearchActive && DisplayMode == 0 && _deepWindowFullRate && (!_running || _triggerMode))
                     {
@@ -14979,6 +15060,7 @@ namespace Enf.OcsFFT.App.Views
             public double[] Times = new double[0];   // the ON-SCREEN fire times
             public int Total;                        // every qualified fire, viewport or not
             public int OffScreen;
+            public int OmittedMarkers; // visible fires sharing one bounded display bin
             public int Vetoed;
             public int IncompleteZones;
             public string Error;
@@ -15020,6 +15102,11 @@ namespace Enf.OcsFFT.App.Views
                           : "")
                       + ")"
                     : "' marked on the shown window")
+                + (result.OmittedMarkers > 0
+                    ? " (" + result.OmittedMarkers.ToString(CultureInfo.InvariantCulture)
+                      + " additional visible fire(s) counted but not drawn; one mark per display bin, max "
+                      + SearchMaxVisibleMarkers.ToString(CultureInfo.InvariantCulture) + ")"
+                    : "")
                 + (result.Vetoed > 0
                     ? " (" + result.Vetoed.ToString(CultureInfo.InvariantCulture) + " vetoed by the zone)"
                     : "")
@@ -15282,6 +15369,8 @@ namespace Enf.OcsFFT.App.Views
             _liveSearchActive = false;
             UpdateSearchLiveBadge();
             _searchGeneration++;   // R665: Clear also cancels a scan still running
+            _liveSearchPending = false;
+            _liveSearchBusy = false;
             _searchHasDisplayedResult = false;
             _searchCriteria = null;
             ScopeChart.ClearPointMarkers("scope.search");

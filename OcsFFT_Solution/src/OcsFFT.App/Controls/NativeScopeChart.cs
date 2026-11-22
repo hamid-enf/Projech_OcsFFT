@@ -78,6 +78,7 @@ namespace Enf.OcsFFT.App.Controls
             // Parametric / CaptureTrace / CaptureSparse
             public double[] ParamX;
             public double[] ParamY;
+            public bool TimeAxisSkew; // capture/file time axis, not XY volts or generic parametric X
 
             // RollingEnvelope (reusable per-line bucket arrays; zero allocation per frame)
             public double[] BucketX;
@@ -639,6 +640,18 @@ namespace Enf.OcsFFT.App.Controls
                         _staticMaxX[line] += shift;
                     }
                 }
+                else if (lr.Kind == LineKind.Parametric && lr.TimeAxisSkew && lr.ParamX != null)
+                {
+                    // Gap-aware and sparse file views have X arrays, not a
+                    // uniform X0; move only genuine time-axis projections.
+                    for (int i = 0; i < lr.ParamX.Length; i++)
+                        if (!double.IsNaN(lr.ParamX[i])) lr.ParamX[i] += shift;
+                    if (_staticHasBounds[line])
+                    {
+                        _staticMinX[line] += shift;
+                        _staticMaxX[line] += shift;
+                    }
+                }
             }
             InvalidateTraces();
         }
@@ -753,7 +766,7 @@ namespace Enf.OcsFFT.App.Controls
                 Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets));
             var points = Enf.OcsFFT.Core.Capture.CaptureTraceProjection.Create(
                 samples, seams, sampleRateHz, t0Seconds, bucketBudget);
-            InstallParametric(line, points.X, points.Y);
+            InstallParametric(line, points.X, points.Y, true);
             return points.HiddenBuckets;
         }
 
@@ -785,7 +798,7 @@ namespace Enf.OcsFFT.App.Controls
                     safeY[i] = double.NaN;
                 }
             }
-            InstallParametric(line, xs, safeY);
+            InstallParametric(line, xs, safeY, true);
         }
 
         public void SetParametricData(int line, double[] xs, double[] ys)
@@ -801,6 +814,7 @@ namespace Enf.OcsFFT.App.Controls
             // live reference/mask overlay shares a rolling chart.
             InvalidateMirror(line);
             lr.Kind = LineKind.Parametric;
+            lr.TimeAxisSkew = false; // XY/generic parametric X has no time origin
             lr.StaticY = null;
             lr.BucketCount = 0;
             lr.ParamX = xs;
@@ -811,18 +825,30 @@ namespace Enf.OcsFFT.App.Controls
             InvalidateTraces();
         }
 
-        private void InstallParametric(int line, double[] xs, double[] ys)
+        private void InstallParametric(int line, double[] xs, double[] ys, bool timeAxis = false)
         {
             _streaming = false;
             var lr = _renderLines[line];
             lr.Kind = LineKind.Parametric;
+            lr.TimeAxisSkew = timeAxis;
             lr.StaticY = null; // release an old large uniform capture
             lr.BucketCount = 0;
-            lr.ParamX = xs;
+            // These projections are sampled at file/capture time, before the
+            // user's deskew. Own X so a knob update cannot mutate the caller's
+            // sparse index array (nor double-apply deskew on the next draw).
+            double[] displayX = xs;
+            if (timeAxis)
+            {
+                displayX = (double[])xs.Clone();
+                double skew = _lineUserSkewSeconds[line];
+                for (int i = 0; i < displayX.Length; i++)
+                    if (!double.IsNaN(displayX[i])) displayX[i] += skew;
+            }
+            lr.ParamX = displayX;
             lr.ParamY = ys;
             InvalidateMirror(line);
             _lastDrawnCoverage[line] = 0;
-            UpdateBoundsForParametric(line, xs, ys);
+            UpdateBoundsForParametric(line, displayX, ys);
             if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
             InvalidateTraces();
         }
