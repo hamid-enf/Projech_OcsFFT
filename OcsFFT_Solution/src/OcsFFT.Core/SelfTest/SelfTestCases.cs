@@ -3934,6 +3934,24 @@ namespace Enf.OcsFFT.Core
                     s11Poison.Rms.ToString("R", CultureInfo.InvariantCulture));
             }
 
+            {
+                var splitAtNan = new RunningMeasurements();
+                splitAtNan.Add(new double[] { 0, 1, 0, double.NaN, 1 });
+                SelfTest.Check(splitAtNan.Count == 4 && splitAtNan.Mean == 0.5
+                    && splitAtNan.FrequencyHz(1000) == 0.0,
+                    "scope continuity: a NaN cannot create a 500 Hz period across two separate epochs");
+                var gap = new RunningMeasurements();
+                gap.SetRecordWindow(8);
+                gap.Add(new double[] { 0, 1, 0 });
+                gap.MarkDiscontinuity();
+                gap.Add(new double[] { 1 });
+                SelfTest.Check(gap.Count == 1 && gap.Mean == 1 && gap.FrequencyHz(1000) == 0.0,
+                    "scope continuity: a wire seam retires old rolling moments and edge history");
+                gap.Add(new double[] { 0, 1, 0, 1, 0, 1, 0, 1, 0 });
+                SelfTest.Check(gap.Count == 8 && gap.FrequencyHz(1000) > 0,
+                    "scope continuity: rolling window configuration and frequency recovery survive a seam");
+            }
+
             // --------------------------------------------------------------
             // R282w: the analysis-table edge law ported to the LIVE counter
             // (his f/2 bench: the scope read exactly half the FFT's tone on
@@ -18035,8 +18053,19 @@ namespace Enf.OcsFFT.Core
                 var r125Env3 = new ScopeAcquisition.StreamEnvelope(8);
                 r125Env3.Process(new double[] { 1.0, 2.0 });
                 double[] r125Ride = r125Env3.Process(new double[] { double.NaN, double.NaN });
-                SelfTest.Check(r125AllNan && r125Ride.Length == 2 && r125Ride[0] == 1.0 && r125Ride[1] == 2.0,
-                    "R125/A-02 stream envelope: a window holding no finite sample emits NaN (R19's honest gap \u2014 the old code fabricated the default 0.0 or replayed a stale extremum); live samples still in the window still report");
+                SelfTest.Check(r125AllNan && r125Ride.Length == 2
+                    && double.IsNaN(r125Ride[0]) && double.IsNaN(r125Ride[1]),
+                    "stream envelope preserves a non-finite pair as a gap instead of replaying old extrema");
+
+                var gapAvg = new ScopeAcquisition.StreamAverager(4);
+                double[] avgGap = gapAvg.Process(new double[] { 2, double.NaN, 8 });
+                SelfTest.Check(avgGap[0] == 2 && double.IsNaN(avgGap[1]) && avgGap[2] == 8,
+                    "stream average preserves a NaN gap and seeds a new epoch after it");
+                var gapEnv = new ScopeAcquisition.StreamEnvelope(4);
+                double[] envGap = gapEnv.Process(new double[] { 2, 2, double.NaN, 4, 9, 9 });
+                SelfTest.Check(envGap.Length == 6 && double.IsNaN(envGap[2]) && double.IsNaN(envGap[3])
+                    && envGap[4] == 9 && envGap[5] == 9,
+                    "stream envelope blanks a mixed finite/NaN pair and discards pre-gap extrema");
 
                 // A-05: a non-finite sample never poisons the front end.
                 var r125Chan = new ScopeChannel();

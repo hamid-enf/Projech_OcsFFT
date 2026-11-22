@@ -341,7 +341,7 @@ namespace Enf.OcsFFT.Core.Signals
         // asymmetry a bench counter shows.
         private long _samplesSinceUp;
         // S11-03: the previous FINITE sample + its presence — the
-        // interpolation's left bracket (kept through non-finite skips).
+        // interpolation's left bracket (retired at non-finite samples).
         private double _lastSample;
         private bool _hasLastSample;
         // S11-08 (the V2 audit's finite-guard item): non-finite samples
@@ -475,7 +475,8 @@ namespace Enf.OcsFFT.Core.Signals
                     if (RecordCount() == 0) return 0.0;   // R275: the record law covers this getter too
                 }
                 else if (_count == 0) return 0.0;
-                if (!_refHas || _refMax == _refMin) return 1.0;   // flat RUN: the level IS the high
+                if (!_refHas) return 0.0; // no finite sample in the current edge epoch
+                if (_refMax == _refMin) return 1.0;   // flat RUN: the level IS the high
                 if (_crossingCount < 2 || _downCount < 1) return 0.0;   // no complete cycle yet
                 // R275 (the stale-edge guard): the rings are run-continuous
                 // by design, so after the signal goes flat the old cycles
@@ -977,6 +978,36 @@ namespace Enf.OcsFFT.Core.Signals
             _highRailEntry = double.NaN;
         }
 
+        // Edges and interpolation brackets are meaningful only inside a
+        // continuous epoch. Keep record statistics separate so callers can
+        // decide whether the pre-gap finite samples still belong to them.
+        private void ResetEdgeEpochLocked()
+        {
+            _upArmed = true;
+            _downArmed = false;
+            _epochMin = double.PositiveInfinity;
+            _crossingCount = _crossingHead = 0;
+            _downCount = _downHead = 0;
+            _refHas = false;
+            _refMin = _refMax = 0;
+            _hasLastSample = false;
+            _lastSample = 0;
+            _samplesSinceUp = 0;
+            ResetTransitionsLocked();
+        }
+
+        /// <summary>Retire the rolling measurement record and edge state at
+        /// a known wire/grid discontinuity. The configured rolling window
+        /// remains in force; later samples start a new partial record.</summary>
+        public void MarkDiscontinuity()
+        {
+            lock (_gate)
+            {
+                ResetRecord();
+                ResetEdgeEpochLocked();
+            }
+        }
+
         /// <summary>Measure a chunk of the stream (in stream order).</summary>
         public void Add(double[] samples)
         {
@@ -1172,15 +1203,14 @@ namespace Enf.OcsFFT.Core.Signals
 
         private void AddSample(double sample)
         {
-            // S11-08 (the V2 audit's finite-guard item): a non-finite
-            // sample never enters the run instrument — one NaN used to
-            // poison _sum/_sumSquares/_refMin/_refMax until Reset (Rms
-            // NaN forever, frequency 0). Counted and skipped whole: the
-            // stale clock, the rings and the sample clock all treat it as
-            // never fed.
+            // A non-finite sample does not enter moments, but its slot is
+            // still a discontinuity: neither interpolation nor a period or
+            // transition may join the finite samples on its two sides.
             if (double.IsNaN(sample) || double.IsInfinity(sample))
             {
                 _nonFinite++;
+                ResetEdgeEpochLocked();
+                _absIndex++;
                 return;
             }
             // R275 (the stale-edge clock): advances on every sample FED —

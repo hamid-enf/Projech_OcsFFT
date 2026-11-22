@@ -273,6 +273,9 @@ namespace Enf.OcsFFT.App.Views
         // output anchor steps by the OUTPUT counter, never by rounding.
         private long[] _tapWireRatio;
         private long[] _tapRawWireEnd;
+        // A seam observed on an empty decimator output must survive until
+        // the next real acquired sample reaches the deep/math consumers.
+        private bool[] _pendingDrainSeam;
         // R251s (the lockstep ledger): per-tick flags — which registered
         // channel rides a LOCKSTEP source (the ENF board's pump stages and
         // device taps: one grid position = one instant of EVERY channel).
@@ -5616,6 +5619,7 @@ namespace Enf.OcsFFT.App.Views
             _tapWireRate = new double[_sources.Length];
             _tapWireRatio = new long[_sources.Length];
             _tapRawWireEnd = new long[_sources.Length];
+            _pendingDrainSeam = new bool[_sources.Length];
             for (int twi = 0; twi < _tapWireEnd.Length; twi++)
             {
                 _tapWireEnd[twi] = -1;
@@ -9978,6 +9982,24 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        internal static double[] ProcessDecimatorSegment(AveragingDecimator decimator,
+            double[] chunk, int factor, bool seamBefore, bool seamAfter)
+        {
+            if (seamBefore) decimator.ClearCarry();
+            double[] result = decimator.Process(chunk, factor);
+            // A hole-capped pull ends BEFORE the hole. Its final partial
+            // group must not be used by the next, post-hole pull.
+            if (seamAfter) decimator.ClearCarry();
+            return result;
+        }
+
+        internal static bool CarryDrainSeam(ref bool pending, bool observed, bool hasOutput)
+        {
+            bool seam = pending || observed;
+            pending = seam && !hasOutput;
+            return seam;
+        }
+
         /// <summary>R251m (the stall wall): wrap every device tap of the
         /// rolling run in a staging ring fed by the pump thread, and swap
         /// the tick's sources to the wrappers. From here on the border
@@ -12796,13 +12818,40 @@ namespace Enf.OcsFFT.App.Views
                 AcquireMode = _acquireMode,
                 SincFactor = _sincFactor,
             };
+            long wireStart = 0;
+            bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);
+            if (wireStartHint >= 0)
+            {
+                if (haveWireStart && wireStartHint != wireStart && Core.ScopeDiag.Enabled)
+                    Core.ScopeDiag.Mark(Core.ScopeDiag.SiteWireAnchor, ch, wireStartHint, wireStart);
+                wireStart = wireStartHint;
+                haveWireStart = true;
+            }
+            long expectedRatio = (long)Math.Max(1, geo.DecimFactor)
+                * (geo.AcquireMode == AcquireMode.HighRes ? 2 : 1);
+            double expectedRate = geo.ActiveSampleRate
+                * (geo.AcquireMode == AcquireMode.HighRes ? 0.5 : 1.0);
+            bool rawSeamBefore = _tapRawWireEnd != null && ch < _tapRawWireEnd.Length
+                && _tapRawWireEnd[ch] >= 0
+                && ((haveWireStart && wireStart != _tapRawWireEnd[ch])
+                    || _tapWireRatio[ch] != expectedRatio || _tapWireRate[ch] != expectedRate);
+            if (rawSeamBefore)
+            {
+                // Stateful acquire modes cannot carry a time-domain EMA,
+                // extrema or an odd sample across missing wire data.
+                _avgers[ch].Reset();
+                _envelopes[ch].Reset();
+            }
             // R270: the low-rate path — the raw slice becomes the effective
             // grid BEFORE the front end and every consumer (chart, math,
             // tap hub, recorder, measurements: one grid, the dial's rate).
             if (geo.DecimFactor > 1)
             {
-                if (holeCapped) _decimators[ch].ClearCarry();
-                chunk = _decimators[ch].Process(chunk, geo.DecimFactor);   // E-3 (R8-1): the snapshot's D — one grid per tick
+                // A hole-capped segment is the PRE-hole segment. Also
+                // detect a jump before this segment when the previous pull
+                // ended exactly at its limit (and therefore was not capped).
+                chunk = ProcessDecimatorSegment(_decimators[ch], chunk,
+                    geo.DecimFactor, rawSeamBefore, holeCapped);
                 // S10-01 (the V2 audit's decimation item, the low-rate
                 // half): an empty decimated slice does NOT return here —
                 // it flows on (the front end and the modes all take an
@@ -12923,35 +12972,10 @@ namespace Enf.OcsFFT.App.Views
             // the tap had already been fed: the ring's own continuity sewed
             // the hole shut and the FFT block / STFT frame drew a fabricated
             // phase jump the mirror itself would never draw.
-            long wireStart = 0;   // R177b: initialized at the declaration (the hint below re-assigns inside a bare if)
             long recGap = 0;   // acquired-grid gap for the session
-            // R65 (the seam's children): the chunk's OWN continuity
-            // verdict — ANY discontinuity (a hole the anchor named, a
-            // grid rebase, a chunk lost downstream) is a seam. Both
-            // children read it: the math pipeline opens an epoch on it
-            // (S8-07) and the deep ring's ledger records it (S7-04).
-            bool seamR65 = false;
-            long tapEndBeforeR65 = -1;   // the channel's wire end BEFORE this chunk (the verdict compares against it)
-            bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);
-            if (wireStartHint >= 0)
-            {
-                // R282at-B22 (the audit's F1, fixed at the feed): the
-                // pull's OWN wireStartIndex is the truth; the
-                // reconstruction above is hole-blind at a pull boundary
-                // (AdvanceWire already jumped the index across the gap,
-                // so it returns S+G where the truth is S). The hint
-                // wins — and when the two disagree, the discrepancy
-                // (the hole's own length) lands in the diag ring with
-                // numbers: the bug's magnitude, visible.
-                if (haveWireStart && wireStartHint != wireStart
-                    && Core.ScopeDiag.Enabled)
-                {
-                    Core.ScopeDiag.Mark(Core.ScopeDiag.SiteWireAnchor,
-                        ch, wireStartHint, wireStart);
-                }
-                wireStart = wireStartHint;
-                haveWireStart = true;
-            }
+            // A wire jump or grid rebase breaks every downstream epoch.
+            bool seamR65 = rawSeamBefore;
+            long tapEndBeforeR65 = -1;
             if (haveWireStart)
             {
                 // R282as (his bench verdict, the exactly-2x round):
@@ -13031,6 +13055,17 @@ namespace Enf.OcsFFT.App.Views
             if (haveWireStart && tapEndBeforeR65 >= 0 && wireStart != tapEndBeforeR65)
             {
                 seamR65 = true;
+            }
+
+            // The raw anchor advances even when the decimator emitted no
+            // samples. Remember that seam until deep/math receive data;
+            // otherwise the next contiguous raw slice hides the hole.
+            if (_pendingDrainSeam != null && ch < _pendingDrainSeam.Length)
+                seamR65 = CarryDrainSeam(ref _pendingDrainSeam[ch], seamR65, chunk.Length > 0);
+            if (seamR65)
+            {
+                _measurements[ch].MarkDiscontinuity();
+                _tickMeas[ch].MarkDiscontinuity();
             }
 
             // S10-01: the ONE early return — BELOW the anchor. An empty

@@ -287,8 +287,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// 1/N) applied SAMPLE-TO-SAMPLE across the whole stream — a
         /// causal low-pass whose corner sits at fs*alpha/(2*pi): the
         /// "average N" promise, honestly kept in time. Non-finite inputs
-        /// are skipped (the R19 S3-03 law); a poisoned state re-seeds
-        /// from the next finite sample. Process returns a REUSED buffer
+        /// remain gaps and retire the filter state; the next finite sample
+        /// seeds a new epoch rather than blending across missing data. Process returns a REUSED buffer
         /// — read-only consumers within the same tick.</summary>
         public sealed class StreamAverager
         {
@@ -314,11 +314,11 @@ namespace Enf.OcsFFT.Core.Signals
                     double x = chunk[i];
                     if (double.IsNaN(x) || double.IsInfinity(x))
                     {
-                        // the input is skipped; the state keeps its last
-                        // finite value (pre-seed: the non-finite point
-                        // passes through — the finite gate downstream
-                        // owns the display honesty)
-                        _out[i] = _has ? _y : x;
+                        // Preserve the missing slot and do not let the
+                        // pre-gap state contaminate the next epoch.
+                        _out[i] = double.NaN;
+                        _y = 0;
+                        _has = false;
                         continue;
                     }
                     if (!_has || double.IsNaN(_y) || double.IsInfinity(_y))
@@ -355,8 +355,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// for N samples; a clean sine's envelope hugs its own waveform.
         /// An odd tail sample CARRIES to the next chunk (the decimator's
         /// own continuity law — never dropped, never doubled). Non-finite
-        /// samples are not pushed (they do not order); the window holds
-        /// the last N finite samples.</summary>
+        /// samples cannot define an envelope: their pair is marked NaN
+        /// and the window restarts, so it never spans an unknown slot.</summary>
         public sealed class StreamEnvelope
         {
             private readonly int _n;
@@ -396,6 +396,16 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     double a = (k == 0 && _carryHas) ? _carryX : chunk[2 * k - extra];
                     double b = chunk[2 * k + 1 - extra];
+                    if (double.IsNaN(a) || double.IsInfinity(a)
+                        || double.IsNaN(b) || double.IsInfinity(b))
+                    {
+                        // A two-value envelope cannot represent a hole and
+                        // its finite neighbour separately. Blank the pair
+                        // rather than painting a false continuous band.
+                        _out[2 * k] = _out[2 * k + 1] = double.NaN;
+                        Reset();
+                        continue;
+                    }
                     Push(a);
                     Push(b);
                     long expire = _pushed - _n;   // indices below this left the window
