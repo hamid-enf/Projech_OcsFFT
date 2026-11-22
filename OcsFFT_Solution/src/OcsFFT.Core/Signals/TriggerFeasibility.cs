@@ -57,9 +57,10 @@ namespace Enf.OcsFFT.Core.Signals
             double hyst = Math.Abs(hysteresis);
             double samplePeriod = 1.0 / sampleRateHz;
 
-            // Level-based families: Edge(0), Pulse(1), Glitch(4), Timeout(5), Nth(6), Setup&Hold(11)
+            // Timeout detects the absence of a crossing: a quiet waveform
+            // can satisfy it even if its level lies outside the observed span.
             bool usesSingleLevel = triggerType == 0 || triggerType == 1 || triggerType == 4
-                || triggerType == 5 || triggerType == 6 || triggerType == 11;
+                || triggerType == 6 || triggerType == 11;
             if (usesSingleLevel)
             {
                 if (level > max + hyst)
@@ -166,14 +167,10 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
-            // Pulse(1), Glitch(4), Timeout(5), Rise/Fall(7, 8): sub-sample timing check
-            if ((triggerType == 1 || triggerType == 5 || triggerType == 7 || triggerType == 8)
-                && pulseMaxSec > 0.0 && pulseMaxSec < samplePeriod)
-            {
-                return string.Format(CultureInfo.InvariantCulture,
-                    "Upper width/time bound ({0:0.###} us) is shorter than one sample period ({1:0.###} us at {2:0.###} S/s).",
-                    pulseMaxSec * 1e6, samplePeriod * 1e6, sampleRateHz);
-            }
+            // Rise/fall edges use fractional interpolation; a sub-sample
+            // interval can be valid. Pulse bounds can also describe an
+            // outside/greater-than condition, and Timeout has no upper bound.
+            // The diagnostic lacks that mode, so do not assert impossibility.
             if (triggerType == 4 && pulseMaxSec > 0.0)
             {
                 if (pulseMaxSec < samplePeriod)

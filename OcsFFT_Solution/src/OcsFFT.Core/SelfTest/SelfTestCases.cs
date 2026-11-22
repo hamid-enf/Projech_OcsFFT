@@ -30350,14 +30350,12 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(eye.Placed + eye.Dropped == a.Length && cells == eye.Placed,
                 "eye histogram: placed + dropped accounts for every sample, and the cells sum to Placed (nothing faked into edge bins)");
 
-            // ---- the clean eye: full height, full width ------------------
-            // DERIVED (not remembered): (-0.5 - (-0.6)) = 0.09999999999999998
-            // lands the low rail in row 9, the high rail in row 110 -> the
-            // empty run is 100 bins x 0.01 V; the threshold row is empty so
-            // the cyclic width is the full UI.
+            // ---- the clean eye: full height, one crossing phase bin ----
+            // The histogram samples land on the rails, but an interpolated
+            // transition occupies one of the 100 width bins.
             SelfTest.Check(Math.Abs(eye.EyeHeightV - 1.0) < 1e-9
-                && eye.EyeWidthSeconds == Ui,
-                "eye on the clean signal: the full gap between the rails (1.0 V) and the fully open width (1 UI)");
+                && Math.Abs(eye.EyeWidthSeconds - 0.99 * Ui) < 1e-12 * Ui,
+                "eye on the clean signal: the rail gap is 1.0 V and the crossing occupies one width bin");
 
             EyeResult emptyEye = EyeDiagram.Build(new double[] { 5, 5, 5, 5 }, 8, 2, 0, 0, 8, 8, -1, 1);
             EyeResult gapEye = EyeDiagram.Build(new double[] { -1, double.NaN, 1 }, 8, 2, 0, 0, 8, 8, -2, 2);

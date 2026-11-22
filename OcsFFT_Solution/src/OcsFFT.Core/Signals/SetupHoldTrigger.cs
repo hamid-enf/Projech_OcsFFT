@@ -94,8 +94,8 @@ namespace Enf.OcsFFT.Core.Signals
             if (double.IsNaN(dataHysteresis) || double.IsInfinity(dataHysteresis) || dataHysteresis < 0)
                 throw new ArgumentOutOfRangeException("dataHysteresis");
             _sampleRateHz = sampleRateHz;
-            _setupSamples = DurationSamples(setupSeconds, sampleRateHz, "setupSeconds");
-            _holdSamples = DurationSamples(holdSeconds, sampleRateHz, "holdSeconds");
+            _setupSamples = DurationSamples(setupSeconds, sampleRateHz, "setupSeconds", true);
+            _holdSamples = DurationSamples(holdSeconds, sampleRateHz, "holdSeconds", false);
             _clockLevel = clockLevel;
             _dataLevel = dataLevel;
             _clockHysteresis = clockHysteresis;
@@ -104,11 +104,15 @@ namespace Enf.OcsFFT.Core.Signals
             Reset();
         }
 
-        private static long DurationSamples(double seconds, double rate, string name)
+        private static long DurationSamples(double seconds, double rate, string name, bool setup)
         {
             if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0)
                 throw new ArgumentOutOfRangeException(name);
-            double samples = Math.Ceiling(seconds * rate);
+            // Setup uses an open lower boundary; hold uses a closed upper
+            // boundary. Thus integer sample distances are < ceil(setup)
+            // but <= floor(hold), never beyond the requested interval.
+            double count = seconds * rate;
+            double samples = setup ? Math.Ceiling(count) : Math.Floor(count);
             // long.MaxValue rounds to 2^63 as a double; equality is already
             // outside the representable positive Int64 range.
             if (double.IsInfinity(samples) || samples >= long.MaxValue)
@@ -195,8 +199,10 @@ namespace Enf.OcsFFT.Core.Signals
         private static bool DetectEdge(ref int state, double sample, double level,
             double hysteresis, EdgeDir dir)
         {
-            bool above = sample > level + hysteresis;
-            bool below = sample < level - hysteresis;
+            // As in the standard edge trigger, an exact threshold sample
+            // is on the high side when hysteresis is zero.
+            bool above = sample >= level + hysteresis;
+            bool below = hysteresis == 0 ? sample < level : sample <= level - hysteresis;
             if (above)
             {
                 if (state == 0)
@@ -257,7 +263,8 @@ namespace Enf.OcsFFT.Core.Signals
             if (double.IsNaN(holdoffSeconds) || double.IsInfinity(holdoffSeconds) || holdoffSeconds < 0)
                 throw new ArgumentOutOfRangeException("holdoffSeconds", "Holdoff must be >= 0.");
             _engine = engine;
-            _holdoffSamples = holdoffSeconds > 0 ? (long)Math.Round(holdoffSeconds * engine.SampleRateHz) : 0;
+            double count = holdoffSeconds * engine.SampleRateHz;
+            _holdoffSamples = count >= long.MaxValue ? long.MaxValue : (long)Math.Round(count);
         }
 
         /// <summary>The data channel's sample at the SAME index the next
@@ -281,7 +288,8 @@ namespace Enf.OcsFFT.Core.Signals
             if (_holdoffSamples > 0)
             {
                 if (hit < _holdoffUntil) return -1;
-                _holdoffUntil = hit + _holdoffSamples;
+                _holdoffUntil = hit > long.MaxValue - _holdoffSamples
+                    ? long.MaxValue : hit + _holdoffSamples;
             }
             return hit;
         }

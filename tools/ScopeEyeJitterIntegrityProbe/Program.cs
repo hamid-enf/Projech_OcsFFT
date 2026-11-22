@@ -24,7 +24,8 @@ class Program {
   Check(double.IsNaN(noFloor.EdgeNoiseVoltsRms)&&double.IsNaN(noFloor.FloorSeconds)&&double.IsNaN(noFloor.TrueRmsSeconds),"unmeasured noise floor and corrected jitter remain unavailable");
   Check(UiFormat.Time(double.NaN)=="—" && UiFormat.Value(double.NaN)=="—" && UiFormat.Value(.5)=="0.50", "UI formatting labels unavailable results rather than zero");
   var clean=JitterDemo.Generate(200,10,100,77,0,0);var good=TieAnalysis.Analyze(clean,200,10,0);var eye=EyeDiagram.Build(clean,200,10,0,0,20,20,-.6,.6);var enough=JitterClockRecovery.DecomposeDualDirac(good,10,0);
-  Check(good.EdgeCount>4&&good.RmsSeconds<1e-12&&eye.Placed==clean.Length&&Math.Abs(eye.EyeWidthSeconds-.1)<1e-12&&!double.IsNaN(enough.TjBer12Seconds),"clean PRBS retains histogram, TIE and dual-dirac results");
+  Console.WriteLine("clean PRBS width: {0:R}",eye.EyeWidthSeconds);
+  Check(good.EdgeCount>4&&good.RmsSeconds<1e-12&&eye.Placed==clean.Length&&Math.Abs(eye.EyeWidthSeconds-.095)<1e-12&&!double.IsNaN(enough.TjBer12Seconds),"clean PRBS retains histogram, TIE and dual-dirac results");
   double ui=1.0/1000000.0;var jitter=JitterDemo.Generate(20000000,1000000,2000,77,.02*ui,.04);
   var jitterEye=EyeDiagram.Build(jitter,20000000,1000000,0,0,100,120,-.6,.6);
   var jitterTie=TieAnalysis.Analyze(jitter,20000000,1000000,0);

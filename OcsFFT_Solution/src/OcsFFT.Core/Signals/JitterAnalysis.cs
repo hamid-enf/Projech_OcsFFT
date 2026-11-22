@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / JitterAnalysis.cs
 // ---------------------------------------------------------------------
 // R183 (S8, the parked tail's second row): the EYE DIAGRAM and the TIE
@@ -164,7 +164,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// centre column; NaN when there is insufficient evidence at the centre).</summary>
         public double EyeHeightV = double.NaN;
         /// <summary>The CYCLIC eye width in seconds (the largest empty
-        /// column run at the threshold's row; NaN without both signal levels).</summary>
+        /// column run at the threshold row, including interpolated crossings;
+        /// NaN when there is insufficient evidence of an opening).</summary>
         public double EyeWidthSeconds = double.NaN;
         /// <summary>Samples placed into the histogram.</summary>
         public long Placed;
@@ -217,6 +218,9 @@ namespace Enf.OcsFFT.Core.Signals
                 Histogram = new long[voltBins, timeBins]
             };
             double span = vMax - vMin;
+            // Width must account for observed crossings between samples,
+            // even when neither endpoint falls in the threshold row.
+            var crossingColumns = new bool[timeBins];
             bool belowThreshold = false, aboveThreshold = false;
             for (int i = 0; i < samples.Length; i++)
             {
@@ -225,6 +229,23 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     result.Dropped++;
                     continue;
+                }
+                if (i > 0)
+                {
+                    double previous = samples[i - 1];
+                    if (!double.IsNaN(previous) && !double.IsInfinity(previous)
+                        && previous >= vMin && previous <= vMax
+                        && ((previous < thresholdV && v >= thresholdV)
+                            || (previous >= thresholdV && v < thresholdV)))
+                    {
+                        double fraction = (thresholdV - previous) / (v - previous);
+                        double crossingTime = ((i - 1) + fraction) / fs - phaseSeconds;
+                        double crossingPhase = crossingTime % ui;
+                        if (crossingPhase < 0) crossingPhase += ui;
+                        int crossingCol = (int)(crossingPhase / ui * timeBins);
+                        if (crossingCol >= timeBins) crossingCol = timeBins - 1;
+                        crossingColumns[crossingCol] = true;
+                    }
                 }
                 double t = (i / fs - phaseSeconds) % ui;
                 if (t < 0) t += ui;
@@ -277,11 +298,13 @@ namespace Enf.OcsFFT.Core.Signals
             int occupied = 0;
             for (int c = 0; c < timeBins; c++)
             {
-                if (result.Histogram[row2, c] > 0) occupied++;
+                if (result.Histogram[row2, c] > 0 || crossingColumns[c]) occupied++;
             }
             if (occupied == 0)
             {
-                result.EyeWidthSeconds = ui;   // the row is empty: fully open
+                // Two rails without any observed threshold crossing do not
+                // establish that the entire unit interval is open.
+                result.EyeWidthSeconds = double.NaN;
             }
             else
             {
@@ -290,12 +313,12 @@ namespace Enf.OcsFFT.Core.Signals
                 int best = 0;
                 for (int c = 0; c < timeBins; c++)
                 {
-                    if (result.Histogram[row2, c] > 0) continue;
+                    if (result.Histogram[row2, c] > 0 || crossingColumns[c]) continue;
                     int run = 0;
                     for (int d = 0; d < timeBins; d++)
                     {
                         int cc = (c + d) % timeBins;
-                        if (result.Histogram[row2, cc] > 0) break;
+                        if (result.Histogram[row2, cc] > 0 || crossingColumns[cc]) break;
                         run++;
                     }
                     if (run > best) best = run;
