@@ -6150,6 +6150,10 @@ namespace Enf.OcsFFT.App.Views
                 {
                     error = "trigger upper level must be > trigger lower level";
                 }
+                else if (error == null && next_trigType == 2 && next_trigHyst > 0.5 * (next_trigUpper - next_trigLower))
+                {
+                    error = "Window hysteresis must be <= half the lower..upper span.";
+                }
             }
             if (next_trigType == 2)
             {
@@ -24983,6 +24987,11 @@ namespace Enf.OcsFFT.App.Views
                 double o1 = double.Parse(CalDac1OffsetBox.Text.Trim(), CultureInfo.InvariantCulture);
                 double g2 = double.Parse(CalDac2GainBox.Text.Trim(), CultureInfo.InvariantCulture);
                 double o2 = double.Parse(CalDac2OffsetBox.Text.Trim(), CultureInfo.InvariantCulture);
+                if (double.IsNaN(g1) || double.IsInfinity(g1)
+                    || double.IsNaN(o1) || double.IsInfinity(o1)
+                    || double.IsNaN(g2) || double.IsInfinity(g2)
+                    || double.IsNaN(o2) || double.IsInfinity(o2))
+                    throw new FormatException("DAC calibration values must be finite numbers.");
 
                 CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
                 cal.UpsertDac(new DacChannelCal { ChannelIndex = 0, PinName = "PA4", GainTrim = g1, OffsetVolts = o1 });

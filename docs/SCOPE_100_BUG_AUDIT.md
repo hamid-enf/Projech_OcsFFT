@@ -1,6 +1,6 @@
 # Oscilloscope 100-bug audit — current ledger
 
-**Target: 250 independently evidenced defects, fixed without padding. Current count: 202 findings (including the qualified API-only finding 100-44); 5 new findings in the latest round. The target of 250 remains incomplete (48 short). Audit incomplete.** This ledger is separate from previous rounds. A finding counts once per distinct root cause, not once per symptom or affected channel. “Fixed” below means code changed and the listed targeted checks passed; it does **not** mean a full Windows/WPF build, UI end-to-end test, or board test has passed.
+**Target: 250 independently evidenced defects, fixed without padding. Current count: 204 findings (including the qualified API-only finding 100-44); 2 new findings in the latest round. The target of 250 remains incomplete (46 short). Audit incomplete.** This ledger is separate from previous rounds. A finding counts once per distinct root cause, not once per symptom or affected channel. “Fixed” below means code changed and the listed targeted checks passed; it does **not** mean a full Windows/WPF build, UI end-to-end test, or board test has passed.
 
 Baseline is Git commit `a6972b4`. `tools/ScopeContinuityProbe/baseline.py` compiles original meter and extracted original acquisition/decimator classes from that commit and prints the numerical witnesses. `run.py` compiles the current real `RunningMeasurements` and extracted actual App/acquisition helpers; it also asserts source wiring. The reproduction scripts and results do not substitute for the untested Windows pipeline.
 
@@ -529,8 +529,10 @@ This round adds **14 independently identified root causes** (100-169–182); the
 | 100-200 | `TryReadTriggerOptions` Window/Runt/RiseFall/Pattern (types 2, 3, 7, 8) accepted `next_trigUpper <= next_trigLower` without error. | Reject `next_trigUpper <= next_trigLower` in `TryReadTriggerOptions`. |
 | 100-201 | `TryReadTriggerOptions` accepted non-positive or negative bounds for Glitch (`next_glitchMax <= 0`), Timeout (`next_timeoutSeconds <= 0`), RiseFall (`next_rfMin < 0`, `next_rfMax <= 0`, `next_rfMax < next_rfMin`), A→B window (`next_cmbWindowSeconds <= 0`), and Holdoff (`next_holdoffSeconds < 0`). | Enforce positive/non-negative and ordering bounds for all five parameters in `TryReadTriggerOptions`. |
 | 100-202 | Two-point ADC calibration `double.Parse` inputs (`CalMeasLowBox`..`CalProbeTrimBox`) accepted `"NaN"` and `"Infinity"` without finite validation. | Reject `double.IsNaN` / `double.IsInfinity` on all five calibration inputs before calling `AdcChannelCal.SolveTwoPoint`. |
+| 100-203 | DAC calibration `double.Parse` inputs (`CalDac1GainBox`, `CalDac1OffsetBox`, `CalDac2GainBox`, `CalDac2OffsetBox`) accepted `"NaN"` and `"Infinity"` without finite validation. | Reject `double.IsNaN` / `double.IsInfinity` on all four DAC calibration inputs. |
+| 100-204 | `TryReadTriggerOptions` Window (type 2) did not check `next_trigHyst > 0.5 * (next_trigUpper - next_trigLower)`, unlike `BuildFileTrigger`. | Reject `next_trigHyst > 0.5 * (next_trigUpper - next_trigLower)` in `TryReadTriggerOptions`. |
 
-**Not counted, and why.** This round adds **5** independently evidenced findings (**202/250**, **48 short** of 250) rather than padding to 15. `ScopeRound183Probe`, `ScopeRound168Probe`, and `ScopePanelGateProbe` pass after the edits; full Windows/WPF compilation and live UI/board execution remain untested in this Linux sandbox.
+**Not counted, and why.** This round adds **2** independently evidenced findings (**204/250**, **46 short** of 250) rather than padding to 15. `ScopeRound183Probe`, `ScopeRound168Probe`, and `ScopePanelGateProbe` pass; full Windows/WPF compilation and live UI/board execution remain untested in this Linux sandbox.
 
 ## Mask actions, overlays and Ref A — baseline `7dfe0a5`
 
