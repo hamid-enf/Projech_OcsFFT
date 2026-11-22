@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
@@ -24,6 +24,19 @@ namespace Enf.OcsFFT.App.Views
         internal static bool QuickPhaseCanPublish(int workerEpoch, int currentEpoch, bool held)
         {
             return workerEpoch == currentEpoch && !held;
+        }
+
+        /// <summary>A static triggered pair is measured on its retained
+        /// OUTPUT grid (HighRes/Average can deliver fewer samples per
+        /// second than the dial says). Only a rolling pair may use the
+        /// live drain rate, which the mirror snapshot then re-checks
+        /// against its own epoch.</summary>
+        internal static double QuickPhaseFitRate(bool staticPair,
+            double frozenRecordRate, double activeRate, double liveRate)
+        {
+            return staticPair
+                ? RetainedTriggeredGridRate(frozenRecordRate, activeRate)
+                : liveRate;
         }
 
         internal static bool QuickPhaseStaticGridAligned(int length1, int length2,
@@ -152,7 +165,16 @@ namespace Enf.OcsFFT.App.Views
             if (_running && !staticPair && (_sources == null || _sources.Length < 2
                 || _sources[0] == null || _sources[1] == null))
             { QuickPhaseText.Text = "Δφ — (two acquired channels required)"; return; }
-            double fs = MeasurementRateHz();
+            // A static triggered window lives on its OWN retained output
+            // grid. MeasurementRateHz() deliberately follows the live drain
+            // or the UI rate dial; after a HighRes/Average capture the dial
+            // can say 6 MS/s while the retained pair really has half as many
+            // samples per second, and feeding that to the sine fit would
+            // mislabel the tone frequency and every phase derived from it.
+            // The rolling branch below replaces this with the mirror's own
+            // epoch rate, so only the static pair needs the record grid.
+            double fs = QuickPhaseFitRate(staticPair, _frozenRecordRateHz,
+                _activeSampleRate, MeasurementRateHz());
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
             double f1 = _measurements[0].FrequencyHz(fs);
             double f2 = _measurements[1].FrequencyHz(fs);

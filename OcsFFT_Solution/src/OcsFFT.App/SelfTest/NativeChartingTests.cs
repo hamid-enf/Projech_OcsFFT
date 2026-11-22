@@ -248,6 +248,11 @@ namespace Enf.OcsFFT.App
                 && Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseStaticGridAligned(1024, 1024,
                     501, 500, 101, 100),
                 "Quick Phase requires equal trigger-relative slice origins as well as equal lengths; a stopped zoom cannot end-align two different physical grids");
+            CoreSelfTest.Check(
+                Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseFitRate(true, 500.0, 1000.0, 6000.0) == 500.0
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseFitRate(true, 0.0, 1000.0, 6000.0) == 1000.0
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseFitRate(false, 500.0, 1000.0, 6000.0) == 6000.0,
+                "a triggered pair is fitted on its retained output grid, never the live dial; only a rolling pair uses the drain rate the mirror re-checks");
             object captureA = new object(), captureB = new object();
             CoreSelfTest.Check(
                 Enf.OcsFFT.App.Views.OscilloscopeWindow.TriggerDisplayIsNew(captureB, captureA)
