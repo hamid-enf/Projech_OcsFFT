@@ -3483,6 +3483,30 @@ int main(void)
               && (uint32_t)stub_dma_started[2] > dma_starts_before);
         (void)port->dac_stop(NULL, 0u);
 
+        /* 2b) With two running DACs an underrun must NOT restart just one:
+         * that would replace the commanded phase with the poll's wall time. */
+        check("dac phase: both AWGs arm for paired underrun recovery",
+              port->dac_apply(NULL, 0u, awg_pts, 64u, 0u, 49u) == 0
+              && port->dac_apply(NULL, 1u, awg_pts, 64u, 0u, 49u) == 0);
+        {
+            uint32_t starts0 = (uint32_t)stub_dma_started[2];
+            uint32_t starts1 = (uint32_t)stub_dma_started[3];
+            uint32_t old0 = ENF_STM32_DacUnderruns(0u);
+            uint32_t old1 = ENF_STM32_DacUnderruns(1u);
+            DAC1->SR = DAC_SR_DMAUDR2;
+            (void)port->uart_rx(NULL, uart_tmp, sizeof(uart_tmp));
+            check("dac phase: lone ch2 underrun re-arms BOTH tables and keeps both pacers running",
+                  (DAC1->SR & (DAC_SR_DMAUDR1 | DAC_SR_DMAUDR2)) == 0u
+                  && (uint32_t)stub_dma_started[2] == starts0 + 1u
+                  && (uint32_t)stub_dma_started[3] == starts1 + 1u
+                  && (TIM7->CR1 & TIM_CR1_CEN) != 0u
+                  && (TIM2->CR1 & TIM_CR1_CEN) != 0u
+                  && ENF_STM32_DacUnderruns(0u) == old0
+                  && ENF_STM32_DacUnderruns(1u) == old1 + 1u);
+        }
+        (void)port->dac_stop(NULL, 0u);
+        (void)port->dac_stop(NULL, 1u);
+
         /* 3) Analog streaming suppresses blocking 1-second UART diagnostics */
         ENF_DeviceInstance.streaming = 1u;
         sup0 = ENF_PortDiagSuppressed();

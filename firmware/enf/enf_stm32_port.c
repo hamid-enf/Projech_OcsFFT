@@ -3066,8 +3066,9 @@ int port_dac_stop(void *ctx, uint8_t channel)
  * streams at the buffer start (NDTR = the remembered N), zero both
  * counters (UG also re-latches the prescaler — one TRGO merely
  * pre-latches code[0], the apply path's own law), then start both
- * timers back-to-back. The residual skew is one HAL call (~100 ns,
- * against a >= 1 us sample period) — named, not hidden. A stopped
+ * timers back-to-back. The residual skew is NOT measured here (one HAL
+ * start call separates the enables); this is not a hardware-simultaneous
+ * trigger. A stopped
  * channel is never started (silence stays silent); TestTones-owned
  * hardware has awg_on clear, so tones are never stomped either.
  * The DAC CR is untouched (TEN/DMAEN/EN keep the channels' config —
@@ -3112,12 +3113,16 @@ int port_dac_sync_all(void *ctx)
             (void)HAL_TIM_Base_Start(awg_htim[ch]); /* back-to-back: one call of skew */
         }
     }
-    ENF_DIAG("DBG awg: SYNC mask=%d (restarted from sample 0 at one instant)\n", mask);
+    ENF_DIAG("DBG awg: SYNC mask=%d (both tables reset; timers enabled back-to-back, not hardware-simultaneous)\n", mask);
     return mask;
 }
 
 /* On STM32H743, a latched DAC_SR_DMAUDRx halts all subsequent DMA requests on
- * that channel until cleared by writing 1 and re-arming the DMA/trigger. */
+ * that channel until cleared by writing 1 and re-arming the DMA/trigger.
+ * If both AWGs are playing, restarting ONLY the underrun channel changes its
+ * relative phase by the arbitrary polling latency. Restart the pair from
+ * their common table origin instead. Count only channels whose latch was
+ * observed; do not pretend the already-affected analog samples were intact. */
 static void dac_poll_recover(void)
 {
     uint32_t sr;
@@ -3127,6 +3132,16 @@ static void dac_poll_recover(void)
     }
     sr = DAC1->SR;
     if ((sr & (DAC_SR_DMAUDR1 | DAC_SR_DMAUDR2)) == 0u) {
+        return;
+    }
+    if (awg_on[0] && awg_on[1] && awg_points[0] > 0u && awg_points[1] > 0u) {
+        if ((sr & DAC_SR_DMAUDR1) != 0u) dac_underruns[0]++;
+        if ((sr & DAC_SR_DMAUDR2) != 0u) dac_underruns[1]++;
+        /* port_dac_sync_all stops BOTH pacers before touching either DMA;
+         * its re-arm clears both underrun latches. The pin output between
+         * the latch and this poll is untrusted, but post-recovery the two
+         * tables again start from the same commanded origin. */
+        (void)port_dac_sync_all(NULL);
         return;
     }
     for (ch = 0u; ch < 2u; ch++) {

@@ -23,9 +23,13 @@ Observed board report (2026-11-22, user-supplied; not reproduced here):
   DAC channels from their first table entry; it does not measure the analog
   pins. The DACs are paced independently (TIM7 and TIM2), restarted
   sequentially, while the ADC channels use one TIM6 trigger in shared mode.
-  A fixed offset, a DAC underrun/rearm on one channel, different load/cable,
-  or the UI's channel deskew/X-position could affect observed phase in
-  different ways. At 100 kHz and 1 MS/s there are only 10 ADC points/period.
+  Before this follow-up, a DMA underrun on one DAC restarted **only that
+  channel**, changing relative phase by an arbitrary poll delay. The firmware
+  now restarts **both running AWGs together** on either DMA underrun; the
+  affected interval remains invalid and the restart still uses sequential
+  timer enables. A fixed offset, different load/cable, or the UI's channel
+  deskew/X-position can affect observed phase in different ways. At 100 kHz
+  and 1 MS/s there are only 10 ADC points/period.
   The user reported 4.8 MS/s DAC with buffer ON; this is above the firmware's
   documented 1 MS/s buffered-path specification. Do not claim a precise
   analog phase from the digital SYNC ACK or from `xdrift`/`xs` in milliseconds.
