@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core
             CloseMakesTheCaptureReadable();
             EveryArrivedFrameIsOffered();
             QueueAccountingStaysHonest();
+            StreamingReadAndResetBehave();
         }
 
         /// <summary>A ramp whose value IS its index — so any reordering,
@@ -472,6 +473,64 @@ namespace Enf.OcsFFT.Core
                 "the RAM leg refuses the 4000 samples its budget cannot hold");
             SelfTest.Check(f.DiskPending == 0,
                 "with diskPath == null nothing is ever left pending, so no report can claim a write is in flight");
+        }
+
+        // ---- 8e. WriteAll and Reset, the two the UI leans on ---------
+        //
+        // WriteAll is what the Save buttons call instead of Snapshot, because
+        // Snapshot on a 1 GiB budget allocates 134 million doubles. Reset is
+        // what the next run calls. Neither had a test; both had a bug found by
+        // reading (Reset zeroed the disk counters before closing the leg).
+        private static void StreamingReadAndResetBehave()
+        {
+            // --- WriteAll: same bytes as Snapshot, without materialising it.
+            var store = new LosslessCaptureStore(1e6, 256L * 1024 * 1024, null);
+            var source = new double[40000];           // spans 5 blocks, with a tail
+            for (int i = 0; i < source.Length; i++) source[i] = i * 0.5;
+            store.Append(source, source.Length);
+
+            var streamed = new System.Collections.Generic.List<double>();
+            long written = store.WriteAll(delegate(double[] block, int count)
+            {
+                for (int i = 0; i < count; i++) streamed.Add(block[i]);
+            });
+
+            SelfTest.Check(written == source.Length,
+                "WriteAll reports every retained sample (" + written + " of " + source.Length + ")");
+            bool same = streamed.Count == source.Length;
+            for (int i = 0; i < streamed.Count && same; i++)
+                if (streamed[i] != source[i]) same = false;
+            SelfTest.Check(same,
+                "the streamed order is the acquisition order, across every block boundary");
+
+            double[] snap = store.Snapshot();
+            bool identical = snap.Length == streamed.Count;
+            for (int i = 0; i < snap.Length && identical; i++)
+                if (snap[i] != streamed[i]) identical = false;
+            SelfTest.Check(identical,
+                "WriteAll and Snapshot agree exactly — the streaming path is not a different capture");
+
+            // --- Reset: counters and data both return to zero, and the store
+            // is still usable afterwards (the next run reuses it).
+            store.Reset();
+            LosslessCaptureReport afterReset = store.Report();
+            SelfTest.Check(afterReset.Offered == 0 && afterReset.Retained == 0
+                    && afterReset.RefusedForBudget == 0,
+                "Reset clears the RAM ledger completely");
+            SelfTest.Check(afterReset.RamBytes == 0,
+                "Reset releases the RAM accounting, so the next run starts from an empty budget");
+            SelfTest.Check(store.Snapshot().Length == 0,
+                "Reset drops the retained samples rather than leaving a stale snapshot");
+
+            store.Append(Ramp(500), 500);
+            SelfTest.Check(store.Report().Retained == 500,
+                "the store records normally again after a Reset");
+
+            // --- PendingDiskSamples on a store with no file: always zero.
+            // The method exists for the report; with no disk leg it must not
+            // invent work in flight.
+            SelfTest.Check(store.PendingDiskSamples() == 0,
+                "no disk leg means nothing is ever pending — the report cannot claim a write in flight");
         }
 
         // ---- 9. the write/read round trip is bit-exact ----------------

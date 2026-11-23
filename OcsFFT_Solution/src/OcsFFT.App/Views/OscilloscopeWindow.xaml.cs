@@ -25637,6 +25637,16 @@ namespace Enf.OcsFFT.App.Views
         /// a frozen window with no cancel, which is not an export, it is a
         /// hang. The producer keeps running because WriteAll holds the ring
         /// gate for the walk only, and the export reads blocks under it.</summary>
+        /// <summary>R742g: enable or disable the three capture buttons. Null
+        /// checked because a settings paint can run before the panel exists
+        /// (the XAML defaults fire their handlers during InitializeComponent).</summary>
+        private void SetCaptureButtonsEnabled(bool on)
+        {
+            if (LosslessExportCsvButton != null) LosslessExportCsvButton.IsEnabled = on;
+            if (LosslessExportBinButton != null) LosslessExportBinButton.IsEnabled = on;
+            if (LosslessOpenButton != null) LosslessOpenButton.IsEnabled = on;
+        }
+
         /// <summary>R742d: one worker for both directions. <paramref name="verb"/>
         /// is what the user is waiting for ("Saving"/"Opening"), so the hint
         /// never says "saving" while a file is being read.</summary>
@@ -25649,6 +25659,10 @@ namespace Enf.OcsFFT.App.Views
             }
             _captureExportBusy = true;
             ConfigHint.Text = verb + " " + noun + "…";
+            // R742g: a second click used to be refused by a hint line that
+            // scrolled away. Disabling the three buttons says it without
+            // needing to be read, and re-enables itself when the worker ends.
+            SetCaptureButtonsEnabled(false);
             var thread = new Thread(delegate()
             {
                 Exception failure = null;
@@ -25657,6 +25671,7 @@ namespace Enf.OcsFFT.App.Views
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _captureExportBusy = false;
+                    SetCaptureButtonsEnabled(true);
                     if (failure != null)
                     {
                         ConfigHint.Text = "Capture " + verb.ToLowerInvariant()
@@ -25871,6 +25886,17 @@ namespace Enf.OcsFFT.App.Views
                 Filter = "ENF capture or raw (*.bin)|*.bin|CSV (*.csv)|*.csv|All files|*.*"
             };
             if (dialog.ShowDialog(this) != true) return;
+
+            // R742g: refuse BEFORE reading. The check inside
+            // PublishOpenedCapture only stops the ARRAYS being replaced -- by
+            // then the file has already been streamed off disk for nothing.
+            if (_running)
+            {
+                ConfigHint.Text = "Stop the run before opening a capture — "
+                    + "loading one now would overwrite the live trace.";
+                return;
+            }
+
             string path = dialog.FileName;
             RunCaptureWrite("Opening", "capture", delegate { OpenCaptureOnWorker(path); });
         }
@@ -26036,6 +26062,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 try
                 {
+                    // R742g: an open capture must NOT be installed under a
+                    // live run. _deepWindow[0] and _frozenRecord[0] are read
+                    // by the render path on every frame (L2233, L7867), so
+                    // replacing them mid-run corrupts what is on screen --
+                    // and a differing length trips the reference-array check
+                    // at L4478 and throws. Loading a file is a deliberate act
+                    // on a stopped scope; the hint says so instead of quietly
+                    // wrecking the run.
+                    if (_running)
+                    {
+                        ConfigHint.Text = "Stop the run before opening a capture — "
+                            + "loading one now would overwrite the live trace.";
+                        return;
+                    }
                     int ch = 0;
                     _deepWindow[ch] = data;
                     _frozenRecord[ch] = data;
