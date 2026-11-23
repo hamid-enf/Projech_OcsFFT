@@ -7870,8 +7870,15 @@ namespace Enf.OcsFFT.App.Views
                 // evidence of. The lane-statistics table has measured
                 // edge-to-edge widths since stage 7, and has never once
                 // said whether the edges in front of it were received.
-                TimingEvidence ev = DecodeViewSwitch.EvidenceFor(_decodeDecision, false);
-                text += " \u00b7 intervals: " + ev;
+                //
+                // R747 (LA logic audit L2): this bar sits over a table of
+                // EVERY lane, and it used to pass a constant `false` --
+                // so under a rebuilt clock it answered "no lane here is
+                // drawn" while the raw bar beside it said "contains a
+                // RECONSTRUCTED lane". EvidenceForView asks the question
+                // the surface actually poses.
+                TimingEvidence ev = DecodeViewSwitch.EvidenceForView(_decodeView, _decodeDecision);
+                text += " \u00b7 intervals: " + DecodeViewSwitch.Describe(ev);
             }
             DecodeViewText.Text = text;
         }

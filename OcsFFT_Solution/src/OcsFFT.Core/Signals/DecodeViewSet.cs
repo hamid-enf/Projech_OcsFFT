@@ -210,7 +210,15 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>The evidence a lane's intervals carry under a
-        /// source. One function so the three views cannot disagree.</summary>
+        /// source. One function so the three views cannot disagree.
+        ///
+        /// <para>R747 (LA logic audit L2): this answers a PER-LANE
+        /// question and must be called per lane. The Timing view's bar
+        /// summarizes a table of EVERY lane, so it calls
+        /// <see cref="EvidenceForView"/> instead — calling this one with
+        /// a constant `false` answered "no lane here is drawn" for a
+        /// table that contains the drawn lane, which is the reading the
+        /// header of this file was written to forbid.</para></summary>
         public static TimingEvidence EvidenceFor(DecodeSourceDecision decision,
             bool isRebuiltClockLane)
         {
@@ -218,6 +226,34 @@ namespace Enf.OcsFFT.Core.Signals
             if (decision.ClockIsDrawn && isRebuiltClockLane) return TimingEvidence.Drawn;
             if (!decision.RawLanesOnWire) return TimingEvidence.DerivedFromConfig;
             return TimingEvidence.Observed;
+        }
+
+        /// <summary>R747: the evidence for a whole VIEW whose surface
+        /// shows more than one lane. When any lane on it is drawn, the
+        /// view CONTAINS a drawing and says so — the weaker per-lane
+        /// answer would be technically true per row and false for the
+        /// table the user is reading.</summary>
+        public static TimingEvidence EvidenceForView(DecodeView view,
+            DecodeSourceDecision decision)
+        {
+            if (decision == null) return TimingEvidence.Observed;
+            if (view == DecodeView.Decoded) return TimingEvidence.Observed;
+            if (decision.ClockIsDrawn) return TimingEvidence.Drawn;
+            if (!decision.RawLanesOnWire) return TimingEvidence.DerivedFromConfig;
+            return TimingEvidence.Observed;
+        }
+
+        /// <summary>R747: the word the bar shows. The enum's own name is
+        /// an internal spelling ("DerivedFromConfig"); a readout that
+        /// prints it is the same defect as a drawing that cannot be told
+        /// from a measurement.</summary>
+        public static string Describe(TimingEvidence evidence)
+        {
+            if (evidence == TimingEvidence.Observed)
+                return "observed transitions only";
+            if (evidence == TimingEvidence.Drawn)
+                return "the clock lane is DRAWN from the configured frequency, not received";
+            return "boundaries derived from the configured rate, not from transitions";
         }
     }
 
@@ -237,6 +273,17 @@ namespace Enf.OcsFFT.Core.Signals
             List<TimingRun> runs = new List<TimingRun>();
             if (levels == null || levels.Count == 0) return runs;
             if (double.IsNaN(sampleRateHz) || sampleRateHz <= 0) return runs;
+            // R747 (LA logic audit L2): the two halves of a run must be on
+            // ONE axis. `FirstSample` already carried `firstSample`, but the
+            // seconds were divided from a bare `start`, so a view built from
+            // sample 5000 reported `FirstSample = 5000` beside
+            // `StartSeconds = 0` — a record that contradicts itself, and a
+            // `DurationSeconds` measured on an axis the user is not looking
+            // at. The offset belongs in both fields or in neither; the run
+            // struct exists to be read, so it goes in both.
+            //
+            // `start` stays a local index (it selects `levels[start]`); only
+            // the published fields add the origin.
             int start = 0;
             for (int i = 1; i <= levels.Count; i++)
             {
@@ -246,8 +293,8 @@ namespace Enf.OcsFFT.Core.Signals
                 r.Level = levels[start];
                 r.FirstSample = firstSample + start;
                 r.LastSample = firstSample + i - 1;
-                r.StartSeconds = start / sampleRateHz;
-                r.EndSeconds = i / sampleRateHz;
+                r.StartSeconds = (firstSample + start) / sampleRateHz;
+                r.EndSeconds = (firstSample + i) / sampleRateHz;
                 r.Evidence = evidence;
                 runs.Add(r);
                 start = i;

@@ -417,6 +417,146 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(edge.SamplesFed == 1,
                 "R605: and a run of ONE advances it by exactly one sample - the boundary nobody tests",
                 edge.SamplesFed.ToString(CultureInfo.InvariantCulture));
+
+            // =============================================================
+            // R747 (LA logic audit L2): the Timing view's two halves sit on
+            // ONE axis. Before this check the run struct carried
+            // FirstSample = origin + start beside StartSeconds = start / rate,
+            // so a view built from sample 5000 said "first sample 5000,
+            // starts at 0.000 s" and its DurationSeconds was measured on an
+            // axis nobody was looking at. The check is written to fail on
+            // exactly that disagreement: the sample index and the time must
+            // name the same instant, at three different origins.
+            // =============================================================
+            bool timingAxesAgree = true;
+            string timingDetail = string.Empty;
+            foreach (long origin in new long[] { 0L, 5000L, 123456789L })
+            {
+                var levels = new List<int> { 0, 0, 1, 1, 1, 0 };
+                List<TimingRun> runs = TimingView.Build(0, levels, origin, 1000000.0,
+                    TimingEvidence.Observed);
+                if (runs.Count != 3) { timingAxesAgree = false; timingDetail = runs.Count + " runs"; break; }
+                for (int r = 0; r < runs.Count; r++)
+                {
+                    double fromSample = runs[r].FirstSample / 1000000.0;
+                    double fromTime = runs[r].StartSeconds;
+                    double endSample = (runs[r].LastSample + 1) / 1000000.0;
+                    if (Math.Abs(fromSample - fromTime) > 1e-12
+                        || Math.Abs(endSample - runs[r].EndSeconds) > 1e-12
+                        || Math.Abs(runs[r].DurationSeconds
+                            - (runs[r].LastSample - runs[r].FirstSample + 1) / 1000000.0) > 1e-12)
+                    {
+                        timingAxesAgree = false;
+                        timingDetail = "origin " + origin.ToString(CultureInfo.InvariantCulture)
+                            + " run " + r.ToString(CultureInfo.InvariantCulture)
+                            + ": FirstSample=" + runs[r].FirstSample.ToString(CultureInfo.InvariantCulture)
+                            + " -> " + fromSample.ToString("R", CultureInfo.InvariantCulture)
+                            + " s, StartSeconds=" + fromTime.ToString("R", CultureInfo.InvariantCulture)
+                            + " s";
+                        break;
+                    }
+                }
+                if (!timingAxesAgree) break;
+            }
+            SelfTest.Check(timingAxesAgree,
+                "R747: a Timing run's sample index and its seconds name the same instant at every origin",
+                timingDetail);
+
+            // The truncated-run contract: a run that touches the end is
+            // reported AT the end, so a caller can tell it apart from a
+            // complete interval. Checked because Build's own summary
+            // promises it and nothing called Build before R747.
+            var tailLevels = new List<int> { 1, 1, 1, 1 };
+            List<TimingRun> tail = TimingView.Build(3, tailLevels, 10L, 1000.0,
+                TimingEvidence.Drawn);
+            SelfTest.Check(tail.Count == 1
+                    && tail[0].FirstSample == 10L && tail[0].LastSample == 13L
+                    && tail[0].Lane == 3 && tail[0].Evidence == TimingEvidence.Drawn,
+                "R747: one flat lane is one run, reported at its own origin and its own evidence",
+                tail.Count == 0 ? "no runs"
+                    : tail[0].FirstSample.ToString(CultureInfo.InvariantCulture) + ".."
+                      + tail[0].LastSample.ToString(CultureInfo.InvariantCulture));
+
+            // =============================================================
+            // R747 (LA logic audit L2): the two surface bars must not
+            // contradict each other. Under a rebuilt clock the raw bar
+            // says "contains a RECONSTRUCTED lane"; the Timing bar used
+            // to be asked a per-LANE question with a constant `false` and
+            // answered DerivedFromConfig, leaving TimingEvidence.Drawn a
+            // value no caller could ever produce. Checked as a MATRIX so
+            // the reachable-source states are enumerated, not sampled:
+            // the arbiter sets RawLanesOnWire and ClockIsDrawn from one
+            // enum, so they are never both true.
+            // =============================================================
+            var rebuilt = new DecodeSourceDecision
+            {
+                Requested = DecodeSource.BoardRebuiltClock,
+                Actual = DecodeSource.BoardRebuiltClock,
+                Label = DecodeSourceArbiter.LabelOf(DecodeSource.BoardRebuiltClock),
+                RawLanesOnWire = false,
+                ClockIsDrawn = true
+            };
+            var boardOnly = new DecodeSourceDecision
+            {
+                Requested = DecodeSource.Board,
+                Actual = DecodeSource.Board,
+                Label = DecodeSourceArbiter.LabelOf(DecodeSource.Board),
+                RawLanesOnWire = false,
+                ClockIsDrawn = false
+            };
+            var onHost = new DecodeSourceDecision
+            {
+                Requested = DecodeSource.Host,
+                Actual = DecodeSource.Host,
+                Label = DecodeSourceArbiter.LabelOf(DecodeSource.Host),
+                RawLanesOnWire = true,
+                ClockIsDrawn = false
+            };
+
+            ViewClaims rebuiltTiming = DecodeViewSwitch.ClaimsFor(DecodeView.Timing, rebuilt);
+            TimingEvidence rebuiltEvidence =
+                DecodeViewSwitch.EvidenceForView(DecodeView.Timing, rebuilt);
+            SelfTest.Check(rebuiltTiming.ContainsDrawnLane
+                    && rebuiltEvidence == TimingEvidence.Drawn,
+                "R747: under a rebuilt clock the Timing bar and the raw bar agree - both name the drawing",
+                rebuiltEvidence.ToString() + ", containsDrawn="
+                    + rebuiltTiming.ContainsDrawnLane.ToString());
+
+            SelfTest.Check(DecodeViewSwitch.EvidenceForView(DecodeView.Timing, boardOnly)
+                        == TimingEvidence.DerivedFromConfig
+                    && DecodeViewSwitch.EvidenceForView(DecodeView.Timing, onHost)
+                        == TimingEvidence.Observed
+                    && DecodeViewSwitch.EvidenceForView(DecodeView.Timing, null)
+                        == TimingEvidence.Observed,
+                "R747: and the other three source states keep their own answer - derived, observed, unknown");
+
+            // The per-lane question and the per-view question must AGREE
+            // exactly where they ask the same thing: the drawn clock lane
+            // inside a view that shows it. They are ALLOWED to differ
+            // anywhere else, and must — a non-clock lane under a rebuilt
+            // clock really is DerivedFromConfig even though the table that
+            // holds it also contains a drawing. That difference is the
+            // reason both functions exist; asserting a blanket equality
+            // would have been a test of the author's wish, not the law.
+            SelfTest.Check(DecodeViewSwitch.EvidenceFor(rebuilt, true)
+                        == DecodeViewSwitch.EvidenceForView(DecodeView.Timing, rebuilt)
+                    && DecodeViewSwitch.EvidenceFor(rebuilt, false)
+                        == TimingEvidence.DerivedFromConfig
+                    && DecodeViewSwitch.EvidenceFor(rebuilt, false)
+                        != DecodeViewSwitch.EvidenceForView(DecodeView.Timing, rebuilt),
+                "R747: the lane question and the view question agree on the drawn lane and honestly differ on the others");
+
+            // The bar's word is prose, not an enum name. A readout that
+            // prints \"DerivedFromConfig\" is the same defect as a drawing
+            // that cannot be told from a measurement.
+            SelfTest.Check(DecodeViewSwitch.Describe(TimingEvidence.Drawn).IndexOf("DRAWN",
+                        StringComparison.Ordinal) >= 0
+                    && DecodeViewSwitch.Describe(TimingEvidence.DerivedFromConfig)
+                        .IndexOf("DerivedFromConfig", StringComparison.Ordinal) < 0
+                    && DecodeViewSwitch.Describe(TimingEvidence.Observed)
+                        .IndexOf("Observed", StringComparison.Ordinal) < 0,
+                "R747: every evidence word is a sentence a user can act on, never the enum's own name",
+                DecodeViewSwitch.Describe(TimingEvidence.DerivedFromConfig));
         }
     }
 }
