@@ -27,6 +27,12 @@
 | D-11 | 23906–23947 | `TimeoutRule`, `RuntRule`, `NthEdgeRule`, `RiseFallTimeRule`, `EdgeRule` — همه سازنده‌های سادهٔ داده، بدون منطق شرطی به‌جز `NthEdgeRule` که `BothEdges` را از `Both` می‌گیرد (R129: قبلاً بی‌صدا یعنی Rising) | OK | — | خواندن هر پنج |
 | D-12 | 23967 | `Hyst`/`RawHysteresis` — `rule != null` گارد دارد، و `RawHysteresisFor(_trigChannel)` مقیاس خام را برمی‌گرداند | OK | — | خواندن |
 
+| D-13 | 7199 | **`CollectTriggeredWindows` (۲۹۹ خط) — کامل خوانده شد.** حلقهٔ آرم با سه گارد: `_stopTriggered`, `generation != _triggerGeneration`, و `armRev != _triggerArmRevision`. کش `_reusableArmRev` تریگر stateful را بین آرم‌های هم‌نسل نگه می‌دارد (شارژ خازن AC از دست نمی‌رود)، با تطبیق دقیق روی fs/coupling/invert/dataCoupling | OK | — | خواندن کامل |
+| D-14 | 7494 | **`_displayQueued` و coalescing — درست پیاده شده.** سه پرچم/الگو که در A-21/A-22 کم بودند اینجا هستند: `Interlocked.CompareExchange` برای «فقط یک callback در صف»، و `Interlocked.Exchange(ref _displayQueued, 0)` در **اولین خط** `DisplayLatestTriggered`، **قبل از** هر کاری که می‌تواند استثنا بدهد. پس حتی اگر `DisplayTriggered` بیفتد، دروازه آزاد است. کامنت خودش این را توضیح می‌دهد: «A releases the queue gate, B publishes C2 and queues B, then A reads C2» | OK | — | خواندن `DisplayLatestTriggered` + محل آزادسازی |
+| D-15 | 7502 | `TryPublishTriggeredDisplay` — حلقهٔ CAS که در هر تکرار `candidate.Generation != _triggerGeneration` را دوباره می‌آزماید و `false` برمی‌گرداند. livelock نظری: CAS فقط با موفقیتِ نویسندهٔ دیگر شکست می‌خورد، و هر دو همان گارد را می‌گذرانند، پس همیشه یکی می‌برد | OK | — | خواندن |
+| D-16 | 7526 | `HandleTriggeredDisplayError` — گارد `_running && generation == _triggerGeneration`، و خودِ `Stop` را در `try/catch` می‌گذارد تا نشست گیر نکند. کامنت دلیل را می‌گوید: «A chart/analysis exception must not crash WPF or leave the Run button stuck» | OK | — | خواندن |
+| D-17 | 7447 | دو `Thread.Sleep(40)` در مسیرهای auto-fit و wire-discontinuity. روی **تسک تریگر** است نه UI، پس UI قفل نمی‌کند؛ `_stopTriggered` را تا ۴۰ms دیر می‌بیند — بی‌ضرر در برابر cadence ۴۰ms خود حلقه | OK | — | خواندن |
+
 ---
 
 ## ابزار هفتم: `sweep_guard_asymmetry.py` — و دو بار کالیبره شدن
