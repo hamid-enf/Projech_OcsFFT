@@ -25637,15 +25637,18 @@ namespace Enf.OcsFFT.App.Views
         /// a frozen window with no cancel, which is not an export, it is a
         /// hang. The producer keeps running because WriteAll holds the ring
         /// gate for the walk only, and the export reads blocks under it.</summary>
-        private void RunCaptureWrite(string what, Action work)
+        /// <summary>R742d: one worker for both directions. <paramref name="verb"/>
+        /// is what the user is waiting for ("Saving"/"Opening"), so the hint
+        /// never says "saving" while a file is being read.</summary>
+        private void RunCaptureWrite(string verb, string noun, Action work)
         {
             if (_captureExportBusy)
             {
-                ConfigHint.Text = "A capture save is already running.";
+                ConfigHint.Text = "A capture operation is already running.";
                 return;
             }
             _captureExportBusy = true;
-            ConfigHint.Text = "Saving " + what + "…";
+            ConfigHint.Text = verb + " " + noun + "…";
             var thread = new Thread(delegate()
             {
                 Exception failure = null;
@@ -25656,13 +25659,14 @@ namespace Enf.OcsFFT.App.Views
                     _captureExportBusy = false;
                     if (failure != null)
                     {
-                        ConfigHint.Text = "Capture save failed: " + failure.Message;
-                        Log.Info("R742 capture export failed: " + failure);
+                        ConfigHint.Text = "Capture " + verb.ToLowerInvariant()
+                            + " failed: " + failure.Message;
+                        Log.Info("R742 capture " + verb + " failed: " + failure);
                     }
                 }));
             });
             thread.IsBackground = true;
-            thread.Name = "ENF capture export";
+            thread.Name = "ENF capture io";
             thread.Priority = ThreadPriority.BelowNormal;
             thread.Start();
         }
@@ -25755,6 +25759,7 @@ namespace Enf.OcsFFT.App.Views
             long planned = total;
 
             RunCaptureWrite(
+                "Saving",
                 asCsv ? "capture CSV" : "capture file",
                 delegate
                 {
@@ -25854,7 +25859,13 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Load a capture file into the scope. A file with a header
         /// supplies its own rate; a bare-samples file (an earlier build wrote
         /// those) is placed at the rate the dial currently shows, and the hint
-        /// says so rather than pretending the file knew.</summary>
+        /// says so rather than pretending the file knew.
+        ///
+        /// R742d: the work runs on the export thread. A 1 GiB file is 134
+        /// million doubles -- ~0.5 s to allocate (the CLR zeroes it) plus
+        /// ~1 s to read, and a CSV is worse. On the UI thread that is a
+        /// frozen window with no cancel, the same defect the export path
+        /// was already fixed for.</summary>
         private void OnLosslessOpen(object sender, RoutedEventArgs e)
         {
             var dialog = new Microsoft.Win32.OpenFileDialog
@@ -25863,8 +25874,12 @@ namespace Enf.OcsFFT.App.Views
                 Filter = "ENF capture or raw (*.bin)|*.bin|CSV (*.csv)|*.csv|All files|*.*"
             };
             if (dialog.ShowDialog(this) != true) return;
-
             string path = dialog.FileName;
+            RunCaptureWrite("Opening", "capture", delegate { OpenCaptureOnWorker(path); });
+        }
+
+        private void OpenCaptureOnWorker(string path)
+        {
             string ext = Path.GetExtension(path) ?? string.Empty;
             try
             {
@@ -25874,22 +25889,21 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
 
-                // Count from the HEADER and the file LENGTH -- never by reading
-                // the payload. The first version called Read() once to count and
-                // again to fill, which streamed a gigabyte off disk twice.
+                // Count from the HEADER and the file LENGTH -- never by
+                // reading the payload, and never twice.
                 CaptureFileHeader header = CaptureFileReader.TryReadHeader(path);
                 double rate = header != null ? header.SampleRateHz : 0.0;
                 long count = CaptureFileReader.CountSamplesOnDisk(path, header);
                 if (count <= 0)
                 {
-                    ConfigHint.Text = "That file holds no complete sample.";
+                    PostHint("That file holds no complete sample.");
                     return;
                 }
                 if (count > int.MaxValue - 8)
                 {
-                    ConfigHint.Text = "That capture is larger than one drawable array ("
+                    PostHint("That capture is larger than one drawable array ("
                         + count.ToString("N0", CultureInfo.InvariantCulture) + " samples); "
-                        + "open it in slices rather than whole.";
+                        + "open it in slices rather than whole.");
                     return;
                 }
 
@@ -25902,29 +25916,49 @@ namespace Enf.OcsFFT.App.Views
                 }, out rate);
 
                 bool rateFromFile = rate > 0.0;
-                if (!rateFromFile) rate = SelectedSampleRate();
+                if (!rateFromFile) rate = SelectedSampleRateOnWorker();
                 PublishOpenedCapture(data, rate);
-                ConfigHint.Text = "Opened " + put.ToString("N0", CultureInfo.InvariantCulture)
+                PostHint("Opened " + put.ToString("N0", CultureInfo.InvariantCulture)
                     + " sample(s) at " + FormatRate(rate) + "S/s"
                     + (rateFromFile
-                        ? " — rate read from the file's header."
-                        : " — the file carries no header, so it was placed at the dial's current rate.");
+                        ? " \u2014 rate read from the file's header."
+                        : " \u2014 the file carries no header, so it was placed at the dial's current rate."));
             }
             catch (Exception ex)
             {
-                ConfigHint.Text = "Could not open that capture: " + ex.Message;
+                PostHint("Could not open that capture: " + ex.Message);
                 Log.Info("R742 capture open failed: " + ex);
             }
         }
 
+        /// <summary>Checkpoint the UI from a worker thread.</summary>
+        private void PostHint(string text)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate { ConfigHint.Text = text; }));
+        }
+
+        /// <summary>The dial's rate, read from a worker. _rateHz is a double
+        /// field written only on the UI thread; a torn read of a double is not
+        /// possible on the CLR, and a one-frame-stale rate is harmless here
+        /// because it is used only when the file carries none.</summary>
+        private double SelectedSampleRateOnWorker()
+        {
+            return _rateHz > 0 ? _rateHz : 1.0e6;
+        }
+
         /// <summary>CSV written by this panel: comment lines start with '#',
-        /// then a header row, then index,volts. Rate comes from the
-        /// sampleRateHz= comment when present.</summary>
+        /// then a header row, then index,volts.
+        ///
+        /// R742d: reads into a growing double[] rather than a List&lt;double&gt;.
+        /// A List for 134 million entries allocates, doubles and recopies its
+        /// way to ~2.7 GB of traffic for 1 GB of samples. The array grows by
+        /// 1.5x from an honest first guess and is trimmed once at the end.</summary>
         private void OpenCaptureCsv(string path)
         {
-            var values = new List<double>();
             double rate = 0.0;
             int skipped = 0;
+            double[] values = new double[1 << 16];
+            int count = 0;
             using (var reader = new StreamReader(path))
             {
                 string line;
@@ -25949,11 +25983,7 @@ namespace Enf.OcsFFT.App.Views
                         }
                         continue;
                     }
-                    if (!headerSeen)
-                    {
-                        headerSeen = true;   // the "index,volts" row
-                        continue;
-                    }
+                    if (!headerSeen) { headerSeen = true; continue; }   // the "index,volts" row
                     int split = line.IndexOf(',');
                     if (split < 0) { skipped++; continue; }
                     double v;
@@ -25963,40 +25993,68 @@ namespace Enf.OcsFFT.App.Views
                         skipped++;
                         continue;
                     }
-                    values.Add(v);
+                    if (count == values.Length)
+                    {
+                        var grown = new double[values.Length + (values.Length >> 1)];
+                        Array.Copy(values, grown, count);
+                        values = grown;
+                    }
+                    values[count++] = v;
                 }
             }
 
-            if (values.Count == 0)
+            if (count == 0)
             {
-                ConfigHint.Text = "That CSV held no parsable sample row.";
+                PostHint("That CSV held no parsable sample row.");
                 return;
+            }
+            if (count != values.Length)
+            {
+                var exact = new double[count];
+                Array.Copy(values, exact, count);
+                values = exact;
             }
 
             bool rateFromFile = rate > 0.0;
-            if (!rateFromFile) rate = SelectedSampleRate();
-            PublishOpenedCapture(values.ToArray(), rate);
-            ConfigHint.Text = "Opened " + values.Count.ToString("N0", CultureInfo.InvariantCulture)
+            if (!rateFromFile) rate = SelectedSampleRateOnWorker();
+            PublishOpenedCapture(values, rate);
+            PostHint("Opened " + count.ToString("N0", CultureInfo.InvariantCulture)
                 + " sample(s) from CSV at " + FormatRate(rate) + "S/s"
-                + (rateFromFile ? " — rate read from the file's comment." : " — rate taken from the dial.")
+                + (rateFromFile ? " \u2014 rate read from the file's comment." : " \u2014 rate taken from the dial.")
                 + (skipped > 0 ? " (" + skipped.ToString(CultureInfo.InvariantCulture)
-                    + " line(s) skipped as unreadable)" : "");
+                    + " line(s) skipped as unreadable)" : ""));
         }
 
         /// <summary>Install an opened capture as channel 0's frozen record and
         /// draw it. One place, because export/import is a promise that the
         /// bytes survive the trip.</summary>
+        /// <summary>R742d: install an opened capture as channel 0's record and
+        /// draw it. Called from the OPEN WORKER, so everything that touches a
+        /// control -- or the arrays the render path reads on the UI thread --
+        /// is marshalled. Transform() runs inside the marshal too: it reads
+        /// per-channel state that only the UI thread may write.</summary>
         private void PublishOpenedCapture(double[] data, double rate)
         {
-            int ch = 0;
-            _deepWindow[ch] = data;
-            _frozenRecord[ch] = data;
-            _frozenRecordRateHz = rate;
-            _deepWindowFullRate = true;
-            double[] view = Transform(ch, data);
-            const int pre = 0;   // a capture file is the whole run: no pre-trigger prefix
-            double t0 = -pre / rate + XPosSeconds(ch) + _displayGroupCenterSeconds;
-            ScopeChart.SetLineData(ch, view, rate, t0, _profile.ScopeMaxPointsPerRender);
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                try
+                {
+                    int ch = 0;
+                    _deepWindow[ch] = data;
+                    _frozenRecord[ch] = data;
+                    _frozenRecordRateHz = rate;
+                    _deepWindowFullRate = true;
+                    double[] view = Transform(ch, data);
+                    const int pre = 0;   // a capture file is the whole run: no pre-trigger prefix
+                    double t0 = -pre / rate + XPosSeconds(ch) + _displayGroupCenterSeconds;
+                    ScopeChart.SetLineData(ch, view, rate, t0, _profile.ScopeMaxPointsPerRender);
+                }
+                catch (Exception ex)
+                {
+                    ConfigHint.Text = "Could not draw that capture: " + ex.Message;
+                    Log.Info("R742 capture publish failed: " + ex);
+                }
+            }));
         }
     }
 }
