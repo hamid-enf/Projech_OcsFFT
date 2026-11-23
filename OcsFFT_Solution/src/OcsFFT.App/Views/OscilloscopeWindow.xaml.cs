@@ -7094,15 +7094,47 @@ namespace Enf.OcsFFT.App.Views
                     addLevelGuide(_trigLevel, "TRIG CH" + (ch + 1).ToString(CultureInfo.InvariantCulture), ch);
                     if (_trigCoupling == TriggerCoupling.NoiseReject && _trigBand > 0)
                     {
+                        // R744a: THE BAND EDGES MUST OBEY THE SAME VISIBLE
+                        // RANGE THE LEVEL DOES.
+                        //
+                        // addLevelGuide above tests visYMin/visYMax, which
+                        // follow AutoScaleY. These two tested the FIXED
+                        // +/-GraticuleHalfDivisions instead -- correct only
+                        // when auto-scale is off, because that is the one
+                        // case where SetYRange pins the axis to +/-H.
+                        //
+                        // With auto-scale on and the axis narrowed, a band
+                        // edge outside the drawn range was still handed to
+                        // SetHorizontalGuides and drew as a ghost line on a
+                        // window that does not contain it. With the axis
+                        // widened, an edge INSIDE the drawn range was
+                        // dropped and said nothing -- the operator saw the
+                        // level line, and the +HYST/-HYST lines that give
+                        // it meaning were simply absent.
+                        //
+                        // Model, +/-H = 4: range [-2,2], edge at 3 div --
+                        // level guide "off-screen msg", edge "drawn" (a
+                        // line off the axis). Range [-8,8], edge at 5 div
+                        // -- level "drawn", edge "MISSING and no message".
+                        // Both are now decided by visYMin/visYMax like
+                        // every other guide in this method.
                         double hiDiv = (_trigLevel + _trigBand - posCh) / vdiv;
                         double loDiv = (_trigLevel - _trigBand - posCh) / vdiv;
-                        if (Math.Abs(hiDiv) <= GraticuleHalfDivisions)
+                        if (hiDiv >= visYMin && hiDiv <= visYMax)
                         {
                             guideYs.Add(hiDiv);
                             guideLabels.Add("+HYST " + KnobFormat.Engineering(_trigLevel + _trigBand, trigUnit));
+                            // the +HYST label sits ABOVE its own line and
+                            // the -HYST label BELOW its own, which is what
+                            // "above the line" means here
+                            // (NativeScopeChart L2711-2712 draws the label
+                            // above `gy` when this is true). The pair only
+                            // collides if the band is narrower than two
+                            // text heights, and then it collides whatever
+                            // side they are on.
                             guideAbove.Add(true);
                         }
-                        if (Math.Abs(loDiv) <= GraticuleHalfDivisions)
+                        if (loDiv >= visYMin && loDiv <= visYMax)
                         {
                             guideYs.Add(loDiv);
                             guideLabels.Add("-HYST " + KnobFormat.Engineering(_trigLevel - _trigBand, trigUnit));
