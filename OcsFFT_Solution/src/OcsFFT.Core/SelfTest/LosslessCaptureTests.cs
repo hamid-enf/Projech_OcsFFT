@@ -338,6 +338,18 @@ namespace Enf.OcsFFT.Core
             string path = Path.Combine(dir, "stop.bin");
             try
             {
+                // R746i: THE WRITER OWNS THIS FILE'S CREATION, NOT THE TEST.
+                //
+                // The store opens its stream LAZILY on the writer thread
+                // (WriteDiskLocked), and EnqueueDisk only queues and pulses --
+                // Append returns without waiting. So on a fast machine this
+                // test reached TryReadHeader before any file existed, and got
+                // a DirectoryNotFoundException out of a method whose contract
+                // says it returns null for "no header". Two defects met here:
+                // the reader should have degraded to null (fixed in
+                // CaptureFileReader), and the test should not race its own
+                // subject.
+                //
                 // 5000 samples across a block boundary, so a lost tail shows.
                 const int n = 5000;
                 var data = new double[n];
@@ -345,6 +357,23 @@ namespace Enf.OcsFFT.Core
 
                 var store = new LosslessCaptureStore(2e6, 64L * 1024 * 1024, path);
                 store.Append(data, n);
+
+                // Wait for the HEADER TO BE ON DISK, not for the queue to
+                // empty. PendingDiskSamples counts what is still QUEUED, and
+                // the writer dequeues under _diskGate and then writes OUTSIDE
+                // it (line 456) -- so the queue empties a moment before the
+                // bytes land, and waiting on that counter is the same race
+                // one step later. This waits for the observable, with a
+                // ceiling so a wedged writer fails the test instead of
+                // hanging the suite.
+                var drained = System.Diagnostics.Stopwatch.StartNew();
+                while (CaptureFileReader.TryReadHeader(path) == null
+                       && drained.ElapsedMilliseconds < 10000)
+                {
+                    System.Threading.Thread.Sleep(5);
+                }
+                SelfTest.Check(CaptureFileReader.TryReadHeader(path) != null,
+                    "the writer puts a header on disk well inside ten seconds");
 
                 // Before the close the header still says "unknown", which is
                 // exactly why a reader falls back to the length.

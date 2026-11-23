@@ -129,6 +129,27 @@ namespace Enf.OcsFFT.Core.Signals
         public static CaptureFileHeader TryReadHeader(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;
+            // R746i: THE NAME IS A PROMISE AND THIS CLASS STATES IT TOO --
+            // "everything else degrades to a stated fact rather than an
+            // exception, except a genuinely empty path, which is a caller
+            // error." A file that does not exist yet is not a caller error:
+            // the store opens its stream lazily on the writer thread, so a
+            // reader that arrives between EnqueueDisk and the writer's first
+            // flush sees a path with nothing at it. That is "no header yet",
+            // which is a fact, and it is the same answer a 32-byte bare file
+            // gets. Letting FileNotFoundException escape made a Try method
+            // throw on the one case its own summary said it would not, and it
+            // turned a self-test into a suite abort.
+            try
+            {
+                return ReadHeaderCore(path);
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
+        }
+
+        private static CaptureFileHeader ReadHeaderCore(string path)
+        {
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite, 1 << 16, FileOptions.SequentialScan))
             {
