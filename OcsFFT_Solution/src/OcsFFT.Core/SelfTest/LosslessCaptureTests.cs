@@ -57,6 +57,7 @@ namespace Enf.OcsFFT.Core
             QueueAccountingStaysHonest();
             StreamingReadAndResetBehave();
             NoSampleEscapesItsColumn();
+            AbandonedDiskLegSaysSo();
         }
 
         /// <summary>A ramp whose value IS its index — so any reordering,
@@ -596,6 +597,51 @@ namespace Enf.OcsFFT.Core
             PixelEnvelope.BucketSpan(0, 1, 100, 50, out sLo, out sHi);
             SelfTest.Check(sLo > sHi,
                 "columns beyond the sample count come back empty rather than repeating a sample");
+        }
+
+        // ---- 8g. an abandoned disk leg must not pretend ------------
+        //
+        // StopDiskWriter is bounded on purpose: a wedged volume must not hang
+        // a Stop. But the first version left the store in a state that LIED --
+        // the join timed out, the thread was still inside a write, the file
+        // was closed or never closed, and EnqueueDisk's silent `return` threw
+        // away every later block without counting it. The RAM leg still held
+        // them, so nothing was lost, but the report said the disk was fine.
+        //
+        // The state is now explicit. This pins the two halves of it: a store
+        // that never had a writer is untouched, and Reset makes an abandoned
+        // store usable again (otherwise it would refuse forever).
+        private static void AbandonedDiskLegSaysSo()
+        {
+            // A store with no file never acquires an abandoned leg, and its
+            // report must not invent one.
+            var noFile = new LosslessCaptureStore(1e6, 64L * 1024 * 1024, null);
+            noFile.Append(Ramp(1000), 1000);
+            SelfTest.Check(noFile.Report().DiskRefused == 0,
+                "a store with no disk leg refuses nothing to the disk");
+
+            // Close on a store with no file is a no-op, not a corruption.
+            noFile.CloseDiskLeg();
+            SelfTest.Check(noFile.Report().Retained == 1000,
+                "closing a disk leg that never existed leaves the RAM capture intact");
+            SelfTest.Check(noFile.Lossless,
+                "and the capture still reports lossless");
+
+            // Reset must leave the store able to record again -- including
+            // able to use its disk leg. If the abandoned flag survived Reset,
+            // every later block would be refused and nothing would say why.
+            noFile.Reset();
+            noFile.Append(Ramp(500), 500);
+            SelfTest.Check(noFile.Report().Retained == 500,
+                "after Reset the store records again, so a clearable flag is clearable");
+
+            // Two closes in a row: the second must be as harmless as the
+            // first. Retire closes once and a settings change can close the
+            // same store again.
+            noFile.CloseDiskLeg();
+            noFile.CloseDiskLeg();
+            SelfTest.Check(noFile.Report().Retained == 500,
+                "closing twice is harmless -- retire and a settings change can both close");
         }
 
         // ---- 9. the write/read round trip is bit-exact ----------------

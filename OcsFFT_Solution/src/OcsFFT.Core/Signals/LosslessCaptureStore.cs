@@ -356,6 +356,12 @@ namespace Enf.OcsFFT.Core.Signals
         private Thread _diskWriter;
         private volatile bool _diskWriterStop;
 
+        /// <summary>R742i: set when a bounded join gave up on the writer.
+        /// From then on the file is closed underneath it or never closed at
+        /// all, so no further sample may be appended -- every one is refused
+        /// and counted instead of silently landing past a patched header.</summary>
+        private volatile bool _diskLegAbandoned;
+
         /// <summary>R742e: copy the samples into a queue block and let the
         /// writer thread deal with the disk. Never blocks on I/O, never
         /// allocates unboundedly. A full queue is a REFUSAL and it is
@@ -365,7 +371,14 @@ namespace Enf.OcsFFT.Core.Signals
         {
             lock (_diskGate)
             {
-                if (_diskWriterStop) return;
+                if (_diskWriterStop)
+                {
+                    // R742i: an abandoned leg counts what it turns away. The
+                    // old silent `return` here meant a store whose writer had
+                    // died dropped every later block without a trace.
+                    Interlocked.Add(ref _diskRefused, count);
+                    return;
+                }
                 int offset = 0;
                 while (offset < count)
                 {
@@ -442,11 +455,40 @@ namespace Enf.OcsFFT.Core.Signals
             bool exited = false;
             try { exited = writer.Join(waitMs); }
             catch (Exception) { }
+
             // Null the slot ONLY when the thread really left. A timed-out join
             // means it is still inside a write; dropping the reference there
             // would let a new queue start a second writer against the same
             // FileStream. It stays owned, and the next close retries.
-            if (exited) lock (_diskGate) { _diskWriter = null; }
+            if (exited) { lock (_diskGate) { _diskWriter = null; } return; }
+
+            // R742i: the join timed out. The thread is still alive and may be
+            // inside WriteDisk, so the file must not be closed under it -- but
+            // the CALLER is about to close it anyway, and this store may never
+            // be closed again (RetireLosslessLeg drains it from the live
+            // dictionary and hands it to _finishedCaptures, where nothing
+            // calls CloseDiskLeg a second time).
+            //
+            // The honest state is "this store's disk leg is no longer
+            // trustworthy". Flag it, and make every later write refuse rather
+            // than append to a file whose header has already been patched.
+            // Each refused sample is counted, so the report and Lossless tell
+            // the truth instead of the file quietly growing garbage.
+            lock (_diskGate)
+            {
+                _diskWriterStop = true;      // already true; kept for clarity
+                _diskLegAbandoned = true;
+            }
+            // Read the queue under its gate -- Queue<T>.Count is not a
+            // publication barrier, and the whole drain belongs in one
+            // critical section anyway.
+            int stranded = 0;
+            lock (_diskGate)
+            {
+                while (_diskQueueCounts.Count > 0) stranded += _diskQueueCounts.Dequeue();
+                _diskQueue.Clear();
+            }
+            if (stranded > 0) Interlocked.Add(ref _diskRefused, stranded);
         }
 
         /// <summary>Called ONLY by the writer thread, with the block it just
@@ -456,9 +498,23 @@ namespace Enf.OcsFFT.Core.Signals
         /// gate: no disk work may ever block a producer.</summary>
         private void WriteDisk(double[] samples, int count)
         {
-            // _fileGate, NOT _diskGate: this performs file I/O, and the
-            // producer holds _diskGate while enqueuing. One shared gate put a
-            // 64 KiB write inside the producer's critical section.
+            // R742i: never append past a header that may already be patched.
+            if (_diskLegAbandoned)
+            {
+                Interlocked.Add(ref _diskRefused, count);
+                return;
+            }
+            WriteDiskGated(samples, count);
+        }
+
+        /// <summary>R742i: performs the write under the file gate. Renamed
+        /// from the old WriteDiskLocked because a blind rename produced TWO
+        /// methods of the same signature -- the second made the first call
+        /// itself forever. The gate is _fileGate, NOT _diskGate: the producer
+        /// holds _diskGate while enqueuing, and one shared gate put a 64 KiB
+        /// write inside the producer's critical section.</summary>
+        private void WriteDiskGated(double[] samples, int count)
+        {
             lock (_fileGate) { WriteDiskLocked(samples, count); }
         }
 
@@ -812,6 +868,11 @@ namespace Enf.OcsFFT.Core.Signals
                 _diskQueue.Clear();
                 _diskQueueCounts.Clear();
                 _diskWriterStop = false;   // a Reset store may record again
+                // R742i: the abandoned flag is a property of ONE run's disk
+                // leg, not of the store. Leaving it set would make every
+                // block after Reset refuse -- a store that can never write
+                // again, with nothing in the report to say why.
+                _diskLegAbandoned = false;
             }
             lock (_fileGate)
             {
