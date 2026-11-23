@@ -3310,14 +3310,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 string text = (ch == 0 ? Ch1Skew.Text : Ch2Skew.Text) ?? "";
                 double skewNs;
-                if (!double.TryParse(text.Trim(), NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out skewNs)) skewNs = 0;
+                // R745f: a REJECTED parse and a typed "0" are different
+                // events that used to print the same sentence. Name the
+                // rejection -- the box keeps whatever the operator typed.
+                bool skewParsed = double.TryParse(text.Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out skewNs);
+                bool skewInRange = skewParsed && skewNs >= -1e6 && skewNs <= 1e6;
+                if (!skewParsed || !skewInRange) skewNs = 0;
                 // R19/V2 S4-01: the range check compared with < and > — both
                 // false for NaN — so a typed "NaN" sailed through as
                 // _chanSkew=NaN and SetLineSkew(ch, NaN). The negated form
                 // rejects NaN with the same zero the out-of-range values
                 // already get (the knob's existing honest contract).
-                if (!(skewNs >= -1e6 && skewNs <= 1e6)) skewNs = 0;
+                /* R745f: the range test moved up, above, so the hint can
+                   tell a rejected input from a clamped one. */
                 double oldSkew = _chanSkew[ch];
                 _chanSkew[ch] = skewNs * 1e-9;
                 // R3-1 (the audit's live-deskew round): the knob goes
@@ -3338,7 +3344,9 @@ namespace Enf.OcsFFT.App.Views
                 if (DisplayHint != null)
                 {
                     DisplayHint.Text = "CH" + (ch + 1) + " deskew: " + skewNs.ToString("0.###", CultureInfo.InvariantCulture)
-                        + " ns — the whole trace re-anchors live (the chart's own label owns the calibration offset).";
+                        + " ns — the whole trace re-anchors live (the chart's own label owns the calibration offset)."
+                        + (!skewParsed ? "  ·  '" + text.Trim() + "' is not a number — deskew reset to 0 ns; the box still shows what you typed."
+                           : !skewInRange ? "  ·  outside ±1e6 ns — deskew reset to 0 ns." : "");
                 }
                 return;
             }
