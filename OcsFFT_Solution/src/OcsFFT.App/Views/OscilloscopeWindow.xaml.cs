@@ -3102,15 +3102,26 @@ namespace Enf.OcsFFT.App.Views
             }
             if (e.Key == Key.Space)
             {
+                // R745j: THE SHORTCUT MUST NOT EAT THE OPERATION'S ANSWER.
+                // OnRunStop writes ConfigHint (a held-down refusal, a
+                // reconfiguring notice). This line used to overwrite it
+                // unconditionally, so every keyboard refusal -- board still
+                // held, teardown busy -- read as "Space - Run / Stop". The
+                // hint now stays the handler's, unless the handler said
+                // nothing at all.
+                string spaceWas = ConfigHint == null ? null : ConfigHint.Text;
                 OnRunStop(RunButton, new RoutedEventArgs());
                 e.Handled = true;
-                ConfigHint.Text = "Space — Run / Stop.";
+                if (ConfigHint != null && ConfigHint.Text == spaceWas)
+                    ConfigHint.Text = "Space — Run / Stop.";
             }
             else if (e.Key == Key.S)
             {
+                string singleWas = ConfigHint == null ? null : ConfigHint.Text;
                 OnSingle(SingleButton, new RoutedEventArgs());
                 e.Handled = true;
-                ConfigHint.Text = "S — Single.";
+                if (ConfigHint != null && ConfigHint.Text == singleWas)
+                    ConfigHint.Text = "S — Single.";
             }
             else if (e.Key == Key.Escape && _lazyScanCts != null)
             {
@@ -3129,15 +3140,19 @@ namespace Enf.OcsFFT.App.Views
                 // rescue is forbidden to do.
                 if ((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
                 {
+                    string fullWas = ConfigHint == null ? null : ConfigHint.Text;
                     OnFullAutoSet(FullAutoSetButton, new RoutedEventArgs());
                     e.Handled = true;
-                    ConfigHint.Text = "Shift+A — Full auto-set.";
+                    if (ConfigHint != null && ConfigHint.Text == fullWas)
+                        ConfigHint.Text = "Shift+A — Full auto-set.";
                 }
                 else
                 {
+                    string autoWas = ConfigHint == null ? null : ConfigHint.Text;
                     OnAutoSet(AutoSetButton, new RoutedEventArgs());
                     e.Handled = true;
-                    ConfigHint.Text = "A — Auto-set (Shift+A for the full one).";
+                    if (ConfigHint != null && ConfigHint.Text == autoWas)
+                        ConfigHint.Text = "A — Auto-set (Shift+A for the full one).";
                 }
             }
             else if (e.Key == Key.F9)
