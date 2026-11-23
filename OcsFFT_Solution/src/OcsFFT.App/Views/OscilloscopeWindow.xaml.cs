@@ -12776,7 +12776,31 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception mathEx)
                 {
-                    if (++_mathFailStreak >= 240)
+                    // R745i: THE FIRST FAILURE NOW SPEAKS. The old code
+                    // waited for 240 consecutive failures (~2 s at 120 Hz)
+                    // before printing anything, while OnMathApply had just
+                    // said "applied from the next rolling tick". So a bad
+                    // formula produced two seconds of a promised trace that
+                    // was not being computed, with no sentence anywhere --
+                    // and if the failure was NOT an exception (an engine
+                    // that returns nothing) the streak never advanced and
+                    // the promise stood forever. The first failure names
+                    // itself at once; the 240-tick disarm still owns the
+                    // "stop trying" verdict, so a noisy line cannot flood.
+                    int streak = ++_mathFailStreak;
+                    if (streak == 1)
+                    {
+                        string firstMsg = mathEx.Message;
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (ConfigHint != null)
+                            {
+                                ConfigHint.Text = "MATH: " + firstMsg
+                                    + " (first failure; the trace stays off until the formula computes)";
+                            }
+                        }));
+                    }
+                    if (streak >= 240)
                     {
                         // R282at A6: the math-off signal is the tick's own
                         // null (the queue law — no hot lock); ClearLine is
