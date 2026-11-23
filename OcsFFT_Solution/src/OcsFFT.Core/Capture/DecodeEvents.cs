@@ -106,7 +106,27 @@ namespace Enf.OcsFFT.Core.Capture
                     // These decoder row ends already represent the first
                     // sample outside the byte/frame. SPI edge timestamps,
                     // in contrast, are inclusive and retain the +1 law.
-                    EndIsExclusive = row.Kind == "uart-rx" || row.Kind == "uart-tx"
+                    // R748 (LA logic audit L4): the three ERROR kinds end on
+                    // a COUNT, not on an observed sample index.
+                    //   dmx-error  ends at failStart + failLength
+                    //              (DmxDecoder builds failLength = run.Length,
+                    //               and run.Length = j - i is a count)
+                    //   nec-error  ends at run.Start + run.Length  (same law)
+                    //   error      ends at UartByte.EndSample = start + bits*spb,
+                    //              or at LowRun.End = first sample PAST the run
+                    //              (LIN/Modbus ASCII/RTU and 1-Wire all use it)
+                    // Leaving them out of this list made every error row
+                    // claim ONE sample the wire never carried: the recorded
+                    // interval overran the failure by exactly one sample, so
+                    // a "does anything cover this sample?" query answered YES
+                    // on the first idle sample after a failure.
+                    //
+                    // ps2-desync, activity and note stay INCLUSIVE on
+                    // purpose -- their ends really are observed sample
+                    // indices (lastSkipped edge, LastEdgeSample, n-1).
+                    EndIsExclusive = row.Kind == "dmx-error" || row.Kind == "nec-error"
+                        || row.Kind == "error"
+                        || row.Kind == "uart-rx" || row.Kind == "uart-tx"
                         || row.Kind == "rtu" || row.Kind == "rtu-tx"
                         || row.Kind == "ascii" || row.Kind == "ascii-tx"
                         || row.Kind == "lin" || row.Kind == "can" || row.Kind == "canfd"

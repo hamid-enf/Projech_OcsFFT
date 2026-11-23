@@ -45769,12 +45769,74 @@ steps:
                 SelfTest.Check(dmxEvents[0].EndIsExclusive && !dmxEvents[1].EndIsExclusive
                     && !dmxEvents[2].EndIsExclusive && wireEvents[1].EndIsExclusive,
                     "v14 old LA-17: DMX slot and 1-Wire byte are half-open; SPI edge remains inclusive");
+                // =========================================================
+                // R748 (LA logic audit L4): EVERY row kind a decoder can emit
+                // is classified, and the three ERROR kinds end on a COUNT.
+                // The list in DecodeEvents is the only place the end
+                // convention is decided; a kind missing from it silently
+                // gains one sample. This check walks the error kinds AND the
+                // three that must stay inclusive, because a checker that
+                // only grew the list could "fix" ps2-desync into an
+                // off-by-one in the other direction.
+                // =========================================================
+                var errorConventions = new DecoderResult();
+                errorConventions.Rows.Add(new DecoderRow(.001, .0011, "dmx-error", "SC: stop bit low", 0));
+                errorConventions.Rows.Add(new DecoderRow(.002, .0021, "nec-error", "leader too short", 0));
+                errorConventions.Rows.Add(new DecoderRow(.003, .0031, "error", "LIN sync byte is 0x00", 0));
+                errorConventions.Rows.Add(new DecoderRow(.004, .0041, "ps2-desync", "3 clock edge(s) skipped", 0));
+                errorConventions.Rows.Add(new DecoderRow(.005, .0051, "activity", "D0: 12 edges", 0));
+                errorConventions.Rows.Add(new DecoderRow(.006, .0061, "note", "row cap reached", 0));
+                List<CaptureEvent> errorEvents = DecodeEvents.FromDecoderResult("wire", errorConventions);
+                SelfTest.Check(errorEvents.Count == 6
+                    && errorEvents[0].EndIsExclusive && errorEvents[1].EndIsExclusive
+                    && errorEvents[2].EndIsExclusive
+                    && !errorEvents[3].EndIsExclusive && !errorEvents[4].EndIsExclusive
+                    && !errorEvents[5].EndIsExclusive,
+                    "R748: the three error row kinds are half-open; ps2-desync, activity and note stay inclusive",
+                    "dmx=" + errorEvents[0].EndIsExclusive + " nec=" + errorEvents[1].EndIsExclusive
+                        + " err=" + errorEvents[2].EndIsExclusive + " ps2=" + errorEvents[3].EndIsExclusive
+                        + " act=" + errorEvents[4].EndIsExclusive + " note=" + errorEvents[5].EndIsExclusive);
                 SelfTest.Check(earlyGate && decodedGate.Started && decodedGate.Complete
                     && decodedGate.StartSample == 10 && decodedGate.EndExclusiveSample == 15,
                     "Decoded LA interval: start on one active source, no mixed-source words, end after a gap",
                     "early=" + earlyGate + " started=" + decodedGate.Started
                     + " complete=" + decodedGate.Complete + " from=" + decodedGate.StartSample
                     + " through=" + decodedGate.EndExclusiveSample);
+                // =========================================================
+                // R747 (LA logic audit L4): a start and an end that land in
+                // ONE retained run window. Every existing check feeds the
+                // end in a LATER call than the start, so this path was
+                // never pinned -- and it is the path the whole gate runs on
+                // when a start pattern and an end pattern sit close
+                // together inside one frame.
+                //
+                // The law being asserted: closing on the same call that
+                // opens is CORRECT when the wire really carried
+                // start-then-end inside the retained events, and a match
+                // that begins BEFORE the start match ended must not close
+                // anything. Both halves are checked, because the first
+                // without the second would let an out-of-order match slip
+                // through as an end.
+                // =========================================================
+                var oneCallGate = new DecodedIntervalGate(ProtocolPattern.Text("H"),
+                    ProtocolPattern.Text("i"), 1000.0);
+                oneCallGate.Feed(gateByte(0.010, "uart-rx", "0x48"));
+                bool closedOnOneCall = oneCallGate.Feed(gateByte(0.013, "uart-rx", "0x69"));
+                SelfTest.Check(closedOnOneCall && oneCallGate.Started && oneCallGate.Complete
+                        && oneCallGate.StartSample == 10
+                        && oneCallGate.EndExclusiveSample == 15,
+                    "R747: a start and an end resolved in ONE Feed call still produce a correct half-open interval",
+                    "closed=" + closedOnOneCall + " complete=" + oneCallGate.Complete
+                        + " from=" + oneCallGate.StartSample
+                        + " through=" + oneCallGate.EndExclusiveSample);
+
+                var noSelfClose = new DecodedIntervalGate(ProtocolPattern.Text("Hi"), null, 1000.0);
+                bool selfClosed = noSelfClose.Feed(gateByte(0.010, "uart-rx", "0x48"))
+                    || noSelfClose.Feed(gateByte(0.011, "uart-rx", "0x69"));
+                SelfTest.Check(!selfClosed && noSelfClose.Started && !noSelfClose.Complete,
+                    "R747: the match that OPENS an interval can never also close it",
+                    "selfClosed=" + selfClosed + " started=" + noSelfClose.Started
+                        + " complete=" + noSelfClose.Complete);
                 SelfTest.Check(DecodedGateCoverage.FirstBlockingWarning(new string[] {
                         "SPI D1: bit-cell chart guides are capped at the first 8192; 100 later observed guide(s) omitted. Decoded words are unaffected."
                     }) == null
