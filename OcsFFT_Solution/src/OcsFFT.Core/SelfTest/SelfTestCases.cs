@@ -21600,6 +21600,38 @@ namespace Enf.OcsFFT.Core
                 "R750: a point start match does not close on a coincident end at its own instant",
                 "complete=" + pointRange.Complete + " started=" + pointRange.Started);
 
+            // =========================================================
+            // R751 (LA logic audit L3b): an end that crosses a seam is
+            // UNUSABLE for this candidate -- it is not evidence about any
+            // other end. The old code tested only the FIRST eligible end and
+            // concluded 'interrupted' for the whole range, on the false
+            // premise that end END times grow with start times.
+            //
+            // Here the first end (by start) belongs to a slow source and its
+            // span reaches past the seam; the second, later-starting end
+            // belongs to a fast source and is entirely gap-free. The range
+            // 0..0.25002 really was complete.
+            // =========================================================
+            // 1 kHz so the seam lands at sample 260 -- a seam index must be a
+            // real position inside the capture, and 0.26 s / 1 kHz is 260.
+            var raggedLogic = new LogicCapture(new uint[300], 1000.0, 1)
+            {
+                SegmentStarts = new int[] { 260 }
+            };
+            UnifiedCapture raggedDecoders = UnifiedCapture.FromLogic(raggedLogic, "LA");
+            raggedDecoders.AddSpanEvent(0.000000, 0.100000, "decode", "uart-rx", "0x02");
+            raggedDecoders.AddSpanEvent(0.200000, 0.266667, "decode", "uart-rx", "0x03");
+            raggedDecoders.AddSpanEvent(0.250000, 0.250020, "decode", "spi-mosi", "0x03");
+            var raggedRange = ProtocolTriggerRange.First(new EventDatabase(raggedDecoders),
+                ProtocolPattern.Parse("02"), ProtocolPattern.Parse("03"));
+            SelfTest.Check(raggedRange.Complete && raggedRange.Start != null
+                    && raggedRange.End != null
+                    && Math.Abs(raggedRange.End.StartSeconds - 0.250000) < 1e-9,
+                "R751: a seam-crossed end does not veto a later gap-free end of the same pattern",
+                "complete=" + raggedRange.Complete + " interrupted=" + raggedRange.Interrupted
+                    + " end=" + (raggedRange.End == null ? "null"
+                        : raggedRange.End.StartSeconds.ToString("F6", CultureInfo.InvariantCulture)));
+
             List<ProtocolMatch> found = ProtocolMatcher.Find(database, ProtocolPattern.Text("Hi"));
             SelfTest.Check(found.Count == 1 && found[0].StartSeconds == 20e-6
                 && Near(found[0].EndSeconds, 230e-6) && found[0].Source == "uart-rx"

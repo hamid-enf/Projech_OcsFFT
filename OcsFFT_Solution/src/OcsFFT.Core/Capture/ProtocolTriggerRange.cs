@@ -66,21 +66,35 @@ namespace Enf.OcsFFT.Core.Capture
                 // sorts it by StartSeconds, and that ordering IS monotonic.
                 int nextEnd = FirstEndAtOrAfter(ends, candidate.EndSeconds,
                     candidate.EndSeconds > candidate.StartSeconds);
-                if (nextEnd < ends.Count)
+                // R751 (LA logic audit L3b): walk the ends in order until one
+                // does NOT cross a seam. `ends` is sorted by START, and a
+                // match's END is NOT monotonic under that sort -- a slow
+                // source's span (66.7 ms for two bytes at 300 baud) reaches
+                // far past a fast source's (20 us at 1 MHz) that started
+                // later. The old comment claimed "if the FIRST eligible end
+                // crosses a seam, every later end crosses it too"; that is
+                // the same false monotonicity that starved short starts.
+                // Measured: 3800 of 300000 randomised mixes answered
+                // "interrupted, no end" where a gap-free end existed inside
+                // the very same capture.
+                //
+                // An end that crosses a seam is UNUSABLE for this candidate.
+                // It is not evidence about any other end.
+                bool crossedSeam = false;
+                for (int e = nextEnd; e < ends.Count; e++)
                 {
-                    // Endpoints are time-sorted: if the FIRST eligible end
-                    // crosses a seam, every later end crosses it too.
-                    ProtocolMatch finish = ends[nextEnd];
+                    ProtocolMatch finish = ends[e];
                     if (database.HasDiscontinuity(candidate.StartSeconds, finish.EndSeconds, true))
-                        result.Interrupted = true;
-                    else
                     {
-                        result.Start = candidate;
-                        result.End = finish;
-                        result.Interrupted = false; // a later valid range can follow an earlier seam
-                        return result;
+                        crossedSeam = true;
+                        continue;
                     }
+                    result.Start = candidate;
+                    result.End = finish;
+                    result.Interrupted = false; // a later valid range can follow an earlier seam
+                    return result;
                 }
+                if (crossedSeam) result.Interrupted = true;
                 if (result.Start == null) result.Start = candidate;
             }
             return result; // started, but no valid end: previous capture remains untouched
