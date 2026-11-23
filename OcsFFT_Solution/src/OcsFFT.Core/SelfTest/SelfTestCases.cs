@@ -31240,6 +31240,59 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && overUniverse.Warnings.Exists(w => w.Contains("3 slot(s) beyond")),
                 "v14 old LA-15: DMX counts every extra slot, not just slot 513");
 
+            // =============================================================
+            // R747 (LA logic audit L3): the R713 ownership guard, applied
+            // to the one decoder that used it without ever joining it.
+            // DmxDecoder already asked CountsSample() before adding its
+            // surplus-slot count, but it never called RestrictCountsTo(),
+            // so the range stayed [MinValue, MaxValue) and the answer was
+            // true in EVERY window of a split decode. The merge sums
+            // CountedWarnings, so one 515-slot frame decoded in two
+            // windows reported 6 surplus slots instead of 3.
+            //
+            // The check decodes the SAME capture twice with the two
+            // ownership ranges a split would hand out, and requires the
+            // surplus to be reported exactly ONCE and exactly as many
+            // times as the whole capture reports it. Before the fix both
+            // windows reported 3 and the sum was 6.
+            // =============================================================
+            var splitCapture = new LogicCapture(
+                DmxWords(tooMany), fs, lanes);
+            int surplusWhole = -1;
+            for (int w = 0; w < overUniverse.Warnings.Count; w++)
+            {
+                if (overUniverse.Warnings[w].Contains("3 slot(s) beyond")) surplusWhole = 3;
+            }
+            DecoderConfig leftOwned = DmxConfig("250000");
+            leftOwned.RestrictCountsTo(0L, splitCapture.SampleCount / 2L);
+            DecoderConfig rightOwned = DmxConfig("250000");
+            rightOwned.RestrictCountsTo(splitCapture.SampleCount / 2L, long.MaxValue);
+            DecoderResult leftHalf = dmx.Decode(splitCapture, leftOwned);
+            DecoderResult rightHalf = dmx.Decode(splitCapture, rightOwned);
+            long mergedSurplus = 0L;
+            bool mergedPhrase = false;
+            for (int w = 0; w < leftHalf.Warnings.Count; w++)
+            {
+                if (leftHalf.Warnings[w].Contains("3 slot(s) beyond")) mergedPhrase = true;
+            }
+            for (int w = 0; w < rightHalf.Warnings.Count; w++)
+            {
+                if (rightHalf.Warnings[w].Contains("3 slot(s) beyond")) mergedPhrase = true;
+            }
+            // Count what the two half-windows REPORT, not what they render:
+            // a CountedWarning carries its number, and the merge sums those.
+            for (int w = 0; w < leftHalf.CountedWarnings.Count; w++)
+                if (leftHalf.CountedWarnings[w].Counts.Length > 0)
+                    mergedSurplus += leftHalf.CountedWarnings[w].Counts[0];
+            for (int w = 0; w < rightHalf.CountedWarnings.Count; w++)
+                if (rightHalf.CountedWarnings[w].Counts.Length > 0)
+                    mergedSurplus += rightHalf.CountedWarnings[w].Counts[0];
+            SelfTest.Check(surplusWhole == 3 && mergedPhrase
+                    && mergedSurplus == 3L,
+                "R747: a 515-slot DMX frame split across two decode windows reports its 3 surplus slots ONCE, not once per window",
+                "whole=" + surplusWhole.ToString(CultureInfo.InvariantCulture)
+                    + " merged=" + mergedSurplus.ToString(CultureInfo.InvariantCulture));
+
             var broken = new List<int[]>();
             broken.Add(new[] { 1, 200 });
             broken.Add(new[] { 0, 100 });    // the break

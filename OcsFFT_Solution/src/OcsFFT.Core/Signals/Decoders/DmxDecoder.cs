@@ -82,6 +82,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
+            // R747 (LA logic audit L3): adopt the caller's ownership range.
+            // This decoder already asks `CountsSample` before adding its
+            // surplus-slot count, but nothing ever SET the range, so the
+            // guard read the default [MinValue, MaxValue) and answered true
+            // in every window. A split decode therefore added the whole
+            // surplus once per window and the merge summed it: one frame
+            // with 600 slots and two windows reported 176 surplus slots
+            // instead of 88. Nine other decoders call this; DMX was the one
+            // that consumed the guard without joining it.
+            result.RestrictCountsTo(config.CountedOwnedStart, config.CountedOwnedEnd);
 
             int? dmx = config.LaneOf(DmxPin);
             if (dmx == null)
