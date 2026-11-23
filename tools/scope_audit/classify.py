@@ -163,7 +163,13 @@ RULES = [
     (r'^(AutoExportPairIsUnverified|RollingExportPairNeedsIndexProof)$', 'I'),
     (r'^(HistoryCaptureMayPublish|PushCaptureHistory|PruneByLiveIds)$', 'I'),
     (r'^(MapSessionChannels|BuildSessionDocument|ApplySessionConfig|RestoreGlitchPolarityIndex)$', 'I'),
-    (r'^(CfgDouble|CfgBool|CfgString|ParseBudgetCap)$', 'K'),
+    (r'^(AddSessionRefusal)$', 'I'),
+    # R746c: a method ADDED BY a fix leaves the map. IsFinite and
+    # AddSessionRefusal were both born in unit I's repairs and landed in Z
+    # -- so the partition was total when the audit opened and not total
+    # when it closed. Any future repair that introduces a helper must add
+    # its rule in the same commit, or Z fills up again.
+    (r'^(CfgDouble|CfgBool|CfgString|ParseBudgetCap|IsFinite)$', 'K'),
     (r'^(LiveHistorySpanSeconds|SetFileMeasurementWindow|ValidateFileMathWindow)$', 'H'),
     (r'^(UpdateTraceNotices|RefuseTriggerSearch)$', 'L'),
     (r'^(UpdateSearchLiveBadge|SchedulePendingSearchRefresh|InvalidateSearchForNewWindow)$', 'H'),

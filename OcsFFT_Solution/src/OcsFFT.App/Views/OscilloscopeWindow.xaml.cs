@@ -18368,6 +18368,13 @@ namespace Enf.OcsFFT.App.Views
 
         private static string FormatFrequency(double hz)
         {
+            // R746b: the em dash, not the word "NaN", for a number that is
+            // not a number. Every caller here prints INTO a readout, and
+            // "NaN Hz" is a readout claiming to know something. The
+            // em dash is this file's existing word for "no measurement"
+            // (FormatMeasuredFrequency has said it for years), so the two
+            // spellings now agree.
+            if (double.IsNaN(hz) || double.IsInfinity(hz)) return "\u2014";
             if (hz >= 1e6) return (hz / 1e6).ToString("F3", CultureInfo.InvariantCulture) + " MHz";
             if (hz >= 1e3) return (hz / 1e3).ToString("F3", CultureInfo.InvariantCulture) + " kHz";
             return hz.ToString("F1", CultureInfo.InvariantCulture) + " Hz";
@@ -18375,6 +18382,11 @@ namespace Enf.OcsFFT.App.Views
 
         private static string FormatRate(double value)
         {
+            // R746b: same law, same word. FormatRate has ~50 call sites,
+            // nearly all of them status text; without this guard a NaN
+            // rate printed as the literal string "NaN" beside real
+            // numbers, which reads as a value rather than as a refusal.
+            if (double.IsNaN(value) || double.IsInfinity(value)) return "\u2014";
             if (value >= 1e6) return (value / 1e6).ToString("F2", CultureInfo.InvariantCulture) + " M";
             if (value >= 1e3) return (value / 1e3).ToString("F1", CultureInfo.InvariantCulture) + " k";
             return value.ToString("F0", CultureInfo.InvariantCulture) + " ";
@@ -23749,6 +23761,32 @@ namespace Enf.OcsFFT.App.Views
             int crossings;
             MeasureSignalSummary(samples, fs, out minV, out maxV, out midV, out lo20, out hi80,
                 out riseS, out fallS, out posPulseS, out negPulseS, out periodS, out crossings);
+            // R746b: THE LENGTH GUARD ABOVE DOES NOT COVER THIS.
+            //
+            // samples.Length >= 4 says the window has four slots, not that
+            // any of them holds a number. MeasureSignalSummary answers an
+            // all-gap window by setting every voltage output to NaN (its
+            // R667 contract), and the very next line computes
+            // Math.Max(1e-4, maxV - minV) -- which is NaN, because Math.Max
+            // propagates it. From there spanV, hyst, lo20 and hi80 are all
+            // NaN, and this method writes them into the trigger boxes as
+            // the literal text "NaN". Parse (K-01) refuses that on the way
+            // back in, so nothing is corrupted -- but the scope has filled
+            // its own controls with the word "NaN" and told the user it
+            // fitted something.
+            if (double.IsNaN(midV) || double.IsNaN(lo20) || double.IsNaN(hi80))
+            {
+                // Name it exactly as the post-hoc R667 summary below does,
+                // because it is the same refusal -- the difference is that
+                // this one runs BEFORE the boxes are written. The old
+                // arrangement wrote "NaN" into every trigger box and then
+                // reported "Trigger fit refused", which is a header
+                // contradicting the state it just created.
+                if (userRequested && ConfigHint != null)
+                    ConfigHint.Text = "Trigger fit refused: CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                        + " holds no finite sample — gaps are not measurements.";
+                return false;
+            }
             double spanV = Math.Max(1e-4, maxV - minV);
             if (hi80 <= lo20 + 1e-5)
             {
@@ -23979,6 +24017,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 // R667: the fit summary reports the channel's own unit and
                 // never invents a level from an all-gap window.
+                //
+                // R746b: the NaN arm below is now UNREACHABLE — the guard
+                // at the top of this method returns on the same condition
+                // before any box is written. It is kept, not because it can
+                // run, but because it states the invariant in the place a
+                // reader looks for it, and because deleting a report arm
+                // silently is how a later caller ends up with no sentence
+                // at all. If that guard ever moves, this must be live again.
                 string fitUnit = DisplayDataUnit(ch);
                 string summary = double.IsNaN(minV)
                     ? "Trigger fit refused: CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
