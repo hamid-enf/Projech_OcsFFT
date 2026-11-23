@@ -201,6 +201,53 @@ namespace Enf.OcsFFT.Core.Signals
             return lead >= slice ? 0 : slice - (int)lead;
         }
 
+        /// <summary>R754 (the channel race): the drain's COMPLETE lockstep
+        /// decision, extracted so the POLICY — not just the arithmetic — can be
+        /// tested, and so the two drain passes cannot drift apart again.
+        ///
+        /// The defect this replaces: both passes passed the sibling's liveness
+        /// as `siblingCanCatchUp`, so a DRY sibling returned the full slice and
+        /// released the leader from every bound. The guard was disabled by the
+        /// exact condition it exists for. The reported run reached a lead of
+        /// 139,700 samples — 34x the one-slice bound — and the lagging trace sat
+        /// off screen until Stop/Run.
+        ///
+        /// The policy:
+        ///   * the bound ALWAYS applies (a dry sibling does not license the
+        ///     leader to advance);
+        ///   * a sibling that CAN pull is simply waited for — no budget is
+        ///     burned, because waiting is not a stall;
+        ///   * only a sibling that stays dry for `releaseTicks` consecutive
+        ///     DRY rounds releases exactly one round, so a genuinely dead
+        ///     channel cannot freeze the display. One slice per releaseTicks is
+        ///     ~0.8 %/2 s at a 16 ms tick: bounded, and it cannot ratchet while
+        ///     the laggard is alive.
+        /// </summary>
+        /// <param name="nextHoldTicks">The caller's new consecutive-dry-round
+        /// counter. The caller stores it verbatim — it does not reason about it,
+        /// which is how the old counter drifted.</param>
+        public static int LockstepDrainAllowance(long wireCursor, long leastWireCursor,
+            int slice, bool siblingDry, int holdTicks, int releaseTicks, out int nextHoldTicks)
+        {
+            if (slice < 0) throw new ArgumentOutOfRangeException("slice");
+            if (releaseTicks < 1) throw new ArgumentOutOfRangeException("releaseTicks");
+            if (wireCursor < 0 || leastWireCursor < 0)
+                throw new ArgumentOutOfRangeException("wireCursor", "ADC grid indices must be nonnegative.");
+            nextHoldTicks = 0;
+            // Level or lagging: nothing to bound — take a full slice.
+            if (wireCursor <= leastWireCursor) return slice;
+            int allow = SharedGridAllowance(wireCursor, leastWireCursor, slice, true);
+            // Still converging below the bound: allowance-sized, budget fresh.
+            if (allow > 0) return allow;
+            // At the bound. If the sibling can pull at all, this is a backlog,
+            // not a stall — wait for it, and do not spend the release budget:
+            // a laggard that alternates dry/wet must NEVER accumulate releases.
+            if (!siblingDry) return 0;
+            if (holdTicks + 1 > releaseTicks) return slice;   // dead sibling: one round, then re-arm
+            nextHoldTicks = holdTicks + 1;
+            return 0;
+        }
+
         /// <summary>Newest common, half-open sample-index window for two
         /// independently drained channels of ONE ADC grid. A faster sibling
         /// must never make an older but still valid paired suffix vanish.

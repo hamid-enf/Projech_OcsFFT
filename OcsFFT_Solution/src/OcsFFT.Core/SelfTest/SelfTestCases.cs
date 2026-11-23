@@ -2266,6 +2266,72 @@ namespace Enf.OcsFFT.Core
                 && StreamDrain.SharedGridAllowance(long.MaxValue, long.MaxValue - 1, 4096, true) == 4095,
                 "ADC alignment: a dry sibling cannot freeze the live channel, and Int64 grid limits cannot wrap the allowance");
 
+            // R754 (the reported runaway: lock=139,700 samples, 34x the
+            // one-slice bound, traces 5,154 samples apart and only one of them
+            // on screen until Stop/Run).
+            //
+            // SharedGridAllowance above is CORRECT; the CALLER was wrong. Both
+            // drain passes handed it `LockstepSiblingCanCatchUp(ch)`, false
+            // exactly when the sibling's staging is DRY — and a dry sibling is
+            // precisely the case the bound exists for. `false` returned the full
+            // slice, so a starved laggard released its peer from every limit and
+            // the lead grew without bound.
+            {
+                const int slice = 4096;
+                int hold;
+
+                // (a) THE REGRESSION. Old code: SharedGridAllowance(16384, 0,
+                //     4096, false) == 4096 — the leader takes everything.
+                int dryTake = StreamDrain.LockstepDrainAllowance(16384, 0, slice,
+                    true, 0, 120, out hold);
+                SelfTest.Check(dryTake == 0 && hold == 1,
+                    "R754 channel race: a DRY sibling must not release the leader — the old caller returned the full slice here and the lead ran away");
+
+                // (b) liveness: after the whole dry budget, exactly one round.
+                int released = StreamDrain.LockstepDrainAllowance(16384, 0, slice,
+                    true, 120, 120, out hold);
+                SelfTest.Check(released == slice && hold == 0,
+                    "R754 channel race: a genuinely dead sibling must not freeze the display — the hold expires after the dry budget");
+
+                // (c) a sibling that CAN pull is merely backloged: wait for it,
+                //     and never burn the release budget on it. This is the case
+                //     that made a first draft of the fix leak one slice per 120
+                //     rounds while the laggard was alive.
+                int backloged = StreamDrain.LockstepDrainAllowance(16384, 0, slice,
+                    false, 1000, 120, out hold);
+                SelfTest.Check(backloged == 0 && hold == 0,
+                    "R754 channel race: a sibling that can still pull is backloged, not stalled — waiting must not burn the stall budget");
+
+                // (d) below the bound it still shrinks smoothly, and a level or
+                //     lagging channel is never restricted.
+                int converging = StreamDrain.LockstepDrainAllowance(14336, 12288, slice,
+                    true, 50, 120, out hold);
+                int level = StreamDrain.LockstepDrainAllowance(4096, 4096, slice, true, 99, 120, out hold);
+                int behind = StreamDrain.LockstepDrainAllowance(0, 9000, slice, true, 99, 120, out hold);
+                SelfTest.Check(converging == 2048 && level == slice && behind == slice,
+                    "R754 channel race: sub-slice lead is allowance-sized (slice - lead); a level or lagging channel takes a full slice");
+
+                // (e) THE SIMULATION, 600 rounds, the laggard dry every other
+                //     round. The lead must stay inside one slice — the old
+                //     policy grew it by a slice per wet round (151 slices by
+                //     round 300).
+                long leadRun = 0;
+                int h2 = 0;
+                long peak = 0;
+                for (int rot = 0; rot < 600; rot++)
+                {
+                    bool laggardDry = (rot % 2) == 1;
+                    int nextHold;
+                    int take = StreamDrain.LockstepDrainAllowance(leadRun, 0, slice,
+                        laggardDry, h2, 120, out nextHold);
+                    h2 = nextHold;
+                    leadRun += take;
+                    if (leadRun > peak) peak = leadRun;
+                }
+                SelfTest.Check(peak <= slice,
+                    "R754 channel race: over 600 rounds against a half-starved sibling the lead never exceeds one slice (" + peak.ToString(CultureInfo.InvariantCulture) + " samples), where the old policy reached 151 slices by round 300");
+            }
+
             // The readout/XY pair must sample the newest COMMON grid, not
             // the faster head's private tail. At 1 MS/s a 120 ms CH2 debt
             // exceeded the old 65,536-sample phase window; both mirrors
@@ -20689,7 +20755,13 @@ namespace Enf.OcsFFT.Core
             unarmedDevice.Push(Frame(900, -1, 1, 1, 1, 1));
             unarmed.PumpOnce();
             long ledgerBeforeAnyPull = unarmed.EmitWireIndex;
-            unarmedDevice.Push(Frame(904, -1, 1, 1, 1, 1));
+            // R754 fixture fix: the frame MUST be contiguous with the one
+            // above. The first frame covers 900..905, so the second starts at
+            // 906; the old fixture pushed 904, whose first two samples ALREADY
+            // EXISTED, and the walk-back (head - pending) then answered 898 --
+            // the test was red against correct code. A fixture that overlaps
+            // its own history is not a backlog, it is a contradiction.
+            unarmedDevice.Push(Frame(906, -1, 1, 1, 1, 1));
             unarmed.PumpOnce();
             // the drain has taken NOTHING, so the staging is not empty and the
             // emit base is not armed -- the exact state the old law reported 0

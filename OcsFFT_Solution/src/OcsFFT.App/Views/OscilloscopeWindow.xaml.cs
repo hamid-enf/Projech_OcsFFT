@@ -256,6 +256,33 @@ namespace Enf.OcsFFT.App.Views
         private bool[] _drainRoundProgress;
         private bool[] _drainRoundHadData;
         private int[] _drainStuckTicks;
+        // R754 (the bounded-stall release): how many consecutive DRY drain
+        // rounds a lockstep channel has been HELD by the lead bound.
+        //
+        // R282af used the sibling's liveness as the GATE itself, which released
+        // the leader instantly -- the whole defect: a dry laggard is precisely
+        // when the bound must hold. But a bound that can never expire is also a
+        // freeze (the R282b stall and the R282w thin-stage freeze the old code
+        // documented). So the liveness signal moves from the gate to a RELEASE
+        // TIMER: the lead is always bounded; only a sibling that stays DRY --
+        // not merely thin, which does not count at all -- for this many rounds
+        // releases one round.
+        //
+        // WHY THIS COUNTS ONLY DRY ROUNDS: an earlier draft counted every held
+        // round, so a sibling that alternated dry/wet released a slice every
+        // 120 rounds -- a skew that regrows forever. Counting dry rounds makes
+        // the release impossible while the laggard is alive (it resets the
+        // moment the sibling can pull).
+        //
+        // THE DEAD-CHANNEL COST, stated exactly: one slice per releaseTicks.
+        // At 62.5 rounds/s a 120-round budget leaks ~2.1 kS/s, i.e. the glass
+        // advances at ~0.2 % of realtime. That is a visibly breathing but
+        // obviously broken channel -- the correct appearance for data that is
+        // gone. It is the price of never freezing a live channel, and it is
+        // paid only by a channel that is already reporting a hard fault
+        // (Drain stuck / staging overflow), never by a healthy one.
+        private int[] _drainLeadHoldTicks;
+        private const int LeadHoldReleaseTicks = 120;
         private int _drainRoundSliceLen;
         // P1-4 (the audit's wire-hole item): the tap's wire ledger, per
         // channel — the OUTPUT-grid end of the last fed chunk and the
@@ -6085,6 +6112,10 @@ namespace Enf.OcsFFT.App.Views
             }
             _lastTimeBoxFraction = StreamDrain.BaseTimeBoxFraction;
             _drainRoundHead = 0;   // R251q: the round starts at the front with the run
+            if (_drainLeadHoldTicks != null)
+            {
+                Array.Clear(_drainLeadHoldTicks, 0, _drainLeadHoldTicks.Length);   // R754: a fresh run starts with a fresh stall budget
+            }
             _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
             _gc1Base = GC.CollectionCount(1);   // R251g: Gen1 pauses (5-15 ms) are a real dip source
             _gc2Base = GC.CollectionCount(2);
@@ -12306,7 +12337,17 @@ namespace Enf.OcsFFT.App.Views
                 _drainRoundProgress = new bool[_sources.Length];
                 _drainRoundHadData = new bool[_sources.Length];
                 _drainStuckTicks = new int[_sources.Length];
+                _drainLeadHoldTicks = new int[_sources.Length];   // R754
                 _drainRoundLockstep = new bool[_sources.Length];
+            }
+            // R754 belt-and-braces: the block above only runs when the array
+            // SIZE changes, so a state left over from an earlier run whose
+            // sources were the same length would keep a stale array. Guarding
+            // on the reference itself is the only condition that cannot be
+            // stale -- and it removes any read-before-write doubt.
+            if (_drainLeadHoldTicks == null || _drainLeadHoldTicks.Length != _sources.Length)
+            {
+                _drainLeadHoldTicks = new int[_sources.Length];
             }
 
             for (int ch = 0; ch < _sources.Length; ch++)
@@ -12502,23 +12543,51 @@ namespace Enf.OcsFFT.App.Views
                     int fairCh = _drainRoundChannels[fairIdx];
                     if (_drainRoundBudget[fairCh] < _drainRoundSliceLen) continue;
                     int fairWant = _drainRoundSliceLen;
+                    var fairSource = _sources[fairCh] as IBufferedSampleSource;
+                    if (fairSource == null) continue;
                     if (_drainRoundLockstep[fairCh])
                     {
                         long fairCursor = LockstepWireIndex(fairCh);
                         if (fairCursor > fairLockMin)
                         {
-                            fairWant = StreamDrain.SharedGridAllowance(fairCursor,
-                                fairLockMin, fairWant, LockstepSiblingCanCatchUp(fairCh));
+                            // R754 (the runaway release). The old call passed
+                            // `LockstepSiblingCanCatchUp(fairCh)`, which is false
+                            // exactly when the sibling is DRY -- so a starved
+                            // laggard returned the FULL slice and released the
+                            // leader from every bound. The guard was disabled by
+                            // the very condition it exists for: 139,700 samples
+                            // of lead, 34x the one-slice allowance, one trace
+                            // off screen until Stop/Run.
+                            //
+                            // LockstepDrainAllowance owns the whole policy now
+                            // (bound always, stall-release after N dry rounds)
+                            // so the decision is testable in Core and the two
+                            // drain passes cannot drift apart again.
+                            int fairHold;
+                            fairWant = StreamDrain.LockstepDrainAllowance(fairCursor,
+                                fairLockMin, fairWant, !LockstepSiblingCanCatchUp(fairCh),
+                                _drainLeadHoldTicks[fairCh], LeadHoldReleaseTicks,
+                                out fairHold);
+                            _drainLeadHoldTicks[fairCh] = fairHold;
                             if (fairWant == 0)
                             {
                                 _drainYieldCount++;   // the honest yield (census yld=)
                                 continue;
                             }
                         }
+                        // NB (R754): there is deliberately no "laggard" branch
+                        // here. LockstepMinWireIndex() returns the MINIMUM
+                        // cursor, so `fairCursor < fairLockMin` is unreachable
+                        // by construction -- the laggard always equals the
+                        // minimum and takes a full slice. Convergence is not
+                        // the laggard's job: it is the LEADER'S, which now
+                        // takes at most `slice - lead` per rotation. The gap
+                        // therefore closes at the lead's own rate instead of
+                        // being frozen forever. (A first draft of this fix
+                        // added a laggard-vs-lead branch; it could never fire,
+                        // and dead guards are how this file got here.)
                     }
-                    var fairSource = _sources[fairCh] as IBufferedSampleSource;
-                    if (fairSource == null
-                        || fairSource.BufferedCount < fairWant) continue;
+                    if (fairSource.BufferedCount < fairWant) continue;
                     // R251c fix (unchanged law): only a CERTAIN full slice
                     // is pulled — the BufferedCount gate leaves the
                     // sub-slice tail in the ring, untouched.
@@ -12634,8 +12703,15 @@ namespace Enf.OcsFFT.App.Views
                             long cursor = LockstepWireIndex(roundCh);
                             if (cursor > rotLockMin)
                             {
-                                wantLen = StreamDrain.SharedGridAllowance(cursor,
-                                    rotLockMin, wantLen, LockstepSiblingCanCatchUp(roundCh));
+                                // R754: the same policy as the fair pass, from
+                                // one place in Core -- the two passes drifting
+                                // apart is how the dry-sibling hole was born.
+                                int roundHold;
+                                wantLen = StreamDrain.LockstepDrainAllowance(cursor,
+                                    rotLockMin, wantLen, !LockstepSiblingCanCatchUp(roundCh),
+                                    _drainLeadHoldTicks[roundCh], LeadHoldReleaseTicks,
+                                    out roundHold);
+                                _drainLeadHoldTicks[roundCh] = roundHold;
                                 if (wantLen == 0)
                                 {
                                     _drainYieldCount++;   // the honest yield (census yld=)
@@ -13274,6 +13350,28 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             return min == long.MaxValue ? 0 : min;
+        }
+
+        /// <summary>R754 (the witness that can prove the fix): the TRUE
+        /// wire-grid lead — max cursor minus min cursor over the lockstep
+        /// channels. The census has always printed `lock=`, but that is computed
+        /// from PulledTotal, a COUNT; it can read 0 while the true grid positions
+        /// are far apart (that is exactly why the old count-only allowance kept
+        /// paying both channels equally and the older one never caught up). This
+        /// is the number the gate actually bounds, so it is the number that must
+        /// appear in the log: after R754 it may not exceed one slice.</summary>
+        private long LockstepWireSpread()
+        {
+            long min = long.MaxValue, max = long.MinValue;
+            for (int r = 0; r < _drainRoundChannels.Count; r++)
+            {
+                int ch = _drainRoundChannels[r];
+                if (!_drainRoundLockstep[ch]) continue;
+                long index = LockstepWireIndex(ch);
+                if (index < min) min = index;
+                if (index > max) max = index;
+            }
+            return min == long.MaxValue ? 0 : max - min;
         }
 
         /// <summary>Run-cumulative count-only census, retained to show
@@ -18042,6 +18140,14 @@ namespace Enf.OcsFFT.App.Views
                         + (LockstepSpread(stats.PulledTotal) > 0
                             ? " lead=" + LockstepLeader(stats.PulledTotal)
                             : "")
+                        // R754: the TRUE grid lead (see LockstepWireSpread).
+                        // `lock=` above is a count spread and cannot see a wire
+                        // hole; this one is the quantity the gate bounds, so it
+                        // is the line that PROVES the bound holds. Readings:
+                        //   wlock=0        the channels sit on the same instant
+                        //   wlock<=4.1 kS  R754 is holding (one slice, at any rate)
+                        //   wlock>2 slices the bound is NOT holding -- report it
+                        + " wlock=" + FormatRate((double)LockstepWireSpread()) + "S"
                         // R272b (his thrice-reported math gap, hand-measured
                         // at 100-200 ms @10 kS/s): the lag and the pairing
                         // imbalance as LIVE numbers — math= is the trace's
