@@ -20670,6 +20670,45 @@ namespace Enf.OcsFFT.Core
                 && object.ReferenceEquals(stage.WireClockIdentity, pumpTap.WireClockIdentity),
                 "staging forwards device identity and the exact wire segment, not an emitted-count grid");
             stage.Dispose(); pumpTap.Dispose();
+
+            // R753 (the lockstep gate's dead input): EmitWireIndex answered 0
+            // whenever the staging had an un-emitted span, and that is the
+            // ONLY state a saturated run is ever in. Every consumer of the
+            // ledger then read a zero: LockstepWireIndex returned 0 on every
+            // channel, LockstepMinWireIndex returned 0, the skew the gate
+            // computes was 0-0, and the gate that exists to stop the channels
+            // walking apart could never fire. The census printed lock=0 and
+            // read as "the channels agree" when it meant "never asked".
+            //
+            // The test holds the staging OPEN (pump more than the drain takes)
+            // and asks for the ledger. The old code answered 0 here; the fix
+            // answers the true index of the next sample the drain will pull.
+            FakeDevice unarmedDevice = new FakeDevice();
+            DeviceStreamSource unarmedTap = new DeviceStreamSource(unarmedDevice, "CH1", 48000, 16);
+            PumpedSampleSource unarmed = new PumpedSampleSource(unarmedTap, 64);
+            unarmedDevice.Push(Frame(900, -1, 1, 1, 1, 1));
+            unarmed.PumpOnce();
+            long ledgerBeforeAnyPull = unarmed.EmitWireIndex;
+            unarmedDevice.Push(Frame(904, -1, 1, 1, 1, 1));
+            unarmed.PumpOnce();
+            // the drain has taken NOTHING, so the staging is not empty and the
+            // emit base is not armed -- the exact state the old law reported 0
+            long ledgerStillUnarmed = unarmed.EmitWireIndex;
+            SelfTest.Check(ledgerBeforeAnyPull == 900 && ledgerStillUnarmed == 900,
+                "R753: the wire ledger names the next unstaged sample even while the staging is "
+                + "backed up -- a saturated run never re-arms, so answering 0 froze the lockstep gate",
+                "beforeAnyPull=" + ledgerBeforeAnyPull.ToString(CultureInfo.InvariantCulture)
+                + " stillUnarmed=" + ledgerStillUnarmed.ToString(CultureInfo.InvariantCulture));
+
+            // and it still tracks EXACTLY once a pull arms it (the ledger's
+            // original contract, unchanged)
+            long armedWire;
+            unarmed.GenerateWireSegment(1, out armedWire);
+            SelfTest.Check(armedWire == 900 && unarmed.EmitWireIndex == 901,
+                "R753: the armed ledger still advances one sample per pull, unchanged",
+                "armed=" + armedWire.ToString(CultureInfo.InvariantCulture)
+                + " next=" + unarmed.EmitWireIndex.ToString(CultureInfo.InvariantCulture));
+            unarmed.Dispose(); unarmedTap.Dispose();
         }
 
         private static bool Near(double a, double b)

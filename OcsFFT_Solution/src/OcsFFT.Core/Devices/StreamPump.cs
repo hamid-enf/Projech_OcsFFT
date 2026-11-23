@@ -730,10 +730,46 @@ namespace Enf.OcsFFT.Core.Devices
         /// at its own true x; the old received-count sum (emitted +
         /// overflowed) was the SEWN grid — every wire gap below the staging
         /// moved the whole post-gap grid back by the gap and the mirror
-        /// never knew. Unarmed (nothing consumed yet) it reads 0.</summary>
+        /// never knew.
+        ///
+        /// R753 (the frozen readout this property was): it used to answer 0
+        /// while UNARMED, and the arm condition is "the staging's un-emitted
+        /// span is empty" (see PumpOnce) — i.e. the staging was CAUGHT UP.
+        /// On a saturated run it is never caught up, so this answered 0 for
+        /// the whole run. Every consumer of the ledger then read a zero:
+        /// LockstepWireIndex returned 0 on every channel, LockstepMinWireIndex
+        /// returned 0, the skew the lockstep gate computes was 0-0, and the
+        /// gate that exists to stop the channels walking apart could never
+        /// fire. The census printed lock=0 and the bench read that as "the
+        /// channels agree" when it meant "the question was never asked".
+        ///
+        /// The honest answer while unarmed is the HEAD OF THE SYNCED
+        /// STAGING: the oldest sample still held, which is exactly the next
+        /// sample the drain will pull. `_drained` is the read pointer, so
+        /// the wire index of the next pull is derivable from the same
+        /// arithmetic AdvanceWire uses for the pre-boundary span. Before a
+        /// single batch has ever been staged, the answer is honestly 0 —
+        /// nothing exists to name.</summary>
         public long EmitWireIndex
         {
-            get { lock (_gate) { return _emitWireArmed ? _emitWire : 0; } }
+            get
+            {
+                lock (_gate)
+                {
+                    if (_emitWireArmed) return _emitWire;
+                    // Unarmed: the staged span runs from the next pull to
+                    // _stagedWireHead, and its length is the pending count.
+                    // Walk BACK from the head — the sampling is uniform, so
+                    // the arithmetic is exact. `_stagedWireHead` is "one past
+                    // the newest staged sample" (see PumpOnce), never an index
+                    // of a sample: subtracting the pending count lands on the
+                    // first sample the drain has not yet taken.
+                    long pending = _appended - _drained;
+                    if (pending <= 0) return 0;
+                    long next = _stagedWireHead - pending;
+                    return next < 0 ? 0 : next;
+                }
+            }
         }
 
         /// <summary>R282ac: drain up to maxCount samples WITHOUT ever

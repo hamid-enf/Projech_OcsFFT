@@ -13796,6 +13796,23 @@ namespace Enf.OcsFFT.App.Views
         ///
         /// Throttled to the census second by its caller; it never throws and
         /// never allocates beyond one string per second.</summary>
+        /// <summary>R753: the census witness's held= field — the samples each
+        /// shown channel's mirror is actually holding. It used to print the
+        /// census QUEUE depth (a constant 2..64) under a name that promised a
+        /// mirror measurement.</summary>
+        private string MirrorHeldSummary()
+        {
+            if (_sources == null) return "?";
+            var sb = new System.Text.StringBuilder(24);
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                if (sb.Length > 0) sb.Append('/');
+                sb.Append(ScopeChart.StreamMirrorHeld(ch).ToString(CultureInfo.InvariantCulture));
+            }
+            return sb.Length == 0 ? "?" : sb.ToString();
+        }
+
         private string BuildChannelSkewWitness(long[] pulledTotal)
         {
             if (_sources == null || _activeSampleRate <= 0) return "";
@@ -13816,9 +13833,14 @@ namespace Enf.OcsFFT.App.Views
                 // reader can see the stall fired. The spread, however, is
                 // computed over the shown lines only: a hidden line is not on
                 // the glass, so it cannot contribute to what the eye sees.
-                bool vis = _chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch]
-                    || (_stalledLines != null && ch < _stalledLines.Length && _stalledLines[ch]);
-                bool onGlass = _chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch];
+                // R753: `vis` asks the CHART, not the user. The old line read
+                // _chanVisible — the channel-enable toggle — so a line the
+                // stall law had removed still printed as visible, and the
+                // witness reported a healthy trace for a channel that was
+                // not on the glass at all (the log's cov=100/0% rows carried
+                // vis=2.5 k/ch beside them, contradicting each other).
+                bool onGlass = ScopeChart.StreamLineVisible(ch);
+                bool vis = onGlass;
                 long tap = -1;
                 var dss = _sources[ch] as DeviceStreamSource;
                 if (dss != null) tap = dss.EmitWireIndex;
@@ -13854,7 +13876,22 @@ namespace Enf.OcsFFT.App.Views
                 shown++;
             }
             if (shown < 2) return "";
-            double rate = _activeSampleRate;
+            // R753: the sample-count skew must be converted with the rate the
+            // samples ACTUALLY arrived at. _activeSampleRate is the DIAL
+            // (5.00 MS/s on the reported run) while the stream landed at
+            // ~1.0 MS/s; dividing by the dial inflated every tapSpread fivefold
+            // and printed verdict=WIRE/DRAIN on rows where the wire agreed with
+            // the glass to a thousandth of a millisecond. Take the finest
+            // real dx across the shown lines; fall back to the dial only when
+            // no line has a grid yet.
+            double dx = 0.0;
+            for (int d = 0; d < _sources.Length; d++)
+            {
+                if (_sources[d] == null) continue;
+                double cand = ScopeChart.StreamSecondsPerSample(d);
+                if (cand > 0 && (dx <= 0 || cand < dx)) dx = cand;
+            }
+            double rate = dx > 0 ? 1.0 / dx : _activeSampleRate;
             double tapSpreadMs = (tapMin != long.MaxValue && tapMax >= tapMin)
                 ? 1000.0 * (tapMax - tapMin) / rate : 0.0;
             double drawnSpreadMs = (drawnMin <= drawnMax)
@@ -17765,11 +17802,43 @@ namespace Enf.OcsFFT.App.Views
                                 {
                                     _stalledLines = new bool[_sources.Length];
                                 }
-                                _stalledLines[ch] = true;
+                                _stalledLines[ch] = true;   // the PULL is flat (bookkeeping; visibility is decided below)
                                 double staleLatest, staleSpan;
-                                if (haveLive && followWidth > 0
+                                bool staleOffGlass = haveLive && followWidth > 0
                                     && ScopeChart.TryGetDrawnWindow(ch, out staleLatest, out staleSpan)
-                                    && liveEdgeX - staleLatest > 0.75 * followWidth)
+                                    && liveEdgeX - staleLatest > 0.75 * followWidth;
+                                // R753 (the hide that never lifted): this branch ends in
+                                // `continue`, so a channel whose pull stays flat never
+                                // reaches the rejoin branch below -- it is classified
+                                // stalled once and then stays hidden for the rest of the
+                                // run even after its data catches up. That is exactly his
+                                // report: one trace on the glass, the other gone, and
+                                // nothing in the log to say why (the R752 census showed
+                                // cov=100/0% for a full minute while the mirror held a
+                                // million healthy samples).
+                                //
+                                // The stall is a property of the PULL, and the pull can
+                                // resume inside a stall window. So ask the MIRROR, not the
+                                // pull: if the line's drawn window has come back to within
+                                // the same fraction of the live edge, it is no longer stale
+                                // and it returns to the glass HERE, before the `continue`.
+                                if (!staleOffGlass && !ScopeChart.StreamLineVisible(ch))
+                                {
+                                    _stalledLines[ch] = false;
+                                    if (_healRequests == null || _healRequests.Length != _sources.Length)
+                                    {
+                                        _healRequests = new bool[_sources.Length];
+                                    }
+                                    _healRequests[ch] = true;
+                                    renderHeals++;
+                                    ScopeChart.SetLineVisible(ch, true);
+                                    stallRejoins++;
+                                    Log.Info("stall rejoin CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                        + " drawn=" + (double.IsNaN(staleLatest) ? "?" : staleLatest.ToString("F6", CultureInfo.InvariantCulture))
+                                        + " live=" + (haveLive ? liveEdgeX.ToString("F6", CultureInfo.InvariantCulture) : "?")
+                                        + " (recovered inside the stall window -- the pull may still read flat)");
+                                }
+                                if (staleOffGlass)
                                 {
                                     ScopeChart.SetLineVisible(ch, false);   // nothing stale on a live screen — the frozen series leaves until it pulls again
                                     stallHides++;
@@ -18160,7 +18229,11 @@ namespace Enf.OcsFFT.App.Views
                         // configuration (the B46 instrument's own law).
                         Log.Info("channels" + channelWitness
                             + " arm=" + (ChartSinkOff ? "sink-off" : ChartSinkMode.Length != 0 ? ChartSinkMode : "full")
-                            + " held=" + _censusLines.Count.ToString(CultureInfo.InvariantCulture)
+                            // R753: held= named the CENSUS QUEUE's depth, not
+                            // the mirror's. It printed a constant 2..64 and
+                            // read as a mirror measurement. Name what it
+                            // claimed: the mirror's held samples per channel.
+                            + " held=" + MirrorHeldSummary()
                             + " build=" + Enf.OcsFFT.Core.BuildInfo.Id);
                     }
                     _censusLines.Enqueue(census);   // R251i: the one-click record
