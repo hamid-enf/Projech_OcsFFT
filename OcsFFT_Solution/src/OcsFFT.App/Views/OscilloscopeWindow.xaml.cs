@@ -7755,7 +7755,24 @@ namespace Enf.OcsFFT.App.Views
 
             _deepWindowFullRate = false; // this capture, not the previous one, decides whether a full-rate window exists
             _frozenRecordRateHz = _activeSampleRate; // triggered/history windows already live on this grid
+            // R743r: THE SENTINEL MUST NOT BECOME A WINDOW.
+            //
+            // This started at 1 so that the divisions below could never
+            // divide by zero. But if EVERY channel retires -- no samples
+            // at all -- the value stays 1 and is then used as a real
+            // length: SetXRange(t0, t0 + 1/fs) builds a view one sample
+            // wide, and _lastWindowSpanSeconds records it as the frame's
+            // span. A history entry whose channels all failed to load, or
+            // a capture that produced nothing, leaves the operator looking
+            // at a sliver of graticule with no axis and no explanation --
+            // and export and DeepMeasure would read that sliver as the
+            // captured window.
+            //
+            // Kept at 1 for the arithmetic (a division below would
+            // otherwise be 0/0), but every consumer is now told whether a
+            // real window exists.
             int maxWindowLength = 1;
+            bool anyWindowAtAll = false;
             var persistWindows = new List<double[]>();
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -7769,6 +7786,7 @@ namespace Enf.OcsFFT.App.Views
                     if (display == 0 && !IsChartRenderMuted && !_displayHold) ScopeChart.ClearLine(ch);
                     continue;
                 }
+                anyWindowAtAll = true;
                 if (window.Length > maxWindowLength) maxWindowLength = window.Length;
 
                 // stage 4.6: the COUPLED window (ApplyChannelFrontEnd already
@@ -7882,12 +7900,21 @@ namespace Enf.OcsFFT.App.Views
             double rangeStart = -preForRange / _activeSampleRate
                 + _displayGroupCenterSeconds;   // frame and trace share the capture's corrected origin
             _lastWindowT0 = rangeStart;   // stage 4.9: export/DeepMeasure window origin
-            _lastWindowSpanSeconds = maxWindowLength / Math.Max(1e-9, _activeSampleRate);   // R268: the single's on-screen guarantee
+            _lastWindowSpanSeconds = anyWindowAtAll
+                ? maxWindowLength / Math.Max(1e-9, _activeSampleRate)
+                : 0.0;   // R743r: no channel produced a window -- the frame has no span to claim
+            if (!anyWindowAtAll && requireRunning && ConfigHint != null)
+            {
+                // A live capture that yields nothing is a fact the operator
+                // must be told, not a one-sample graticule.
+                ConfigHint.Text = "The capture returned no samples for any enabled channel — "
+                    + "check the channel, the trigger channel and the board link (the log has the run).";
+            }
             if (display == 0)
             {
                 // R66: while the user inspects the captured buffer the live
                 // window writes are suspended (the badge shows ZOOMED).
-                if (!IsChartRenderMuted && !_viewLocked && !_displayHold)
+                if (!IsChartRenderMuted && !_viewLocked && !_displayHold && anyWindowAtAll)
                 {
                     ScopeChart.SetXRange(rangeStart, rangeStart + maxWindowLength / _activeSampleRate);
                 }
