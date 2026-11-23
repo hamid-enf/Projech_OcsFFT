@@ -24559,6 +24559,24 @@ namespace Enf.OcsFFT.App.Views
                         || unitPart.Equals("M", StringComparison.Ordinal)) mult = 1e6;
                     else if (unitPart.Equals("mV", StringComparison.Ordinal)) mult = 1e-3;
                     else if (unitPart.Equals("MV", StringComparison.Ordinal)) mult = 1e6;
+                    // R743o: THE VOLT COLUMN HAD ONE OF THE TIME COLUMN'S
+                    // THREE DECADES MISSING.
+                    //
+                    // The time ladder above goes ns / us / ms / s -- it can
+                    // express a nanosecond. The volt ladder had only V, mV
+                    // and MV, so `500uV` in a trigger level was REFUSED with
+                    // "Invalid number" while `500us` in the width box one
+                    // panel away was accepted. On a scope, uV is not an
+                    // exotic unit: it is the bottom of the coupling range
+                    // and the obvious way to write a microvolt threshold.
+                    //
+                    // The micro prefixes carry their two unicode spellings,
+                    // exactly as the time ladder already does.
+                    else if (unitPart.Equals("uV", StringComparison.Ordinal)
+                        || unitPart.Equals("\u00b5V", StringComparison.Ordinal)
+                        || unitPart.Equals("\u03bcV", StringComparison.Ordinal)) mult = 1e-6;
+                    else if (unitPart.Equals("nV", StringComparison.Ordinal)) mult = 1e-9;
+                    else if (unitPart.Equals("kV", StringComparison.Ordinal)) mult = 1e3;
                     else if (unitPart.Equals("m", StringComparison.Ordinal)) mult = timeField ? 1e-3 : 0.0;
                     if (mult > 0.0 && double.TryParse(numPart, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
                         && !double.IsNaN(value) && !double.IsInfinity(value))
