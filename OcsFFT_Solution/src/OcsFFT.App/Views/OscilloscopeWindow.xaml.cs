@@ -4681,6 +4681,30 @@ namespace Enf.OcsFFT.App.Views
                         span = zoomI1 - zoomI0 + 1;
                         fromEnd = count - zoomI0;
                         zoomPicked = true;
+                        // R744h: SAY SO WHEN THE CURSORS REACHED OUTSIDE.
+                        //
+                        // TryGetGateSeconds' realGate test is b > t0 && a < t1
+                        // -- OVERLAP, not containment -- and GateWindow then
+                        // clamps the indices into the capture. That clamping
+                        // is the right behaviour and is what makes a cursor
+                        // pair straddling an edge still zoom usefully. What
+                        // was missing is the sentence: the statistics panel
+                        // one screen below already compares its gate against
+                        // the window and appends "(the cursors reach outside
+                        // the first matching window)" (R663, gateClipped).
+                        // Zoom did the same clamp in silence, so a cursor at
+                        // -10 .. 0.001 s over a 10 ms window drew 1 ms of
+                        // trace with no indication that the left 99.99% of
+                        // the requested gate did not exist.
+                        double zoomWinHi = zoomWinT0 + zoomWinSpan;
+                        if (zoomA < zoomWinT0 || zoomB > zoomWinHi)
+                        {
+                            _zoomTraceNote = "Zoom A\u2013B: the cursors reach outside this window \u2014 "
+                                + "the zoom covers their overlap with it ("
+                                + ChannelUnits.Format(Math.Max(zoomA, zoomWinT0), "s") + " .. "
+                                + ChannelUnits.Format(Math.Min(zoomB, zoomWinHi), "s") + ").";
+                            UpdateTraceNotices();
+                        }
                     }
                     catch (ArgumentException)
                     {
