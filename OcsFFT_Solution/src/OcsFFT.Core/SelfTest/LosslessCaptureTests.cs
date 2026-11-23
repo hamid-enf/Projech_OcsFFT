@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.Core
             RoundTripThroughDisk();
             HeaderSurvivesWhatItClaims();
             FileWithoutHeaderIsStillReadable();
+            CloseMakesTheCaptureReadable();
         }
 
         /// <summary>A ramp whose value IS its index — so any reordering,
@@ -317,6 +318,55 @@ namespace Enf.OcsFFT.Core
 
             SelfTest.Check(store.HasDiskLeg == false,
                 "a store built without a path reports no disk leg rather than pretending");
+        }
+
+        // ---- 8b. the Stop path: a closed file is a complete file ----
+        //
+        // The first build closed the disk leg ONLY on a settings change, so a
+        // plain Stop left the last buffer unflushed and the count at -1. The
+        // data looked recorded and was not fully there. This pins the law the
+        // fix exists for: after the leg is closed, the file is complete and
+        // readable WITHOUT the store object still being alive.
+        private static void CloseMakesTheCaptureReadable()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "enf_r742c_" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(dir, "stop.bin");
+            try
+            {
+                // 5000 samples across a block boundary, so a lost tail shows.
+                const int n = 5000;
+                var data = new double[n];
+                for (int i = 0; i < n; i++) data[i] = i + 0.5;
+
+                var store = new LosslessCaptureStore(2e6, 64L * 1024 * 1024, path);
+                store.Append(data, n);
+
+                // Before the close the header still says "unknown", which is
+                // exactly why a reader falls back to the length.
+                CaptureFileHeader open = CaptureFileReader.TryReadHeader(path);
+                SelfTest.Check(open != null && !open.CountIsKnown,
+                    "while the file is still being appended to, the count reads UNKNOWN (not a stale number)");
+
+                store.CloseDiskLeg();
+
+                CaptureFileHeader closed = CaptureFileReader.TryReadHeader(path);
+                SelfTest.Check(closed != null && closed.CountIsKnown && closed.SampleCount == n,
+                    "closing the leg patches the count to " + n + " — a stopped capture is a complete one");
+                SelfTest.Check(CaptureFileReader.CountSamplesOnDisk(path, closed) == n,
+                    "the payload on disk matches the patched count after a close");
+
+                // The store survives the close: the Save buttons read it after
+                // Stop, and RAM data must not be dropped by closing a file.
+                SelfTest.Check(store.Report().Retained == n,
+                    "closing the disk leg does not discard the RAM leg — export after Stop still has the samples");
+                SelfTest.Check(store.Snapshot().Length == n,
+                    "the snapshot is still the full capture after the file was closed");
+            }
+            finally
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+                catch (Exception) { }
+            }
         }
 
         // ---- 9. the write/read round trip is bit-exact ----------------

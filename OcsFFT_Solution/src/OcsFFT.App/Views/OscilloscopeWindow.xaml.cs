@@ -10633,6 +10633,7 @@ namespace Enf.OcsFFT.App.Views
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
             _runDeviceTaps.Clear();
             _runDeviceTapsFrozen = new DeviceStreamSource[0];   // R282at: the frozen copy retires with the list
+
             // R255-b: one device lifecycle in flight — the teardown chains
             // after any previous teardown (a quick Stop/Run never opens a
             // second session while the first is still closing; the board
@@ -10860,6 +10861,25 @@ namespace Enf.OcsFFT.App.Views
                         {
                             tap.Dispose();
                         }
+                        // R742c: RETIRE the capture leg HERE, after the taps are
+                        // disposed and not before.
+                        //
+                        // The first version only detached inside
+                        // AttachLosslessToSources, which a Stop never calls: the
+                        // disk leg was never flushed, the header count stayed at
+                        // -1, and the store's budget stayed reachable forever
+                        // (one leaked budget per run). Worse, the recording a
+                        // user had just made became unreachable at Stop -- so
+                        // "save what I captured" worked only WHILE running.
+                        //
+                        // Placing the retire before the teardown chain would
+                        // have been the opposite bug: frames arriving between
+                        // that point and tap.Dispose would have been silently
+                        // UNRECORDED, which is precisely the failure this whole
+                        // round exists to prevent. Dispose is the last moment a
+                        // frame can arrive, so it is the first moment recording
+                        // may stop.
+                        RetireLosslessLeg();
                     },
                     delegate { FaultTeardown("resources", "the pump bundle disposal faulted"); }),
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("previous",
@@ -25386,19 +25406,96 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void DetachLossless()
+        /// <summary>R742c: the capture a user just finished recording, kept so
+        /// the Save buttons work AFTER Stop. One entry per channel, replaced
+        /// when a new run starts -- never accumulated, so a session that runs
+        /// a hundred times holds one recording, not a hundred.</summary>
+        private readonly List<KeyValuePair<int, LosslessCaptureStore>> _finishedCaptures
+            = new List<KeyValuePair<int, LosslessCaptureStore>>();
+        /// <summary>R742c: the teardown worker writes _finishedCaptures while
+        /// the 500 ms status beat on the UI thread reads it. An enumerator
+        /// invalidated mid-walk by a Clear() throws, so both sides take this
+        /// gate. It is held for list copies only -- never across a Report()
+        /// or any I/O -- so the UI beat cannot be delayed by a slow disk.</summary>
+        private readonly object _finishedGate = new object();
+
+        private List<KeyValuePair<int, LosslessCaptureStore>> FinishedSnapshot()
+        {
+            lock (_finishedGate)
+            {
+                var copy = new List<KeyValuePair<int, LosslessCaptureStore>>(_finishedCaptures.Count);
+                for (int i = 0; i < _finishedCaptures.Count; i++) copy.Add(_finishedCaptures[i]);
+                return copy;
+            }
+        }
+
+        /// <summary>R742c: called when a run's taps retire. Detaches every
+        /// recorder, closes the disk leg so its header count is patched and
+        /// its last buffer reaches the OS, and moves the stores to
+        /// <see cref="_finishedCaptures"/> so the samples survive the Stop.
+        ///
+        /// Safe to call twice: the live dictionary is empty the second time.</summary>
+        private void RetireLosslessLeg()
         {
             if (_losslessByTap.Count == 0) return;
+
+            // Detach on the UI thread: it is a lock and a field write, and the
+            // tap must stop appending BEFORE any file is closed underneath it.
+            var retired = new List<KeyValuePair<int, LosslessCaptureStore>>();
+            int index = 0;
             foreach (KeyValuePair<DeviceStreamSource, LosslessCaptureStore> pair in _losslessByTap)
             {
+                if (pair.Value == null) continue;
+                index++;
                 try
                 {
                     if (pair.Key != null) pair.Key.SetRecorder(null);
-                    if (pair.Value != null) pair.Value.CloseDiskLeg();
                 }
-                catch (Exception) { }
+                catch (Exception ex)
+                {
+                    Log.Info("R742 capture retire (detach): " + ex);
+                }
+                retired.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
             }
             _losslessByTap.Clear();
+            lock (_finishedGate)
+            {
+                _finishedCaptures.Clear();
+                _finishedCaptures.AddRange(retired);
+            }
+            // This runs on the TEARDOWN WORKER, not the UI thread: touch the
+            // readout through the dispatcher or not at all.
+            Dispatcher.BeginInvoke(new Action(delegate { PaintLosslessStatus(); }));
+
+            // Close the files OFF the UI thread. CloseDiskLeg flushes whatever
+            // FileStream still holds -- up to 64 KiB per channel -- and this
+            // runs inside StopRunDevice, which the R255-b law requires to
+            // return immediately. A flush on the UI thread here would be the
+            // same hidden freeze that law exists to ban.
+            if (retired.Count == 0) return;
+            var closer = new Thread(delegate()
+            {
+                for (int i = 0; i < retired.Count; i++)
+                {
+                    try { retired[i].Value.CloseDiskLeg(); }
+                    catch (Exception ex) { Log.Info("R742 capture retire (close): " + ex); }
+                }
+            });
+            closer.IsBackground = true;
+            closer.Name = "ENF capture retire";
+            closer.Priority = ThreadPriority.BelowNormal;
+            closer.Start();
+        }
+
+        /// <summary>Detach every tap and close every disk leg. Used when the
+        /// settings change and when a new run replaces the previous leg. The
+        /// stores are moved to <see cref="_finishedCaptures"/> first, so a
+        /// settings change mid-session cannot silently destroy a recording
+        /// the user has not saved yet.</summary>
+        private void DetachLossless()
+        {
+            if (_losslessByTap.Count == 0) return;
+            RetireLosslessLeg();
         }
 
         private string BuildLosslessDiskPath()
@@ -25433,8 +25530,35 @@ namespace Enf.OcsFFT.App.Views
 
             if (_losslessByTap.Count == 0)
             {
-                LosslessStatusText.Text = "capture idle \u2014 not attached to a running source";
-                if (dim != null) LosslessStatusText.Foreground = dim;
+                // A finished capture that is still on disk/in RAM must not read
+                // as "nothing happened" -- the Save buttons below are exactly
+                // for that data.
+                long keptSamples = 0;
+                long keptRefused = 0;
+                List<KeyValuePair<int, LosslessCaptureStore>> finished = FinishedSnapshot();
+                for (int i = 0; i < finished.Count; i++)
+                {
+                    LosslessCaptureReport fr = finished[i].Value.Report();
+                    keptSamples += fr.Retained;
+                    keptRefused += fr.RefusedForBudget;
+                }
+                if (keptSamples > 0)
+                {
+                    LosslessStatusText.Text = "capture stopped \u2014 "
+                        + keptSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " sample(s) kept and ready to save"
+                        + (keptRefused > 0
+                            ? " \u00b7 " + keptRefused.ToString("N0", CultureInfo.InvariantCulture)
+                              + " REFUSED (budget)"
+                            : string.Empty);
+                    Brush keptUse = (keptRefused > 0 && warn != null) ? warn : dim;
+                    if (keptUse != null) LosslessStatusText.Foreground = keptUse;
+                }
+                else
+                {
+                    LosslessStatusText.Text = "capture idle \u2014 not attached to a running source";
+                    if (dim != null) LosslessStatusText.Foreground = dim;
+                }
             }
             else
             {
@@ -25546,24 +25670,42 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Write every captured channel. The store holds the raw
         /// stream exactly as the board delivered it, so this is an export of
         /// the recording -- not a redraw of what happened to be on screen.</summary>
+        /// <summary>R742c: whatever is worth saving -- the live run if one is
+        /// recording, otherwise the run that just stopped. A capture whose
+        /// data vanished on Stop would be a capture nobody can use.</summary>
+        private List<KeyValuePair<int, LosslessCaptureStore>> CapturesToSave()
+        {
+            var parts = new List<KeyValuePair<int, LosslessCaptureStore>>();
+            if (_losslessByTap.Count > 0)
+            {
+                int index = 0;
+                foreach (KeyValuePair<DeviceStreamSource, LosslessCaptureStore> pair in _losslessByTap)
+                {
+                    if (pair.Value == null) continue;
+                    index++;
+                    parts.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
+                }
+                return parts;
+            }
+            List<KeyValuePair<int, LosslessCaptureStore>> finished = FinishedSnapshot();
+            for (int i = 0; i < finished.Count; i++)
+            {
+                if (finished[i].Value != null) parts.Add(finished[i]);
+            }
+            return parts;
+        }
+
         private void ExportCapture(bool asCsv)
         {
-            if (_losslessByTap.Count == 0)
+            if (_losslessByTap.Count == 0 && _finishedCaptures.Count == 0)
             {
                 ConfigHint.Text = "Nothing captured yet — start a run with 'Keep every sample' on.";
                 return;
             }
 
-            // Collect the live stores first: the dialogs below pump messages,
-            // and a run stopping mid-dialog must not change the set.
-            var parts = new List<KeyValuePair<int, LosslessCaptureStore>>();
-            int index = 0;
-            foreach (KeyValuePair<DeviceStreamSource, LosslessCaptureStore> pair in _losslessByTap)
-            {
-                if (pair.Value == null) continue;
-                index++;
-                parts.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
-            }
+            // Snapshot the set first: the dialogs below pump messages, and a
+            // run stopping mid-dialog must not change what gets written.
+            var parts = CapturesToSave();
             if (parts.Count == 0)
             {
                 ConfigHint.Text = "Nothing captured yet — start a run with 'Keep every sample' on.";
