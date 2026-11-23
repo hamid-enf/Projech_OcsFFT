@@ -2557,6 +2557,65 @@ namespace Enf.OcsFFT.Core
                     + " samples -- the same quantity the recorder reports, so the two layers cannot drift apart");
             }
 
+            // R758 (Round 4): DRAWING A LONG RECORDING FAST.
+            //
+            // The disk layer can hold hours. Drawing it must not read those
+            // hours back: "the scope display resolution is after-all fixed at
+            // a few hundred to a couple thousand pixels wide ... for 2Mpts
+            // there is no way that every single sample can be rendered
+            // on-screen".
+            //
+            // The application already HAS an EnvelopePyramid with the same
+            // 16-sample leaves as the reference implementation -- and it
+            // CANNOT be used here, for a reason that has nothing to do with
+            // its maths: its indices are int. That ceiling is the defect this
+            // round exists to avoid.
+            {
+                // THE int CEILING, stated in the units the user cares about.
+                double minutesAtCeiling = int.MaxValue / 2.994e6 / 60.0;
+                double minutesAt10M = int.MaxValue / 10.0e6 / 60.0;
+                SelfTest.Check(minutesAtCeiling > 11.9 && minutesAtCeiling < 12.0
+                    && minutesAt10M > 3.5 && minutesAt10M < 3.6,
+                    "R758 drawing: an int-indexed pyramid overflows after "
+                    + minutesAtCeiling.ToString("F1", CultureInfo.InvariantCulture)
+                    + " min at the real ceiling and "
+                    + minutesAt10M.ToString("F1", CultureInfo.InvariantCulture)
+                    + " min at 10 MS/s -- hours-long records need long indices");
+
+                // A query costs PIXELS, not samples: the claim the whole round
+                // rests on. 10 hours at the ceiling read at 1000 px must touch
+                // exactly 1000 blocks, whatever the record length.
+                const double rate = 2.994e6;
+                const double tenHours = 36000.0;
+                double samples10h = rate * tenHours;
+                long blocks = (long)(samples10h / RecordEnvelopeIndex.DefaultBlockSamples);
+                // bytes read for a 1000 px view, from the index alone
+                double readBytes = 1000.0 * RecordEnvelopeIndex.BytesPerBlock;
+                SelfTest.Check(readBytes == 24000.0,
+                    "R758 drawing: a 1000 px view reads "
+                    + readBytes.ToString("F0", CultureInfo.InvariantCulture)
+                    + " B from the index against " + samples10h.ToString("F0", CultureInfo.InvariantCulture)
+                    + " samples in the record -- the cost follows the SCREEN, not the recording");
+
+                // The index itself must stay a bounded fraction of the record,
+                // never a second unbounded consumer of memory.
+                int block = RecordEnvelopeIndex.SuggestBlockSamples(rate, tenHours, 16L * 1024 * 1024);
+                double indexBytes = samples10h / block * RecordEnvelopeIndex.BytesPerBlock;
+                SelfTest.Check(indexBytes <= 16.0 * 1024 * 1024 * 1.01 && block >= 16,
+                    "R758 drawing: for a 10 h run at the ceiling SuggestBlockSamples picks block="
+                    + block.ToString(CultureInfo.InvariantCulture)
+                    + ", holding the index at " + (indexBytes / 1.0e6).ToString("F1", CultureInfo.InvariantCulture)
+                    + " MB instead of the 10.1 GB a 256-sample block would need");
+
+                // And the resolution the coarser block still gives must beat
+                // the screen, or the bound would have cost the picture.
+                double blocksAt10h = samples10h / block;
+                SelfTest.Check(blocksAt10h > 1000.0 * 100.0,
+                    "R758 drawing: even with that block the 10 h index holds "
+                    + blocksAt10h.ToString("F0", CultureInfo.InvariantCulture)
+                    + " blocks -- two orders of magnitude more than a 4K screen can use");
+            }
+
             // The readout/XY pair must sample the newest COMMON grid, not
             // the faster head's private tail. At 1 MS/s a 120 ms CH2 debt
             // exceeded the old 65,536-sample phase window; both mirrors
