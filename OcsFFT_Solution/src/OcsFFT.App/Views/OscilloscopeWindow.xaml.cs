@@ -13779,6 +13779,90 @@ namespace Enf.OcsFFT.App.Views
             return 1000.0 * (max - min);
         }
 
+        /// <summary>R752 (the channel-competition instrument): ONE line that
+        /// names, PER CHANNEL, every layer's own position on the wire grid —
+        /// so a "one trace walked behind and never came back" report can be
+        /// attributed to a LAYER instead of guessed at.
+        ///
+        /// The layers, left to right, are the ones a sample crosses:
+        ///   tap   = the device tap's own emit cursor (DeviceStreamSource.EmitWireIndex)
+        ///   pull  = what the drain has pulled (PulledTotal)
+        ///   held  = the mirror's retained samples (StreamMirrorHeld)
+        ///   ep    = the mirror's epoch count (a hole opens an epoch)
+        ///   x     = the DRAWN latest X (TryGetDrawnWindow) — the glass
+        /// A spread on `x` with a clean spread on `tap` means the divergence
+        /// is born between the mirror and the render, not on the wire.
+        /// A spread on `tap` means it is born at or before the drain.
+        ///
+        /// Throttled to the census second by its caller; it never throws and
+        /// never allocates beyond one string per second.</summary>
+        private string BuildChannelSkewWitness(long[] pulledTotal)
+        {
+            if (_sources == null || _activeSampleRate <= 0) return "";
+            var sb = new System.Text.StringBuilder(160);
+            long tapMin = long.MaxValue, tapMax = long.MinValue;
+            long drawnMin = long.MaxValue, drawnMax = long.MinValue;
+            int shown = 0;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null) continue;
+                // R752: a HIDDEN channel is the one the stall law removed --
+                // it must still be REPORTED (it is the witness), marked so the
+                // reader can see the stall fired. The spread, however, is
+                // computed over the shown lines only: a hidden line is not on
+                // the glass, so it cannot contribute to what the eye sees.
+                bool vis = _chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch]
+                    || (_stalledLines != null && ch < _stalledLines.Length && _stalledLines[ch]);
+                bool onGlass = _chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch];
+                long tap = -1;
+                var dss = _sources[ch] as DeviceStreamSource;
+                if (dss != null) tap = dss.EmitWireIndex;
+                else
+                {
+                    var pss = _sources[ch] as PumpedSampleSource;
+                    if (pss != null) tap = pss.EmitWireIndex;
+                }
+                if (tap >= 0 && onGlass)
+                {
+                    if (tap < tapMin) tapMin = tap;
+                    if (tap > tapMax) tapMax = tap;
+                }
+                long held = ScopeChart.StreamMirrorHeld(ch);
+                int ep = ScopeChart.StreamEpochCount(ch);
+                double drawnX, drawnSpan;
+                double drawn = ScopeChart.TryGetDrawnWindow(ch, out drawnX, out drawnSpan)
+                    ? drawnX : double.NaN;
+                if (!double.IsNaN(drawn) && onGlass)
+                {
+                    if (drawn < drawnMin) drawnMin = drawn;
+                    if (drawn > drawnMax) drawnMax = drawn;
+                }
+                // per-channel: the raw numbers the census otherwise aggregates
+                sb.Append(" ch").Append((ch + 1).ToString(CultureInfo.InvariantCulture))
+                  .Append(" t=").Append(tap < 0 ? "?" : tap.ToString(CultureInfo.InvariantCulture))
+                  .Append(" p=").Append(pulledTotal != null && ch < pulledTotal.Length
+                        ? pulledTotal[ch].ToString(CultureInfo.InvariantCulture) : "?")
+                  .Append(" h=").Append(held.ToString(CultureInfo.InvariantCulture))
+                  .Append(" e=").Append(ep.ToString(CultureInfo.InvariantCulture))
+                  .Append(" x=").Append(double.IsNaN(drawn) ? "?" : drawn.ToString("F6", CultureInfo.InvariantCulture))
+                  .Append(vis ? "" : "(hidden)");
+                shown++;
+            }
+            if (shown < 2) return "";
+            double rate = _activeSampleRate;
+            double tapSpreadMs = (tapMin != long.MaxValue && tapMax >= tapMin)
+                ? 1000.0 * (tapMax - tapMin) / rate : 0.0;
+            double drawnSpreadMs = (drawnMin != double.MaxValue && drawnMax >= drawnMin)
+                ? 1000.0 * (drawnMax - drawnMin) : 0.0;
+            sb.Append(" | tapSpread=").Append(tapSpreadMs.ToString("F3", CultureInfo.InvariantCulture)).Append("ms")
+              .Append(" drawSpread=").Append(drawnSpreadMs.ToString("F3", CultureInfo.InvariantCulture)).Append("ms")
+              .Append(" verdict=").Append(
+                  tapSpreadMs > 0.5 ? "WIRE/DRAIN"           // the skew exists before the mirror
+                  : drawnSpreadMs > 1.0 ? "MIRROR/RENDER"    // the wire agrees; the glass does not
+                  : "aligned");
+            return sb.ToString();
+        }
+
         /// <summary>R272b: the inter-channel fed spread — the pairing
         /// imbalance's own number (max-min fed across the operand channels),
         /// milliseconds at the active rate. Prints as mspread=.</summary>
@@ -17684,6 +17768,18 @@ namespace Enf.OcsFFT.App.Views
                                 {
                                     ScopeChart.SetLineVisible(ch, false);   // nothing stale on a live screen — the frozen series leaves until it pulls again
                                     stallHides++;
+                                    // R752: the hiding is the moment the operator
+                                    // SEES a trace vanish, so it is the one event
+                                    // that must never be silent. Names the channel,
+                                    // how far behind the live edge it stood, and
+                                    // what the pull/tap numbers were.
+                                    Log.Info("stall hide CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                        + " behind=" + FormatRate(liveEdgeX - staleLatest) + "s"
+                                        + " window=" + FormatRate(followWidth) + "s"
+                                        + " pull=" + (stats.PulledTotal != null && ch < stats.PulledTotal.Length
+                                            ? stats.PulledTotal[ch].ToString(CultureInfo.InvariantCulture) : "?")
+                                        + " tap=" + (LockstepWireIndex(ch)).ToString(CultureInfo.InvariantCulture)
+                                        + " wireMin=" + LockstepMinWireIndex().ToString(CultureInfo.InvariantCulture));
                                 }
                                 continue;
                             }
@@ -17701,6 +17797,12 @@ namespace Enf.OcsFFT.App.Views
                                 }
                                 _healRequests[ch] = true;
                                 renderHeals++;
+                                Log.Info("stall rejoin CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                    + " pull=" + (stats.PulledTotal != null && ch < stats.PulledTotal.Length
+                                        ? stats.PulledTotal[ch].ToString(CultureInfo.InvariantCulture) : "?")
+                                    + " tap=" + (LockstepWireIndex(ch)).ToString(CultureInfo.InvariantCulture)
+                                    + " wireMin=" + LockstepMinWireIndex().ToString(CultureInfo.InvariantCulture)
+                                    + " (back on the glass)");
                                 ScopeChart.SetLineVisible(ch,
                                     _chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch]);
                                 stallRejoins++;
@@ -18041,6 +18143,21 @@ namespace Enf.OcsFFT.App.Views
                         _censusByteBase = rxBytes;
                     }
                     Log.Info(census);
+                    // R752: the per-channel witness rides its OWN log line so
+                    // the census line stays readable and the two are always
+                    // one-to-one by timestamp. Silent when fewer than two
+                    // channels are shown (nothing to compare).
+                    string channelWitness = BuildChannelSkewWitness(stats == null ? null : stats.PulledTotal);
+                    if (channelWitness.Length != 0)
+                    {
+                        // R752: the witness names the ACTIVE bisect arm too, so a
+                        // pasted log can never be attributed to the wrong build
+                        // configuration (the B46 instrument's own law).
+                        Log.Info("channels" + channelWitness
+                            + " arm=" + (ChartSinkOff ? "sink-off" : ChartSinkMode.Length != 0 ? ChartSinkMode : "full")
+                            + " held=" + _censusLines.Count.ToString(CultureInfo.InvariantCulture)
+                            + " build=" + Enf.OcsFFT.Core.BuildInfo.Id);
+                    }
                     _censusLines.Enqueue(census);   // R251i: the one-click record
                     if (_censusLines.Count > 64) _censusLines.Dequeue();
                     // R282at A5: the drain-owned meters (tmax/rmax/smax/
