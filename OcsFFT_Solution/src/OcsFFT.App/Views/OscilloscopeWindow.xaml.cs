@@ -2157,13 +2157,29 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
+                // R745m: this branch overwrote the operator's scale/offset
+                // too, but -- unlike the Current branch right above it, which
+                // ends by telling him to "adjust external scale/offset for
+                // your shunt+amp" -- it said nothing at all. Switching back
+                // to Voltage therefore discarded a hand-entered shunt
+                // calibration with no sentence. Say what was replaced, and
+                // only when something actually was.
                 var q = ChannelQuantity.Voltage(1.0, 0.0);
+                string scaleWas = scaleBox == null ? null : scaleBox.Text;
+                string offsetWas = offsetBox == null ? null : offsetBox.Text;
                 if (scaleBox != null) scaleBox.Text = "1";
                 if (offsetBox != null) offsetBox.Text = "0";
                 lock (_triggerOptionsGate)
                 {
                     _chanCfg[ch].ConfigureQuantity(q, _chanCfg[ch].Probe, _chanCfg[ch].Coupling,
                         _chanCfg[ch].BwLimit, _chanCfg[ch].Invert);
+                }
+                bool replaced = (scaleWas != null && scaleWas.Trim() != "1")
+                    || (offsetWas != null && offsetWas.Trim() != "0");
+                if (replaced && DisplayHint != null)
+                {
+                    DisplayHint.Text = "CH" + (ch + 1) + " Voltage (V): external scale/offset reset to 1 / 0"
+                        + " (was " + (scaleWas ?? "").Trim() + " / " + (offsetWas ?? "").Trim() + ").";
                 }
             }
 
