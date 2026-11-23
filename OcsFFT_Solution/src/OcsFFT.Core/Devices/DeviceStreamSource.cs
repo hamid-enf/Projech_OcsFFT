@@ -314,6 +314,23 @@ namespace Enf.OcsFFT.Core.Devices
                         _invalidIndexCountersSaturated = true;
                     }
                     else _invalidIndexSamples += total;
+                    // R742e: THE SAMPLES ARE REAL EVEN WHEN THE TIME STAMP IS
+                    // NOT. This branch withholds a frame from the DISPLAY ring
+                    // because its index would put it a billion samples from
+                    // its neighbours -- a rendering decision. Dropping the
+                    // samples themselves was a hole in the owner's law ("no
+                    // data is lost, at any rate"): the board delivered them,
+                    // they exist in this array and nowhere else, and the
+                    // capture is the one consumer that does not need a usable
+                    // time axis to store raw numbers.
+                    //
+                    // They are recorded at the tail with no index, and the
+                    // report's Offered count includes them, so the count a
+                    // user reads still equals what arrived.
+                    if (_recorder != null)
+                    {
+                        _recorder.Append(data.Analog, total);
+                    }
                     return;
                 }
                 // R742: COMMIT FIRST, before any branch below can refuse.

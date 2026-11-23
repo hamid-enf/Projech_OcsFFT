@@ -25701,14 +25701,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void ExportCapture(bool asCsv)
         {
-            if (_losslessByTap.Count == 0 && _finishedCaptures.Count == 0)
-            {
-                ConfigHint.Text = "Nothing captured yet — start a run with 'Keep every sample' on.";
-                return;
-            }
-
-            // Snapshot the set first: the dialogs below pump messages, and a
-            // run stopping mid-dialog must not change what gets written.
+            // R742e: no bare _finishedCaptures.Count here. The teardown worker
+            // Clear()s that list while this runs, and List.Count is not an
+            // atomic observation of a consistent list -- the first version
+            // read it unlocked right here. CapturesToSave() takes the gate and
+            // is the only thing allowed to look.
             var parts = CapturesToSave();
             if (parts.Count == 0)
             {

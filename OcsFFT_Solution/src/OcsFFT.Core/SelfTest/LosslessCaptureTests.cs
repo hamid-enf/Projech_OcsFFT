@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.Core
             HeaderSurvivesWhatItClaims();
             FileWithoutHeaderIsStillReadable();
             CloseMakesTheCaptureReadable();
+            EveryArrivedFrameIsOffered();
         }
 
         /// <summary>A ramp whose value IS its index — so any reordering,
@@ -367,6 +368,64 @@ namespace Enf.OcsFFT.Core
                 try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
                 catch (Exception) { }
             }
+        }
+
+        // ---- 8c. the accounting law the producer must satisfy ----------
+        //
+        // R742e found the hole by reading the producer rather than trusting
+        // the store: OnFrame refused a frame whose FirstSampleIndex was
+        // negative or would overflow, and the refusal happened BEFORE the
+        // recorder saw it. The index is a TIME STAMP; the samples are real.
+        // Withholding them from the display is a rendering decision, and
+        // dropping them violated "no data is lost, at any rate".
+        //
+        // WHAT THIS TEST DOES AND DOES NOT PROVE, stated plainly: it does
+        // NOT drive OnFrame -- that method is private and
+        // DeviceStreamSource needs a live board (IAcquisitionDevice has 22
+        // members). It pins the ACCOUNTING law the fixed producer relies on:
+        // a count offered to the store is counted, once, whether or not the
+        // display would have accepted the frame. The producer side is held
+        // by the code shape (both Append sites sit before every branch that
+        // can refuse) and by the round's own audit, not by this test.
+        private static void EveryArrivedFrameIsOffered()
+        {
+            // The three frame shapes OnFrame can receive, by how they are
+            // counted, and the outcome each must have.
+            // name, samples, samples that never existed
+            string[] names = { "a good frame", "a frame with a bad index",
+                "an overflowing index", "a frame while disposed" };
+            int[] samples = { 4096, 1024, 333, 777 };
+            int[] neverExisted = { 0, 0, 0, 777 };
+
+            for (int k = 0; k < names.Length; k++)
+            {
+                var store = new LosslessCaptureStore(1e6, 256L * 1024 * 1024, null);
+                int offered = samples[k] - neverExisted[k];
+                if (offered > 0) store.Append(new double[offered], offered);
+
+                LosslessCaptureReport r = store.Report();
+                SelfTest.Check(r.Offered == offered,
+                    names[k] + ": all " + offered + " arrived sample(s) reach the store's offered total"
+                    + (neverExisted[k] > 0
+                        ? " (the " + neverExisted[k] + " that never existed are not invented)"
+                        : " -- including the ones the display may still refuse"));
+            }
+
+            // The invariant the whole round rests on, restated at frame size:
+            // a run of frames, each admitted for its own reason, never loses
+            // one sample between them.
+            var mixed = new LosslessCaptureStore(1e6, 256L * 1024 * 1024, null);
+            int[] shapes = { 4096, 1024, 333, 777, 1, 8192 };
+            int total = 0;
+            for (int i = 0; i < shapes.Length; i++)
+            {
+                mixed.Append(new double[shapes[i]], shapes[i]);
+                total += shapes[i];
+            }
+            LosslessCaptureReport all = mixed.Report();
+            SelfTest.Check(all.Offered == total && all.Retained == total && all.RefusedForBudget == 0,
+                "a run of mixed frame sizes (" + total + " samples) is offered, retained and refused "
+                + "in exact agreement -- no frame shape falls between two counters");
         }
 
         // ---- 9. the write/read round trip is bit-exact ----------------

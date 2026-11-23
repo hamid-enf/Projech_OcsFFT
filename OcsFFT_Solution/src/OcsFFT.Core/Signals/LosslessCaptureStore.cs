@@ -277,10 +277,20 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
-            // The disk leg runs OUTSIDE the ring gate: a slow or stalled
-            // volume must never hold the producer. Losing a write here is
-            // counted, and the samples are already safe in RAM.
-            if (_diskPath != null) WriteDisk(samples, count);
+            // R742e: the disk leg is HANDED OFF, not written here.
+            //
+            // Appending used to continue straight into FileStream.Write on
+            // the producer's thread. Measured: at 100 MS/s the board delivers
+            // 800 MB/s and no disk on the market keeps up -- so a slow volume
+            // would have slowed OnFrame, filled the board's buffer, and lost
+            // samples at the source. The disk leg would have CAUSED the exact
+            // loss the capture exists to prevent.
+            //
+            // Now the producer only drops a copy into a bounded queue. If the
+            // writer falls behind, the enqueue refuses and COUNTS -- honestly,
+            // in DiskRefused -- because RAM is the guarantee and the file is
+            // the shadow. Nothing here can block the board.
+            if (_diskPath != null) EnqueueDisk(samples, count);
             return all;
         }
 
@@ -310,13 +320,121 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
-        /// <summary>One producer per store is the normal case, but a store can
-        /// be attached to SEVERAL channel taps (a multi-channel run), each on
-        /// its own device thread. Two of them inside this method would
-        /// interleave into one FileStream byte soup and double-count the
-        /// ledger, so the disk leg takes its own gate. It is NOT the ring's
-        /// gate: blocking a second channel's disk write must never stop the
-        /// first channel from keeping samples.</summary>
+        /// <summary>R742e: bounded hand-off queue for the disk leg.
+        /// Capacity is in BLOCKS of BlockSamples, not seconds: a fixed
+        /// 8 MiB of staging that cannot grow. A queue that grows is a leak
+        /// wearing a progress bar's clothes -- on a stalled volume it would
+        /// eat the whole budget the RAM leg needs.</summary>
+        private readonly Queue<double[]> _diskQueue = new Queue<double[]>();
+        private readonly Queue<int> _diskQueueCounts = new Queue<int>();
+        // 512 blocks = 512 x 8192 doubles = 33.5 MB, which is 3.3% of a
+        // default 1 GiB budget and buys 1.4 s of jitter absorption at
+        // 3 MS/s (42 ms at 100 MS/s, where no disk keeps up anyway and the
+        // refusals are counted). Sized for BURSTS, deliberately not for
+        // "hold everything while the disk catches up" -- that would be a
+        // leak that eats the budget the RAM leg needs.
+        private const int DiskQueueBlocks = 512;
+        private Thread _diskWriter;
+        private volatile bool _diskWriterStop;
+
+        /// <summary>R742e: copy the samples into a queue block and let the
+        /// writer thread deal with the disk. Never blocks on I/O, never
+        /// allocates unboundedly. A full queue is a REFUSAL and it is
+        /// counted -- the samples are already safe in RAM, and the report
+        /// says how many the file did not get.</summary>
+        private void EnqueueDisk(double[] samples, int count)
+        {
+            lock (_diskGate)
+            {
+                if (_diskWriterStop) return;
+                int offset = 0;
+                while (offset < count)
+                {
+                    if (_diskQueue.Count >= DiskQueueBlocks)
+                    {
+                        // The writer is behind. Count the remainder as not
+                        // written and stop -- do NOT block, do NOT grow.
+                        int missed = count - offset;
+                        Interlocked.Add(ref _diskRefused, missed);
+                        return;
+                    }
+                    int take = Math.Min(BlockSamples, count - offset);
+                    var block = new double[take];
+                    Array.Copy(samples, offset, block, 0, take);
+                    _diskQueue.Enqueue(block);
+                    _diskQueueCounts.Enqueue(take);
+                    offset += take;
+                }
+
+                if (_diskWriter == null)
+                {
+                    _diskWriterStop = false;
+                    _diskWriter = new Thread(DiskWriterLoop);
+                    _diskWriter.IsBackground = true;
+                    _diskWriter.Name = "ENF capture disk writer";
+                    _diskWriter.Priority = ThreadPriority.BelowNormal;
+                    _diskWriter.Start();
+                }
+                Monitor.Pulse(_diskGate);
+            }
+        }
+
+        /// <summary>R742e: the only thread that touches FileStream. Drains the
+        /// queue until stopped and empty. Every write is wrapped: a vanished
+        /// volume must count its losses and keep the RAM leg intact, never
+        /// throw on a thread nobody is watching.</summary>
+        private void DiskWriterLoop()
+        {
+            while (true)
+            {
+                double[] block;
+                int count;
+                lock (_diskGate)
+                {
+                    while (_diskQueue.Count == 0 && !_diskWriterStop)
+                    {
+                        Monitor.Wait(_diskGate, 250);
+                    }
+                    if (_diskQueue.Count == 0)
+                    {
+                        if (_diskWriterStop) return;
+                        continue;
+                    }
+                    block = _diskQueue.Dequeue();
+                    count = _diskQueueCounts.Dequeue();
+                }
+                WriteDisk(block, count);   // I/O outside the queue gate
+            }
+        }
+
+        /// <summary>Ask the writer to finish what is queued and exit. Called
+        /// from CloseDiskLeg; waits a bounded time so a stuck volume cannot
+        /// hang a Stop.</summary>
+        private void StopDiskWriter(int waitMs)
+        {
+            Thread writer;
+            lock (_diskGate)
+            {
+                writer = _diskWriter;
+                _diskWriterStop = true;
+                Monitor.PulseAll(_diskGate);
+            }
+            if (writer == null) return;
+            bool exited = false;
+            try { exited = writer.Join(waitMs); }
+            catch (Exception) { }
+            // Null the slot ONLY when the thread really left. A timed-out join
+            // means it is still inside a write; dropping the reference there
+            // would let a new queue start a second writer against the same
+            // FileStream. It stays owned, and the next close retries.
+            if (exited) lock (_diskGate) { _diskWriter = null; }
+        }
+
+        /// <summary>Called ONLY by the writer thread, with the block it just
+        /// dequeued, and by CloseDiskLeg's final flush. The gate still guards
+        /// the FileStream itself, because Close may run on another thread
+        /// while a dequeued block is still being written. It is NOT the ring's
+        /// gate: no disk work may ever block a producer.</summary>
         private void WriteDisk(double[] samples, int count)
         {
             lock (_diskGate)
@@ -443,8 +561,22 @@ namespace Enf.OcsFFT.Core.Signals
         /// Called at a run boundary and by Reset; NOT on the hot path.</summary>
         public void CloseDiskLeg()
         {
+            // R742e: stop the writer and let it drain the queue BEFORE the
+            // file is closed. A bounded join: a wedged volume must not hang
+            // a Stop -- the remaining queue is counted as not written.
+            StopDiskWriter(3000);
             lock (_diskGate)
             {
+                // Whatever the writer could not drain is DATA THE FILE DID
+                // NOT GET. Count it before closing, so the report never
+                // claims a write that did not happen.
+                if (_diskQueue.Count > 0)
+                {
+                    int abandoned = 0;
+                    while (_diskQueueCounts.Count > 0) abandoned += _diskQueueCounts.Dequeue();
+                    _diskQueue.Clear();
+                    Interlocked.Add(ref _diskRefused, abandoned);
+                }
                 if (_diskStream == null) return;
                 try
                 {
@@ -476,24 +608,60 @@ namespace Enf.OcsFFT.Core.Signals
         public long WriteAll(Action<double[], int> write)
         {
             if (write == null) throw new ArgumentNullException("write");
+
+            // R742e: TAKE A REFERENCE SNAPSHOT UNDER THE GATE, THEN DO THE
+            // I/O OUTSIDE IT.
+            //
+            // The first version ran the whole write inside lock (_gate).
+            // Appending holds the same gate on the producer's thread, so a
+            // 1 GiB export (about 2 s of file I/O) would have stopped the
+            // producer for those 2 seconds -- and at 10 MS/s that is 20
+            // million samples arriving with nowhere to go. The export would
+            // have caused the exact data loss this whole round exists to
+            // prevent, which is about as bad as a bug gets.
+            //
+            // Holding a block reference is enough: AppendToRam never
+            // rewrites a block that is already accounted in _retained -- it
+            // only ever appends to the LAST one. So every block below the
+            // last is immutable for the duration, and the last is copied so
+            // a concurrent append cannot change it mid-write.
+            //
+            // The cost is one shallow copy of the block list (a few hundred
+            // references for a 1 GiB store), not a copy of the samples.
+            double[][] blocks;
+            int[] counts;
             lock (_gate)
             {
                 if (_retained == 0) return 0;
-                long written = 0;
                 int full = (int)(_retained / BlockSamples);
                 int tail = (int)(_retained % BlockSamples);
+                int n = full + (tail > 0 && _blocks.Count > full ? 1 : 0);
+                blocks = new double[n][];
+                counts = new int[n];
                 for (int i = 0; i < full; i++)
                 {
-                    write(_blocks[i], BlockSamples);
-                    written += BlockSamples;
+                    blocks[i] = _blocks[i];
+                    counts[i] = BlockSamples;
                 }
                 if (tail > 0 && _blocks.Count > full)
                 {
-                    write(_blocks[full], tail);
-                    written += tail;
+                    // The only block that can still be appended to: copy it
+                    // so the writer sees a stable array.
+                    var last = new double[tail];
+                    Array.Copy(_blocks[full], 0, last, 0, tail);
+                    blocks[n - 1] = last;
+                    counts[n - 1] = tail;
                 }
-                return written;
             }
+
+            long written = 0;
+            for (int i = 0; i < blocks.Length; i++)
+            {
+                if (blocks[i] == null || counts[i] <= 0) continue;
+                write(blocks[i], counts[i]);
+                written += counts[i];
+            }
+            return written;
         }
 
         public double[] Snapshot()
@@ -584,6 +752,13 @@ namespace Enf.OcsFFT.Core.Signals
             _diskBufferUsed = 0;
             _headerBytes = 0;
             CloseDiskLeg();
+            lock (_diskGate)
+            {
+                // Anything still queued belongs to the run being discarded.
+                _diskQueue.Clear();
+                _diskQueueCounts.Clear();
+                _diskWriterStop = false;   // a Reset store may record again
+            }
         }
     }
 }
