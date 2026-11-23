@@ -1039,7 +1039,6 @@ namespace Enf.OcsFFT.App.Views
         // it must never STOP the run). The DEVICE channel set is fixed at Run
         // and renegotiated at the next Run.
         private bool[] _chanVisible;
-        private double[] _statsTail = new double[4096];
         // R655 (F7): MonoClock ticks, not Environment.TickCount. The
         // counter's ~15.6 ms quantum is 23.7 % of this 66 ms interval --
         // a throttle that cannot resolve a quarter of itself, standing
@@ -2426,13 +2425,6 @@ namespace Enf.OcsFFT.App.Views
             {
                 result[i] = (raw[i] - position) / vdiv;
             }
-            return result;
-        }
-
-        private static double[] TrimTo(double[] source, int count)
-        {
-            double[] result = new double[count];
-            Array.Copy(source, result, count);
             return result;
         }
 
@@ -7021,12 +7013,6 @@ namespace Enf.OcsFFT.App.Views
         private static readonly double[] NoGuideValues = new double[0];
         private static readonly string[] NoGuideLabels = new string[0];
         private static readonly bool[] NoGuideAbove = new bool[0];
-
-        private double OrientedLevel(double displayedVolts)
-        {
-            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
-            return _chanCfg[ch].TriggerLevelFromVolts(displayedVolts);
-        }
 
         private double ChannelTriggerLevelForStream(int channel, double displayedVolts)
         {
