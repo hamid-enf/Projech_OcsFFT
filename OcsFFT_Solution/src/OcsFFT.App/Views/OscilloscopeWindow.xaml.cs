@@ -16328,6 +16328,23 @@ namespace Enf.OcsFFT.App.Views
             int longest = 0;
             for (int i = 1; i < view.Length; i++)
             {
+                // R744g: A B EDGE IN THE SAME SAMPLE AS THE A EDGE IS NOT
+                // "AFTER" IT.
+                //
+                // The caller's wall reads "...the longest B run between two
+                // A arms is N". Between, not including. But the two tests
+                // below run in sequence on the same sample, and A's test
+                // clears sinceArm first, so a B edge AT the arming sample
+                // was counted as the first member of a run that had not
+                // started yet. Model on a 10-sample A clock with a 4-sample
+                // B clock: A rises at 20 and 40, B rises at 12/16/20/32/36/
+                // 40/52/56 -- the code answered 3, the truth between the
+                // arms is 2.
+                //
+                // The error is optimistic, which is the bad direction: the
+                // wall says "this A-to-NxB trigger is satisfiable" when one
+                // fewer B follows each arm than it claims.
+                bool armedThisSample = false;
                 if (!highA && view[i] >= levelA)
                 {
                     highA = true;
@@ -16336,6 +16353,7 @@ namespace Enf.OcsFFT.App.Views
                         if (longest < sinceArm) longest = sinceArm;
                         sinceArm = 0;   // the LATEST A restarts the count
                         armed = true;
+                        armedThisSample = true;
                     }
                 }
                 else if (highA && view[i] <= levelA)
@@ -16346,17 +16364,18 @@ namespace Enf.OcsFFT.App.Views
                         if (longest < sinceArm) longest = sinceArm;
                         sinceArm = 0;   // the LATEST A restarts the count
                         armed = true;
+                        armedThisSample = true;
                     }
                 }
                 if (!highB && view[i] >= levelB)
                 {
                     highB = true;
-                    if (armed && risingB) sinceArm++;
+                    if (armed && risingB && !armedThisSample) sinceArm++;
                 }
                 else if (highB && view[i] <= levelB)
                 {
                     highB = false;
-                    if (armed && !risingB) sinceArm++;
+                    if (armed && !risingB && !armedThisSample) sinceArm++;
                 }
             }
             if (longest < sinceArm) longest = sinceArm;   // the tail run counts too
