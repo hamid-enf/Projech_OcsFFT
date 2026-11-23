@@ -21532,6 +21532,40 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(mixedRange.Complete && mixedRange.Start.Source == "uart-rx"
                 && mixedRange.End.Source == "spi-mosi",
                 "custom decoded: interleaved active decoders are searched independently; start/end may use different decoders");
+            // =========================================================
+            // R749 (LA logic audit L3b): the end search must be PER
+            // CANDIDATE. The old shape advanced one monotonic `nextEnd`
+            // pointer, which assumed a later start is also a later end.
+            // Real decoder output breaks that: a 1-byte match's duration
+            // is the byte's own duration, and FindAcrossSources merges
+            // every source into one list, so a slow UART byte (33 ms at
+            // 300 baud) can extend far past a fast SPI byte (8 us at
+            // 1 MHz) that STARTED later. The long candidate then eats the
+            // short candidate's only legal end and the short pair -- a
+            // perfectly good start-then-end on the wire -- never fires.
+            //
+            // Durations are 33.3 ms / 8 us / 8 us here, i.e. exactly the
+            // shape a cross-protocol trigger has.
+            // =========================================================
+            UnifiedCapture unevenDecoders = new UnifiedCapture();
+            unevenDecoders.AddSpanEvent(0.000000, 0.033333, "decode", "uart-rx",
+                "0x02");                              // slow byte, LONG span
+            unevenDecoders.AddSpanEvent(0.010000, 0.010008, "decode", "spi-mosi",
+                "0x02");                              // fast byte, SHORT span
+            unevenDecoders.AddSpanEvent(0.020000, 0.020008, "decode", "spi-mosi",
+                "0x03");                              // the only legal end
+            var unevenRange = ProtocolTriggerRange.First(new EventDatabase(unevenDecoders),
+                ProtocolPattern.Parse("02"), ProtocolPattern.Parse("03"));
+            SelfTest.Check(unevenRange.Complete && unevenRange.Start != null
+                    && unevenRange.End != null
+                    && Math.Abs(unevenRange.Start.StartSeconds - 0.010000) < 1e-9
+                    && Math.Abs(unevenRange.End.StartSeconds - 0.020000) < 1e-9,
+                "R749: a short start is not starved of its end by a longer, earlier-starting match",
+                "complete=" + unevenRange.Complete + " started=" + unevenRange.Started
+                    + " start=" + (unevenRange.Start == null ? "null"
+                        : unevenRange.Start.StartSeconds.ToString("F6", CultureInfo.InvariantCulture))
+                    + " end=" + (unevenRange.End == null ? "null"
+                        : unevenRange.End.StartSeconds.ToString("F6", CultureInfo.InvariantCulture)));
 
             List<ProtocolMatch> found = ProtocolMatcher.Find(database, ProtocolPattern.Text("Hi"));
             SelfTest.Check(found.Count == 1 && found[0].StartSeconds == 20e-6

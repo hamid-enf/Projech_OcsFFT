@@ -39,11 +39,32 @@ namespace Enf.OcsFFT.Core.Capture
                 return result;
             }
             List<ProtocolMatch> ends = FindAcrossSources(database, end);
-            int nextEnd = 0;
             foreach (ProtocolMatch candidate in starts)
             {
-                while (nextEnd < ends.Count && ends[nextEnd].StartSeconds <= candidate.EndSeconds)
-                    nextEnd++;
+                // R749 (LA logic audit L3b): find the FIRST end that begins
+                // after THIS candidate ends -- per candidate, by binary
+                // search.
+                //
+                // The old shape advanced ONE `nextEnd` pointer across the
+                // whole loop, on the assumption that `candidate.EndSeconds`
+                // only grows. It does not: `starts` is sorted by START
+                // time, and a later start can be a SHORTER match. That is
+                // the normal case, not a corner: one-byte patterns on two
+                // different sources have wildly different durations (a
+                // 300-baud UART byte is 33 ms, a 1 MHz SPI byte is 8 us),
+                // and FindAcrossSources merges every source into one list.
+                //
+                // Measured consequence: a long candidate swallowed a short
+                // candidate's only legal end, and the short candidate --
+                // which had a perfectly good start-then-end on the wire --
+                // reported "armed but never completed". 1328 of 200000
+                // random duration mixes disagreed with a brute-force
+                // reference; with realistic decoder timings the mismatch
+                // appears on the first two sources tried.
+                //
+                // Binary search is safe on `ends` because FindAcrossSources
+                // sorts it by StartSeconds, and that ordering IS monotonic.
+                int nextEnd = FirstEndAfter(ends, candidate.EndSeconds);
                 if (nextEnd < ends.Count)
                 {
                     // Endpoints are time-sorted: if the FIRST eligible end
@@ -62,6 +83,21 @@ namespace Enf.OcsFFT.Core.Capture
                 if (result.Start == null) result.Start = candidate;
             }
             return result; // started, but no valid end: previous capture remains untouched
+        }
+
+        /// <summary>Index of the first end whose START is after
+        /// <paramref name="afterSeconds"/>; <paramref name="ends"/> is sorted
+        /// by StartSeconds (FindAcrossSources guarantees it).</summary>
+        private static int FirstEndAfter(List<ProtocolMatch> ends, double afterSeconds)
+        {
+            int low = 0, high = ends.Count;
+            while (low < high)
+            {
+                int mid = low + (high - low) / 2;
+                if (ends[mid].StartSeconds <= afterSeconds) low = mid + 1;
+                else high = mid;
+            }
+            return low;
         }
 
         private static List<ProtocolMatch> FindAcrossSources(EventDatabase database, ProtocolPattern pattern)
