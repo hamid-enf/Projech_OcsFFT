@@ -243,6 +243,36 @@ namespace Enf.OcsFFT.App.Views
         private StreamPump _runPump;
         private readonly List<PumpedSampleSource> _runPumpStages = new List<PumpedSampleSource>();
         private volatile PumpedSampleSource[] _runPumpStagesFrozen = new PumpedSampleSource[0];   // R282at: the frozen publish
+        // R757: the run's disk recorder (null when recording is off). Owned by
+        // the run, closed by the run's stop path, so a file is never left open
+        // across runs.
+        private Enf.OcsFFT.Core.Storage.DeepRecorder _runDeepRecorder;
+
+        /// <summary>R757: close this run's record and report what it holds.
+        /// Closing is where the file's own closing ledger is written, so the
+        /// record can prove its own discontinuities without a sidecar.</summary>
+        private void CloseRunRecorder()
+        {
+            Enf.OcsFFT.Core.Storage.DeepRecorder rec = _runDeepRecorder;
+            _runDeepRecorder = null;
+            if (rec == null) return;
+            try
+            {
+                bool clean = rec.Close();
+                Log.Info("Deep record — closed: " + rec.Path
+                    + " · " + rec.WrittenSamples.ToString(CultureInfo.InvariantCulture) + " samples"
+                    + " · " + rec.RecordedSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
+                    + " · holes " + rec.Holes.ToString(CultureInfo.InvariantCulture)
+                    + " · dropped " + rec.DroppedSamples.ToString(CultureInfo.InvariantCulture)
+                    + " · faults " + rec.WriteFaults.ToString(CultureInfo.InvariantCulture)
+                    + (clean ? " · COMPLETE" : " · INCOMPLETE (a write faulted)")
+                    + " (R757).");
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Deep record — close failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
         // R251p (the fair share): the round-robin drain's per-tick state —
         // the channels registered for the slice law this tick, their
         // remaining per-channel budget, the per-channel "processed
@@ -5949,6 +5979,46 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "Run held: the previous stream pump is still stopping; its resources remain owned until it exits.";
                 return;
             }
+            // R757 (Round 3): open this run's disk record BEFORE the pump
+            // starts, so no early chunk can arrive before there is somewhere
+            // to put it. A recording failure must not stop the run -- the
+            // scope is an instrument first and a recorder second -- but it
+            // must be LOUD in the log.
+            try
+            {
+                CloseRunRecorder();
+                // The record goes beside the app's OWN logs, which the user
+                // already knows how to open (Tools -> Open logs folder) -- a
+                // recording he cannot find has recorded nothing.
+                string recDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "ENF", "OcsFFT", "records");
+                Directory.CreateDirectory(recDir);
+                string recPath = Path.Combine(recDir,
+                    "record-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".enfdeep");
+                int recChannels = 0;
+                for (int ci = 0; ci < _sources.Length; ci++)
+                {
+                    if (_sources[ci] is DeviceStreamSource) recChannels++;
+                }
+                if (recChannels > 0)
+                {
+                    double recRate = _activeSampleRate > 0 ? _activeSampleRate : 1.0;
+                    _runDeepRecorder = new Enf.OcsFFT.Core.Storage.DeepRecorder(
+                        recPath, recChannels, recRate, Enf.OcsFFT.Core.Storage.DeepRecorder.DefaultQueueSamples);
+                    Log.Info("Deep record — opened: " + recPath
+                        + " · " + recChannels.ToString(CultureInfo.InvariantCulture) + " ch"
+                        + " @ " + FormatRate(recRate)
+                        + " · needs " + (Enf.OcsFFT.Core.Storage.DeepRecorder.BytesPerSecond(recRate, recChannels) / 1.0e6).ToString("F1", CultureInfo.InvariantCulture)
+                        + " MB/s (R757).");
+                }
+            }
+            catch (Exception recEx)
+            {
+                _runDeepRecorder = null;
+                Log.Info("Deep record — UNAVAILABLE: " + recEx.GetType().Name + ": " + recEx.Message
+                    + " · the run continues; the live window's evictions will be counted, not saved (R757).");
+            }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
             // R282an (the run-start crash fence — his FEEE bench: the
@@ -11037,6 +11107,25 @@ namespace Enf.OcsFFT.App.Views
                 // costs 320 MB instead of the unbounded growth that reached
                 // 9,227 MB in 93 seconds on the reported run.
                 stage.SetLiveWindow(PumpedSampleSource.DefaultLiveWindowSeconds);
+                // R757 (Round 3): the DISK LAYER, attached to every stage so
+                // the record holds EVERY sample -- not only what the live
+                // window evicted. With this attached the Round 2 bound stops
+                // being a loss at all: the record already holds the samples
+                // the window is about to forget, which is exactly what "the
+                // memory limit is bypassed on disk" has to mean.
+                //
+                // The recorder is created by the caller of AttachPump (it owns
+                // the path and the run's lifetime); the stage only carries the
+                // chunk to it, with the SHARED wire index Round 1 defined.
+                if (_runDeepRecorder != null)
+                {
+                    int recorderChannel = ch;
+                    DeepRecorder recorderForChannel = _runDeepRecorder;
+                    stage.SetRecordSink(delegate(long wireStart, double[] values, int count)
+                    {
+                        recorderForChannel.Append(recorderChannel, wireStart, values, count);
+                    });
+                }
                 _sources[ch] = stage;
                 _runPumpStages.Add(stage);
             _runPumpStagesFrozen = _runPumpStages.ToArray();   // R282at: publish the immutable copy
@@ -11125,6 +11214,7 @@ namespace Enf.OcsFFT.App.Views
             PumpedSampleSource[] stages = _runPumpStages.ToArray();
             _runPumpStages.Clear();
             _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
+            CloseRunRecorder();   // R757: the record is closed with the run, never left open across runs
             // GPT-F06: the teardown is UNIFIED — a device-less run (local
             // synthetic sources) rides the SAME machine: its drain is
             // retired before its bundle dies, exactly like a device run's

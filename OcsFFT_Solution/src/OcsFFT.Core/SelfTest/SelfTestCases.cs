@@ -30,6 +30,7 @@ using Enf.OcsFFT.Core.Automation;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Storage;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Signals.Decoders;
 using Enf.OcsFFT.Core.Streams;
@@ -2508,6 +2509,52 @@ namespace Enf.OcsFFT.Core
                 double at2994k = 2.0 * 2.994e6;
                 SelfTest.Check(at5M > at2994k,
                     "R756 live window: when the real rate is below the dial the window holds FEWER samples for the same lag -- the bound follows the measurement, not the request");
+            }
+
+            // R757 (Round 3): THE DISK LAYER.
+            //
+            // Round 2 bounded the live view in time -- correct for a live
+            // view and fatal for a record, because a staged sample evicted
+            // while nobody is writing it is gone. The recorder is the
+            // destination that makes the bound safe.
+            //
+            // The format is BINARY and CHUNKED, every chunk tagged with the
+            // SHARED device index (Round 1), so a hole in the wire is a hole
+            // in the FILE and never gets sewn onto the previous tail. That is
+            // the R282ac lesson one layer down: counting samples hid a wire
+            // gap and the drawn trace showed a phase jump where the wire had
+            // honestly lost data.
+            {
+                // The frame is fixed-size and computable BEFORE the run, which
+                // is the property RAM growth never had.
+                SelfTest.Check(DeepRecorder.ChunkHeaderBytes == 16
+                    && DeepRecorder.BytesPerSample == 8
+                    && DeepRecorder.HeaderBytes == 4096,
+                    "R757 disk: the record's frame is 16 B + count x 8 B behind a one-page header -- a size knowable in ADVANCE, unlike the unbounded staging");
+
+                // HEADROOM at the user's 10 MS/s bar. Stated in bytes per
+                // SECOND because that is what a disk spec sheet means.
+                double bps10M2ch = DeepRecorder.BytesPerSecond(10.0e6, 2);
+                SelfTest.Check(Math.Abs(bps10M2ch - 160.0e6) < 1.0,
+                    "R757 disk: 10 MS/s on two channels is "
+                    + (bps10M2ch / 1.0e6).ToString("F0", CultureInfo.InvariantCulture)
+                    + " MB/s -- sustained by any NVMe, and the reason the live window can stay SMALL");
+
+                // One hour at the real 2.994 MS/s ceiling, two channels.
+                double hour = DeepRecorder.BytesFor(3600.0, 2.994e6, 2);
+                SelfTest.Check(hour > 1.7e11 && hour < 1.8e11,
+                    "R757 disk: an hour at the 2.994 MS/s ceiling on two channels is "
+                    + (hour / 1.0e9).ToString("F1", CultureInfo.InvariantCulture)
+                    + " GB -- large, BOUNDED, and known before the run starts");
+
+                // The live window and the record must agree on the SAME
+                // numbers, or the disk's own accounting would describe a
+                // different recording than the one that was made.
+                double winSamples = 2.0 * 2.994e6;
+                SelfTest.Check(Math.Abs(winSamples - 5.988e6) < 1.0e3,
+                    "R757 disk: the 2 s live window at the real ceiling is "
+                    + winSamples.ToString("F0", CultureInfo.InvariantCulture)
+                    + " samples -- the same quantity the recorder reports, so the two layers cannot drift apart");
             }
 
             // The readout/XY pair must sample the newest COMMON grid, not

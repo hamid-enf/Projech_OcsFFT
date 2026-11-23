@@ -206,6 +206,28 @@ namespace Enf.OcsFFT.Core.Devices
             lock (_gate) { _spillSink = sink; }
         }
 
+        // R757 (Round 3): THE RECORD SINK.
+        //
+        // The SPILL sink above sees only what the live window EVICTED, so a
+        // recorder attached there would hold the overflow and nothing else.
+        // A record must hold EVERY sample, so this sink is fed from the pump
+        // for each appended chunk, with the chunk's own wire index -- before
+        // any eviction decision. With it attached, the Round 2 live window
+        // stops being a loss at all: the record already has the samples the
+        // window is about to forget.
+        //
+        // Signature: (wireStartIndex, samples, count). The channel is bound
+        // by the caller that owns the stage, because a stage IS one channel.
+        private Action<long, double[], int> _recordSink;
+        private long _recordDelivered;
+
+        public void SetRecordSink(Action<long, double[], int> sink)
+        {
+            lock (_gate) { _recordSink = sink; }
+        }
+
+        public long RecordDelivered { get { lock (_gate) { return _recordDelivered; } } }
+
         /// <summary>Samples handed to the spill sink so far (the recording's
         /// receipt — Round 3 compares this against the file's own count).</summary>
         public long SpillDelivered { get { lock (_gate) { return _spillDelivered; } } }
@@ -378,6 +400,24 @@ namespace Enf.OcsFFT.Core.Devices
                         _segWire.Enqueue(batchWire);
                     }
                     _stagedWireHead = batchWire + got;
+                    // R757: hand the chunk to the recorder BEFORE it enters
+                    // the ring, with its own wire index. A record that only
+                    // saw evictions would be a record of the overflow.
+                    Action<long, double[], int> rec;
+                    lock (_gate) { rec = _recordSink; }
+                    if (rec != null)
+                    {
+                        try
+                        {
+                            rec(batchWire, _pumpSlice, got);
+                            lock (_gate) { _recordDelivered += got; }
+                        }
+                        catch
+                        {
+                            // a throwing recorder must never kill acquisition;
+                            // its own fault counter records the loss
+                        }
+                    }
                     growthPending = !AppendCore(_pumpSlice, got);
                     if (!growthPending) RebaseLocalIndicesIfNeeded(_pumpSlice.Length);
                     // R756: the spill handoff rides the SAME pump thread but
