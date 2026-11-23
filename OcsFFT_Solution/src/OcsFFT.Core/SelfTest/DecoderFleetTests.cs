@@ -433,23 +433,27 @@ namespace Enf.OcsFFT.Core
             foreach (long origin in new long[] { 0L, 5000L, 123456789L })
             {
                 var levels = new List<int> { 0, 0, 1, 1, 1, 0 };
-                List<TimingRun> runs = TimingView.Build(0, levels, origin, 1000000.0,
+                // R747: `timingRuns`, not `runs` — the enclosing method already
+                // owns an `int runs` (the R605 collapse counter), and C# forbids
+                // a local from shadowing an enclosing local even inside a nested
+                // block (CS0136). The build caught it; nothing else did.
+                List<TimingRun> timingRuns = TimingView.Build(0, levels, origin, 1000000.0,
                     TimingEvidence.Observed);
-                if (runs.Count != 3) { timingAxesAgree = false; timingDetail = runs.Count + " runs"; break; }
-                for (int r = 0; r < runs.Count; r++)
+                if (timingRuns.Count != 3) { timingAxesAgree = false; timingDetail = timingRuns.Count + " runs"; break; }
+                for (int tr = 0; tr < timingRuns.Count; tr++)
                 {
-                    double fromSample = runs[r].FirstSample / 1000000.0;
-                    double fromTime = runs[r].StartSeconds;
-                    double endSample = (runs[r].LastSample + 1) / 1000000.0;
+                    double fromSample = timingRuns[tr].FirstSample / 1000000.0;
+                    double fromTime = timingRuns[tr].StartSeconds;
+                    double endSample = (timingRuns[tr].LastSample + 1) / 1000000.0;
                     if (Math.Abs(fromSample - fromTime) > 1e-12
-                        || Math.Abs(endSample - runs[r].EndSeconds) > 1e-12
-                        || Math.Abs(runs[r].DurationSeconds
-                            - (runs[r].LastSample - runs[r].FirstSample + 1) / 1000000.0) > 1e-12)
+                        || Math.Abs(endSample - timingRuns[tr].EndSeconds) > 1e-12
+                        || Math.Abs(timingRuns[tr].DurationSeconds
+                            - (timingRuns[tr].LastSample - timingRuns[tr].FirstSample + 1) / 1000000.0) > 1e-12)
                     {
                         timingAxesAgree = false;
                         timingDetail = "origin " + origin.ToString(CultureInfo.InvariantCulture)
-                            + " run " + r.ToString(CultureInfo.InvariantCulture)
-                            + ": FirstSample=" + runs[r].FirstSample.ToString(CultureInfo.InvariantCulture)
+                            + " run " + tr.ToString(CultureInfo.InvariantCulture)
+                            + ": FirstSample=" + timingRuns[tr].FirstSample.ToString(CultureInfo.InvariantCulture)
                             + " -> " + fromSample.ToString("R", CultureInfo.InvariantCulture)
                             + " s, StartSeconds=" + fromTime.ToString("R", CultureInfo.InvariantCulture)
                             + " s";
