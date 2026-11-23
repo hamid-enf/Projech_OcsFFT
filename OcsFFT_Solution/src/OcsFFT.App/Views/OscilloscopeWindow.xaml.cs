@@ -13801,7 +13801,12 @@ namespace Enf.OcsFFT.App.Views
             if (_sources == null || _activeSampleRate <= 0) return "";
             var sb = new System.Text.StringBuilder(160);
             long tapMin = long.MaxValue, tapMax = long.MinValue;
-            long drawnMin = long.MaxValue, drawnMax = long.MinValue;
+            // R752b: the drawn window is a TIME in seconds (TryGetDrawnWindow's
+            // latestX), so its bounds are double -- the tap's are sample indices,
+            // so those stay long. I wrote both as long and the build caught it:
+            // the two spreads are computed in different units and only the tap's
+            // conversion needs a rate.
+            double drawnMin = double.MaxValue, drawnMax = double.MinValue;
             int shown = 0;
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -13852,7 +13857,7 @@ namespace Enf.OcsFFT.App.Views
             double rate = _activeSampleRate;
             double tapSpreadMs = (tapMin != long.MaxValue && tapMax >= tapMin)
                 ? 1000.0 * (tapMax - tapMin) / rate : 0.0;
-            double drawnSpreadMs = (drawnMin != double.MaxValue && drawnMax >= drawnMin)
+            double drawnSpreadMs = (drawnMin <= drawnMax)
                 ? 1000.0 * (drawnMax - drawnMin) : 0.0;
             sb.Append(" | tapSpread=").Append(tapSpreadMs.ToString("F3", CultureInfo.InvariantCulture)).Append("ms")
               .Append(" drawSpread=").Append(drawnSpreadMs.ToString("F3", CultureInfo.InvariantCulture)).Append("ms")
