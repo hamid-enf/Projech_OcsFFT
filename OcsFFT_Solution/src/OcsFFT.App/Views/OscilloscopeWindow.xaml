@@ -1105,6 +1105,53 @@
                                    Foreground="{DynamicResource Brush.TextDim}" />
                     </StackPanel>
                 </GroupBox>
+
+                <!-- R742: capture and display reduction. The owner asked for
+                     one place for these, off the bottom of the channel
+                     settings, with the reduction ON by default and a real
+                     off switch. -->
+                <GroupBox Header="CAPTURE &amp; DISPLAY">
+                    <StackPanel>
+                        <TextBlock Text="Lossless capture" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,2" />
+                        <WrapPanel>
+                            <CheckBox x:Name="LosslessCaptureCheck" Content="Keep every sample"
+                                      IsChecked="True" VerticalAlignment="Center"
+                                      Checked="OnLosslessCaptureChanged" Unchecked="OnLosslessCaptureChanged"
+                                      ToolTip="Write every received sample to the lossless store BEFORE the display ring can overwrite it. With this on, a display that falls behind loses screen updates, never data." />
+                            <TextBlock Text="Budget:" VerticalAlignment="Center" Margin="12,0,4,0" />
+                            <TextBox x:Name="LosslessBudgetBox" Width="62" Text="1.0"
+                                     VerticalAlignment="Center"
+                                     LostFocus="OnLosslessBudgetChanged" KeyDown="OnLosslessBudgetKey"
+                                     ToolTip="How much RAM the lossless store may hold, in GiB. Default 1.0. Clamped to 80% of this machine's physical memory so the store can never be the reason the app fails to allocate." />
+                            <TextBlock Text="GiB" VerticalAlignment="Center" Margin="4,0,0,0" />
+                            <CheckBox x:Name="LosslessDiskCheck" Content="Also write to disk"
+                                      Margin="14,0,0,0" VerticalAlignment="Center"
+                                      Checked="OnLosslessCaptureChanged" Unchecked="OnLosslessCaptureChanged"
+                                      ToolTip="Write the same samples to a .bin beside the app so the record outlives RAM. A stalled or full volume is counted, never a crash — the samples are already safe in RAM." />
+                        </WrapPanel>
+                        <TextBlock x:Name="LosslessStatusText" Text="capture idle"
+                                   FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap"
+                                   Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="DISPLAY REDUCTION">
+                    <StackPanel>
+                        <CheckBox x:Name="MinMaxCheck" Content="Min/Max peak detect when zoomed out"
+                                  IsChecked="True"
+                                  Checked="OnMinMaxChanged" Unchecked="OnMinMaxChanged"
+                                  ToolTip="Reduce to one min/max pair per horizontal pixel. ONE PIXEL PER COLUMN is the most the screen can show, so this hides nothing visible — and it keeps spikes a mean would bury. Turn it off to draw raw samples at every zoom level." />
+                        <TextBlock x:Name="MinMaxStatusText" Text="reduction on — factor follows the span"
+                                   FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap"
+                                   Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBlock Text="The lossless store records RAW samples regardless of this setting; this only changes what is drawn."
+                                   FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
                             </StackPanel>
                         </ScrollViewer>
                         <ScrollViewer x:Name="TriggerTab" VerticalScrollBarVisibility="Auto"

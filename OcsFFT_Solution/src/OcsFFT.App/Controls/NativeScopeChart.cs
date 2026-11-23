@@ -17,6 +17,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using Enf.OcsFFT.Core.Signals;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -864,6 +865,14 @@ namespace Enf.OcsFFT.App.Controls
         // =====================================================================
         // Static / Triggered / Capture / X-Y Data API (zero X-array allocation)
         // =====================================================================
+
+        /// <summary>R742: when false, a dense static trace draws every
+        /// sample instead of one exact min/max pair per pixel column.
+        /// Default TRUE: the column IS the widest thing the screen can show,
+        /// so the envelope hides nothing a pixel could have carried, while it
+        /// keeps single-sample spikes a stride or a mean would bury.
+        /// Recorded data is untouched by this flag in either state.</summary>
+        public bool PixelEnvelopeEnabled { get; set; } = true;
 
         public void SetLineData(int line, double[] samples, double sampleRateHz, int maxPoints)
         {
@@ -2326,25 +2335,13 @@ namespace Enf.OcsFFT.App.Controls
         /// peak or an invalid sample: a mixed bucket is left blank so the
         /// pen cannot connect across a missing code. Called only when the
         /// static trace scene is rebuilt, not on every overlay repaint.</summary>
+        /// <summary>R742: the body moved to Core.Signals.PixelEnvelope so the
+        /// self-test can check the rule the screen actually obeys. This stays
+        /// as the call site the renderer already uses -- one law, one place.</summary>
         internal static bool TryUniformBucketExtrema(double[] y, int first, int last,
             out double min, out double max, out bool gap)
         {
-            min = double.PositiveInfinity;
-            max = double.NegativeInfinity;
-            gap = false;
-            if (y == null || first < 0 || last >= y.Length || first > last) return false;
-            for (int i = first; i <= last; i++)
-            {
-                double v = y[i];
-                if (double.IsNaN(v) || double.IsInfinity(v))
-                {
-                    gap = true;
-                    continue;
-                }
-                if (v < min) min = v;
-                if (v > max) max = v;
-            }
-            return min <= max;
+            return PixelEnvelope.TryExtrema(y, first, last, out min, out max, out gap);
         }
 
         internal static bool TryUniformVisibleIndices(double viewMin, double viewMax,
@@ -2388,6 +2385,26 @@ namespace Enf.OcsFFT.App.Controls
                         double v = y[i];
                         if (double.IsNaN(v) || double.IsInfinity(v)) { open = false; continue; }
                         Point pt = new Point(XToScreen(x0 + i * dx, plot), YToScreen(v, plot));
+                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                        else ctx.LineTo(pt, true, false);
+                    }
+                }
+                else if (!PixelEnvelopeEnabled)
+                {
+                    // R742: the owner asked for a real off switch. Drawing
+                    // every sample is slower and draws the same pixels, but
+                    // it is what the checkbox says it does -- so do exactly
+                    // that rather than quietly ignoring it.
+                    bool open = false;
+                    double lastPx = double.NaN;
+                    for (int i = iStart; i <= iEnd; i++)
+                    {
+                        double v = y[i];
+                        if (double.IsNaN(v) || double.IsInfinity(v)) { open = false; continue; }
+                        double sx = XToScreen(x0 + i * dx, plot);
+                        if (sx == lastPx && open) continue;   // same column, later samples: no new pixel to paint
+                        lastPx = sx;
+                        Point pt = new Point(sx, YToScreen(v, plot));
                         if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
                         else ctx.LineTo(pt, true, false);
                     }

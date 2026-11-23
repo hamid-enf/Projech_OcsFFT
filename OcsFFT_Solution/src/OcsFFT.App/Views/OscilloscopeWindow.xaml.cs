@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -1344,6 +1344,12 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.IsOverviewVisible = OverviewCheck != null && OverviewCheck.IsChecked == true;
             if (ScopeZoomChart != null) ScopeZoomChart.IsOverviewVisible = false;
             WaveformHost.HostContent = ScopeChart;
+            // R742: from here on the settings handlers may touch the chart.
+            // Set AFTER ScopeChart exists -- a handler that ran between
+            // InitializeComponent and this line would still find it null.
+            _windowLoaded = true;
+            ApplyMinMaxToCharts();
+            PaintLosslessStatus();
             BuildStatsPanel();   // R104: the gated statistics table
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
             if (ChartSinkOff)
@@ -10138,6 +10144,11 @@ namespace Enf.OcsFFT.App.Views
                                     _runDeviceTaps.AddRange(startingTaps);
                                     for (int k = 0; k < startingTaps.Count; k++)
                                         _sources[enfChannels[k]] = startingTaps[k];
+                                    // R742: the lossless leg attaches to these
+                                    // taps BEFORE the first frame can arrive --
+                                    // Start() was called above, so the prefix is
+                                    // already buffered and must be recorded too.
+                                    AttachLosslessToSources();
                                     _runDeviceTapsFrozen = frozenTaps;
                                     _runDevice = board;
                                     if (startingArchive != null)
@@ -14814,6 +14825,8 @@ namespace Enf.OcsFFT.App.Views
         private void OnStatusTick(object sender, EventArgs e)
         {
             TickQuickPhase(); // independent of the optional footer/status formatter
+            PaintLosslessStatus();   // R742: the capture readout rides the same 500 ms beat
+                                     // (it is a string format, not a sample scan)
             var sampleTimeBoard = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (!object.ReferenceEquals(_sampleTimeBoard, sampleTimeBoard)
                 || _sampleTimeSupportAtLastUiSync != (sampleTimeBoard == null
@@ -17719,6 +17732,22 @@ namespace Enf.OcsFFT.App.Views
             if (value >= 1e6) return (value / 1e6).ToString("F2", CultureInfo.InvariantCulture) + " M";
             if (value >= 1e3) return (value / 1e3).ToString("F1", CultureInfo.InvariantCulture) + " k";
             return value.ToString("F0", CultureInfo.InvariantCulture) + " ";
+        }
+
+        /// <summary>R742: bytes for the capture readout. Binary units (the
+        /// budget is quoted in GiB), one decimal past a gigabyte so a 1.0 GiB
+        /// budget does not read as "1 GB" and then fail to add up.</summary>
+        private static string FormatBytes(long bytes)
+        {
+            if (bytes < 0) return "0 B";
+            double b = bytes;
+            if (b >= 1024.0 * 1024.0 * 1024.0)
+                return (b / (1024.0 * 1024.0 * 1024.0)).ToString("F2", CultureInfo.InvariantCulture) + " GiB";
+            if (b >= 1024.0 * 1024.0)
+                return (b / (1024.0 * 1024.0)).ToString("F1", CultureInfo.InvariantCulture) + " MiB";
+            if (b >= 1024.0)
+                return (b / 1024.0).ToString("F1", CultureInfo.InvariantCulture) + " KiB";
+            return bytes.ToString(CultureInfo.InvariantCulture) + " B";
         }
 
         // ==================================================================
@@ -25176,5 +25205,282 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception) { }
         }
+
+        // =====================================================================
+        // R742: the lossless capture leg and the display reduction.
+        //
+        // The owner's law, in his own words: "in the worst case no data may
+        // be lost -- at 1 MS/s, at 10 MS/s, at 100 MS/s". The display ring
+        // cannot keep that promise (262 144 samples is 87 ms at 3 MS/s), so
+        // the promise moved to the producer: DeviceStreamSource commits every
+        // frame to this store inside OnFrame, BEFORE its own overflow check
+        // can refuse anything. What the ring loses from then on is screen
+        // updates, not samples, and the status line says which happened.
+        // =====================================================================
+
+        /// <summary>R742: ONE store PER CHANNEL. A multi-channel run installs
+        /// one DeviceStreamSource per channel, each on its own device thread,
+        /// and every one of them appends independently. Funnelling them into
+        /// a single store interleaved the channels into one buffer and made
+        /// the sample count meaningless -- so the store is keyed by the tap
+        /// that feeds it, and the readout sums them.</summary>
+        private readonly Dictionary<DeviceStreamSource, LosslessCaptureStore> _losslessByTap
+            = new Dictionary<DeviceStreamSource, LosslessCaptureStore>();
+        /// <summary>False until InitializeComponent has returned. The XAML
+        /// defaults fire their Checked handlers while the tree is still
+        /// half-built, so every settings handler guards on this.</summary>
+        private bool _windowLoaded;
+        private bool _losslessAttachBusy;
+
+        /// <summary>Read the user's budget, clamped to what this machine can
+        /// actually give. A number the machine cannot honour is refused
+        /// HERE rather than at the first failing allocation.</summary>
+        private long LosslessBudgetBytesFromUi()
+        {
+            double gib = 1.0;
+            string text = LosslessBudgetBox != null ? LosslessBudgetBox.Text : null;
+            if (!string.IsNullOrEmpty(text))
+            {
+                double parsed;
+                if (double.TryParse(text.Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out parsed)
+                    && parsed > 0.0 && !double.IsNaN(parsed) && !double.IsInfinity(parsed))
+                {
+                    gib = parsed;
+                }
+            }
+            long requested = (long)(gib * 1024.0 * 1024.0 * 1024.0);
+            long ceiling = LosslessCaptureStore.MaximumBudgetBytes();
+            if (requested > ceiling) requested = ceiling;
+            if (requested < LosslessCaptureStore.BlockSamples * 8L)
+            {
+                requested = LosslessCaptureStore.BlockSamples * 8L;
+            }
+            return requested;
+        }
+
+        private void OnLosslessBudgetKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                OnLosslessBudgetChanged(sender, e);
+                e.Handled = true;
+            }
+        }
+
+        private void OnLosslessBudgetChanged(object sender, RoutedEventArgs e)
+        {
+            // Echo the CLAMPED value back, so the box never shows a number the
+            // store is not actually using.
+            long bytes = LosslessBudgetBytesFromUi();
+            if (LosslessBudgetBox != null)
+            {
+                LosslessBudgetBox.Text = (bytes / (1024.0 * 1024.0 * 1024.0))
+                    .ToString("0.0##", CultureInfo.InvariantCulture);
+            }
+            if (_losslessByTap.Count > 0)
+            {
+                // A budget change mid-run starts a fresh store: shrinking a
+                // live store would have to discard already-kept samples, and
+                // that would break the very claim this exists to keep.
+                AttachLosslessToSources();
+            }
+            PaintLosslessStatus();
+        }
+
+        private void OnLosslessCaptureChanged(object sender, RoutedEventArgs e)
+        {
+            if (_losslessAttachBusy) return;
+            AttachLosslessToSources();
+            PaintLosslessStatus();
+        }
+
+        /// <summary>R742: the switch the owner asked for. It reaches the
+        /// chart's own per-pixel envelope, which was ALREADY the renderer's
+        /// rule (NativeScopeChart.DrawUniformLine buckets a dense trace by
+        /// plot width and takes the exact extrema of each column), so this is
+        /// not a second reducer bolted on top — it is the off switch that rule
+        /// never had. The lossless store is unaffected in either state: a
+        /// reduction is a drawing decision, never a recording one.</summary>
+        private void OnMinMaxChanged(object sender, RoutedEventArgs e)
+        {
+            _minMaxEnabled = MinMaxCheck == null || MinMaxCheck.IsChecked == true;
+            ApplyMinMaxToCharts();
+            PaintLosslessStatus();
+        }
+
+        private bool _minMaxEnabled = true;
+
+        private void ApplyMinMaxToCharts()
+        {
+            try
+            {
+                if (ScopeChart != null) ScopeChart.PixelEnvelopeEnabled = _minMaxEnabled;
+                if (ScopeZoomChart != null) ScopeZoomChart.PixelEnvelopeEnabled = _minMaxEnabled;
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>Build (or rebuild) a store for EVERY live device tap and
+        /// attach it. Called on a settings change and at the start of a run.
+        /// Detaching first is deliberate: a tap must never hold a store the UI
+        /// has stopped reading, or its samples accumulate in a buffer nobody
+        /// will ever size or free.</summary>
+        private void AttachLosslessToSources()
+        {
+            _losslessAttachBusy = true;
+            try
+            {
+                DetachLossless();
+                bool want = LosslessCaptureCheck == null || LosslessCaptureCheck.IsChecked == true;
+                if (!want) return;
+                // XAML's IsChecked="True" fires Checked DURING InitializeComponent,
+                // when most of this window is still null. Nothing is lost by
+                // waiting: a run start calls this again once the window is whole.
+                if (!_windowLoaded) return;
+                if (_runDeviceTaps == null || _runDeviceTaps.Count == 0) return;
+
+                long budget = LosslessBudgetBytesFromUi();
+                bool disk = LosslessDiskCheck != null && LosslessDiskCheck.IsChecked == true;
+                double rate = SelectedSampleRate();
+                if (!(rate > 0.0)) rate = 1.0;
+
+                // Split the RAM budget across the taps that will use it, so
+                // four channels at 1 GiB do not become four gigabytes. The
+                // remainder goes to the last so nothing is rounded away.
+                int n = _runDeviceTaps.Count;
+                for (int i = 0; i < n; i++)
+                {
+                    DeviceStreamSource tap = _runDeviceTaps[i];
+                    if (tap == null) continue;
+                    long share = i == n - 1
+                        ? budget - (budget / n) * (n - 1)
+                        : budget / n;
+                    long floor = LosslessCaptureStore.BlockSamples * 8L;
+                    if (share < floor) share = floor;
+
+                    string path = null;
+                    if (disk)
+                    {
+                        path = BuildLosslessDiskPath();
+                        if (path != null)
+                        {
+                            string stem = Path.GetFileNameWithoutExtension(path);
+                            string ext = Path.GetExtension(path);
+                            string dir = Path.GetDirectoryName(path);
+                            path = Path.Combine(dir, stem + "_" + (i + 1).ToString(
+                                CultureInfo.InvariantCulture) + ext);
+                        }
+                    }
+
+                    var store = new LosslessCaptureStore(rate, share, path);
+                    _losslessByTap[tap] = store;
+                    tap.SetRecorder(store);
+                }
+            }
+            finally
+            {
+                _losslessAttachBusy = false;
+            }
+        }
+
+        private void DetachLossless()
+        {
+            if (_losslessByTap.Count == 0) return;
+            foreach (KeyValuePair<DeviceStreamSource, LosslessCaptureStore> pair in _losslessByTap)
+            {
+                try
+                {
+                    if (pair.Key != null) pair.Key.SetRecorder(null);
+                    if (pair.Value != null) pair.Value.CloseDiskLeg();
+                }
+                catch (Exception) { }
+            }
+            _losslessByTap.Clear();
+        }
+
+        private string BuildLosslessDiskPath()
+        {
+            try
+            {
+                string dir = AppPaths.LayoutFile();
+                dir = Path.GetDirectoryName(dir);
+                if (string.IsNullOrEmpty(dir)) dir = Path.GetTempPath();
+                dir = Path.Combine(dir, "captures");
+                return Path.Combine(dir, "lossless_"
+                    + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)
+                    + ".bin");
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Refresh the one line under the checkboxes. Deliberately
+        /// quiet: it reads as a status, not an alarm, until something is
+        /// actually refused — and then it says so in capitals.</summary>
+        private void PaintLosslessStatus()
+        {
+            if (LosslessStatusText == null) return;
+            // TryFindResource, not FindResource: a missing key must leave the
+            // brush alone, never throw on a background status paint. This is
+            // the pattern the file already uses at line 2609.
+            Brush dim = TryFindResource("Brush.TextDim") as Brush;
+            Brush warn = TryFindResource("Brush.Warning") as Brush;
+
+            if (_losslessByTap.Count == 0)
+            {
+                LosslessStatusText.Text = "capture idle \u2014 not attached to a running source";
+                if (dim != null) LosslessStatusText.Foreground = dim;
+            }
+            else
+            {
+                // Sum the channels; report the worst one. Six lines of maths
+                // per tick, on a beat that already exists -- never a sample scan.
+                long offered = 0, retained = 0, refused = 0, onDisk = 0, ram = 0, budget = 0;
+                foreach (KeyValuePair<DeviceStreamSource, LosslessCaptureStore> pair in _losslessByTap)
+                {
+                    LosslessCaptureReport r = pair.Value.Report();
+                    offered += r.Offered;
+                    retained += r.Retained;
+                    refused += r.RefusedForBudget;
+                    onDisk += r.OnDisk;
+                    ram += r.RamBytes;
+                    budget += r.RamBudgetBytes;
+                }
+
+                var text = new StringBuilder();
+                text.Append(FormatRate(retained)).Append(" held");
+                if (_losslessByTap.Count > 1)
+                    text.Append(" over ").Append(_losslessByTap.Count.ToString(
+                        CultureInfo.InvariantCulture)).Append(" channels");
+                text.Append(" \u00b7 ").Append(FormatBytes(ram))
+                    .Append(" of ").Append(FormatBytes(budget));
+                if (onDisk > 0) text.Append(" \u00b7 ").Append(FormatBytes(onDisk)).Append(" on disk");
+                if (refused == 0 && offered == retained)
+                {
+                    text.Append(" \u00b7 nothing refused");
+                }
+                else if (refused > 0)
+                {
+                    text.Append(" \u00b7 ").Append(FormatRate(refused))
+                        .Append(" REFUSED (budget)");
+                }
+                LosslessStatusText.Text = text.ToString();
+                bool alarmed = refused > 0;
+                Brush use = alarmed ? warn : dim;
+                if (use != null) LosslessStatusText.Foreground = use;
+            }
+
+            if (MinMaxStatusText != null)
+            {
+                MinMaxStatusText.Text = _minMaxEnabled
+                    ? "reduction on \u2014 one exact min/max pair per pixel column when the trace is denser than the screen"
+                    : "reduction off \u2014 every visible sample is drawn";
+            }
+        }
+
+
     }
 }

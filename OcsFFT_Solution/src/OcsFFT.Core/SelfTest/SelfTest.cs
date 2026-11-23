@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTest.cs
 // ---------------------------------------------------------------------------
 // The in-app self-test runner. The core test suite lives inside the Core
@@ -229,6 +229,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Squaring-loop lock quality (R649/MS-07)", CostasQualityTests.Run);
             RunCase("FM discriminator lock quality (R650/MS-07)", FmQualityTests.Run);
             RunCase("DeepRing loss accounting (R589)", DeepRingLossTests.Run);
+            RunCase("Lossless capture (R742)", LosslessCaptureTests.Run);
             RunCase("Decimation group geometry (R591)", DecimationGeometryTests.Run);
             RunCase("Triggered decimation below the board floor (R593/C04)", TriggeredDecimationTests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Devices / DeviceStreamSource.cs
 // ---------------------------------------------------------------------------
 // R115 (Epoch 2, App adoption): the bridge that lets a workbench instrument
@@ -65,6 +65,15 @@ namespace Enf.OcsFFT.Core.Devices
         private bool _estimatedIndexFramesSaturated;
         private long _overflowDropped;
         private long _duplicatesSkipped;
+
+        // R742: the lossless leg. When a recorder is attached, every
+        // frame's samples are committed HERE -- inside OnFrame, under
+        // the same gate that appends to the ring, BEFORE the ring's
+        // own overflow check can discard anything. That ordering is the
+        // entire guarantee: by the time _overflowDropped can move, the
+        // samples are already in the store. Null (the default) costs
+        // one reference test per frame.
+        private LosslessCaptureStore _recorder;
         private double _sampleRateHz;
         private double _lastFrameRateHz;
         private bool _hasFrameRate;
@@ -111,6 +120,22 @@ namespace Enf.OcsFFT.Core.Devices
             _ring = new double[capacity];
             _sampleRateHz = sampleRateHz;
             _device.DataAvailable += OnFrame;
+        }
+
+        /// <summary>R742: attach the lossless leg. Every sample this tap
+        /// receives is committed to <paramref name="store"/> before the
+        /// display ring's overflow check can refuse it. Pass null to stop
+        /// recording; the store is not disposed here (the caller owns it,
+        /// because it outlives a single run's tap).</summary>
+        public void SetRecorder(LosslessCaptureStore store)
+        {
+            lock (_gate) { _recorder = store; }
+        }
+
+        /// <summary>R742: the attached recorder, or null.</summary>
+        public LosslessCaptureStore Recorder
+        {
+            get { lock (_gate) { return _recorder; } }
         }
 
         /// <summary>R32/V2 S2-03: the channel this ring serves — the
@@ -290,6 +315,15 @@ namespace Enf.OcsFFT.Core.Devices
                     }
                     else _invalidIndexSamples += total;
                     return;
+                }
+                // R742: COMMIT FIRST, before any branch below can refuse.
+                // The samples exist right here and nowhere else in this
+                // process; every path after this point is allowed to discard
+                // for DISPLAY reasons, and none of them may take a sample
+                // with it. One reference test when no recorder is attached.
+                if (_recorder != null)
+                {
+                    _recorder.Append(data.Analog, total);
                 }
                 RebaseLocalIndicesIfNeeded(total);
                 if (_sawIndex)
