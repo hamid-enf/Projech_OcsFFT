@@ -17803,9 +17803,17 @@ namespace Enf.OcsFFT.App.Views
                                     _stalledLines = new bool[_sources.Length];
                                 }
                                 _stalledLines[ch] = true;   // the PULL is flat (bookkeeping; visibility is decided below)
-                                double staleLatest, staleSpan;
-                                bool staleOffGlass = haveLive && followWidth > 0
-                                    && ScopeChart.TryGetDrawnWindow(ch, out staleLatest, out staleSpan)
+                                // R753c (the build's CS0165): an `out` parameter is only
+                                // definitely assigned if its call is REACHED. `haveLive &&
+                                // followWidth > 0 && TryGetDrawnWindow(...)` short-circuits,
+                                // so on a frame with no live edge the caller never runs and
+                                // staleLatest kept no value -- and the log line below reads it
+                                // unconditionally. Initialise it, and keep the call's success in
+                                // its own flag so the message can tell "no window" from "0".
+                                double staleLatest = double.NaN, staleSpan = 0.0;
+                                bool haveDrawn = haveLive && followWidth > 0
+                                    && ScopeChart.TryGetDrawnWindow(ch, out staleLatest, out staleSpan);
+                                bool staleOffGlass = haveDrawn
                                     && liveEdgeX - staleLatest > 0.75 * followWidth;
                                 // R753 (the hide that never lifted): this branch ends in
                                 // `continue`, so a channel whose pull stays flat never
