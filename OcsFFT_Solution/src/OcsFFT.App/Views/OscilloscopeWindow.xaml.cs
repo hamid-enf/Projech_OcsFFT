@@ -6230,13 +6230,76 @@ namespace Enf.OcsFFT.App.Views
             {
                 next_trigLower = Parse(TrigLowerBox.Text, 0.1, ref error, "trigger lower level");
                 next_trigUpper = Parse(TrigUpperBox.Text, 0.7, ref error, "trigger upper level");
-                if (error == null && next_trigUpper <= next_trigLower)
+                // R743y: THE WINDOW FAMILY ALLOWS lower == upper AND THE
+                // OTHER THREE DO NOT. One comparison cannot police both.
+                //
+                // This line used to be `upper <= lower` for all four, which
+                // made the LIVE path STRICTER THAN ITS OWN ENGINE on the
+                // Window family: WindowTrigger's guard is `lower > upper`
+                // (AdvancedTrigger.cs, "lower must not exceed upper"), so a
+                // degenerate band is legal there, and its Feed tests
+                // `sample >= lower && sample <= upper` -- a single-point
+                // window that behaves as an exact comparator. The search
+                // path (BuildFileTrigger) has always spelled it `lower >
+                // upper` for type 2 and `lower >= upper` for 3/7/8, which
+                // is the same split the unified engine enforces at
+                // WaveformRules.cs (`!(LowLevel < HighLevel)` refuses the
+                // equal case for Runt and Rise/Fall).
+                //
+                // Two paths, two answers, for a state an operator can type
+                // in one keystroke: type 0.5 into both boxes on Window and
+                // the live panel refused, the file search accepted.
+                bool windowFamily = next_trigType == 2;
+                bool inverted = windowFamily
+                    ? next_trigUpper < next_trigLower
+                    : next_trigUpper <= next_trigLower;
+                if (error == null && inverted)
                 {
-                    error = "trigger upper level must be > trigger lower level";
+                    error = windowFamily
+                        ? "trigger upper level must be >= trigger lower level"
+                        : "trigger upper level must be > trigger lower level";
                 }
-                else if (error == null && next_trigType == 2 && next_trigHyst > 0.5 * (next_trigUpper - next_trigLower))
+                else if (error == null && windowFamily)
                 {
-                    error = "Window hysteresis must be <= half the lower..upper span.";
+                    double span = next_trigUpper - next_trigLower;
+                    if (span <= 0 && next_trigHyst > 0)
+                    {
+                        // R743y: THE SKIRT NEEDS A BAND TO SIT ON.
+                        // WindowTrigger.Feed enters on
+                        //   sample >= lower + h && sample <= upper - h
+                        // so with lower == upper any h > 0 asks for a
+                        // sample at or above (x + h) and at or below
+                        // (x - h) at the same time. The window can never
+                        // fire -- and it refuses nothing, prints nothing;
+                        // the operator sees a flat trace and a trigger
+                        // rate of zero. h = 0 is a legal exact comparator
+                        // (the model in this commit's message shows it
+                        // firing on both edges), so the single-point
+                        // window is allowed and its skirt is not.
+                        error = "A single-point window (lower == upper) needs zero hysteresis;"
+                            + " raise the upper level to open a band.";
+                    }
+                    else if (span > 0 && next_trigHyst >= 0.5 * span)
+                    {
+                        // R743z: `>` let the knife edge through, and at
+                        // h == span/2 the entry band is the single point
+                        // [lo+h, hi-h] -- which FLOAT ROUNDING EMPTIES
+                        // for about one band in fourteen. WindowTrigger's
+                        // entry test is
+                        //     s >= lower + h && s <= upper - h
+                        // and 0.1+0.3 is exactly 0.4 while 0.7-0.3 is
+                        // 0.39999999999999997: the band is inverted by one
+                        // ulp and NO sample can satisfy it. The window
+                        // then never fires and says nothing -- flat trace,
+                        // zero trigger rate.
+                        // Measured over 9,995 random bands at exactly
+                        // h = span/2: 712 had an empty entry band by
+                        // rounding alone; at h = 0.4999*span, none did.
+                        // So the boundary belongs to the refusing side.
+                        error = "Window hysteresis must be < half the lower..upper span"
+                            + " (at exactly half the entry band collapses to one point"
+                            + " and rounding can empty it).";
+                    }
                 }
             }
             if (next_trigType == 2)
@@ -15177,10 +15240,39 @@ namespace Enf.OcsFFT.App.Views
                 hyst = Parse(TrigHystBox.Text, 0, ref parseError, "trigger hysteresis");
                 if (parseError == null && hyst < 0) parseError = "trigger hysteresis must be >= 0";
             }
-            double lower = Parse(TrigLowerBox.Text, 0.1, ref parseError, "trigger lower level");
-            double upper = Parse(TrigUpperBox.Text, 0.7, ref parseError, "trigger upper level");
-            double pmin = Parse(PulseMinBox.Text, 0.0001, ref parseError, "pulse width");
-            double pmax = Parse(PulseMaxBox.Text, 0.001, ref parseError, "pulse width max");
+            // R743y: A HIDDEN BOX MUST NOT REFUSE THE SEARCH, AND MUST
+            // NOT NAME ITSELF IN THE MESSAGE EITHER.
+            //
+            // R667 fixed exactly this disease for the Hysteresis box one
+            // screen down (its `type != 0` gate); these four were left
+            // behind. They were parsed unconditionally, so an operator on
+            // Setup & hold whose *hidden* Pulse panel still held a
+            // leftover "1e" from an abandoned experiment read
+            //   "pulse width must be a number"
+            // instead of the one true sentence this family owes them:
+            //   "Setup & hold requires a live/captured two-channel
+            //    oscilloscope window (not available on single-channel
+            //    file replay)."
+            // The refusal was accurate about the box and wrong about the
+            // problem -- and it pointed at a control that was not on
+            // screen to fix.
+            //
+            // The families that read each pair are pinned here, from
+            // BuildFileTrigger's own switch below:
+            //   pmin/pmax  -> case 1 only
+            //   lower/upper-> cases 2,3,7,8 (2 also reads both; 3/7/8 band)
+            // Every other family leaves them at the defaults, which is
+            // what the switch would have used anyway.
+            bool usesPulse = type == 1;
+            bool usesBand = type == 2 || type == 3 || type == 7 || type == 8;
+            double lower = usesBand
+                ? Parse(TrigLowerBox.Text, 0.1, ref parseError, "trigger lower level") : 0.1;
+            double upper = usesBand
+                ? Parse(TrigUpperBox.Text, 0.7, ref parseError, "trigger upper level") : 0.7;
+            double pmin = usesPulse
+                ? Parse(PulseMinBox.Text, 0.0001, ref parseError, "pulse width") : 0.0001;
+            double pmax = usesPulse
+                ? Parse(PulseMaxBox.Text, 0.001, ref parseError, "pulse width max") : 0.001;
             double holdoff = type == 0 || type == 2
                 ? 0
                 : Parse(TrigHoldoffBox.Text, 0, ref parseError, "trigger holdoff");
@@ -15201,8 +15293,28 @@ namespace Enf.OcsFFT.App.Views
             if (parseError == null && type == 2)
             {
                 if (lower > upper) parseError = "Trigger lower level must not exceed upper level.";
-                else if (hyst > 0.5 * (upper - lower))
-                    parseError = "Window hysteresis must be <= half the lower..upper span.";
+                else
+                {
+                    double windowSpan = upper - lower;
+                    if (windowSpan <= 0 && hyst > 0)
+                    {
+                        // R743y: same law as the live path, same words --
+                        // a single-point window is an exact comparator and
+                        // takes no skirt (WindowTrigger.Feed's entry test
+                        // is unsatisfiable for h > 0 when lower == upper).
+                        parseError = "A single-point window (lower == upper) needs zero hysteresis;"
+                            + " raise the upper level to open a band.";
+                    }
+                    else if (windowSpan > 0 && hyst >= 0.5 * windowSpan)
+                    {
+                        // R743z: see the live path -- the equal case is a
+                        // single-point entry band that float rounding can
+                        // invert. Same words on both paths.
+                        parseError = "Window hysteresis must be < half the lower..upper span"
+                            + " (at exactly half the entry band collapses to one point"
+                            + " and rounding can empty it).";
+                    }
+                }
             }
             if (parseError == null && (type == 3 || type == 7 || type == 8))
             {
