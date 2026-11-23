@@ -15,7 +15,14 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting.Views;
-using Enf.OcsFFT.App.Controls;
+// R741: an ALIAS, not a blanket using. Enf.OcsFFT.App.Controls and
+// Enf.OcsFFT.Charting.Views BOTH declare AxisTickStyle, and their
+// members are not in the same order -- Time is 2 in one and 3 in the
+// other. A plain `using` therefore makes `AxisTickStyle.Time` either a
+// compile error or, worse, a silent conversion to the wrong member.
+// The chart speaks Charting.Views' enum, so that is the one spelled
+// out at every call; only the KPI status kind is aliased in.
+using KpiStatusKind = Enf.OcsFFT.App.Controls.KpiStatusKind;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -57,7 +64,7 @@ namespace Enf.OcsFFT.App.Views
             EyeChart.Visibility = Visibility.Visible;
 
             // R199 (wave 2): SI ticks on both axes + R185 interactive mouse navigation
-            EyeChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
+            EyeChart.SetAxisTicks(Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
             EyeChart.EnableInteractiveNavigation(true);
             PaintKpi();
 
@@ -420,7 +427,7 @@ namespace Enf.OcsFFT.App.Views
                 // user who looked at the bathtub and then rebuilt the eye
                 // got an axis with no unit at all — the tick formatter was
                 // still in index mode.
-                EyeChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
+                EyeChart.SetAxisTicks(Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
                 EyeChart.SetAxisTitles("UI phase (s)", "voltage (V)");
                 EyeChart.SetColorRange(0, maxHits);
                 EyeChart.ShowLegend(false);
@@ -722,7 +729,7 @@ namespace Enf.OcsFFT.App.Views
             _lastBathtub = grid;
 
             EyeChart.SetAxisTitles("Unit interval (UI)", "Eye amplitude (normalised)");
-            EyeChart.SetAxisTicks(AxisTickStyle.Plain, AxisTickStyle.Plain);
+            EyeChart.SetAxisTicks(Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain, Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain);
             EyeChart.SetData(grid, 0.0, 1.0 / bins, 0.0, 1.0 / 24);
             EyeChart.SetColorRange(0.0, 1.0);
             EyeChart.ShowLegend(false);
