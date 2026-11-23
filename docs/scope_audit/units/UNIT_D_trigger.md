@@ -33,6 +33,8 @@
 | D-16 | 7526 | `HandleTriggeredDisplayError` — گارد `_running && generation == _triggerGeneration`، و خودِ `Stop` را در `try/catch` می‌گذارد تا نشست گیر نکند. کامنت دلیل را می‌گوید: «A chart/analysis exception must not crash WPF or leave the Run button stuck» | OK | — | خواندن |
 | D-17 | 7447 | دو `Thread.Sleep(40)` در مسیرهای auto-fit و wire-discontinuity. روی **تسک تریگر** است نه UI، پس UI قفل نمی‌کند؛ `_stopTriggered` را تا ۴۰ms دیر می‌بیند — بی‌ضرر در برابر cadence ۴۰ms خود حلقه | OK | — | خواندن |
 
+| D-18 | 23176 | **`observedHit` در ۷ از ۱۲ خانوادهٔ تریگر ست نمی‌شد** (`5 Timeout`, `6 Nth edge`, `7 Rise`, `8 Fall`, `9/10 A→B`, `11 Setup&hold`). هر دو مصرف‌کننده آن را برای **یک** کار می‌خوانند: علامت‌گذاری `_userEditedTrigFamily` تا حلقهٔ AUTO خانواده‌ای را که روی سیگنال واقعی قفل شده دوباره fit نکند. با `false` ماندن، AUTO در **هر آرم** دوباره fit می‌کرد و **تنظیمات دستی اپراتور را بازنویسی می‌کرد** — بی‌صدا. | **FIXED** | هر شاخه حالا با شاهد خودش گزارش می‌دهد: `crossings > 0` برای Timeout/Nth/A→B، `riseS > 0`/`fallS > 0` برای Rise/Fall (گذار **اندازه‌گیری‌شده**، نه حدس از دوره)، و برای Setup&hold هم crossings هم کانال داده | شمارش ماشینی: ۱۲ خانواده، ۱۲ ست (۹ و ۱۰ بدنهٔ مشترک دارند) |
+
 ---
 
 ## ابزار هفتم: `sweep_guard_asymmetry.py` — و دو بار کالیبره شدن

@@ -23385,12 +23385,27 @@ namespace Enf.OcsFFT.App.Views
                         TrigHystBox.Text = FormatTrigVolt(hyst);
                         double tOut = periodS > 0 ? 0.6 * periodS : Math.Max(4 * dt, (samples.Length * 0.25) / fs);
                         TimeoutBox.Text = FormatTrigTime(tOut, dt);
+                        // R743w: THE AUTO-FIT LOCK NEEDS THIS FLAG ON EVERY
+                        // FAMILY, NOT ONLY THE FIVE THAT HAD IT.
+                        //
+                        // Both callers of this method use observedHit for
+                        // exactly one thing: to set _userEditedTrigFamily so
+                        // the AUTO loop stops re-fitting a family that has
+                        // already locked onto a real signal. Families 5-8
+                        // never set it, so observedHit stayed at its
+                        // initialising `false` -- and AUTO re-fitted them on
+                        // EVERY re-arm, overwriting the knobs the operator
+                        // had just adjusted. A timeout window was fit from a
+                        // real edge train, which is the same evidence every
+                        // other family uses.
+                        observedHit = crossings > 0;
                         break;
                     }
                     case 6: // Nth edge
                         TrigLevelBox.Text = FormatTrigVolt(midV);
                         TrigHystBox.Text = FormatTrigVolt(hyst);
                         NthCountBox.Text = Math.Max(1, Math.Min(4, Math.Max(1, crossings / 2))).ToString(CultureInfo.InvariantCulture);
+                        observedHit = crossings > 0;   // R743w: see case 5
                         break;
                     case 7: // Rise time
                     {
@@ -23400,6 +23415,7 @@ namespace Enf.OcsFFT.App.Views
                         double rt = riseS > 0 ? riseS : (periodS > 0 ? 0.25 * periodS : 4 * dt);
                         RfMinBox.Text = FormatTrigTime(0.5 * rt, dt);
                         RfMaxBox.Text = FormatTrigTime(Math.Max(2 * dt, 1.6 * rt), dt);
+                        observedHit = riseS > 0;   // R743w: a MEASURED rise, not a period-derived guess
                         break;
                     }
                     case 8: // Fall time
@@ -23410,6 +23426,7 @@ namespace Enf.OcsFFT.App.Views
                         double ft = fallS > 0 ? fallS : (periodS > 0 ? 0.25 * periodS : 4 * dt);
                         RfMinBox.Text = FormatTrigTime(0.5 * ft, dt);
                         RfMaxBox.Text = FormatTrigTime(Math.Max(2 * dt, 1.6 * ft), dt);
+                        observedHit = fallS > 0;   // R743w: a MEASURED fall, not a period-derived guess
                         break;
                     }
                     case 9: // A->B (time)
@@ -23427,6 +23444,10 @@ namespace Enf.OcsFFT.App.Views
                         {
                             CmbEventsBox.Text = "2";
                         }
+                        // R743w: a two-level crossing train is the evidence
+                        // both of these families are built on -- the same
+                        // crossings every other family reads.
+                        observedHit = crossings > 0;
                         break;
                     }
                     case 11: // Setup & hold
@@ -23454,6 +23475,10 @@ namespace Enf.OcsFFT.App.Views
                         double shWin = periodS > 0 ? Math.Max(2 * dt, 0.05 * periodS) : 4 * dt;
                         ShSetupBox.Text = FormatTrigTime(shWin, dt);
                         ShHoldBox.Text = FormatTrigTime(shWin, dt);
+                        // R743w: setup&hold needs the CLOCK train AND a
+                        // partnered data channel to mean anything; both had
+                        // to be present for the boxes above to be filled.
+                        observedHit = crossings > 0 && dSamples != null && dSamples.Length >= 4;
                         break;
                     }
                 }
