@@ -1168,6 +1168,24 @@ namespace Enf.OcsFFT.App.Views
         // and printed by the open report instead of being swallowed by the
         // 1 M fallback.
         private string _memDepthRefused;
+        // R745x: what the loader had to refuse or bend to open this file --
+        // an out-of-range run mode, a channel V/div or position the sliders
+        // cannot express. Concatenated and printed by the open report beside
+        // the memory-depth refusal. (It was _sessionModeRefused until the
+        // channel clamps started speaking through it too.)
+        private string _sessionLoadRefused;
+
+        // R745x: ONE writer. The first version of this field assigned it at
+        // three sites with `=`, and the mode refusal (written last) silently
+        // overwrote the channel clamps (written first) -- the exact
+        // silent-overwrite shape this audit has found nine times. Appending
+        // in the writer is what makes a second refusal add instead of erase.
+        private void AddSessionRefusal(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            _sessionLoadRefused = string.IsNullOrEmpty(_sessionLoadRefused)
+                ? message : _sessionLoadRefused + "  ·  " + message;
+        }
         private double _lastWindowT0;
         private double _lastWindowSpanSeconds;   // R268: the single's on-screen re-assert
 
@@ -9370,6 +9388,7 @@ namespace Enf.OcsFFT.App.Views
 
             PrepareSessionOwner();
             _memDepthRefused = null;   // R745l: a new file's verdict, not the previous file's
+            _sessionLoadRefused = null;
             ApplySessionConfig(document.Config);
 
             // Refill the history ring oldest-first (so the newest lands at
@@ -9408,6 +9427,7 @@ namespace Enf.OcsFFT.App.Views
                     : "");
             UpdateStatus();
             ConfigHint.Text = "Session loaded: " + dialog.FileName
+                + (_sessionLoadRefused != null ? "  ·  " + _sessionLoadRefused : "")
                 + (_memDepthRefused != null ? "  ·  " + _memDepthRefused : "");
         }
 
@@ -9623,12 +9643,18 @@ namespace Enf.OcsFFT.App.Views
         /// keys leave the defaults untouched — forward compatibility).</summary>
         private void ApplySessionConfig(Dictionary<string, object> config)
         {
-            RestoreChannelConfig(config, 1, Ch1Enable, Ch1Vdiv, Ch1Position);   // R253-c: old configs' generator keys are simply ignored
-            RestoreChannelConfig(config, 2, Ch2Enable, Ch2Vdiv, Ch2Position);
+            var channelClamps = new List<string>();
+            RestoreChannelConfig(config, 1, Ch1Enable, Ch1Vdiv, Ch1Position, channelClamps);   // R253-c: old configs' generator keys are simply ignored
+            RestoreChannelConfig(config, 2, Ch2Enable, Ch2Vdiv, Ch2Position, channelClamps);
+            if (channelClamps.Count > 0)
+            {
+                AddSessionRefusal("a channel setting was clamped: "
+                    + string.Join(", ", channelClamps.ToArray()));
+            }
             if (config.ContainsKey("sdivSeconds"))
             {
                 double savedSeconds = CfgDouble(config, "sdivSeconds", 2e-4);
-                if (savedSeconds > 0 && !double.IsNaN(savedSeconds) && !double.IsInfinity(savedSeconds))
+                if (savedSeconds > 0 && IsFinite(savedSeconds))
                 {
                     int best = 0;
                     for (int i = 1; i < SdivLadderValues.Length; i++)
@@ -9644,7 +9670,23 @@ namespace Enf.OcsFFT.App.Views
                 int oldIndex = (int)Math.Round(CfgDouble(config, "sdiv", 7));
                 if (oldIndex >= 0 && oldIndex <= 18) SdivSlider.Value = oldIndex + 3;
             }
-            if (config.ContainsKey("mode")) ModeCombo.SelectedIndex = (int)CfgDouble(config, "mode", 0);
+            // R745x: THE CLAMP M-40 ADDED TO MemoryCombo, four lines above.
+            // mode went straight into SelectedIndex. A session carrying 7 --
+            // a newer build, a hand edit, a truncated file -- resolves to -1
+            // in WPF, and OnAcquisitionConfigChanged then reads
+            // Math.Max(0, -1) = 0 and arms ROLLING while the file asked for
+            // TRIGGERED. The scope opens in the wrong mode and says nothing.
+            if (config.ContainsKey("mode"))
+            {
+                int savedMode = (int)CfgDouble(config, "mode", 0);
+                int modeIndex = savedMode >= 0 && savedMode < ModeCombo.Items.Count ? savedMode : 0;
+                ModeCombo.SelectedIndex = modeIndex;
+                if (modeIndex != savedMode)
+                {
+                    AddSessionRefusal("mode " + savedMode.ToString(CultureInfo.InvariantCulture)
+                        + " is not a run mode this build offers — opened in Rolling.");
+                }
+            }
             if (config.ContainsKey("rate"))
             {
                 double rate = CfgDouble(config, "rate", 0);
@@ -9653,7 +9695,7 @@ namespace Enf.OcsFFT.App.Views
                 if (CfgDouble(config, "session_schema", 0) < 2
                     && rate >= 0 && rate <= 12 && rate == Math.Floor(rate))
                     rate = RateLadderValues[(int)rate + RateLadderLegacyIndexShift];
-                if (rate > 0 && !double.IsNaN(rate) && !double.IsInfinity(rate)) SetRateDial(rate);
+                if (rate > 0) SetRateDial(rate);   // R745x: CfgDouble already refused non-finite
             }
             if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
             // R664: and the layout is restored — side, both sizes, the open
@@ -9964,7 +10006,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private static void RestoreChannelConfig(Dictionary<string, object> config, int ch,
-            CheckBox enable, Slider vdiv, Slider position)
+            CheckBox enable, Slider vdiv, Slider position, List<string> clamps)
         {
             // R253-c (the real-data law): a pre-R253-c config's generator
             // keys (shape/freq/amp/...) are ignored silently — the live
@@ -9998,18 +10040,43 @@ namespace Enf.OcsFFT.App.Views
         {
             object value;
             if (!config.TryGetValue(key, out value) || value == null) return fallback;
-            if (value is double) return (double)value;
+            // R745x: A NON-FINITE NUMBER IS NOT A SAVED SETTING.
+            //
+            // This used to return whatever it read. JSON carries NaN and
+            // Infinity as bare tokens and double.TryParse accepts the
+            // strings "NaN"/"Infinity", so a hand-edited session, a
+            // truncated write, or a newer build could put a non-finite
+            // double in front of every consumer of this helper. Two of
+            // them knew -- the sdivSeconds and rate restores each test
+            // double.IsNaN && double.IsInfinity by hand -- and the other
+            // forty did not, including the eight that pass the value
+            // through Math.Max/Math.Min. THAT CLAMP IS A NO-OP ON NaN:
+            // Math.Max(-5, Math.Min(5, NaN)) is NaN. MathPosition then
+            // multiplied it into MathPositionOf(), the math trace's
+            // position became NaN, and nothing on screen said why.
+            //
+            // The guard belongs at the source, so the forty inherit it and
+            // the two that wrote it out longhand agree with it instead of
+            // duplicating it.
+            if (value is double) return IsFinite((double)value) ? (double)value : fallback;
             if (value is int) return (int)value;
             if (value is long) return (long)value;
             if (value is string)
             {
                 double parsed;
-                if (double.TryParse((string)value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed))
+                if (double.TryParse((string)value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)
+                    && IsFinite(parsed))
                 {
                     return parsed;
                 }
             }
             return fallback;
+        }
+
+        /// <summary>R745x: one spelling of "this number can be used as a setting".</summary>
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
         }
 
         private static bool CfgBool(Dictionary<string, object> config, string key, bool fallback)
