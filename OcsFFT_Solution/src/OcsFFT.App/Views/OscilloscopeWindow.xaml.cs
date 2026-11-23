@@ -26285,8 +26285,26 @@ namespace Enf.OcsFFT.App.Views
                 retired.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
             }
             _losslessByTap.Clear();
+            // R745o: Clear() DISCARDED an unsaved capture. The Save buttons
+            // below PaintLosslessStatus exist precisely so a finished capture
+            // can still be written, and a SECOND retire -- a budget change
+            // after a Stop, a capture-toggle after a Stop -- wiped the first
+            // one out of _finishedCaptures with no sentence. Keep the ones
+            // that still hold samples; drop the empty ones so the list
+            // cannot grow without bound across a long session.
             lock (_finishedGate)
             {
+                for (int i = 0; i < _finishedCaptures.Count; i++)
+                {
+                    LosslessCaptureStore previous = _finishedCaptures[i].Value;
+                    if (previous == null) continue;
+                    long held;
+                    // A store that cannot report holds nothing we could save,
+                    // so it is dropped rather than carried forever.
+                    try { held = previous.Report().Retained; }
+                    catch (Exception) { held = 0; }
+                    if (held > 0) retired.Add(_finishedCaptures[i]);
+                }
                 _finishedCaptures.Clear();
                 _finishedCaptures.AddRange(retired);
             }
