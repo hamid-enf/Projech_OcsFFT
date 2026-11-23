@@ -26173,8 +26173,22 @@ namespace Enf.OcsFFT.App.Views
                     text.Append(" \u00b7 ").Append(FormatRate(refused))
                         .Append(" REFUSED (budget)");
                 }
+                else
+                {
+                    // R744n: RefusedForBudget is Core's ONLY loss field, so
+                    // refused==0 already means "nothing lost". The offered
+                    // counter still disagreed -- that is not a steady state,
+                    // it is a producer that dropped samples without telling
+                    // the store, and this line is the only place that would
+                    // ever say so. Silence here read as "fine".
+                    long unaccounted = offered - retained;
+                    if (unaccounted < 0) unaccounted = -unaccounted;
+                    text.Append(" \u00b7 ").Append(unaccounted.ToString("N0",
+                            CultureInfo.InvariantCulture))
+                        .Append(" UNACCOUNTED (not refused, not held)");
+                }
                 LosslessStatusText.Text = text.ToString();
-                bool alarmed = refused > 0;
+                bool alarmed = refused > 0 || offered > retained;   // R744n: an unaccounted sample is as loud as a refused one
                 Brush use = alarmed ? warn : dim;
                 if (use != null) LosslessStatusText.Foreground = use;
             }
