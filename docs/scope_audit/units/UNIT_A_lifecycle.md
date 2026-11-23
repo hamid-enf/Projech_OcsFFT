@@ -53,6 +53,27 @@
 | A-12 | L5978 | `StartRolling` آخرین قدم: `PublishDrainInputs(); SpawnDrainWorker();` — کامنت می‌گوید «inputs frozen + published, BeginStream already ran». ترتیب با `BeginLiveView` تأیید شد. | OK | — | — |
 | A-13 | — | ۳۱۸ `x:Name` در XAML بررسی شد. ۳۱۵ در کد ارجاع دارند. ۳ باقی (`FitTriggerButton`, `OpenFftAnalyzerButton`, `SearchMarkAllButton`) فقط event-wired هستند — نام‌شان زائد است ولی نشت نیست، و تغییر XAML برای صفر رفتار ارزشش را ندارد. | OK | — | — |
 
+| A-14 | L6407 | **`StartTriggered` جست‌وجوی زندهٔ اجرای قبلی را پاک نمی‌کرد.** `_liveSearchActive` را `StartSearchScanCore` ست می‌کند و `RefreshOrInvalidateSearchForNewWindow` در **هر پنجرهٔ جدید** می‌خواند. `StartRolling` پاکش می‌کرد (L5803)، `StartTriggered` نه — و نه `Stop` و نه `OnRunStop`. مسیر قابل دسترس: اجرا در triggered → Mark all → Stop → Run دوباره در همان حالت → پنجره‌های اجرای جدید نشانه‌های اجرای *قبلی* را با معیارهای قبلی می‌گرفتند. تنها دکمهٔ صریح «Clear marks» آن را پاک می‌کرد. | **FIXED** | هر پنج پرچم جست‌وجو با هم بازنشسته می‌شوند، همان مجموعه‌ای که `RefuseTriggerSearch` بازنشسته می‌کند | بازرسی ساختاری: پنج پرچم، دو مسیر شروع، یک مجموعه |
+| A-15 | L5803 | همان نقص، نصفه، در `StartRolling`: از پنج پرچم فقط دو تا (`_liveSearchActive`, `_searchGeneration` غیرمستقیم) بازنشسته می‌شدند. `_liveSearchBusy`/`_liveSearchPending` کهنه می‌ماندند، و دروازهٔ آهنگ در `RefreshOrInvalidateSearchForNewWindow` اجرای جدید را «همیشه مشغول» می‌دید. | **FIXED** | همان رفع، در هر دو مسیر | همان |
+| A-16 | L11900 | **خطای کامپایل بی‌قید.** `bool processedAny = false;` داخل یک بلوک محض (`{ … }`) در حلقهٔ per-channel تعریف شده بود، و `if (processedAny)` یک سطح بیرون‌تر. C# آکولاد محض را مجاز می‌داند، پس هیچ ابزاری در ریپو آن را نمی‌دید؛ فقط کامپایلر هنگام resolve نام اعتراض می‌کند. `git show bbd92b7` نشان می‌دهد **همین شکل از قبل وجود داشت** — یعنی این فایل در آن کامیت هم کامپایل نمی‌شد. | **FIXED** | تعریف به scope حلقه منتقل شد، بلوک محض حذف و ۱۲۱ خط دوباره تورفته شد | scope با شمارش عمق تأیید شد: decl و ref هر دو depth=1 |
+| A-17 | L11463 | تورفتگی ناسازگار در `Stop`: `RefreshTransferPendingBadge()` و `RefreshAdcPendingBadge()` با ۱۶ فاصله در بلوکی با ۱۲ فاصله. رفتار درست بود، اما ظاهرش می‌گوید داخل یک شرط‌اند. | FIXED | تورفتگی اصلاح شد | ابزار indentation یک مورد دیگر هم پیدا کرد که همان A-16 بود |
+
+| A-18 | L5636 | **HOLD از مرز اجرا جان سالم به در می‌برد.** `OnDisplayHold` را می‌توان در حین اجرا زد (خودش `_running` را می‌خواند و می‌گوید «the board keeps acquiring»). مسیر خروج از اجرا دو تا است: `Stop()` که HOLD را آزاد می‌کند (R654 F5)، و `StopForZeroChannelIdle()` که نمی‌کند — و `EnterZeroChannelIdleRun` هم `_running = true` می‌گذارد بدون دست زدن به `_displayHold`. مسیر قابل دسترس: اجرا → HOLD → خاموش کردن همهٔ کانال‌ها → روشن کردن یکی → `StartRolling`/`StartTriggered` اجرای تازه را **پشت شیشهٔ یخ‌زده** شروع می‌کند. نمونه‌ها می‌آیند، هیچ‌چیز دیده نمی‌شود، و اجرا «مرده» خوانده می‌شود. | **FIXED** | `EnterZeroChannelIdleRun` HOLD را در مرز اجرا آزاد می‌کند؛ هر دو مسیر شروع از این متد یا از `Stop` می‌گذرند | مدل ماشین حالت، ۵ سناریو، ۰ شکست |
+| A-19 | L5653 | `StopForZeroChannelIdle` سومین دروازهٔ ورود به اجرای تازه است و مانند A-14/A-15 پنج پرچم جست‌وجو را بازنشسته نمی‌کرد — این مسیر اصلاً از `Stop()` نمی‌گذرد. | **FIXED** | همان مجموعهٔ پنج‌پرچمی | مدل، سناریوی ۳ |
+| A-20 | L5680 | `StartRolling` فیلدهای `_triggerGeneration` و `_stopTriggered` را ست نمی‌کند. **بررسی شد: بی‌اثر است** — `_stopTriggered` فقط در حلقهٔ triggered (`TriggerLoop`, `RunSegmentedCapture`) خوانده می‌شود، و `_triggerGeneration` را `StartTriggered` خودش `++` می‌کند. هر دو مرزِ هزینه‌دار در مسیر مربوط به خودشان ریست می‌شوند. | OK | — | فهرست کامل ۱۸ خوانش `_stopTriggered` و ۱۶ خوانش `_triggerGeneration` |
+
+## ابزار چهارم: `sweep_scope.py` — و صادقانه، چه نکرد
+
+برای پیدا کردن خانوادهٔ A-16 ساخته شد. اجرا روی فایل **قبل** از رفع:
+**۰ یافتهٔ واقعی، ۳ هشدار کاذب، و خودِ A-16 را هم نگرفت** — چون
+`for (int r = 0; …)` متغیرش را در scope‌ای تعریف می‌کند که راه‌رفتن عمقی
+نمی‌بیند.
+
+پس حکم صادقانه‌اش: **تور است، نه اثبات.** خانوادهٔ ساده را می‌گیرد،
+for-initialiser و out-var و pattern-var و lambda را نه. محدودیتش در
+سرِ خود فایل نوشته شد، نه در پیام کامیت — چون خواننده‌ای که به آن
+می‌رسد باید بداند دقیقاً چقدر ارزش دارد.
+
 ## آنچه هنوز خوانده نشده (در همین واحد)
 
 بقیهٔ ۵۶ متد، از جمله سه متد بزرگ:

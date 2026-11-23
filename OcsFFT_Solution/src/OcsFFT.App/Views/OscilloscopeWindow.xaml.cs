@@ -5631,6 +5631,28 @@ namespace Enf.OcsFFT.App.Views
         {
             _restartTicket++;
             _singleRollingPending = false;
+            // R743b: HOLD DOES NOT SURVIVE A RUN BOUNDARY.
+            //
+            // Stop() releases the hold (R654 F5), and Stop is the ordinary
+            // way out of a run. This path is the OTHER way: uncheck every
+            // channel mid-run and StopForZeroChannelIdle() retires the board
+            // and re-enters the idle run, but it never went through Stop --
+            // so _displayHold stayed true. Re-check a channel and
+            // StartRolling/StartTriggered begins a fresh acquisition behind
+            // a frozen glass the operator never asked to freeze again:
+            // samples accumulate, nothing appears, and the run reads as dead.
+            //
+            // The two later start paths do not clear it either, and they
+            // should not have to: a hold is a property of one run's view, and
+            // a run boundary releases it. Clearing it here covers the idle
+            // round trip and, because both start paths funnel through a Stop
+            // or through this method, covers the rest.
+            if (_displayHold)
+            {
+                _displayHold = false;
+                SetDisplaySelectorsHeld(false);
+                if (HoldButton != null) HoldButton.Content = "Hold";
+            }
             _triggerMode = triggeredMode;
             _quickPhaseVerifiedWirePair = false;
             _idleZeroChannelRun = true;
@@ -5665,6 +5687,15 @@ namespace Enf.OcsFFT.App.Views
             _triggerTask = null;
             StopRunDevice();
             ScopeChart.EndStream();
+            // R743b: the previous run's live search retires here too. This
+            // path re-enters the run without going through Stop(), so the
+            // same five flags that StartRolling/StartTriggered retire must
+            // be retired on the way into the idle run.
+            _liveSearchActive = false;
+            _liveSearchBusy = false;
+            _liveSearchPending = false;
+            UpdateSearchLiveBadge();
+            InvalidateSearchForNewWindow();
             EnterZeroChannelIdleRun(_triggerMode);
             ConfigHint.Text = "All channels unchecked — board stopped (0 data collected or streamed). Tick CH1 and/or CH2 to resume.";
         }
@@ -5800,7 +5831,13 @@ namespace Enf.OcsFFT.App.Views
             ApplyRecordWindow(recWindowSamples, _rollingWindowSeconds);
 
             _triggerMode = false;
+            // R743b: the SAME five pieces of search state, for the same
+            // reason as StartTriggered. This path retired two of five; a
+            // scan in flight at Stop left _liveSearchBusy set, and the
+            // rolling run inherited a "busy" verdict it never earned.
             _liveSearchActive = false;
+            _liveSearchBusy = false;
+            _liveSearchPending = false;
             UpdateSearchLiveBadge();
             InvalidateSearchForNewWindow();
             _lastTriggerStatus = "";
@@ -6563,6 +6600,37 @@ namespace Enf.OcsFFT.App.Views
             // R152: BoardSession publishes the tap hub's live-board
             // handle (the app session) — the parity panel follows the
             // not this regime.
+            // R743b: THE PREVIOUS RUN'S LIVE SEARCH DOES NOT OWN THIS ONE.
+            //
+            // _liveSearchActive is set by StartSearchScanCore and read by
+            // RefreshOrInvalidateSearchForNewWindow on EVERY new window; while
+            // it is true, each window is re-scanned and re-marked with
+            // _searchCriteria. StartRolling retires it (L5803-5804), and
+            // StartTriggered did not -- so the reachable sequence was:
+            // run triggered, Mark all, Stop, Run again in the same mode, and
+            // the new run's windows carried the OLD run's marks, answering the
+            // chance the operator asked once and never asked again. Neither
+            // Stop nor OnRunStop clears it; only the explicit Clear marks
+            // button did.
+            //
+            // A new run is a new question. All five pieces of search state
+            // retire together -- the same set RefuseTriggerSearch retires,
+            // because a half-retired search is how a late worker repaints
+            // old marks over a new glass:
+            //   * _liveSearchActive -- otherwise every window is re-scanned
+            //     with the previous run's criteria;
+            //   * _liveSearchBusy / _liveSearchPending -- a scan in flight
+            //     when Stop landed would otherwise leave the flags set, and
+            //     the cadence gate at RefreshOrInvalidateSearchForNewWindow
+            //     would treat the new run as permanently busy;
+            //   * _searchGeneration / _searchCriteria / _searchHasDisplayedResult
+            //     -- via InvalidateSearchForNewWindow, so a late callback is
+            //     dropped rather than drawn.
+            _liveSearchActive = false;
+            _liveSearchBusy = false;
+            _liveSearchPending = false;
+            UpdateSearchLiveBadge();
+            InvalidateSearchForNewWindow();
             _censusCaptureBase = 0;   // R255-a: the trigger census re-baselines with the run
             _censusDropBase = -1;
             _censusDgramBase = -1;   // R282: the rx= meter re-baselines with the run
@@ -11434,8 +11502,8 @@ namespace Enf.OcsFFT.App.Views
             _running = false;
             string deviceAccounting = StopRunDevice();   // R115: the border closes with the run
             RunButton.Content = "Run";
-                RefreshTransferPendingBadge();   // R119: the run ended — the queue (if any) is over
-                RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
+            RefreshTransferPendingBadge();   // R119: the run ended — the queue (if any) is over
+            RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             ScopeChart.EndStream();
             if (reason != null)
             {
@@ -11862,129 +11930,127 @@ namespace Enf.OcsFFT.App.Views
                 // E-3 (R8-1): the cfg rate rides the frozen snapshot (the
                 // raw field stays as the pre-publish belt only).
                 _chanCfg[ch].SetSampleRate(_drainIn != null ? _drainIn.ActiveSampleRate : _activeSampleRate);
-                    bool processedAny = false;
+                bool processedAny = false;
+                // R251c (the zero-alloc drain law): in the regime where
+                // the pull budget reaches a slice, the tick drains in
+                // FIXED-SIZE slices through ONE reused caller-owned
+                // buffer — no per-pull array can ever reach the LOH,
+                // so no Gen2 churn, no GC freezes mid-stream. Only
+                // FULL slices are processed: the budget caps the
+                // tick's work (a post-stall backlog is repaid over
+                // ticks at the drain law's 3x rate, never in one
+                // giant tick) and a tail shorter than a slice stays
+                // buffered for the next tick (at most one slice, one
+                // tick of latency). Non-buffered sources take the
+                // legacy path; their arrays are <= 32 KB by
+                // construction, Gen0, never the LOH. (R255-a: a live
+                // MATH channel no longer forces the legacy path — it
+                // rides these slices too; see MathTickAdd.)
+                var bufferedSource = source as IBufferedSampleSource;
+                if (bufferedSource != null)
                 {
-                    // R251c (the zero-alloc drain law): in the regime where
-                    // the pull budget reaches a slice, the tick drains in
-                    // FIXED-SIZE slices through ONE reused caller-owned
-                    // buffer — no per-pull array can ever reach the LOH,
-                    // so no Gen2 churn, no GC freezes mid-stream. Only
-                    // FULL slices are processed: the budget caps the
-                    // tick's work (a post-stall backlog is repaid over
-                    // ticks at the drain law's 3x rate, never in one
-                    // giant tick) and a tail shorter than a slice stays
-                    // buffered for the next tick (at most one slice, one
-                    // tick of latency). Non-buffered sources take the
-                    // legacy path; their arrays are <= 32 KB by
-                    // construction, Gen0, never the LOH. (R255-a: a live
-                    // MATH channel no longer forces the legacy path — it
-                    // rides these slices too; see MathTickAdd.)
-                    var bufferedSource = source as IBufferedSampleSource;
-                    if (bufferedSource != null)
+                    // R251f: EVERY buffered source drains in FIXED-SIZE
+                    // slices — the length adapts to the tick budget
+                    // (min(4096, budget)). The old >= 4096 gate left the
+                    // low end (100 kS/s on an 8 ms tier: budget 2400;
+                    // 10 kS/s anywhere: budget 1000) on the legacy path,
+                    // where the variable chunks could never match the
+                    // envelope's constant-length gate — the render-
+                    // density law silently did not run and every sample
+                    // was rendered raw. A per-run-constant slice length
+                    // keeps the law at EVERY rate and preserves the
+                    // zero-alloc whole-array contract (a constant pair
+                    // count per call). The sub-slice tail waits in the
+                    // ring (at most one slice of latency) exactly as
+                    // before.
+                    // R278 (his math-in-rolling report, the measured
+                    // root): the slice floor was the BUDGET's own
+                    // MinPointsPerTick = 1000 — at 10 kS/s that is
+                    // 100 ms of signal per slice while a tick only
+                    // delivers ~167 samples. The math channel rides
+                    // the LEAST-fed operand's edge and the lockstep
+                    // ledger allows a one-slice spread, so the math
+                    // trace stood 1-2 slices = his measured 100-200 ms
+                    // behind the channels, frozen for whole slices at
+                    // a time. The slice now tracks the ARRIVAL (rate x
+                    // tick, floor 64, ceiling SlicePointsPerPull and
+                    // the tick's own budget): at 10 kS/s it is 167
+                    // samples = 16.7 ms, and the structural lag drops
+                    // to <= ~2 slices = ~33 ms — under half a division
+                    // at any timebase he can read. The zero-alloc law
+                    // is untouched (the slice stays a per-run constant;
+                    // the envelope's whole-array contract holds at any
+                    // constant length), the ledger gets finer for free,
+                    // and high rates are bit-identical (the arrival
+                    // clamp never bites above ~61 kS/s at a 16 ms
+                    // tick).
+                    int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull,
+                        Math.Max(64,
+                            (int)Math.Ceiling(tickRateR66 * TickIntervalMs / 1000.0)));
+                    if (sliceLen > tickPointsR66) sliceLen = tickPointsR66;   // R66 (S6-05): the slice target rides the SAME frozen pair as the budget
+                    if (_drainSlice == null || _drainSlice.Length != _sources.Length)
                     {
-                        // R251f: EVERY buffered source drains in FIXED-SIZE
-                        // slices — the length adapts to the tick budget
-                        // (min(4096, budget)). The old >= 4096 gate left the
-                        // low end (100 kS/s on an 8 ms tier: budget 2400;
-                        // 10 kS/s anywhere: budget 1000) on the legacy path,
-                        // where the variable chunks could never match the
-                        // envelope's constant-length gate — the render-
-                        // density law silently did not run and every sample
-                        // was rendered raw. A per-run-constant slice length
-                        // keeps the law at EVERY rate and preserves the
-                        // zero-alloc whole-array contract (a constant pair
-                        // count per call). The sub-slice tail waits in the
-                        // ring (at most one slice of latency) exactly as
-                        // before.
-                        // R278 (his math-in-rolling report, the measured
-                        // root): the slice floor was the BUDGET's own
-                        // MinPointsPerTick = 1000 — at 10 kS/s that is
-                        // 100 ms of signal per slice while a tick only
-                        // delivers ~167 samples. The math channel rides
-                        // the LEAST-fed operand's edge and the lockstep
-                        // ledger allows a one-slice spread, so the math
-                        // trace stood 1-2 slices = his measured 100-200 ms
-                        // behind the channels, frozen for whole slices at
-                        // a time. The slice now tracks the ARRIVAL (rate x
-                        // tick, floor 64, ceiling SlicePointsPerPull and
-                        // the tick's own budget): at 10 kS/s it is 167
-                        // samples = 16.7 ms, and the structural lag drops
-                        // to <= ~2 slices = ~33 ms — under half a division
-                        // at any timebase he can read. The zero-alloc law
-                        // is untouched (the slice stays a per-run constant;
-                        // the envelope's whole-array contract holds at any
-                        // constant length), the ledger gets finer for free,
-                        // and high rates are bit-identical (the arrival
-                        // clamp never bites above ~61 kS/s at a 16 ms
-                        // tick).
-                        int sliceLen = Math.Min(StreamDrain.SlicePointsPerPull,
-                            Math.Max(64,
-                                (int)Math.Ceiling(tickRateR66 * TickIntervalMs / 1000.0)));
-                        if (sliceLen > tickPointsR66) sliceLen = tickPointsR66;   // R66 (S6-05): the slice target rides the SAME frozen pair as the budget
-                        if (_drainSlice == null || _drainSlice.Length != _sources.Length)
-                        {
-                            _drainSlice = new double[_sources.Length][];
-                        }
-                        if (_drainSlice[ch] == null
-                            || _drainSlice[ch].Length != sliceLen)
-                        {
-                            _drainSlice[ch] = new double[sliceLen];
-                        }
-                        double[] slice = _drainSlice[ch];
-                        _tickMeas[ch].Reset();
-                        // R251p (the fair share): the per-channel while-loop
-                        // is GONE — it shared ONE time box SEQUENTIALLY (CH1
-                        // first, CH3 last), so at over-capacity rates the
-                        // early channels' catch-up loops exhausted the box
-                        // and the LAST channel starved for seconds at a
-                        // time: its trace stopped advancing and walked off
-                        // the left edge of the pinned window (ENF's
-                        // 3 x 500 kS/s report — CH3 "rendered at the far
-                        // left, only findable in the capture"). The channel
-                        // REGISTERS here; the round-robin phase below pulls
-                        // ONE slice per channel per rotation — starvation
-                        // by position is impossible by construction, at any
-                        // rate, under any load.
-                        _drainRoundSliceLen = sliceLen;
-                        // R251s: the lockstep flag — the ENF board's stages
-                        // and taps ride ONE grid (one position = one instant
-                        // of every channel); their drains must mirror that
-                        // law (see LockstepMinPulled). Synthetic sources are
-                        // independent and exempt.
-                        _drainRoundLockstep[ch] =
-                            bufferedSource is PumpedSampleSource
-                            || bufferedSource is DeviceStreamSource;
-                        // R251p: registration — the had-data flag feeds the
-                        // stuck counter (a channel whose ring held a
-                        // complete slice MUST advance this tick; the
-                        // wire-starved never count), and a channel that
-                        // counted stuck jumps to the FRONT of the round
-                        // (the rescue — unreachable under the fair-share
-                        // pass, but self-healing if a paranoid guard ever
-                        // fires).
-                        _drainRoundHadData[ch] =
-                            bufferedSource.BufferedCount >= sliceLen;
-                        if (_drainStuckTicks[ch] > 0)
-                        {
-                            _drainRoundChannels.Insert(0, ch);
-                            _drainRoundHead = 0;   // R251q: the insert shifted the indices — the head re-anchors
-                        }
-                        else
-                        {
-                            _drainRoundChannels.Add(ch);
-                        }
-                        _drainRoundBudget[ch] = _drainTickBudget;   // R282af: the elapsed-aware budget (a starved tick repays its own deficit)
-                        _drainRoundProgress[ch] = false;
+                        _drainSlice = new double[_sources.Length][];
+                    }
+                    if (_drainSlice[ch] == null
+                        || _drainSlice[ch].Length != sliceLen)
+                    {
+                        _drainSlice[ch] = new double[sliceLen];
+                    }
+                    double[] slice = _drainSlice[ch];
+                    _tickMeas[ch].Reset();
+                    // R251p (the fair share): the per-channel while-loop
+                    // is GONE — it shared ONE time box SEQUENTIALLY (CH1
+                    // first, CH3 last), so at over-capacity rates the
+                    // early channels' catch-up loops exhausted the box
+                    // and the LAST channel starved for seconds at a
+                    // time: its trace stopped advancing and walked off
+                    // the left edge of the pinned window (ENF's
+                    // 3 x 500 kS/s report — CH3 "rendered at the far
+                    // left, only findable in the capture"). The channel
+                    // REGISTERS here; the round-robin phase below pulls
+                    // ONE slice per channel per rotation — starvation
+                    // by position is impossible by construction, at any
+                    // rate, under any load.
+                    _drainRoundSliceLen = sliceLen;
+                    // R251s: the lockstep flag — the ENF board's stages
+                    // and taps ride ONE grid (one position = one instant
+                    // of every channel); their drains must mirror that
+                    // law (see LockstepMinPulled). Synthetic sources are
+                    // independent and exempt.
+                    _drainRoundLockstep[ch] =
+                        bufferedSource is PumpedSampleSource
+                        || bufferedSource is DeviceStreamSource;
+                    // R251p: registration — the had-data flag feeds the
+                    // stuck counter (a channel whose ring held a
+                    // complete slice MUST advance this tick; the
+                    // wire-starved never count), and a channel that
+                    // counted stuck jumps to the FRONT of the round
+                    // (the rescue — unreachable under the fair-share
+                    // pass, but self-healing if a paranoid guard ever
+                    // fires).
+                    _drainRoundHadData[ch] =
+                        bufferedSource.BufferedCount >= sliceLen;
+                    if (_drainStuckTicks[ch] > 0)
+                    {
+                        _drainRoundChannels.Insert(0, ch);
+                        _drainRoundHead = 0;   // R251q: the insert shifted the indices — the head re-anchors
                     }
                     else
                     {
-                        double[] chunk = source.Generate(tickPointsR66);   // R66 (S6-05): the pull rides the frozen pair
-                        if (chunk.Length == 0) continue;
-                        _tickMeas[ch].Reset();
-                        _chanPulledTotal[ch] += chunk.Length;   // R251p: the per-channel census meter
-                        double[] acquired = ProcessAcquiredChunk(ch, chunk, tapContext);
-                        processedAny = acquired.Length > 0;
+                        _drainRoundChannels.Add(ch);
                     }
+                    _drainRoundBudget[ch] = _drainTickBudget;   // R282af: the elapsed-aware budget (a starved tick repays its own deficit)
+                    _drainRoundProgress[ch] = false;
+                }
+                else
+                {
+                    double[] chunk = source.Generate(tickPointsR66);   // R66 (S6-05): the pull rides the frozen pair
+                    if (chunk.Length == 0) continue;
+                    _tickMeas[ch].Reset();
+                    _chanPulledTotal[ch] += chunk.Length;   // R251p: the per-channel census meter
+                    double[] acquired = ProcessAcquiredChunk(ch, chunk, tapContext);
+                    processedAny = acquired.Length > 0;
                 }
                 if (processedAny)
                 {
