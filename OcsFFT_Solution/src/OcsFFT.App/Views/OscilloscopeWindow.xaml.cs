@@ -23466,11 +23466,21 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return;
             }
+            // R745p: stoppedTypeErr was DECLARED, FILLED BY THE CALLEE, AND
+            // NEVER READ -- TryReadTriggerOptions reports its refusal only
+            // through that out-parameter, so a refused trigger panel (an
+            // unparsable level, a bad pulse width) changed the family in
+            // silence and left the operator with controls that no longer
+            // matched what the capture would build. The refusal is named now.
             string stoppedTypeErr;
             if (TryReadTriggerOptions(out stoppedTypeErr))
             {
                 UpdateTriggerLevelMarker();
                 UpdateStatus();
+            }
+            else if (!string.IsNullOrEmpty(stoppedTypeErr) && ConfigHint != null)
+            {
+                ConfigHint.Text = "Trigger: " + stoppedTypeErr;
             }
             ConfigChanged();
         }
@@ -25279,10 +25289,22 @@ namespace Enf.OcsFFT.App.Views
             if (_calUiUpdating) return;
             CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
             double nomV;
+            // R745q: an out-of-range nominal was IGNORED IN SILENCE and the
+            // success line below then reported the OLD value as if the typed
+            // one had been adopted. Name the refusal where the operator is
+            // looking, and do not claim the number he typed.
+            string nomRefused = null;
             if (CalNominalVrefBox != null && double.TryParse(CalNominalVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out nomV)
                 && nomV >= 0.5 && nomV <= 10.0)
             {
                 cal.NominalVrefVolts = nomV;
+            }
+            else if (CalNominalVrefBox != null)
+            {
+                nomRefused = "'" + (CalNominalVrefBox.Text ?? "").Trim()
+                    + "' is not a nominal in 0.5..10.0 V — the previous "
+                    + cal.NominalVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture)
+                    + " V stands.";
             }
             bool wantAuto = CalAutoVrefCheck != null && CalAutoVrefCheck.IsChecked == true;
             if (wantAuto && (cal.MeasuredVrefVolts < 1.6 || cal.MeasuredVrefVolts > 3.8))
@@ -25305,8 +25327,13 @@ namespace Enf.OcsFFT.App.Views
                 SaveAppConfigQuiet(app);
             }
             Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
+            if (CalStudioStatusText != null && nomRefused != null)
+            {
+                CalStudioStatusText.Text = nomRefused;
+            }
             ReapplyDacHardwareAsync("Active Vref+ rail set to "
-                + cal.EffectiveVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture) + " V.");
+                + cal.EffectiveVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture) + " V."
+                + (nomRefused != null ? "  (" + nomRefused + ")" : ""));
         }
 
         private bool _pa4CalRefRunning;
