@@ -142,6 +142,7 @@ namespace Enf.OcsFFT.Core.Signals
         private FileStream _diskStream;
         private readonly byte[] _diskBuffer = new byte[65536];
         private int _diskBufferUsed;
+        private int _headerBytes;
         private long _onDisk, _diskRefused;
         private long _diskFlushedBytes;
 
@@ -216,7 +217,14 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentOutOfRangeException("sampleRateHz");
             }
             _sampleRateHz = sampleRateHz;
-            _budgetBytes = budgetBytes < BlockSamples * 8 ? BlockSamples * 8 : budgetBytes;
+            // R742 fix: the budget is the budget. An earlier version rounded
+            // anything under one block up to a full block (65 536 bytes),
+            // which silently overrode a caller's 8 000-byte budget and made
+            // the refusal path untestable. A budget smaller than a block is
+            // legal now: AppendToRam fills what fits, and the remainder is
+            // refused and COUNTED -- which is the honest answer, because a
+            // small budget really does mean fewer samples retained.
+            _budgetBytes = budgetBytes < 0 ? 0 : budgetBytes;
             _diskPath = string.IsNullOrEmpty(diskPath) ? null : diskPath;
         }
 
@@ -330,6 +338,12 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     _diskStream = new FileStream(_diskPath, FileMode.Create,
                         FileAccess.Write, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+                    // R742: a capture file without a rate is an unreadable
+                    // pile of doubles. The header goes down BEFORE the first
+                    // sample, and it is written here rather than in the ctor
+                    // so a store that never receives data never creates an
+                    // empty, header-only file on the user's disk.
+                    WriteDiskHeader();
                 }
                 int done = 0;
                 while (done < count)
@@ -371,6 +385,42 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        /// <summary>R742: 64-byte header for the raw capture file.
+        ///
+        ///  0..7   magic  "ENFCAP01"
+        ///  8..11  version (u32, = 1)
+        /// 12..19  sample rate in Hz (f64)
+        /// 20..23  channels (u32) -- 1: one file per channel
+        /// 24..31  start time, UTC ticks (i64)
+        /// 32..35  bytes per sample (u32, = 8)
+        /// 36..39  reserved (u32, = 0)
+        /// 40..47  budget bytes of the store that wrote it (i64)
+        /// 48..55  sample count, patched on close (i64; -1 while running)
+        /// 56..63  reserved (i64, = 0)
+        ///
+        /// Little-endian, matching the samples. The count at 48 is why a file
+        /// left behind by a crash can still be read: a reader trusts the
+        /// count when it is >= 0 and otherwise uses the file length.
+        /// </summary>
+        private void WriteDiskHeader()
+        {
+            byte[] h = CaptureFileHeaderWriter.Build(_sampleRateHz, _budgetBytes,
+                DateTime.UtcNow.Ticks, -1L);
+            _diskStream.Write(h, 0, h.Length);
+            _headerBytes = h.Length;
+        }
+
+        /// <summary>Patch the sample count at offset 48 on close. Done on the
+        /// same stream, at a fixed offset, so a reader never has to scan.</summary>
+        private void PatchDiskCount()
+        {
+            if (_diskStream == null || _headerBytes == 0) return;
+            byte[] n = CaptureFileHeaderWriter.CountPatch(Interlocked.Read(ref _onDisk));
+            _diskStream.Seek(48, SeekOrigin.Begin);
+            _diskStream.Write(n, 0, 8);
+            _diskStream.Seek(0, SeekOrigin.End);
+        }
+
         /// <summary>Caller holds <see cref="_diskGate"/> (or owns the store
         /// exclusively during Close/Reset), so the staging buffer has one
         /// writer at a time.</summary>
@@ -399,6 +449,7 @@ namespace Enf.OcsFFT.Core.Signals
                 try
                 {
                     FlushDiskBuffer();
+                    PatchDiskCount();
                     _diskStream.Flush();
                     _diskStream.Dispose();
                 }
@@ -410,6 +461,41 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Everything retained, in acquisition order. The caller
         /// owns the result; a copy is returned so the UI can analyse it
         /// while the producer keeps appending.</summary>
+        /// <summary>R742: read the capture WITHOUT materialising it. The UI
+        /// must never call Snapshot() on a 1 GiB budget -- that allocates a
+        /// 134-million-element array on the UI thread and lights up the LOH
+        /// for a file that could simply be streamed. This walks the blocks
+        /// under the gate, handing each to the writer in order, so memory
+        /// stays at one block.
+        ///
+        /// The gate is held for the whole walk: a run appending through it
+        /// would otherwise tear the file mid-block. Callers that must not
+        /// block the producer should stop the run first -- an export is a
+        /// deliberate act, not a render path.</summary>
+        /// <returns>How many samples were written.</returns>
+        public long WriteAll(Action<double[], int> write)
+        {
+            if (write == null) throw new ArgumentNullException("write");
+            lock (_gate)
+            {
+                if (_retained == 0) return 0;
+                long written = 0;
+                int full = (int)(_retained / BlockSamples);
+                int tail = (int)(_retained % BlockSamples);
+                for (int i = 0; i < full; i++)
+                {
+                    write(_blocks[i], BlockSamples);
+                    written += BlockSamples;
+                }
+                if (tail > 0 && _blocks.Count > full)
+                {
+                    write(_blocks[full], tail);
+                    written += tail;
+                }
+                return written;
+            }
+        }
+
         public double[] Snapshot()
         {
             lock (_gate)
@@ -496,6 +582,7 @@ namespace Enf.OcsFFT.Core.Signals
             Interlocked.Exchange(ref _onDisk, 0);
             Interlocked.Exchange(ref _diskRefused, 0);
             _diskBufferUsed = 0;
+            _headerBytes = 0;
             CloseDiskLeg();
         }
     }

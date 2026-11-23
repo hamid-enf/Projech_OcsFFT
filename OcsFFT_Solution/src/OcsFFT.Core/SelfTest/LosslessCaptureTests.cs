@@ -30,6 +30,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core
@@ -48,6 +49,9 @@ namespace Enf.OcsFFT.Core
             ReductionNeverBridgesAHole();
             ColumnPlanCoversEverySampleOnce();
             ReportTellsTheTruth();
+            RoundTripThroughDisk();
+            HeaderSurvivesWhatItClaims();
+            FileWithoutHeaderIsStillReadable();
         }
 
         /// <summary>A ramp whose value IS its index — so any reordering,
@@ -314,5 +318,172 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(store.HasDiskLeg == false,
                 "a store built without a path reports no disk leg rather than pretending");
         }
+
+        // ---- 9. the write/read round trip is bit-exact ----------------
+        //
+        // The owner's law is that no sample is lost. A file that cannot be
+        // read back intact breaks that law just as surely as a dropped
+        // sample does, so the trip is checked against values chosen to
+        // survive nothing: a ramp plus the doubles that usually break
+        // serialisation (NaN, +/-Inf, denormal, -0.0, MaxValue).
+        private static void RoundTripThroughDisk()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "enf_r742_" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(dir, "rt.bin");
+            try
+            {
+                const int n = 3000;   // not a block multiple: the tail must survive too
+                var data = new double[n];
+                for (int i = 0; i < n; i++) data[i] = i * 0.25;
+                data[1] = double.NaN;
+                data[2] = double.PositiveInfinity;
+                data[3] = double.NegativeInfinity;
+                data[4] = double.Epsilon;                 // denormal
+                data[5] = -0.0;
+                data[6] = double.MaxValue;
+                data[7] = double.MinValue;
+
+                var store = new LosslessCaptureStore(3e6, (long)n * 4096, path);
+                store.Append(data, n);
+                store.CloseDiskLeg();
+
+                CaptureFileHeader h = CaptureFileReader.TryReadHeader(path);
+                SelfTest.Check(h != null && h.SampleRateHz == 3e6,
+                    "the file carries its rate: a reader does not have to guess 3 MS/s");
+                SelfTest.Check(h != null && h.SampleCount == n,
+                    "the header's count was patched on close (" + n + " samples)");
+
+                long onDisk = CaptureFileReader.CountSamplesOnDisk(path, h);
+                SelfTest.Check(onDisk == n,
+                    "the payload length agrees with the header (" + onDisk + " of " + n + ")");
+
+                var back = new System.Collections.Generic.List<double>();
+                double rate = 0;
+                long got = CaptureFileReader.Read(path,
+                    delegate(double[] block, int count)
+                    {
+                        for (int i = 0; i < count; i++) back.Add(block[i]);
+                    }, out rate);
+
+                SelfTest.Check(got == n && back.Count == n && rate == 3e6,
+                    "reading returns every sample and the recorded rate");
+
+                bool same = back.Count == n;
+                int firstBad = -1;
+                for (int i = 0; i < back.Count && same; i++)
+                {
+                    double a = data[i];
+                    double b = back[i];
+                    // Bit equality, not ==: NaN != NaN and -0.0 == +0.0 under
+                    // ==. A round trip that turns one NaN into another NaN is
+                    // fine; one that turns -0.0 into +0.0 is a lost bit.
+                    if (BitConverter.DoubleToInt64Bits(a) != BitConverter.DoubleToInt64Bits(b))
+                    {
+                        same = false;
+                        firstBad = i;
+                    }
+                }
+                SelfTest.Check(same,
+                    "every sample survives the trip BIT-EXACT, including NaN, +/-Inf, "
+                    + "a denormal, -0.0 and the extremes"
+                    + (firstBad >= 0 ? " (first difference at " + firstBad + ")" : ""));
+            }
+            finally
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+                catch (Exception) { }
+            }
+        }
+
+        // ---- 10. the header says only what it knows --------------------
+        private static void HeaderSurvivesWhatItClaims()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "enf_r742h_" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(dir, "h.bin");
+            try
+            {
+                long budget = 64L * 1024 * 1024;
+                var store = new LosslessCaptureStore(10e6, budget, path);
+                store.Append(Ramp(500), 500);
+                store.CloseDiskLeg();
+
+                CaptureFileHeader h = CaptureFileReader.TryReadHeader(path);
+                SelfTest.Check(h != null
+                        && h.Version == CaptureFileHeader.CurrentVersion
+                        && h.Channels == 1
+                        && h.SampleBytes == 8,
+                    "the header states its version, one channel and 8 bytes per sample");
+                SelfTest.Check(h != null && h.BudgetBytes == budget,
+                    "the header records the budget the store ran with, for a reader comparing runs");
+                SelfTest.Check(h != null && h.CountIsKnown && h.SampleCount == 500,
+                    "a cleanly closed file has a KNOWN count, so a reader never scans to find the end");
+                SelfTest.Check(h != null && h.Describe().IndexOf("10", StringComparison.Ordinal) >= 0,
+                    "Describe() states the rate rather than returning a bare number");
+
+                // A file the writer never closed: the count must read as
+                // unknown and the length must win. Simulated by truncating the
+                // count field back to -1 the way a crash would leave it.
+                var raw = File.ReadAllBytes(path);
+                for (int i = 0; i < 8; i++) raw[48 + i] = 0xFF;   // -1 as a little-endian long
+                File.WriteAllBytes(path, raw);
+
+                CaptureFileHeader crashed = CaptureFileReader.TryReadHeader(path);
+                SelfTest.Check(crashed != null && !crashed.CountIsKnown,
+                    "an unclosed file reports an UNKNOWN count instead of trusting a stale one");
+                SelfTest.Check(CaptureFileReader.CountSamplesOnDisk(path, crashed) == 500,
+                    "with no trustworthy count the reader falls back to the file length (500 samples)");
+            }
+            finally
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+                catch (Exception) { }
+            }
+        }
+
+        // ---- 11. an older build's bare file still opens ----------------
+        private static void FileWithoutHeaderIsStillReadable()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "enf_r742b_" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(dir, "bare.bin");
+            try
+            {
+                // Exactly what the earlier build wrote: doubles, no header.
+                var data = new double[] { 1.5, -2.5, 3.5, 1e-9 };
+                using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
+                {
+                    for (int i = 0; i < data.Length; i++)
+                    {
+                        long bits = BitConverter.DoubleToInt64Bits(data[i]);
+                        for (int b = 0; b < 8; b++) fs.WriteByte((byte)(bits >> (8 * b)));
+                    }
+                }
+
+                CaptureFileHeader h = CaptureFileReader.TryReadHeader(path);
+                SelfTest.Check(h == null,
+                    "a bare-samples file reports NO header rather than misreading its first samples");
+
+                var back = new System.Collections.Generic.List<double>();
+                double rate = 0;
+                long got = CaptureFileReader.Read(path,
+                    delegate(double[] block, int count)
+                    {
+                        for (int i = 0; i < count; i++) back.Add(block[i]);
+                    }, out rate);
+
+                SelfTest.Check(got == data.Length && rate == 0.0,
+                    "it still reads, and honestly reports rate 0 (unknown) so the caller picks the dial's");
+                bool same = back.Count == data.Length;
+                for (int i = 0; i < back.Count && same; i++)
+                    if (back[i] != data[i]) same = false;
+                SelfTest.Check(same,
+                    "the four bare samples come back in order and unchanged");
+            }
+            finally
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+                catch (Exception) { }
+            }
+        }
+
     }
 }

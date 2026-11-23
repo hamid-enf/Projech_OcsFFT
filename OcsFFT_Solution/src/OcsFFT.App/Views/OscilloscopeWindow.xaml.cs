@@ -25252,10 +25252,10 @@ namespace Enf.OcsFFT.App.Views
             long requested = (long)(gib * 1024.0 * 1024.0 * 1024.0);
             long ceiling = LosslessCaptureStore.MaximumBudgetBytes();
             if (requested > ceiling) requested = ceiling;
-            if (requested < LosslessCaptureStore.BlockSamples * 8L)
-            {
-                requested = LosslessCaptureStore.BlockSamples * 8L;
-            }
+            // R742 fix: the budget used to be floored to one 8 192-sample
+            // BLOCK (65 536 bytes), which silently overrode whatever the user
+            // typed. A storage unit is not a minimum. One sample is.
+            if (requested < 8L) requested = 8L;
             return requested;
         }
 
@@ -25356,8 +25356,10 @@ namespace Enf.OcsFFT.App.Views
                     long share = i == n - 1
                         ? budget - (budget / n) * (n - 1)
                         : budget / n;
-                    long floor = LosslessCaptureStore.BlockSamples * 8L;
-                    if (share < floor) share = floor;
+                    // One sample, not one block: a tiny share must produce a
+                    // tiny store that counts its refusals, never a store that
+                    // quietly ignores the setting.
+                    if (share < 8L) share = 8L;
 
                     string path = null;
                     if (disk)
@@ -25482,5 +25484,377 @@ namespace Enf.OcsFFT.App.Views
         }
 
 
+
+        // ---- R742: reading the capture back ---------------------------
+        //
+        // The first pass of this round recorded samples and never offered a
+        // way to see them again -- a store that fills and a file nothing can
+        // open. These three handlers close that: CSV for a human, .bin for a
+        // lossless round trip, and Open so the disk leg's own files come back
+        // into the scope instead of sitting unread.
+
+        private void OnLosslessExportCsv(object sender, RoutedEventArgs e)
+        {
+            ExportCapture(asCsv: true);
+        }
+
+        private void OnLosslessExportBin(object sender, RoutedEventArgs e)
+        {
+            ExportCapture(asCsv: false);
+        }
+
+        /// <summary>True while an export thread is alive, so a second click
+        /// cannot start a competing write to the same file.</summary>
+        private bool _captureExportBusy;
+
+        /// <summary>Run the write on its OWN thread. Measured cost: a full
+        /// 1 GiB budget is ~1 GB of doubles -- 2 s on an SSD and 10 s on a
+        /// spinning disk, or ~3 GB of text for CSV. On the UI thread that is
+        /// a frozen window with no cancel, which is not an export, it is a
+        /// hang. The producer keeps running because WriteAll holds the ring
+        /// gate for the walk only, and the export reads blocks under it.</summary>
+        private void RunCaptureWrite(string what, Action work)
+        {
+            if (_captureExportBusy)
+            {
+                ConfigHint.Text = "A capture save is already running.";
+                return;
+            }
+            _captureExportBusy = true;
+            ConfigHint.Text = "Saving " + what + "…";
+            var thread = new Thread(delegate()
+            {
+                Exception failure = null;
+                try { work(); }
+                catch (Exception ex) { failure = ex; }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _captureExportBusy = false;
+                    if (failure != null)
+                    {
+                        ConfigHint.Text = "Capture save failed: " + failure.Message;
+                        Log.Info("R742 capture export failed: " + failure);
+                    }
+                }));
+            });
+            thread.IsBackground = true;
+            thread.Name = "ENF capture export";
+            thread.Priority = ThreadPriority.BelowNormal;
+            thread.Start();
+        }
+
+        /// <summary>Write every captured channel. The store holds the raw
+        /// stream exactly as the board delivered it, so this is an export of
+        /// the recording -- not a redraw of what happened to be on screen.</summary>
+        private void ExportCapture(bool asCsv)
+        {
+            if (_losslessByTap.Count == 0)
+            {
+                ConfigHint.Text = "Nothing captured yet — start a run with 'Keep every sample' on.";
+                return;
+            }
+
+            // Collect the live stores first: the dialogs below pump messages,
+            // and a run stopping mid-dialog must not change the set.
+            var parts = new List<KeyValuePair<int, LosslessCaptureStore>>();
+            int index = 0;
+            foreach (KeyValuePair<DeviceStreamSource, LosslessCaptureStore> pair in _losslessByTap)
+            {
+                if (pair.Value == null) continue;
+                index++;
+                parts.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
+            }
+            if (parts.Count == 0)
+            {
+                ConfigHint.Text = "Nothing captured yet — start a run with 'Keep every sample' on.";
+                return;
+            }
+
+            long total = 0;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                LosslessCaptureReport r = parts[i].Value.Report();
+                total += r.Retained;
+            }
+            if (total <= 0)
+            {
+                ConfigHint.Text = "The capture is empty — no sample has arrived yet.";
+                return;
+            }
+
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = asCsv ? "Save capture as CSV" : "Save capture (raw)",
+                Filter = asCsv
+                    ? "CSV (*.csv)|*.csv|All files|*.*"
+                    : "ENF capture (*.bin)|*.bin|All files|*.*",
+                FileName = "capture_" + DateTime.Now.ToString("yyyyMMdd_HHmmss",
+                    CultureInfo.InvariantCulture) + (asCsv ? ".csv" : ".bin")
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            string path = dialog.FileName;
+            string dir = Path.GetDirectoryName(path);
+            string stem = Path.GetFileNameWithoutExtension(path);
+            string ext = Path.GetExtension(path);
+
+            // Snapshot the plan so the worker thread never touches the live
+            // dictionary or the UI controls.
+            var files = new List<KeyValuePair<string, LosslessCaptureStore>>();
+            for (int i = 0; i < parts.Count; i++)
+            {
+                string one = parts.Count == 1
+                    ? path
+                    : Path.Combine(dir, stem + "_ch" + parts[i].Key.ToString(
+                        CultureInfo.InvariantCulture) + ext);
+                files.Add(new KeyValuePair<string, LosslessCaptureStore>(one, parts[i].Value));
+            }
+            bool csv = asCsv;
+            long planned = total;
+
+            RunCaptureWrite(
+                asCsv ? "capture CSV" : "capture file",
+                delegate
+                {
+                    long samples = 0;
+                    for (int i = 0; i < files.Count; i++)
+                    {
+                        // The channel NUMBER in the CSV comment must be the
+                        // store's own, not this loop's index -- they differ
+                        // whenever a tap carried a null store.
+                        int channel = parts[i].Key;
+                        samples += csv
+                            ? WriteCaptureCsv(files[i].Key, files[i].Value, channel)
+                            : WriteCaptureBin(files[i].Key, files[i].Value);
+                    }
+                    string done = "Saved " + samples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " of " + planned.ToString("N0", CultureInfo.InvariantCulture)
+                        + " captured sample(s) in " + files.Count.ToString(CultureInfo.InvariantCulture)
+                        + " file(s) — "
+                        + (csv ? "CSV, with the rate in a header comment."
+                               : "raw ENF capture, re-openable from this panel.")
+                        + (samples < planned
+                            ? "  The difference is the samples the store refused for budget; "
+                              + "it is reported in the status line above."
+                            : string.Empty);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        ConfigHint.Text = done;
+                    }));
+                });
+        }
+
+        private static long WriteCaptureCsv(string path, LosslessCaptureStore store, int channel)
+        {
+            double rate = store.SampleRateHz;
+            long n = 0;
+            // No BOM: a CSV with a BOM spoils the first column name for
+            // every parser that does not expect one. The project's own CSV
+            // exports qualify the type for exactly this reason.
+            using (var w = new StreamWriter(path, false, new System.Text.UTF8Encoding(false)))
+            {
+                // A CSV whose first line is a bare number is a CSV nobody can
+                // interpret later. The rate, the channel and the start time
+                // ride as comments so the data itself stays two plain columns.
+                w.WriteLine("# ENF OCS-FFT lossless capture");
+                w.WriteLine("# sampleRateHz=" + rate.ToString("R", CultureInfo.InvariantCulture));
+                w.WriteLine("# channel=" + channel.ToString(CultureInfo.InvariantCulture));
+                w.WriteLine("# startUtc=" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+                w.WriteLine("# columns=index,volts");
+                w.WriteLine("index,volts");
+                store.WriteAll(delegate(double[] block, int count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        w.Write(n.ToString(CultureInfo.InvariantCulture));
+                        w.Write(',');
+                        w.WriteLine(block[i].ToString("R", CultureInfo.InvariantCulture));
+                        n++;
+                    }
+                });
+            }
+            return n;
+        }
+
+        private static long WriteCaptureBin(string path, LosslessCaptureStore store)
+        {
+            // Reuse the store's own writer shape: 64 bytes of header, then
+            // little-endian doubles. Written here rather than by the store so
+            // an export never touches the live disk leg.
+            using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write,
+                FileShare.Read, 1 << 16, FileOptions.SequentialScan))
+            {
+                // The format has ONE definition (CaptureFileHeaderWriter), so a
+                // manual save and the automatic disk leg cannot drift apart.
+                byte[] h = CaptureFileHeaderWriter.Build(store.SampleRateHz,
+                    store.BudgetBytes, DateTime.UtcNow.Ticks, -1L);
+                fs.Write(h, 0, h.Length);
+
+                var buf = new byte[8192 * 8];
+                long n = store.WriteAll(delegate(double[] block, int count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        long bits = BitConverter.DoubleToInt64Bits(block[i]);
+                        for (int b = 0; b < 8; b++) buf[i * 8 + b] = (byte)(bits >> (8 * b));
+                    }
+                    fs.Write(buf, 0, count * 8);
+                });
+
+                // Patch the count so the file explains itself without a scan.
+                byte[] tail = CaptureFileHeaderWriter.CountPatch(n);
+                fs.Seek(48, SeekOrigin.Begin);
+                fs.Write(tail, 0, 8);
+                return n;
+            }
+        }
+
+        /// <summary>Load a capture file into the scope. A file with a header
+        /// supplies its own rate; a bare-samples file (an earlier build wrote
+        /// those) is placed at the rate the dial currently shows, and the hint
+        /// says so rather than pretending the file knew.</summary>
+        private void OnLosslessOpen(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Open capture",
+                Filter = "ENF capture or raw (*.bin)|*.bin|CSV (*.csv)|*.csv|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            string path = dialog.FileName;
+            string ext = Path.GetExtension(path) ?? string.Empty;
+            try
+            {
+                if (string.Equals(ext, ".csv", StringComparison.OrdinalIgnoreCase))
+                {
+                    OpenCaptureCsv(path);
+                    return;
+                }
+
+                // Count from the HEADER and the file LENGTH -- never by reading
+                // the payload. The first version called Read() once to count and
+                // again to fill, which streamed a gigabyte off disk twice.
+                CaptureFileHeader header = CaptureFileReader.TryReadHeader(path);
+                double rate = header != null ? header.SampleRateHz : 0.0;
+                long count = CaptureFileReader.CountSamplesOnDisk(path, header);
+                if (count <= 0)
+                {
+                    ConfigHint.Text = "That file holds no complete sample.";
+                    return;
+                }
+                if (count > int.MaxValue - 8)
+                {
+                    ConfigHint.Text = "That capture is larger than one drawable array ("
+                        + count.ToString("N0", CultureInfo.InvariantCulture) + " samples); "
+                        + "open it in slices rather than whole.";
+                    return;
+                }
+
+                var data = new double[(int)count];
+                int put = 0;
+                CaptureFileReader.Read(path, delegate(double[] block, int n)
+                {
+                    Array.Copy(block, 0, data, put, n);
+                    put += n;
+                }, out rate);
+
+                bool rateFromFile = rate > 0.0;
+                if (!rateFromFile) rate = SelectedSampleRate();
+                PublishOpenedCapture(data, rate);
+                ConfigHint.Text = "Opened " + put.ToString("N0", CultureInfo.InvariantCulture)
+                    + " sample(s) at " + FormatRate(rate) + "S/s"
+                    + (rateFromFile
+                        ? " — rate read from the file's header."
+                        : " — the file carries no header, so it was placed at the dial's current rate.");
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Could not open that capture: " + ex.Message;
+                Log.Info("R742 capture open failed: " + ex);
+            }
+        }
+
+        /// <summary>CSV written by this panel: comment lines start with '#',
+        /// then a header row, then index,volts. Rate comes from the
+        /// sampleRateHz= comment when present.</summary>
+        private void OpenCaptureCsv(string path)
+        {
+            var values = new List<double>();
+            double rate = 0.0;
+            int skipped = 0;
+            using (var reader = new StreamReader(path))
+            {
+                string line;
+                bool headerSeen = false;
+                while ((line = reader.ReadLine()) != null)
+                {
+                    if (line.Length == 0) continue;
+                    if (line[0] == '#')
+                    {
+                        int at = line.IndexOf("sampleRateHz=", StringComparison.Ordinal);
+                        if (at >= 0)
+                        {
+                            double parsed;
+                            string tail = line.Substring(at + 13).Trim();
+                            int comma = tail.IndexOf(',');
+                            if (comma >= 0) tail = tail.Substring(0, comma);
+                            if (double.TryParse(tail, NumberStyles.Float,
+                                    CultureInfo.InvariantCulture, out parsed) && parsed > 0)
+                            {
+                                rate = parsed;
+                            }
+                        }
+                        continue;
+                    }
+                    if (!headerSeen)
+                    {
+                        headerSeen = true;   // the "index,volts" row
+                        continue;
+                    }
+                    int split = line.IndexOf(',');
+                    if (split < 0) { skipped++; continue; }
+                    double v;
+                    if (!double.TryParse(line.Substring(split + 1), NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out v))
+                    {
+                        skipped++;
+                        continue;
+                    }
+                    values.Add(v);
+                }
+            }
+
+            if (values.Count == 0)
+            {
+                ConfigHint.Text = "That CSV held no parsable sample row.";
+                return;
+            }
+
+            bool rateFromFile = rate > 0.0;
+            if (!rateFromFile) rate = SelectedSampleRate();
+            PublishOpenedCapture(values.ToArray(), rate);
+            ConfigHint.Text = "Opened " + values.Count.ToString("N0", CultureInfo.InvariantCulture)
+                + " sample(s) from CSV at " + FormatRate(rate) + "S/s"
+                + (rateFromFile ? " — rate read from the file's comment." : " — rate taken from the dial.")
+                + (skipped > 0 ? " (" + skipped.ToString(CultureInfo.InvariantCulture)
+                    + " line(s) skipped as unreadable)" : "");
+        }
+
+        /// <summary>Install an opened capture as channel 0's frozen record and
+        /// draw it. One place, because export/import is a promise that the
+        /// bytes survive the trip.</summary>
+        private void PublishOpenedCapture(double[] data, double rate)
+        {
+            int ch = 0;
+            _deepWindow[ch] = data;
+            _frozenRecord[ch] = data;
+            _frozenRecordRateHz = rate;
+            _deepWindowFullRate = true;
+            double[] view = Transform(ch, data);
+            const int pre = 0;   // a capture file is the whole run: no pre-trigger prefix
+            double t0 = -pre / rate + XPosSeconds(ch) + _displayGroupCenterSeconds;
+            ScopeChart.SetLineData(ch, view, rate, t0, _profile.ScopeMaxPointsPerRender);
+        }
     }
 }
