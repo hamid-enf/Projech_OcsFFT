@@ -23106,9 +23106,20 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (recenter)
                     {
+                        // R745h: this MOVES THE OPERATOR'S NUMBER. The AC
+                        // coupling law (fc = 10 Hz) makes a DC-biased level
+                        // fire never, so the recentre is right -- but it was
+                        // silent, and a trigger level that changes itself
+                        // with no sentence reads as a bug at the bench.
                         _suppressAutoSeed = true;
+                        string wasLevel = TrigLevelBox.Text;
                         try { TrigLevelBox.Text = "0"; }
                         finally { _suppressAutoSeed = false; }
+                        if (ConfigHint != null)
+                        {
+                            ConfigHint.Text = "AC trigger coupling: level " + (wasLevel ?? "").Trim()
+                                + " moved to 0 — a DC-biased level cannot fire through the 10 Hz AC block.";
+                        }
                     }
                 }
             }
@@ -25524,10 +25535,26 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex)
                 {
+                    // R745h: the FAILED branch used to leave _pa4CalRefRunning
+                    // at its old value. A failed SetDacStop therefore left the
+                    // flag true and the button still labelled "Stop PA4 Ref" --
+                    // so the next click asked the driver to stop something that
+                    // had never stopped, and the operator could not re-issue
+                    // the start without first winning a stop that kept failing.
+                    // The flag now follows what was actually COMMANDED: a
+                    // failed stop keeps the output running (true), a failed
+                    // start leaves it off (false). wantStop names which.
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
-                        if (CalDrivePa4Button != null) CalDrivePa4Button.IsEnabled = true;
-                        SetCalStudioStatus("PA4 Ref output failed: " + ex.Message, 2);
+                        if (CalDrivePa4Button != null)
+                        {
+                            CalDrivePa4Button.IsEnabled = true;
+                            CalDrivePa4Button.Content = wantStop ? "Stop PA4 Ref" : "Drive PA4 Ref (1 kHz)";
+                        }
+                        _pa4CalRefRunning = wantStop;
+                        SetCalStudioStatus("PA4 Ref output failed: " + ex.Message
+                            + (wantStop ? " — the output may still be running; press Stop again."
+                                        : " — the start did not complete; the DAC state is unknown, press Stop once to zero it."), 2);
                     }));
                 }
             });
