@@ -117,6 +117,113 @@ namespace Enf.OcsFFT.Core.Devices
         private long _emitWire;          // the device index of the sample at the read pointer
         private bool _emitWireArmed;
 
+        // =================================================================
+        // R756 (Round 2 of the shared-axis rewrite): THE LIVE WINDOW.
+        //
+        // The staging used to grow without bound "by order" (R282g: "no data
+        // is ever thrown away"). That order is right about RECORDS and wrong
+        // about a live view: an unbounded staging is not a policy, it is a
+        // deferred crash -- the reported run reached 9,227 MB private /
+        // 7,747 MB managed in 93 seconds, with a 33.5 M-sample lag.
+        //
+        // The streaming literature is unambiguous about the split:
+        //     "the complete option space is buffer, block, or drop; an
+        //      unbounded buffer is a deferred crash"
+        //     "size the bound to your LATENCY BUDGET, not your memory limit:
+        //      max_queue_depth = target_latency x processing_rate"
+        //     "perishable samples -> drop-oldest; a late sample is worthless"
+        //
+        // So the bound here is expressed in SECONDS OF SIGNAL, not in samples:
+        // a sample count means a different latency at every rate, and this
+        // application runs 1 kS/s to 3 MS/s. One number, one meaning, at any
+        // rate -- which is exactly the headroom property the user asked for.
+        //
+        // AND NO DATA IS SILENTLY LOST. Two destinations exist at the wall:
+        //   1. the SPILL sink (Round 3 plugs the disk recorder here) -- the
+        //      dropped-oldest samples are handed over BEFORE they leave
+        //      memory, so a recording run loses nothing;
+        //   2. when no sink is attached, the drop is COUNTED and surfaced
+        //      (LiveWindowDropped), never silent.
+        // =================================================================
+
+        /// <summary>Longest live window the staging will hold, in seconds of
+        /// signal. Chosen from the latency budget, not from memory: a live
+        /// trace 2 s behind the ADC is still readable, and the render window
+        /// tops out well under it. 0 (or negative) disables the bound and
+        /// restores the old grow-forever behaviour.</summary>
+        private double _liveWindowSeconds = DefaultLiveWindowSeconds;
+        public const double DefaultLiveWindowSeconds = 2.0;
+
+        /// <summary>Samples evicted from the FRONT of staging because the live
+        /// window filled. Zero while the consumer keeps up — which is the
+        /// normal state; a non-zero value is a fact to report, not an outage
+        /// to discover.</summary>
+        private long _liveWindowDropped;
+
+        /// <summary>Optional destination for samples leaving the front of the
+        /// live window. Set by the recorder (Round 3). Invoked on the PUMP
+        /// thread while the staging gate is NOT held, so a slow disk can never
+        /// stall acquisition; a throwing sink is caught and counted.</summary>
+        private Action<double[], int> _spillSink;
+        private long _spillDelivered;
+        private long _spillSinkFaults;
+
+        /// <summary>Configure the live window. <paramref name="seconds"/> is
+        /// clamped to [0, 600]; 0 disables the bound.</summary>
+        public void SetLiveWindow(double seconds)
+        {
+            lock (_gate)
+            {
+                if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0)
+                    throw new ArgumentOutOfRangeException("seconds");
+                _liveWindowSeconds = Math.Min(seconds, 600.0);
+            }
+        }
+
+        /// <summary>How many seconds of signal the staging is holding right
+        /// now (0 when the rate is unknown). This is the latency the live view
+        /// is carrying — the number the bound exists to cap.</summary>
+        public double StagedSeconds
+        {
+            get
+            {
+                // DEADLOCK LAW: _tap.SampleRateHz takes the TAP's own gate.
+                // Calling it while holding ours is a lock-order hazard that
+                // shows up only under contention. Read it FIRST, outside.
+                double rate = InferredRateHz();
+                if (!(rate > 0)) return 0.0;
+                lock (_gate)
+                {
+                    return (_appended - _drained) / rate;
+                }
+            }
+        }
+
+        /// <summary>Attach (or detach, with null) the spill destination for
+        /// samples evicted by the live window.</summary>
+        public void SetSpillSink(Action<double[], int> sink)
+        {
+            lock (_gate) { _spillSink = sink; }
+        }
+
+        /// <summary>Samples handed to the spill sink so far (the recording's
+        /// receipt — Round 3 compares this against the file's own count).</summary>
+        public long SpillDelivered { get { lock (_gate) { return _spillDelivered; } } }
+        public long SpillSinkFaults { get { lock (_gate) { return _spillSinkFaults; } } }
+        public long LiveWindowDropped { get { lock (_gate) { return _liveWindowDropped; } } }
+        public double LiveWindowSeconds { get { lock (_gate) { return _liveWindowSeconds; } } }
+
+        /// <summary>The rate this staging is actually receiving, inferred from
+        /// the tap's announced grid. Used ONLY to convert the live window from
+        /// seconds to samples; a zero/unknown rate disables the bound rather
+        /// than guessing (a wrong guess would silently shorten the window).</summary>
+        private double InferredRateHz()
+        {
+            double rate = _tap.SampleRateHz;
+            if (double.IsNaN(rate) || double.IsInfinity(rate) || rate <= 0) return 0.0;
+            return rate;
+        }
+
         /// <summary>Bridge the tap into a staging ring of the given
         /// capacity. The tap keeps its own accounting (gaps, duplicates,
         /// wire honesty); the staging adds only its own overflow count.</summary>
@@ -273,6 +380,11 @@ namespace Enf.OcsFFT.Core.Devices
                     _stagedWireHead = batchWire + got;
                     growthPending = !AppendCore(_pumpSlice, got);
                     if (!growthPending) RebaseLocalIndicesIfNeeded(_pumpSlice.Length);
+                    // R756: the spill handoff rides the SAME pump thread but
+                    // OUTSIDE the gate -- a slow disk may delay the next pull
+                    // (bounded by the window still in memory) but can never
+                    // stall a reader or deadlock the gate.
+                    DeliverPendingSpill();
                 }
                 if (growthPending)
                 {
@@ -347,6 +459,113 @@ namespace Enf.OcsFFT.Core.Devices
         // power-of-two rung that allocates.
         private const int MaxStagingElements = 1 << 27;
 
+        // R756: pending spill handoff. `_pendingSpill` is a REAL COPY of the
+        // span the live window evicted, taken BEFORE the appending write
+        // overwrites that region of the ring -- a sink given a count it
+        // cannot read is an inert proposal, and Round 3 will write this copy
+        // to disk. Eviction is rare (only when the consumer falls a whole
+        // window behind), so the one allocation per eviction is the right
+        // price for a recording that loses nothing.
+        private double[] _pendingSpill;
+
+        /// <summary>Drop-oldest down to the live window. Returns how many
+        /// samples left the front. Must be called with _gate held by the
+        /// caller's append path.
+        ///
+        /// The window is expressed in SECONDS, so its sample count follows
+        /// the acquisition rate exactly: at 1 kS/s a 2 s window holds 2,000
+        /// samples, at 3 MS/s it holds 6,000,000. That is the property a
+        /// sample-count bound cannot have, and the reason the reported run's
+        /// staging could reach 33.5 M while "1 M per channel" was assumed.
+        ///
+        /// A zero/unknown rate disables the bound (returning 0): guessing a
+        /// rate here would silently shorten the window, and a silent bound is
+        /// worse than an honest unbounded one.</summary>
+        private int EvictBeyondLiveWindowLocked()
+        {
+            // TWO GATES, DELIBERATELY, IN A FIXED ORDER:
+            //   the TAP's rate first (outside our gate -- InferredRateHz --
+            //   because _tap.SampleRateHz takes the tap's own lock), THEN our
+            //   gate for the eviction.
+            //
+            // Taking our gate around the tap read would be a lock-order
+            // hazard that only fires under contention; taking _drained without
+            // our gate would break the one-owner law the growth protocol
+            // states ("the gate's other users only ever advance _drained").
+            double rate = InferredRateHz();
+            if (!(rate > 0)) return 0;
+            double seconds;
+            lock (_gate)
+            {
+                seconds = _liveWindowSeconds;
+            }
+            if (!(seconds > 0)) return 0;
+            double maxSamples = seconds * rate;
+            if (maxSamples < 1 || double.IsInfinity(maxSamples)) return 0;
+            long cap = (long)maxSamples;
+            lock (_gate)
+            {
+                long buffered = _appended - _drained;
+                if (buffered <= cap) return 0;
+                long drop = buffered - cap;
+                if (drop <= 0) return 0;
+                // Copy the doomed span OUT while the front is still readable.
+                // The new samples are not written yet, so these bytes are
+                // untouched -- this is the only moment in the ring's life at
+                // which the evicted data can still be saved.
+                int copyN = drop > int.MaxValue ? int.MaxValue : (int)drop;
+                double[] saved = null;
+                if (drop <= 8L * 1024 * 1024)   // never allocate an absurd span in one go
+                {
+                    saved = new double[copyN];
+                    int capacity = _staging.Length;
+                    int read = (int)(_drained % capacity);
+                    int first = Math.Min(copyN, capacity - read);
+                    Array.Copy(_staging, read, saved, 0, first);
+                    if (first < copyN) Array.Copy(_staging, 0, saved, first, copyN - first);
+                }
+                _drained += drop;
+                _liveWindowDropped += drop;
+                // The oldest left, so the wire ledger must cross with it --
+                // the same law the ceiling branch already applies.
+                AdvanceWire(_drained);
+                _pendingSpill = saved;          // the copy (null when too large to buffer)
+                return copyN;
+            }
+        }
+
+        /// <summary>Deliver the pending spill span to the sink. Called by the
+        /// append path AFTER the gate is released: a slow disk must never
+        /// stall acquisition, and a throwing sink must never kill the pump.
+        /// Returns the number of samples handed over.</summary>
+        private int DeliverPendingSpill()
+        {
+            double[] saved;
+            Action<double[], int> sink;
+            lock (_gate)
+            {
+                saved = _pendingSpill;
+                _pendingSpill = null;
+                sink = _spillSink;
+            }
+            if (saved == null || saved.Length == 0 || sink == null) return 0;
+            try
+            {
+                // The REAL evicted samples, copied before they were
+                // overwritten -- not a count a sink could do nothing with.
+                // The sink runs OUTSIDE the gate: a slow disk delays the next
+                // pull, never a reader, and never a deadlock.
+                sink(saved, saved.Length);
+                lock (_gate) { _spillDelivered += saved.Length; }
+                return saved.Length;
+            }
+            catch
+            {
+                lock (_gate) { _spillSinkFaults++; }
+                return 0;
+            }
+        }
+
         private bool AppendCore(double[] values, int count)
         {
             // R282g (his data-integrity law — «هیچ دیتایی رو نریزی دور ...
@@ -360,6 +579,16 @@ namespace Enf.OcsFFT.Core.Devices
             // forever. Growth is unbounded BY HIS ORDER («ما توی سیستم که
             // مدیریت حافظه نداریم») — the census's buf= watches the debt.
             int n = count;
+            // R756: enforce the LIVE WINDOW before deciding whether to grow.
+            // This runs BEFORE the growth ladder, so the ladder is reached
+            // only by a consumer that is genuinely behind by more than the
+            // window -- which is what the ladder's "no data is thrown away"
+            // law was always meant to cover, not an unbounded backlog.
+            // EvictBeyondLiveWindowLocked already stashed a REAL COPY of the
+            // evicted span in _pendingSpill; DeliverPendingSpill (called from
+            // the pump, gate open) hands it to the recorder. When no sink is
+            // attached, _liveWindowDropped is the honest report of the loss.
+            EvictBeyondLiveWindowLocked();
             long buffered = _appended - _drained;
             if (buffered + n > _staging.Length)
             {

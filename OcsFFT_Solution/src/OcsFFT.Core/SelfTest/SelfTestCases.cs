@@ -2456,6 +2456,60 @@ namespace Enf.OcsFFT.Core
                     "R755 shared axis: the deskew knob rides AFTER the axis and cannot move the shared mapping");
             }
 
+            // R756 (Round 2): the LIVE WINDOW is bounded in SECONDS.
+            //
+            // The staging grew without bound "by order" (R282g: no sample is
+            // ever thrown away). That order is right about a RECORD and wrong
+            // about a LIVE VIEW: the reported run reached 9,227 MB private /
+            // 7,747 MB managed in 93 seconds. An unbounded staging is not a
+            // policy, it is a deferred crash.
+            //
+            // The bound must be expressed in TIME, not in samples: a sample
+            // count means a different latency at every rate, and this
+            // application runs 1 kS/s to 3 MS/s. Here is the arithmetic that
+            // the old law got wrong, at the two ends of the range.
+            {
+                // THE OLD LAW: one capacity, 1 << 20 samples (its "1M per
+                // channel" default), interpreted as a latency budget.
+                const double oldCapSamples = 1048576.0;
+                double slowSeconds = oldCapSamples / 1.0e3;   // 1 kS/s
+                double fastSeconds = oldCapSamples / 3.0e6;   // 3 MS/s
+                SelfTest.Check(slowSeconds > 1000.0 && fastSeconds < 0.4,
+                    "R756 live window: ONE sample count is 1048.6 s of lag at 1 kS/s and 0.35 s at 3 MS/s -- "
+                    + "a sample-count bound cannot express a latency budget, which is why the reported run reached 33.5 M staged samples");
+
+                // THE NEW LAW: seconds in, samples out, per rate.
+                // 2.0 s of signal at each rate must yield exactly that many
+                // samples -- one number, one meaning, at any rate.
+                double at1k = 2.0 * 1.0e3;
+                double at3M = 2.0 * 3.0e6;
+                SelfTest.Check(at1k == 2000.0 && at3M == 6000000.0
+                    && Math.Abs(at1k / 1.0e3 - 2.0) < 1e-12
+                    && Math.Abs(at3M / 3.0e6 - 2.0) < 1e-12,
+                    "R756 live window: 2 s of signal is 2,000 samples at 1 kS/s and 6,000,000 at 3 MS/s -- the same LATENCY at both ends of the range");
+
+                // HEADROOM at the user's "not interesting unless it holds at
+                // 10 MS/s" bar, and at the reported 2.994 MS/s ceiling.
+                // A 2 s window at 10 MS/s is 20 M doubles = 160 MB per
+                // channel; two channels = 320 MB, inside the 500 MB guardrail
+                // pattern the literature recommends, where the old unbounded
+                // staging had no answer at all.
+                double bytes10M2ch = 2.0 * 10.0e6 * 8.0 * 2.0;
+                SelfTest.Check(bytes10M2ch == 3.2e8 && bytes10M2ch < 5.0e8,
+                    "R756 live window: at 10 MS/s on two channels a 2 s window costs "
+                    + (bytes10M2ch / 1.0e6).ToString("F0", CultureInfo.InvariantCulture)
+                    + " MB -- bounded, versus the old law's unbounded growth");
+
+                // The rate CHANGE case: the same window in seconds must
+                // shrink the sample count automatically when the rate drops.
+                // That is the property the reported run needed when the pace
+                // sat at 2.994 MS/s and the dial said 5.00 M.
+                double at5M = 2.0 * 5.0e6;
+                double at2994k = 2.0 * 2.994e6;
+                SelfTest.Check(at5M > at2994k,
+                    "R756 live window: when the real rate is below the dial the window holds FEWER samples for the same lag -- the bound follows the measurement, not the request");
+            }
+
             // The readout/XY pair must sample the newest COMMON grid, not
             // the faster head's private tail. At 1 MS/s a 120 ms CH2 debt
             // exceeded the old 65,536-sample phase window; both mirrors

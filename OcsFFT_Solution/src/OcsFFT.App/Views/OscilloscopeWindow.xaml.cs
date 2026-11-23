@@ -1506,6 +1506,22 @@ namespace Enf.OcsFFT.App.Views
                 // own log line + the record-window publish — ONE per settle
                 EnsureRollingRetention();
                 long dwellAbsorbed = _timebaseDwellDeferred;   // R282at-B32: the dwell meter rides the settle line — his next log PROVES the law
+                // R756: the live window's two numbers, read once from the
+                // first stage that has a rate (they share a policy, so one
+                // read states the whole run's latency bound).
+                double liveWinSeconds = 0.0;
+                long liveWinDropped = 0;
+                {
+                    PumpedSampleSource[] stages = _runPumpStagesFrozen;
+                    for (int si = 0; si < stages.Length; si++)
+                    {
+                        PumpedSampleSource st = stages[si];
+                        if (st == null) continue;
+                        liveWinDropped += st.LiveWindowDropped;
+                        double sec = st.StagedSeconds;   // the ACTUAL lag, not the configured bound
+                        if (sec > liveWinSeconds) liveWinSeconds = sec;
+                    }
+                }
                 _timebaseDwellDeferred = 0;
                 if (_sdivIndex != _sdivLogIndex)
                 {
@@ -1520,6 +1536,14 @@ namespace Enf.OcsFFT.App.Views
                         + KnobFormat.Engineering(_rollingWindowSeconds, "s")
                         + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
                         + " · render fifo=" + FormatRate(Enf.OcsFFT.App.Controls.NativeScopeChart.RenderFifoMaxCapacity) + "pts fixed"
+                        // R756: the live window's own account, beside memory.
+                        // `win=` is the latency the staging is carrying in
+                        // SECONDS (the bound's subject); `wdrp=` is how many
+                        // samples the wall actually evicted -- zero while the
+                        // consumer keeps up, which is the normal state, and a
+                        // fact to report when it is not.
+                        + " · win=" + liveWinSeconds.ToString("F2", CultureInfo.InvariantCulture)
+                        + "s/" + liveWinDropped.ToString(CultureInfo.InvariantCulture) + "drp"
                         + " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
                         + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB"
                         + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86")
@@ -11005,6 +11029,14 @@ namespace Enf.OcsFFT.App.Views
                 if (tap == null) continue;
                 PumpedSampleSource stage = new PumpedSampleSource(tap,
                     PumpedSampleSource.DefaultStagingCapacity);
+                // R756 (Round 2): the LIVE WINDOW. The staging is bounded in
+                // SECONDS of signal, not samples, so the visible lag is the
+                // same at 1 kS/s and at 3 MS/s. 2 s is the latency budget: a
+                // live trace that far behind is still readable, the render
+                // window tops out under it, and at 10 MS/s on two channels it
+                // costs 320 MB instead of the unbounded growth that reached
+                // 9,227 MB in 93 seconds on the reported run.
+                stage.SetLiveWindow(PumpedSampleSource.DefaultLiveWindowSeconds);
                 _sources[ch] = stage;
                 _runPumpStages.Add(stage);
             _runPumpStagesFrozen = _runPumpStages.ToArray();   // R282at: publish the immutable copy
